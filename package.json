@@ -1,0 +1,34 @@
+{
+    "name": "gradweaver",
+    "version": "0.0.0",
+    "description": "A lightweight JavaScript library for weaving gradient utilities.",
+    "keywords": [
+        "machine learning",
+        "optimization",
+        "gradients"
+    ],
+    "author": "Your Name <your.email@example.com> (https://yourwebsite.com)",
+    "license": "MIT",
+    "homepage": "https://github.com/yourusername/GradWeaver#readme",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/yourusername/GradWeaver.git"
+    },
+    "bugs": {
+        "url": "https://github.com/yourusername/GradWeaver/issues"
+    },
+    "scripts": {
+        "build": "node ./src/build.js",
+        "test": " node ./tests/test.js",
+        "lint": "eslint ./src/**/*.js",
+        "uninstall": "node ./src/uninstall.js"
+    },
+    "engines": {
+        "node": ">=14.0.0"
+    },
+    "dependencies": {
+        "eslint": "^10.5.0",
+        "rollup": "^4.62.1",
+        "uglify-js": "^3.19.3"
+    }
+}
