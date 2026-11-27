@@ -41,6 +41,8 @@ Work in phases:
 
 These are needed before any GPU backend, and they are cheapest to do now, while nothing is implemented.
 
+[core-architecture.md](core-architecture.md) designs this phase in detail (op and kernel registries, compiler, compatibility). Where the two plans differ, that one takes precedence.
+
 ### Tensors as device handles
 
 `Tensor(Float32Array, shape)` implies the data lives in JavaScript memory. GPU data must stay on the device and be read back asynchronously. Proposed additions to `src/index.d.ts`:
