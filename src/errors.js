@@ -1,9 +1,11 @@
 // Error classes of the public API (gw.errors).
+// Each sets its name explicitly: the build shortens class names, so `new.target.name` or
+// `constructor.name` would give a meaningless letter in the bundles.
 
 export class GradWeaverError extends Error {
     constructor(message, options) {
         super(message, options);
-        this.name = new.target.name;
+        this.name = "GradWeaverError";
     }
 }
 
@@ -11,6 +13,7 @@ export class GradWeaverError extends Error {
 export class OutOfMemoryError extends GradWeaverError {
     constructor(resource, bytes) {
         super(`Resource "${resource}" could not allocate ${bytes} bytes.`);
+        this.name = "OutOfMemoryError";
         this.resource = resource;
         this.bytes = bytes;
     }
@@ -20,6 +23,7 @@ export class OutOfMemoryError extends GradWeaverError {
 export class ResourceLostError extends GradWeaverError {
     constructor(resource, reason) {
         super(`Resource "${resource}" was lost${reason ? `: ${reason}` : "."}`);
+        this.name = "ResourceLostError";
         this.resource = resource;
     }
 }

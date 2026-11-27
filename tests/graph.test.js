@@ -118,6 +118,19 @@ test("dtype rules", () => {
     assert.equal(ops.select(flags, ints, floats).dtype, "float32");
     assert.equal(ops.select(flags, flags, flags).dtype, "bool");
     assert.throws(() => ops.select(floats, ints, ints), /must be bool/);
+
+    // Wider and narrower types keep their width.
+    const doubles = ops.input("doubles", [2], "float64");
+    const halves = ops.input("halves", [2], "float16");
+    const bytes = ops.input("bytes", [2], "uint8");
+    const small = ops.input("small", [2], "int8");
+    assert.equal(ops.add(doubles, floats).dtype, "float64");
+    assert.equal(ops.exp(halves).dtype, "float16");
+    assert.equal(ops.reduceMean(doubles).dtype, "float64");
+    assert.equal(ops.add(bytes, bytes).dtype, "uint8");
+    assert.equal(ops.add(bytes, small).dtype, "int16");
+    assert.equal(ops.div(bytes, bytes).dtype, "float32");
+    assert.equal(ops.matmul(ops.reshape(bytes, [1, 2]), ops.reshape(doubles, [2, 1])).dtype, "float64");
 });
 
 test("plain numbers become constants with a fitting dtype", () => {
@@ -129,6 +142,12 @@ test("plain numbers become constants with a fitting dtype", () => {
     assert.equal(ops.mul(ints, 2).dtype, "int32");
     assert.equal(ops.mul(ints, 0.5).dtype, "float32");
     assert.equal(ops.add(1, 2).dtype, "float32");
+    // A negative number does not fit an unsigned tensor, so the result becomes a float.
+    const bytes = ops.input("bytes", [2], "uint8");
+    assert.equal(ops.mul(bytes, 2).dtype, "uint8");
+    assert.equal(ops.mul(bytes, -1).dtype, "float32");
+    const doubles = ops.input("doubles", [2], "float64");
+    assert.equal(ops.mul(doubles, 0.5).dtype, "float64");
     assert.deepEqual(ops.mul(2, floats).shape, [2]);
     // Ops that do not take scalars say so.
     assert.throws(() => ops.matmul(floats, 2), /not a value of this graph/);

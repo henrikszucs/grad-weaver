@@ -1,15 +1,14 @@
-"use strict";
-
 // Bundles src/index.js with Rollup, then minifies each bundle with UglifyJS.
 // Output: dist/gradweaver.mjs (ES module) and dist/gradweaver.cjs (CommonJS),
 // each with a source map that points back to the original sources.
 
-const fs = require("node:fs/promises");
-const path = require("node:path");
-const { rollup } = require("rollup");
-const UglifyJS = require("uglify-js");
+import fs from "node:fs/promises";
+import path from "node:path";
+import { rollup } from "rollup";
+// UglifyJS is a CommonJS package, so it is imported as a whole.
+import UglifyJS from "uglify-js";
 
-const ROOT = path.resolve(__dirname, "..");
+const ROOT = path.resolve(import.meta.dirname, "..");
 const ENTRY = path.join(ROOT, "src", "index.js");
 const DIST = path.join(ROOT, "dist");
 

@@ -37,7 +37,7 @@
         "src/index.d.ts"
     ],
     "scripts": {
-        "build": "node ./src/build.cjs",
+        "build": "node ./src/build.js",
         "test": "node --test \"tests/**/*.test.js\"",
         "lint": "eslint .",
         "uninstall": "node ./src/uninstall.js"

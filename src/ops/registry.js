@@ -3,7 +3,7 @@
 // See "Op registry" in docs/plans/core-architecture.md.
 
 import { BATCH } from "../core/graph/batch.js";
-import { hasDType } from "../core/dtype.js";
+import { getDType, hasDType } from "../core/dtype.js";
 
 // name -> (version -> op)
 const registry = new Map();
@@ -127,7 +127,12 @@ export function resolveAttributes(op, given = {}) {
         if (value !== null && !ATTRIBUTE_TYPES[spec.type](value)) {
             throw new TypeError(`Op "${op.name}": attribute "${name}" must be of type ${spec.type}.`);
         }
-        resolved[name] = Array.isArray(value) ? Object.freeze([...value]) : value;
+        if (spec.type === "dtype" && value !== null) {
+            // A dtype may be given as an object; graphs store its name.
+            resolved[name] = getDType(value).name;
+        } else {
+            resolved[name] = Array.isArray(value) ? Object.freeze([...value]) : value;
+        }
     }
     return Object.freeze(resolved);
 }

@@ -12,6 +12,10 @@ test("the entry point exposes what is implemented", () => {
     assert.equal(typeof gw.memory, "function");
     assert.equal(typeof gw.data.Tensor, "function");
     assert.equal(typeof gw.ops.BATCH, "symbol");
+    assert.equal(typeof gw.dtypes.Integer, "function");
+    assert.equal(typeof gw.dtypes.Float, "function");
+    assert.equal(typeof gw.dtypes.Codebook, "function");
+    assert.ok(gw.dtypes.list().includes("float32"));
     assert.ok(new gw.errors.OutOfMemoryError("gpu0", 1024) instanceof gw.errors.GradWeaverError);
 });
 

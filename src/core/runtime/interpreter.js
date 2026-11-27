@@ -2,6 +2,7 @@
 // This is the simplest possible executor: no kernel selection, no memory plan. The compiler
 // (milestone 3) replaces it for other backends; it stays as the reference.
 
+import { getDType } from "../dtype.js";
 import { BATCH } from "../graph/batch.js";
 import { SymbolicTensor } from "../graph/graph.js";
 import { formatShape, resolveShape } from "../graph/shape.js";
@@ -63,6 +64,13 @@ export function run(graph, { feeds = {}, fetches = [], variables = null, assign 
                 // Kernels with one output; ops with several outputs come with the op catalog.
                 const result = { "shape": resolveShape(output.shape, batch), "dtype": output.dtype };
                 result.data = kernel(inputs, node.attrs, result);
+                // Kernels calculate with ordinary numbers. A result of a packed dtype is then
+                // rounded to the values that dtype can hold, unless the kernel passed an
+                // input through unchanged (reshape), which is already rounded.
+                const { packed } = getDType(output.dtype);
+                if (packed && !inputs.some((input) => input.data === result.data)) {
+                    result.data = packed.quantize(result.data);
+                }
                 values.set(output, result);
             }
         }

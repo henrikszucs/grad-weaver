@@ -1,4 +1,5 @@
 /// <reference lib="esnext.disposable" />
+/// <reference lib="esnext.float16" />
 
 /**
  * GradWeaver public API.
@@ -15,10 +16,43 @@
 /** Dimensions of a tensor. In layer options and loader results the batch dimension is left out. */
 export type Shape = number[];
 
-/** Name of a registered data type. Built in: "float32", "int32", "bool". */
-export type DType = "float32" | "int32" | "bool" | (string & {});
+/**
+ * Name of a data type.
+ * - Standard formats: "float16" (needs a runtime with Float16Array), "float32" (the default),
+ *   "float64", the 8, 16 and 32-bit integers, and "bool". 64-bit integers are not supported.
+ * - Industry formats: "fp4_e2m1", "fp8_e4m3", "fp8_e5m2", "bfloat16".
+ * - Any other size is described with `dtypes.Integer`, `dtypes.Float` or `dtypes.Codebook`.
+ *   Such a dtype also has a name that states its layout, which can be used directly:
+ *   "int5", "uint13", "float6_e3m2", "float16_e5m10_ieee", "float8_e4m3_nan".
+ */
+export type DType =
+    | "float16"
+    | "float32"
+    | "float64"
+    | "int8"
+    | "int16"
+    | "int32"
+    | "uint8"
+    | "uint16"
+    | "uint32"
+    | "bool"
+    | "fp4_e2m1"
+    | "fp8_e4m3"
+    | "fp8_e5m2"
+    | "bfloat16"
+    | `int${number}`
+    | `uint${number}`
+    | `float${number}_e${number}m${number}`
+    | `float${number}_e${number}m${number}_ieee`
+    | `float${number}_e${number}m${number}_nan`
+    | (string & {});
 
+/** A dtype is accepted as its name or as a `dtypes` object. */
+export type DTypeLike = DType | dtypes.DType;
+
+/** Each typed array implies the dtype of the same name. For "bool", pass the dtype with a Uint8Array. */
 export type TypedArray =
+    | Float16Array
     | Float32Array
     | Float64Array
     | Int8Array
@@ -132,16 +166,27 @@ export namespace backend {
 export namespace data {
     export interface TensorOptions {
         /** Default: taken from the typed array; "float32" for a plain array. */
-        dtype?: DType;
+        dtype?: DTypeLike;
     }
 
     export class Tensor {
+        /** For a packed dtype, the values are rounded to the nearest ones it can hold. */
         constructor(data: TypedArray | number[], shape: Shape, options?: TensorOptions);
         readonly shape: Shape;
         readonly dtype: DType;
         readonly disposed: boolean;
-        /** Reads the values back from whichever device holds them, optionally converted. */
-        data(dtype?: DType): Promise<TypedArray>;
+        /**
+         * Creates a tensor from its stored bytes, as returned by `bytes()`: the typed array's
+         * bytes for a native dtype, the packed codes for a packed dtype.
+         */
+        static fromBytes(bytes: Uint8Array, shape: Shape, dtype: DTypeLike): Tensor;
+        /**
+         * Reads the values back as numbers, optionally converted. For a packed dtype the
+         * numbers come in a Float32Array (floats) or a small integer array.
+         */
+        data(dtype?: DTypeLike): Promise<TypedArray>;
+        /** Reads the stored bytes: the compact form, for saving or sending. */
+        bytes(): Promise<Uint8Array>;
         /** Frees host and device memory. Safe to call more than once. */
         dispose(): void;
         [Symbol.dispose](): void;
@@ -178,6 +223,82 @@ export namespace data {
     }
 }
 
+export namespace dtypes {
+    /** Base class of the dtype descriptions. Use `Integer`, `Float` or `Codebook`. */
+    export class DType {
+        /** States the whole layout, e.g. "int5" or "float6_e3m2". Graphs and saved models store it. */
+        readonly name: string;
+        readonly kind: "bool" | "int" | "float";
+        /** Bits per element as stored. */
+        readonly bits: number;
+        readonly signed: boolean;
+        toString(): string;
+    }
+
+    export interface IntegerOptions {
+        /** 1 to 32. */
+        bits: number;
+        /** Default: true. */
+        signed?: boolean;
+    }
+
+    /**
+     * An integer with 1 to 32 bits. 8, 16 and 32 bits are the native integers, which wrap on
+     * overflow; every other width is stored packed and saturates at its limits.
+     */
+    export class Integer extends DType {
+        constructor(options: IntegerOptions);
+    }
+
+    export interface FloatOptions {
+        /** 1 to 10, or 2 to 11 with `infinity`. */
+        exponentBits: number;
+        /** 0 or more. With the sign bit and the exponent, at most 32 bits in total. */
+        mantissaBits: number;
+        /** Reserve the highest exponent for infinity and NaN, as in IEEE 754. Default: false. */
+        infinity?: boolean;
+        /**
+         * There is a NaN. Default: the value of `infinity`. With a NaN but no infinity, a single
+         * bit pattern is NaN (as in FP8 E4M3) and the format can have at most 16 bits.
+         */
+        nan?: boolean;
+    }
+
+    /**
+     * A float with 1 sign bit, an exponent and a mantissa, laid out as in IEEE 754.
+     * Without infinity and NaN every bit pattern is a number, which doubles the range.
+     * Numbers are rounded to the nearest value the format can hold, and saturate at its limits.
+     */
+    export class Float extends DType {
+        constructor(options: FloatOptions);
+        readonly exponentBits: number;
+        readonly mantissaBits: number;
+        readonly infinity: boolean;
+        readonly nan: boolean;
+    }
+
+    export interface CodebookOptions {
+        /** The values the dtype can hold: up to 65536 finite numbers. */
+        levels: number[];
+        /** Bits per element. Default: the fewest that can tell the levels apart. */
+        bits?: number;
+        /** Default: made from the number of bits and a fingerprint of the levels. */
+        name?: string;
+    }
+
+    /**
+     * A codebook: the dtype holds exactly the listed values, and every number is rounded to
+     * the nearest one. This expresses any quantization scheme with fixed values.
+     */
+    export class Codebook extends DType {
+        constructor(options: CodebookOptions);
+        readonly levels: readonly number[];
+    }
+
+    /** Names of the dtypes in use so far: the built-in ones and those that have been created. */
+    export function list(): string[];
+}
+
 export namespace ops {
     /** Stands for the batch dimension in a symbolic shape. */
     export const BATCH: unique symbol;
@@ -200,7 +321,7 @@ export namespace ops {
         /** Default: zeros. */
         initializer?: initializers.Initializer;
         /** Default: "float32". */
-        dtype?: DType;
+        dtype?: DTypeLike;
         /** Default: true. */
         trainable?: boolean;
     }
@@ -209,12 +330,13 @@ export namespace ops {
 
     /** Emits ops into the graph. More ops are added as the op catalog grows. */
     export interface OpBuilder {
-        constant(value: number | number[] | TypedArray, shape?: Shape, dtype?: DType): SymbolicTensor;
+        constant(value: number | number[] | TypedArray, shape?: Shape, dtype?: DTypeLike): SymbolicTensor;
         read(variable: Variable): SymbolicTensor;
         assign(variable: Variable, value: SymbolicTensor): void;
         /** Size of one dimension as a run-time scalar; the way to get the batch size. */
         dim(x: SymbolicTensor, axis: number): SymbolicTensor;
-        cast(x: SymbolicTensor, dtype: DType): SymbolicTensor;
+        /** Converts to another dtype. Casting to a narrow dtype quantizes. */
+        cast(x: SymbolicTensor, dtype: DTypeLike): SymbolicTensor;
         reshape(x: SymbolicTensor, shape: (number | typeof BATCH)[]): SymbolicTensor;
         transpose(x: SymbolicTensor, axes?: number[]): SymbolicTensor;
         broadcastTo(x: SymbolicTensor, shape: (number | typeof BATCH)[]): SymbolicTensor;
@@ -271,7 +393,7 @@ export namespace layers {
         /** Input shape without the batch dimension. Makes this layer a model input. */
         shape?: Shape;
         /** Dtype of the input, used together with `shape`. Default: "float32". */
-        dtype?: DType;
+        dtype?: DTypeLike;
     }
 
     /** One output of a layer that has several. */
@@ -415,7 +537,7 @@ export namespace model {
         /** What to do when a backend lacks an op. Default: "error". */
         fallback?: "error" | `resource:${string}`;
         /** Default float dtype of the model. Default: "float32". */
-        precision?: DType;
+        precision?: DTypeLike;
     }
 
     export interface TrainingOptions {
@@ -474,7 +596,13 @@ export namespace model {
         op: string;
         layer: string;
         kernel: string;
+        /** The dtype the result is stored in. */
         dtype: DType;
+        /**
+         * The dtype the kernel calculates in. If it differs from `dtype`, the narrow dtype
+         * only saves storage for this op on this device; if it is the same, the op runs in it natively.
+         */
+        computeDType: DType;
         layout: string;
     }
 
@@ -536,6 +664,7 @@ declare const gw: {
     memory(): MemoryInfo;
     backend: typeof backend;
     data: typeof data;
+    dtypes: typeof dtypes;
     ops: typeof ops;
     activations: typeof activations;
     initializers: typeof initializers;

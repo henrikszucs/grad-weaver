@@ -23,6 +23,30 @@ test("the dtype comes from the typed array, the option, or defaults to float32",
     assert.equal(converted.dtype, "int32");
 });
 
+test("every typed array gives a tensor of the matching dtype", async () => {
+    const arrays = {
+        "float16": Float16Array,
+        "float32": Float32Array,
+        "float64": Float64Array,
+        "int8": Int8Array,
+        "int16": Int16Array,
+        "int32": Int32Array,
+        "uint8": Uint8Array,
+        "uint16": Uint16Array,
+        "uint32": Uint32Array
+    };
+    for (const [dtype, TypedArray] of Object.entries(arrays)) {
+        using tensor = new Tensor(TypedArray.of(1, 2, 3), [3]);
+        assert.equal(tensor.dtype, dtype);
+        const values = await tensor.data();
+        assert.ok(values instanceof TypedArray, dtype);
+        assert.deepEqual(Array.from(values), [1, 2, 3]);
+    }
+    // A Uint8Array can also be read as booleans, on request.
+    using flags = new Tensor(Uint8Array.of(0, 1), [2], { "dtype": "bool" });
+    assert.equal(flags.dtype, "bool");
+});
+
 test("data() returns a copy, optionally converted", async () => {
     using tensor = new Tensor(new Float32Array([1.5, 0]), [2]);
     const copy = await tensor.data();
@@ -44,7 +68,8 @@ test("invalid input is rejected with a clear error", () => {
     assert.throws(() => new Tensor([1], [-1]), /Invalid dimension/);
     assert.throws(() => new Tensor([1], [1.5]), /Invalid dimension/);
     assert.throws(() => new Tensor([1], [gw.ops.BATCH]), /Invalid dimension/);
-    assert.throws(() => new Tensor(new Uint8Array(2), [2]), /pass the "dtype" option/);
+    assert.throws(() => new Tensor(new Uint8ClampedArray(2), [2]), /pass the "dtype" option/);
+    assert.throws(() => new Tensor(new BigInt64Array(2), [2]), /64-bit integer arrays are not supported/);
     assert.throws(() => new Tensor([1], [1], { "dtype": "float7" }), /Unknown dtype/);
 });
 

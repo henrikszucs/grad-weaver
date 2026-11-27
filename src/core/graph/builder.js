@@ -56,8 +56,16 @@ function scalarDType(value, reference) {
     if (!reference) {
         return "float32";
     }
-    const kind = getDType(reference.dtype).kind;
-    return kind === "float" || Number.isInteger(value) ? reference.dtype : "float32";
+    const { kind, signed, packed } = getDType(reference.dtype);
+    if (packed) {
+        // Not rounded to the few values a narrow dtype can hold: 0.01 would become 0 in FP4.
+        return "float32";
+    }
+    if (kind === "float") {
+        return reference.dtype;
+    }
+    // A whole number fits an integer tensor, unless it is negative and the tensor is unsigned.
+    return Number.isInteger(value) && (signed || value >= 0) ? reference.dtype : "float32";
 }
 
 function constant(graph, value, shape, dtype) {
@@ -67,7 +75,7 @@ function constant(graph, value, shape, dtype) {
         throw new TypeError("A constant must be a number, an array of numbers or a typed array.");
     }
     const resolvedShape = validateShape(shape ?? (typeof value === "number" ? [] : [data.length]));
-    const resolvedDType = dtype ?? (isTyped ? inferDType(data)?.name : undefined) ?? "float32";
+    const resolvedDType = getDType(dtype ?? (isTyped ? inferDType(data)?.name : undefined) ?? "float32").name;
     if (sizeOf(resolvedShape) !== data.length) {
         throw new RangeError(`Shape ${formatShape(resolvedShape)} needs ${sizeOf(resolvedShape)} values, but the constant has ${data.length}.`);
     }

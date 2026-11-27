@@ -1,0 +1,120 @@
+// Public gw.dtypes: classes that describe a data type of any size.
+//
+// The standard formats are used by name ("float16", "float32", "float64", "int8", "bool", ...).
+// Everything else is described with one of these classes, and the object is passed wherever a
+// dtype is accepted:
+//
+//     const int5 = new gw.dtypes.Integer({ "bits": 5 });
+//     const tiny = new gw.dtypes.Float({ "exponentBits": 3, "mantissaBits": 2 });
+//     new gw.data.Tensor(values, shape, { "dtype": tiny });
+//
+// Each object has a `name` that states its whole layout ("int5", "float6_e3m2"). The name is
+// what graphs and saved models store, and it can be used in place of the object.
+
+import { defineDType, getDType, hasDType } from "../core/dtype.js";
+
+// Base class of the dtype descriptions. Not constructed directly.
+export class DType {
+    constructor(dtype) {
+        this.name = dtype.name;
+        // "bool", "int" or "float"
+        this.kind = dtype.kind;
+        // Bits per element as stored.
+        this.bits = dtype.bits;
+        this.signed = dtype.signed;
+    }
+
+    toString() {
+        return this.name;
+    }
+}
+
+function requireInteger(value, what, min, max) {
+    if (!Number.isInteger(value) || value < min || value > max) {
+        throw new TypeError(`${what} must be an integer from ${min} to ${max}.`);
+    }
+}
+
+/**
+ * An integer with 1 to 32 bits.
+ * - bits:   bits per element
+ * - signed: default true (two's complement)
+ * 8, 16 and 32 bits are the native integers, which wrap on overflow. Every other width is
+ * stored packed and saturates at its limits.
+ */
+export class Integer extends DType {
+    constructor({ bits, signed = true } = {}) {
+        requireInteger(bits, "Integer: bits", 1, 32);
+        super(getDType(`${signed ? "" : "u"}int${bits}`));
+        Object.freeze(this);
+    }
+}
+
+/**
+ * A float with 1 sign bit, an exponent and a mantissa, laid out as in IEEE 754: at most 32
+ * bits in total.
+ * - exponentBits: 1 to 10 (2 to 11 with infinity)
+ * - mantissaBits: 0 or more
+ * - infinity: the highest exponent is reserved for infinity and NaN, as in IEEE 754. Default false.
+ * - nan:      there is a NaN. Default: the value of `infinity`. With nan but no infinity, a
+ *             single bit pattern is NaN and the format can have at most 16 bits.
+ * Without infinity and NaN, every bit pattern is a number, which doubles the range.
+ * The layouts of float16 and float32 give those native types.
+ */
+export class Float extends DType {
+    constructor({ exponentBits, mantissaBits, infinity = false, nan = infinity } = {}) {
+        requireInteger(exponentBits, "Float: exponentBits", 1, 11);
+        requireInteger(mantissaBits, "Float: mantissaBits", 0, 30);
+        if (infinity && !nan) {
+            throw new TypeError("Float: a format with infinity must also have NaN.");
+        }
+        const layout = `float${1 + exponentBits + mantissaBits}_e${exponentBits}m${mantissaBits}`;
+        let name = layout + (infinity ? "_ieee" : (nan ? "_nan" : ""));
+        // The same layout as a native type: use that type.
+        if (name === "float16_e5m10_ieee" && hasDType("float16")) {
+            name = "float16";
+        } else if (name === "float32_e8m23_ieee") {
+            name = "float32";
+        }
+        super(getDType(name));
+        this.exponentBits = exponentBits;
+        this.mantissaBits = mantissaBits;
+        this.infinity = infinity;
+        this.nan = nan;
+        Object.freeze(this);
+    }
+}
+
+// A short, stable fingerprint of a list of levels (FNV-1a over their float32 bytes).
+function fingerprint(levels) {
+    const bytes = new Uint8Array(Float32Array.from(levels).buffer);
+    let hash = 0x811c9dc5;
+    for (const byte of bytes) {
+        hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+    }
+    return hash.toString(16).padStart(8, "0");
+}
+
+/**
+ * A codebook: the dtype holds exactly the listed values, and every number is rounded to the
+ * nearest one. This expresses any quantization scheme with fixed values.
+ * - levels: up to 65536 finite numbers
+ * - bits:   bits per element. Default: the fewest that can tell the levels apart.
+ * - name:   default: made from the number of bits and a fingerprint of the levels
+ */
+export class Codebook extends DType {
+    constructor({ levels, bits, name } = {}) {
+        if (!Array.isArray(levels) || levels.length < 1) {
+            throw new TypeError("Codebook: levels must be a non-empty array of finite numbers.");
+        }
+        const used = bits ?? Math.max(1, Math.ceil(Math.log2(levels.length)));
+        const resolved = name ?? `codebook${used}_${fingerprint(levels)}`;
+        if (name !== undefined && hasDType(name)) {
+            throw new Error(`Dtype "${name}" is already defined.`);
+        }
+        // Two codebooks with the same levels and bits are the same dtype.
+        super(hasDType(resolved) ? getDType(resolved) : defineDType({ "name": resolved, levels, "bits": used }));
+        this.levels = Object.freeze(levels.map(Math.fround));
+        Object.freeze(this);
+    }
+}

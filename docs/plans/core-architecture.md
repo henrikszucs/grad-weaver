@@ -147,25 +147,56 @@ class Dense extends gw.layers.Layer {
 
 ## Data types
 
-Data types are not a fixed list. Like ops and kernels, they are registered, so new formats can be added by us or by plugins without changing the core. That includes 4-bit, 8-bit, block-scaled and arbitrary-precision formats.
+Data types are not a fixed list. Besides the standard formats, a model can use integers and floats of any size and codebooks of any values, so that any precision scenario can be expressed. A dtype is described by:
 
-A dtype definition describes:
+- **Storage:** bits per element.
+- **Value format:** for floats, the exponent bits, mantissa bits, and whether infinity and NaN exist (this is what distinguishes FP8 E4M3 from E5M2); for integers, whether they are signed; for codebooks, the list of values.
+- **Reference codec:** JavaScript code that converts numbers exactly to and from the stored bit patterns. The `"js"` backend and the tests use it.
 
-- **Storage:** bits per element. Block-scaled formats also give a block size and a scale dtype; for example, MXFP4 stores blocks of 32 four-bit values that share one 8-bit scale.
-- **Value format:** for floats, the exponent bits, mantissa bits, and whether infinity and NaN exist (this is what distinguishes FP8 E4M3 from E5M2); for integers, whether they are signed. Formats that these parameters cannot describe provide their own codec.
-- **Reference codec:** JavaScript code that converts values exactly to and from the host representation. The `"js"` backend and the tests use it.
+Built-in dtypes, implemented:
+
+- **Native:** every type JavaScript has a typed array for (`float16`, `float32`, `float64`, `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`) and `bool`. 64-bit integers are left out: JavaScript holds them as BigInts, which kernels cannot mix with numbers.
+- **Industry formats:** `fp4_e2m1` (FP4), `fp8_e4m3` and `fp8_e5m2` (FP8), `bfloat16`.
+- **Any other size**, through the classes below. 64-bit integers stay out; the widest integer is 32 bits and the widest float is `float64`.
+
+**Standard formats and classes** (decided on 2026-11-27). The standard formats are used by name. Every other size is described with a class in `gw.dtypes`, and the object is passed wherever a dtype is accepted:
 
 ```js
-gw.dtypes.define({
-    "name": "float4_e2m1",
-    "bits": 4,
-    "kind": "float",
-    "format": { "exponentBits": 2, "mantissaBits": 1, "infinity": false, "nan": false }
-    // Standard float and integer formats get a generated codec; others pass "encode" and "decode".
-});
+const int5 = new gw.dtypes.Integer({ "bits": 5 });                              // 1 to 32 bits; "signed": false for unsigned
+const tiny = new gw.dtypes.Float({ "exponentBits": 3, "mantissaBits": 2 });      // up to 32 bits in total
+const half = new gw.dtypes.Float({ "exponentBits": 5, "mantissaBits": 10, "infinity": true });
+const ternary = new gw.dtypes.Codebook({ "levels": [-1, 0, 1] });                // any fixed set of values
+
+const weights = new gw.data.Tensor(values, shape, { "dtype": tiny });
+const quantized = ops.cast(x, int5);
 ```
 
-Candidate built-in dtypes: `float32`, `int32` and `bool` first; then `float16`, `bfloat16`, `float64`, `int8`, `uint8`, FP8 (E4M3, E5M2) and 4-bit formats (FP4 E2M1, INT4, NF4).
+- **`Integer`:** 8, 16 and 32 bits give the native integers; every other width is packed.
+- **`Float`:** one sign bit, then exponent and mantissa, laid out as in IEEE 754 with subnormal numbers. `infinity` reserves the highest exponent for infinity and NaN. `nan` alone makes a single bit pattern NaN, which is the layout of FP8 E4M3 (at most 16 bits). With neither, every bit pattern is a number and the range doubles. Up to 10 exponent bits (11 with `infinity`). The layouts of `float16` and `float32` give those native types.
+- **`Codebook`:** the dtype holds exactly the listed values.
+- **Names.** Every such dtype has a name that states its whole layout: `int5`, `uint13`, `float6_e3m2`, `float16_e5m10_ieee`, `float8_e4m3_nan`. Graphs and saved models store the name, and the name can be used in place of the object, so a saved model loads anywhere without a plugin. A plain `float…_e…m…` name always means "no infinity, no NaN". The industry formats therefore have names of their own (`fp8_e4m3` is `float8_e4m3_nan`, `fp8_e5m2` is `float8_e5m2_ieee`). A codebook's name is made from its bit count and a fingerprint of its levels, unless one is given; its levels have to be stored with the model.
+
+The purpose is to be able to express any scenario: a model can be stored and tested at any precision today, and a backend that has hardware support for some width can register a kernel for exactly that dtype later. Where it has none, the dtype is storage-only on that backend.
+
+**Packed dtypes, as implemented** (`src/core/packed.js`). A packed dtype has 1 to 32 bits per element and is described by a codec: which bit pattern is nearest to a number, and which value a bit pattern has. Integers and regular floats are calculated; irregular formats and codebooks are looked up in a table of all their values (up to 16 bits). The three classes above map onto these codecs.
+
+From the table the library derives three functions: *quantize* (round numbers to the nearest value the dtype can hold), *encode* (numbers to packed bytes) and *decode*. The rules:
+
+- **Rounding** is to the nearest value; a tie goes to the value with an even bit pattern, as in IEEE 754. Out-of-range numbers **saturate** at the largest value instead of becoming infinity or wrapping. NaN becomes zero in formats without a NaN.
+- **Storage:** a tensor of a packed dtype is kept as packed bytes, element *i* at bit *i* × bits, lowest bits first. An FP4 tensor takes half a byte per element. `tensor.data()` returns the values as numbers; `tensor.bytes()` and `Tensor.fromBytes()` give and take the packed form. (This replaces the earlier idea that `data()` returns the packed bytes: values are what callers want, and `fromBytes` removes the ambiguity between a `Uint8Array` of values and one of codes.)
+- **Computation:** kernels calculate with ordinary numbers (float32 for floats that fit it, float64 for wider ones; int32 or float64 for integers), and the interpreter quantizes every result of a packed dtype. So all ops work for all packed dtypes without a kernel of their own, and a tensor of a narrow dtype only ever holds representable values.
+- **Quantizing** a tensor is `ops.cast(x, "fp8_e4m3")`.
+- **Native integers wrap, packed integers saturate.** `int8`, `int16` and `int32` (and their unsigned forms) behave like JavaScript typed arrays and NumPy: `250 + 10` is `4` as `uint8`. Every other width saturates: `int7` stops at 63. This is deliberate: saturation is what quantization wants, and changing the native types would cost a clamp on every integer result.
+- **Mixing:** two tensors of the same packed dtype give that dtype. A packed dtype mixed with any other first widens to float32 (or to the native integer that holds it). A plain number next to a packed tensor stays float32: `ops.mul(x, 0.01)` would otherwise round 0.01 to 0 in FP4.
+
+Not implemented yet:
+
+- **Scaled quantization:** formats where a scale (and zero point) accompanies the codes, per tensor or per block: affine int8, MXFP4, NF4 with per-block scaling. This is what integer hardware accelerates. See [Scaled quantization](#scaled-quantization) for the proposed design.
+- **Training through quantization:** the straight-through estimator and master weights need autodiff (milestone 2).
+- **Speed:** the reference backend computes narrow dtypes in float32, so they save memory in stored tensors but do not run faster. A dtype only runs faster where a backend has a kernel that calculates in it natively. Two ways to get there: hardware that supports the format (float16, bfloat16 and FP8 on recent GPUs), and packing several narrow integers into one machine word, so that one 64-bit operation works on eight 8-bit values at once. The second needs no special hardware, but each op needs care so that a carry does not spill from one value into the next; it suits a WebAssembly or native CPU backend (which also have real SIMD), not the JavaScript reference.
+- **Choosing dtypes automatically** is the [precision optimizer](#precision-optimization).
+
+**Promotion, as implemented:** different kinds give the later of bool, integer, float, at that type's own width (`int32` with `float32` is `float32`, as in PyTorch). The same kind gives the wider type. A signed with an unsigned integer gives the smallest signed integer that holds both (`uint8` with `int8` is `int16`), or `float64` when none exists (`uint32` with `int32`). Arithmetic on `bool` gives `int32`; division, `sqrt`, `exp`, `log` and `reduceMean` give a float (`float32` for integer inputs). Integer results that leave their range wrap.
 
 **Host representation:** where JavaScript has a matching typed array (`Float32Array`, `Float64Array`, `Float16Array`, `Int8Array`, ...), tensors use it. Everything else (sub-byte formats, FP8, bfloat16, block-scaled formats, and formats wider than 64 bits) is packed into a `Uint8Array` and interpreted through the dtype. `tensor.data()` returns the host representation; `tensor.data("float32")` converts.
 
@@ -177,7 +208,15 @@ Candidate built-in dtypes: `float32`, `int32` and `bool` first; then `float16`, 
 - the *compute dtype*: what a kernel calculates in (e.g. `float16`);
 - the *accumulation dtype*: what sums are kept in (e.g. `float32` inside a `matmul`).
 
-Kernels declare which combinations they support. The compiler inserts conversions where needed (e.g. float4 weights converted to float16 before a `matmul`), so a device with no 4-bit kernel can still run a 4-bit model.
+Kernels declare which combinations they support (see [Kernel registry](#kernel-registry)). The compiler inserts conversions where needed (e.g. float4 weights converted to float16 before a `matmul`), so a device with no 4-bit kernel can still run a 4-bit model.
+
+**Storage reduction versus faster operations.** A narrow dtype always makes stored tensors smaller. It makes an op faster only on a device that has a kernel calculating in that dtype. The compiler decides this per node and per device:
+
+1. If a kernel accepts the node's dtype as it is stored, the op runs natively in it.
+2. If not, the compiler inserts a conversion to a dtype some kernel accepts, and a conversion back. The dtype is then storage-only for that op on that device.
+3. Where both are possible, the lower cost wins; a conversion is charged to the kernel that needs it.
+
+The same model can therefore run natively on one GPU and through conversions on another, without any change to the model. `model.plan()` shows which of the two happened for each node.
 
 **Conversion rules:**
 
@@ -187,6 +226,32 @@ Kernels declare which combinations they support. The compiler inserts conversion
 **Training with narrow dtypes:** a typical weight update is smaller than the gap between two neighbouring 4-bit values, so updating 4-bit weights directly would lose most updates. Training therefore keeps *master weights* and optimizer state in a wider dtype (`float32` by default), and uses the narrow dtype for the forward and backward computation. Gradients pass through the rounding step as if it were not there (the "straight-through estimator"). This is how quantization-aware training works.
 
 **Mixing dtypes:** when an op combines different dtypes (e.g. `float16` and `float32`), a promotion rule picks the result dtype. How custom dtypes take part in promotion is [open question 7](#open-questions).
+
+## Scaled quantization
+
+**Status:** proposed, not implemented. To be settled before milestone 3, because it decides how integer kernels are declared.
+
+**Why plain narrow integers are not enough.** A float format carries its own exponent, so `float16`, `bfloat16` and FP8 can be calculated natively as they are. An integer cannot: real weights are not whole numbers between -128 and 127. Integer inference therefore works with a *scale*: the real value is `scale * (code - zeroPoint)`. Hardware that accelerates "int8" multiplies the int8 codes, sums them in int32, and rescales the result. A plain `int8` `matmul`, as the op set has today, only wraps on overflow and is of no use for this.
+
+**The scale belongs to a tensor, not to a dtype.** Two int8 tensors usually have different scales. So a quantized tensor is three things: the codes (a narrow integer dtype, or a codebook), a scale, and for unsigned ranges a zero point. The scale can be one number per tensor, one per output channel, or one per block of values (MXFP4 shares a scale among 32 four-bit floats; NF4 is used with a scale per block).
+
+**Proposed design: no new mechanism, only new ops.**
+
+- Two primitive ops express the conversion:
+  - `quantize(x, scale, zeroPoint, dtype)`: `round(x / scale) + zeroPoint`, saturated to the dtype. The result holds codes.
+  - `dequantize(codes, scale, zeroPoint)`: `scale * (codes - zeroPoint)`, as a float.
+- `scale` and `zeroPoint` are ordinary tensors: variables when they are learned or calibrated, constants otherwise. Their shape says whether they apply per tensor, per channel or per block.
+- A quantized model is then an ordinary graph: weights are stored as codes, and each use is `dequantize` → float op → (optionally) `quantize`. It runs on every backend through the reference kernels, with the float op doing the work. That is the storage-only case.
+- **The speed-up comes from the existing fusion mechanism.** A composite op such as `quantizedMatmul(aCodes, aScale, bCodes, bScale, outScale)` is defined with the chain above as its decomposition. A backend with integer hardware registers a kernel for it (int8 multiply, int32 accumulate, one rescale), and a rewrite rule replaces the chain where that kernel exists. Backends without it keep the chain. No model changes, and the conformance suite checks the kernel against the decomposition, as for every composite op.
+- Training through `quantize` uses the straight-through estimator: its gradient passes through the rounding (milestone 2).
+
+**Consequences:**
+
+- Whether int8 is "only storage" or "also faster" is visible in `model.plan()`: a fused `quantizedMatmul` node with an integer kernel, or a `dequantize` → `matmul` chain.
+- The precision optimizer chooses scales (from the value ranges it measures) as well as dtypes.
+- Saved models store codes plus scales, so the size reduction is real, and no information is lost on a backend that calculates in float.
+
+**To decide:** which scale granularities to support first (per tensor and per channel are the common ones); whether a zero point is needed at all (symmetric quantization, without one, is simpler and what most weight quantization uses); and the exact rounding of the integer rescale, which must be specified bit for bit if results are to match across backends.
 
 ## Op registry
 
@@ -238,6 +303,9 @@ gw.backend.registerKernel({
 
 For each node, kernel selection keeps the kernels that match the target backend, dtypes, device features and `supports`, then picks the lowest `cost`. Ties are broken by kernel name, so selection does not depend on the order in which packages were imported.
 
+- **Dtypes:** each entry of `dtypes` says what the kernel takes and what it calculates in. A plain name, `"float16"`, means that tensors stored in that dtype are calculated in it natively. An object states the three roles separately: `{ "storage": "fp8_e4m3", "compute": "float16", "accumulate": "float32" }` is a kernel that reads FP8 tensors directly but multiplies in float16 and sums in float32. This distinction is what lets the compiler, `model.plan()` and the precision optimizer tell a real speed-up from a conversion hidden inside a kernel. The reference kernels count as `{ "storage": any, "compute": the dtype's own array type }`: they accept every dtype and calculate in float32, float64 or int32.
+- **Coverage for narrow dtypes:** a node of a packed dtype is covered if the backend has a general kernel for the native dtype it widens to (float32 for small floats). A native kernel for the narrow dtype is an optimization, never a requirement.
+- **Correctness of native narrow kernels:** the reference calculates in a wide type and rounds once. A kernel that calculates in the narrow dtype rounds at every step, so its result may differ by a rounding step. The conformance suite therefore gives each dtype a tolerance in units of its own spacing, not a fixed number.
 - **General kernels:** a kernel without `supports` accepts every shape and attribute. Each op that a backend offers needs at least one general kernel per dtype. The compile-time coverage check counts only general kernels, so it can run before the batch size is known and still guarantee that every node will find a kernel.
 - **Cost** is an estimate in seconds. Estimates from different authors are only roughly comparable; measured times from autotuning replace them when available.
 - **Batch size:** a kernel receives the batch size as a run-time argument and is created once for all batch sizes. A kernel that is faster with a fixed batch size sets `"fixedBatch": true` and is then created once per batch size. A smaller last batch therefore does not recompile the model.
@@ -251,7 +319,7 @@ const model = await gw.model.create({
     "compile": { "kernels": { "matmul": "webgpu.matmul.naive" } }
 });
 const plan = model.plan("gpu0");
-console.table(plan.nodes);          // node -> layer, chosen kernel, dtype, layout
+console.table(plan.nodes);          // node -> layer, chosen kernel, stored dtype, compute dtype, layout
 console.log(plan.peakMemory);       // planned peak device memory, in bytes
 ```
 
@@ -535,7 +603,7 @@ const loaded = await gw.model.load(source, { "resources": ["cpu"] });
 
 ## Public API changes
 
-The user-facing API below is declared in `src/index.d.ts`, which is the spec; `examples/` shows it in use. The extension API (`ops.define`, `registerKernel`, `registerRewrite`, `dtypes.define`) and the precision API are not declared yet; they are added in milestones 6 and 9.
+The user-facing API below is declared in `src/index.d.ts`, which is the spec; `examples/` shows it in use. The extension API (`ops.define`, `registerKernel`, `registerRewrite`) and the precision API are not declared yet; they are added in milestones 6 and 9.
 
 Conventions that hold across the whole API:
 
@@ -568,7 +636,7 @@ Additions compared with the first draft of the declarations, including those fro
 - `gw.backend.registerKernel(kernel)` and `gw.compiler.registerRewrite(rule)` for optimizations.
 - A `compile` option for `model.create()`: `kernels` overrides, `fallback`, `precision`.
 - `model.plan(resourceId)` to show the chosen kernels.
-- Dtypes: `new Tensor(data, shape, { "dtype": "float16" })`, `tensor.dtype`, `tensor.data(dtype?)`, and `gw.dtypes.define(definition)`.
+- Dtypes: `new Tensor(data, shape, { "dtype": "float16" })`, `tensor.dtype`, `tensor.data(dtype?)`, `tensor.bytes()`, `Tensor.fromBytes(bytes, shape, dtype)`, the classes `gw.dtypes.Integer`, `gw.dtypes.Float` and `gw.dtypes.Codebook`, and `gw.dtypes.list()`. A dtype is accepted as its name or as one of these objects.
 - Memory: `Symbol.dispose` on tensors; `model.dispose()` and `Symbol.asyncDispose` on models; `gw.memory()`.
 - Later, from [precision optimization](#precision-optimization): `gw.precision.suggest()` and `model.applyPrecision()`.
 
@@ -596,15 +664,15 @@ The existing empty folders `src/losses/`, `src/model/` and `src/ops/` fit this l
 
 ## Milestones
 
-1. **Graph and reference execution (done):** `Tensor` with `dispose()`, `using` support and `gw.memory()`; the dtype registry with `float32`, `int32` and `bool`; the IR with variables, the op registry, and JS reference kernels for the ops the README example needs, plus an interpreter that runs a graph on `"js"`. Also the project basics: package entry points (`exports`, `types`), a `node:test` runner, and CI that runs lint and tests.
+1. **Graph and reference execution (done):** `Tensor` with `dispose()`, `using` support and `gw.memory()`; the dtype registry with all typed-array dtypes, `bool`, and the packed dtypes (FP4, FP8, bfloat16, 4-bit integers, codebooks); the IR with variables, the op registry, and JS reference kernels for the ops the README example needs, plus an interpreter that runs a graph on `"js"`. Also the project basics: package entry points (`exports`, `types`), a `node:test` runner, and CI that runs lint and tests.
    Minimal op set: `constant`, `read`, `assign`, `dim`, `cast`, `reshape`, `transpose`, `broadcastTo`, `matmul`, `add`, `sub`, `mul`, `div`, `neg`, `abs`, `sqrt`, `exp`, `log`, `relu`, `greater`, `select`, `reduceSum`, `reduceMean`.
    (`broadcastTo` and `dim` are needed by the gradients of the reductions; `exp` and `log` by Adam's bias correction and by PSNR.)
    As built: there is also an `input` op for values fed into a graph. Variables start from an `initialValue` or zeros until initializers arrive in milestone 2. Op definitions have no `grad` or `decompose` yet; those come with autodiff (milestone 2) and composite ops (milestone 4). Tensors live in host memory only, so the `FinalizationRegistry` only keeps `gw.memory()` correct for now.
 2. **Training:** autodiff; wiring (`connect`, `Input`, `share`); layers built through the op builder; losses, metrics and Adam as ops; `Dataset`; `fit`, `evaluate`, `predict`. **Done when** the README example trains on `"js"`.
 3. **Kernel registry and compiler:** the backend interface, kernel selection, lowering, memory plan, graph serialization and hashing, compile cache, `model.plan()`, conformance suite; the kernel generator (kernel IR, element-wise fusion) with its first emitter, WGSL. The WebGPU backend ([GPU plan](desktop-gpu-acceleration.md#phase-1-webgpu-backend-in-the-browser), Phase 1) is built on this.
-4. **Optimization hooks:** composite ops, rewrite rules, fallback policy; storage, compute and accumulation dtypes, conversions and master weights; the first narrow dtypes (`float16`, `bfloat16`, `int8`).
+4. **Optimization hooks:** composite ops, rewrite rules, fallback policy; storage, compute and accumulation dtypes in kernel declarations, conversions and master weights; scaled quantization (`quantize`, `dequantize`, and the first fused integer op). The narrow dtypes themselves are already implemented.
 5. **Persistence:** `export` and `load` in the native format, with op versions; checkpoints; export to other formats.
-6. **Extension API:** add `ops.define`, `registerKernel`, `registerRewrite` and `dtypes.define` to `index.d.ts`, document them, and version the backend interface.
+6. **Extension API:** add `ops.define`, `registerKernel` and `registerRewrite` to `index.d.ts`, document them, and version the backend interface. (Custom dtypes are already public through the `gw.dtypes` classes.)
 7. **Op and layer catalog:** convolution, pooling, normalization, dropout (which needs a `random` op built on the counter-based generator), embedding (`gather`), `concat`, `softmax` and the layers built on them. Can run alongside milestones 3–6. Needed for the convolutional benchmark in the GPU plan.
 8. **Several resources:** data parallelism across local resources, then remote peers ([GPU plan](desktop-gpu-acceleration.md#phase-4-remote-resource-with-distributed-training), Phase 4). Needs the graph serialization from milestone 3.
 9. **Precision optimization:** designed in its own plan; builds on milestone 4.
@@ -624,7 +692,8 @@ The existing empty folders `src/losses/`, `src/model/` and `src/ops/` fit this l
 4. **Fallback default:** `"error"` everywhere, or automatic fallback to `"js"` during development?
 5. **Autotuning and caches:** is autotuning on by default? Where are its results and the compile cache stored between runs (IndexedDB in browsers, a file in Node), or do they live only in memory at first?
 6. **Op version granularity:** per-op versions only, or also one global op set number, as in ONNX?
-7. **Type promotion with custom dtypes:** how does an op that mixes, say, `float4_e2m1` and `bfloat16` pick its result dtype? A rank per dtype, or a promotion table that plugins extend?
+7. **Type promotion with custom dtypes:** decided for now (see [Data types](#data-types)): two different packed dtypes widen to float32, or to the native integer that holds them, before they are combined. Revisit if a backend gets native kernels for mixed narrow dtypes.
 8. **Saving narrow-dtype models:** store the master weights, the narrow weights, or a choice of either?
 9. **Precision defaults:** `compile.precision` sets a model's default float dtype, and a precision plan overrides it per tensor. Should a resource be able to cap precision too, or only report what it supports? This plan assumes it only reports.
 10. **Per-sample weights:** should a loader be able to return a `weight` next to `x` and `y`, so that some samples count more in the loss?
+11. **Scaled quantization details:** which scale granularities come first, whether a zero point is supported, and the exact rounding of the integer rescale. See [Scaled quantization](#scaled-quantization).

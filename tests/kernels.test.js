@@ -58,6 +58,43 @@ test("integer arithmetic stays integer, and division is true division", async ()
     assert.deepEqual(quotient.values, [3.5, -3.5, 3]);
 });
 
+test("every dtype computes in its own precision and range", async () => {
+    // float64 keeps full double precision; float32 does not.
+    const doubles = await compute([[[0.1], [1], "float64"], [[0.2], [1], "float64"]], (ops, x, y) => ops.add(x, y));
+    assert.equal(doubles.dtype, "float64");
+    assert.equal(doubles.values[0], 0.1 + 0.2);
+    const singles = await compute([[[0.1], [1]], [[0.2], [1]]], (ops, x, y) => ops.add(x, y));
+    assert.notEqual(singles.values[0], 0.1 + 0.2);
+
+    // float16 has 11 significant bits: 2049 is not representable and rounds to 2048.
+    const halves = await compute([[[2048], [1], "float16"]], (ops, x) => ops.add(x, 1));
+    assert.equal(halves.dtype, "float16");
+    assert.deepEqual(halves.values, [2048]);
+
+    // Integers wrap at the edge of their range.
+    assert.deepEqual((await compute([[[250], [1], "uint8"]], (ops, x) => ops.add(x, 10))).values, [4]);
+    assert.deepEqual((await compute([[[127], [1], "int8"]], (ops, x) => ops.add(x, 1))).values, [-128]);
+    assert.deepEqual((await compute([[[65535], [1], "uint16"]], (ops, x) => ops.add(x, 1))).values, [0]);
+    assert.deepEqual((await compute([[[2 ** 32 - 1], [1], "uint32"]], (ops, x) => ops.sub(x, 1))).values, [2 ** 32 - 2]);
+    assert.deepEqual((await compute([[[-3, 3], [2], "int16"]], (ops, x) => ops.abs(x))).values, [3, 3]);
+
+    // Signed with unsigned widens instead of wrapping.
+    const mixed = await compute([[[200], [1], "uint8"], [[-100], [1], "int8"]], (ops, x, y) => ops.add(x, y));
+    assert.equal(mixed.dtype, "int16");
+    assert.deepEqual(mixed.values, [100]);
+
+    // Reductions and matmul work for every dtype.
+    const sum = await compute([[[200, 100], [2], "uint8"]], (ops, x) => ops.reduceSum(x));
+    assert.equal(sum.dtype, "uint8");
+    assert.deepEqual(sum.values, [44]);
+    const mean = await compute([[[200, 100], [2], "uint8"]], (ops, x) => ops.reduceMean(x));
+    assert.equal(mean.dtype, "float32");
+    assert.deepEqual(mean.values, [150]);
+    const product = await compute([[[1, 2], [1, 2], "int8"], [[3, 4], [2, 1], "int8"]], (ops, x, y) => ops.matmul(x, y));
+    assert.equal(product.dtype, "int8");
+    assert.deepEqual(product.values, [11]);
+});
+
 test("neg, abs, relu, sqrt, exp, log", async () => {
     const x = [[-2, -0.5, 0, 0.5, 2], [5]];
     assert.deepEqual((await compute([x], (ops, v) => ops.neg(v))).values, [2, 0.5, -0, -0.5, -2]);
