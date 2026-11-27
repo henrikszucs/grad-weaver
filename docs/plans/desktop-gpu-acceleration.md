@@ -58,7 +58,7 @@ export class Tensor {
 
 ### Memory management
 
-JavaScript's garbage collector cannot see GPU memory. Provide `dispose()`, and decide whether to add a scope helper like TensorFlow.js's `tf.tidy` ([open question 1](#open-questions)). `FinalizationRegistry` may serve as a safety net, but not as the main mechanism, because it gives no guarantee about when or whether cleanup runs. Backends pool their allocations.
+JavaScript's garbage collector cannot see GPU memory, so device memory is freed explicitly. The design is in [core-architecture.md](core-architecture.md#memory-and-dispose): `dispose()` and `using` for tensors the user owns, `model.dispose()`, `removeResource`, and a `FinalizationRegistry` safety net. Backends pool their allocations.
 
 ### Backend module interface (internal)
 
@@ -151,7 +151,7 @@ One operation-level test suite, using `node:test`, runs against every available 
 Choose between B (libtorch), C (ggml) and D (own HIP kernels) by:
 
 - **Install size:** libtorch binaries are gigabytes.
-- **Training support:** ggml's backward-pass coverage must be checked first.
+- **Training support (required):** every backend must train, so ggml qualifies only if its backward pass covers our op set.
 - **Maintenance capacity:** writing our own kernels costs the most.
 - **PyTorch export:** wrapping libtorch fits that goal best.
 
@@ -187,10 +187,15 @@ Packaging:
 - **Numerical differences between backends:** handled by per-dtype tolerances; a deterministic mode can come later.
 - **ROCm on Windows** remains behind Linux.
 
+## Decisions
+
+Made on 2026-11-27:
+
+1. **Training is required:** every backend must support training. Inference-only backends (for example, ONNX Runtime for `predict`) are out of scope.
+2. **Memory API:** `dispose()` and `using` declarations, plus a `FinalizationRegistry` safety net; a scope helper only if eager mode is added. See [Memory and dispose](core-architecture.md#memory-and-dispose).
+3. **Data types:** any dtype, including 4-bit, block-scaled and arbitrary-precision formats, through a dtype registry; types without a matching typed array are packed into a `Uint8Array`. Choosing narrower dtypes to shrink models is a separate component. See [Data types](core-architecture.md#data-types) and [Precision optimization](core-architecture.md#precision-optimization).
+
 ## Open questions
 
-1. **Memory API:** `dispose()` plus a scope helper, or `dispose()` alone?
-2. **Training requirement:** must every backend support training, or may some be inference-only (for example, ONNX Runtime for `predict`)?
-3. **Data types:** `Tensor` accepts only `Float32Array`. How are float16 and bfloat16 represented? `Float16Array` exists in Node 24, but JavaScript has no bfloat16 array type.
-4. **Node version floor:** `package.json` `engines` says Node >= 14, but the dev tooling already needs Node >= 20.19. Which version do we support?
-5. **Package split:** one HIP package or separate CUDA and ROCm packages? This only matters if we choose option D.
+1. **Node version floor:** `package.json` `engines` says Node >= 14, but the dev tooling already needs Node >= 20.19. Which version do we support?
+2. **Package split:** one HIP package or separate CUDA and ROCm packages? This only matters if we choose option D.
