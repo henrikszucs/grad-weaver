@@ -21,6 +21,9 @@ export class Metric {
      * - output: index of the model output this metric measures. Default 0.
      */
     constructor(options = {}) {
+        if (options === null || typeof options !== "object") {
+            throw new TypeError("Metric options must be an object.");
+        }
         const { name, output = 0 } = options;
         if (!Number.isInteger(output) || output < 0) {
             throw new TypeError("A metric's \"output\" must be the index of a model output.");

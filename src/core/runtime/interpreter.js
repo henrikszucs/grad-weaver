@@ -85,9 +85,12 @@ export function run(graph, { feeds = {}, fetches = [], variables = null, assign 
         variables.set(name, data.slice());
     }
 
+    // Copied: the caller owns the results, and a value may share its data with a fed tensor,
+    // a constant of the graph or a variable. (A packed dtype is copied by being encoded.)
     return fetches.map((fetch) => {
         const value = values.get(fetch);
-        return new Tensor(value.data, [...value.shape], { "dtype": value.dtype });
+        const data = getDType(value.dtype).packed ? value.data : value.data.slice();
+        return new Tensor(data, [...value.shape], { "dtype": value.dtype });
     });
 }
 
@@ -148,18 +151,26 @@ export function batchSize(graph, feeds) {
     return batch;
 }
 
+// An error about a fed input also says what is wrong as data (`feed`), so that a caller can
+// describe it in its own terms: { name, what: "tensor" | "shape" | "dtype", expected, actual }.
+function feedError(ErrorType, message, feed) {
+    return Object.assign(new ErrorType(message), { feed });
+}
+
 export function feedValue(node, tensor) {
     const { name, shape, dtype } = node.attrs;
     if (!(tensor instanceof Tensor)) {
-        throw new TypeError(`Input "${name}" needs a Tensor.`);
+        throw feedError(TypeError, `Input "${name}" needs a Tensor.`, { name, "what": "tensor" });
     }
     const fits = tensor.shape.length === shape.length
         && shape.every((dimension, axis) => dimension === BATCH || dimension === tensor.shape[axis]);
     if (!fits) {
-        throw new RangeError(`Input "${name}" expects shape ${formatShape(shape)}, but got ${formatShape(tensor.shape)}.`);
+        throw feedError(RangeError, `Input "${name}" expects shape ${formatShape(shape)}, but got ${formatShape(tensor.shape)}.`,
+            { name, "what": "shape", "expected": formatShape(shape), "actual": formatShape(tensor.shape) });
     }
     if (tensor.dtype !== dtype) {
-        throw new TypeError(`Input "${name}" expects dtype ${dtype}, but got ${tensor.dtype}.`);
+        throw feedError(TypeError, `Input "${name}" expects dtype ${dtype}, but got ${tensor.dtype}.`,
+            { name, "what": "dtype", "expected": dtype, "actual": tensor.dtype });
     }
     return { "data": tensor[VALUES], "shape": tensor.shape, "dtype": dtype };
 }

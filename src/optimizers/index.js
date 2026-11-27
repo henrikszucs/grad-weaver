@@ -1,6 +1,8 @@
 // Public gw.optimizers. An optimizer's update rule is written in ops, so a whole training step
 // (forward, loss, backward, update) is one graph.
 
+import { getDType } from "../core/dtype.js";
+
 export class Optimizer {
     /**
      * @param options
@@ -9,6 +11,9 @@ export class Optimizer {
      * - clipNorm:     scale all gradients down when their combined norm exceeds this. Default: off.
      */
     constructor(options = {}) {
+        if (options === null || typeof options !== "object") {
+            throw new TypeError("Optimizer options must be an object.");
+        }
         const { learningRate = 0.001, clipNorm } = options;
         if (typeof learningRate !== "function" && !(learningRate >= 0)) {
             throw new TypeError("\"learningRate\" must be a non-negative number or a function of the step.");
@@ -49,7 +54,7 @@ export class Optimizer {
      * own state. Subclasses implement this.
      * - graph, ops:   where to emit, and where to declare state variables
      * - updates:      [{ variable, gradient }] for every trained variable
-     * - learningRate: a scalar value of the graph
+     * - learningRate: a float64 scalar value of the graph; cast it to the dtype you calculate in
      */
     apply(graph, ops, updates, learningRate) {
         throw new Error("An optimizer must implement apply(graph, ops, updates, learningRate).");
@@ -92,26 +97,34 @@ export class Adam extends Optimizer {
         ops.assign(step, count);
 
         // The averages start at zero, which biases them towards zero in the first steps.
-        // Dividing by (1 - beta^t) corrects that. beta^t is computed as exp(t * log(beta)).
-        const t = ops.cast(count, "float32");
-        const correction1 = beta1 > 0 ? ops.sub(1, ops.exp(ops.mul(t, Math.log(beta1)))) : 1;
-        const correction2 = beta2 > 0 ? ops.sub(1, ops.exp(ops.mul(t, Math.log(beta2)))) : 1;
+        // Dividing by (1 - beta^t) corrects that. beta^t is computed as exp(t * log(beta)), in
+        // float64: these few scalars cost nothing, and 1 - beta^t loses digits in float32.
+        const t = ops.cast(count, "float64");
+        const correction1 = beta1 > 0 ? ops.sub(1, ops.exp(ops.mul(t, Math.log(beta1)))) : ops.constant(1, [], "float64");
+        const correction2 = beta2 > 0 ? ops.sub(1, ops.exp(ops.mul(t, Math.log(beta2)))) : ops.constant(1, [], "float64");
 
         for (const { variable, gradient } of updates) {
-            const options = { "dtype": gradient.dtype, "trainable": false };
+            // The averages are kept in float32 at least. In a narrower float (float16) the
+            // squared gradients underflow to zero, and the update becomes far too large.
+            const state = getDType(gradient.dtype).bits < 32 ? "float32" : gradient.dtype;
+            const options = { "dtype": state, "trainable": false };
             const m = graph.addVariable(`optimizer/${variable.name}/m`, variable.shape, options);
             const v = graph.addVariable(`optimizer/${variable.name}/v`, variable.shape, options);
+            const g = gradient.dtype === state ? gradient : ops.cast(gradient, state);
 
-            const average = ops.add(ops.mul(ops.read(m), beta1), ops.mul(gradient, 1 - beta1));
-            const averageOfSquares = ops.add(ops.mul(ops.read(v), beta2), ops.mul(ops.mul(gradient, gradient), 1 - beta2));
+            const average = ops.add(ops.mul(ops.read(m), beta1), ops.mul(g, 1 - beta1));
+            const averageOfSquares = ops.add(ops.mul(ops.read(v), beta2), ops.mul(ops.mul(g, g), 1 - beta2));
             ops.assign(m, average);
             ops.assign(v, averageOfSquares);
 
             const change = ops.div(
-                ops.mul(ops.div(average, correction1), learningRate),
-                ops.add(ops.sqrt(ops.div(averageOfSquares, correction2)), epsilon)
+                ops.mul(ops.div(average, ops.cast(correction1, state)), ops.cast(learningRate, state)),
+                ops.add(ops.sqrt(ops.div(averageOfSquares, ops.cast(correction2, state))), epsilon)
             );
-            const updated = ops.sub(ops.read(variable), change);
+            // The weight is updated in the dtype of the averages, then stored in its own
+            // (for a narrow dtype: rounded to the nearest value it can hold).
+            const current = ops.read(variable);
+            const updated = ops.sub(current.dtype === state ? current : ops.cast(current, state), change);
             ops.assign(variable, updated.dtype === variable.dtype ? updated : ops.cast(updated, variable.dtype));
         }
     }

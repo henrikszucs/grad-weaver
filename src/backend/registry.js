@@ -1,22 +1,28 @@
 // Public gw.backend: the compute resources that models run on.
-// So far there is one backend, "js": the CPU reference interpreter. GPU backends and remote
-// resources come with later milestones (see docs/plans/).
+// So far there is one backend, "js": the CPU. GPU backends and remote resources come with
+// later milestones (see docs/plans/).
 
 import { listDTypes } from "../core/dtype.js";
+import { notImplemented as notYet } from "../errors.js";
 import js from "./js/index.js";
 
-// The backend modules that exist in this version, by name. Each implements the backend
-// interface (see "Backend interface" in docs/plans/core-architecture.md).
-const BACKENDS = new Map([[js.name, js]]);
-const AVAILABLE = [...BACKENDS.keys()];
+// The version of the backend interface this library speaks (see "Backend interface" in
+// docs/plans/core-architecture.md).
+const INTERFACE_VERSION = 1;
 
-// id -> { id, backend, device }
+// The backend modules that exist in this version, by name, fastest first.
+const BACKENDS = new Map([[js.name, js]]);
+for (const backend of BACKENDS.values()) {
+    if (backend.interfaceVersion !== INTERFACE_VERSION) {
+        throw new Error(`Backend "${backend.name}" implements backend interface ${backend.interfaceVersion}, but this version of GradWeaver needs ${INTERFACE_VERSION}.`);
+    }
+}
+
+// id -> { id, backend, device }. `device` is null while the device is being created.
 const resources = new Map();
 let generated = 0;
-
-function notYet(what) {
-    return new Error(`${what} is not implemented yet. See docs/plans/ for the milestones.`);
-}
+// The pending call of defaultResource(), so that calls made at the same time share it.
+let pendingDefault = null;
 
 // True if this runtime can use the backend.
 export async function isAvailable(backend) {
@@ -33,9 +39,15 @@ export async function addResource(options = {}) {
     if (typeof backend !== "string") {
         throw new TypeError("addResource() needs a \"backend\", e.g. \"js\" or \"auto\".");
     }
-    const chosen = backend === "auto" ? AVAILABLE[0] : backend;
-    if (!AVAILABLE.includes(chosen)) {
-        throw new Error(`Backend "${backend}" is not available. Available backends: ${AVAILABLE.join(", ")}.`);
+    const available = [];
+    for (const name of BACKENDS.keys()) {
+        if (await isAvailable(name)) {
+            available.push(name);
+        }
+    }
+    const chosen = backend === "auto" ? available[0] : backend;
+    if (!available.includes(chosen)) {
+        throw new Error(`Backend "${backend}" is not available. Available backends: ${available.join(", ")}.`);
     }
     if (id !== undefined && (typeof id !== "string" || id === "")) {
         throw new TypeError("A resource id must be a non-empty string.");
@@ -48,15 +60,23 @@ export async function addResource(options = {}) {
         generated++;
         resolved = `${chosen}_${generated}`;
     }
-    const device = await BACKENDS.get(chosen).createDevice({ "resource": resolved, "device": options.device, "options": options.options });
-    resources.set(resolved, { "id": resolved, "backend": chosen, device });
+    // The id is taken before the device exists, so that two calls made at the same time
+    // cannot both get it.
+    const record = { "id": resolved, "backend": chosen, "device": null };
+    resources.set(resolved, record);
+    try {
+        record.device = await BACKENDS.get(chosen).createDevice({ "resource": resolved, "device": options.device, "options": options.options });
+    } catch (error) {
+        resources.delete(resolved);
+        throw error;
+    }
     return resolved;
 }
 
 // Frees a resource. Models that use it can no longer run.
 export async function removeResource(id) {
     const resource = resources.get(id);
-    if (!resource) {
+    if (!resource?.device) {
         throw new Error(`Unknown resource "${id}".`);
     }
     resources.delete(id);
@@ -64,13 +84,13 @@ export async function removeResource(id) {
 }
 
 export function listResources() {
-    return [...resources.values()].map(({ id, backend, device }) => ({ id, backend, "features": [...device.features], "dtypes": listDTypes() }));
+    return [...resources.values()].filter((resource) => resource.device).map(({ id, backend, device }) => ({ id, backend, "features": [...device.features], "dtypes": listDTypes() }));
 }
 
 // For the model: the resource with this id.
 export function getResource(id) {
     const resource = resources.get(id);
-    if (!resource) {
+    if (!resource?.device) {
         throw new Error(`Unknown resource "${id}". Add it first with gw.backend.addResource().`);
     }
     return resource;
@@ -79,11 +99,14 @@ export function getResource(id) {
 // For the model: the id of a "js" resource, adding one if there is none.
 export async function defaultResource() {
     for (const resource of resources.values()) {
-        if (resource.backend === "js") {
+        if (resource.backend === "js" && resource.device) {
             return resource.id;
         }
     }
-    return addResource({ "id": resources.has("js") ? undefined : "js", "backend": "js" });
+    pendingDefault ??= addResource({ "id": resources.has("js") ? undefined : "js", "backend": "js" }).finally(() => {
+        pendingDefault = null;
+    });
+    return pendingDefault;
 }
 
 // Distributed computing (milestone 8).

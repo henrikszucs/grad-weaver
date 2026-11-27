@@ -34,6 +34,9 @@ async function build() {
                 // Nothing is written by Rollup; `file` only makes source map paths relative to dist/.
                 "file": path.join(DIST, target.file),
                 "format": target.format,
+                // The entry has a default export and named ones. In CommonJS the named ones are the
+                // properties of what require() returns, and the default is its "default" property.
+                "exports": "named",
                 "sourcemap": true
             });
 

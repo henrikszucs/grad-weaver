@@ -11,6 +11,7 @@ export { Layer };
 // A model input. Passes its value through unchanged.
 export class Input extends Layer {
     static typeName = "input";
+    static inputCount = 1;
 
     constructor(options = {}) {
         if (options.shape === undefined) {
@@ -27,6 +28,7 @@ export class Input extends Layer {
 // Turns each sample into one row of values: [batch, a, b, ...] becomes [batch, a * b * ...].
 export class Flatten extends Layer {
     static typeName = "flatten";
+    static inputCount = 1;
 
     call([x], ops) {
         return ops.reshape(x, [BATCH, sizeOf(x.shape.slice(1))]);
@@ -36,6 +38,7 @@ export class Flatten extends Layer {
 // A fully connected layer: activation(x * kernel + bias).
 export class Dense extends Layer {
     static typeName = "dense";
+    static inputCount = 1;
 
     /**
      * @param options the layer options, and

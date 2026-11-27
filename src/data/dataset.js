@@ -7,7 +7,7 @@
 
 import { getDType } from "../core/dtype.js";
 import { formatShape, sameShape, sizeOf } from "../core/graph/shape.js";
-import { Random } from "../core/random.js";
+import { Random, requireSeed } from "../core/random.js";
 import { Tensor, VALUES } from "../core/tensor.js";
 
 // For the model: an async iterator over the batches of one epoch.
@@ -51,6 +51,15 @@ function disposeSample(sample) {
     [...sample.x, ...sample.y].forEach((tensor) => tensor.dispose());
 }
 
+// A sample is used by the cache and by every batch that is being built from it. It is
+// disposed when the last of them lets go: `pins` counts the batches, `cached` is the cache.
+function unpin(sample) {
+    sample.pins--;
+    if (sample.pins === 0 && !sample.cached) {
+        disposeSample(sample);
+    }
+}
+
 // Stacks the k-th tensor of every sample into one tensor with a leading batch dimension.
 function stack(samples, part, index) {
     const first = samples[0][part][index];
@@ -65,6 +74,31 @@ function stack(samples, part, index) {
         values.set(position === 0 ? firstValues : tensor[VALUES], position * size);
     });
     return new Tensor(values, [samples.length, ...first.shape], { "dtype": first.dtype });
+}
+
+// Stacks every tensor of the samples: { x: [Tensor], y: [Tensor] }. Nothing is left behind
+// if a sample does not fit the others.
+function stackAll(samples) {
+    const made = [];
+    try {
+        const result = {};
+        for (const part of ["x", "y"]) {
+            const count = samples[0][part].length;
+            const odd = samples.find((sample) => sample[part].length !== count);
+            if (odd) {
+                throw new RangeError(`Samples of one dataset must have the same number of tensors, but "${part}" has ${count} in one sample and ${odd[part].length} in another.`);
+            }
+            result[part] = samples[0][part].map((_, index) => {
+                const tensor = stack(samples, part, index);
+                made.push(tensor);
+                return tensor;
+            });
+        }
+        return result;
+    } catch (error) {
+        made.forEach((tensor) => tensor.dispose());
+        throw error;
+    }
 }
 
 export class Dataset {
@@ -91,11 +125,12 @@ export class Dataset {
         if (typeof loader !== "function") {
             throw new TypeError("A Dataset needs a loader function: async (definition) => ({ x, y }).");
         }
-        const { seed = 0, cacheMemory = 0, batch = 1, shuffle = false, dropRemainder = false, concurrency = 1 } = options;
-        if (!Number.isInteger(seed)) {
-            throw new TypeError("Dataset option \"seed\" must be an integer.");
+        if (options === null || typeof options !== "object") {
+            throw new TypeError("Dataset options must be an object.");
         }
-        if (!(cacheMemory >= 0)) {
+        const { seed = 0, cacheMemory = 0, batch = 1, shuffle = false, dropRemainder = false, concurrency = 1 } = options;
+        requireSeed(seed, "Dataset option \"seed\"");
+        if (typeof cacheMemory !== "number" || !(cacheMemory >= 0)) {
             throw new TypeError("Dataset option \"cacheMemory\" must be a number of bytes, 0 or more.");
         }
         this.#loader = loader;
@@ -122,7 +157,8 @@ export class Dataset {
 
     /**
      * Moves a random share of the definitions added so far into a new dataset and returns it.
-     * The choice follows the seed. The new dataset has the same loader and options.
+     * The choice follows the seed. The new dataset has the same loader and options, so each
+     * of the two may cache up to `cacheMemory` bytes.
      */
     split(ratio) {
         if (!(ratio >= 0 && ratio <= 1)) {
@@ -142,12 +178,17 @@ export class Dataset {
     }
 
     // Frees the cached samples. The dataset can still be used; samples are loaded again.
+    // A sample that a batch is being built from right now is freed when that batch is done.
     dispose() {
         for (const entry of this.#entries) {
-            if (entry.sample) {
-                disposeSample(entry.sample);
+            const { sample } = entry;
+            if (sample) {
                 entry.sample = null;
                 entry.bytes = 0;
+                sample.cached = false;
+                if (sample.pins === 0) {
+                    disposeSample(sample);
+                }
             }
         }
         this.#cachedBytes = 0;
@@ -169,41 +210,49 @@ export class Dataset {
             if (entries.length < batch && dropRemainder) {
                 return;
             }
-            const loaded = await this.#loadAll(entries);
-            const samples = loaded.map((item) => item.sample);
+            const samples = await this.#loadAll(entries);
+            let stacked;
             try {
-                const x = samples[0].x.map((_, index) => stack(samples, "x", index));
-                const y = samples[0].y.map((_, index) => stack(samples, "y", index));
-                yield {
-                    x,
-                    y,
-                    "size": samples.length,
-                    "dispose": () => [...x, ...y].forEach((tensor) => tensor.dispose())
-                };
+                stacked = stackAll(samples);
             } finally {
-                // Samples that did not fit the cache are only needed until they are stacked.
-                loaded.filter((item) => !item.cached).forEach((item) => disposeSample(item.sample));
+                // Samples are only needed until they are stacked; the cache keeps its own.
+                samples.forEach(unpin);
             }
+            const { x, y } = stacked;
+            yield {
+                x,
+                y,
+                "size": samples.length,
+                "dispose": () => [...x, ...y].forEach((tensor) => tensor.dispose())
+            };
         }
     }
 
     // Loads the samples of some entries, at most `concurrency` at a time, in their order.
+    // Each sample is pinned for the caller, who unpins it when done.
     async #loadAll(entries) {
         const results = new Array(entries.length);
         let next = 0;
+        let failed = false;
         const worker = async () => {
-            while (next < entries.length) {
+            // After a failure, the loader is not called for the entries that are left.
+            while (next < entries.length && !failed) {
                 const index = next++;
-                results[index] = await this.#load(entries[index]);
+                try {
+                    results[index] = await this.#load(entries[index]);
+                } catch (error) {
+                    failed = true;
+                    throw error;
+                }
             }
         };
         const workers = Array.from({ "length": Math.min(this.#options.concurrency, entries.length) }, worker);
         try {
             await Promise.all(workers);
         } catch (error) {
-            // Wait for the other loader calls to settle, then free what they produced.
+            // Wait for the loader calls that are still running, then free what was produced.
             await Promise.allSettled(workers);
-            results.filter((item) => item && !item.cached).forEach((item) => disposeSample(item.sample));
+            results.filter(Boolean).forEach(unpin);
             throw error;
         }
         return results;
@@ -211,7 +260,8 @@ export class Dataset {
 
     async #load(entry) {
         if (entry.sample) {
-            return { "sample": entry.sample, "cached": true };
+            entry.sample.pins++;
+            return entry.sample;
         }
         let raw;
         try {
@@ -222,14 +272,31 @@ export class Dataset {
         if (raw === null || typeof raw !== "object") {
             throw new TypeError(`The loader must return { x, y }, but returned ${String(raw)} (definition: ${describe(entry.definition)}).`);
         }
-        const sample = { "x": tensorList(raw.x, "x", entry.definition), "y": tensorList(raw.y, "y", entry.definition) };
+        let sample;
+        try {
+            sample = { "x": tensorList(raw.x, "x", entry.definition), "y": tensorList(raw.y, "y", entry.definition), "pins": 1, "cached": false };
+        } catch (error) {
+            // The dataset owns what the loader returned, also when it cannot use it.
+            [raw.x, raw.y].flat().forEach((item) => {
+                if (item instanceof Tensor) {
+                    item.dispose();
+                }
+            });
+            throw error;
+        }
+        if (entry.sample) {
+            // Another pass over the dataset loaded and cached this entry in the meantime.
+            disposeSample(sample);
+            entry.sample.pins++;
+            return entry.sample;
+        }
         const bytes = sampleBytes(sample);
         if (this.#cachedBytes + bytes <= this.#options.cacheMemory) {
+            sample.cached = true;
             entry.sample = sample;
             entry.bytes = bytes;
             this.#cachedBytes += bytes;
-            return { sample, "cached": true };
         }
-        return { sample, "cached": false };
+        return sample;
     }
 }

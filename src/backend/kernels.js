@@ -8,6 +8,29 @@ import { getOp } from "../ops/registry.js";
 // backend -> op -> [kernel]
 const registry = new Map();
 const names = new Set();
+// backend -> its kernel generator
+const generators = new Map();
+
+/**
+ * Registers the kernel generator of a backend: what turns a fused group of element-wise
+ * instructions into one kernel (see core/compiler/fusion.js).
+ * - canGenerate():                  false if this runtime cannot run generated code
+ * - canEmit(instruction, program):  true if the generator has code for an instruction
+ * - emit(group, values, shapes):    returns { run(inputs, outputs), source }
+ */
+export function registerGenerator(backend, generator) {
+    for (const method of ["canGenerate", "canEmit", "emit"]) {
+        if (typeof generator?.[method] !== "function") {
+            throw new TypeError(`The kernel generator of backend "${backend}" needs a ${method}() function.`);
+        }
+    }
+    generators.set(backend, generator);
+}
+
+// The kernel generator of a backend, or null if it has none.
+export function getGenerator(backend) {
+    return generators.get(backend) ?? null;
+}
 
 // A dtype entry of a kernel: what it takes as stored, and what it calculates and sums in.
 // A plain name means the kernel calculates natively in that dtype.
@@ -54,6 +77,9 @@ export function registerKernel(definition) {
     if (typeof create !== "function") {
         throw new TypeError(`Kernel "${name}" needs a create(node, device) function.`);
     }
+    if (typeof cost !== "function" || (supports !== null && typeof supports !== "function")) {
+        throw new TypeError(`Kernel "${name}": "cost" and "supports" must be functions.`);
+    }
     const kernel = Object.freeze({
         op,
         backend,
@@ -91,6 +117,13 @@ export function computeDType(kernel, dtype) {
     return resolved.packed ? resolved.widen : resolved.name;
 }
 
+// True if a kernel handles results of this dtype and the device has what the kernel requires.
+// Says nothing about shapes: that is the kernel's `supports`.
+export function kernelUsable(kernel, dtype, device) {
+    return (kernel.dtypes === null || kernel.dtypes.some((entry) => entry.storage === dtype))
+        && kernel.requires.every((feature) => device.features.has(feature));
+}
+
 /**
  * Picks the kernel for a node: among the kernels of the backend that handle the node's dtype,
  * whose required features the device has and whose `supports` accepts the node, the one with
@@ -101,8 +134,7 @@ export function computeDType(kernel, dtype) {
  */
 export function selectKernel(node, backend, device, overrides = {}) {
     const all = listKernels(backend, node.op);
-    const candidates = all.filter((kernel) => (kernel.dtypes === null || kernel.dtypes.some((entry) => entry.storage === node.output.dtype))
-        && kernel.requires.every((feature) => device.features.has(feature))
+    const candidates = all.filter((kernel) => kernelUsable(kernel, node.output.dtype, device)
         && (kernel.supports === null || kernel.supports(node, device)));
 
     const forced = overrides[node.op];
@@ -119,8 +151,10 @@ export function selectKernel(node, backend, device, overrides = {}) {
     let best = null;
     let bestCost = Infinity;
     for (const kernel of [...candidates].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-        const estimate = kernel.cost(node, device);
-        if (estimate < bestCost) {
+        // An estimate that is not a number counts as the worst one, so a kernel is always found.
+        const given = kernel.cost(node, device);
+        const estimate = typeof given === "number" && !Number.isNaN(given) ? given : Infinity;
+        if (best === null || estimate < bestCost) {
             best = kernel;
             bestCost = estimate;
         }

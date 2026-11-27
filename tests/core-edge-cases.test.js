@@ -1,0 +1,245 @@
+// Edge cases of the data layer: dtypes, tensors, random numbers and datasets.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import gw from "../src/index.js";
+import { castValues, getDType, hasDType, inferDType, listDTypes, promote } from "../src/core/dtype.js";
+import { hashString, philox, Random } from "../src/core/random.js";
+import { Tensor } from "../src/core/tensor.js";
+import { BATCHES } from "../src/data/dataset.js";
+import { evaluate, newGraph } from "./helpers.js";
+
+const { Dataset } = gw.data;
+
+// --- Tensors ----------------------------------------------------------------------------------
+
+test("fromBytes copies a Node Buffer, whose slice() would be a view", async () => {
+    const before = gw.memory().bytes.host;
+    // A small Buffer lives in a shared pool of 8 KB.
+    const pooled = Buffer.from(new Uint8Array(new Float32Array([1]).buffer));
+    using one = Tensor.fromBytes(pooled, [1], "float32");
+    assert.deepEqual(Array.from(await one.data()), [1]);
+    assert.equal(gw.memory().bytes.host, before + 4);
+
+    const own = Buffer.alloc(2);
+    own[0] = 0x21;
+    using nibbles = Tensor.fromBytes(own, [4], "int4");
+    own[0] = 0x77;
+    assert.deepEqual(Array.from(await nibbles.data()), [1, 2, 0, 0]);
+
+    // A Buffer is a Uint8Array, also where the dtype is inferred.
+    using inferred = new Tensor(Buffer.from([1, 2]), [2]);
+    assert.equal(inferred.dtype, "uint8");
+    assert.equal(inferDType(Buffer.from([1])).name, "uint8");
+});
+
+test("a bool tensor holds 0 and 1, whatever it is made from", async () => {
+    using fromTyped = new Tensor(Uint8Array.of(0, 5, 255), [3], { "dtype": "bool" });
+    assert.deepEqual(Array.from(await fromTyped.data()), [0, 1, 1]);
+    using fromBytes = Tensor.fromBytes(Uint8Array.of(0, 5), [2], "bool");
+    assert.deepEqual(Array.from(await fromBytes.data()), [0, 1]);
+    assert.deepEqual(Array.from(await fromBytes.data("int32")), [0, 1]);
+
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [3], "bool");
+    const [same, counted] = await evaluate(graph, [ops.cast(x, "bool"), ops.add(x, x)], { "feeds": { "x": [Uint8Array.of(2, 0, 1), [3], "bool"] } });
+    assert.deepEqual(same.values, [1, 0, 1]);
+    assert.deepEqual(counted.values, [2, 0, 2]);
+});
+
+test("plain arrays must hold numbers", () => {
+    assert.throws(() => new Tensor([[1, 2]], [1]), /element 0 is an array \(values are given flat, with a shape\)/);
+    assert.throws(() => new Tensor([1, "2"], [2]), /element 1 is string/);
+    assert.throws(() => new Tensor([1, undefined], [2], { "dtype": "int4" }), /element 1 is undefined/);
+    const { ops } = newGraph();
+    assert.throws(() => ops.constant([[1, 2], [3, 4]]), /A constant must hold numbers/);
+});
+
+// --- Dtypes -----------------------------------------------------------------------------------
+
+test("two names for one layout do not widen when they are mixed", () => {
+    assert.equal(promote("fp4_e2m1", "float4_e2m1"), "fp4_e2m1");
+    assert.equal(promote("float8_e4m3_nan", "fp8_e4m3"), "float8_e4m3_nan");
+    assert.equal(promote("bfloat16", "float16_e8m7_ieee"), "bfloat16");
+    assert.equal(promote("fp8_e5m2", "float8_e5m2_ieee"), "fp8_e5m2");
+    // Different layouts still widen.
+    assert.equal(promote("fp4_e2m1", "fp8_e4m3"), "float32");
+    assert.equal(promote("float8_e4m3", "fp8_e4m3"), "float32");
+});
+
+test("a layout has one name: no leading zeros", () => {
+    assert.equal(hasDType("float08_e04m03"), false);
+    assert.equal(hasDType("float8_e4m03"), false);
+    assert.throws(() => getDType("float08_e4m3"), /Unknown dtype/);
+    assert.equal(hasDType("float8_e7m0"), true);
+});
+
+test("asking whether a dtype exists does not create it", () => {
+    assert.equal(hasDType("int27"), true);
+    assert.equal(hasDType("float11_e4m6_nan"), true);
+    assert.ok(!listDTypes().includes("int27"));
+    assert.ok(!listDTypes().includes("float11_e4m6_nan"));
+    getDType("int27");
+    assert.ok(listDTypes().includes("int27"));
+});
+
+test("packed integers saturate, however large an intermediate result gets", async () => {
+    const { graph, ops } = newGraph();
+    const row = ops.input("row", [1, 3], "uint15");
+    const column = ops.input("column", [3, 1], "uint15");
+    const many = ops.input("many", [70000], "uint13");
+    const wide = ops.input("wide", [2], "int10");
+    const feeds = {
+        "row": [[32767, 32767, 32767], [1, 3], "uint15"],
+        "column": [[32767, 32767, 32767], [3, 1], "uint15"],
+        "many": [new Array(70000).fill(8191), [70000], "uint13"],
+        "wide": [[-512, -512], [2], "int10"]
+    };
+    const [product, sum, negative] = await evaluate(graph, [ops.matmul(row, column), ops.reduceSum(many), ops.reduceSum(wide)], { feeds });
+    assert.deepEqual(product.values, [32767]);
+    assert.deepEqual(sum.values, [8191]);
+    assert.deepEqual(negative.values, [-512]);
+    assert.equal(getDType("int4").array, Float64Array);
+});
+
+test("the NaN of an IEEE layout is the quiet NaN", async () => {
+    using half = new Tensor([NaN], [1], { "dtype": "float16_e5m10_ieee" });
+    assert.deepEqual(Array.from(await half.bytes()), [0x00, 0x7e]);
+    using brain = new Tensor([NaN], [1], { "dtype": "bfloat16" });
+    assert.deepEqual(Array.from(await brain.bytes()), [0xc0, 0x7f]);
+    using small = new Tensor([NaN], [1], { "dtype": "fp8_e5m2" });
+    assert.deepEqual(Array.from(await small.bytes()), [0x7e]);
+    assert.ok(Number.isNaN((await brain.data())[0]));
+});
+
+test("codebooks: levels are checked as float32, and generated names cannot be confused", () => {
+    const { Codebook } = gw.dtypes;
+    assert.throws(() => new Codebook({ "levels": [0, 1e39] }), /finite numbers/);
+    assert.throws(() => new Codebook({ "levels": [0, "1"] }), /finite numbers/);
+    assert.throws(() => new Codebook({ "levels": new Array(65537).fill(0) }), /at most 65536 levels/);
+
+    const first = new Codebook({ "levels": [-2, 0.25, 7] });
+    const again = new Codebook({ "levels": [-2, 0.25, 7] });
+    assert.equal(again.name, first.name);
+    assert.deepEqual(again.levels, [-2, 0.25, 7]);
+    assert.ok(Object.isFrozen(again.levels));
+    // The levels of the dtype are float32 values.
+    assert.deepEqual(new Codebook({ "levels": [0.1] }).levels, [Math.fround(0.1)]);
+    assert.deepEqual(Array.from(castValues([0.2], new Codebook({ "levels": [0.1, 5] }))), [Math.fround(0.1)]);
+});
+
+test("dtype descriptions are not constructed directly", () => {
+    assert.throws(() => new gw.dtypes.DType(), /gw.dtypes.Integer, Float or Codebook/);
+});
+
+// --- Random -----------------------------------------------------------------------------------
+
+test("seeds are unsigned 32-bit integers", () => {
+    for (const seed of [1.7, -1, 2 ** 32, "7", NaN]) {
+        assert.throws(() => new Random(seed), /integer from 0 to 4294967295/, String(seed));
+    }
+    assert.throws(() => new Dataset(async () => ({}), { "seed": 2 ** 40 }), /"seed" must be an integer from 0/);
+    assert.throws(() => new Dataset(async () => ({}), { "cacheMemory": "5" }), /"cacheMemory"/);
+    assert.throws(() => new gw.initializers.HeNormal({ "seed": "x" }), /"seed" must be an integer from 0/);
+    assert.equal(new gw.initializers.HeNormal({ "seed": 4294967295 }).seed, 4294967295);
+});
+
+test("the sequence of a stream is fixed: blocks in order, each handed out last word first", () => {
+    const random = new Random(7, "sequence");
+    const drawn = Array.from({ "length": 9 }, () => random.uint32());
+    const again = new Random(7, "sequence");
+    assert.deepEqual(Array.from({ "length": 9 }, () => again.uint32()), drawn);
+    // Other backends must produce the same numbers, so the rule is pinned: the block function
+    // (checked against the published vectors in random.test.js) with the block number as
+    // the counter, and the seed and the hashed name as the key.
+    const key = [7, hashString("sequence")];
+    const blocks = [0, 1, 2].map((block) => philox([block, 0, 0, 0], key));
+    assert.deepEqual(drawn, blocks.flatMap((block) => [...block].reverse()).slice(0, 9));
+});
+
+// --- Datasets ---------------------------------------------------------------------------------
+
+const scalar = (value) => new Tensor([value], [1]);
+
+async function drain(dataset) {
+    const sizes = [];
+    for await (const batch of dataset[BATCHES]()) {
+        sizes.push(batch.size);
+        batch.dispose();
+    }
+    return sizes;
+}
+
+test("a dataset frees every tensor when a batch cannot be built", async () => {
+    const before = gw.memory().tensors;
+
+    // "x" stacks, "y" does not: the stacked "x" must not stay behind.
+    const uneven = new Dataset(async (n) => ({ "x": scalar(n), "y": new Tensor(new Array(n).fill(0), [n]) }), { "batch": 2 });
+    uneven.add(1, 2);
+    await assert.rejects(drain(uneven), /same shapes and dtypes/);
+    assert.equal(gw.memory().tensors, before);
+
+    // A sample with more tensors than the first one.
+    const growing = new Dataset(async (n) => ({ "x": n === 1 ? scalar(1) : [scalar(2), scalar(3)], "y": scalar(0) }), { "batch": 2 });
+    growing.add(1, 2);
+    await assert.rejects(drain(growing), /same number of tensors, but "x" has 1 in one sample and 2 in another/);
+    assert.equal(gw.memory().tensors, before);
+
+    // A sample that is not { x, y } of tensors: the tensor it does hold is freed.
+    const broken = new Dataset(async (n) => ({ "x": scalar(n), "y": 5 }));
+    broken.add(1);
+    await assert.rejects(drain(broken), /"y" is not/);
+    assert.equal(gw.memory().tensors, before);
+});
+
+test("after a loader fails, the entries that are left are not loaded", async () => {
+    let calls = 0;
+    const dataset = new Dataset(async (n) => {
+        calls++;
+        if (n === 0) {
+            throw new Error("no such file");
+        }
+        return { "x": scalar(n), "y": scalar(n) };
+    }, { "batch": 50, "concurrency": 2 });
+    dataset.add(...Array.from({ "length": 50 }, (_, index) => index));
+    const before = gw.memory().tensors;
+    await assert.rejects(drain(dataset), /no such file/);
+    assert.ok(calls <= 3, `${calls} loader calls`);
+    assert.equal(gw.memory().tensors, before);
+});
+
+test("two passes over a cached dataset at once do not leak or count twice", async () => {
+    const before = gw.memory().tensors;
+    const dataset = new Dataset(async (n) => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        return { "x": scalar(n), "y": scalar(n) };
+    }, { "cacheMemory": 16 });
+    dataset.add(1, 2);
+    assert.deepEqual(await Promise.all([drain(dataset), drain(dataset)]), [[1, 1], [1, 1]]);
+    // Both samples are cached once: 2 samples of 2 tensors.
+    assert.equal(gw.memory().tensors, before + 4);
+    // The budget of 16 bytes holds exactly these two; nothing was counted twice.
+    assert.deepEqual(await drain(dataset), [1, 1]);
+    dataset.dispose();
+    assert.equal(gw.memory().tensors, before);
+});
+
+test("disposing a dataset while a batch is being built does not break that batch", async () => {
+    const before = gw.memory().tensors;
+    let dataset = null;
+    let loaded = 0;
+    dataset = new Dataset(async (n) => {
+        loaded++;
+        if (loaded === 4) {
+            // The first sample of this batch comes from the cache; free the cache now.
+            dataset.dispose();
+        }
+        return { "x": scalar(n), "y": scalar(n) };
+    }, { "batch": 2, "cacheMemory": 8 });
+    dataset.add(1, 2);
+    assert.deepEqual(await drain(dataset), [2]);   // caches sample 1; sample 2 does not fit
+    assert.deepEqual(await drain(dataset), [2]);   // loader call 3
+    assert.deepEqual(await drain(dataset), [2]);   // loader call 4 disposes the cache meanwhile
+    dataset.dispose();
+    assert.equal(gw.memory().tensors, before);
+});

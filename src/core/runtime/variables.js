@@ -12,7 +12,7 @@ function initialValues(variable) {
     if (variable.initializer) {
         // Each variable draws from its own stream, named after it, so starting weights do not
         // depend on the order in which variables are created.
-        values = variable.initializer.initialize([...variable.shape], new Random(variable.initializer.seed, variable.name));
+        values = variable.initializer.initialize([...variable.shape], new Random(variable.initializer.seed, variable.seedName));
     } else if (variable.initialValue !== null) {
         values = variable.initialValue;
     } else {
@@ -39,6 +39,10 @@ export class VariableStore {
     // The current values, not a copy: they must not be changed.
     get(name) {
         const variable = this.#graph.getVariable(name);
+        if (!this.#values.has(name)) {
+            // Declared after the store was created: it starts from its initial value too.
+            this.#values.set(name, initialValues(variable));
+        }
         return { "data": this.#values.get(name), "shape": variable.shape, "dtype": variable.dtype };
     }
 

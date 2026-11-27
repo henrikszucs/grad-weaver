@@ -1,6 +1,7 @@
 // Runs against the built bundles in dist/, which is what users get. The other tests import
 // the sources, so they cannot see what the build changes (it shortens names, for one).
-// Skipped if dist/ does not exist: run "npm run build" first. CI builds before testing.
+// "npm test" builds first, so the bundles are current. Run on its own without a build
+// ("node --test tests/dist.test.js" in a fresh checkout), this file is skipped.
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -74,4 +75,16 @@ test("the package name resolves to the bundles", { skip }, async () => {
     const { "default": gw } = await import("gradweaver");
     assert.equal(typeof gw.model.create, "function");
     assert.equal(typeof createRequire(import.meta.url)("gradweaver").model.create, "function");
+});
+
+test("every namespace is a named export too, as the declarations say", { skip }, async () => {
+    const names = ["version", "memory", "backend", "data", "dtypes", "ops", "activations", "initializers", "layers", "losses", "metrics", "optimizers", "model", "errors"];
+    const esm = await import("gradweaver");
+    const cjs = createRequire(import.meta.url)("gradweaver");
+    assert.deepEqual(Object.keys(esm).sort(), [...names, "default"].sort());
+    for (const name of names) {
+        assert.equal(esm[name], esm.default[name], name);
+        assert.equal(cjs[name], cjs.default[name], name);
+    }
+    assert.equal(typeof cjs.default.layers.Dense, "function");
 });

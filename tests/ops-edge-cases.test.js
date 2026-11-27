@@ -1,0 +1,315 @@
+// Edge cases of ops, gradients, the graph and its serialization.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import gw from "../src/index.js";
+import { gradients } from "../src/core/compiler/autodiff.js";
+import { BATCH } from "../src/core/graph/batch.js";
+import { deserializeGraph, hashGraph, serializeGraph } from "../src/core/graph/serialize.js";
+import { run } from "../src/core/runtime/interpreter.js";
+import { VariableStore } from "../src/core/runtime/variables.js";
+import { Tensor } from "../src/core/tensor.js";
+import { defineOp, listOps } from "../src/ops/registry.js";
+import { assertClose, evaluate, newGraph } from "./helpers.js";
+
+// --- Gradients --------------------------------------------------------------------------------
+
+test("gradients exist when the batch dimension is not the first one", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3], "float64");
+    const feeds = { "x": [[1, 2, 3, 4, 5, 6], [2, 3], "float64"] };
+
+    // A reduction of a transposed value: its gradient is reshaped from [batch] to [1, batch].
+    const reduced = ops.reduceSum(ops.mul(ops.reduceSum(ops.transpose(x), [0]), 10));
+    // Broadcasting against a tensor with more dimensions: [5, batch, 3] is summed to [1, batch, 3].
+    const broadcast = ops.reduceSum(ops.add(x, ops.constant(new Float64Array(15), [5, 1, 3])));
+    const [fromReduced, fromBroadcast] = gradients(graph, ops, reduced, [x]).concat(gradients(graph, ops, broadcast, [x]));
+    assert.deepEqual(fromReduced.shape, [BATCH, 3]);
+    const [first, second] = await evaluate(graph, [fromReduced, fromBroadcast], { feeds });
+    assert.deepEqual(first.values, [10, 10, 10, 10, 10, 10]);
+    assert.deepEqual(second.values, [5, 5, 5, 5, 5, 5]);
+});
+
+test("reshape may regroup dimensions on either side of the batch, but not across it", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2, 3]);
+    assert.deepEqual(ops.reshape(x, [1, BATCH, 6]).shape, [1, BATCH, 6]);
+    assert.deepEqual(ops.reshape(ops.reshape(x, [1, BATCH, 3, 2]), [BATCH, 6]).shape, [BATCH, 6]);
+    assert.throws(() => ops.reshape(x, [2, BATCH, 3]), /batch dimension must stay between the same elements/);
+    assert.throws(() => ops.reshape(x, [6]), /must stay a dimension of its own/);
+});
+
+test("the gradient of a matmul whose inner dimension is the batch (a Gram matrix)", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2], "float64");
+    const weights = ops.constant(new Float64Array([1, 2, 3, 4]), [2, 2]);
+    const loss = ops.reduceSum(ops.mul(ops.matmul(ops.transpose(x), x), weights));
+    const [gradient] = gradients(graph, ops, loss, [x]);
+    const values = [1, 2, 3, 4, 5, 6];
+    const [analytic] = await evaluate(graph, [gradient], { "feeds": { "x": [values, [3, 2], "float64"] } });
+
+    const lossAt = async (point) => (await evaluate(graph, [loss], { "feeds": { "x": [point, [3, 2], "float64"] } }))[0].values[0];
+    const numeric = [];
+    for (let i = 0; i < values.length; i++) {
+        const up = [...values];
+        const down = [...values];
+        up[i] += 1e-6;
+        down[i] -= 1e-6;
+        numeric.push((await lossAt(up) - await lossAt(down)) / 2e-6);
+    }
+    assertClose(analytic.values, numeric, 1e-6);
+});
+
+test("only what depends on a source is differentiated", () => {
+    const { graph, ops } = newGraph();
+    const features = ops.input("features", [BATCH, 3]);
+    const weight = graph.addVariable("weight", []);
+    // Work on input data alone: nothing here needs a gradient.
+    const gram = ops.reduceSum(ops.matmul(ops.transpose(features), features));
+    const loss = ops.mul(gram, ops.read(weight));
+    const before = graph.nodes.length;
+    const read = graph.nodes.find((node) => node.op === "read").outputs[0];
+    const [gradient] = gradients(graph, ops, loss, [read]);
+    assert.deepEqual(gradient.shape, []);
+    // The seed and one product, not a backward pass through the data.
+    assert.ok(graph.nodes.length - before <= 3, `${graph.nodes.length - before} nodes added`);
+});
+
+test("the first gradient is not rounded to the dtype of a narrow target", async () => {
+    const { graph, ops } = newGraph();
+    const coarse = new gw.dtypes.Codebook({ "levels": [-0.5, 0, 0.5] });
+    const x = ops.input("x", [2]);
+    const loss = ops.cast(ops.reduceSum(ops.mul(x, x)), coarse);
+    const [gradient] = gradients(graph, ops, loss, [x]);
+    assert.equal(gradient.dtype, "float32");
+    const [result] = await evaluate(graph, [gradient], { "feeds": { "x": [[1, 2], [2]] } });
+    assert.deepEqual(result.values, [2, 4]);
+});
+
+// --- Values -----------------------------------------------------------------------------------
+
+test("32-bit integers multiply exactly, modulo 2^32", async () => {
+    const { graph, ops } = newGraph();
+    const a = ops.input("a", [2], "int32");
+    const u = ops.input("u", [2], "uint32");
+    const m = ops.input("m", [1, 2], "int32");
+    const big = ops.input("big", [3], "int32");
+    const feeds = {
+        "a": [[2147483647, -2147483648], [2], "int32"],
+        "u": [[4294967295, 65537], [2], "uint32"],
+        "m": [[2147483647, 123456789], [1, 2], "int32"],
+        "big": [[2147483647, 2147483647, 2], [3], "int32"]
+    };
+    const [signed, unsigned, product, sum] = await evaluate(graph, [ops.mul(a, a), ops.mul(u, u), ops.matmul(m, ops.transpose(m)), ops.reduceSum(big)], { feeds });
+    assert.deepEqual(signed.values, [1, 0]);
+    assert.deepEqual(unsigned.values, [1, Number((65537n * 65537n) % (2n ** 32n))]);
+    assert.deepEqual(product.values, [Number(BigInt.asIntN(32, 2147483647n * 2147483647n + 123456789n * 123456789n))]);
+    assert.deepEqual(sum.values, [0]);
+});
+
+test("a plain number keeps a tensor's integer dtype only if that dtype holds it", async () => {
+    const { graph, ops } = newGraph();
+    const bytes = ops.input("bytes", [2], "uint8");
+    const ints = ops.input("ints", [2], "int32");
+    const nibbles = ops.input("nibbles", [2], "int4");
+    const halves = ops.input("halves", [2], "float16");
+    const feeds = {
+        "bytes": [[50, 200], [2], "uint8"],
+        "ints": [[1, 2], [2], "int32"],
+        "nibbles": [[7, 2], [2], "int4"],
+        "halves": [[1, 2], [2], "float16"]
+    };
+    const within = ops.add(bytes, 255);
+    const beyond = ops.add(bytes, 256);
+    const huge = ops.add(2 ** 31, ints);
+    const narrow = ops.add(nibbles, 1);
+    const scaled = ops.mul(halves, 1e6);
+    assert.equal(within.dtype, "uint8");
+    assert.equal(beyond.dtype, "float32");
+    assert.equal(huge.dtype, "float64");
+    assert.equal(narrow.dtype, "int4");
+    assert.equal(ops.add(nibbles, 8).dtype, "float32");
+    assert.equal(ops.mul(halves, 0.5).dtype, "float16");
+    assert.equal(scaled.dtype, "float32");
+
+    const [compared, added, large, saturated, product] = await evaluate(graph, [ops.greater(bytes, 300), beyond, huge, narrow, scaled], { feeds });
+    assert.deepEqual(compared.values, [0, 0]);
+    assert.deepEqual(added.values, [306, 456]);
+    assert.deepEqual(large.values, [2147483649, 2147483650]);
+    assert.deepEqual(saturated.values, [7, 3]);
+    assert.deepEqual(product.values, [1e6, 2e6]);
+});
+
+test("stopGradient keeps shape, dtype and values", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2], "int16");
+    const stopped = ops.stopGradient(x);
+    assert.deepEqual(stopped.shape, [BATCH, 2]);
+    assert.equal(stopped.dtype, "int16");
+    const [result] = await evaluate(graph, [stopped], { "feeds": { "x": [[1, -2, 3, -4], [2, 2], "int16"] } });
+    assert.deepEqual(result.values, [1, -2, 3, -4]);
+});
+
+test("a fetched value does not share memory with what was fed", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [2]);
+    const fed = new Float32Array([1, 2]);
+    using tensor = new Tensor(fed, [2]);
+    const results = run(graph, { "feeds": { "x": tensor }, "fetches": [x, ops.reshape(x, [1, 2])] });
+    fed[0] = 99;
+    for (const result of results) {
+        assert.deepEqual(Array.from(await result.data()), [1, 2]);
+        result.dispose();
+    }
+});
+
+// --- The graph --------------------------------------------------------------------------------
+
+test("a constant must fit its shape and dtype, wherever it comes from", () => {
+    const { graph } = newGraph();
+    const constant = (value, shape, dtype) => graph.addNode("constant", [], { value, shape, dtype });
+    assert.throws(() => constant(new Float32Array(2), [5], "float32"), /needs 5 values, but the constant has 2/);
+    assert.throws(() => constant(new Float32Array(2), [BATCH], "float32"), /cannot have a batch dimension/);
+    assert.throws(() => constant(new Float64Array(2), [2], "float32"), /needs its values in a Float32Array/);
+    assert.throws(() => constant(Uint8Array.of(5, 0), [2], "bool"), /values that the dtype cannot represent/);
+    assert.throws(() => constant(Float32Array.of(0.3, 100), [2], "fp4_e2m1"), /values that the dtype cannot represent/);
+    assert.equal(constant(Float32Array.of(0.5, -6), [2], "fp4_e2m1").length, 1);
+});
+
+test("null is not a value for an attribute that must be set", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [2, 3]);
+    assert.throws(() => ops.reshape(x, null), /attribute "shape" must be of type shape/);
+    assert.throws(() => ops.reduceSum(x, [0], null), /attribute "keepDims" must be of type bool/);
+    assert.throws(() => ops.cast(x, null), /attribute "dtype" must be of type dtype/);
+    assert.throws(() => ops.input(null, [2]), /non-empty name/);
+    // "axes" may be left unset: null means all axes.
+    assert.deepEqual(ops.reduceSum(x, null).shape, []);
+});
+
+test("a variable store knows variables that were declared after it was created", () => {
+    const { graph, ops } = newGraph();
+    graph.addVariable("first", [2], { "initialValue": [1, 2] });
+    const variables = new VariableStore(graph);
+    const late = graph.addVariable("late", [2], { "initialValue": [3, 4] });
+    const [result] = run(graph, { "fetches": [ops.read(late)], variables });
+    assert.deepEqual(Array.from(variables.get("late").data), [3, 4]);
+    result.dispose();
+    assert.throws(() => graph.addVariable("odd", [1], { "trainable": "yes" }), /"trainable" must be true or false/);
+});
+
+// --- Serialization ----------------------------------------------------------------------------
+
+// A graph that uses every op, with attributes of every type.
+function everyOp() {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2, 3]);
+    const flat = ops.reshape(x, [BATCH, 6]);
+    const weights = graph.addVariable("weights", [6, 2], { "trainable": false });
+    const product = ops.matmul(flat, ops.read(weights));
+    const mixed = ops.div(ops.sub(ops.add(product, 1), ops.mul(product, 2)), 3);
+    const bent = ops.log(ops.exp(ops.sqrt(ops.abs(ops.neg(ops.relu(mixed))))));
+    const chosen = ops.select(ops.greater(bent, 0), bent, ops.stopGradient(mixed));
+    const moved = ops.broadcastTo(ops.transpose(chosen, [1, 0]), [4, 2, BATCH]);
+    const size = ops.cast(ops.dim(x, 0), "float32");
+    const total = ops.mul(ops.reduceSum(moved, [0, 1], true), ops.reduceMean(ops.cast(moved, "fp8_e4m3"), null));
+    const special = ops.constant(new Float64Array([NaN, -0, Infinity]), [3], "float64");
+    const counter = graph.addVariable("counter", [], { "dtype": "int32" });
+    ops.assign(counter, ops.add(ops.read(counter), 1));
+    return { graph, "outputs": [ops.add(total, size), special] };
+}
+
+test("every op and attribute type survives a round trip", async () => {
+    const { graph, outputs } = everyOp();
+    const used = new Set(graph.nodes.map((node) => node.op));
+    assert.deepEqual(listOps().map((op) => op.name).filter((name) => !used.has(name) && !name.startsWith("test")), []);
+
+    const restored = deserializeGraph(JSON.parse(JSON.stringify(serializeGraph(graph))));
+    assert.equal(hashGraph(restored), hashGraph(graph));
+    assert.equal(restored.getVariable("weights").trainable, false);
+
+    const feeds = { "x": [Array.from({ "length": 12 }, (_, index) => index / 7 - 0.5), [2, 2, 3]] };
+    const restoredOutputs = outputs.map((output) => restored.nodes[output.node.id].outputs[0]);
+    const expected = await evaluate(graph, outputs, { feeds });
+    assert.deepEqual(await evaluate(restored, restoredOutputs, { feeds }), expected);
+});
+
+test("a saved graph carries its codebook dtypes", () => {
+    const { graph, ops } = newGraph();
+    const coarse = new gw.dtypes.Codebook({ "levels": [-1, 0, 1], "name": "test_saved_codebook" });
+    ops.cast(ops.input("x", [2]), coarse);
+    const data = JSON.parse(JSON.stringify(serializeGraph(graph)));
+    assert.deepEqual(data.dtypes, [{ "name": "test_saved_codebook", "bits": 2, "levels": [-1, 0, 1] }]);
+    assert.equal(deserializeGraph(data).nodes.at(-1).outputs[0].dtype, "test_saved_codebook");
+
+    // Read where the dtype does not exist yet: it is defined from the data.
+    const renamed = JSON.parse(JSON.stringify(data).replaceAll("test_saved_codebook", "test_restored_codebook"));
+    assert.equal(deserializeGraph(renamed).nodes.at(-1).outputs[0].dtype, "test_restored_codebook");
+    assert.deepEqual(new gw.dtypes.Codebook({ "levels": [-1, 0, 1] }).levels, [-1, 0, 1]);
+    // The same name with other levels is a different dtype, which is refused.
+    const changed = structuredClone(data);
+    changed.dtypes[0].levels = [-1, 0, 2];
+    assert.throws(() => deserializeGraph(changed), /defines dtype "test_saved_codebook" differently/);
+});
+
+test("a graph saved with an older version of an op still loads", () => {
+    const definition = { "name": "testVersioned", "inputs": ["x"], "shape": ([x]) => x, "dtype": ([x]) => x };
+    defineOp({ ...definition, "version": 1 });
+    const { graph, ops } = newGraph();
+    graph.addNode("testVersioned", [ops.input("x", [2])]);
+    const saved = serializeGraph(graph);
+    defineOp({ ...definition, "version": 2, "dtype": () => "float64" });
+
+    const restored = deserializeGraph(saved);
+    assert.equal(restored.nodes.at(-1).version, 1);
+    assert.equal(restored.nodes.at(-1).outputs[0].dtype, "float32");
+    // New nodes use the newest version.
+    assert.equal(graph.addNode("testVersioned", [graph.inputs.get("x")])[0].dtype, "float64");
+});
+
+test("data cannot smuggle anything into a graph", () => {
+    const { graph, ops } = newGraph();
+    graph.addVariable("weights", [2]);
+    ops.mul(ops.input("x", [2]), ops.constant([1, 2]));
+    const data = () => JSON.parse(JSON.stringify(serializeGraph(graph)));
+    const broken = (change, pattern) => {
+        const changed = data();
+        change(changed);
+        assert.throws(() => deserializeGraph(changed), pattern);
+    };
+    const constant = (changed) => changed.nodes.find((node) => node.op === "constant");
+
+    for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+        broken((changed) => {
+            changed.nodes.at(-1).op = name;
+        }, /Unknown op/);
+    }
+    broken((changed) => {
+        changed.nodes.at(-1).attrs = JSON.parse("{\"__proto__\": 1}");
+    }, /has no attribute "__proto__"/);
+    broken((changed) => {
+        constant(changed).attrs.shape = [5];
+    }, /needs 5 values, but the constant has 2/);
+    broken((changed) => {
+        constant(changed).attrs.shape = ["batch"];
+    }, /cannot have a batch dimension/);
+    broken((changed) => {
+        constant(changed).attrs.value.bytes = constant(changed).attrs.value.bytes.slice(0, 8);
+    }, /not a whole number of elements/);
+    broken((changed) => {
+        constant(changed).attrs.value = [1, 2];
+    }, /must be stored as \{ bytes \}/);
+    broken((changed) => {
+        changed.variables[0].trainable = "yes";
+    }, /"trainable" must be true or false/);
+    broken((changed) => {
+        changed.variables[0].dtype = { "name": "float32" };
+    }, /dtype must be stored as a name/);
+    broken((changed) => {
+        changed.nodes.at(-1).scope = { "layer": 1 };
+    }, /scope must be a string/);
+    broken((changed) => {
+        delete changed.nodes.at(-1).version;
+    }, /has no op version/);
+    assert.equal(Object.prototype.polluted, undefined);
+});

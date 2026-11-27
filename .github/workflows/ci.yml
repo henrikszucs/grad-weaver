@@ -16,6 +16,10 @@ jobs:
             # package-lock.json is not committed, so "npm ci" cannot be used.
             - run: npm install
             - run: npm run lint
-            # Built first: tests/dist.test.js runs against the bundles.
-            - run: npm run build
+            # Builds first ("pretest"): tests/dist.test.js runs against the bundles.
             - run: npm test
+            # The declarations are the spec of the public API; they must at least be valid.
+            - run: npx -p typescript tsc --noEmit src/index.d.ts
+            # The examples that are meant to run, against the bundles.
+            - run: node examples/01-getting-started.mjs
+            - run: node examples/02-custom-layers.mjs

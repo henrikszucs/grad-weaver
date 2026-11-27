@@ -3,7 +3,11 @@
 // docs/plans/core-architecture.md (steps 1 and 2).
 //
 // While the program is built, it is simplified. All simplifications are exact: the program
-// gives bit-for-bit the results of running the graph as it is.
+// gives the results of running the graph as it is, value for value, for every dtype,
+// including -0 and NaN. One thing is outside that promise: *which* NaN. JavaScript does not
+// define the bits of a NaN that a calculation stores in a typed array, so a NaN that an op
+// passes on unchanged here (x * 1) may differ in its payload bits from the NaN the
+// interpreter calculates. Tensor.bytes() can show that; no value comparison can.
 // - Only nodes that the step's fetches and assignments depend on are kept.
 // - Duplicate work is merged: two nodes with the same op, attributes and inputs become one.
 // - Work on constants is done now instead of at every step (constant folding).

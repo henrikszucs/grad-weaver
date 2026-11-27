@@ -4,7 +4,7 @@
 // Storage: a native dtype is kept in its typed array. A packed dtype (FP4, FP8, int4, ...) is
 // kept as tightly packed bytes, so a float4 tensor really takes half a byte per element.
 
-import { castValues, getDType, inferDType, valuesFrom } from "./dtype.js";
+import { castValues, getDType, inferDType, isTypedArray, requireNumbers, valuesFrom } from "./dtype.js";
 import { validateShape, sizeOf, formatShape } from "./graph/shape.js";
 import { trackTensor, untrackTensor } from "./memory.js";
 
@@ -28,10 +28,6 @@ function release(record) {
     }
 }
 
-function isTypedArray(data) {
-    return ArrayBuffer.isView(data) && !(data instanceof DataView);
-}
-
 // Turns the stored bytes of a tensor into its storage form.
 function storageFromBytes(bytes, dtype, size) {
     if (!(bytes instanceof Uint8Array)) {
@@ -41,8 +37,14 @@ function storageFromBytes(bytes, dtype, size) {
     if (bytes.length !== expected) {
         throw new RangeError(`${size} elements of ${dtype.name} need ${expected} bytes, but got ${bytes.length}.`);
     }
-    // Copied: the tensor must not change with the caller's buffer, and typed arrays need alignment.
-    const copy = bytes.slice();
+    // Copied: the tensor must not change with the caller's buffer, and typed arrays need
+    // alignment. Uint8Array's own slice() is called, because a Node Buffer overrides slice()
+    // to return a view of its (shared) memory.
+    const copy = Uint8Array.prototype.slice.call(bytes);
+    if (dtype.kind === "bool") {
+        // A boolean is stored as 0 or 1, whatever the bytes say.
+        return castValues(copy, dtype.name);
+    }
     return dtype.packed ? copy : new dtype.array(copy.buffer);
 }
 
@@ -82,17 +84,19 @@ export class Tensor {
             } else {
                 dtype = inferDType(data);
                 if (!dtype) {
-                    throw new TypeError(`Cannot tell the dtype of a ${data.constructor.name}; pass the "dtype" option.`);
+                    throw new TypeError(`Cannot tell the dtype of a ${Object.prototype.toString.call(data).slice(8, -1)}; pass the "dtype" option.`);
                 }
             }
             if (size !== data.length) {
                 throw new RangeError(`Shape ${formatShape(this.#shape)} needs ${size} values, but got ${data.length}.`);
             }
+            requireNumbers(data, "Tensor data");
             if (dtype.packed) {
                 this.#storage = dtype.packed.encode(data);
             } else {
-                // A typed array of the right type is used as it is, without a copy.
-                this.#storage = data.constructor === dtype.array ? data : valuesFrom(data, dtype.name);
+                // A typed array of the right type is used as it is, without a copy. Booleans
+                // are always converted, so that they are stored as 0 or 1.
+                this.#storage = data.constructor === dtype.array && dtype.kind !== "bool" ? data : valuesFrom(data, dtype.name);
             }
             this.#dtype = dtype;
         }
@@ -123,7 +127,8 @@ export class Tensor {
     }
 
     // Resolves to a copy of the values as numbers, converted if a dtype is given.
-    // For a packed dtype the numbers come in a Float32Array (floats) or a small integer array.
+    // For a packed dtype the numbers come in a Float32Array, or in a Float64Array if a
+    // float32 cannot hold them exactly (integers, and floats with a wide exponent).
     async data(dtype) {
         const values = this[VALUES];
         if (dtype !== undefined && getDType(dtype) !== this.#dtype) {

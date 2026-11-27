@@ -5,7 +5,7 @@
 // cache keys and remote peers are built on. Variable values are not part of it; they are
 // stored separately.
 
-import { getDType } from "../dtype.js";
+import { defineDType, getDType, hasDType } from "../dtype.js";
 import { getOp } from "../../ops/registry.js";
 import { BATCH } from "./batch.js";
 import { Graph } from "./graph.js";
@@ -43,9 +43,15 @@ function encodeAttribute(value) {
 
 function decodeAttribute(value, spec, attrs) {
     if (spec.type === "values") {
+        if (typeof value?.bytes !== "string") {
+            throw new TypeError("The values of a constant must be stored as { bytes }.");
+        }
         // The typed array is the one the constant's dtype calculates in.
         const { array } = getDType(attrs.dtype);
         const bytes = textToBytes(value.bytes);
+        if (bytes.length % array.BYTES_PER_ELEMENT !== 0) {
+            throw new RangeError(`A constant of dtype ${String(attrs.dtype)} has ${bytes.length} bytes, which is not a whole number of elements.`);
+        }
         return new array(bytes.buffer, 0, bytes.length / array.BYTES_PER_ELEMENT);
     }
     if (Array.isArray(value)) {
@@ -54,14 +60,51 @@ function decodeAttribute(value, spec, attrs) {
     return value;
 }
 
+// The codebook dtypes a graph uses, with their levels. Every other dtype is described by its
+// name alone; a codebook is not, so a graph could not be read without this.
+function codebooksOf(graph) {
+    const names = new Set();
+    graph.variables.forEach((variable) => names.add(variable.dtype));
+    for (const node of graph.nodes) {
+        node.outputs.forEach((output) => names.add(output.dtype));
+        if (typeof node.attrs.dtype === "string") {
+            names.add(node.attrs.dtype);
+        }
+    }
+    return [...names].sort().map((name) => getDType(name)).filter((dtype) => dtype.levels !== undefined)
+        .map(({ name, bits, levels }) => ({ name, bits, "levels": [...levels] }));
+}
+
+// Makes the codebook dtypes of a serialized graph known. A name that already exists must
+// mean the same levels.
+function defineCodebooks(dtypes) {
+    if (!Array.isArray(dtypes)) {
+        throw new TypeError("The dtypes of a graph must be stored as an array.");
+    }
+    for (const { name, bits, levels } of dtypes) {
+        if (!hasDType(name)) {
+            defineDType({ name, bits, levels });
+            continue;
+        }
+        const existing = getDType(name);
+        const same = existing.bits === bits && Array.isArray(levels) && existing.levels?.length === levels.length
+            && existing.levels.every((level, index) => Object.is(level, Math.fround(levels[index])));
+        if (!same) {
+            throw new Error(`The graph defines dtype "${String(name)}" differently from the dtype of that name that already exists.`);
+        }
+    }
+}
+
 /**
  * The graph as plain data:
- * { format, variables: [{ name, shape, dtype, trainable }],
+ * { format, dtypes: [{ name, bits, levels }], variables: [{ name, shape, dtype, trainable }],
  *   nodes: [{ op, version, inputs: [[node index, output index]], attrs, scope }] }
+ * `dtypes` lists the codebook dtypes in use; the names of all other dtypes say everything.
  */
 export function serializeGraph(graph) {
     return {
         "format": GRAPH_FORMAT,
+        "dtypes": codebooksOf(graph),
         "variables": [...graph.variables.values()].map(({ name, shape, dtype, trainable }) => ({ name, "shape": [...shape], dtype, trainable })),
         "nodes": graph.nodes.map((node) => ({
             "op": node.op,
@@ -82,14 +125,22 @@ export function deserializeGraph(data) {
     if (data === null || typeof data !== "object" || data.format !== GRAPH_FORMAT) {
         throw new Error(`Unknown graph format ${String(data?.format)}; this version reads format ${GRAPH_FORMAT}.`);
     }
+    defineCodebooks(data.dtypes ?? []);
     const graph = new Graph();
     for (const { name, shape, dtype, trainable } of data.variables) {
+        if (typeof dtype !== "string") {
+            throw new TypeError(`Variable "${String(name)}": the dtype must be stored as a name.`);
+        }
         graph.addVariable(name, shape, { dtype, trainable });
     }
     for (const [index, node] of data.nodes.entries()) {
-        const op = getOp(node.op);
-        if (op.version !== node.version) {
-            throw new Error(`The graph uses op "${node.op}" version ${node.version}, but this version of GradWeaver has version ${op.version}.`);
+        // Older versions of an op stay registered, so that graphs saved with them still load.
+        if (!Number.isInteger(node.version)) {
+            throw new TypeError(`Node ${index} ("${String(node.op)}") has no op version.`);
+        }
+        const op = getOp(node.op, node.version);
+        if (node.scope !== null && node.scope !== undefined && typeof node.scope !== "string") {
+            throw new TypeError(`Node ${index} ("${node.op}"): the scope must be a string.`);
         }
         const inputs = node.inputs.map(([source, output]) => {
             const produced = source < index ? graph.nodes[source]?.outputs[output] : undefined;
@@ -106,7 +157,7 @@ export function deserializeGraph(data) {
             attrs[name] = decodeAttribute(value, op.attrs[name], node.attrs);
         }
         graph.scope = node.scope ?? null;
-        graph.addNode(node.op, inputs, attrs);
+        graph.addNode(node.op, inputs, attrs, node.version);
     }
     graph.scope = null;
     return graph;
@@ -122,8 +173,9 @@ function fnv(text, start) {
 }
 
 /**
- * A fingerprint of the graph: equal for graphs with the same nodes, attributes and variables,
- * different (with overwhelming likelihood) otherwise. 16 hexadecimal digits.
+ * A fingerprint of the graph: equal for graphs with the same nodes, attributes, variables and
+ * scopes (the layer names that tools show for each node), different (with overwhelming
+ * likelihood) otherwise. 16 hexadecimal digits.
  * Not a cryptographic hash: it identifies cache entries, it does not protect anything.
  */
 export function hashGraph(graph) {

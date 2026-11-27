@@ -1,17 +1,23 @@
 // Public gw.initializers: how a variable gets its starting values.
-// Initializers run on the CPU with a seeded generator, so starting weights are identical on
-// every device.
+// Initializers run on the CPU with a seeded generator, so starting weights do not depend on
+// the device a model runs on.
 
 import { sizeOf } from "../core/graph/shape.js";
+import { requireSeed } from "../core/random.js";
 
 export class Initializer {
     /**
      * @param options { seed }: default 0. Every variable draws from its own stream of that
-     *                seed (named after the variable), so runs are repeatable and two variables
-     *                never get the same numbers.
+     *                seed, so runs are repeatable and variables get unrelated numbers. The
+     *                stream is named after the variable: by the layer's name if it was given
+     *                one, by the layer's position in the model otherwise (see
+     *                src/model/build.js).
      */
     constructor(options = {}) {
-        this.seed = options.seed ?? 0;
+        if (options === null || typeof options !== "object") {
+            throw new TypeError("Initializer options must be an object.");
+        }
+        this.seed = requireSeed(options.seed ?? 0, "An initializer's \"seed\"");
     }
 
     // Returns the starting values for a variable of this shape, as an array of numbers.

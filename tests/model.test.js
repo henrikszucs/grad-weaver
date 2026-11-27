@@ -512,7 +512,8 @@ test("data that does not fit the model is reported in the model's terms", async 
     await assert.rejects(model.fit(arrayDataset([{ "x": [1, 2], "y": [1] }]), {}), /"epochs": a positive integer/);
 
     using wrong = new Tensor([1, 2, 3], [1, 3]);
-    await assert.rejects(model.predict(wrong), /expects shape \[batch, 2\], but got \[1, 3\]/);
+    await assert.rejects(model.predict(wrong), /Model input "features" expects shape \[batch, 2\].*but the data has \[1, 3\]/);
+    await assert.rejects(model.predict("no tensor"), /Model input "features" needs a Tensor/);
     await assert.rejects(model.predict([wrong, wrong]), /needs 1 input tensor\(s\), but got 2/);
 
     // Failed calls do not leak tensors (only "wrong" is new).
@@ -588,7 +589,9 @@ test("backend resources", async () => {
     });
     await gw.backend.removeResource("mine");
     using probe = new Tensor([1], [1, 1]);
-    await assert.rejects(model.predict(probe), /Unknown resource "mine"/);
+    await assert.rejects(model.predict(probe), (error) => error instanceof gw.errors.ResourceLostError && error.resource === "mine");
+    // It can still be disposed, also by "await using".
+    await model.dispose();
     await gw.backend.removeResource(chosen);
 });
 

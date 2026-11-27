@@ -11,11 +11,14 @@
 // Each object has a `name` that states its whole layout ("int5", "float6_e3m2"). The name is
 // what graphs and saved models store, and it can be used in place of the object.
 
-import { defineDType, getDType, hasDType } from "../core/dtype.js";
+import { codebookBits, defineDType, getDType, hasDType } from "../core/dtype.js";
 
 // Base class of the dtype descriptions. Not constructed directly.
 export class DType {
     constructor(dtype) {
+        if (dtype === null || typeof dtype !== "object") {
+            throw new TypeError("A dtype is described with gw.dtypes.Integer, Float or Codebook, or given by its name.");
+        }
         this.name = dtype.name;
         // "bool", "int" or "float"
         this.kind = dtype.kind;
@@ -107,14 +110,26 @@ export class Codebook extends DType {
         if (!Array.isArray(levels) || levels.length < 1) {
             throw new TypeError("Codebook: levels must be a non-empty array of finite numbers.");
         }
-        const used = bits ?? Math.max(1, Math.ceil(Math.log2(levels.length)));
+        const used = bits ?? codebookBits(levels.length);
         const resolved = name ?? `codebook${used}_${fingerprint(levels)}`;
         if (name !== undefined && hasDType(name)) {
             throw new Error(`Dtype "${name}" is already defined.`);
         }
-        // Two codebooks with the same levels and bits are the same dtype.
-        super(hasDType(resolved) ? getDType(resolved) : defineDType({ "name": resolved, levels, "bits": used }));
-        this.levels = Object.freeze(levels.map(Math.fround));
+        // Two codebooks with the same levels and bits are the same dtype. The generated name
+        // holds only a fingerprint of the levels, so the levels themselves are compared.
+        let dtype;
+        if (hasDType(resolved)) {
+            dtype = getDType(resolved);
+            const same = dtype.bits === used && dtype.levels?.length === levels.length
+                && dtype.levels.every((level, index) => Object.is(level, Math.fround(levels[index])));
+            if (!same) {
+                throw new Error(`Another codebook already has the generated name "${resolved}". Give this one a "name".`);
+            }
+        } else {
+            dtype = defineDType({ "name": resolved, levels, "bits": used });
+        }
+        super(dtype);
+        this.levels = dtype.levels;
         Object.freeze(this);
     }
 }

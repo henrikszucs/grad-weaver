@@ -3,7 +3,9 @@
 //
 // Every such format is described by a codec, a pair of functions:
 // - codeOf(number):  the bit pattern (code) of the nearest value the format can hold;
-//                    out-of-range numbers saturate, ties go to the even pattern;
+//                    out-of-range numbers saturate. A number halfway between two values goes
+//                    to the even integer, the even mantissa (floats; away from zero if the
+//                    format has no mantissa bits), or the even code (tables);
 // - valueOf(code):   the value of a bit pattern.
 // From a codec, createPacked() derives
 // - quantize: round numbers to values the format can hold,
@@ -69,8 +71,9 @@ export function floatCodec({ exponentBits, mantissaBits, ieee }) {
     return {
         codeOf(value) {
             if (Number.isNaN(value)) {
-                // Formats without NaN store it as zero.
-                return ieee ? topExponent * mantissas + 1 : 0;
+                // The quiet NaN of IEEE 754: the highest mantissa bit set (0x7e00 as float16,
+                // 0x7fc0 as bfloat16). Formats without NaN store it as zero.
+                return ieee ? topExponent * mantissas + mantissas / 2 : 0;
             }
             const sign = value < 0 || Object.is(value, -0) ? signBit : 0;
             let magnitude = Math.abs(value);
@@ -260,9 +263,10 @@ export function createPacked(bits, codec, array) {
             for (let i = 0; i < values.length; i++) {
                 // Written a piece at a time, each piece filling up one byte. Arithmetic is used
                 // instead of shifts, because codes can have 32 bits.
+                // The bit position can pass 2^31, so it is not shifted either.
                 let code = codeOf(values[i]);
-                let index = (i * bits) >> 3;
-                let used = (i * bits) & 7;
+                let index = Math.floor((i * bits) / 8);
+                let used = (i * bits) % 8;
                 let remaining = bits;
                 while (remaining > 0) {
                     const take = Math.min(8 - used, remaining);
@@ -284,8 +288,8 @@ export function createPacked(bits, codec, array) {
             const result = new array(count);
             for (let i = 0; i < count; i++) {
                 let code = 0;
-                let index = (i * bits) >> 3;
-                let used = (i * bits) & 7;
+                let index = Math.floor((i * bits) / 8);
+                let used = (i * bits) % 8;
                 let read = 0;
                 while (read < bits) {
                     const take = Math.min(8 - used, bits - read);

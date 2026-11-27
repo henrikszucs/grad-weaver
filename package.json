@@ -34,11 +34,14 @@
     },
     "files": [
         "dist/",
-        "src/index.d.ts"
+        "src/index.d.ts",
+        "LICENSE"
     ],
     "scripts": {
         "build": "node ./src/build.js",
+        "pretest": "npm run build",
         "test": "node --test \"tests/**/*.test.js\"",
+        "prepack": "npm run build",
         "lint": "eslint .",
         "uninstall": "node ./src/uninstall.js"
     },

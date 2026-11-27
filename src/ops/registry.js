@@ -3,7 +3,7 @@
 // See "Op registry" in docs/plans/core-architecture.md.
 
 import { BATCH } from "../core/graph/batch.js";
-import { getDType, hasDType } from "../core/dtype.js";
+import { getDType, hasDType, isTypedArray } from "../core/dtype.js";
 
 // name -> (version -> op)
 const registry = new Map();
@@ -19,7 +19,7 @@ const ATTRIBUTE_TYPES = {
     "dtype": (value) => hasDType(value),
     "ints": (value) => Array.isArray(value) && value.every(isInteger),
     "shape": (value) => Array.isArray(value) && value.every((d) => d === BATCH || (isInteger(d) && d >= 0)),
-    "values": (value) => ArrayBuffer.isView(value) && !(value instanceof DataView)
+    "values": isTypedArray
 };
 
 /**
@@ -106,7 +106,7 @@ export function getOp(name, version) {
     }
     const op = versions.get(version ?? Math.max(...versions.keys()));
     if (!op) {
-        throw new Error(`Op "${name}" has no version ${version}.`);
+        throw new Error(`Op "${name}" has no version ${version}; this version of GradWeaver has version(s) ${[...versions.keys()].join(", ")}.`);
     }
     return op;
 }
@@ -132,7 +132,9 @@ export function resolveAttributes(op, given = {}) {
             }
             value = spec.default;
         }
-        if (value !== null && !ATTRIBUTE_TYPES[spec.type](value)) {
+        // null means "not set", and only an attribute whose default is null can be left unset.
+        const unset = value === null && Object.hasOwn(spec, "default") && spec.default === null;
+        if (!unset && (value === null || !ATTRIBUTE_TYPES[spec.type](value))) {
             throw new TypeError(`Op "${op.name}": attribute "${name}" must be of type ${spec.type}.`);
         }
         if (spec.type === "dtype" && value !== null) {

@@ -2,7 +2,7 @@
 // It has one method per registered op: the op's inputs first, then its positional attributes.
 
 import "../../ops/definitions/index.js";
-import { getDType, inferDType, valuesFrom } from "../dtype.js";
+import { getDType, inferDType, isTypedArray, requireNumbers, valuesFrom } from "../dtype.js";
 import { listOps } from "../../ops/registry.js";
 import { SymbolicTensor, Variable } from "./graph.js";
 import { formatShape, sizeOf, validateShape } from "./shape.js";
@@ -14,7 +14,12 @@ export function createBuilder(graph) {
     }
 
     // These take something other than "inputs, then attributes".
-    builder.input = (name, shape, dtype) => graph.addNode("input", [], { name, shape, dtype })[0];
+    builder.input = (name, shape, dtype) => {
+        if (typeof name !== "string" || name === "") {
+            throw new TypeError("A graph input needs a non-empty name.");
+        }
+        return graph.addNode("input", [], { name, shape, dtype })[0];
+    };
     builder.constant = (value, shape, dtype) => constant(graph, value, shape, dtype);
     builder.read = (variable) => graph.addNode("read", [], { "variable": variableName(variable) })[0];
     builder.assign = (variable, value) => {
@@ -52,28 +57,44 @@ function emit(graph, builder, op, args) {
     return outputs.length === 1 ? outputs[0] : outputs;
 }
 
+// The dtype of the constant that a plain number becomes. It takes the dtype of the tensor it
+// is combined with, so that the result keeps that dtype, but only if that dtype holds the
+// number exactly. Otherwise the constant is a float, and the result is promoted as usual:
+// 300 does not become 44 next to a uint8 tensor.
 function scalarDType(value, reference) {
+    // The narrowest native float that holds the number (a finite number must stay finite).
+    const float = Number.isFinite(value) && (!Number.isFinite(Math.fround(value)) || (Number.isInteger(value) && Math.fround(value) !== value))
+        ? "float64"
+        : "float32";
     if (!reference) {
-        return "float32";
+        return float;
     }
-    const { kind, signed, packed } = getDType(reference.dtype);
-    if (packed) {
-        // Not rounded to the few values a narrow dtype can hold: 0.01 would become 0 in FP4.
-        return "float32";
-    }
+    const { kind, bits, signed, packed, array } = getDType(reference.dtype);
     if (kind === "float") {
+        // Not rounded to the few values a narrow float can hold: 0.01 would become 0 in FP4.
+        if (packed) {
+            return float;
+        }
+        const fits = !Number.isFinite(value) || Number.isFinite(new array([value])[0]);
+        return fits ? reference.dtype : float;
+    }
+    // A whole number within the range of an integer dtype.
+    const min = signed ? -(2 ** (bits - 1)) : 0;
+    const max = signed ? 2 ** (bits - 1) - 1 : 2 ** bits - 1;
+    if (Number.isInteger(value) && value >= min && value <= max) {
         return reference.dtype;
     }
-    // A whole number fits an integer tensor, unless it is negative and the tensor is unsigned.
-    return Number.isInteger(value) && (signed || value >= 0) ? reference.dtype : "float32";
+    // A whole number beyond the range: float32 is exact for integers up to 2^24 only.
+    return Number.isInteger(value) && Math.abs(value) > 2 ** 24 ? "float64" : float;
 }
 
 function constant(graph, value, shape, dtype) {
     const data = typeof value === "number" ? [value] : value;
-    const isTyped = ArrayBuffer.isView(data) && !(data instanceof DataView);
+    const isTyped = isTypedArray(data);
     if (!Array.isArray(data) && !isTyped) {
         throw new TypeError("A constant must be a number, an array of numbers or a typed array.");
     }
+    requireNumbers(data, "A constant");
     const resolvedShape = validateShape(shape ?? (typeof value === "number" ? [] : [data.length]));
     const resolvedDType = getDType(dtype ?? (isTyped ? inferDType(data)?.name : undefined) ?? "float32").name;
     if (sizeOf(resolvedShape) !== data.length) {

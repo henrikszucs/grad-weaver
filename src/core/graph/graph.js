@@ -19,15 +19,20 @@ export class SymbolicTensor {
 
 // A named tensor that persists between steps: a weight or other state.
 export class Variable {
-    constructor(name, shape, { dtype = "float32", trainable = true, initializer = null, initialValue = null } = {}) {
+    constructor(name, shape, { dtype = "float32", trainable = true, initializer = null, initialValue = null, seedName = null } = {}) {
+        if (typeof trainable !== "boolean") {
+            throw new TypeError(`Variable "${name}": "trainable" must be true or false.`);
+        }
         this.name = name;
         this.shape = validateShape(shape);
         this.dtype = getDType(dtype).name;
         this.trainable = trainable;
-        // Initializer objects arrive with milestone 2. Until then a variable starts from
-        // `initialValue` (a typed array or an array of numbers), or from zeros.
+        // A variable starts from its initializer (see src/initializers/), else from
+        // `initialValue` (a typed array or an array of numbers), else from zeros.
         this.initializer = initializer;
         this.initialValue = initialValue;
+        // Names the random stream the initializer draws from. Default: the variable name.
+        this.seedName = seedName ?? name;
         Object.freeze(this);
     }
 }
@@ -56,9 +61,10 @@ export class Graph {
         return variable;
     }
 
-    // Adds a node and returns its outputs (an array of SymbolicTensors).
-    addNode(opName, inputs = [], attrs = {}) {
-        const op = getOp(opName);
+    // Adds a node and returns its outputs (an array of SymbolicTensors). `version` selects an
+    // older version of the op, for graphs that were saved with it; default: the newest.
+    addNode(opName, inputs = [], attrs = {}, version = undefined) {
+        const op = getOp(opName, version);
         if (inputs.length !== op.inputs.length) {
             throw new TypeError(`Op "${op.name}" takes ${op.inputs.length} input(s) (${op.inputs.join(", ")}), but got ${inputs.length}.`);
         }

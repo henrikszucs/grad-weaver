@@ -2,7 +2,7 @@
 
 Platform-independent neural network library for training and inference.
 
-> **Status:** early development. Training works on the CPU: the example below runs (with data of your own in place of the fetched files). Steps are compiled for the CPU (merged work, fused element-wise kernels, reused memory). Not implemented yet: saving and loading, GPU backends, and distributed training. Run `npm run build` first, then try `node examples/01-getting-started.mjs`.
+> **Status:** early development. Training works on the CPU: the example below runs (with data of your own in place of the fetched files), up to the export at its end. Steps are compiled for the CPU (merged work, fused element-wise kernels, reused memory). Not implemented yet: saving and loading, GPU backends, and distributed training. Run `npm run build` first, then try `node examples/01-getting-started.mjs`.
 
 ## Features
 - 🚀 Hardware independent (CPU, WebGL, WebGPU)
@@ -15,15 +15,17 @@ Platform-independent neural network library for training and inference.
 
 ```js
 // Option A: ES module
-import gw from "dist/gradweaver.mjs";
+import gw from "gradweaver";
+// or only the namespaces you need
+import { layers, model } from "gradweaver";
 
 // Option B: CommonJS
-const gw = require("dist/gradweaver.cjs");
+const gw = require("gradweaver");
 ```
 
 ## Getting started
 ```js
-import gw from "dist/gradweaver.mjs";
+import gw from "gradweaver";
 
 // Add backend (optional: without it, models run on the built-in "js" CPU backend)
 await gw.backend.addResource({
@@ -80,8 +82,14 @@ const trainDataset = new gw.data.Dataset(async (data) => {
     "shuffle": true
 });
 
-// Add data definitions
-trainDataset.add({ "lr": "lr/image00.png", "hr": "hr/image00.png" });
+// Add data definitions: one per sample
+trainDataset.add(
+    { "lr": "lr/image00.png", "hr": "hr/image00.png" },
+    { "lr": "lr/image01.png", "hr": "hr/image01.png" },
+    { "lr": "lr/image02.png", "hr": "hr/image02.png" },
+    { "lr": "lr/image03.png", "hr": "hr/image03.png" },
+    { "lr": "lr/image04.png", "hr": "hr/image04.png" }
+);
 
 // Validation dataset
 const valDataset = trainDataset.split(0.2); // e.g., take 20% for validation
@@ -107,7 +115,7 @@ const prediction = await myModel.predict(new gw.data.Tensor(new Float32Array(128
 console.log(await prediction.data());
 prediction.dispose();
 
-// Export model weights and architecture
+// Export model weights and architecture (not implemented yet: this call rejects for now)
 await myModel.export((chunk, file) => {
     console.log(file, chunk);
 });

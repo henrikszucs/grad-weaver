@@ -12,7 +12,7 @@ import { BATCH } from "../core/graph/batch.js";
 import { createBuilder } from "../core/graph/builder.js";
 import { Graph, SymbolicTensor } from "../core/graph/graph.js";
 import { formatShape, sameShape } from "../core/graph/shape.js";
-import { Layer, layerState } from "../layers/layer.js";
+import { Layer, layerState, sourceReference } from "../layers/layer.js";
 import { Loss } from "../losses/index.js";
 import { Metric, metricState } from "../metrics/index.js";
 import { Optimizer } from "../optimizers/index.js";
@@ -35,13 +35,11 @@ function requireArray(value, name, { allowEmpty = false } = {}) {
 
 // An output given as a layer or as layer.output(index).
 function outputReference(output) {
-    if (output instanceof Layer) {
-        return { "layer": output, "index": 0 };
+    const reference = sourceReference(output);
+    if (!reference) {
+        throw new TypeError("model.create(): every output must be a layer or layer.output(index).");
     }
-    if (output && output.layer instanceof Layer && Number.isInteger(output.index)) {
-        return { "layer": output.layer, "index": output.index };
-    }
-    throw new TypeError("model.create(): every output must be a layer or layer.output(index).");
+    return reference;
 }
 
 /**
@@ -94,8 +92,11 @@ function checkOptions(options) {
             throw new Error(`Layer "${input.name}" is listed in "inputs" but has no "shape". Use gw.layers.Input, or give the layer a "shape".`);
         }
     }
-    if (losses.length !== outputs.length || !losses.every((loss) => loss instanceof Loss)) {
+    if (losses.length !== outputs.length) {
         throw new TypeError(`model.create(): "losses" needs one loss per output (${outputs.length}), but got ${losses.length}.`);
+    }
+    if (!losses.every((loss) => loss instanceof Loss)) {
+        throw new TypeError("model.create(): every loss must be a gw.losses.Loss, e.g. new gw.losses.MeanSquaredError().");
     }
     if (!Array.isArray(lossWeights) || lossWeights.length !== losses.length || !lossWeights.every(Number.isFinite)) {
         throw new TypeError(`model.create(): "lossWeights" needs one number per loss (${losses.length}).`);
@@ -119,10 +120,32 @@ function checkOptions(options) {
 
 /**
  * Builds the graph of a model. Returns everything the model needs to run its steps:
- * { graph, inputNames, targetNames, train, evaluate, predict, metricResults, metricVariables }.
+ * { graph, optimizer, inputNames, targetNames, train, evaluate, predict, metricResults,
+ *   metricVariables, release }.
+ *
+ * A layer object belongs to one model at a time: its variables live in that model's graph.
+ * `release()` gives the layers back, so that they can be used for another model; the model
+ * calls it when it is disposed. If building fails, the layers are given back at once.
  */
 export function buildModel(options) {
-    const { inputs, outputs, losses, metrics, lossWeights, optimizer } = checkOptions(options);
+    const checked = checkOptions(options);
+    // The layers this call has taken.
+    const taken = [];
+    const release = () => {
+        taken.forEach((state) => {
+            state.built = false;
+        });
+        taken.length = 0;
+    };
+    try {
+        return { ...build(checked, taken), release };
+    } catch (error) {
+        release();
+        throw error;
+    }
+}
+
+function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, taken) {
     const graph = new Graph();
     const ops = createBuilder(graph);
 
@@ -142,6 +165,18 @@ export function buildModel(options) {
             throw new Error(`Input "${input.name}" is not used by any output.`);
         }
     }
+
+    // The name of the random streams that each layer's initializers draw from. A layer that
+    // was given a name uses it. A generated name ("dense_3") depends on how many layers the
+    // program created before, so a layer without a name uses its position in the model
+    // instead: the same model with the same seeds then starts with the same weights.
+    const seedNames = new Map();
+    order.forEach((layer, position) => {
+        const { original } = layerState(layer);
+        if (!seedNames.has(original)) {
+            seedNames.set(original, layerState(original).named ? original.name : `layer#${position}`);
+        }
+    });
 
     // One graph input per model input, shared by the training and the inference pass.
     const inputNames = inputs.map((input) => `input:${input.name}`);
@@ -176,17 +211,26 @@ export function buildModel(options) {
                     return produced[index];
                 });
 
+            // Layers that declare how many inputs they take are held to it, so that a source
+            // that would be ignored is reported instead.
+            const expected = state.original.constructor.inputCount;
+            if (typeof expected === "number" && layerInputs.length !== expected) {
+                throw new RangeError(`Layer "${layer.name}" takes ${expected} input(s), but ${layerInputs.length} are connected to it.`);
+            }
+
             // Variables are declared once, by the layer that owns them, when its input shapes
             // are first known. Shapes are passed without the batch dimension.
             const originalState = layerState(state.original);
             if (!originalState.built) {
-                originalState.building = { graph };
+                originalState.building = { graph, "seedName": seedNames.get(state.original) };
+                // Taken before build() runs: if it fails, the layer is given back.
+                originalState.built = true;
+                taken.push(originalState);
                 try {
                     state.original.build(layerInputs.map((input) => input.shape.filter((dimension) => dimension !== BATCH)));
                 } finally {
                     originalState.building = null;
                 }
-                originalState.built = true;
             }
 
             graph.scope = layer.name;
@@ -212,10 +256,10 @@ export function buildModel(options) {
         return { values, extraLosses };
     };
 
-    // A layer object can only belong to one model: its variables live in that model's graph.
+    // A layer object belongs to one model at a time: its variables live in that model's graph.
     for (const layer of order) {
         if (layerState(layerState(layer).original).built) {
-            throw new Error(`Layer "${layerState(layer).original.name}" is already part of another model. Create new layers for each model.`);
+            throw new Error(`Layer "${layerState(layer).original.name}" is already part of another model. Create new layers for each model, or dispose the other model first.`);
         }
     }
 
@@ -306,7 +350,8 @@ export function buildModel(options) {
     const clipped = optimizer.clip(ops, trained.map((name) => byVariable.get(name)));
     const updates = trained.map((name, index) => ({ "variable": graph.getVariable(name), "gradient": clipped[index] }));
 
-    const learningRate = ops.input(LEARNING_RATE, [], "float32");
+    // Fed in float64, so that an optimizer can use it at the precision of its variables.
+    const learningRate = ops.input(LEARNING_RATE, [], "float64");
     graph.scope = "optimizer";
     const optimizerAssigns = assignsOf(graph, () => optimizer.apply(graph, ops, updates, learningRate)).assigns;
     graph.scope = null;
@@ -316,8 +361,6 @@ export function buildModel(options) {
         optimizer,
         inputNames,
         targetNames,
-        "inputs": inputs.map((input) => placeholders.get(input)),
-        targets,
         "train": {
             "fetches": sumsOf(trainingLosses),
             "assigns": [...trainingPass.assigns, ...trainingMetricUpdates, ...optimizerAssigns]
@@ -328,7 +371,6 @@ export function buildModel(options) {
         },
         "predict": { "fetches": inferencePass.values },
         metricResults,
-        metricVariables,
-        "trainedVariables": trained
+        metricVariables
     };
 }

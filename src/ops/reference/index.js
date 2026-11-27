@@ -14,7 +14,7 @@ import "../definitions/index.js";
 import { castValues, getDType } from "../../core/dtype.js";
 import { normalizeAxes, normalizeAxis, sizeOf } from "../../core/graph/shape.js";
 import { transposeAxes } from "../definitions/shape.js";
-import { broadcastMap, offsetMap, stridesOf } from "./util.js";
+import { broadcastMap, offsetMap, stridesOf, wrapsAt32Bits } from "./util.js";
 
 const kernels = new Map();
 
@@ -67,7 +67,10 @@ function binary(compute) {
 
 defineReferenceKernel("add", binary((a, b) => a + b));
 defineReferenceKernel("sub", binary((a, b) => a - b));
-defineReferenceKernel("mul", binary((a, b) => a * b));
+// A product of two 32-bit integers can pass 2^53, where a double drops its low bits.
+const multiply = binary((a, b) => a * b);
+const multiplyWrapped = binary((a, b) => Math.imul(a, b));
+defineReferenceKernel("mul", (inputs, attrs, output) => (wrapsAt32Bits(output.dtype) ? multiplyWrapped : multiply)(inputs, attrs, output));
 defineReferenceKernel("div", binary((a, b) => a / b));
 defineReferenceKernel("greater", binary((a, b) => (a > b ? 1 : 0)));
 
@@ -130,12 +133,17 @@ defineReferenceKernel("matmul", ([a, b], attrs, output) => {
     const [rows, inner] = a.shape;
     const columns = b.shape[1];
     const result = allocate(output);
+    const wrapped = wrapsAt32Bits(output.dtype);
     for (let i = 0; i < rows; i++) {
         for (let j = 0; j < columns; j++) {
             // Summed in double precision, then rounded once when stored.
             let sum = 0;
             for (let k = 0; k < inner; k++) {
-                sum += a.data[i * inner + k] * b.data[k * columns + j];
+                if (wrapped) {
+                    sum = (sum + Math.imul(a.data[i * inner + k], b.data[k * columns + j])) | 0;
+                } else {
+                    sum += a.data[i * inner + k] * b.data[k * columns + j];
+                }
             }
             result[i * columns + j] = sum;
         }
@@ -157,8 +165,14 @@ function reduce(mean) {
 
         // Summed in double precision, then rounded once when stored.
         const sums = new Float64Array(sizeOf(keptShape));
-        for (let i = 0; i < x.data.length; i++) {
-            sums[map[i]] += x.data[i];
+        if (!mean && wrapsAt32Bits(output.dtype)) {
+            for (let i = 0; i < x.data.length; i++) {
+                sums[map[i]] = (sums[map[i]] + x.data[i]) | 0;
+            }
+        } else {
+            for (let i = 0; i < x.data.length; i++) {
+                sums[map[i]] += x.data[i];
+            }
         }
         if (mean) {
             const count = sizeOf(x.shape.filter((_, axis) => reduced.has(axis)));

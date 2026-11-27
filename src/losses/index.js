@@ -4,6 +4,9 @@ import { nextName, typeNameOf } from "../core/naming.js";
 
 export class Loss {
     constructor(options = {}) {
+        if (options === null || typeof options !== "object") {
+            throw new TypeError("Loss options must be an object.");
+        }
         this.name = options.name ?? nextName(typeNameOf(this));
     }
 

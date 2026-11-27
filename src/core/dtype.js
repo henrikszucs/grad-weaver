@@ -53,22 +53,29 @@ export function defineDType(definition) {
         throw new Error(`Dtype "${name}" is already defined.`);
     }
 
-    let dtype;
-    if (definition.format !== undefined) {
-        dtype = floatDType(name, definition.format);
-    } else if (definition.levels !== undefined) {
-        dtype = codebookDType(name, definition);
-    } else if (definition.array === undefined && definition.kind === "int") {
-        dtype = integerDType(name, definition);
-    } else {
-        dtype = nativeDType(definition);
-    }
-
+    const dtype = buildDType(definition);
     registry.set(name, dtype);
     if (definition.infer && !dtype.packed) {
-        inferable.set(dtype.array, dtype);
+        // By the array's type name, so that arrays from another realm (an iframe, a worker)
+        // and subclasses such as Node's Buffer are recognised too.
+        inferable.set(dtype.array.name, dtype);
     }
     return dtype;
+}
+
+// Checks a definition and creates its dtype, without registering it.
+function buildDType(definition) {
+    const { name } = definition;
+    if (definition.format !== undefined) {
+        return floatDType(name, definition.format);
+    }
+    if (definition.levels !== undefined) {
+        return codebookDType(name, definition);
+    }
+    if (definition.array === undefined && definition.kind === "int") {
+        return integerDType(name, definition);
+    }
+    return nativeDType(definition);
 }
 
 function nativeDType({ name, kind, bits, array, signed = true }) {
@@ -89,20 +96,19 @@ function nativeDType({ name, kind, bits, array, signed = true }) {
  * - array: what kernels calculate in. It must hold every value of the dtype exactly.
  * - widen: the native dtype that holds every value of this one; used when dtypes are mixed.
  */
-function packedDType(name, kind, bits, signed, codec, array, widen) {
-    return Object.freeze({ name, kind, bits, signed, array, widen, "packed": createPacked(bits, codec, array) });
+function packedDType(name, kind, bits, signed, codec, array, widen, extra = {}) {
+    return Object.freeze({ name, kind, bits, signed, array, widen, ...extra, "packed": createPacked(bits, codec, array) });
 }
 
 function integerDType(name, { bits, signed = true }) {
     if (!Number.isInteger(bits) || bits < 1 || bits > 32) {
         throw new TypeError(`Dtype "${name}": a packed integer needs between 1 and 32 bits.`);
     }
-    // Kernels get room to spare, so that an intermediate result (a sum in matmul, say) cannot
-    // wrap before it is rounded back and saturated: int32 for up to 16 bits, float64 (exact
-    // for integers up to 2^53) above.
-    const array = bits <= 16 ? Int32Array : Float64Array;
+    // Kernels calculate in doubles, which are exact for integers up to 2^53. An intermediate
+    // result (a sum in matmul, say) therefore does not wrap before it is rounded back and
+    // saturated, which it would in an Int32Array.
     const widen = `${signed ? "int" : "uint"}${bits <= 8 ? 8 : (bits <= 16 ? 16 : 32)}`;
-    return packedDType(name, "int", bits, signed, integerCodec(bits, signed), array, widen);
+    return packedDType(name, "int", bits, signed, integerCodec(bits, signed), Float64Array, widen);
 }
 
 function floatDType(name, format) {
@@ -137,42 +143,61 @@ function floatDType(name, format) {
     }
     // float32 holds the values exactly if the exponent and the mantissa both fit.
     const fitsFloat32 = exponentBits <= (infinity ? 8 : 7) && mantissaBits <= 23;
-    return packedDType(name, "float", bits, true, codec, fitsFloat32 ? Float32Array : Float64Array, fitsFloat32 ? "float32" : "float64");
+    // Two names can state one layout ("fp4_e2m1" and "float4_e2m1"); `layout` tells that they do.
+    const layout = `float:e${exponentBits}m${mantissaBits}:${infinity ? "ieee" : (nan ? "nan" : "plain")}`;
+    return packedDType(name, "float", bits, true, codec, fitsFloat32 ? Float32Array : Float64Array, fitsFloat32 ? "float32" : "float64", { layout });
+}
+
+// The fewest bits that can tell `count` codebook levels apart.
+export function codebookBits(count) {
+    return Math.max(1, Math.ceil(Math.log2(count)));
 }
 
 function codebookDType(name, { levels, bits }) {
-    const valid = Array.isArray(levels) && levels.length >= 1 && levels.every((level) => Number.isFinite(level));
+    // Levels are rounded to float32, because that is what kernels calculate in. A level that
+    // is finite as a double can be infinite as a float32, so this is checked after rounding.
+    const valid = Array.isArray(levels) && levels.length >= 1
+        && levels.every((level) => typeof level === "number" && Number.isFinite(Math.fround(level)));
     if (!valid) {
-        throw new TypeError(`Dtype "${name}": levels must be a non-empty array of finite numbers.`);
+        throw new TypeError(`Dtype "${name}": levels must be a non-empty array of finite numbers (within the range of float32).`);
     }
-    const needed = Math.max(1, Math.ceil(Math.log2(levels.length)));
+    if (levels.length > 65536) {
+        throw new TypeError(`Dtype "${name}": a codebook can have at most 65536 levels, but got ${levels.length}.`);
+    }
+    const needed = codebookBits(levels.length);
     const used = bits ?? needed;
     if (!Number.isInteger(used) || used < needed || used > 16) {
         throw new TypeError(`Dtype "${name}": ${levels.length} levels need between ${needed} and 16 bits.`);
     }
-    // Levels are rounded to float32, because that is what kernels calculate in.
-    return packedDType(name, "float", used, true, tableCodec(Float64Array.from(levels, Math.fround)), Float32Array, "float32");
+    const rounded = levels.map(Math.fround);
+    return packedDType(name, "float", used, true, tableCodec(Float64Array.from(rounded)), Float32Array, "float32", { "levels": Object.freeze(rounded) });
 }
 
-// Creates a dtype from its name alone, if the name describes one. See the top of this file.
-function fromName(name) {
+// The definition of a dtype whose name states its layout, or undefined. See the top of this
+// file. Numbers are written without leading zeros, so that a layout has one name of this kind.
+function definitionFromName(name) {
     if (typeof name !== "string") {
         return undefined;
     }
     const integer = /^(u?)int([1-9]\d?)$/.exec(name);
     if (integer) {
-        return defineDType({ name, "kind": "int", "bits": Number(integer[2]), "signed": integer[1] === "" });
+        return { name, "kind": "int", "bits": Number(integer[2]), "signed": integer[1] === "" };
     }
-    const float = /^float(\d+)_e(\d+)m(\d+)(_ieee|_nan)?$/.exec(name);
+    const float = /^float([1-9]\d*)_e([1-9]\d*)m(0|[1-9]\d*)(_ieee|_nan)?$/.exec(name);
     if (float) {
         const [bits, exponentBits, mantissaBits] = float.slice(1, 4).map(Number);
         if (bits !== 1 + exponentBits + mantissaBits) {
             throw new TypeError(`Dtype "${name}": 1 sign bit, ${exponentBits} exponent bits and ${mantissaBits} mantissa bits make ${1 + exponentBits + mantissaBits} bits, not ${bits}.`);
         }
-        const format = { exponentBits, mantissaBits, "infinity": float[4] === "_ieee", "nan": float[4] !== undefined };
-        return defineDType({ name, format });
+        return { name, "format": { exponentBits, mantissaBits, "infinity": float[4] === "_ieee", "nan": float[4] !== undefined } };
     }
     return undefined;
+}
+
+// Creates and registers a dtype from its name alone, if the name describes one.
+function fromName(name) {
+    const definition = definitionFromName(name);
+    return definition && defineDType(definition);
 }
 
 // A dtype is given by its name, or by an object that carries the name (a gw.dtypes class).
@@ -180,14 +205,16 @@ function nameOf(dtype) {
     return typeof dtype === "object" && dtype !== null ? dtype.name : dtype;
 }
 
-// True for a registered dtype, and for a name that describes one.
+// True for a registered dtype, and for a name that describes one. Asking registers nothing:
+// the dtype is created when it is first used.
 export function hasDType(dtype) {
     const name = nameOf(dtype);
     if (registry.has(name)) {
         return true;
     }
     try {
-        return fromName(name) !== undefined;
+        const definition = definitionFromName(name);
+        return definition !== undefined && buildDType(definition) !== undefined;
     } catch {
         return false;
     }
@@ -211,7 +238,7 @@ export function listDTypes() {
 // The dtype a typed array implies, or undefined if there is none (e.g. BigInt64Array).
 // A Uint8Array means "uint8"; for booleans, pass the dtype.
 export function inferDType(values) {
-    return inferable.get(values.constructor);
+    return inferable.get(Object.prototype.toString.call(values).slice(8, -1));
 }
 
 // A packed dtype takes part in promotion as the native dtype that holds all its values.
@@ -230,7 +257,8 @@ function widened(dtype) {
  *   (uint8 with int8 is int16), or the widest float if there is none (uint32 with int32).
  */
 export function promote(a, b) {
-    if (getDType(a) === getDType(b)) {
+    // Two names for one layout ("fp4_e2m1" and "float4_e2m1") are the same dtype here.
+    if (getDType(a) === getDType(b) || (getDType(a).layout !== undefined && getDType(a).layout === getDType(b).layout)) {
         return getDType(a).name;
     }
     const first = widened(getDType(a));
@@ -276,6 +304,25 @@ export function castValues(values, to) {
     return new target.array(values);
 }
 
+// True for a typed array (a DataView is a view too, but holds no elements).
+export function isTypedArray(value) {
+    return ArrayBuffer.isView(value) && !(value instanceof DataView);
+}
+
+// Rejects a plain array that holds anything but numbers (a nested array, a string, a hole):
+// a typed array would silently turn those into NaN or 0.
+export function requireNumbers(data, what) {
+    if (!Array.isArray(data)) {
+        return;
+    }
+    for (let i = 0; i < data.length; i++) {
+        if (typeof data[i] !== "number") {
+            const found = Array.isArray(data[i]) ? "an array (values are given flat, with a shape)" : typeof data[i];
+            throw new TypeError(`${what} must hold numbers, but element ${i} is ${found}.`);
+        }
+    }
+}
+
 // Copies a typed array or an array of numbers into what kernels calculate in for a dtype.
 export function valuesFrom(data, dtype) {
     const target = getDType(dtype);
@@ -305,7 +352,8 @@ defineDType({ "name": "bool", "kind": "bool", "bits": 8, "array": Uint8Array });
 
 // The industry formats have short names of their own. They are also reachable by layout:
 // fp4_e2m1 is float4_e2m1, fp8_e4m3 is float8_e4m3_nan, fp8_e5m2 is float8_e5m2_ieee and
-// bfloat16 is float16_e8m7_ieee.
+// bfloat16 is float16_e8m7_ieee. Both names stay valid and a tensor keeps the one it was
+// given; promote() knows that they are one layout.
 
 // 4-bit float of the OCP Microscaling (MX) formats: +-{0, 0.5, 1, 1.5, 2, 3, 4, 6}.
 defineDType({ "name": "fp4_e2m1", "format": { "exponentBits": 2, "mantissaBits": 1 } });

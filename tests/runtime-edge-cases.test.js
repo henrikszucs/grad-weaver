@@ -1,0 +1,258 @@
+// Edge cases of compiled steps: memory, kernel choice, failures, and the values where the
+// compiled step and the interpreter could drift apart.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import gw from "../src/index.js";
+import js from "../src/backend/js/index.js";
+import { emitElementwise } from "../src/backend/js/emit.js";
+import { getGenerator, registerKernel, selectKernel } from "../src/backend/kernels.js";
+import { fuse } from "../src/core/compiler/fusion.js";
+import { buildProgram } from "../src/core/compiler/program.js";
+import { BATCH } from "../src/core/graph/batch.js";
+import { Executable } from "../src/core/runtime/executable.js";
+import { run } from "../src/core/runtime/interpreter.js";
+import { Tensor, VALUES } from "../src/core/tensor.js";
+import { newGraph } from "./helpers.js";
+
+const RESOURCE = "runtime-edge-cases";
+const device = await js.createDevice({ "resource": RESOURCE });
+const allocated = () => gw.memory().bytes[RESOURCE] ?? 0;
+
+// Runs a step with the interpreter and with every way of compiling it, and checks that all
+// results are the same values. Returns them as plain arrays.
+function runEveryWay(graph, fetches, feeds) {
+    const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, { dtype })]));
+    const expected = run(graph, { "feeds": tensors, fetches });
+    for (const fusion of [true, false]) {
+        for (const matmul of ["js.matmul.rows", "js.matmul.reference"]) {
+            const executable = new Executable(graph, { fetches }, { "backend": "js", device, fusion, "kernels": { matmul } });
+            const actual = executable.run({ "feeds": tensors });
+            actual.forEach((tensor, index) => {
+                assert.equal(tensor.dtype, expected[index].dtype);
+                assert.deepEqual(tensor[VALUES], expected[index][VALUES], `fetch ${index}, fusion ${fusion}, ${matmul}`);
+                tensor.dispose();
+            });
+            executable.dispose();
+        }
+    }
+    const values = expected.map((tensor) => Array.from(tensor[VALUES]));
+    [...expected, ...Object.values(tensors)].forEach((tensor) => tensor.dispose());
+    return values;
+}
+
+// --- Values -----------------------------------------------------------------------------------
+
+test("32-bit integer products and sums agree, compiled or not", () => {
+    const { graph, ops } = newGraph();
+    const a = ops.input("a", [2, 2], "int32");
+    const u = ops.input("u", [2, 2], "uint32");
+    const fetches = [
+        ops.add(ops.mul(a, a), 1),
+        ops.mul(ops.mul(u, u), u),
+        ops.matmul(a, a),
+        ops.matmul(u, u),
+        ops.reduceSum(a),
+        ops.reduceSum(u, [0])
+    ];
+    const [squares, cubes, , , sum] = runEveryWay(graph, fetches, {
+        "a": [[2147483647, -2147483648, 123456789, -987654321], [2, 2], "int32"],
+        "u": [[4294967295, 65537, 3000000000, 7], [2, 2], "uint32"]
+    });
+    assert.equal(squares[0], 2);   // (2^31 - 1)^2 is 1 modulo 2^32
+    assert.equal(cubes[0], 4294967295);   // (-1)^3 modulo 2^32
+    assert.equal(sum[0], (2147483647 - 2147483648 + 123456789 - 987654321) | 0);
+});
+
+test("booleans and packed integers agree, compiled or not", () => {
+    const { graph, ops } = newGraph();
+    const flags = ops.input("flags", [3], "bool");
+    const wide = ops.input("wide", [1, 3], "uint15");
+    const fetches = [
+        ops.cast(flags, "bool"),
+        ops.cast(flags, "float32"),
+        ops.add(flags, flags),
+        ops.matmul(wide, ops.transpose(wide)),
+        ops.add(ops.reduceSum(wide), 1)
+    ];
+    const [same, numbers, counted, product, sum] = runEveryWay(graph, fetches, {
+        "flags": [Uint8Array.of(2, 0, 1), [3], "bool"],
+        "wide": [[32767, 32767, 32767], [1, 3], "uint15"]
+    });
+    assert.deepEqual(same, [1, 0, 1]);
+    assert.deepEqual(numbers, [1, 0, 1]);
+    assert.deepEqual(counted, [2, 0, 2]);
+    assert.deepEqual(product, [32767]);
+    assert.deepEqual(sum, [32767]);
+});
+
+// --- Memory -----------------------------------------------------------------------------------
+
+function batchStep() {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 64]);
+    return { graph, "fetches": [ops.transpose(ops.reduceSum(ops.transpose(x), [1], true))] };
+}
+
+test("memory does not grow with the number of batch sizes a step has seen", () => {
+    const { graph, fetches } = batchStep();
+    const executable = new Executable(graph, { fetches }, { "backend": "js", device });
+    const sizes = [];
+    for (let batch = 1; batch <= 60; batch++) {
+        using x = new Tensor(new Float32Array(batch * 64), [batch, 64]);
+        executable.run({ "feeds": { x } }).forEach((tensor) => tensor.dispose());
+        sizes.push(allocated());
+    }
+    const largest = executable.plan(60).peakMemory;
+    assert.ok(Math.max(...sizes) <= 4 * largest, `${Math.max(...sizes)} bytes allocated, the largest plan needs ${largest}`);
+    // A batch size that is used again and again keeps its plan: nothing is allocated.
+    using x = new Tensor(new Float32Array(60 * 64), [60, 64]);
+    const steady = allocated();
+    for (let round = 0; round < 3; round++) {
+        executable.run({ "feeds": { x } }).forEach((tensor) => tensor.dispose());
+    }
+    assert.equal(allocated(), steady);
+    executable.dispose();
+    assert.equal(allocated(), 0);
+});
+
+test("asking for a plan allocates nothing that stays", () => {
+    const { graph, fetches } = batchStep();
+    const executable = new Executable(graph, { fetches }, { "backend": "js", device });
+    assert.ok(executable.plan().peakMemory > 0);
+    assert.ok(executable.plan(7).peakMemory > executable.plan(1).peakMemory);
+    assert.equal(allocated(), 0);
+
+    // A step without a batch dimension has one plan, whatever batch size is asked for.
+    const { graph: fixed, ops } = newGraph();
+    const sum = ops.add(ops.transpose(ops.input("m", [2, 3])), 1);
+    const plain = new Executable(fixed, { "fetches": [sum] }, { "backend": "js", device });
+    using m = new Tensor(new Float32Array(6), [2, 3]);
+    plain.run({ "feeds": { m } }).forEach((tensor) => tensor.dispose());
+    const held = allocated();
+    plain.plan();
+    plain.plan(7);
+    assert.equal(allocated(), held);
+    plain.dispose();
+    executable.dispose();
+    assert.equal(allocated(), 0);
+});
+
+test("a step that cannot be prepared leaves no memory behind", () => {
+    // A device that runs out of memory at its third allocation.
+    let allocations = 0;
+    const small = {
+        "features": device.features,
+        "allocate": (bytes) => {
+            allocations++;
+            if (allocations === 3) {
+                throw new gw.errors.OutOfMemoryError(RESOURCE, bytes);
+            }
+            return device.allocate(bytes);
+        },
+        "free": (buffer) => device.free(buffer)
+    };
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const fetches = [ops.reduceSum(ops.transpose(ops.matmul(ops.transpose(x), x)), [0])];
+    const executable = new Executable(graph, { fetches }, { "backend": "js", "device": small, "fusion": false });
+    using fed = new Tensor(new Float32Array(8), [2, 4]);
+    assert.throws(() => executable.run({ "feeds": { "x": fed } }), gw.errors.OutOfMemoryError);
+    assert.equal(allocated(), 0);
+    // The executable is still usable once memory is available.
+    executable.run({ "feeds": { "x": fed } }).forEach((tensor) => tensor.dispose());
+    executable.dispose();
+    assert.equal(allocated(), 0);
+});
+
+test("a device reports failed allocations and its own removal as the public errors", async () => {
+    const lost = await js.createDevice({ "resource": "short-lived" });
+    assert.throws(() => lost.allocate(2 ** 52), (error) => error instanceof gw.errors.OutOfMemoryError
+        && error.resource === "short-lived" && error.bytes === 2 ** 52);
+    assert.equal(lost.alive, true);
+    lost.destroy();
+    assert.equal(lost.alive, false);
+    assert.throws(() => lost.allocate(8), (error) => error instanceof gw.errors.ResourceLostError && error.resource === "short-lived");
+    assert.equal(gw.memory().bytes["short-lived"], undefined);
+});
+
+test("an executable cannot be used after it was disposed", () => {
+    const { graph, ops } = newGraph();
+    const executable = new Executable(graph, { "fetches": [ops.neg(ops.input("x", [2]))] }, { "backend": "js", device });
+    executable.dispose();
+    executable.dispose();
+    using x = new Tensor([1, 2], [2]);
+    assert.throws(() => executable.run({ "feeds": { x } }), /has been disposed/);
+    assert.throws(() => executable.plan(), /has been disposed/);
+    assert.equal(allocated(), 0);
+});
+
+// --- Kernel choice ----------------------------------------------------------------------------
+
+test("a forced kernel is used even where the op would have been fused", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [3]);
+    const fetches = [ops.add(ops.exp(x), 1)];
+    const kernelsOf = (kernels) => {
+        const executable = new Executable(graph, { fetches }, { "backend": "js", device, kernels });
+        const names = executable.plan().nodes.map((node) => `${node.op} -> ${node.kernel}`);
+        using fed = new Tensor([0, 1, 2], [3]);
+        const [result] = executable.run({ "feeds": { "x": fed } });
+        const values = Array.from(result[VALUES]);
+        result.dispose();
+        executable.dispose();
+        return { names, values };
+    };
+    const fused = kernelsOf({});
+    assert.deepEqual(fused.names, ["fused(exp, add) -> js.generated"]);
+    const forced = kernelsOf({ "add": "js.add.reference" });
+    assert.deepEqual(forced.names, ["fused(exp) -> js.generated", "add -> js.add.reference"]);
+    assert.deepEqual(forced.values, fused.values);
+});
+
+test("a forced kernel that cannot do the job is refused with a reason", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [2, 2]);
+    const step = { "fetches": [ops.matmul(ops.reshape(x, [4, 1]), ops.reshape(x, [1, 4]))] };
+    const compile = (kernels) => new Executable(graph, step, { "backend": "js", device, kernels });
+
+    assert.throws(() => compile({ "reshape": "js.reshape.reference" }), /Op "reshape" has no kernels to choose from: its result shares the memory of its input/);
+    assert.throws(() => compile({ "matmul": "nope" }), /Kernel "nope" cannot run op "matmul" on backend "js". Kernels that can: js.matmul.reference, js.matmul.rows/);
+
+    const create = () => ({ "run": () => new Float32Array(16) });
+    registerKernel({ "op": "matmul", "backend": "js", "name": "test.matmul.ints", "dtypes": ["int32"], create });
+    assert.throws(() => compile({ "matmul": "test.matmul.ints" }), /Kernel "test.matmul.ints" cannot run op "matmul" with dtype float32 on this device/);
+
+    // Shape limits are only known when a batch size is prepared; nothing leaks then either.
+    registerKernel({ "op": "matmul", "backend": "js", "name": "test.matmul.never", "supports": () => false, create });
+    const executable = compile({ "matmul": "test.matmul.never" });
+    using fed = new Tensor([1, 2, 3, 4], [2, 2]);
+    assert.throws(() => executable.run({ "feeds": { "x": fed } }), /Kernel "test.matmul.never" cannot run op "matmul" here/);
+    executable.dispose();
+    assert.equal(allocated(), 0);
+});
+
+test("a kernel is found even if cost estimates are not numbers", () => {
+    const create = () => ({ "run": () => new Float32Array(0) });
+    assert.throws(() => registerKernel({ "op": "dim", "backend": "test-costs", "name": "test.dim.bad", "cost": 5, create }), /"cost" and "supports" must be functions/);
+    registerKernel({ "op": "dim", "backend": "test-costs", "name": "test.dim.nan", "cost": () => NaN, create });
+    const node = { "op": "dim", "attrs": {}, "inputs": [], "output": { "shape": [], "dtype": "int32" } };
+    assert.equal(selectKernel(node, "test-costs", device).name, "test.dim.nan");
+    registerKernel({ "op": "dim", "backend": "test-costs", "name": "test.dim.priced", "cost": () => 3, create });
+    assert.equal(selectKernel(node, "test-costs", device).name, "test.dim.priced");
+});
+
+test("equal fused groups of different programs share one generated function", () => {
+    assert.equal(getGenerator("js").emit, emitElementwise);
+    assert.equal(getGenerator("nowhere"), null);
+    const sourceOf = (extra) => {
+        const { graph, ops } = newGraph();
+        // Unrelated values in front shift the numbering of the program's values.
+        const unrelated = Array.from({ "length": extra }, (_, index) => ops.transpose(ops.input(`other${index}`, [2, 2])));
+        const x = ops.input("x", [3]);
+        const program = fuse(buildProgram(graph, { "fetches": [...unrelated, ops.add(ops.exp(x), 1)] }), () => true);
+        const group = program.instructions.find((unit) => unit.fused);
+        return emitElementwise(group, program.values, program.values.map((value) => [...value.shape])).source;
+    };
+    assert.equal(sourceOf(0), sourceOf(3));
+});

@@ -5,13 +5,10 @@ import { Executable } from "../core/runtime/executable.js";
 import { VariableStore } from "../core/runtime/variables.js";
 import { Tensor, VALUES } from "../core/tensor.js";
 import { BATCHES, Dataset } from "../data/dataset.js";
+import { notImplemented as notYet, ResourceLostError } from "../errors.js";
 import { buildModel, LEARNING_RATE } from "./build.js";
 
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
-
-function notYet(what) {
-    return new Error(`${what} is not implemented yet. See docs/plans/ for the milestones.`);
-}
 
 // Gives timers and rendering a chance to run. Training steps are synchronous on the "js"
 // backend, so without this a long fit() would block the thread it runs on from start to end.
@@ -19,29 +16,51 @@ const pause = typeof setImmediate === "function"
     ? () => new Promise((resolve) => setImmediate(resolve))
     : () => new Promise((resolve) => setTimeout(resolve, 0));
 
+function requireObject(value, what) {
+    if (value === null || typeof value !== "object") {
+        throw new TypeError(`${what} must be an object.`);
+    }
+    return value;
+}
+
 export class Model {
     #built;
     #variables;
     #resources;
+    // The device of the primary resource, as it was when the model was created.
+    #device;
     // The compiled steps: train, evaluate, predict and metrics.
     #steps;
     // The batch size of the last training step, for plan().
     #lastBatch = 1;
+    // Training steps so far: what a learning-rate schedule is given.
     #step = 0;
+    // Training epochs so far, over all calls of fit(): what a shuffled dataset orders by.
+    #epoch = 0;
+    // True once dispose() was called; the memory is freed when nothing runs any more.
     #disposed = false;
+    #freed = false;
     // Calls on one model run one after the other, in the order they were made.
     #queue = Promise.resolve();
-    // Greater than 0 while a callback of fit() runs; calls made from it run at once.
+    // Greater than 0 while a callback of fit() runs; calls made meanwhile run at once.
     #insideCallback = 0;
+    // Calls that are running (more than one only through callbacks).
+    #running = 0;
+    // Passes over a dataset that are running (more than one only through callbacks).
+    #passes = 0;
     #lastPause = 0;
 
     // Use gw.model.create().
     constructor(built, resources, compile = {}) {
+        if (!built?.graph || !Array.isArray(resources)) {
+            throw new TypeError("A model is created with gw.model.create().");
+        }
         this.#built = built;
         this.#variables = new VariableStore(built.graph);
         this.#resources = resources;
         // Planning happens here, so a step that cannot be compiled fails in model.create().
         const { backend, device } = getResource(resources[0]);
+        this.#device = device;
         const options = { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true };
         const { graph } = built;
         this.#steps = {
@@ -58,15 +77,17 @@ export class Model {
      * @param options
      * - epochs:         passes over the dataset
      * - validationData: a Dataset to evaluate after every epoch
-     * - signal:         an AbortSignal; training stops after the current step
+     * - signal:         an AbortSignal; training stops before the next step
      * - callbacks:      { onEpochEnd(epoch, logs), onBatchEnd(batch, logs) }; fit() waits for
      *                   a callback that returns a Promise
      * Resolves to one logs entry per finished epoch:
      * { losses: { train, val }, metrics: { train, val } }.
+     * Disposing the model from a callback stops training in the same way as the signal.
      */
     fit(dataset, options = {}) {
         return this.#enqueue(async () => {
-            const { epochs, validationData, signal, callbacks = {} } = options;
+            const { epochs, validationData, signal } = requireObject(options, "The options of fit()");
+            const callbacks = requireObject(options.callbacks ?? {}, "\"callbacks\"");
             if (!Number.isInteger(epochs) || epochs < 1) {
                 throw new TypeError("fit() needs \"epochs\": a positive integer.");
             }
@@ -77,10 +98,13 @@ export class Model {
 
             const history = [];
             for (let epoch = 0; epoch < epochs; epoch++) {
-                const train = await this.#pass(dataset, epoch, true, signal, callbacks.onBatchEnd);
+                // The epoch number continues over calls of fit(), so that a shuffled dataset
+                // comes in a new order every epoch, not in the same orders for every call.
+                const train = await this.#pass(dataset, this.#epoch, true, signal, callbacks.onBatchEnd);
                 if (train === null) {
-                    break;   // stopped by the signal
+                    break;   // stopped
                 }
+                this.#epoch++;
                 const logs = {
                     "losses": { "train": train.losses, "val": [] },
                     "metrics": { "train": train.metrics, "val": [] }
@@ -95,7 +119,7 @@ export class Model {
                 }
                 history.push(logs);
                 await this.#callback(callbacks.onEpochEnd, epoch, logs);
-                if (signal?.aborted) {
+                if (this.#stopped(signal)) {
                     break;
                 }
             }
@@ -124,7 +148,12 @@ export class Model {
                 throw new RangeError(`predict() needs ${inputNames.length} input tensor(s), but got ${inputs.length}.`);
             }
             const feeds = Object.fromEntries(inputNames.map((name, index) => [name, inputs[index]]));
-            const outputs = this.#steps.predict.run({ feeds, "variables": this.#variables });
+            let outputs;
+            try {
+                outputs = this.#steps.predict.run({ feeds, "variables": this.#variables });
+            } catch (error) {
+                throw describeFeedError(error);
+            }
             return Array.isArray(input) ? outputs : outputs[0];
         });
     }
@@ -154,88 +183,132 @@ export class Model {
         return this.#steps.train.plan(this.#lastBatch);
     }
 
-    // Frees the model's weights and state. Safe to call more than once.
+    /**
+     * Frees the model's weights and state, and gives its layers back for use in another
+     * model. Safe to call more than once, and after the model's resource was removed.
+     * Called from a callback of fit(), it stops the training; the memory is freed when fit()
+     * has ended.
+     */
     dispose() {
         return this.#enqueue(async () => {
-            if (!this.#disposed) {
-                Object.values(this.#steps).forEach((step) => step.dispose());
-            }
             this.#disposed = true;
-            this.#variables = null;
-        }, { "allowDisposed": true });
+            if (this.#running === 0) {
+                this.#free();
+            }
+        }, { "disposing": true });
     }
 
     [ASYNC_DISPOSE]() {
         return this.dispose();
     }
 
+    #free() {
+        if (this.#freed) {
+            return;
+        }
+        this.#freed = true;
+        Object.values(this.#steps).forEach((step) => step.dispose());
+        this.#variables = null;
+        this.#built.release();
+    }
+
+    // True if training should stop: the signal was aborted, or the model was disposed.
+    #stopped(signal) {
+        return Boolean(signal?.aborted) || this.#disposed;
+    }
+
     // One pass over a dataset: an epoch of training, or an evaluation.
-    // Resolves to { losses, metrics } (means over all samples), or null if the signal stopped it.
+    // Resolves to { losses, metrics } (means over all samples), or null if it was stopped
+    // before all its steps had run.
     async #pass(dataset, epoch, training, signal, onBatchEnd) {
         const { optimizer, inputNames, targetNames, metricVariables } = this.#built;
         const step = training ? this.#steps.train : this.#steps.evaluate;
         const lossCount = (training ? this.#built.train : this.#built.evaluate).fetches.length;
+        if (this.#stopped(signal)) {
+            return null;
+        }
 
-        // Metrics describe one pass, so their accumulators start from zero.
-        metricVariables.forEach((name) => this.#variables.reset(name));
+        // Metrics describe one pass, so their accumulators start from zero. A pass that was
+        // started from a callback of another pass (evaluate() inside onBatchEnd) uses the
+        // same accumulators, so it puts back what the outer pass had in them.
+        const variables = this.#variables;
+        const outer = this.#passes > 0 ? metricVariables.map((name) => variables.get(name).data) : null;
+        this.#passes++;
+        metricVariables.forEach((name) => variables.reset(name));
 
         const sums = new Array(lossCount).fill(0);
         let samples = 0;
         let index = 0;
-        for await (const batch of dataset[BATCHES](epoch)) {
-            let learningRate = null;
-            let losses;
-            try {
-                if (batch.x.length !== inputNames.length || batch.y.length !== targetNames.length) {
-                    throw new RangeError(`The model has ${inputNames.length} input(s) and ${targetNames.length} output(s), but a sample has ${batch.x.length} "x" and ${batch.y.length} "y" tensor(s).`);
+        const batches = dataset[BATCHES](epoch);
+        try {
+            for (;;) {
+                const { "value": batch, done } = await batches.next();
+                if (done) {
+                    break;
                 }
-                const feeds = {};
-                inputNames.forEach((name, position) => {
-                    feeds[name] = batch.x[position];
-                });
-                targetNames.forEach((name, position) => {
-                    feeds[name] = batch.y[position];
-                });
+                // Checked before every step, also the first: a signal that is aborted already
+                // must not train. A pass whose steps have all run is complete.
+                if (this.#stopped(signal)) {
+                    batch.dispose();
+                    return null;
+                }
+                let learningRate = null;
+                let losses;
+                try {
+                    if (batch.x.length !== inputNames.length || batch.y.length !== targetNames.length) {
+                        throw new RangeError(`The model has ${inputNames.length} input(s) and ${targetNames.length} output(s), but a sample has ${batch.x.length} "x" and ${batch.y.length} "y" tensor(s).`);
+                    }
+                    const feeds = {};
+                    inputNames.forEach((name, position) => {
+                        feeds[name] = batch.x[position];
+                    });
+                    targetNames.forEach((name, position) => {
+                        feeds[name] = batch.y[position];
+                    });
+                    if (training) {
+                        learningRate = new Tensor([optimizer.learningRateAt(this.#step)], [], { "dtype": "float64" });
+                        feeds[LEARNING_RATE] = learningRate;
+                    }
+                    losses = this.#values(step.run({ feeds, variables }));
+                } catch (error) {
+                    throw describeFeedError(error);
+                } finally {
+                    learningRate?.dispose();
+                    batch.dispose();
+                }
                 if (training) {
-                    learningRate = new Tensor([optimizer.learningRateAt(this.#step)], []);
-                    feeds[LEARNING_RATE] = learningRate;
+                    this.#step++;
+                    this.#lastBatch = batch.size;
                 }
-                losses = this.#values(step.run({ feeds, "variables": this.#variables }));
-            } catch (error) {
-                throw describeFeedError(error);
-            } finally {
-                learningRate?.dispose();
-                batch.dispose();
-            }
-            if (training) {
-                this.#step++;
-                this.#lastBatch = batch.size;
-            }
-            losses.forEach((sum, position) => {
-                sums[position] += sum;
-            });
-            samples += batch.size;
-
-            if (onBatchEnd) {
-                await this.#callback(onBatchEnd, index, {
-                    "losses": losses.map((sum) => sum / batch.size),
-                    "metrics": this.#metrics()
+                losses.forEach((sum, position) => {
+                    sums[position] += sum;
                 });
+                samples += batch.size;
+
+                if (onBatchEnd) {
+                    await this.#callback(onBatchEnd, index, {
+                        "losses": losses.map((sum) => sum / batch.size),
+                        "metrics": this.#metrics()
+                    });
+                }
+                index++;
+                // Give control back to the event loop now and then.
+                if (Date.now() - this.#lastPause > 16) {
+                    await pause();
+                    this.#lastPause = Date.now();
+                }
             }
-            index++;
-            if (signal?.aborted) {
-                return null;
+            if (samples === 0) {
+                throw new Error("The dataset produced no batches. Add data definitions with dataset.add(), and check \"dropRemainder\".");
             }
-            // Give control back to the event loop now and then.
-            if (Date.now() - this.#lastPause > 16) {
-                await pause();
-                this.#lastPause = Date.now();
+            return { "losses": sums.map((sum) => sum / samples), "metrics": this.#metrics() };
+        } finally {
+            await batches.return();
+            this.#passes--;
+            if (outer) {
+                metricVariables.forEach((name, position) => variables.set(name, outer[position]));
             }
         }
-        if (samples === 0) {
-            throw new Error("The dataset produced no batches. Add data definitions with dataset.add(), and check \"dropRemainder\".");
-        }
-        return { "losses": sums.map((sum) => sum / samples), "metrics": this.#metrics() };
     }
 
     // The current value of every metric, from its accumulators.
@@ -267,17 +340,36 @@ export class Model {
         }
     }
 
-    // Runs `task` after the calls made before it. A call made from inside a callback of fit()
-    // runs at once instead: fit() is waiting for that callback, so queueing would never finish.
-    #enqueue(task, { allowDisposed = false } = {}) {
+    /**
+     * Runs `task` after the calls made before it.
+     *
+     * While fit() waits for one of its callbacks, calls on the model run at once instead:
+     * fit() is waiting for that callback, so a call made from it would never get its turn in
+     * the queue. Such a call cannot be told apart from one made elsewhere at that moment, so
+     * every call is safe to run in the middle of training: a pass over a dataset puts the
+     * metric accumulators back as it found them, and dispose() only marks the model, which
+     * is freed when nothing runs any more.
+     */
+    #enqueue(task, { disposing = false } = {}) {
         const guarded = async () => {
-            if (this.#disposed && !allowDisposed) {
+            if (disposing) {
+                return task();
+            }
+            if (this.#disposed) {
                 throw new Error("This model has been disposed.");
             }
-            for (const id of this.#resources) {
-                getResource(id);   // throws if the resource was removed
+            if (this.#device.alive === false) {
+                throw new ResourceLostError(this.#resources[0], "it was removed");
             }
-            return task();
+            this.#running++;
+            try {
+                return await task();
+            } finally {
+                this.#running--;
+                if (this.#disposed && this.#running === 0) {
+                    this.#free();
+                }
+            }
         };
         if (this.#insideCallback > 0) {
             return guarded();
@@ -294,17 +386,20 @@ function requireDataset(dataset, what) {
     }
 }
 
-// Rewrites the interpreter's errors about graph inputs in the model's terms.
+// Rewrites the runtime's errors about graph inputs in the model's terms.
 function describeFeedError(error) {
-    const match = /^Input "(input|target):([^"]*)" expects (shape|dtype) (.*), but got (.*)\.$/.exec(error?.message ?? "");
+    const feed = error?.feed;
+    const match = /^(input|target):(.*)$/.exec(feed?.name ?? "");
     if (!match) {
         return error;
     }
-    const [, kind, name, what, expected, actual] = match;
-    const subject = kind === "input"
-        ? `Model input "${name}"`
-        : `The target for model output ${name} ("y")`;
-    return new error.constructor(`${subject} expects ${what} ${expected} (with the batch dimension), but the data has ${actual}.`, { "cause": error });
+    const subject = match[1] === "input"
+        ? `Model input "${match[2]}"`
+        : `The target for model output ${match[2]} ("y")`;
+    const message = feed.what === "tensor"
+        ? `${subject} needs a Tensor.`
+        : `${subject} expects ${feed.what} ${feed.expected} (with the batch dimension), but the data has ${feed.actual}.`;
+    return new error.constructor(message, { "cause": error });
 }
 
 /**
@@ -321,7 +416,15 @@ function describeFeedError(error) {
  *                fusion off. For debugging.
  */
 export async function create(options) {
-    let resources = options?.resources;
+    requireObject(options, "The options of model.create()");
+    const compile = requireObject(options.compile ?? {}, "\"compile\"");
+    for (const name of Object.keys(compile)) {
+        if (name !== "kernels" && name !== "fusion") {
+            throw notYet(`The compile option "${name}"`);
+        }
+    }
+    requireObject(compile.kernels ?? {}, "\"compile.kernels\"");
+    let { resources } = options;
     if (resources === undefined) {
         resources = [await defaultResource()];
     }
@@ -332,13 +435,14 @@ export async function create(options) {
     if (resources.length > 1) {
         throw notYet("Training on several resources");
     }
-    const compile = options.compile ?? {};
-    for (const name of Object.keys(compile)) {
-        if (name !== "kernels" && name !== "fusion") {
-            throw notYet(`The compile option "${name}"`);
-        }
+    const built = buildModel(options);
+    try {
+        return new Model(built, [...resources], compile);
+    } catch (error) {
+        // The layers are free again for another attempt.
+        built.release();
+        throw error;
     }
-    return new Model(buildModel(options), [...resources], compile);
 }
 
 // Loading a saved model: milestone 5.

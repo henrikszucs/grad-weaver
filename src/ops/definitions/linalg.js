@@ -24,8 +24,10 @@ defineOp({
         return [a[0], b[1]];
     },
     "dtype": ([a, b]) => arithmetic(a, b),
+    // d/da = g * b^T and d/db = a^T * g. If the batch is the inner dimension, b^T would have
+    // it as its columns, which the shape rule does not allow; (b * g^T)^T is the same matrix.
     "grad": (ops, [a, b], outputs, [g]) => [
-        ops.matmul(g, ops.transpose(b)),
+        b.shape[0] === BATCH ? ops.transpose(ops.matmul(b, ops.transpose(g))) : ops.matmul(g, ops.transpose(b)),
         ops.matmul(ops.transpose(a), g)
     ]
 });

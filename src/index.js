@@ -1,8 +1,13 @@
 // Public entry point. The API is declared in index.d.ts.
 // Parts that are declared but not implemented yet throw an error that says so: saving and
-// loading, the compiler plan, backends other than "js", and remote resources.
+// loading, compile options other than "kernels" and "fusion", several resources, and remote
+// resources.
+//
+// The API is one object, `gw`, which is the default export. Every namespace is a named export
+// too, as index.d.ts declares: `import gw from "gradweaver"` and
+// `import { layers } from "gradweaver"` both work, and so does `require("gradweaver")`.
 
-import * as activations from "./activations/index.js";
+import * as activationRegistry from "./activations/index.js";
 import { addResource, Channel, createChannel, isAvailable, listResources, offerResources, removeResource } from "./backend/registry.js";
 import { listDTypes } from "./core/dtype.js";
 import { BATCH } from "./core/graph/batch.js";
@@ -19,21 +24,21 @@ import { create, load, Model } from "./model/index.js";
 import { Adam, Optimizer } from "./optimizers/index.js";
 import { VERSION } from "./version.js";
 
-const gw = {
-    "version": VERSION,
-    memory,
-    "backend": { addResource, removeResource, isAvailable, listResources, Channel, createChannel, offerResources },
-    "data": { Tensor, Dataset },
-    "dtypes": { DType, Integer, Float, Codebook, "list": listDTypes },
-    "ops": { BATCH },
-    "activations": { "define": activations.define },
-    "initializers": { Initializer, Zeros, HeNormal },
-    "layers": { Layer, Input, Flatten, Dense },
-    "losses": { Loss, MeanSquaredError },
-    "metrics": { Metric, PSNR },
-    "optimizers": { Optimizer, Adam },
-    "model": { Model, create, load },
-    "errors": { GradWeaverError, OutOfMemoryError, ResourceLostError }
-};
+export const version = VERSION;
+export { memory };
+export const backend = { addResource, removeResource, isAvailable, listResources, Channel, createChannel, offerResources };
+export const data = { Tensor, Dataset };
+export const dtypes = { DType, Integer, Float, Codebook, "list": listDTypes };
+export const ops = { BATCH };
+export const activations = { "define": activationRegistry.define };
+export const initializers = { Initializer, Zeros, HeNormal };
+export const layers = { Layer, Input, Flatten, Dense };
+export const losses = { Loss, MeanSquaredError };
+export const metrics = { Metric, PSNR };
+export const optimizers = { Optimizer, Adam };
+export const model = { Model, create, load };
+export const errors = { GradWeaverError, OutOfMemoryError, ResourceLostError };
+
+const gw = { version, memory, backend, data, dtypes, ops, activations, initializers, layers, losses, metrics, optimizers, model, errors };
 
 export default gw;

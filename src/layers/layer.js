@@ -22,6 +22,31 @@ function setState(layer, state) {
     Object.defineProperty(layer, STATE, { "value": state });
 }
 
+function requireOptions(options, what) {
+    if (options === null || typeof options !== "object") {
+        throw new TypeError(`${what} must be an object.`);
+    }
+    return options;
+}
+
+function requireName(name) {
+    if (name !== undefined && (typeof name !== "string" || name === "" || name.includes("/"))) {
+        throw new TypeError("A layer name must be a non-empty string without \"/\".");
+    }
+}
+
+// What feeds a layer or is a model output: a layer, or layer.output(index).
+// Returns { layer, index }, or null if `value` is neither.
+export function sourceReference(value) {
+    if (value instanceof Layer) {
+        return { "layer": value, "index": 0 };
+    }
+    if (value && value.layer instanceof Layer && Number.isInteger(value.index) && value.index >= 0) {
+        return { "layer": value.layer, "index": value.index };
+    }
+    return null;
+}
+
 export class Layer {
     /**
      * @param options
@@ -31,12 +56,13 @@ export class Layer {
      * - dtype:     dtype of that input. Default "float32".
      */
     constructor(options = {}) {
-        const { name, trainable = true, shape, dtype = "float32" } = options;
-        if (name !== undefined && (typeof name !== "string" || name === "" || name.includes("/"))) {
-            throw new TypeError("A layer name must be a non-empty string without \"/\".");
-        }
+        const { name, trainable = true, shape, dtype = "float32" } = requireOptions(options, "Layer options");
+        requireName(name);
         setState(this, {
             "name": name ?? nextName(typeNameOf(this)),
+            // True if the name was given. A generated name depends on how many layers were
+            // created before, so nothing that must be repeatable may be derived from it.
+            "named": name !== undefined,
             "trainable": Boolean(trainable),
             // Set if this node is a model input.
             "input": shape === undefined ? null : { "shape": validateShape(shape), "dtype": getDType(dtype).name },
@@ -44,8 +70,10 @@ export class Layer {
             "sources": [],
             // The layer whose variables this node uses: itself, unless made by share().
             "original": this,
-            // Set by the model while build() runs: where addVariable() puts variables.
+            // Set by the model while build() runs: where addVariable() puts variables, and
+            // the name of the random streams its initializers draw from.
             "building": null,
+            // The model this layer's variables belong to, while that model exists.
             "built": false
         });
     }
@@ -70,15 +98,14 @@ export class Layer {
         if (sources.length === 0) {
             throw new TypeError(`Layer "${state.name}": connect() needs at least one source.`);
         }
-        state.sources = sources.map((source) => {
-            if (source instanceof Layer) {
-                return { "layer": source, "index": 0 };
+        const references = sources.map((source) => {
+            const reference = sourceReference(source);
+            if (!reference) {
+                throw new TypeError(`Layer "${state.name}": a source must be a layer or layer.output(index).`);
             }
-            if (source && source.layer instanceof Layer && Number.isInteger(source.index) && source.index >= 0) {
-                return { "layer": source.layer, "index": source.index };
-            }
-            throw new TypeError(`Layer "${state.name}": a source must be a layer or layer.output(index).`);
+            return reference;
         });
+        state.sources = references;
         return this;
     }
 
@@ -96,16 +123,17 @@ export class Layer {
      * that is shared should keep its state in ordinary properties, not private fields.
      */
     share(options = {}) {
+        const { name } = requireOptions(options, "share() options");
+        requireName(name);
         const original = this[STATE].original;
         const twin = Object.create(original);
+        // Everything but the name and the wiring is read from the original.
         setState(twin, {
-            "name": options.name ?? nextName(typeNameOf(original)),
-            "trainable": original[STATE].trainable,
+            "name": name ?? nextName(typeNameOf(original)),
+            "named": name !== undefined,
             "input": null,
             "sources": [],
-            original,
-            "building": null,
-            "built": false
+            original
         });
         return twin;
     }
@@ -127,11 +155,14 @@ export class Layer {
         if (!building) {
             throw new Error(`Layer "${original.name}": addVariable() can only be called inside build().`);
         }
+        const dtype = getDType(options.dtype ?? "float32");
         return building.graph.addVariable(`${original.name}/${name}`, shape, {
-            "dtype": options.dtype ?? "float32",
+            "dtype": dtype.name,
             "initializer": options.initializer ?? null,
-            // A frozen layer freezes all of its variables.
-            "trainable": original[STATE].trainable && (options.trainable ?? true)
+            // A frozen layer freezes all of its variables. Only float variables are trained:
+            // a gradient does not exist for integers and booleans.
+            "trainable": original[STATE].trainable && Boolean(options.trainable ?? true) && dtype.kind === "float",
+            "seedName": `${building.seedName}/${name}`
         });
     }
 }

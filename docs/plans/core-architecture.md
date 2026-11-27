@@ -660,7 +660,7 @@ src/
   layers/  activations/  initializers/  losses/  metrics/  optimizers/  data/  model/
 ```
 
-The existing empty folders `src/losses/`, `src/model/` and `src/ops/` fit this layout.
+The source follows this layout, with three exceptions: the error classes are one file (`src/errors.js`), the public `gw.backend` functions are in `src/backend/registry.js` next to the kernel registry (`src/backend/kernels.js`), and `Tensor` is in `src/core/tensor.js`.
 
 ## Milestones
 

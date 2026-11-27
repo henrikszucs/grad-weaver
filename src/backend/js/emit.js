@@ -8,7 +8,7 @@
 
 import { sameShape, sizeOf } from "../../core/graph/shape.js";
 import { getDType } from "../../core/dtype.js";
-import { broadcastMap } from "../../ops/reference/util.js";
+import { broadcastMap, wrapsAt32Bits } from "../../ops/reference/util.js";
 
 // What storing a number in a typed array of each dtype does to it, as an expression.
 const STORE = {
@@ -27,11 +27,12 @@ if (typeof Math.f16round === "function") {
     STORE.float16 = (e) => `Math.f16round(${e})`;
 }
 
-// The expression of each op, from the expressions of its operands (always plain identifiers).
+// The expression of each op, from the expressions of its operands (always plain identifiers)
+// and the dtype of its result.
 const EXPRESSION = {
     "add": ([a, b]) => `${a} + ${b}`,
     "sub": ([a, b]) => `${a} - ${b}`,
-    "mul": ([a, b]) => `${a} * ${b}`,
+    "mul": ([a, b], dtype) => (wrapsAt32Bits(dtype) ? `Math.imul(${a}, ${b})` : `${a} * ${b}`),
     "div": ([a, b]) => `${a} / ${b}`,
     "greater": ([a, b]) => `(${a} > ${b} ? 1 : 0)`,
     "neg": ([a]) => `-${a}`,
@@ -63,8 +64,10 @@ export function canEmit(instruction, program) {
     return Object.hasOwn(EXPRESSION, instruction.op) && Object.hasOwn(STORE, dtype) && !getDType(dtype).packed;
 }
 
-// Generated functions, by their source: equal groups share one function.
+// Generated functions, by their source: equal groups share one function. The oldest are
+// dropped beyond a limit, so that building many models does not keep every function alive.
 const cache = new Map();
+const CACHE_LIMIT = 512;
 
 /**
  * Generates the kernel of a fused group for concrete shapes.
@@ -99,22 +102,28 @@ export function emitElementwise(group, values, shapes) {
     });
     group.outputs.forEach((_, position) => lines.push(`const out${position} = O[${position}];`));
 
+    // Results are numbered by their place in the group, not by their place in the program,
+    // so that equal groups of different programs give the same source.
+    const local = new Map(group.members.map((member, position) => [member.output, `v${position}`]));
     lines.push("for (let i = 0; i < n; i++) {");
     for (const member of group.members) {
         const dtype = values[member.output].dtype;
-        let expression = EXPRESSION[member.op](member.inputs.map((input) => reads.get(input)));
+        let expression = EXPRESSION[member.op](member.inputs.map((input) => reads.get(input)), dtype);
         // A cast to bool is a test, not a rounding.
         expression = member.op === "cast" && dtype === "bool" ? `(${expression} !== 0 ? 1 : 0)` : STORE[dtype](expression);
-        lines.push(`    const v${member.output} = ${expression};`);
-        reads.set(member.output, `v${member.output}`);
+        lines.push(`    const ${local.get(member.output)} = ${expression};`);
+        reads.set(member.output, local.get(member.output));
     }
-    group.outputs.forEach((output, position) => lines.push(`    out${position}[i] = v${output};`));
+    group.outputs.forEach((output, position) => lines.push(`    out${position}[i] = ${local.get(output)};`));
     lines.push("}");
 
     const source = lines.join("\n");
     let kernel = cache.get(source);
     if (!kernel) {
         kernel = new Function("I", "M", "O", "n", `"use strict";\n${source}`);
+        if (cache.size >= CACHE_LIMIT) {
+            cache.delete(cache.keys().next().value);
+        }
         cache.set(source, kernel);
     }
     return { "run": (inputs, outputs) => kernel(inputs, maps, outputs, count), source };

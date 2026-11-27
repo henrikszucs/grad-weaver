@@ -451,7 +451,7 @@ test("a training step compiles to few units, and trains exactly like the interpr
         const feeds = {
             [built.inputNames[0]]: new Tensor(Array.from({ "length": batch * 6 }, () => random.normal()), [batch, 6]),
             [built.targetNames[0]]: new Tensor(Array.from({ "length": batch * 3 }, () => random.normal()), [batch, 3]),
-            [LEARNING_RATE]: new Tensor([0.01], [])
+            [LEARNING_RATE]: new Tensor([0.01], [], { "dtype": "float64" })
         };
         const expected = run(graph, { feeds, "fetches": train.fetches, "variables": reference, "assign": train.assigns });
         const actual = executable.run({ feeds, "variables": compiled });
@@ -609,7 +609,7 @@ test("the hash changes with the graph, and broken data is rejected", () => {
     assert.throws(() => deserializeGraph(null), /Unknown graph format/);
     const futureOp = structuredClone(data);
     futureOp.nodes.at(-1).version = 7;
-    assert.throws(() => deserializeGraph(futureOp), /uses op "mul" version 7, but this version of GradWeaver has version 1/);
+    assert.throws(() => deserializeGraph(futureOp), /Op "mul" has no version 7; this version of GradWeaver has version\(s\) 1/);
     const forward = structuredClone(data);
     forward.nodes.at(-1).inputs[0] = [50, 0];
     assert.throws(() => deserializeGraph(forward), /refers to output 0 of node 50, which does not exist before it/);

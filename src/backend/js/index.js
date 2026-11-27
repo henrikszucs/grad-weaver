@@ -3,22 +3,40 @@
 // See "Backend interface" in docs/plans/core-architecture.md.
 
 import { trackBytes, untrackBytes } from "../../core/memory.js";
+import { OutOfMemoryError, ResourceLostError } from "../../errors.js";
 import { getOp, listOps } from "../../ops/registry.js";
 import { getReferenceKernel, hasReferenceKernel } from "../../ops/reference/index.js";
-import { registerKernel } from "../kernels.js";
+import { wrapsAt32Bits } from "../../ops/reference/util.js";
+import { registerGenerator, registerKernel } from "../kernels.js";
+import { canEmit, canGenerate, emitElementwise } from "./emit.js";
 
 // A "js" device is this process's memory. Buffers are ArrayBuffers.
 class JsDevice {
     features = new Set();
     #resource;
     #buffers = new Set();
+    #destroyed = false;
 
     constructor(resource) {
         this.#resource = resource;
     }
 
+    // False once the resource was removed.
+    get alive() {
+        return !this.#destroyed;
+    }
+
     allocate(byteLength) {
-        const buffer = new ArrayBuffer(byteLength);
+        if (this.#destroyed) {
+            throw new ResourceLostError(this.#resource, "it was removed");
+        }
+        let buffer;
+        try {
+            buffer = new ArrayBuffer(byteLength);
+        } catch (error) {
+            // The engine reports memory it cannot provide as a RangeError.
+            throw new OutOfMemoryError(this.#resource, byteLength, { "cause": error });
+        }
         this.#buffers.add(buffer);
         trackBytes(this.#resource, byteLength);
         return buffer;
@@ -34,6 +52,7 @@ class JsDevice {
     async submit() {}
 
     destroy() {
+        this.#destroyed = true;
         for (const buffer of [...this.#buffers]) {
             this.free(buffer);
         }
@@ -52,6 +71,9 @@ export default {
 };
 
 // --- Kernels ----------------------------------------------------------------------------------
+
+// Fused element-wise groups become generated JavaScript (see emit.js).
+registerGenerator("js", { canGenerate, canEmit, "emit": emitElementwise });
 
 // Every reference kernel is a general "js" kernel for its op.
 for (const op of listOps()) {
@@ -77,7 +99,8 @@ registerKernel({
     "backend": "js",
     "name": "js.matmul.rows",
     "cost": () => 0.25,
-    "create": () => {
+    "create": (node) => {
+        const wrapped = wrapsAt32Bits(node.output.dtype);
         let sums = new Float64Array(0);
         return {
             "run": ([a, b], output) => {
@@ -94,8 +117,14 @@ registerKernel({
                     for (let k = 0; k < inner; k++) {
                         const scale = left[i * inner + k];
                         const offset = k * columns;
-                        for (let j = 0; j < columns; j++) {
-                            sums[j] += scale * right[offset + j];
+                        if (wrapped) {
+                            for (let j = 0; j < columns; j++) {
+                                sums[j] = (sums[j] + Math.imul(scale, right[offset + j])) | 0;
+                            }
+                        } else {
+                            for (let j = 0; j < columns; j++) {
+                                sums[j] += scale * right[offset + j];
+                            }
                         }
                     }
                     result.set(sums, i * columns);

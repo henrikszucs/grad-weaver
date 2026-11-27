@@ -2,6 +2,13 @@
 
 import { sameShape, sizeOf } from "../../core/graph/shape.js";
 
+// True for the dtypes whose products and long sums do not fit a double exactly: 32-bit
+// integers. Their kernels multiply with Math.imul and wrap sums as they go, which gives the
+// exact result modulo 2^32, as integer hardware does.
+export function wrapsAt32Bits(dtype) {
+    return dtype === "int32" || dtype === "uint32";
+}
+
 // Distance in the flat data between neighbours along each dimension (row-major order).
 export function stridesOf(shape) {
     const strides = new Array(shape.length);

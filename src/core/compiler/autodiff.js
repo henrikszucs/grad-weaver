@@ -31,9 +31,19 @@ export function gradients(graph, ops, target, sources) {
     // Nodes that exist now. The gradient ops added below are not walked.
     const nodes = graph.nodes.slice(0, target.node.id + 1);
 
-    // Value -> the sum of the gradients that have arrived for it so far.
+    // The values that depend on a source. Only these need a gradient: the rest of the graph
+    // (work on input data, say) is not differentiated, so it costs nothing and cannot fail.
+    const relevant = new Set(sources);
+    for (const node of nodes) {
+        if (node.inputs.some((input) => relevant.has(input))) {
+            node.outputs.forEach((output) => relevant.add(output));
+        }
+    }
+
+    // Value -> the sum of the gradients that have arrived for it so far. The first one is the
+    // gradient of the target with respect to itself, in the dtype gradients are kept in.
     const arrived = new Map();
-    arrived.set(target, ops.constant(1, [], target.dtype));
+    arrived.set(target, ops.constant(1, [], gradientDType(target)));
 
     // Backwards: by the time a node is reached, every node that uses its outputs has been
     // visited, so the gradients of its outputs are complete.
@@ -43,10 +53,10 @@ export function gradients(graph, ops, target, sources) {
         if (outputGradients.every((gradient) => gradient === null)) {
             continue;
         }
-        const op = getOp(node.op, node.version);
-        if (node.inputs.length === 0) {
-            continue;   // a leaf: input, constant or read
+        if (!node.inputs.some((input) => relevant.has(input))) {
+            continue;   // a leaf (input, constant or read), or nothing here depends on a source
         }
+        const op = getOp(node.op, node.version);
         if (!op.grad) {
             throw new Error(`Op "${op.name}" has no gradient, but a gradient was requested through it.`);
         }
@@ -54,7 +64,7 @@ export function gradients(graph, ops, target, sources) {
         node.inputs.forEach((input, index) => {
             let gradient = inputGradients[index];
             // Gradients only exist for real-valued tensors.
-            if (gradient === null || gradient === undefined || !isFloat(input)) {
+            if (gradient === null || gradient === undefined || !isFloat(input) || !relevant.has(input)) {
                 return;
             }
             if (gradient.dtype !== gradientDType(input)) {

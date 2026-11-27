@@ -9,7 +9,10 @@ const withoutBatch = (shape) => shape.filter((dimension) => dimension !== BATCH)
 const batchCount = (shape) => shape.length - withoutBatch(shape).length;
 
 // Same elements in the same order, with new dimensions. The batch dimension cannot be merged
-// with others (shape rules cannot calculate with it), so it has to stay in front.
+// with others (shape rules cannot calculate with it), so it stays a dimension of its own, and
+// each sample keeps its elements: the dimensions in front of the batch may be regrouped among
+// themselves, and so may those behind it. [batch, 2, 3] can become [batch, 6] or
+// [1, batch, 3, 2], but not [2, batch, 3].
 defineOp({
     "name": "reshape",
     "inputs": ["x"],
@@ -17,13 +20,14 @@ defineOp({
     "args": ["shape"],
     "passthrough": true,
     "shape": ([x], { shape }) => {
-        const batchStays = batchCount(x) === batchCount(shape)
-            && (batchCount(x) === 0 || (batchCount(x) === 1 && x[0] === BATCH && shape[0] === BATCH));
-        if (!batchStays) {
-            throw new RangeError(`Cannot reshape ${formatShape(x)} to ${formatShape(shape)}: the batch dimension must stay the first dimension.`);
+        if (batchCount(x) !== batchCount(shape) || batchCount(x) > 1) {
+            throw new RangeError(`Cannot reshape ${formatShape(x)} to ${formatShape(shape)}: the batch dimension must stay a dimension of its own.`);
         }
         if (sizeOf(withoutBatch(x)) !== sizeOf(withoutBatch(shape))) {
             throw new RangeError(`Cannot reshape ${formatShape(x)} to ${formatShape(shape)}: the number of elements differs.`);
+        }
+        if (batchCount(x) === 1 && sizeOf(x.slice(0, x.indexOf(BATCH))) !== sizeOf(shape.slice(0, shape.indexOf(BATCH)))) {
+            throw new RangeError(`Cannot reshape ${formatShape(x)} to ${formatShape(shape)}: the batch dimension must stay between the same elements (the dimensions in front of it must keep their number of elements, and so must those behind it).`);
         }
         return shape;
     },

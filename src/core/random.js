@@ -53,9 +53,26 @@ export function hashString(text) {
     return hash;
 }
 
+// A seed is an unsigned 32-bit integer. Anything else is rejected, because it would silently
+// become another seed (1.7 and 2^32 + 1 would both be seed 1).
+export function requireSeed(seed, what = "A seed") {
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
+        throw new TypeError(`${what} must be an integer from 0 to 4294967295.`);
+    }
+    return seed;
+}
+
 /**
  * A stream of random numbers. Streams with the same seed and name give the same numbers;
  * different names give unrelated ones.
+ *
+ * The exact sequence is part of the format, because another backend must be able to produce
+ * the same numbers: block n is philox([n mod 2^32, floor(n / 2^32), 0, 0], [seed, hash(name)]),
+ * and the four words of a block are handed out last word first.
+ *
+ * normal() uses Math.log and Math.cos, which JavaScript engines may round differently in the
+ * last bit. Starting weights are therefore identical within one engine, and equal up to
+ * rounding between engines.
  */
 export class Random {
     #key;
@@ -63,7 +80,7 @@ export class Random {
     #buffer = [];
 
     constructor(seed = 0, name = "") {
-        this.#key = [seed >>> 0, hashString(name)];
+        this.#key = [requireSeed(seed), hashString(name)];
     }
 
     // An unsigned 32-bit integer.

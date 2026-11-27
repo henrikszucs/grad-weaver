@@ -11,6 +11,10 @@
  * - Tensors and models hold device memory: free them with `dispose()` or a `using` declaration.
  * - Layers, losses, metrics and activations are all written with the same op builder (`ops.OpBuilder`),
  *   so custom ones run on every backend.
+ *
+ * The API is one object, the default export: `import gw from "gradweaver"`. Every namespace is
+ * a named export as well: `import { layers } from "gradweaver"`. With `require("gradweaver")`,
+ * the namespaces are properties of the result.
  */
 
 /** Dimensions of a tensor. In layer options and loader results the batch dimension is left out. */
@@ -170,19 +174,25 @@ export namespace data {
     }
 
     export class Tensor {
-        /** For a packed dtype, the values are rounded to the nearest ones it can hold. */
+        /**
+         * For a packed dtype, the values are rounded to the nearest ones it can hold.
+         * A typed array that already has the tensor's dtype is used as it is, without a copy:
+         * do not change it afterwards. Everything else is copied (a plain array, a typed
+         * array of another type, any data for "bool" or a packed dtype).
+         */
         constructor(data: TypedArray | number[], shape: Shape, options?: TensorOptions);
         readonly shape: Shape;
         readonly dtype: DType;
         readonly disposed: boolean;
         /**
          * Creates a tensor from its stored bytes, as returned by `bytes()`: the typed array's
-         * bytes for a native dtype, the packed codes for a packed dtype.
+         * bytes for a native dtype, the packed codes for a packed dtype. The bytes are copied.
          */
         static fromBytes(bytes: Uint8Array, shape: Shape, dtype: DTypeLike): Tensor;
         /**
          * Reads the values back as numbers, optionally converted. For a packed dtype the
-         * numbers come in a Float32Array (floats) or a small integer array.
+         * numbers come in a Float32Array, or in a Float64Array if a float32 cannot hold them
+         * exactly (integers, and floats with a wide exponent).
          */
         data(dtype?: DTypeLike): Promise<TypedArray>;
         /** Reads the stored bytes: the compact form, for saving or sending. */
@@ -199,13 +209,17 @@ export namespace data {
     }
 
     export interface DatasetOptions {
-        /** Seed for `shuffle` and `split`. Default: 0. */
+        /** Seed for `shuffle` and `split`: an integer from 0 to 4294967295. Default: 0. */
         seed?: number;
         /** Most host memory, in bytes, that loaded samples may occupy. Default: 0 (nothing is kept). */
         cacheMemory?: number;
         /** Samples per batch. Default: 1. */
         batch?: number;
-        /** Reorder the definitions before every epoch. Default: false. */
+        /**
+         * Reorder the definitions before every epoch of training. Default: false. The order
+         * follows the seed and the number of epochs the model has trained, so it is new in
+         * every epoch, also over several calls of `fit`. Evaluation always uses the same order.
+         */
         shuffle?: boolean;
         /** Skip a last batch that is smaller than `batch`. Default: false. */
         dropRemainder?: boolean;
@@ -219,7 +233,10 @@ export namespace data {
         /** Number of definitions. */
         readonly size: number;
         add(...definitions: Definition[]): void;
-        /** Moves a random share of the definitions into a new dataset and returns it. */
+        /**
+         * Moves a random share of the definitions into a new dataset and returns it. The new
+         * dataset has the same options, so each of the two may cache up to `cacheMemory` bytes.
+         */
         split(ratio: number): Dataset<Definition>;
         /** Frees the samples kept by `cacheMemory`. The dataset can still be used afterwards. */
         dispose(): void;
@@ -229,6 +246,7 @@ export namespace data {
 export namespace dtypes {
     /** Base class of the dtype descriptions. Use `Integer`, `Float` or `Codebook`. */
     export class DType {
+        protected constructor();
         /** States the whole layout, e.g. "int5" or "float6_e3m2". Graphs and saved models store it. */
         readonly name: string;
         readonly kind: "bool" | "int" | "float";
@@ -323,12 +341,26 @@ export namespace ops {
     export interface VariableOptions {
         /** Default: zeros. */
         initializer?: initializers.Initializer;
-        /** Default: "float32". */
+        /** Default: "float32" in a layer, "float64" in a metric (so that long sums stay accurate). */
         dtype?: DTypeLike;
-        /** Default: true. */
+        /**
+         * Default: true. Only float variables are trained: an integer or bool variable is
+         * never trainable, and a metric's variables never are.
+         */
         trainable?: boolean;
     }
 
+    /** Where an optimizer declares its own state. */
+    export interface VariableScope {
+        addVariable(name: string, shape: Shape, options?: VariableOptions): Variable;
+    }
+
+    /**
+     * A plain number becomes a constant. It takes the dtype of the tensor it is combined with
+     * if that dtype holds the number exactly, so that `ops.add(bytes, 1)` stays "uint8".
+     * Otherwise it is a float, and the result is promoted: `ops.add(bytes, 300)` and
+     * `ops.mul(ints, 0.5)` give "float32". Next to a packed float it is always "float32".
+     */
     export type Operand = SymbolicTensor | number;
 
     /** Emits ops into the graph. More ops are added as the op catalog grows. */
@@ -340,6 +372,11 @@ export namespace ops {
         dim(x: SymbolicTensor, axis: number): SymbolicTensor;
         /** Converts to another dtype. Casting to a narrow dtype quantizes. */
         cast(x: SymbolicTensor, dtype: DTypeLike): SymbolicTensor;
+        /**
+         * Same elements in the same order. The batch dimension stays a dimension of its own:
+         * the dimensions in front of it may be regrouped among themselves, and so may those
+         * behind it.
+         */
         reshape(x: SymbolicTensor, shape: (number | typeof BATCH)[]): SymbolicTensor;
         transpose(x: SymbolicTensor, axes?: number[]): SymbolicTensor;
         broadcastTo(x: SymbolicTensor, shape: (number | typeof BATCH)[]): SymbolicTensor;
@@ -376,14 +413,38 @@ export namespace activations {
 export namespace initializers {
     export interface InitializerOptions {
         /**
-         * Default: 0. Each variable draws from its own stream of the seed, named after the
-         * variable, so runs are repeatable and depend on layer names, not on creation order.
+         * An integer from 0 to 4294967295. Default: 0. Each variable draws from its own stream
+         * of the seed, so runs are repeatable and variables get unrelated numbers. The stream
+         * is named after the variable: by the name of its layer if the layer was given one,
+         * by the position of the layer in the model otherwise. The same model with the same
+         * seeds therefore starts with the same weights, however many layers were created
+         * before it.
          */
         seed?: number;
     }
 
+    /** A seeded stream of random numbers; the same seed and variable give the same numbers. */
+    export interface Random {
+        /** An unsigned 32-bit integer. */
+        uint32(): number;
+        /** Uniform in the open interval (0, 1). */
+        uniform(): number;
+        /** Normally distributed with mean 0 and standard deviation 1. */
+        normal(): number;
+        /** An integer from 0 up to, but not including, `limit`. */
+        below(limit: number): number;
+        /** Shuffles an array in place and returns it. */
+        shuffle<T>(items: T[]): T[];
+    }
+
     export class Initializer {
         constructor(options?: InitializerOptions);
+        readonly seed: number;
+        /**
+         * Custom initializers: return the starting values of a variable with this shape, one
+         * number per element. Use `random`, not `Math.random()`, so that runs are repeatable.
+         */
+        protected initialize(shape: Shape, random: Random): ArrayLike<number>;
     }
 
     export class Zeros extends Initializer {}
@@ -392,7 +453,10 @@ export namespace initializers {
 
 export namespace layers {
     export interface LayerOptions {
-        /** Default: generated from the class name and a counter, e.g. "dense_1". */
+        /**
+         * Default: generated from the type and a counter, e.g. "dense_1". For a custom class
+         * the type is its `static typeName`, or else its class name with a small first letter.
+         */
         name?: string;
         /** `false` freezes the layer's variables. Default: true. */
         trainable?: boolean;
@@ -413,10 +477,18 @@ export namespace layers {
     export interface CallContext {
         /** True while the training graph is built, false for the inference graph. */
         readonly training: boolean;
-        /** Adds a term to the training loss, e.g. a weight regularizer. */
+        /**
+         * Adds a term to the training loss, e.g. a weight regularizer. The term is minimised,
+         * but it is not part of the losses that `fit` and `evaluate` report: those are the
+         * model's `losses`, one per output.
+         */
         addLoss(value: ops.SymbolicTensor): void;
     }
 
+    /**
+     * A layer object belongs to one model at a time: its variables live in that model. It
+     * can be used for another model once the first one is disposed.
+     */
     export class Layer {
         constructor(options?: LayerOptions);
         readonly name: string;
@@ -496,6 +568,8 @@ export namespace metrics {
     export class Metric {
         constructor(options?: MetricOptions);
         readonly name: string;
+        /** Index of the model output this metric measures. */
+        readonly output: number;
         /** Custom metrics: declare accumulator variables here. */
         protected build(): void;
         /** Custom metrics: add one batch to the accumulators. */
@@ -518,8 +592,32 @@ export namespace optimizers {
         clipNorm?: number;
     }
 
+    /** One trained variable and the gradient of the loss with respect to it. */
+    export interface Update {
+        variable: ops.Variable;
+        /** Has the variable's shape. Its dtype is the variable's, or the float a packed dtype widens to. */
+        gradient: ops.SymbolicTensor;
+    }
+
     export class Optimizer {
         constructor(options?: OptimizerOptions);
+        readonly learningRate: number | ((step: number) => number);
+        readonly clipNorm?: number;
+        /** The learning rate for a step (0 for the first one). */
+        learningRateAt(step: number): number;
+        /** Scales the gradients down together if their global norm exceeds `clipNorm`. */
+        protected clip(ops: ops.OpBuilder, gradients: ops.SymbolicTensor[]): ops.SymbolicTensor[];
+        /**
+         * Custom optimizers: emit the ops of one update, with an `ops.assign` for every
+         * variable in `updates` and for the optimizer's own state, which is declared with
+         * `scope.addVariable`. `learningRate` is a "float64" scalar of the graph.
+         */
+        protected apply(
+            scope: ops.VariableScope,
+            ops: ops.OpBuilder,
+            updates: Update[],
+            learningRate: ops.SymbolicTensor
+        ): void;
     }
 
     export interface AdamOptions extends OptimizerOptions {
@@ -584,9 +682,19 @@ export namespace model {
     export interface FitOptions {
         epochs: number;
         validationData?: data.Dataset;
-        /** Stops training after the current step. `fit` then resolves with the epochs finished so far. */
+        /**
+         * Stops training before the next step. `fit` then resolves with the epochs finished
+         * so far: an epoch counts if all of its steps have run, including those of
+         * `validationData`. A signal that is aborted already trains nothing.
+         */
         signal?: AbortSignal;
-        /** `fit` waits for a callback that returns a Promise. */
+        /**
+         * `fit` waits for a callback that returns a Promise. Calls on the model are queued,
+         * except while `fit` waits for a callback: then they run at once, so a callback can
+         * `evaluate`, `predict` or `dispose` (which stops the training like the signal).
+         *
+         * `onBatchEnd` gets the losses of that batch, and the metrics of the epoch so far.
+         */
         callbacks?: {
             onEpochEnd?: (epoch: number, logs: Logs) => void | Promise<void>;
             onBatchEnd?: (batch: number, logs: EvaluationLogs) => void | Promise<void>;
@@ -621,6 +729,8 @@ export namespace model {
     }
 
     export class Model {
+        /** Use `model.create` or `model.load`. */
+        private constructor();
         /** Resolves to one `Logs` entry per finished epoch. */
         fit(dataset: data.Dataset, options: FitOptions): Promise<Logs[]>;
         evaluate(dataset: data.Dataset): Promise<EvaluationLogs>;
@@ -631,9 +741,17 @@ export namespace model {
         export(callback: ChunkCallback, options?: ExportOptions): Promise<void>;
         /** Copies weights from a saved model into this one, matched by variable name. */
         loadWeights(source: ModelSource, options?: { strict?: boolean }): Promise<void>;
-        /** Shows what the compiler chose for a resource. Default: the primary resource. */
+        /**
+         * Shows what the compiler chose for the training step on a resource (default: the
+         * primary resource), and the memory that step needs for the batch size of the last
+         * training step (1 before any training).
+         */
         plan(resourceId?: string): Plan;
-        /** Frees weights, optimizer state and executables on every resource. */
+        /**
+         * Frees weights, optimizer state and executables on every resource, and gives the
+         * model's layers back for use in another model. Safe to call more than once, and
+         * after a resource of the model was removed.
+         */
         dispose(): Promise<void>;
         [Symbol.asyncDispose](): Promise<void>;
     }
@@ -649,12 +767,17 @@ export namespace errors {
 
     /** A device allocation failed. */
     export class OutOfMemoryError extends GradWeaverError {
+        constructor(resource: string, bytes: number, options?: ErrorOptions);
         readonly resource: string;
         readonly bytes: number;
     }
 
-    /** A device or the channel to a remote peer disappeared. */
+    /**
+     * A device or the channel to a remote peer disappeared. A model also rejects with it
+     * when its resource was removed with `backend.removeResource`.
+     */
     export class ResourceLostError extends GradWeaverError {
+        constructor(resource: string, reason?: string);
         readonly resource: string;
     }
 }
@@ -665,6 +788,11 @@ export interface MemoryInfo {
     /** Bytes in use per resource id; "host" is JavaScript memory. */
     bytes: Record<string, number>;
 }
+
+export const version: string;
+
+/** Reports live tensors and memory in use. */
+export function memory(): MemoryInfo;
 
 declare const gw: {
     version: string;

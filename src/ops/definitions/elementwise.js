@@ -75,14 +75,15 @@ defineOp({
 
 // --- One input --------------------------------------------------------------------------------
 
-const keepsDType = ([x]) => arithmetic(x, x);
+// The dtype of the input, except that arithmetic on booleans counts them and gives int32.
+const arithmeticOf = ([x]) => arithmetic(x, x);
 
 defineOp({
     "name": "neg",
     "inputs": ["x"],
     "elementwise": true,
     "shape": sameShape,
-    "dtype": keepsDType,
+    "dtype": arithmeticOf,
     "grad": (ops, inputs, outputs, [g]) => [ops.neg(g)]
 });
 
@@ -91,7 +92,7 @@ defineOp({
     "inputs": ["x"],
     "elementwise": true,
     "shape": sameShape,
-    "dtype": keepsDType,
+    "dtype": arithmeticOf,
     // The sign of x; zero at x = 0.
     "grad": (ops, [x], outputs, [g]) => [
         ops.select(ops.greater(x, 0), g, ops.select(ops.greater(0, x), ops.neg(g), 0))
@@ -103,7 +104,7 @@ defineOp({
     "inputs": ["x"],
     "elementwise": true,
     "shape": sameShape,
-    "dtype": keepsDType,
+    "dtype": arithmeticOf,
     "grad": (ops, [x], outputs, [g]) => [ops.select(ops.greater(x, 0), g, 0)]
 });
 

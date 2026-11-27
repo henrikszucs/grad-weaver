@@ -7,15 +7,20 @@
 //   The batch dimension is still symbolic here.
 // - Preparation, at the first run with each batch size: shapes become concrete, a kernel is
 //   chosen or generated for every unit, and memory is planned. The result is kept, so later
-//   runs with the same batch size do no setup and allocate nothing.
+//   runs with the same batch size do no setup and allocate nothing. Only the plans of the
+//   batch sizes used most recently are kept; the memory of the others is given back.
 //
-// run() has the same contract as the interpreter's run(), and gives bit-for-bit its results.
+// run() gives the results of the interpreter's run(), value for value (see the note on NaN in
+// compiler/program.js). The step is fixed when the executable is created: its fetches, and
+// the "assign" nodes that take effect (none unless they are listed; the interpreter's default
+// is all of the graph's).
 
-import { computeDType, listKernels, selectKernel } from "../../backend/kernels.js";
-import { canEmit, canGenerate, emitElementwise } from "../../backend/js/emit.js";
+import { computeDType, getGenerator, kernelUsable, listKernels, selectKernel } from "../../backend/kernels.js";
+import { getOp } from "../../ops/registry.js";
 import { fuse } from "../compiler/fusion.js";
 import { buildProgram } from "../compiler/program.js";
 import { getDType } from "../dtype.js";
+import { BATCH } from "../graph/batch.js";
 import { SymbolicTensor } from "../graph/graph.js";
 import { resolveShape, sizeOf } from "../graph/shape.js";
 import { Tensor } from "../tensor.js";
@@ -24,14 +29,22 @@ import { assignNodes, batchSize, feedValue } from "./interpreter.js";
 // Batch-size key for steps without a batch dimension.
 const NO_BATCH = "none";
 
+// Prepared plans kept per executable: the last batch of an epoch is often smaller than the
+// others, and training alternates with validation, so a few sizes are in use at a time.
+const PLAN_LIMIT = 4;
+
 export class Executable {
     #graph;
     #backend;
     #device;
     #overrides;
+    #generator;
     #program;
-    // Batch size -> prepared plan.
+    // True if any shape of the step depends on the batch size.
+    #hasBatch;
+    // Batch size -> prepared plan, least recently used first.
     #prepared = new Map();
+    #disposed = false;
 
     /**
      * @param graph   the graph
@@ -39,7 +52,7 @@ export class Executable {
      * @param options
      * - backend: name of the backend whose kernels are used
      * - device:  the backend's device (see "Backend interface" in the plan)
-     * - kernels: op -> kernel name, to force a choice
+     * - kernels: op -> kernel name, to force a choice. A forced op is kept out of fusion.
      * - fusion:  false turns element-wise fusion off (for debugging and comparison)
      */
     constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true } = {}) {
@@ -53,8 +66,12 @@ export class Executable {
         this.#device = device;
         this.#overrides = kernels;
         const program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) });
-        // Generated kernels are JavaScript, so fusion applies to the "js" backend only for now.
-        this.#program = fusion && backend === "js" && canGenerate() ? fuse(program, canEmit) : program;
+        // Fusion needs a backend that can generate kernels, in a runtime that allows it.
+        const generator = getGenerator(backend);
+        this.#generator = fusion && generator?.canGenerate() ? generator : null;
+        const canFuse = (instruction) => this.#generator.canEmit(instruction, program) && !Object.hasOwn(kernels, instruction.op);
+        this.#program = this.#generator ? fuse(program, canFuse) : program;
+        this.#hasBatch = this.#program.values.some((value) => value.shape.includes(BATCH));
         this.#checkCoverage();
     }
 
@@ -62,17 +79,30 @@ export class Executable {
      * The coverage check of the plan: every unit must have a kernel on this backend, whatever
      * the batch size turns out to be. Only *general* kernels count (those that accept every
      * shape), so this can be decided now, and a step that passes cannot fail to find a kernel
-     * later. Forced kernels are checked here too.
+     * later.
+     *
+     * A forced kernel is checked here as far as that is possible without shapes: it must
+     * exist for the op, and handle the dtype of every node it is forced on with the features
+     * of this device. If it has shape limits (`supports`), those are checked when a batch size
+     * is prepared, where the shapes are known.
      */
     #checkCoverage() {
         const { values, instructions } = this.#program;
         const backend = this.#backend;
-        const usable = (kernel, dtype) => (kernel.dtypes === null || kernel.dtypes.some((entry) => entry.storage === dtype))
-            && kernel.requires.every((feature) => this.#device.features.has(feature));
+        const device = this.#device;
         for (const [op, name] of Object.entries(this.#overrides)) {
             const kernels = listKernels(backend, op);
-            if (!kernels.some((kernel) => kernel.name === name)) {
+            if (kernels.length === 0 && getOp(op).passthrough) {
+                throw new Error(`Op "${op}" has no kernels to choose from: its result shares the memory of its input.`);
+            }
+            const forced = kernels.find((kernel) => kernel.name === name);
+            if (!forced) {
                 throw new Error(`Kernel "${name}" cannot run op "${op}" on backend "${backend}". Kernels that can: ${kernels.map((kernel) => kernel.name).join(", ") || "none"}.`);
+            }
+            for (const unit of instructions) {
+                if (!unit.fused && unit.op === op && !kernelUsable(forced, values[unit.output].dtype, device)) {
+                    throw new Error(`Kernel "${name}" cannot run op "${op}" with dtype ${values[unit.output].dtype} on this device.`);
+                }
             }
         }
         const missing = new Set();
@@ -81,7 +111,7 @@ export class Executable {
                 continue;
             }
             const dtype = values[unit.output].dtype;
-            if (!listKernels(backend, unit.op).some((kernel) => kernel.supports === null && usable(kernel, dtype))) {
+            if (!listKernels(backend, unit.op).some((kernel) => kernel.supports === null && kernelUsable(kernel, dtype, device))) {
                 missing.add(`${unit.op} (${dtype})`);
             }
         }
@@ -92,6 +122,7 @@ export class Executable {
 
     // Runs the step. See the interpreter's run() for the arguments and the result.
     run({ feeds = {}, variables = null } = {}) {
+        this.#requireLive();
         const graph = this.#graph;
         for (const name of Object.keys(feeds)) {
             if (!graph.inputs.has(name)) {
@@ -113,26 +144,36 @@ export class Executable {
                 outside.set(index, variables.get(value.name).data);
             }
         });
+        if (this.#program.assigns.length > 0 && !variables) {
+            throw new Error(`The graph uses variable "${this.#program.assigns[0].variable}", but no variable store was given.`);
+        }
         const plan = this.#prepare(batchSize(graph, feeds));
         for (const index of plan.external) {
             plan.data[index].data = outside.get(index);
         }
 
-        for (const step of plan.steps) {
-            step();
+        let results;
+        let updates;
+        try {
+            for (const step of plan.steps) {
+                step();
+            }
+            // Results are copied out: the buffers they are in are used again by the next run.
+            results = this.#program.fetches.map((index) => {
+                const { data, shape, dtype } = plan.data[index];
+                return new Tensor(data.slice(), [...shape], { dtype });
+            });
+            // Every new value is taken before any variable changes: an assigned value may be
+            // another variable's current data.
+            updates = this.#program.assigns.map(({ variable, value }) => [variable, plan.data[value].data.slice()]);
+        } finally {
+            // The plan does not hold on to what was fed.
+            for (const record of plan.data) {
+                if (!record.owned) {
+                    record.data = record.constant;
+                }
+            }
         }
-
-        // Results are copied out: the buffers they are in are used again by the next run.
-        const results = this.#program.fetches.map((index) => {
-            const { data, shape, dtype } = plan.data[index];
-            return new Tensor(data.slice(), [...shape], { dtype });
-        });
-        if (this.#program.assigns.length > 0 && !variables) {
-            throw new Error(`The graph uses variable "${this.#program.assigns[0].variable}", but no variable store was given.`);
-        }
-        // Every new value is taken before any variable changes: an assigned value may be
-        // another variable's current data.
-        const updates = this.#program.assigns.map(({ variable, value }) => [variable, plan.data[value].data.slice()]);
         for (const [variable, data] of updates) {
             variables.set(variable, data);
         }
@@ -141,37 +182,80 @@ export class Executable {
 
     /**
      * What was chosen for each unit of the step, and the device memory the step needs, for a
-     * batch size (default 1).
+     * batch size (default 1). Asking does not keep any memory allocated.
      */
     plan(batch = 1) {
-        const prepared = this.#prepare(batch);
-        return { "nodes": prepared.description.map((node) => ({ ...node })), "peakMemory": prepared.bytes };
+        this.#requireLive();
+        const key = this.#keyOf(batch);
+        const prepared = this.#prepared.get(key) ?? this.#build(this.#hasBatch ? batch : undefined);
+        const result = { "nodes": prepared.description.map((node) => ({ ...node })), "peakMemory": prepared.bytes };
+        if (!this.#prepared.has(key)) {
+            this.#free(prepared);
+        }
+        return result;
     }
 
-    // Frees the device memory of every prepared plan.
+    // Frees the device memory of every prepared plan. The executable cannot run afterwards.
     dispose() {
         for (const plan of this.#prepared.values()) {
-            plan.buffers.forEach((buffer) => this.#device.free(buffer));
+            this.#free(plan);
         }
         this.#prepared.clear();
+        this.#disposed = true;
+    }
+
+    #requireLive() {
+        if (this.#disposed) {
+            throw new Error("This executable has been disposed.");
+        }
+    }
+
+    #free(plan) {
+        plan.buffers.forEach((buffer) => this.#device.free(buffer));
+    }
+
+    #keyOf(batch) {
+        return this.#hasBatch ? (batch ?? NO_BATCH) : NO_BATCH;
     }
 
     #prepare(batch) {
-        const key = batch ?? NO_BATCH;
+        const key = this.#keyOf(batch);
         let plan = this.#prepared.get(key);
-        if (!plan) {
-            plan = this.#build(batch);
-            this.#prepared.set(key, plan);
+        if (plan) {
+            this.#prepared.delete(key);   // moved to the end: most recently used
+        } else {
+            plan = this.#build(this.#hasBatch ? batch : undefined);
+            while (this.#prepared.size >= PLAN_LIMIT) {
+                const oldest = this.#prepared.keys().next().value;
+                this.#free(this.#prepared.get(oldest));
+                this.#prepared.delete(oldest);
+            }
         }
+        this.#prepared.set(key, plan);
         return plan;
     }
 
     #build(batch) {
+        const buffers = [];
+        try {
+            return this.#buildWith(batch, buffers);
+        } catch (error) {
+            // Nothing that was allocated for a plan that could not be finished stays behind.
+            buffers.forEach((buffer) => this.#device.free(buffer));
+            throw error;
+        }
+    }
+
+    #buildWith(batch, buffers) {
         const { values, instructions, fetches, assigns } = this.#program;
         const device = this.#device;
 
-        // One record per value: { data, shape, dtype }. `data` of external values is set by run().
-        const data = values.map((value) => ({ "data": value.kind === "constant" ? value.data : null, "shape": null, "dtype": value.dtype }));
+        // One record per value: { data, shape, dtype, constant, owned }. `data` of external
+        // and passthrough values is set while the step runs; `owned` marks a buffer of the plan.
+        const data = values.map((value) => {
+            const constant = value.kind === "constant" ? value.data : null;
+            return { "data": constant, "shape": null, "dtype": value.dtype, constant, "owned": false };
+        });
         const shapeOf = (index) => {
             data[index].shape ??= resolveShape(values[index].shape, batch);
             return data[index].shape;
@@ -198,7 +282,6 @@ export class Executable {
         });
         [...fetches, ...assigns.map((assign) => assign.value)].forEach((index) => keep(index, Infinity));
 
-        const buffers = [];
         let bytes = 0;
         // Free buffers by array type and length.
         const free = new Map();
@@ -206,6 +289,7 @@ export class Executable {
             const { array } = getDType(values[index].dtype);
             const length = sizeOf(shapeOf(index));
             const pool = free.get(`${array.name}:${length}`);
+            data[index].owned = true;
             if (pool?.length > 0) {
                 return pool.pop();
             }
@@ -217,7 +301,10 @@ export class Executable {
         const release = (index) => {
             const array = data[index].data;
             const key = `${array.constructor.name}:${array.length}`;
-            free.set(key, [...(free.get(key) ?? []), array]);
+            if (!free.has(key)) {
+                free.set(key, []);
+            }
+            free.get(key).push(array);
         };
         const owned = new Set();
 
@@ -241,7 +328,7 @@ export class Executable {
                     owned.add(output);
                 });
                 unit.members.forEach((member) => shapeOf(member.output));
-                const kernel = emitElementwise(unit, values, data.map((record) => record.shape));
+                const kernel = this.#generator.emit(unit, values, data.map((record) => record.shape));
                 const inputs = unit.inputs.map((input) => data[input]);
                 const outputs = unit.outputs.map((output) => data[output].data);
                 const arrays = new Array(inputs.length);
@@ -252,7 +339,7 @@ export class Executable {
                     kernel.run(arrays, outputs);
                 });
                 const dtype = values[unit.members.at(-1).output].dtype;
-                description.push({ "op": `fused(${unit.members.map((member) => member.op).join(", ")})`, layer, "kernel": "js.generated", dtype, "computeDType": dtype, "layout": "canonical" });
+                description.push({ "op": `fused(${unit.members.map((member) => member.op).join(", ")})`, layer, "kernel": `${this.#backend}.generated`, dtype, "computeDType": dtype, "layout": "canonical" });
             } else {
                 const target = unit.output;
                 data[target].data = acquire(target);
