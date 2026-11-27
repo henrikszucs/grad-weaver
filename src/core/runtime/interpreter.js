@@ -2,12 +2,13 @@
 // This is the simplest possible executor: no kernel selection, no memory plan. The compiler
 // (milestone 3) replaces it for other backends; it stays as the reference.
 
-import { getDType } from "../dtype.js";
+import { getDType, sameDType } from "../dtype.js";
 import { BATCH } from "../graph/batch.js";
 import { SymbolicTensor } from "../graph/graph.js";
 import { formatShape, resolveShape } from "../graph/shape.js";
 import { Tensor, VALUES } from "../tensor.js";
 import { getReferenceKernel } from "../../ops/reference/index.js";
+import { requireCurrentVersion } from "../../ops/registry.js";
 
 /**
  * Runs one step.
@@ -38,6 +39,7 @@ export function run(graph, { feeds = {}, fetches = [], variables = null, assign 
     const batch = batchSize(graph, feeds);
     const assigned = assignNodes(graph, assign);
     const needed = neededNodes(fetches, assigned);
+    needed.forEach(requireCurrentVersion);
     // SymbolicTensor -> { data, shape, dtype }. Values are never changed once they are here.
     const values = new Map();
     const assignments = [];
@@ -168,7 +170,8 @@ export function feedValue(node, tensor) {
         throw feedError(RangeError, `Input "${name}" expects shape ${formatShape(shape)}, but got ${formatShape(tensor.shape)}.`,
             { name, "what": "shape", "expected": formatShape(shape), "actual": formatShape(tensor.shape) });
     }
-    if (tensor.dtype !== dtype) {
+    // Two names of one layout are one dtype; the value takes the name of the input.
+    if (!sameDType(tensor.dtype, dtype)) {
         throw feedError(TypeError, `Input "${name}" expects dtype ${dtype}, but got ${tensor.dtype}.`,
             { name, "what": "dtype", "expected": dtype, "actual": tensor.dtype });
     }

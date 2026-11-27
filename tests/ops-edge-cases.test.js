@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
 import { gradients } from "../src/core/compiler/autodiff.js";
+import { buildProgram } from "../src/core/compiler/program.js";
+import { getDType } from "../src/core/dtype.js";
 import { BATCH } from "../src/core/graph/batch.js";
 import { deserializeGraph, hashGraph, serializeGraph } from "../src/core/graph/serialize.js";
 import { run } from "../src/core/runtime/interpreter.js";
@@ -239,7 +241,8 @@ test("a saved graph carries its codebook dtypes", () => {
     const coarse = new gw.dtypes.Codebook({ "levels": [-1, 0, 1], "name": "test_saved_codebook" });
     ops.cast(ops.input("x", [2]), coarse);
     const data = JSON.parse(JSON.stringify(serializeGraph(graph)));
-    assert.deepEqual(data.dtypes, [{ "name": "test_saved_codebook", "bits": 2, "levels": [-1, 0, 1] }]);
+    const levelBytes = (levels) => ({ "bytes": Buffer.from(Float32Array.from(levels).buffer).toString("base64") });
+    assert.deepEqual(data.dtypes, [{ "name": "test_saved_codebook", "bits": 2, "levels": levelBytes([-1, 0, 1]) }]);
     assert.equal(deserializeGraph(data).nodes.at(-1).outputs[0].dtype, "test_saved_codebook");
 
     // Read where the dtype does not exist yet: it is defined from the data.
@@ -248,8 +251,40 @@ test("a saved graph carries its codebook dtypes", () => {
     assert.deepEqual(new gw.dtypes.Codebook({ "levels": [-1, 0, 1] }).levels, [-1, 0, 1]);
     // The same name with other levels is a different dtype, which is refused.
     const changed = structuredClone(data);
-    changed.dtypes[0].levels = [-1, 0, 2];
+    changed.dtypes[0].levels = levelBytes([-1, 0, 2]);
     assert.throws(() => deserializeGraph(changed), /defines dtype "test_saved_codebook" differently/);
+    changed.dtypes[0].levels = [-1, 0, 1];
+    assert.throws(() => deserializeGraph(changed), /levels of dtype "test_saved_codebook" must be stored as \{ bytes \}/);
+});
+
+test("a codebook with a level of -0 survives JSON", () => {
+    const { graph, ops } = newGraph();
+    const signed = new gw.dtypes.Codebook({ "levels": [-1, -0, 1] });
+    ops.constant([-0, 1], [2], signed);
+    // In the same process, where the dtype exists already, and in another one, where it does not.
+    const data = JSON.parse(JSON.stringify(serializeGraph(graph)));
+    assert.equal(hashGraph(deserializeGraph(data)), hashGraph(graph));
+    const elsewhere = JSON.parse(JSON.stringify(data).replaceAll(signed.name, "test_signed_codebook"));
+    const restored = deserializeGraph(elsewhere);
+    assert.ok(Object.is(getDType("test_signed_codebook").levels[1], -0));
+    assert.ok(Object.is(restored.nodes[0].attrs.value[0], -0));
+});
+
+test("constants of packed dtypes are stored as their packed codes", () => {
+    const { graph, ops } = newGraph();
+    ops.constant([1, -2, 7], [3], "int4");
+    ops.constant([NaN, -0, 0.5], [3], "fp8_e5m2");
+    const data = JSON.parse(JSON.stringify(serializeGraph(graph)));
+    const stored = data.nodes.map((node) => Buffer.from(node.attrs.value.bytes, "base64").length);
+    // 3 codes of 4 bits fit in 2 bytes; 3 codes of 8 bits in 3, whatever array the dtype calculates in.
+    assert.deepEqual(stored, [2, 3]);
+    const restored = deserializeGraph(data);
+    assert.deepEqual(Array.from(restored.nodes[0].attrs.value), [1, -2, 7]);
+    const [nan, zero, half] = restored.nodes[1].attrs.value;
+    assert.ok(Number.isNaN(nan) && Object.is(zero, -0) && half === 0.5);
+    // Codes that do not fill the shape are refused.
+    data.nodes[0].attrs.shape = [5];
+    assert.throws(() => deserializeGraph(data), /5 elements of 4 bits need 3 bytes, but got 2/);
 });
 
 test("a graph saved with an older version of an op still loads", () => {
@@ -265,6 +300,15 @@ test("a graph saved with an older version of an op still loads", () => {
     assert.equal(restored.nodes.at(-1).outputs[0].dtype, "float32");
     // New nodes use the newest version.
     assert.equal(graph.addNode("testVersioned", [graph.inputs.get("x")])[0].dtype, "float64");
+
+    // Kernels are written for the newest version, so the old node cannot run, in either
+    // executor. It says so before anything runs, instead of running the wrong kernel.
+    const fetches = [restored.nodes.at(-1).outputs[0]];
+    const feeds = { "x": new Tensor([1, 2], [2]) };
+    const cannotRun = /uses version 1 of op "testVersioned", which cannot run: this version of GradWeaver runs version 2/;
+    assert.throws(() => run(restored, { feeds, fetches }), cannotRun);
+    assert.throws(() => buildProgram(restored, { fetches }), cannotRun);
+    feeds.x.dispose();
 });
 
 test("data cannot smuggle anything into a graph", () => {

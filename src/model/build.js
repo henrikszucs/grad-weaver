@@ -71,6 +71,24 @@ function orderLayers(outputs) {
     return order;
 }
 
+/**
+ * The number of inputs a layer takes, if its class says (`static inputCount`), or undefined.
+ * The count belongs to the call() it describes: it is declared by the class whose call() runs,
+ * or by a subclass of it. A subclass that overrides call() is not held to the count of the
+ * class it extends (static fields are inherited, so this is not simply `inputCount`).
+ */
+function declaredInputCount(layer) {
+    for (let type = layer.constructor; typeof type === "function" && type !== Layer; type = Object.getPrototypeOf(type)) {
+        if (Object.hasOwn(type, "inputCount")) {
+            return type.inputCount;
+        }
+        if (Object.hasOwn(type.prototype ?? {}, "call")) {
+            return undefined;
+        }
+    }
+    return undefined;
+}
+
 function checkOptions(options) {
     if (options === null || typeof options !== "object") {
         throw new TypeError("model.create() needs an options object.");
@@ -169,12 +187,14 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
     // The name of the random streams that each layer's initializers draw from. A layer that
     // was given a name uses it. A generated name ("dense_3") depends on how many layers the
     // program created before, so a layer without a name uses its position in the model
-    // instead: the same model with the same seeds then starts with the same weights.
+    // instead: the same model with the same seeds then starts with the same weights. That
+    // name starts with "/", which a layer name cannot contain, so that a layer named
+    // "layer#2" does not draw the same numbers as the unnamed layer at position 2.
     const seedNames = new Map();
     order.forEach((layer, position) => {
         const { original } = layerState(layer);
         if (!seedNames.has(original)) {
-            seedNames.set(original, layerState(original).named ? original.name : `layer#${position}`);
+            seedNames.set(original, layerState(original).named ? original.name : `/layer#${position}`);
         }
     });
 
@@ -213,8 +233,8 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
 
             // Layers that declare how many inputs they take are held to it, so that a source
             // that would be ignored is reported instead.
-            const expected = state.original.constructor.inputCount;
-            if (typeof expected === "number" && layerInputs.length !== expected) {
+            const expected = declaredInputCount(state.original);
+            if (expected !== undefined && layerInputs.length !== expected) {
                 throw new RangeError(`Layer "${layer.name}" takes ${expected} input(s), but ${layerInputs.length} are connected to it.`);
             }
 

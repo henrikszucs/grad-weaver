@@ -9,11 +9,14 @@ import { defineDType, getDType, hasDType } from "../dtype.js";
 import { getOp } from "../../ops/registry.js";
 import { BATCH } from "./batch.js";
 import { Graph } from "./graph.js";
+import { sizeOf } from "./shape.js";
 
-export const GRAPH_FORMAT = 1;
+// Raise when the meaning of the data changes. Format 2: constants of packed dtypes are stored
+// as their packed codes, and codebook levels as float32 bytes.
+export const GRAPH_FORMAT = 2;
 
-// Raw bytes <-> text, for constants. Exact for every value, including NaN and -0, which
-// JSON numbers cannot hold.
+// Raw bytes <-> text, for constants and codebook levels. Exact for every value, including NaN
+// and -0, which JSON numbers cannot hold.
 function bytesToText(bytes) {
     let binary = "";
     for (let i = 0; i < bytes.length; i++) {
@@ -31,9 +34,17 @@ function textToBytes(text) {
     return bytes;
 }
 
-function encodeAttribute(value) {
+function arrayBytes(array) {
+    return new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+}
+
+// The values of a constant are stored as the dtype stores them: the bytes of its typed array
+// for a native dtype, the packed codes for a packed one. Not as the array a packed dtype
+// calculates in, which is internal and may change.
+function encodeAttribute(value, attrs) {
     if (ArrayBuffer.isView(value)) {
-        return { "bytes": bytesToText(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)) };
+        const { packed } = getDType(attrs.dtype);
+        return { "bytes": bytesToText(packed ? packed.encode(value) : arrayBytes(value)) };
     }
     if (Array.isArray(value)) {
         return value.map((item) => (item === BATCH ? "batch" : item));
@@ -46,11 +57,19 @@ function decodeAttribute(value, spec, attrs) {
         if (typeof value?.bytes !== "string") {
             throw new TypeError("The values of a constant must be stored as { bytes }.");
         }
-        // The typed array is the one the constant's dtype calculates in.
-        const { array } = getDType(attrs.dtype);
+        const dtype = getDType(attrs.dtype);
         const bytes = textToBytes(value.bytes);
+        if (dtype.packed) {
+            // Packed codes do not say how many there are; the shape does.
+            const { shape } = attrs;
+            if (!Array.isArray(shape) || !shape.every((dimension) => Number.isInteger(dimension) && dimension >= 0)) {
+                throw new TypeError(`A constant of dtype ${dtype.name} needs a shape to read its values.`);
+            }
+            return dtype.packed.decode(bytes, sizeOf(shape));
+        }
+        const { array } = dtype;
         if (bytes.length % array.BYTES_PER_ELEMENT !== 0) {
-            throw new RangeError(`A constant of dtype ${String(attrs.dtype)} has ${bytes.length} bytes, which is not a whole number of elements.`);
+            throw new RangeError(`A constant of dtype ${dtype.name} has ${bytes.length} bytes, which is not a whole number of elements.`);
         }
         return new array(bytes.buffer, 0, bytes.length / array.BYTES_PER_ELEMENT);
     }
@@ -71,8 +90,9 @@ function codebooksOf(graph) {
             names.add(node.attrs.dtype);
         }
     }
+    // Levels are float32 values. As bytes, -0 stays -0, which a JSON number would not.
     return [...names].sort().map((name) => getDType(name)).filter((dtype) => dtype.levels !== undefined)
-        .map(({ name, bits, levels }) => ({ name, bits, "levels": [...levels] }));
+        .map(({ name, bits, levels }) => ({ name, bits, "levels": { "bytes": bytesToText(arrayBytes(Float32Array.from(levels))) } }));
 }
 
 // Makes the codebook dtypes of a serialized graph known. A name that already exists must
@@ -81,14 +101,22 @@ function defineCodebooks(dtypes) {
     if (!Array.isArray(dtypes)) {
         throw new TypeError("The dtypes of a graph must be stored as an array.");
     }
-    for (const { name, bits, levels } of dtypes) {
+    for (const { name, bits, "levels": stored } of dtypes) {
+        if (typeof stored?.bytes !== "string") {
+            throw new TypeError(`The levels of dtype "${String(name)}" must be stored as { bytes }.`);
+        }
+        const bytes = textToBytes(stored.bytes);
+        if (bytes.length % 4 !== 0) {
+            throw new RangeError(`The levels of dtype "${String(name)}" have ${bytes.length} bytes, which is not a whole number of float32 values.`);
+        }
+        const levels = Array.from(new Float32Array(bytes.buffer, 0, bytes.length / 4));
         if (!hasDType(name)) {
             defineDType({ name, bits, levels });
             continue;
         }
         const existing = getDType(name);
-        const same = existing.bits === bits && Array.isArray(levels) && existing.levels?.length === levels.length
-            && existing.levels.every((level, index) => Object.is(level, Math.fround(levels[index])));
+        const same = existing.bits === bits && existing.levels?.length === levels.length
+            && existing.levels.every((level, index) => Object.is(level, levels[index]));
         if (!same) {
             throw new Error(`The graph defines dtype "${String(name)}" differently from the dtype of that name that already exists.`);
         }
@@ -97,9 +125,10 @@ function defineCodebooks(dtypes) {
 
 /**
  * The graph as plain data:
- * { format, dtypes: [{ name, bits, levels }], variables: [{ name, shape, dtype, trainable }],
+ * { format, dtypes: [{ name, bits, levels: { bytes } }], variables: [{ name, shape, dtype, trainable }],
  *   nodes: [{ op, version, inputs: [[node index, output index]], attrs, scope }] }
- * `dtypes` lists the codebook dtypes in use; the names of all other dtypes say everything.
+ * `dtypes` lists the codebook dtypes in use, with their levels as float32 bytes; the names of
+ * all other dtypes say everything. `bytes` is base64 text.
  */
 export function serializeGraph(graph) {
     return {
@@ -110,7 +139,7 @@ export function serializeGraph(graph) {
             "op": node.op,
             "version": node.version,
             "inputs": node.inputs.map((input) => [input.node.id, input.index]),
-            "attrs": Object.fromEntries(Object.entries(node.attrs).map(([name, value]) => [name, encodeAttribute(value)])),
+            "attrs": Object.fromEntries(Object.entries(node.attrs).map(([name, value]) => [name, encodeAttribute(value, node.attrs)])),
             "scope": node.scope
         }))
     };

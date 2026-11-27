@@ -46,8 +46,6 @@ export class Model {
     #insideCallback = 0;
     // Calls that are running (more than one only through callbacks).
     #running = 0;
-    // Passes over a dataset that are running (more than one only through callbacks).
-    #passes = 0;
     #lastPause = 0;
 
     // Use gw.model.create().
@@ -131,7 +129,13 @@ export class Model {
     evaluate(dataset) {
         return this.#enqueue(async () => {
             requireDataset(dataset, "evaluate()");
-            return this.#pass(dataset, 0, false);
+            const result = await this.#pass(dataset, 0, false);
+            if (result === null) {
+                // Without a signal, only dispose() stops a pass: from a callback of fit(),
+                // while this evaluation was waiting for its data.
+                throw new Error("This model was disposed during evaluate().");
+            }
+            return result;
         });
     }
 
@@ -150,7 +154,7 @@ export class Model {
             const feeds = Object.fromEntries(inputNames.map((name, index) => [name, inputs[index]]));
             let outputs;
             try {
-                outputs = this.#steps.predict.run({ feeds, "variables": this.#variables });
+                outputs = this.#run(this.#steps.predict, { feeds, "variables": this.#variables });
             } catch (error) {
                 throw describeFeedError(error);
             }
@@ -186,12 +190,15 @@ export class Model {
     /**
      * Frees the model's weights and state, and gives its layers back for use in another
      * model. Safe to call more than once, and after the model's resource was removed.
-     * Called from a callback of fit(), it stops the training; the memory is freed when fit()
-     * has ended.
+     * Called from a callback of fit(), it stops the training. The layers are given back at
+     * once; the memory is freed when fit() has ended.
      */
     dispose() {
         return this.#enqueue(async () => {
             this.#disposed = true;
+            // Safe while fit() still runs: until it stops, it runs steps that were compiled
+            // already, and nothing in them uses the layer objects.
+            this.#built.release();
             if (this.#running === 0) {
                 this.#free();
             }
@@ -209,12 +216,24 @@ export class Model {
         this.#freed = true;
         Object.values(this.#steps).forEach((step) => step.dispose());
         this.#variables = null;
-        this.#built.release();
     }
 
     // True if training should stop: the signal was aborted, or the model was disposed.
     #stopped(signal) {
         return Boolean(signal?.aborted) || this.#disposed;
+    }
+
+    #requireResource() {
+        if (this.#device.alive === false) {
+            throw new ResourceLostError(this.#resources[0], "it was removed");
+        }
+    }
+
+    // Runs a compiled step. Checked before every step, not only when a call starts: the
+    // resource can be removed from a callback of fit(), and its memory goes with it.
+    #run(executable, options) {
+        this.#requireResource();
+        return executable.run(options);
     }
 
     // One pass over a dataset: an epoch of training, or an evaluation.
@@ -228,13 +247,10 @@ export class Model {
             return null;
         }
 
-        // Metrics describe one pass, so their accumulators start from zero. A pass that was
-        // started from a callback of another pass (evaluate() inside onBatchEnd) uses the
-        // same accumulators, so it puts back what the outer pass had in them.
-        const variables = this.#variables;
-        const outer = this.#passes > 0 ? metricVariables.map((name) => variables.get(name).data) : null;
-        this.#passes++;
-        metricVariables.forEach((name) => variables.reset(name));
+        // Metrics describe one pass, so every pass counts them in accumulators of its own,
+        // which start from zero. Passes can overlap: an evaluation started from a callback of
+        // fit() and not awaited goes on while training does.
+        const variables = this.#variables.withOwn(metricVariables);
 
         const sums = new Array(lossCount).fill(0);
         let samples = 0;
@@ -269,7 +285,7 @@ export class Model {
                         learningRate = new Tensor([optimizer.learningRateAt(this.#step)], [], { "dtype": "float64" });
                         feeds[LEARNING_RATE] = learningRate;
                     }
-                    losses = this.#values(step.run({ feeds, variables }));
+                    losses = this.#values(this.#run(step, { feeds, variables }));
                 } catch (error) {
                     throw describeFeedError(error);
                 } finally {
@@ -288,7 +304,7 @@ export class Model {
                 if (onBatchEnd) {
                     await this.#callback(onBatchEnd, index, {
                         "losses": losses.map((sum) => sum / batch.size),
-                        "metrics": this.#metrics()
+                        "metrics": this.#metrics(variables)
                     });
                 }
                 index++;
@@ -301,22 +317,18 @@ export class Model {
             if (samples === 0) {
                 throw new Error("The dataset produced no batches. Add data definitions with dataset.add(), and check \"dropRemainder\".");
             }
-            return { "losses": sums.map((sum) => sum / samples), "metrics": this.#metrics() };
+            return { "losses": sums.map((sum) => sum / samples), "metrics": this.#metrics(variables) };
         } finally {
             await batches.return();
-            this.#passes--;
-            if (outer) {
-                metricVariables.forEach((name, position) => variables.set(name, outer[position]));
-            }
         }
     }
 
-    // The current value of every metric, from its accumulators.
-    #metrics() {
+    // The current value of every metric, from the accumulators of a pass.
+    #metrics(variables) {
         if (this.#built.metricResults.length === 0) {
             return [];
         }
-        return this.#values(this.#steps.metrics.run({ "variables": this.#variables }));
+        return this.#values(this.#run(this.#steps.metrics, { variables }));
     }
 
     // Reads scalar results as numbers and frees their tensors.
@@ -346,9 +358,9 @@ export class Model {
      * While fit() waits for one of its callbacks, calls on the model run at once instead:
      * fit() is waiting for that callback, so a call made from it would never get its turn in
      * the queue. Such a call cannot be told apart from one made elsewhere at that moment, so
-     * every call is safe to run in the middle of training: a pass over a dataset puts the
-     * metric accumulators back as it found them, and dispose() only marks the model, which
-     * is freed when nothing runs any more.
+     * every call is safe to run in the middle of training, also one that outlives the
+     * callback: each pass over a dataset counts its metrics in accumulators of its own, and
+     * dispose() only marks the model, which is freed when nothing runs any more.
      */
     #enqueue(task, { disposing = false } = {}) {
         const guarded = async () => {
@@ -358,9 +370,7 @@ export class Model {
             if (this.#disposed) {
                 throw new Error("This model has been disposed.");
             }
-            if (this.#device.alive === false) {
-                throw new ResourceLostError(this.#resources[0], "it was removed");
-            }
+            this.#requireResource();
             this.#running++;
             try {
                 return await task();

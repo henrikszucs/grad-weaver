@@ -1,7 +1,7 @@
 // Ops that bring values into the graph or keep them between steps.
 // The interpreter handles these itself; they have no kernels.
 
-import { castValues, getDType } from "../../core/dtype.js";
+import { castValues, getDType, sameDType } from "../../core/dtype.js";
 import { BATCH } from "../../core/graph/batch.js";
 import { formatShape, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
@@ -74,7 +74,7 @@ defineOp({
     },
     "dtype": ([value], attrs, graph) => {
         const variable = graph.getVariable(attrs.variable);
-        if (variable.dtype !== value) {
+        if (!sameDType(variable.dtype, value)) {
             throw new TypeError(`Variable "${variable.name}" has dtype ${variable.dtype}, but the assigned value has dtype ${value}.`);
         }
         return [];

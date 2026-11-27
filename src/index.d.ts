@@ -158,7 +158,11 @@ export namespace backend {
     /** Registers a compute resource and resolves to its id. */
     export function addResource(options: ResourceOptions): Promise<string>;
 
-    /** Frees the device and everything on it. */
+    /**
+     * Frees the device and everything on it. Models that use it can no longer run: their
+     * calls reject with `errors.ResourceLostError`, and so does a `fit` that is running, at
+     * its next step.
+     */
     export function removeResource(id: string): Promise<void>;
 
     export function listResources(): ResourceInfo[];
@@ -358,8 +362,10 @@ export namespace ops {
     /**
      * A plain number becomes a constant. It takes the dtype of the tensor it is combined with
      * if that dtype holds the number exactly, so that `ops.add(bytes, 1)` stays "uint8".
-     * Otherwise it is a float, and the result is promoted: `ops.add(bytes, 300)` and
-     * `ops.mul(ints, 0.5)` give "float32". Next to a packed float it is always "float32".
+     * Otherwise it is "float32", or "float64" if float32 cannot hold it (`1e39`, `2 ** 24 + 1`),
+     * and the result is promoted: `ops.add(bytes, 300)` and `ops.mul(ints, 0.5)` give
+     * "float32". Next to a packed float it is always one of those two, never the packed
+     * dtype, which would round it (0.01 is 0 in "fp4_e2m1").
      */
     export type Operand = SymbolicTensor | number;
 
@@ -750,7 +756,9 @@ export namespace model {
         /**
          * Frees weights, optimizer state and executables on every resource, and gives the
          * model's layers back for use in another model. Safe to call more than once, and
-         * after a resource of the model was removed.
+         * after a resource of the model was removed. Called from a callback of `fit`, it
+         * stops the training: the layers are given back at once, the memory once `fit` has
+         * ended. An `evaluate` that is running then rejects.
          */
         dispose(): Promise<void>;
         [Symbol.asyncDispose](): Promise<void>;

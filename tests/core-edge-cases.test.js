@@ -5,6 +5,7 @@ import { test } from "node:test";
 import gw from "../src/index.js";
 import { castValues, getDType, hasDType, inferDType, listDTypes, promote } from "../src/core/dtype.js";
 import { hashString, philox, Random } from "../src/core/random.js";
+import { VariableStore } from "../src/core/runtime/variables.js";
 import { Tensor } from "../src/core/tensor.js";
 import { BATCHES } from "../src/data/dataset.js";
 import { evaluate, newGraph } from "./helpers.js";
@@ -58,13 +59,28 @@ test("plain arrays must hold numbers", () => {
 // --- Dtypes -----------------------------------------------------------------------------------
 
 test("two names for one layout do not widen when they are mixed", () => {
-    assert.equal(promote("fp4_e2m1", "float4_e2m1"), "fp4_e2m1");
-    assert.equal(promote("float8_e4m3_nan", "fp8_e4m3"), "float8_e4m3_nan");
-    assert.equal(promote("bfloat16", "float16_e8m7_ieee"), "bfloat16");
-    assert.equal(promote("fp8_e5m2", "float8_e5m2_ieee"), "fp8_e5m2");
+    // The industry name, whatever the order of the operands.
+    for (const [industry, layout] of [["fp4_e2m1", "float4_e2m1"], ["fp8_e4m3", "float8_e4m3_nan"], ["bfloat16", "float16_e8m7_ieee"], ["fp8_e5m2", "float8_e5m2_ieee"]]) {
+        assert.equal(promote(industry, layout), industry);
+        assert.equal(promote(layout, industry), industry);
+    }
     // Different layouts still widen.
     assert.equal(promote("fp4_e2m1", "fp8_e4m3"), "float32");
     assert.equal(promote("float8_e4m3", "fp8_e4m3"), "float32");
+});
+
+test("two names for one layout can be fed and assigned as each other", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [2], "fp8_e4m3");
+    const state = graph.addVariable("state", [2], { "dtype": "float8_e4m3_nan", "trainable": false });
+    ops.assign(state, ops.add(x, x));
+    const variables = new VariableStore(graph);
+    const [fed] = await evaluate(graph, [x], { "feeds": { "x": [[0.5, -3], [2], "float8_e4m3_nan"] }, variables });
+    // The value takes the name of the input.
+    assert.deepEqual(fed, { "shape": [2], "dtype": "fp8_e4m3", "values": [0.5, -3] });
+    assert.deepEqual(Array.from(variables.get("state").data), [1, -6]);
+    // A different layout is still refused.
+    assert.throws(() => ops.assign(state, ops.cast(x, "float8_e4m3")), /has dtype float8_e4m3_nan, but the assigned value has dtype float8_e4m3/);
 });
 
 test("a layout has one name: no leading zeros", () => {

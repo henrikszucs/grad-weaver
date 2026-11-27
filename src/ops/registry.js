@@ -111,6 +111,19 @@ export function getOp(name, version) {
     return op;
 }
 
+/**
+ * Kernels, generated code and simplifications are written for the newest version of an op,
+ * and look it up by name alone. A graph saved with an older version loads, but its nodes of
+ * that version cannot run: this throws for them, before anything runs. (Upgrading them with
+ * registered adapters is planned; see "Compatibility" in docs/plans/core-architecture.md.)
+ */
+export function requireCurrentVersion(node) {
+    const newest = getOp(node.op);
+    if (node.version !== newest.version) {
+        throw new Error(`The graph uses version ${node.version} of op "${node.op}", which cannot run: this version of GradWeaver runs version ${newest.version}. Upgrading graphs saved with older op versions is not implemented yet.`);
+    }
+}
+
 // The newest version of every op.
 export function listOps() {
     return [...registry.keys()].map((name) => getOp(name));

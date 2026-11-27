@@ -5,7 +5,7 @@
 // turns one definition into one sample { x, y }, without a batch dimension. Samples are
 // loaded when a batch needs them, and stacked into tensors with a leading batch dimension.
 
-import { getDType } from "../core/dtype.js";
+import { getDType, sameDType } from "../core/dtype.js";
 import { formatShape, sameShape, sizeOf } from "../core/graph/shape.js";
 import { Random, requireSeed } from "../core/random.js";
 import { Tensor, VALUES } from "../core/tensor.js";
@@ -68,7 +68,8 @@ function stack(samples, part, index) {
     const values = new firstValues.constructor(size * samples.length);
     samples.forEach((sample, position) => {
         const tensor = sample[part][index];
-        if (!tensor || !sameShape(tensor.shape, first.shape) || tensor.dtype !== first.dtype) {
+        // Two names of one layout are one dtype; the batch takes the name of the first sample.
+        if (!tensor || !sameShape(tensor.shape, first.shape) || !sameDType(tensor.dtype, first.dtype)) {
             throw new RangeError(`Samples of one dataset must have the same shapes and dtypes, but "${part}" has ${formatShape(first.shape)} ${first.dtype} and ${tensor ? `${formatShape(tensor.shape)} ${tensor.dtype}` : "nothing"}.`);
         }
         values.set(position === 0 ? firstValues : tensor[VALUES], position * size);

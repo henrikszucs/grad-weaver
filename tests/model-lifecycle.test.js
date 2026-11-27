@@ -108,6 +108,53 @@ test("a built-in layer does not silently ignore a second source", async () => {
     }), /Layer "both" takes 1 input\(s\), but 2 are connected to it/);
 });
 
+test("a subclass of a built-in layer that overrides call() may take more inputs", async () => {
+    class Sum extends Dense {
+        call([a, b], ops) {
+            return super.call([ops.add(a, b)], ops);
+        }
+    }
+    class Renamed extends Dense {}
+    const a = new Input({ "shape": [1] });
+    const b = new Input({ "shape": [1] });
+    const options = (output) => ({ "inputs": [a, b], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() });
+
+    // Without a call() of its own, the subclass runs the call() of Dense, which takes one input.
+    await assert.rejects(gw.model.create(options(new Renamed({ "units": 1, "name": "renamed" }).connect(a, b))),
+        /Layer "renamed" takes 1 input\(s\), but 2 are connected to it/);
+    const model = await gw.model.create(options(new Sum({ "units": 1, "useBias": false }).connect(a, b)));
+    using first = new Tensor([1], [1, 1]);
+    using second = new Tensor([2], [1, 1]);
+    using both = new Tensor([3], [1, 1]);
+    using zero = new Tensor([0], [1, 1]);
+    const [fromTwo] = await model.predict([first, second]);
+    const [fromSum] = await model.predict([both, zero]);
+    assert.deepEqual(await fromTwo.data(), await fromSum.data());
+    fromTwo.dispose();
+    fromSum.dispose();
+    await model.dispose();
+});
+
+test("two names of one dtype layout can be fed and stacked as each other", async () => {
+    const named = new gw.dtypes.Float({ "exponentBits": 4, "mantissaBits": 3, "nan": true });
+    assert.equal(named.name, "float8_e4m3_nan");
+    const input = new Input({ "shape": [1], "dtype": "fp8_e4m3" });
+    const model = await gw.model.create({
+        "inputs": [input],
+        "outputs": [new Dense({ "units": 1 }).connect(input)],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.Adam()
+    });
+    // Samples of either name go into one batch.
+    const dataset = new Dataset(async ({ x, y, dtype }) => ({ "x": new Tensor([x], [1], { dtype }), "y": new Tensor([y], [1]) }), { "batch": 2 });
+    dataset.add({ "x": 0.5, "y": 1, "dtype": named }, { "x": 1, "y": 2, "dtype": "fp8_e4m3" });
+    assert.equal((await model.fit(dataset, { "epochs": 1 })).length, 1);
+    using probe = new Tensor([1], [1, 1], { "dtype": named });
+    const result = await model.predict(probe);
+    result.dispose();
+    await model.dispose();
+});
+
 test("two calls of model.create() at the same time share the default resource", async () => {
     const [first, second] = await Promise.all([lineModel(), lineModel()]);
     assert.equal(gw.backend.listResources().filter((resource) => resource.id === "js").length, 1);
@@ -144,6 +191,107 @@ test("evaluating inside a callback leaves the training metrics of the epoch alon
     // The learning rate is 0 and the layers are seeded by position, so both models are equal.
     assert.equal(withEvaluate, alone);
     assert.notEqual(nested, alone);
+});
+
+test("an evaluation that outlives the callback it was started from counts only its own batches", async () => {
+    // The evaluation waits for its data until training is half done, and is not awaited.
+    const measure = async (nested) => {
+        const { model } = await lineModel({ "metrics": [new gw.metrics.PSNR()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0 }) });
+        let open;
+        const gate = new Promise((resolve) => {
+            open = resolve;
+        });
+        const validation = new Dataset(async (sample) => {
+            await gate;
+            return { "x": new Tensor(sample.x, [1]), "y": new Tensor(sample.y, [1]) };
+        });
+        validation.add({ "x": [5], "y": [-40] });
+        let evaluation = null;
+        const [logs] = await model.fit(arrayDataset(line(16), { "batch": 2 }), {
+            "epochs": 1,
+            "callbacks": {
+                "onBatchEnd": (batch) => {
+                    if (nested && batch === 0) {
+                        evaluation = model.evaluate(validation);
+                    }
+                    if (batch === 3) {
+                        open();
+                    }
+                }
+            }
+        });
+        const evaluated = nested ? await evaluation : await model.evaluate(validation);
+        await model.dispose();
+        return { "train": logs.metrics.train[0], "evaluated": evaluated.metrics[0] };
+    };
+    // The learning rate is 0 and the layers are seeded by position, so both models are equal.
+    const alone = await measure(false);
+    const nested = await measure(true);
+    assert.equal(nested.train, alone.train);
+    assert.equal(nested.evaluated, alone.evaluated);
+});
+
+test("an evaluation stopped by dispose() rejects instead of resolving to nothing", async () => {
+    const { model } = await lineModel();
+    let evaluation = null;
+    await model.fit(arrayDataset(line(4), { "batch": 2 }), {
+        "epochs": 1,
+        "callbacks": {
+            "onBatchEnd": async (batch) => {
+                if (batch === 0) {
+                    // It waits for its first batch, and the model is disposed meanwhile.
+                    evaluation = model.evaluate(arrayDataset(line(4), { "batch": 2 }));
+                    evaluation.catch(() => {});
+                    await model.dispose();
+                }
+            }
+        }
+    });
+    await assert.rejects(evaluation, /This model was disposed during evaluate\(\)/);
+});
+
+test("removing the resource during fit() stops it with ResourceLostError", async () => {
+    const before = gw.memory();
+    const id = await gw.backend.addResource({ "id": "removed-during-fit", "backend": "js" });
+    const { model } = await lineModel({ "resources": [id], "metrics": [new gw.metrics.PSNR()] });
+    let batches = 0;
+    await assert.rejects(model.fit(arrayDataset(line(8), { "batch": 2 }), {
+        "epochs": 3,
+        "callbacks": {
+            "onBatchEnd": async () => {
+                batches++;
+                await gw.backend.removeResource(id);
+            }
+        }
+    }), (error) => error instanceof gw.errors.ResourceLostError && error.resource === id);
+    // No step ran on the memory that went with the resource.
+    assert.equal(batches, 1);
+    await assert.rejects(model.evaluate(arrayDataset(line(2))), gw.errors.ResourceLostError);
+    await model.dispose();
+    assert.deepEqual(gw.memory(), before);
+});
+
+test("disposing from a callback gives the layers back at once", async () => {
+    const before = gw.memory();
+    const { model, input, output } = await lineModel();
+    let again = null;
+    await model.fit(arrayDataset(line(4), { "batch": 2 }), {
+        "epochs": 3,
+        "callbacks": {
+            "onEpochEnd": async () => {
+                await model.dispose();
+                again = await gw.model.create({
+                    "inputs": [input],
+                    "outputs": [output],
+                    "losses": [new gw.losses.MeanSquaredError()],
+                    "optimizer": new gw.optimizers.Adam()
+                });
+            }
+        }
+    });
+    assert.equal((await again.fit(arrayDataset(line(4)), { "epochs": 1 })).length, 1);
+    await again.dispose();
+    assert.deepEqual(gw.memory(), before);
 });
 
 test("disposing the model in a callback ends fit() cleanly and frees everything", async () => {
@@ -281,6 +429,26 @@ test("the same model with the same seed starts with the same weights", async () 
     const named = await build("encoder");
     assert.deepEqual(await build("encoder"), named);
     assert.notDeepEqual(named, first);
+});
+
+test("no layer name draws the same numbers as an unnamed layer", async () => {
+    // Two layers of the same shape and initializer: the unnamed one is at position 1 of the
+    // model, and the other has a name that once was what position 1 was seeded by.
+    const input = new Input({ "shape": [1] });
+    const unnamed = new Dense({ "units": 4, "useBias": false }).connect(input);
+    const named = new Dense({ "units": 4, "useBias": false, "name": "layer#1" }).connect(input);
+    const model = await gw.model.create({
+        "inputs": [input],
+        "outputs": [unnamed, named],
+        "losses": [new gw.losses.MeanSquaredError(), new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.Adam()
+    });
+    using probe = new Tensor([1], [1, 1]);
+    const kernels = await model.predict([probe]);
+    const [first, second] = await Promise.all(kernels.map((kernel) => kernel.data()));
+    kernels.forEach((kernel) => kernel.dispose());
+    await model.dispose();
+    assert.notDeepEqual(Array.from(first), Array.from(second));
 });
 
 test("a shuffled dataset comes in a new order in every epoch, over all calls of fit()", async () => {

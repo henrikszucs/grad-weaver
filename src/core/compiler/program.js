@@ -25,7 +25,7 @@ import { getDType } from "../dtype.js";
 import { BATCH } from "../graph/batch.js";
 import { sameShape, sizeOf } from "../graph/shape.js";
 import { transposeAxes } from "../../ops/definitions/shape.js";
-import { getOp } from "../../ops/registry.js";
+import { getOp, requireCurrentVersion } from "../../ops/registry.js";
 import { getReferenceKernel } from "../../ops/reference/index.js";
 import { neededNodes } from "../runtime/interpreter.js";
 
@@ -45,6 +45,7 @@ function attributeKey(attrs) {
 
 export function buildProgram(graph, { fetches = [], assigns = [] }) {
     const needed = neededNodes(fetches, assigns);
+    needed.forEach(requireCurrentVersion);
     const values = [];
     const instructions = [];
     // Graph value -> program value index.

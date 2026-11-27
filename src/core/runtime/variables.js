@@ -28,12 +28,23 @@ export class VariableStore {
     #graph;
     #values = new Map();
 
-    // Every variable starts from its initial value.
-    constructor(graph) {
+    // Every variable (or every one named in `names`) starts from its initial value.
+    constructor(graph, names = graph.variables.keys()) {
         this.#graph = graph;
-        for (const variable of graph.variables.values()) {
-            this.#values.set(variable.name, initialValues(variable));
+        for (const name of names) {
+            this.#values.set(name, initialValues(graph.getVariable(name)));
         }
+    }
+
+    /**
+     * A store in which the named variables have values of their own, starting from their
+     * initial values. Every other variable is this store's: reading or setting it there
+     * reads or sets it here. A model gives every pass over a dataset one, for the metric
+     * accumulators, so that passes that overlap (an evaluation started from a callback of
+     * fit()) each count only their own batches.
+     */
+    withOwn(names) {
+        return new LocalVariables(this, new VariableStore(this.#graph, names), names);
     }
 
     // The current values, not a copy: they must not be changed.
@@ -64,5 +75,38 @@ export class VariableStore {
     tensor(name) {
         const { data, shape, dtype } = this.get(name);
         return new Tensor(data.slice(), [...shape], { dtype });
+    }
+}
+
+// See VariableStore.withOwn(). Has the methods of a store, except withOwn().
+class LocalVariables {
+    #shared;
+    #own;
+    #names;
+
+    constructor(shared, own, names) {
+        this.#shared = shared;
+        this.#own = own;
+        this.#names = new Set(names);
+    }
+
+    #storeOf(name) {
+        return this.#names.has(name) ? this.#own : this.#shared;
+    }
+
+    get(name) {
+        return this.#storeOf(name).get(name);
+    }
+
+    set(name, data) {
+        this.#storeOf(name).set(name, data);
+    }
+
+    reset(name) {
+        this.#storeOf(name).reset(name);
+    }
+
+    tensor(name) {
+        return this.#storeOf(name).tensor(name);
     }
 }

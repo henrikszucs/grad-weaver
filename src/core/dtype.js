@@ -247,8 +247,21 @@ function widened(dtype) {
 }
 
 /**
+ * True if two dtypes are one: the same dtype, or two names of one layout ("fp8_e4m3" and
+ * "float8_e4m3_nan"). Values of either are values of the other, in the same host array, so
+ * they can be fed, assigned and stacked as each other.
+ */
+export function sameDType(a, b) {
+    const first = getDType(a);
+    const second = getDType(b);
+    return first === second || (first.layout !== undefined && first.layout === second.layout);
+}
+
+/**
  * The dtype of a result that combines two dtypes:
- * - the same dtype twice: that dtype (so arithmetic on a narrow dtype stays narrow);
+ * - the same dtype twice: that dtype (so arithmetic on a narrow dtype stays narrow); for two
+ *   names of one layout, the one defined first, whatever the order of the operands: the
+ *   industry name ("fp8_e4m3", not "float8_e4m3_nan");
  * - a packed dtype with anything else: it first widens to float32 (small floats and codebooks)
  *   or to the integer type that holds it;
  * - different kinds: the later kind wins, with its own width (int32 with float32 is float32);
@@ -257,9 +270,10 @@ function widened(dtype) {
  *   (uint8 with int8 is int16), or the widest float if there is none (uint32 with int32).
  */
 export function promote(a, b) {
-    // Two names for one layout ("fp4_e2m1" and "float4_e2m1") are the same dtype here.
-    if (getDType(a) === getDType(b) || (getDType(a).layout !== undefined && getDType(a).layout === getDType(b).layout)) {
-        return getDType(a).name;
+    if (sameDType(a, b)) {
+        const [x, y] = [getDType(a).name, getDType(b).name];
+        const order = [...registry.keys()];
+        return order.indexOf(x) <= order.indexOf(y) ? x : y;
     }
     const first = widened(getDType(a));
     const second = widened(getDType(b));
@@ -353,7 +367,7 @@ defineDType({ "name": "bool", "kind": "bool", "bits": 8, "array": Uint8Array });
 // The industry formats have short names of their own. They are also reachable by layout:
 // fp4_e2m1 is float4_e2m1, fp8_e4m3 is float8_e4m3_nan, fp8_e5m2 is float8_e5m2_ieee and
 // bfloat16 is float16_e8m7_ieee. Both names stay valid and a tensor keeps the one it was
-// given; promote() knows that they are one layout.
+// given; sameDType() and promote() know that they are one layout.
 
 // 4-bit float of the OCP Microscaling (MX) formats: +-{0, 0.5, 1, 1.5, 2, 3, 4, 6}.
 defineDType({ "name": "fp4_e2m1", "format": { "exponentBits": 2, "mantissaBits": 1 } });
