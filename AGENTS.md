@@ -11,7 +11,7 @@ GradWeaver (formerly "WebDL"; the README heading still uses the old name) is a *
 - `src/build.js` is the only implemented script (see [Build](#build)).
 - `src/losses/`, `src/model/`, `src/ops/` may exist locally as empty directories, but git does not track them until they contain files.
 - `src/icons/` holds the project icons: `icon.svg`, `icon-256.png`, `origin.jpg`.
-- `package.json` metadata (author, description, homepage/repository/bugs URLs) is still placeholder boilerplate, and there is no `main`, `exports`, or `type` field yet. `engines` says Node >= 14, but the dev tooling needs Node >= 20.19 (ESLint 10; Rollup 4 needs >= 18).
+- The GitHub repository is `henrikszucs/grad-weaver`; `package.json` metadata points there. There is no `main`, `exports`, or `type` field yet. `engines` says Node >= 14, but the dev tooling needs Node >= 20.19 (ESLint 10; Rollup 4 needs >= 18).
 
 When asked to implement functionality, treat `src/index.d.ts` and the README "Getting started" example as the source of truth for the public API shape (namespaces: `backend`, `layers`, `initializers`, `losses`, `metrics`, `optimizers`, `data`, `model`). Known inconsistencies between them:
 

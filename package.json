@@ -1,21 +1,25 @@
 {
     "name": "gradweaver",
     "version": "0.0.0",
-    "description": "A lightweight JavaScript library for weaving gradient utilities.",
+    "description": "Platform-independent neural network library for training and inference.",
     "keywords": [
         "machine learning",
+        "neural network",
+        "deep learning",
         "optimization",
-        "gradients"
+        "gradients",
+        "webgl",
+        "webgpu"
     ],
-    "author": "Your Name <your.email@example.com> (https://yourwebsite.com)",
+    "author": "Henrik Szucs (https://github.com/henrikszucs)",
     "license": "MIT",
-    "homepage": "https://github.com/yourusername/GradWeaver#readme",
+    "homepage": "https://github.com/henrikszucs/grad-weaver#readme",
     "repository": {
         "type": "git",
-        "url": "git+https://github.com/yourusername/GradWeaver.git"
+        "url": "git+https://github.com/henrikszucs/grad-weaver.git"
     },
     "bugs": {
-        "url": "https://github.com/yourusername/GradWeaver/issues"
+        "url": "https://github.com/henrikszucs/grad-weaver/issues"
     },
     "scripts": {
         "build": "node ./src/build.js",
