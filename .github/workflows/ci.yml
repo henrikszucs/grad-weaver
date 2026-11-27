@@ -16,5 +16,6 @@ jobs:
             # package-lock.json is not committed, so "npm ci" cannot be used.
             - run: npm install
             - run: npm run lint
-            - run: npm test
+            # Built first: tests/dist.test.js runs against the bundles.
             - run: npm run build
+            - run: npm test

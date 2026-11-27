@@ -40,7 +40,6 @@ export class Graph {
     variables = new Map();
     // name -> the SymbolicTensor of that graph input
     inputs = new Map();
-    #assigned = new Set();
 
     addVariable(name, shape, options) {
         if (typeof name !== "string" || name === "") {
@@ -78,14 +77,6 @@ export class Graph {
             if (this.inputs.has(resolved.name)) {
                 throw new Error(`Graph input "${resolved.name}" already exists.`);
             }
-        }
-        if (op.name === "assign") {
-            // Assignments take effect together at the end of a step, so two of them to the
-            // same variable would be ambiguous.
-            if (this.#assigned.has(resolved.variable)) {
-                throw new Error(`Variable "${resolved.variable}" is assigned more than once.`);
-            }
-            this.#assigned.add(resolved.variable);
         }
 
         const node = {

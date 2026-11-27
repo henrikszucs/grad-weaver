@@ -2,7 +2,7 @@
 
 Platform-independent neural network library for training and inference.
 
-> **Status:** early development. The API below is the target. So far only the core works: tensors, the graph, the first ops and a reference interpreter. Layers, models and training are not implemented yet.
+> **Status:** early development. Training works on the CPU: the example below runs (with data of your own in place of the fetched files). Not implemented yet: saving and loading, GPU backends, and distributed training. Run `npm run build` first, then try `node examples/01-getting-started.mjs`.
 
 ## Features
 - 🚀 Hardware independent (CPU, WebGL, WebGPU)
@@ -118,7 +118,7 @@ await myModel.dispose();
 
 ## More examples
 
-Mock-ups of the planned API, one topic per file, are in [examples/](examples/):
+One topic per file, in [examples/](examples/). The first two run today (`npm run build`, then `node examples/<file>`); the others show API that is planned but not implemented yet.
 
 - [01-getting-started.mjs](examples/01-getting-started.mjs): train, evaluate, predict
 - [02-custom-layers.mjs](examples/02-custom-layers.mjs): custom activation, layers and loss; several inputs and outputs

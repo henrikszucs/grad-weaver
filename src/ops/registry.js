@@ -34,6 +34,8 @@ const ATTRIBUTE_TYPES = {
  * - elementwise: true if each output element depends only on the matching input elements
  * - shape(inputShapes, attrs, graph): output shape (an array of shapes unless there is exactly one output)
  * - dtype(inputDTypes, attrs, graph): output dtype name (an array unless there is exactly one output)
+ * - grad(ops, inputs, outputs, outputGradients, attrs): emits the ops for the gradient of each
+ *   input (null where none flows). It may use the op's inputs and outputs, nothing from inside.
  */
 export function defineOp(definition) {
     const {
@@ -46,7 +48,8 @@ export function defineOp(definition) {
         scalars = false,
         elementwise = false,
         shape,
-        dtype
+        dtype,
+        grad = null
     } = definition;
 
     if (typeof name !== "string" || name === "") {
@@ -83,7 +86,8 @@ export function defineOp(definition) {
         scalars,
         elementwise,
         shape,
-        dtype
+        dtype,
+        grad
     });
     versions.set(version, op);
     registry.set(name, versions);

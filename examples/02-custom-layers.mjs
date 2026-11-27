@@ -1,4 +1,4 @@
-// Mock-up: this shows the planned API. The library is not implemented yet, so it does not run.
+// Run it:  npm run build && node examples/02-custom-layers.mjs
 //
 // Custom activation, custom layers (with and without weights), a layer with two inputs,
 // a custom loss and a model with two outputs. Everything is written with the same op builder,

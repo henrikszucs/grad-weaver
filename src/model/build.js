@@ -1,0 +1,320 @@
+// Turns layers, losses, metrics and an optimizer into one graph that holds every kind of
+// step: training, evaluation and prediction. See "Compilation pipeline" in
+// docs/plans/core-architecture.md; this is its step 1 and 4 for the reference backend.
+//
+// The plan speaks of a training graph and an inference graph. Here both live in one Graph
+// object and share its variables and inputs; a run only executes the nodes its fetches and
+// assignments depend on, so they behave as two graphs.
+
+import { gradients } from "../core/compiler/autodiff.js";
+import { getDType } from "../core/dtype.js";
+import { BATCH } from "../core/graph/batch.js";
+import { createBuilder } from "../core/graph/builder.js";
+import { Graph, SymbolicTensor } from "../core/graph/graph.js";
+import { formatShape, sameShape } from "../core/graph/shape.js";
+import { Layer, layerState } from "../layers/layer.js";
+import { Loss } from "../losses/index.js";
+import { Metric, metricState } from "../metrics/index.js";
+import { Optimizer } from "../optimizers/index.js";
+
+export const LEARNING_RATE = "optimizer:learningRate";
+
+// Runs `emit` and returns the "assign" nodes it added to the graph.
+function assignsOf(graph, emit) {
+    const start = graph.nodes.length;
+    const result = emit();
+    return { result, "assigns": graph.nodes.slice(start).filter((node) => node.op === "assign") };
+}
+
+function requireArray(value, name, { allowEmpty = false } = {}) {
+    if (!Array.isArray(value) || (!allowEmpty && value.length === 0)) {
+        throw new TypeError(`model.create(): "${name}" must be ${allowEmpty ? "an" : "a non-empty"} array.`);
+    }
+    return value;
+}
+
+// An output given as a layer or as layer.output(index).
+function outputReference(output) {
+    if (output instanceof Layer) {
+        return { "layer": output, "index": 0 };
+    }
+    if (output && output.layer instanceof Layer && Number.isInteger(output.index)) {
+        return { "layer": output.layer, "index": output.index };
+    }
+    throw new TypeError("model.create(): every output must be a layer or layer.output(index).");
+}
+
+/**
+ * The layer nodes that the outputs depend on, each after the nodes that feed it.
+ * Rejects cycles and nodes that are neither connected nor an input.
+ */
+function orderLayers(outputs) {
+    const order = [];
+    const done = new Set();
+    const onPath = new Set();
+    const visit = (layer) => {
+        if (done.has(layer)) {
+            return;
+        }
+        if (onPath.has(layer)) {
+            throw new Error(`The layers form a cycle through "${layer.name}".`);
+        }
+        const state = layerState(layer);
+        if (state.sources.length === 0 && !state.input) {
+            throw new Error(`Layer "${layer.name}" is not connected to anything. Connect it, or give it a "shape" to make it a model input.`);
+        }
+        onPath.add(layer);
+        state.sources.forEach((source) => visit(source.layer));
+        onPath.delete(layer);
+        done.add(layer);
+        order.push(layer);
+    };
+    outputs.forEach((output) => visit(output.layer));
+    return order;
+}
+
+function checkOptions(options) {
+    if (options === null || typeof options !== "object") {
+        throw new TypeError("model.create() needs an options object.");
+    }
+    const inputs = requireArray(options.inputs, "inputs");
+    const outputs = requireArray(options.outputs, "outputs").map(outputReference);
+    const losses = requireArray(options.losses, "losses");
+    const metrics = requireArray(options.metrics ?? [], "metrics", { "allowEmpty": true });
+    const lossWeights = options.lossWeights ?? losses.map(() => 1);
+
+    if (!inputs.every((input) => input instanceof Layer)) {
+        throw new TypeError("model.create(): every input must be a layer.");
+    }
+    if (new Set(inputs).size !== inputs.length) {
+        throw new Error("model.create(): \"inputs\" lists the same layer twice.");
+    }
+    for (const input of inputs) {
+        if (!layerState(input).input) {
+            throw new Error(`Layer "${input.name}" is listed in "inputs" but has no "shape". Use gw.layers.Input, or give the layer a "shape".`);
+        }
+    }
+    if (losses.length !== outputs.length || !losses.every((loss) => loss instanceof Loss)) {
+        throw new TypeError(`model.create(): "losses" needs one loss per output (${outputs.length}), but got ${losses.length}.`);
+    }
+    if (!Array.isArray(lossWeights) || lossWeights.length !== losses.length || !lossWeights.every(Number.isFinite)) {
+        throw new TypeError(`model.create(): "lossWeights" needs one number per loss (${losses.length}).`);
+    }
+    for (const metric of metrics) {
+        if (!(metric instanceof Metric)) {
+            throw new TypeError("model.create(): every metric must be a gw.metrics.Metric.");
+        }
+        if (metric.output >= outputs.length) {
+            throw new RangeError(`Metric "${metric.name}" measures output ${metric.output}, but the model has ${outputs.length} output(s).`);
+        }
+    }
+    if (new Set(metrics).size !== metrics.length) {
+        throw new Error("model.create(): \"metrics\" lists the same metric twice. Create one object per use.");
+    }
+    if (!(options.optimizer instanceof Optimizer)) {
+        throw new TypeError("model.create(): \"optimizer\" must be an optimizer, e.g. new gw.optimizers.Adam().");
+    }
+    return { inputs, outputs, losses, metrics, lossWeights, "optimizer": options.optimizer };
+}
+
+/**
+ * Builds the graph of a model. Returns everything the model needs to run its steps:
+ * { graph, inputNames, targetNames, train, evaluate, predict, metricResults, metricVariables }.
+ */
+export function buildModel(options) {
+    const { inputs, outputs, losses, metrics, lossWeights, optimizer } = checkOptions(options);
+    const graph = new Graph();
+    const ops = createBuilder(graph);
+
+    const order = orderLayers(outputs);
+    const names = new Set();
+    for (const layer of order) {
+        if (names.has(layer.name)) {
+            throw new Error(`Two layers are named "${layer.name}". Layer names must be unique within a model.`);
+        }
+        names.add(layer.name);
+        if (layerState(layer).input && !inputs.includes(layer)) {
+            throw new Error(`Layer "${layer.name}" is a model input, but it is not listed in "inputs".`);
+        }
+    }
+    for (const input of inputs) {
+        if (!order.includes(input)) {
+            throw new Error(`Input "${input.name}" is not used by any output.`);
+        }
+    }
+
+    // One graph input per model input, shared by the training and the inference pass.
+    const inputNames = inputs.map((input) => `input:${input.name}`);
+    const placeholders = new Map(inputs.map((input, index) => {
+        const { shape, dtype } = layerState(input).input;
+        return [input, ops.input(inputNames[index], [BATCH, ...shape], dtype)];
+    }));
+
+    // Emits the ops of every layer, in order. Returns the model outputs and the extra loss
+    // terms that layers added.
+    const forward = (training) => {
+        const extraLosses = [];
+        const context = Object.freeze({
+            training,
+            "addLoss": (value) => {
+                if (!(value instanceof SymbolicTensor) || value.shape.length !== 0 || getDType(value.dtype).kind !== "float") {
+                    throw new TypeError("addLoss() takes a scalar float value of the graph.");
+                }
+                extraLosses.push(value);
+            }
+        });
+        const results = new Map();
+        for (const layer of order) {
+            const state = layerState(layer);
+            const layerInputs = state.input
+                ? [placeholders.get(layer)]
+                : state.sources.map(({ "layer": source, index }) => {
+                    const produced = results.get(source);
+                    if (index >= produced.length) {
+                        throw new RangeError(`Layer "${layer.name}" uses output ${index} of "${source.name}", which has ${produced.length} output(s).`);
+                    }
+                    return produced[index];
+                });
+
+            // Variables are declared once, by the layer that owns them, when its input shapes
+            // are first known. Shapes are passed without the batch dimension.
+            const originalState = layerState(state.original);
+            if (!originalState.built) {
+                originalState.building = { graph };
+                try {
+                    state.original.build(layerInputs.map((input) => input.shape.filter((dimension) => dimension !== BATCH)));
+                } finally {
+                    originalState.building = null;
+                }
+                originalState.built = true;
+            }
+
+            const produced = layer.call(layerInputs, ops, context);
+            const list = Array.isArray(produced) ? produced : [produced];
+            if (list.length === 0 || !list.every((value) => value instanceof SymbolicTensor && value.graph === graph)) {
+                throw new TypeError(`Layer "${layer.name}": call() must return a value made with the op builder, or an array of them.`);
+            }
+            results.set(layer, list);
+        }
+        const values = outputs.map(({ layer, index }) => {
+            const produced = results.get(layer);
+            if (index >= produced.length) {
+                throw new RangeError(`Output ${index} of layer "${layer.name}" does not exist; it has ${produced.length} output(s).`);
+            }
+            return produced[index];
+        });
+        return { values, extraLosses };
+    };
+
+    // A layer object can only belong to one model: its variables live in that model's graph.
+    for (const layer of order) {
+        if (layerState(layerState(layer).original).built) {
+            throw new Error(`Layer "${layerState(layer).original.name}" is already part of another model. Create new layers for each model.`);
+        }
+    }
+
+    const trainingPass = assignsOf(graph, () => forward(true));
+    const inferencePass = forward(false);
+
+    for (const value of trainingPass.result.values) {
+        if (value.shape[0] !== BATCH) {
+            throw new RangeError(`A model output must keep the batch dimension first, but one has shape ${formatShape(value.shape)}.`);
+        }
+    }
+
+    // One graph input per model output, for the values the output should have.
+    const targetNames = outputs.map((_, index) => `target:${index}`);
+    const targets = trainingPass.result.values.map((value, index) => ops.input(targetNames[index], [...value.shape], value.dtype));
+
+    // Per output: the loss of every sample, shape [batch].
+    const lossesOf = (values) => values.map((value, index) => {
+        const perSample = losses[index].call(targets[index], value, ops);
+        if (!(perSample instanceof SymbolicTensor) || !sameShape(perSample.shape, [BATCH])) {
+            throw new RangeError(`Loss "${losses[index].name}" must return one value per sample (shape [batch]).`);
+        }
+        return perSample;
+    });
+    const trainingLosses = lossesOf(trainingPass.result.values);
+    const inferenceLosses = lossesOf(inferencePass.values);
+    // Fetched as sums, so that the host can average over all samples of an epoch.
+    const sumsOf = (perSample) => perSample.map((values) => ops.reduceSum(ops.cast(values, "float64")));
+
+    // Metrics: accumulators are declared once; each pass gets its own update ops.
+    const metricVariables = [];
+    metrics.forEach((metric, index) => {
+        const state = metricState(metric);
+        const before = new Set(graph.variables.keys());
+        state.building = { graph, "prefix": `metric:${index}:${metric.name}` };
+        try {
+            metric.build();
+        } finally {
+            state.building = null;
+        }
+        metricVariables.push(...[...graph.variables.keys()].filter((name) => !before.has(name)));
+    });
+    const updatesOf = (values) => assignsOf(graph, () => {
+        metrics.forEach((metric) => metric.update(targets[metric.output], values[metric.output], ops));
+    }).assigns;
+    const trainingMetricUpdates = updatesOf(trainingPass.result.values);
+    const inferenceMetricUpdates = updatesOf(inferencePass.values);
+    const metricResults = metrics.map((metric) => {
+        const result = metric.result(ops);
+        if (!(result instanceof SymbolicTensor) || result.shape.length !== 0) {
+            throw new RangeError(`Metric "${metric.name}": result() must return a scalar.`);
+        }
+        return result;
+    });
+
+    // The value that training minimises: the weighted mean losses, plus terms from layers.
+    let objective = null;
+    trainingLosses.forEach((perSample, index) => {
+        const term = ops.mul(ops.reduceMean(perSample), lossWeights[index]);
+        objective = objective ? ops.add(objective, term) : term;
+    });
+    for (const extra of trainingPass.result.extraLosses) {
+        objective = ops.add(objective, extra);
+    }
+    if (getDType(objective.dtype).kind !== "float") {
+        throw new TypeError("The losses must be float values.");
+    }
+
+    // Gradients with respect to every read of a trainable variable. A variable that is read
+    // in several places (a shared layer) gets the sum.
+    const reads = graph.nodes.filter((node) => node.op === "read" && node.id < objective.node.id && graph.getVariable(node.attrs.variable).trainable);
+    const readGradients = gradients(graph, ops, objective, reads.map((node) => node.outputs[0]));
+    const byVariable = new Map();
+    reads.forEach((node, index) => {
+        const gradient = readGradients[index];
+        if (gradient) {
+            const previous = byVariable.get(node.attrs.variable);
+            byVariable.set(node.attrs.variable, previous ? ops.add(previous, gradient) : gradient);
+        }
+    });
+    const trained = [...byVariable.keys()];
+    const clipped = optimizer.clip(ops, trained.map((name) => byVariable.get(name)));
+    const updates = trained.map((name, index) => ({ "variable": graph.getVariable(name), "gradient": clipped[index] }));
+
+    const learningRate = ops.input(LEARNING_RATE, [], "float32");
+    const optimizerAssigns = assignsOf(graph, () => optimizer.apply(graph, ops, updates, learningRate)).assigns;
+
+    return {
+        graph,
+        optimizer,
+        inputNames,
+        targetNames,
+        "inputs": inputs.map((input) => placeholders.get(input)),
+        targets,
+        "train": {
+            "fetches": sumsOf(trainingLosses),
+            "assigns": [...trainingPass.assigns, ...trainingMetricUpdates, ...optimizerAssigns]
+        },
+        "evaluate": {
+            "fetches": sumsOf(inferenceLosses),
+            "assigns": inferenceMetricUpdates
+        },
+        "predict": { "fetches": inferencePass.values },
+        metricResults,
+        metricVariables,
+        "trainedVariables": trained
+    };
+}

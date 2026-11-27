@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { BATCH } from "../src/core/graph/batch.js";
 import { defineOp, getOp, listOps } from "../src/ops/registry.js";
 import { hasReferenceKernel } from "../src/ops/reference/index.js";
+import { run } from "../src/core/runtime/interpreter.js";
+import { VariableStore } from "../src/core/runtime/variables.js";
 import { newGraph } from "./helpers.js";
 
 // Ops the interpreter handles itself.
@@ -10,6 +12,7 @@ const STATE_OPS = ["input", "constant", "read", "assign"];
 
 // The op set that milestone 1 promises (docs/plans/core-architecture.md).
 const MILESTONE_OPS = [
+    "stopGradient",
     "constant", "read", "assign", "dim", "cast", "reshape", "transpose", "broadcastTo", "matmul",
     "add", "sub", "mul", "div", "neg", "abs", "sqrt", "exp", "log", "relu", "greater", "select",
     "reduceSum", "reduceMean"
@@ -88,7 +91,10 @@ test("shape rules reject what cannot work", () => {
 
     assert.throws(() => ops.add(x, other), /cannot be broadcast/);
     assert.throws(() => ops.matmul(x, other), /do not match: 4 columns against 3 rows/);
-    assert.throws(() => ops.matmul(other, ops.transpose(x)), /batch dimension/);
+    assert.throws(() => ops.matmul(other, ops.input("wide", [5, BATCH])), /batch dimension as the columns/);
+    assert.throws(() => ops.matmul(x, ops.transpose(x)), /batch dimension as the columns/);
+    // The batch dimension may be the inner dimension of both, as weight gradients need.
+    assert.deepEqual(ops.matmul(ops.transpose(x), x).shape, [4, 4]);
     assert.throws(() => ops.reshape(x, [8]), /batch dimension must stay/);
     assert.throws(() => ops.reshape(x, [BATCH, 3]), /number of elements differs/);
     assert.throws(() => ops.reshape(ops.transpose(x), [BATCH, 4]), /batch dimension must stay/);
@@ -187,8 +193,17 @@ test("variables are declared once and assigned at most once", () => {
     assert.throws(() => graph.addVariable("counter", []), /already exists/);
     assert.throws(() => ops.read({ "name": "counter" }), /Expected a variable/);
 
+    // Two assignments to one variable may exist in a graph (one per kind of step), but
+    // they cannot take effect in the same step.
     ops.assign(counter, ops.add(ops.read(counter), 1));
-    assert.throws(() => ops.assign(counter, ops.read(counter)), /assigned more than once/);
+    ops.assign(counter, ops.read(counter));
+    const [first, second] = graph.nodes.filter((node) => node.op === "assign");
+    const variables = new VariableStore(graph);
+    assert.throws(() => run(graph, { variables }), /assigned more than once in one step/);
+    run(graph, { variables, "assign": [first] });
+    run(graph, { variables, "assign": [second] });
+    assert.equal(variables.get("counter").data[0], 1);
+    assert.throws(() => run(graph, { variables, "assign": [graph.nodes[0]] }), /must be "assign" nodes/);
 
     const weights = graph.addVariable("weights", [2]);
     assert.throws(() => ops.assign(weights, ops.constant([1, 2, 3])), /has shape \[2\], but the assigned value has shape \[3\]/);

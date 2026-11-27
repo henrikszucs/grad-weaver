@@ -1,25 +1,51 @@
 // Element-wise ops: each output element depends only on the matching input elements.
 // Ops with several inputs follow NumPy's broadcasting rules.
+//
+// A gradient rule is `grad(ops, inputs, outputs, outputGradients, attrs)`. It returns one
+// gradient per input, or null where no gradient flows. It may use the op's inputs and outputs,
+// but nothing from inside the op.
 
 import { broadcastShapes } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic, real } from "./rules.js";
+import { arithmetic, real, unbroadcast } from "./rules.js";
 
 const sameShape = ([x]) => x;
 const broadcast = ([a, b]) => broadcastShapes(a, b);
 
 // --- Two inputs -------------------------------------------------------------------------------
 
-for (const name of ["add", "sub", "mul"]) {
-    defineOp({
-        name,
-        "inputs": ["a", "b"],
-        "scalars": true,
-        "elementwise": true,
-        "shape": broadcast,
-        "dtype": ([a, b]) => arithmetic(a, b)
-    });
-}
+defineOp({
+    "name": "add",
+    "inputs": ["a", "b"],
+    "scalars": true,
+    "elementwise": true,
+    "shape": broadcast,
+    "dtype": ([a, b]) => arithmetic(a, b),
+    "grad": (ops, [a, b], outputs, [g]) => [unbroadcast(ops, g, a.shape), unbroadcast(ops, g, b.shape)]
+});
+
+defineOp({
+    "name": "sub",
+    "inputs": ["a", "b"],
+    "scalars": true,
+    "elementwise": true,
+    "shape": broadcast,
+    "dtype": ([a, b]) => arithmetic(a, b),
+    "grad": (ops, [a, b], outputs, [g]) => [unbroadcast(ops, g, a.shape), unbroadcast(ops, ops.neg(g), b.shape)]
+});
+
+defineOp({
+    "name": "mul",
+    "inputs": ["a", "b"],
+    "scalars": true,
+    "elementwise": true,
+    "shape": broadcast,
+    "dtype": ([a, b]) => arithmetic(a, b),
+    "grad": (ops, [a, b], outputs, [g]) => [
+        unbroadcast(ops, ops.mul(g, b), a.shape),
+        unbroadcast(ops, ops.mul(g, a), b.shape)
+    ]
+});
 
 // True division: integers divide to a float, as in Python and PyTorch.
 defineOp({
@@ -28,40 +54,89 @@ defineOp({
     "scalars": true,
     "elementwise": true,
     "shape": broadcast,
-    "dtype": ([a, b]) => real(arithmetic(a, b))
+    "dtype": ([a, b]) => real(arithmetic(a, b)),
+    // d(a/b)/da = 1/b and d(a/b)/db = -a/b^2 = -(a/b)/b.
+    "grad": (ops, [a, b], [y], [g]) => [
+        unbroadcast(ops, ops.div(g, b), a.shape),
+        unbroadcast(ops, ops.neg(ops.div(ops.mul(g, y), b)), b.shape)
+    ]
 });
 
+// A comparison is flat almost everywhere, so no gradient flows through it.
 defineOp({
     "name": "greater",
     "inputs": ["a", "b"],
     "scalars": true,
     "elementwise": true,
     "shape": broadcast,
-    "dtype": () => "bool"
+    "dtype": () => "bool",
+    "grad": () => [null, null]
 });
 
 // --- One input --------------------------------------------------------------------------------
 
-for (const name of ["neg", "abs", "relu"]) {
-    defineOp({
-        name,
-        "inputs": ["x"],
-        "elementwise": true,
-        "shape": sameShape,
-        "dtype": ([x]) => arithmetic(x, x)
-    });
-}
+const keepsDType = ([x]) => arithmetic(x, x);
 
-for (const name of ["sqrt", "exp", "log"]) {
-    defineOp({
-        name,
-        "inputs": ["x"],
-        "elementwise": true,
-        "shape": sameShape,
-        "dtype": ([x]) => real(x)
-    });
-}
+defineOp({
+    "name": "neg",
+    "inputs": ["x"],
+    "elementwise": true,
+    "shape": sameShape,
+    "dtype": keepsDType,
+    "grad": (ops, inputs, outputs, [g]) => [ops.neg(g)]
+});
 
+defineOp({
+    "name": "abs",
+    "inputs": ["x"],
+    "elementwise": true,
+    "shape": sameShape,
+    "dtype": keepsDType,
+    // The sign of x; zero at x = 0.
+    "grad": (ops, [x], outputs, [g]) => [
+        ops.select(ops.greater(x, 0), g, ops.select(ops.greater(0, x), ops.neg(g), 0))
+    ]
+});
+
+defineOp({
+    "name": "relu",
+    "inputs": ["x"],
+    "elementwise": true,
+    "shape": sameShape,
+    "dtype": keepsDType,
+    "grad": (ops, [x], outputs, [g]) => [ops.select(ops.greater(x, 0), g, 0)]
+});
+
+defineOp({
+    "name": "sqrt",
+    "inputs": ["x"],
+    "elementwise": true,
+    "shape": sameShape,
+    "dtype": ([x]) => real(x),
+    "grad": (ops, inputs, [y], [g]) => [ops.div(g, ops.mul(y, 2))]
+});
+
+defineOp({
+    "name": "exp",
+    "inputs": ["x"],
+    "elementwise": true,
+    "shape": sameShape,
+    "dtype": ([x]) => real(x),
+    "grad": (ops, inputs, [y], [g]) => [ops.mul(g, y)]
+});
+
+defineOp({
+    "name": "log",
+    "inputs": ["x"],
+    "elementwise": true,
+    "shape": sameShape,
+    "dtype": ([x]) => real(x),
+    "grad": (ops, [x], outputs, [g]) => [ops.div(g, x)]
+});
+
+// Converts to another dtype. The gradient passes straight through. For a cast to a narrow
+// float this is the "straight-through estimator": the rounding is treated as if it were not
+// there, which is what makes training through quantization possible.
 defineOp({
     "name": "cast",
     "inputs": ["x"],
@@ -69,7 +144,18 @@ defineOp({
     "args": ["dtype"],
     "elementwise": true,
     "shape": sameShape,
-    "dtype": (inputs, attrs) => attrs.dtype
+    "dtype": (inputs, attrs) => attrs.dtype,
+    "grad": (ops, inputs, outputs, [g]) => [g]
+});
+
+// Passes the value through and blocks the gradient.
+defineOp({
+    "name": "stopGradient",
+    "inputs": ["x"],
+    "elementwise": true,
+    "shape": sameShape,
+    "dtype": ([x]) => x,
+    "grad": () => [null]
 });
 
 // --- Three inputs -----------------------------------------------------------------------------
@@ -86,5 +172,10 @@ defineOp({
             throw new TypeError(`The condition of "select" must be bool, but it is ${condition}.`);
         }
         return a === b ? a : arithmetic(a, b);
-    }
+    },
+    "grad": (ops, [condition, a, b], outputs, [g]) => [
+        null,
+        unbroadcast(ops, ops.select(condition, g, 0), a.shape),
+        unbroadcast(ops, ops.select(condition, 0, g), b.shape)
+    ]
 });

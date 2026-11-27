@@ -1,6 +1,6 @@
 # Plan: Core architecture (operations, backends, hardware-specific optimization)
 
-**Status:** Milestone 1 implemented; milestones 2 and later are proposed
+**Status:** Milestones 1 and 2 implemented; milestones 3 and later are proposed
 **Date:** 2026-11-27
 **Related:** [desktop-gpu-acceleration.md](desktop-gpu-acceleration.md). That plan's Phase 0 is designed in detail here; where the two differ, this plan takes precedence.
 
@@ -668,7 +668,15 @@ The existing empty folders `src/losses/`, `src/model/` and `src/ops/` fit this l
    Minimal op set: `constant`, `read`, `assign`, `dim`, `cast`, `reshape`, `transpose`, `broadcastTo`, `matmul`, `add`, `sub`, `mul`, `div`, `neg`, `abs`, `sqrt`, `exp`, `log`, `relu`, `greater`, `select`, `reduceSum`, `reduceMean`.
    (`broadcastTo` and `dim` are needed by the gradients of the reductions; `exp` and `log` by Adam's bias correction and by PSNR.)
    As built: there is also an `input` op for values fed into a graph. Variables start from an `initialValue` or zeros until initializers arrive in milestone 2. Op definitions have no `grad` or `decompose` yet; those come with autodiff (milestone 2) and composite ops (milestone 4). Tensors live in host memory only, so the `FinalizationRegistry` only keeps `gw.memory()` correct for now.
-2. **Training:** autodiff; wiring (`connect`, `Input`, `share`); layers built through the op builder; losses, metrics and Adam as ops; `Dataset`; `fit`, `evaluate`, `predict`. **Done when** the README example trains on `"js"`.
+2. **Training (done):** autodiff; wiring (`connect`, `Input`, `share`); layers built through the op builder; losses, metrics and Adam as ops; `Dataset`; `fit`, `evaluate`, `predict`. **Done when** the README example trains on `"js"`: it does, as a test (`tests/model.test.js`) with made-up data in place of the fetched files.
+   As built:
+   - **One graph object holds every kind of step.** The training pass, the inference pass, their losses, the metric updates and the optimizer all live in one `Graph` and share its variables and inputs. A run executes only the nodes its fetches and assignments depend on, and names the `assign` nodes that take effect, so the training and inference graphs of this plan exist as parts of one object. The rule "a variable is assigned once per step" is therefore checked when a step runs, not when a node is added.
+   - **Metric values lag by design of the step.** Reads see start-of-step values, so a metric's `result` is fetched in a run of its own after the update, not in the same run.
+   - **Gradients of narrow dtypes are kept wide.** The gradient of a packed-dtype tensor has the native float it widens to, so it is not rounded to the dtype's few values. A `cast` passes the gradient straight through, which gives the straight-through estimator for quantization.
+   - **Random numbers** are Philox4x32-10, checked against its published test vectors. Each variable draws from its own stream, keyed by the initializer's seed and the variable's name, so starting weights depend on layer names and not on creation order.
+   - **`share()`** creates a node whose prototype is the original layer, so it sees the original's options and variables. A layer that is shared must keep its state in ordinary properties, not private fields.
+   - **Default names** come from a static `typeName` on built-in classes, because the build shortens class names.
+   - **Not yet:** master weights for narrow-dtype variables (an optimizer update is rounded into the variable's dtype, so small updates to an FP8 weight are lost; milestone 4), regularizer helpers beyond `context.addLoss`, and per-sample weights.
 3. **Kernel registry and compiler:** the backend interface, kernel selection, lowering, memory plan, graph serialization and hashing, compile cache, `model.plan()`, conformance suite; the kernel generator (kernel IR, element-wise fusion) with its first emitter, WGSL. The WebGPU backend ([GPU plan](desktop-gpu-acceleration.md#phase-1-webgpu-backend-in-the-browser), Phase 1) is built on this.
 4. **Optimization hooks:** composite ops, rewrite rules, fallback policy; storage, compute and accumulation dtypes in kernel declarations, conversions and master weights; scaled quantization (`quantize`, `dequantize`, and the first fused integer op). The narrow dtypes themselves are already implemented.
 5. **Persistence:** `export` and `load` in the native format, with op versions; checkpoints; export to other formats.

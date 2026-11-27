@@ -1,0 +1,194 @@
+// Checks every gradient rule against numerical differences.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { gradients } from "../src/core/compiler/autodiff.js";
+import { BATCH } from "../src/core/graph/batch.js";
+import { getOp, listOps } from "../src/ops/registry.js";
+import { assertClose, evaluate, newGraph } from "./helpers.js";
+
+/**
+ * Builds `loss = build(ops, ...inputs)` on float64 inputs, and compares the gradient from
+ * autodiff with central differences for every element of every input.
+ * `inputs` is a list of [values, shape, symbolicShape?]. float64 keeps the differences accurate.
+ */
+async function checkGradients(inputs, build, { tolerance = 1e-6 } = {}) {
+    const { graph, ops } = newGraph();
+    const symbols = inputs.map(([, shape, symbolic], index) => ops.input(`input${index}`, symbolic ?? shape, "float64"));
+    const loss = build(ops, ...symbols);
+    const grads = gradients(graph, ops, loss, symbols);
+
+    const feedsFor = (values) => Object.fromEntries(inputs.map(([, shape], index) => [`input${index}`, [values[index], shape, "float64"]]));
+    const original = inputs.map(([values]) => [...values]);
+    const lossAt = async (values) => (await evaluate(graph, [loss], { "feeds": feedsFor(values) }))[0].values[0];
+
+    for (let index = 0; index < inputs.length; index++) {
+        assert.ok(grads[index], `input ${index} has no gradient`);
+        assert.deepEqual(grads[index].shape, symbols[index].shape, `gradient ${index} has the input's shape`);
+        assert.equal(grads[index].dtype, "float64");
+        const [analytic] = await evaluate(graph, [grads[index]], { "feeds": feedsFor(original) });
+
+        const numeric = [];
+        const step = 1e-6;
+        for (let element = 0; element < original[index].length; element++) {
+            const up = original.map((values) => [...values]);
+            const down = original.map((values) => [...values]);
+            up[index][element] += step;
+            down[index][element] -= step;
+            numeric.push((await lossAt(up) - await lossAt(down)) / (2 * step));
+        }
+        assertClose(analytic.values, numeric, tolerance);
+    }
+}
+
+const A = [[0.5, -1.2, 2.0, 0.7, -0.3, 1.5], [2, 3]];
+const B = [[1.1, 0.4, -0.8, 2.2, 0.9, -1.6], [2, 3]];
+const ROW = [[0.6, -1.4, 2.5], [3]];
+const COLUMN = [[1.3, -0.7], [2, 1]];
+const POSITIVE = [[0.5, 1.2, 2.0, 0.7, 3.3, 1.5], [2, 3]];
+
+test("every op that takes inputs has a gradient rule", () => {
+    for (const op of listOps()) {
+        if (op.inputs.length > 0 && op.name !== "assign") {
+            assert.equal(typeof getOp(op.name).grad, "function", `op "${op.name}"`);
+        }
+    }
+});
+
+test("add, sub, mul, div", async () => {
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.add(a, b)));
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(ops.sub(a, b), a)));
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(a, b)));
+    await checkGradients([A, POSITIVE], (ops, a, b) => ops.reduceSum(ops.div(a, b)));
+});
+
+test("broadcasting: gradients are summed back to each input's shape", async () => {
+    await checkGradients([A, ROW], (ops, a, row) => ops.reduceSum(ops.mul(ops.add(a, row), a)));
+    await checkGradients([A, COLUMN], (ops, a, column) => ops.reduceSum(ops.mul(a, column)));
+    await checkGradients([ROW, COLUMN], (ops, row, column) => ops.reduceSum(ops.div(row, ops.add(ops.mul(column, column), 1))));
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(a, 3)));
+    await checkGradients([[[2.5], []], A], (ops, scalar, a) => ops.reduceSum(ops.mul(scalar, a)));
+});
+
+test("neg, abs, relu, sqrt, exp, log", async () => {
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.neg(a), a)));
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.abs(a), a)));
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.relu(a), a)));
+    await checkGradients([POSITIVE], (ops, a) => ops.reduceSum(ops.sqrt(a)));
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.exp(a)));
+    await checkGradients([POSITIVE], (ops, a) => ops.reduceSum(ops.log(a)));
+});
+
+test("select and greater", async () => {
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.select(ops.greater(a, b), ops.mul(a, a), ops.mul(b, 3))));
+    // A leaky relu, with a scalar branch.
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.select(ops.greater(a, 0), a, ops.mul(a, 0.1))));
+    await checkGradients([A, ROW], (ops, a, row) => ops.reduceSum(ops.select(ops.greater(a, 0), row, a)));
+});
+
+test("reshape, transpose, broadcastTo", async () => {
+    await checkGradients([A, [[1, 2, 3, 4, 5, 6], [3, 2]]], (ops, a, weights) => ops.reduceSum(ops.mul(ops.reshape(a, [3, 2]), weights)));
+    await checkGradients([A, [[1, 2, 3, 4, 5, 6], [3, 2]]], (ops, a, weights) => ops.reduceSum(ops.mul(ops.transpose(a), weights)));
+    const cube = [[1, -2, 3, -4, 5, -6, 7, -8, 9, -10, 11, -12], [2, 3, 2]];
+    const weights = [[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2], [2, 2, 3]];
+    await checkGradients([cube, weights], (ops, x, w) => ops.reduceSum(ops.mul(ops.transpose(x, [2, 0, 1]), w)));
+    await checkGradients([ROW, A], (ops, row, a) => ops.reduceSum(ops.mul(ops.broadcastTo(row, [2, 3]), a)));
+});
+
+test("matmul", async () => {
+    const left = [[1, -2, 3, 0.5, 1.5, -1], [2, 3]];
+    const right = [[0.2, 1, -0.4, 2, 1.2, -3], [3, 2]];
+    await checkGradients([left, right], (ops, a, b) => {
+        const product = ops.matmul(a, b);
+        return ops.reduceSum(ops.mul(product, product));
+    });
+});
+
+test("reduceSum and reduceMean over chosen axes", async () => {
+    await checkGradients([A, ROW], (ops, a, row) => ops.reduceSum(ops.mul(ops.reduceSum(ops.mul(a, a), [0]), row)));
+    await checkGradients([A, COLUMN], (ops, a, column) => ops.reduceSum(ops.mul(ops.reduceSum(a, [1], true), column)));
+    await checkGradients([A, ROW], (ops, a, row) => ops.reduceSum(ops.mul(ops.reduceMean(ops.mul(a, a), [0]), row)));
+    await checkGradients([A], (ops, a) => ops.reduceMean(ops.mul(a, a)));
+    await checkGradients([A], (ops, a) => ops.reduceMean(ops.reduceMean(ops.mul(a, a), [1])));
+});
+
+test("the batch dimension: a dense layer with mean squared error", async () => {
+    // The gradients a training step needs: with respect to weights and bias, for a batch
+    // whose size is only known when the graph runs.
+    const x = [[0.5, -1.2, 2.0, 0.7, -0.3, 1.5], [3, 2], [BATCH, 2]];
+    const y = [[1, 0, -1], [3, 1], [BATCH, 1]];
+    const kernel = [[0.3, -0.6], [2, 1]];
+    const bias = [[0.1], [1]];
+    await checkGradients([x, y, kernel, bias], (ops, input, target, weights, offset) => {
+        const prediction = ops.relu(ops.add(ops.matmul(input, weights), offset));
+        const difference = ops.sub(prediction, target);
+        // Mean over the features, then over the batch.
+        return ops.reduceMean(ops.reduceMean(ops.mul(difference, difference), [1]));
+    });
+});
+
+test("a value used twice gets both gradients", async () => {
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.add(ops.mul(a, a), ops.exp(a))));
+});
+
+test("stopGradient blocks the gradient but passes the value", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [2]);
+    const through = ops.reduceSum(ops.mul(x, ops.stopGradient(x)));
+    const [gradient] = gradients(graph, ops, through, [x]);
+    const [value, grad] = await evaluate(graph, [through, gradient], { "feeds": { "x": [[3, 4], [2]] } });
+    assert.deepEqual(value.values, [25]);
+    // Only the first factor counts: d(x * c)/dx = c.
+    assert.deepEqual(grad.values, [3, 4]);
+
+    const blocked = ops.reduceSum(ops.stopGradient(x));
+    assert.deepEqual(gradients(graph, ops, blocked, [x]), [null]);
+});
+
+test("no gradient flows to integers or through comparisons", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [3]);
+    const indices = ops.input("indices", [3], "int32");
+    const loss = ops.reduceSum(ops.mul(x, ops.cast(indices, "float32")));
+    const [toFloats, toInts] = gradients(graph, ops, loss, [x, indices]);
+    assert.ok(toFloats);
+    assert.equal(toInts, null);
+
+    const counted = ops.reduceSum(ops.cast(ops.greater(x, 0), "float32"));
+    assert.deepEqual(gradients(graph, ops, counted, [x]), [null]);
+
+    const unrelated = ops.input("unrelated", [3]);
+    assert.deepEqual(gradients(graph, ops, loss, [unrelated]), [null]);
+});
+
+test("a cast to a narrow float passes the gradient straight through", async () => {
+    // The straight-through estimator: quantization is ignored by the gradient.
+    const { graph, ops } = newGraph();
+    const weights = ops.input("weights", [3]);
+    const quantized = ops.cast(ops.cast(weights, "fp4_e2m1"), "float32");
+    const loss = ops.reduceSum(ops.mul(quantized, quantized));
+    const [gradient] = gradients(graph, ops, loss, [weights]);
+    assert.equal(gradient.dtype, "float32");
+    const [value, grad] = await evaluate(graph, [quantized, gradient], { "feeds": { "weights": [[0.3, 1.2, 5], [3]] } });
+    assert.deepEqual(value.values, [0.5, 1, 4]);
+    // d(q^2)/dq = 2q, passed through the rounding unchanged.
+    assert.deepEqual(grad.values, [1, 2, 8]);
+});
+
+test("mixed dtypes: each gradient has its input's dtype", () => {
+    const { graph, ops } = newGraph();
+    const single = ops.input("single", [2]);
+    const double = ops.input("double", [2], "float64");
+    const loss = ops.reduceSum(ops.mul(single, double));
+    assert.equal(loss.dtype, "float64");
+    const [toSingle, toDouble] = gradients(graph, ops, loss, [single, double]);
+    assert.equal(toSingle.dtype, "float32");
+    assert.equal(toDouble.dtype, "float64");
+});
+
+test("only a scalar float can be differentiated", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [3]);
+    assert.throws(() => gradients(graph, ops, x, [x]), /scalar float value/);
+    assert.throws(() => gradients(graph, ops, ops.dim(x, 0), [x]), /scalar float value/);
+});

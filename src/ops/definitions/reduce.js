@@ -2,7 +2,7 @@
 
 import { normalizeAxes } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic, real } from "./rules.js";
+import { arithmetic, expandReduced, real, reducedCount } from "./rules.js";
 
 const attrs = {
     // null: all axes.
@@ -30,7 +30,8 @@ defineOp({
     attrs,
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
-    "dtype": ([x]) => arithmetic(x, x)
+    "dtype": ([x]) => arithmetic(x, x),
+    "grad": (ops, [x], outputs, [g], nodeAttrs) => [expandReduced(ops, g, x, nodeAttrs)]
 });
 
 defineOp({
@@ -39,5 +40,8 @@ defineOp({
     attrs,
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
-    "dtype": ([x]) => real(x)
+    "dtype": ([x]) => real(x),
+    "grad": (ops, [x], outputs, [g], nodeAttrs) => [
+        ops.div(expandReduced(ops, g, x, nodeAttrs), reducedCount(ops, x, nodeAttrs.axes, g.dtype))
+    ]
 });

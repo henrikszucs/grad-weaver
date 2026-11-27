@@ -5,7 +5,9 @@ import { formatShape } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { arithmetic } from "./rules.js";
 
-// Matrix product of [rows, inner] and [inner, columns]. `rows` may be the batch dimension.
+// Matrix product of [rows, inner] and [inner, columns].
+// The batch dimension may be the rows of the first matrix (a layer applied to a batch), or
+// the inner dimension of both (which is what the gradient with respect to weights needs).
 defineOp({
     "name": "matmul",
     "inputs": ["a", "b"],
@@ -13,13 +15,17 @@ defineOp({
         if (a.length !== 2 || b.length !== 2) {
             throw new RangeError(`"matmul" takes two matrices, but got shapes ${formatShape(a)} and ${formatShape(b)}.`);
         }
-        if (a[1] === BATCH || b[0] === BATCH || b[1] === BATCH) {
-            throw new RangeError(`"matmul" only allows the batch dimension as the rows of the first matrix, but got ${formatShape(a)} and ${formatShape(b)}.`);
-        }
         if (a[1] !== b[0]) {
-            throw new RangeError(`"matmul" shapes ${formatShape(a)} and ${formatShape(b)} do not match: ${a[1]} columns against ${b[0]} rows.`);
+            throw new RangeError(`"matmul" shapes ${formatShape(a)} and ${formatShape(b)} do not match: ${String(a[1] === BATCH ? "batch" : a[1])} columns against ${String(b[0] === BATCH ? "batch" : b[0])} rows.`);
+        }
+        if (b[1] === BATCH) {
+            throw new RangeError(`"matmul" does not allow the batch dimension as the columns of the second matrix, but got ${formatShape(a)} and ${formatShape(b)}.`);
         }
         return [a[0], b[1]];
     },
-    "dtype": ([a, b]) => arithmetic(a, b)
+    "dtype": ([a, b]) => arithmetic(a, b),
+    "grad": (ops, [a, b], outputs, [g]) => [
+        ops.matmul(g, ops.transpose(b)),
+        ops.matmul(ops.transpose(a), g)
+    ]
 });

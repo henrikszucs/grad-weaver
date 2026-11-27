@@ -4,17 +4,17 @@ This file provides guidance to AI coding agents (such as Claude Code) when worki
 
 ## Project state
 
-GradWeaver (formerly "WebDL") is a **planned** hardware-independent neural network library (CPU/WebGL/WebGPU backends, distributed training, Keras-like API, PyTorch export). See `README.md` for the target API. Milestone 1 of `docs/plans/core-architecture.md` is implemented (tensors, dtypes, graph IR, op registry, reference kernels, interpreter); layers, models, training and every backend other than the reference interpreter are not:
+GradWeaver (formerly "WebDL") is a hardware-independent neural network library in early development (planned: CPU/WebGL/WebGPU backends, distributed training, Keras-like API, PyTorch export). See `README.md` for the target API. Milestones 1 and 2 of `docs/plans/core-architecture.md` are implemented: models train, evaluate and predict on the CPU through the reference interpreter. Not implemented: saving and loading, the compiler and kernel registry, every backend other than `"js"`, several resources and remote peers:
 
 - `src/index.d.ts` has hand-written TypeScript declarations for the **whole target API** (a module with default export `gw`; `package.json` `types` points at it). It is the spec, and far ahead of the implementation.
-- `src/index.js` (the build entry point) exports only what works: `gw.version`, `gw.memory()`, `gw.data.Tensor`, `gw.dtypes`, `gw.ops.BATCH`, `gw.errors`. Add namespaces there as they are implemented.
-- The graph, op builder, interpreter and variable store are internal modules (see [Architecture](#architecture)); tests import them directly from `src/`.
+- `src/index.js` (the build entry point) exports every namespace of the declarations. What is declared but not implemented throws an error saying "is not implemented yet": `Model.export`, `Model.loadWeights`, `Model.plan`, `model.load`, the `compile` option, more than one resource, backends other than `"js"`, and `backend.Channel`/`createChannel`/`offerResources`. Replace those stubs as milestones land.
+- The graph, op builder, autodiff, interpreter and variable store are internal modules (see [Architecture](#architecture)); tests import them directly from `src/`.
 - `src/uninstall.js` is an empty file. `src/build.js` is the build script (see [Build](#build)).
 - `src/losses/` and `src/model/` may exist locally as empty directories, but git does not track them until they contain files.
 - `src/icons/` holds the project icons: `icon.svg`, `icon-256.png`, `origin.jpg`.
 - The GitHub repository is `henrikszucs/grad-weaver`; `package.json` metadata points there. It is an ES module package (`"type": "module"`) with `exports` for `import` (`dist/gradweaver.mjs`), `require` (`dist/gradweaver.cjs`) and `types`. `engines` requires Node >= 24 (the plans rely on `using` declarations and `Float16Array`; ESLint 10 alone would need >= 20.19).
 
-When asked to implement functionality, treat `src/index.d.ts` as the source of truth for the public API shape (namespaces: `backend`, `data`, `ops`, `activations`, `initializers`, `layers`, `losses`, `metrics`, `optimizers`, `model`, `errors`; plus `gw.memory()` and `gw.version`). The README "Getting started" example and the mock-ups in `examples/` show it in use and must stay consistent with it: when the declarations change, update them in the same change. The examples do not run yet (layers and models are not implemented) and import the package by name (`"gradweaver"`).
+When asked to implement functionality, treat `src/index.d.ts` as the source of truth for the public API shape (namespaces: `backend`, `data`, `ops`, `activations`, `initializers`, `layers`, `losses`, `metrics`, `optimizers`, `model`, `errors`; plus `gw.memory()` and `gw.version`). The README "Getting started" example and the mock-ups in `examples/` show it in use and must stay consistent with it: when the declarations change, update them in the same change. Examples import the package by name (`"gradweaver"`); see [Repo layout notes](#repo-layout-notes) for which of them run.
 
 API conventions (stated at the top of `src/index.d.ts`): every class is created with `new` and takes one options object; anything that touches a device returns a Promise; options have defaults wherever a sensible one exists; layers, losses, metrics and activations are all written with the same op builder; tensors and models are freed with `dispose()` or `using`.
 
@@ -23,7 +23,7 @@ API conventions (stated at the top of `src/index.d.ts`): every class is created 
 ```sh
 npm install         # dev tooling only: rollup, uglify-js, eslint, @stylistic/eslint-plugin (all devDependencies)
 npm run build       # node ./src/build.js: bundle + minify src/index.js into dist/
-npm test            # node --test "tests/**/*.test.js": native node:test, no dependency
+npm test            # node --test "tests/**/*.test.js": native node:test, no dependency; build first, or tests/dist.test.js is skipped
 npm run lint        # eslint .: enforces the code style below on every JS file (config: eslint.config.mjs); add --fix to auto-fix
 npm run uninstall   # node ./src/uninstall.js: currently a no-op (file is empty)
 ```
@@ -52,7 +52,7 @@ Module format: the package is `"type": "module"`, so every `.js` file in `src/` 
 
 The public API is a single namespaced object `gw` (default export; see the end of `src/index.d.ts`). The source layout follows "Proposed source layout" in the core plan: one `src/` subfolder per namespace, `src/core/` for internals, `src/ops/` for op definitions and kernels.
 
-Implemented internals (milestone 1):
+Implemented internals:
 
 - `src/core/dtype.js`: dtype registry (`float16`/`32`/`64`, `int8`/`16`/`32`, `uint8`/`16`/`32`, `bool`; no 64-bit integers), promotion and casting. Every op and kernel must work for all of them: kernels allocate their result from the output dtype and never assume `Float32Array`. `src/core/packed.js`: packed (narrow) dtypes with 1 to 32 bits per element, each built from a codec (`codeOf`/`valueOf`). The public way to describe one is a class in `src/dtypes/` (`gw.dtypes.Integer`, `Float`, `Codebook`); each object has a `name` that states its layout (`int5`, `float6_e3m2`, `float16_e5m10_ieee`, `float8_e4m3_nan`), and `getDType`/`hasDType` accept a name or such an object and create the dtype on first use, so they accept names that `listDTypes` does not show yet. Graphs store names only. A plain `float…_e…m…` name always means no infinity and no NaN; the industry formats have their own names (`fp4_e2m1`, `fp8_e4m3`, `fp8_e5m2`, `bfloat16`). Native integers wrap on overflow; packed ones saturate. There are no 64-bit integers. Tensors store them as packed bytes; kernels calculate in `dtype.array` (float32 or int32) and the interpreter quantizes results, so kernels need no special cases for them. `src/core/tensor.js`: immutable host-memory `Tensor`; internal code reads its values through the `VALUES` symbol. `src/core/memory.js`: counters behind `gw.memory()`.
 - `src/ops/registry.js`: `defineOp` with declared attributes and `shape`/`dtype` rules. `src/ops/definitions/` registers the built-in ops; `src/ops/reference/` has their JavaScript reference kernels (one per op, except `input`, `constant`, `read`, `assign`, which the interpreter handles). **A new op needs a definition, a reference kernel, and tests in `tests/graph.test.js` (rules) and `tests/kernels.test.js` (values).**
@@ -60,7 +60,13 @@ Implemented internals (milestone 1):
 - `src/core/runtime/`: `run(graph, {feeds, fetches, variables, assign})` interprets a graph with the reference kernels; `VariableStore` holds variable values between steps. Reads see start-of-step values; assignments apply together at step end.
 - Values inside the interpreter are never mutated, which is why kernels such as `reshape` may share data instead of copying. Keep it that way.
 
-The namespaces below are the declared target API; apart from `data.Tensor`, `dtypes`, `ops.BATCH` and `errors` they are not implemented.
+- `src/core/compiler/autodiff.js`: `gradients(graph, ops, target, sources)` emits the backward pass as more ops. Every op with inputs has a `grad` rule in its definition; **a new op needs one too, and a numerical check in `tests/autodiff.test.js`**. Gradients of packed dtypes are kept in the native float they widen to.
+- `src/core/random.js`: Philox4x32-10 counter-based generator (`Random(seed, name)`), used by initializers and by `Dataset` shuffling and splitting. Do not use `Math.random()` in the library: results must be repeatable from a seed.
+- `src/model/build.js` turns layers, losses, metrics and the optimizer into **one** `Graph` that holds the training pass, the inference pass, the metric updates and the optimizer update. `src/model/index.js` (`Model`) runs it: each kind of step passes its own fetches and its own list of `assign` nodes to `run()`. Calls on a model are queued; a call made from inside a `fit` callback runs at once.
+- `src/layers/layer.js`: a layer's wiring lives under a symbol (`layerState`), not in private fields, because `share()` creates a node whose prototype is the original layer. `src/data/dataset.js` exposes its batches to the model through the `BATCHES` symbol.
+- **Default names and the build.** The build shortens class names, so nothing in `src/` may rely on `constructor.name` or `new.target.name`. Built-in layers, losses and metrics set `static typeName`; errors set `this.name` explicitly. `tests/dist.test.js` trains a model through both bundles to catch this kind of problem.
+
+The namespaces below are the declared API. Within them, only what the stubs listed under [Project state](#project-state) cover is missing.
 
 - **`backend`**: `addResource({id?, backend, device?, options?})` registers a compute resource and resolves to its id; `removeResource`, `isAvailable(name)`, `listResources()`. Backend names: `"js"` (CPU, the default), `"webgpu"`, `"webgl"`, `"cuda"`, `"rocm"`, `"remote"` (distributed computing), and `"auto"` (the fastest local one available). `offerResources(channel, {resources})` shares local resources with another GradWeaver instance over a `Channel`: a transport-independent object on which the application sets `send` and optional `onClose`/`onError` callbacks, and calls `receive(bytes)` and `close()`. `createChannel(socket)` builds one for a WebSocket, Worker or MessagePort. The library does no networking itself.
 - **`data`**: `Tensor(data, shape, {dtype?})` with async `data()` and `dispose()`; `Dataset(loader, options)`, where `loader` is an async function mapping one data definition to one sample `{x, y}` without a batch dimension. `.add(...defs)` registers definitions, and `.split(ratio)` moves a share into a new dataset.
@@ -78,5 +84,5 @@ Key design point: layers form a graph via `.connect()` rather than a sequential 
 ## Repo layout notes
 
 - `docs/plans/` holds design plans. Read `core-architecture.md` (ops, variables, layer wiring, kernels, backend interface, compiler, data parallelism, saving, compatibility, hardware-specific optimization) before implementing ops, layers or backends. `desktop-gpu-acceleration.md` covers the CUDA/ROCm/WebGPU backend strategy and remote peers (a remote resource is always another GradWeaver instance). The user-facing API from the plans is declared in `src/index.d.ts`; the extension API (`ops.define`, `registerKernel`, `registerRewrite`) and the precision API are planned but not declared yet. `docs/plans/done/` is an empty placeholder (holds a `.gitkeep`). There is no docs site yet.
-- `examples/` (repo root) is for runnable, beginner-facing example code; docs should link to it rather than duplicate it. It currently holds mock-ups of the planned API (`01-getting-started.mjs` to `05-distributed/`), which do not run until the library is implemented. They are linted by `npm run lint`.
+- `examples/` (repo root) is for runnable, beginner-facing example code; docs should link to it rather than duplicate it. `01-getting-started.mjs` and `02-custom-layers.mjs` run (`npm run build`, then `node examples/<file>`; they import the package by name, which resolves to `dist/`). `03` to `05` are mock-ups of API that is not implemented yet and say so in their first line; update that line when they start to work. All are linted by `npm run lint`.
 - `dist/` is build output (gitignored).

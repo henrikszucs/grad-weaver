@@ -3,6 +3,7 @@
 import { BATCH } from "../../core/graph/batch.js";
 import { broadcastShapes, formatShape, normalizeAxis, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
+import { unbroadcast } from "./rules.js";
 
 const withoutBatch = (shape) => shape.filter((dimension) => dimension !== BATCH);
 const batchCount = (shape) => shape.length - withoutBatch(shape).length;
@@ -25,7 +26,8 @@ defineOp({
         }
         return shape;
     },
-    "dtype": ([x]) => x
+    "dtype": ([x]) => x,
+    "grad": (ops, [x], outputs, [g]) => [ops.reshape(g, [...x.shape])]
 });
 
 // Reorders the dimensions. Without `axes`, reverses them.
@@ -35,7 +37,16 @@ defineOp({
     "attrs": { "axes": { "type": "ints", "default": null } },
     "args": ["axes"],
     "shape": ([x], { axes }) => transposeAxes(axes, x.length).map((axis) => x[axis]),
-    "dtype": ([x]) => x
+    "dtype": ([x]) => x,
+    // Undone by the inverse reordering.
+    "grad": (ops, [x], outputs, [g], { axes }) => {
+        const forward = transposeAxes(axes, x.shape.length);
+        const inverse = new Array(forward.length);
+        forward.forEach((axis, position) => {
+            inverse[axis] = position;
+        });
+        return [ops.transpose(g, inverse)];
+    }
 });
 
 export function transposeAxes(axes, rank) {
@@ -61,7 +72,8 @@ defineOp({
         }
         return shape;
     },
-    "dtype": ([x]) => x
+    "dtype": ([x]) => x,
+    "grad": (ops, [x], outputs, [g]) => [unbroadcast(ops, g, x.shape)]
 });
 
 // The size of one dimension as a scalar, known only when the graph runs.
@@ -75,5 +87,6 @@ defineOp({
         normalizeAxis(axis, x.length);
         return [];
     },
-    "dtype": () => "int32"
+    "dtype": () => "int32",
+    "grad": () => [null]
 });

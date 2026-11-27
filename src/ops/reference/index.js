@@ -94,6 +94,7 @@ defineReferenceKernel("select", ([condition, a, b], attrs, output) => {
 
 // The elements and their order stay the same, so the data is shared, not copied.
 defineReferenceKernel("reshape", ([x]) => x.data);
+defineReferenceKernel("stopGradient", ([x]) => x.data);
 
 defineReferenceKernel("transpose", ([x], attrs, output) => {
     const strides = stridesOf(x.shape);

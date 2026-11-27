@@ -199,9 +199,9 @@ export namespace data {
     }
 
     export interface DatasetOptions {
-        /** Seed for `shuffle` and `split`. */
+        /** Seed for `shuffle` and `split`. Default: 0. */
         seed?: number;
-        /** Most host memory, in bytes, that loaded samples may occupy. */
+        /** Most host memory, in bytes, that loaded samples may occupy. Default: 0 (nothing is kept). */
         cacheMemory?: number;
         /** Samples per batch. Default: 1. */
         batch?: number;
@@ -214,12 +214,15 @@ export namespace data {
     }
 
     export class Dataset<Definition = any> {
+        /** The dataset takes ownership of the tensors a loader returns, and disposes them. */
         constructor(loader: (definition: Definition) => Promise<Sample>, options?: DatasetOptions);
         /** Number of definitions. */
         readonly size: number;
         add(...definitions: Definition[]): void;
         /** Moves a random share of the definitions into a new dataset and returns it. */
         split(ratio: number): Dataset<Definition>;
+        /** Frees the samples kept by `cacheMemory`. The dataset can still be used afterwards. */
+        dispose(): void;
     }
 }
 
@@ -372,7 +375,10 @@ export namespace activations {
 
 export namespace initializers {
     export interface InitializerOptions {
-        /** Default: derived from the model, so runs are repeatable. */
+        /**
+         * Default: 0. Each variable draws from its own stream of the seed, named after the
+         * variable, so runs are repeatable and depend on layer names, not on creation order.
+         */
         seed?: number;
     }
 

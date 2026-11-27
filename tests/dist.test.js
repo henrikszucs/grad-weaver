@@ -1,0 +1,77 @@
+// Runs against the built bundles in dist/, which is what users get. The other tests import
+// the sources, so they cannot see what the build changes (it shortens names, for one).
+// Skipped if dist/ does not exist: run "npm run build" first. CI builds before testing.
+
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+
+const esmUrl = new URL("../dist/gradweaver.mjs", import.meta.url);
+const cjsUrl = new URL("../dist/gradweaver.cjs", import.meta.url);
+const built = existsSync(esmUrl) && existsSync(cjsUrl);
+const skip = built ? false : "dist/ is missing; run \"npm run build\"";
+
+// Trains y = 2x + 1 and returns what the bundle reports about itself.
+async function exercise(gw) {
+    const input = new gw.layers.Input({ "shape": [1] });
+    const line = new gw.layers.Dense({ "units": 1 }).connect(input);
+    const loss = new gw.losses.MeanSquaredError();
+    const metric = new gw.metrics.PSNR();
+    const model = await gw.model.create({
+        "inputs": [input],
+        "outputs": [line],
+        "losses": [loss],
+        "metrics": [metric],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.05 })
+    });
+    const dataset = new gw.data.Dataset(async (x) => ({
+        "x": new gw.data.Tensor([x], [1]),
+        "y": new gw.data.Tensor([2 * x + 1], [1])
+    }), { "batch": 8, "shuffle": true });
+    dataset.add(...Array.from({ "length": 32 }, (_, index) => index / 16 - 1));
+
+    const history = await model.fit(dataset, { "epochs": 60 });
+    const probe = new gw.data.Tensor([1], [1, 1]);
+    const prediction = await model.predict(probe);
+    const [value] = await prediction.data();
+    probe.dispose();
+    prediction.dispose();
+    await model.dispose();
+
+    return {
+        "finalLoss": history.at(-1).losses.train[0],
+        value,
+        "names": [input.name, line.name, loss.name, metric.name],
+        "errorName": new gw.errors.ResourceLostError("gpu0").name,
+        "dtypeName": new gw.dtypes.Float({ "exponentBits": 3, "mantissaBits": 2 }).name
+    };
+}
+
+function check(result) {
+    assert.ok(result.finalLoss < 1e-3, `loss ${result.finalLoss}`);
+    assert.ok(Math.abs(result.value - 3) < 0.05, `prediction ${result.value}`);
+    // Default names come from the type, not from the (shortened) class names.
+    assert.match(result.names[0], /^input_\d+$/);
+    assert.match(result.names[1], /^dense_\d+$/);
+    assert.match(result.names[2], /^meanSquaredError_\d+$/);
+    assert.match(result.names[3], /^psnr_\d+$/);
+    assert.equal(result.errorName, "ResourceLostError");
+    assert.equal(result.dtypeName, "float6_e3m2");
+}
+
+test("the ES module bundle trains a model", { skip }, async () => {
+    const { "default": gw } = await import(esmUrl);
+    check(await exercise(gw));
+});
+
+test("the CommonJS bundle trains a model", { skip }, async () => {
+    const gw = createRequire(import.meta.url)(cjsUrl.pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+    check(await exercise(gw));
+});
+
+test("the package name resolves to the bundles", { skip }, async () => {
+    const { "default": gw } = await import("gradweaver");
+    assert.equal(typeof gw.model.create, "function");
+    assert.equal(typeof createRequire(import.meta.url)("gradweaver").model.create, "function");
+});

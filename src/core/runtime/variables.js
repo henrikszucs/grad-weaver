@@ -2,25 +2,37 @@
 
 import { getDType, valuesFrom } from "../dtype.js";
 import { formatShape, sizeOf } from "../graph/shape.js";
+import { Random } from "../random.js";
 import { Tensor } from "../tensor.js";
+
+// The starting values of a variable: from its initializer, from fixed initial values, or zeros.
+function initialValues(variable) {
+    const size = sizeOf(variable.shape);
+    let values;
+    if (variable.initializer) {
+        // Each variable draws from its own stream, named after it, so starting weights do not
+        // depend on the order in which variables are created.
+        values = variable.initializer.initialize([...variable.shape], new Random(variable.initializer.seed, variable.name));
+    } else if (variable.initialValue !== null) {
+        values = variable.initialValue;
+    } else {
+        values = new Float64Array(size);
+    }
+    if (values.length !== size) {
+        throw new RangeError(`Variable "${variable.name}" has shape ${formatShape(variable.shape)}, but its initial value has ${values.length} elements.`);
+    }
+    return valuesFrom(values, variable.dtype);
+}
 
 export class VariableStore {
     #graph;
     #values = new Map();
 
-    // Every variable starts from its initial value, or from zeros.
+    // Every variable starts from its initial value.
     constructor(graph) {
         this.#graph = graph;
         for (const variable of graph.variables.values()) {
-            const size = sizeOf(variable.shape);
-            if (variable.initialValue === null) {
-                this.#values.set(variable.name, new (getDType(variable.dtype).array)(size));
-                continue;
-            }
-            if (variable.initialValue.length !== size) {
-                throw new RangeError(`Variable "${variable.name}" has shape ${formatShape(variable.shape)}, but its initial value has ${variable.initialValue.length} elements.`);
-            }
-            this.#values.set(variable.name, valuesFrom(variable.initialValue, variable.dtype));
+            this.#values.set(variable.name, initialValues(variable));
         }
     }
 
@@ -37,6 +49,11 @@ export class VariableStore {
             throw new TypeError(`Value does not fit variable "${name}" (${variable.dtype}, shape ${formatShape(variable.shape)}).`);
         }
         this.#values.set(name, data);
+    }
+
+    // Puts a variable back to its initial value.
+    reset(name) {
+        this.#values.set(name, initialValues(this.#graph.getVariable(name)));
     }
 
     // A copy of a variable's current values as a tensor.
