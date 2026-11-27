@@ -58,5 +58,6 @@ Key design point: layers form a graph via `.connect()` rather than a sequential 
 
 ## Repo layout notes
 
-- `docs/` has only empty placeholder folders: `docs/examples/` and `docs/plans/done/` (each holds a `.gitkeep`). There is no docs site yet.
+- `docs/plans/` holds design plans, e.g. `desktop-gpu-acceleration.md` (CUDA/ROCm/WebGPU backend strategy and the core changes it requires). `docs/plans/done/` is an empty placeholder (holds a `.gitkeep`). There is no docs site yet.
+- `examples/` (repo root) is for runnable, beginner-facing example code; docs should link to it rather than duplicate it. It is currently empty (holds a `.gitkeep`).
 - `dist/` is build output (gitignored).
