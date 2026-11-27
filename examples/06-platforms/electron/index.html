@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <!--
+        Only the app's own files may run, as Electron's security guide recommends. GradWeaver's
+        CPU backend generates its fastest code at run time (new Function), which this forbids;
+        it notices and runs without that code (DevTools may list the blocked attempt under
+        Issues). Add 'unsafe-eval' to script-src to allow it.
+    -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'">
+    <title>GradWeaver in Electron</title>
+    <link rel="stylesheet" href="../shared/page.css">
+    <script type="module" src="renderer.mjs"></script>
+</head>
+<body>
+    <h1>GradWeaver in Electron</h1>
+    <p>
+        A small network learns which points lie inside the red circle. It trains in this
+        window with WebGPU if it can, then WebGL, then the CPU.
+    </p>
+    <canvas id="map" width="420" height="420"></canvas>
+    <pre id="log"></pre>
+</body>
+</html>

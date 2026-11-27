@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GradWeaver in the browser: Web Worker</title>
+    <link rel="stylesheet" href="../shared/page.css">
+    <script type="module" src="main.mjs"></script>
+</head>
+<body>
+    <h1>Training in a Web Worker</h1>
+    <p>
+        The network trains in a worker, so the page never waits for it: the clock keeps
+        running while it trains. <span id="clock"></span>
+    </p>
+    <canvas id="map" width="420" height="420"></canvas>
+    <pre id="log"></pre>
+</body>
+</html>

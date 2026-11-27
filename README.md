@@ -126,10 +126,11 @@ await myModel.dispose();
 
 ## More examples
 
-One topic per file, in [examples/](examples/). The first two run today (`npm run build`, then `node examples/<file>`); the others show API that is planned but not implemented yet.
+One topic per file, in [examples/](examples/). The first two run today (`npm run build`, then `node examples/<file>`), and so do the platform examples; the others show API that is planned but not implemented yet.
 
 - [01-getting-started.mjs](examples/01-getting-started.mjs): train, evaluate, predict
 - [02-custom-layers.mjs](examples/02-custom-layers.mjs): custom activation, layers and loss; several inputs and outputs
 - [03-save-load-finetune.mjs](examples/03-save-load-finetune.mjs): save, checkpoint, load, PyTorch export, fine-tuning
 - [04-backends.mjs](examples/04-backends.mjs): choosing a backend, several GPUs, stopping early, device errors
 - [05-distributed/](examples/05-distributed/): training together with a GPU on another machine (WebSocket) or in another process (IPC)
+- [06-platforms/](examples/06-platforms/): the same model in Node.js (ES modules and CommonJS), Bun, Deno, the browser (WebGPU, WebGL only, a Web Worker) and Electron

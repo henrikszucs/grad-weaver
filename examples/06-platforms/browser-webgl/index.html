@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GradWeaver in the browser: WebGL only</title>
+    <!-- Where "gradweaver" is: see ../browser-webgpu/index.html. -->
+    <script type="importmap">
+        {
+            "imports": {
+                "gradweaver": "/dist/gradweaver.mjs"
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="../shared/page.css">
+    <script type="module" src="main.mjs"></script>
+</head>
+<body>
+    <h1>WebGL only</h1>
+    <p>
+        For browsers and devices without WebGPU. The network trains with WebGL&nbsp;2 if it can,
+        and on the CPU if not. This page never tries WebGPU, so it shows the WebGL path in any
+        browser.
+    </p>
+    <canvas id="map" width="420" height="420"></canvas>
+    <pre id="log"></pre>
+</body>
+</html>
