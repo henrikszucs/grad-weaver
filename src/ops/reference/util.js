@@ -1,0 +1,53 @@
+// Index helpers for the reference kernels. Written for clarity, not speed.
+
+import { sameShape, sizeOf } from "../../core/graph/shape.js";
+
+// Distance in the flat data between neighbours along each dimension (row-major order).
+export function stridesOf(shape) {
+    const strides = new Array(shape.length);
+    let step = 1;
+    for (let i = shape.length - 1; i >= 0; i--) {
+        strides[i] = step;
+        step *= shape[i];
+    }
+    return strides;
+}
+
+/**
+ * Walks over every element of a tensor with the given shape, in row-major order, and records
+ * an offset for each: the sum of `steps[d] * index[d]` over all dimensions d.
+ * This one loop serves broadcasting, transposing and reducing; only the steps differ.
+ */
+export function offsetMap(shape, steps) {
+    const rank = shape.length;
+    const size = sizeOf(shape);
+    const map = new Int32Array(size);
+    const index = new Array(rank).fill(0);
+    let offset = 0;
+    for (let i = 0; i < size; i++) {
+        map[i] = offset;
+        // Advance the index like an odometer, keeping the offset in step.
+        for (let d = rank - 1; d >= 0; d--) {
+            index[d]++;
+            offset += steps[d];
+            if (index[d] < shape[d]) {
+                break;
+            }
+            offset -= steps[d] * shape[d];
+            index[d] = 0;
+        }
+    }
+    return map;
+}
+
+// For each element of the broadcast result, the offset of the input element it comes from.
+// Returns null when the shapes are equal and no mapping is needed.
+export function broadcastMap(shape, resultShape) {
+    if (sameShape(shape, resultShape)) {
+        return null;
+    }
+    const strides = stridesOf(shape);
+    const lead = resultShape.length - shape.length;
+    const steps = resultShape.map((_, d) => (d < lead || shape[d - lead] === 1 ? 0 : strides[d - lead]));
+    return offsetMap(resultShape, steps);
+}

@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BATCH } from "../src/core/graph/batch.js";
+import { defineOp, getOp, listOps } from "../src/ops/registry.js";
+import { hasReferenceKernel } from "../src/ops/reference/index.js";
+import { newGraph } from "./helpers.js";
+
+// Ops the interpreter handles itself.
+const STATE_OPS = ["input", "constant", "read", "assign"];
+
+// The op set that milestone 1 promises (docs/plans/core-architecture.md).
+const MILESTONE_OPS = [
+    "constant", "read", "assign", "dim", "cast", "reshape", "transpose", "broadcastTo", "matmul",
+    "add", "sub", "mul", "div", "neg", "abs", "sqrt", "exp", "log", "relu", "greater", "select",
+    "reduceSum", "reduceMean"
+];
+
+test("every op of the milestone is defined, and has a reference kernel", () => {
+    const defined = listOps().map((op) => op.name);
+    for (const name of MILESTONE_OPS) {
+        assert.ok(defined.includes(name), `op "${name}" is not defined`);
+    }
+    for (const name of defined.filter((op) => !STATE_OPS.includes(op))) {
+        assert.ok(hasReferenceKernel(name), `op "${name}" has no reference kernel`);
+    }
+});
+
+test("the builder has a method for every op", () => {
+    const { ops } = newGraph();
+    for (const op of listOps()) {
+        assert.equal(typeof ops[op.name], "function", `ops.${op.name}`);
+    }
+});
+
+test("op definitions are validated", () => {
+    assert.throws(() => defineOp({ "name": "add", "shape": () => [], "dtype": () => "float32" }), /already defined/);
+    assert.throws(() => defineOp({ "name": "noRules" }), /"shape" and "dtype" rules are required/);
+    assert.throws(() => defineOp({
+        "name": "badAttribute",
+        "attrs": { "x": { "type": "matrix" } },
+        "shape": () => [],
+        "dtype": () => "float32"
+    }), /unknown type "matrix"/);
+    assert.throws(() => getOp("doesNotExist"), /Unknown op/);
+    assert.throws(() => getOp("add", 99), /no version 99/);
+});
+
+test("nodes record op, version, inputs and attributes", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3]);
+    const y = ops.reduceSum(x, [1], true);
+
+    assert.equal(graph.nodes.length, 2);
+    const node = y.node;
+    assert.equal(node.op, "reduceSum");
+    assert.equal(node.version, 1);
+    assert.deepEqual(node.inputs, [x]);
+    assert.deepEqual(node.attrs, { "axes": [1], "keepDims": true });
+    assert.deepEqual(y.shape, [BATCH, 1]);
+    assert.equal(y.dtype, "float32");
+    assert.throws(() => {
+        node.op = "changed";
+    }, TypeError);
+});
+
+test("the batch dimension is carried through shape rules", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const weights = graph.addVariable("weights", [4, 2]);
+    const bias = graph.addVariable("bias", [2]);
+
+    const product = ops.matmul(x, ops.read(weights));
+    assert.deepEqual(product.shape, [BATCH, 2]);
+    assert.deepEqual(ops.add(product, ops.read(bias)).shape, [BATCH, 2]);
+    assert.deepEqual(ops.transpose(product).shape, [2, BATCH]);
+    assert.deepEqual(ops.reshape(x, [BATCH, 2, 2]).shape, [BATCH, 2, 2]);
+    assert.deepEqual(ops.reduceMean(x, [1]).shape, [BATCH]);
+    assert.deepEqual(ops.reduceMean(x).shape, []);
+    assert.deepEqual(ops.dim(x, 0).shape, []);
+    assert.equal(ops.dim(x, 0).dtype, "int32");
+    assert.deepEqual(ops.broadcastTo(ops.read(bias), [BATCH, 2]).shape, [BATCH, 2]);
+});
+
+test("shape rules reject what cannot work", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const other = ops.input("other", [3, 5]);
+
+    assert.throws(() => ops.add(x, other), /cannot be broadcast/);
+    assert.throws(() => ops.matmul(x, other), /do not match: 4 columns against 3 rows/);
+    assert.throws(() => ops.matmul(other, ops.transpose(x)), /batch dimension/);
+    assert.throws(() => ops.reshape(x, [8]), /batch dimension must stay/);
+    assert.throws(() => ops.reshape(x, [BATCH, 3]), /number of elements differs/);
+    assert.throws(() => ops.reshape(ops.transpose(x), [BATCH, 4]), /batch dimension must stay/);
+    assert.throws(() => ops.transpose(x, [0, 0]), /each of the 2 dimensions once/);
+    assert.throws(() => ops.broadcastTo(other, [5]), /Cannot broadcast/);
+    assert.throws(() => ops.reduceSum(x, [2]), /out of range/);
+    assert.throws(() => ops.reduceSum(x, [1, -1]), /same axis twice/);
+    assert.throws(() => ops.dim(x, 5), /out of range/);
+});
+
+test("dtype rules", () => {
+    const { ops } = newGraph();
+    const floats = ops.input("floats", [2]);
+    const ints = ops.input("ints", [2], "int32");
+    const flags = ops.input("flags", [2], "bool");
+
+    assert.equal(ops.add(ints, ints).dtype, "int32");
+    assert.equal(ops.add(ints, floats).dtype, "float32");
+    assert.equal(ops.add(flags, flags).dtype, "int32");
+    assert.equal(ops.div(ints, ints).dtype, "float32");
+    assert.equal(ops.sqrt(ints).dtype, "float32");
+    assert.equal(ops.neg(ints).dtype, "int32");
+    assert.equal(ops.greater(floats, ints).dtype, "bool");
+    assert.equal(ops.cast(floats, "int32").dtype, "int32");
+    assert.equal(ops.reduceSum(flags).dtype, "int32");
+    assert.equal(ops.reduceMean(ints).dtype, "float32");
+    assert.equal(ops.select(flags, ints, floats).dtype, "float32");
+    assert.equal(ops.select(flags, flags, flags).dtype, "bool");
+    assert.throws(() => ops.select(floats, ints, ints), /must be bool/);
+});
+
+test("plain numbers become constants with a fitting dtype", () => {
+    const { ops } = newGraph();
+    const floats = ops.input("floats", [2]);
+    const ints = ops.input("ints", [2], "int32");
+
+    assert.equal(ops.mul(floats, 2).dtype, "float32");
+    assert.equal(ops.mul(ints, 2).dtype, "int32");
+    assert.equal(ops.mul(ints, 0.5).dtype, "float32");
+    assert.equal(ops.add(1, 2).dtype, "float32");
+    assert.deepEqual(ops.mul(2, floats).shape, [2]);
+    // Ops that do not take scalars say so.
+    assert.throws(() => ops.matmul(floats, 2), /not a value of this graph/);
+});
+
+test("constants are copied and checked", () => {
+    const { ops } = newGraph();
+    const source = new Float32Array([1, 2, 3, 4]);
+    const constant = ops.constant(source, [2, 2]);
+    source[0] = 99;
+    assert.equal(constant.node.attrs.value[0], 1);
+    assert.equal(ops.constant(3).dtype, "float32");
+    assert.deepEqual(ops.constant(3).shape, []);
+    assert.equal(ops.constant(new Int32Array([1, 2])).dtype, "int32");
+    assert.throws(() => ops.constant([1, 2, 3], [2]), /needs 2 values/);
+    assert.throws(() => ops.constant("three"), /must be a number/);
+});
+
+test("the builder checks arguments and attributes", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [2]);
+    assert.throws(() => ops.add(x), /takes 2 input\(s\) \(a, b\), but got 1/);
+    assert.throws(() => ops.neg(x, 1), /at most 1 argument/);
+    assert.throws(() => ops.cast(x), /attribute "dtype" is required/);
+    assert.throws(() => ops.cast(x, "float7"), /must be of type dtype/);
+    assert.throws(() => graph.addNode("neg", [x], { "extra": 1 }), /no attribute "extra"/);
+    assert.throws(() => ops.input("x", [2]), /already exists/);
+
+    const elsewhere = newGraph();
+    assert.throws(() => ops.neg(elsewhere.ops.input("y", [2])), /not a value of this graph/);
+});
+
+test("variables are declared once and assigned at most once", () => {
+    const { graph, ops } = newGraph();
+    const counter = graph.addVariable("counter", [], { "dtype": "int32", "trainable": false });
+    assert.equal(counter.trainable, false);
+    assert.throws(() => graph.addVariable("counter", []), /already exists/);
+    assert.throws(() => ops.read({ "name": "counter" }), /Expected a variable/);
+
+    ops.assign(counter, ops.add(ops.read(counter), 1));
+    assert.throws(() => ops.assign(counter, ops.read(counter)), /assigned more than once/);
+
+    const weights = graph.addVariable("weights", [2]);
+    assert.throws(() => ops.assign(weights, ops.constant([1, 2, 3])), /has shape \[2\], but the assigned value has shape \[3\]/);
+    assert.throws(() => ops.assign(weights, ops.constant(new Int32Array([1, 2]))), /has dtype float32/);
+});

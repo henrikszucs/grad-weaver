@@ -21,9 +21,24 @@
     "bugs": {
         "url": "https://github.com/henrikszucs/grad-weaver/issues"
     },
+    "type": "module",
+    "main": "./dist/gradweaver.cjs",
+    "module": "./dist/gradweaver.mjs",
+    "types": "./src/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./src/index.d.ts",
+            "import": "./dist/gradweaver.mjs",
+            "require": "./dist/gradweaver.cjs"
+        }
+    },
+    "files": [
+        "dist/",
+        "src/index.d.ts"
+    ],
     "scripts": {
-        "build": "node ./src/build.js",
-        "test": " node ./tests/test.js",
+        "build": "node ./src/build.cjs",
+        "test": "node --test \"tests/**/*.test.js\"",
         "lint": "eslint .",
         "uninstall": "node ./src/uninstall.js"
     },

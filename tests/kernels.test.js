@@ -1,0 +1,216 @@
+// Checks every reference kernel against values worked out by hand.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BATCH } from "../src/core/graph/batch.js";
+import { assertClose, evaluate, newGraph } from "./helpers.js";
+
+// Builds a graph with one float32 input per entry of `inputs`, applies `build`, and runs it.
+async function compute(inputs, build) {
+    const { graph, ops } = newGraph();
+    const feeds = {};
+    const symbols = inputs.map(([values, shape, dtype], index) => {
+        feeds[`input${index}`] = [values, shape, dtype];
+        return ops.input(`input${index}`, shape, dtype);
+    });
+    const [result] = await evaluate(graph, [build(ops, ...symbols)], { feeds });
+    return result;
+}
+
+test("add, sub, mul, div on equal shapes", async () => {
+    const a = [[1, 2, 3, 4], [2, 2]];
+    const b = [[10, 20, 30, 40], [2, 2]];
+    assert.deepEqual((await compute([a, b], (ops, x, y) => ops.add(x, y))).values, [11, 22, 33, 44]);
+    assert.deepEqual((await compute([a, b], (ops, x, y) => ops.sub(x, y))).values, [-9, -18, -27, -36]);
+    assert.deepEqual((await compute([a, b], (ops, x, y) => ops.mul(x, y))).values, [10, 40, 90, 160]);
+    assertClose((await compute([a, b], (ops, x, y) => ops.div(x, y))).values, [0.1, 0.1, 0.1, 0.1]);
+});
+
+test("broadcasting: a row, a column and a scalar", async () => {
+    const matrix = [[1, 2, 3, 4, 5, 6], [2, 3]];
+    const row = [[10, 20, 30], [3]];
+    const column = [[100, 200], [2, 1]];
+
+    const withRow = await compute([matrix, row], (ops, x, y) => ops.add(x, y));
+    assert.deepEqual(withRow.shape, [2, 3]);
+    assert.deepEqual(withRow.values, [11, 22, 33, 14, 25, 36]);
+
+    const withColumn = await compute([matrix, column], (ops, x, y) => ops.add(x, y));
+    assert.deepEqual(withColumn.values, [101, 102, 103, 204, 205, 206]);
+
+    const outer = await compute([column, row], (ops, x, y) => ops.mul(x, y));
+    assert.deepEqual(outer.shape, [2, 3]);
+    assert.deepEqual(outer.values, [1000, 2000, 3000, 2000, 4000, 6000]);
+
+    const scaled = await compute([matrix], (ops, x) => ops.mul(x, 2));
+    assert.deepEqual(scaled.values, [2, 4, 6, 8, 10, 12]);
+});
+
+test("integer arithmetic stays integer, and division is true division", async () => {
+    const a = [[7, -7, 9], [3], "int32"];
+    const b = [[2, 2, 3], [3], "int32"];
+    const sum = await compute([a, b], (ops, x, y) => ops.add(x, y));
+    assert.equal(sum.dtype, "int32");
+    assert.deepEqual(sum.values, [9, -5, 12]);
+
+    const quotient = await compute([a, b], (ops, x, y) => ops.div(x, y));
+    assert.equal(quotient.dtype, "float32");
+    assert.deepEqual(quotient.values, [3.5, -3.5, 3]);
+});
+
+test("neg, abs, relu, sqrt, exp, log", async () => {
+    const x = [[-2, -0.5, 0, 0.5, 2], [5]];
+    assert.deepEqual((await compute([x], (ops, v) => ops.neg(v))).values, [2, 0.5, -0, -0.5, -2]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.abs(v))).values, [2, 0.5, 0, 0.5, 2]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.relu(v))).values, [0, 0, 0, 0.5, 2]);
+
+    const positive = [[1, 4, 9], [3]];
+    assert.deepEqual((await compute([positive], (ops, v) => ops.sqrt(v))).values, [1, 2, 3]);
+    assertClose((await compute([positive], (ops, v) => ops.exp(v))).values, [Math.E, Math.exp(4), Math.exp(9)]);
+    assertClose((await compute([positive], (ops, v) => ops.log(v))).values, [0, Math.log(4), Math.log(9)]);
+});
+
+test("NaN and infinity follow IEEE rules", async () => {
+    const x = [[-1, 0, NaN], [3]];
+    assertClose((await compute([x], (ops, v) => ops.sqrt(v))).values, [NaN, 0, NaN]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.log(v))).values, [NaN, -Infinity, NaN]);
+    assertClose((await compute([x], (ops, v) => ops.relu(v))).values, [0, 0, NaN]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.div(1, v))).values, [-1, Infinity, NaN]);
+});
+
+test("greater and select", async () => {
+    const a = [[1, 5, 3], [3]];
+    const b = [[4, 2, 3], [3]];
+    const mask = await compute([a, b], (ops, x, y) => ops.greater(x, y));
+    assert.equal(mask.dtype, "bool");
+    assert.deepEqual(mask.values, [0, 1, 0]);
+
+    const larger = await compute([a, b], (ops, x, y) => ops.select(ops.greater(x, y), x, y));
+    assert.deepEqual(larger.values, [4, 5, 3]);
+
+    // A leaky relu, as in examples/02-custom-layers.mjs: the condition and scalars broadcast.
+    const leaky = await compute([[[-10, 10], [2]]], (ops, x) => ops.select(ops.greater(x, 0), x, ops.mul(x, 0.5)));
+    assert.deepEqual(leaky.values, [-5, 10]);
+
+    const flags = await compute([a], (ops, x) => ops.select(ops.greater(x, 2), 1, 0));
+    assert.deepEqual(flags.values, [0, 1, 1]);
+});
+
+test("cast", async () => {
+    const x = [[-1.7, 0, 2.9], [3]];
+    const ints = await compute([x], (ops, v) => ops.cast(v, "int32"));
+    assert.equal(ints.dtype, "int32");
+    assert.deepEqual(ints.values, [-1, 0, 2]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.cast(v, "bool"))).values, [1, 0, 1]);
+    assert.deepEqual((await compute([[[0, 1], [2], "bool"]], (ops, v) => ops.cast(v, "float32"))).values, [0, 1]);
+});
+
+test("reshape keeps the order of elements", async () => {
+    const x = [[1, 2, 3, 4, 5, 6], [2, 3]];
+    const result = await compute([x], (ops, v) => ops.reshape(v, [3, 2]));
+    assert.deepEqual(result.shape, [3, 2]);
+    assert.deepEqual(result.values, [1, 2, 3, 4, 5, 6]);
+});
+
+test("transpose", async () => {
+    const matrix = [[1, 2, 3, 4, 5, 6], [2, 3]];
+    const flipped = await compute([matrix], (ops, v) => ops.transpose(v));
+    assert.deepEqual(flipped.shape, [3, 2]);
+    assert.deepEqual(flipped.values, [1, 4, 2, 5, 3, 6]);
+
+    // [2, 3, 2] with axes [1, 0, 2]: result[i][j][k] = x[j][i][k].
+    const cube = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], [2, 3, 2]];
+    const moved = await compute([cube], (ops, v) => ops.transpose(v, [1, 0, 2]));
+    assert.deepEqual(moved.shape, [3, 2, 2]);
+    assert.deepEqual(moved.values, [0, 1, 6, 7, 2, 3, 8, 9, 4, 5, 10, 11]);
+
+    const negative = await compute([cube], (ops, v) => ops.transpose(v, [-1, 0, 1]));
+    assert.deepEqual(negative.shape, [2, 2, 3]);
+    assert.deepEqual(negative.values, [0, 2, 4, 6, 8, 10, 1, 3, 5, 7, 9, 11]);
+});
+
+test("broadcastTo", async () => {
+    const row = [[1, 2, 3], [3]];
+    const result = await compute([row], (ops, v) => ops.broadcastTo(v, [2, 3]));
+    assert.deepEqual(result.shape, [2, 3]);
+    assert.deepEqual(result.values, [1, 2, 3, 1, 2, 3]);
+
+    const column = [[1, 2], [2, 1]];
+    assert.deepEqual((await compute([column], (ops, v) => ops.broadcastTo(v, [2, 3]))).values, [1, 1, 1, 2, 2, 2]);
+});
+
+test("matmul", async () => {
+    const a = [[1, 2, 3, 4, 5, 6], [2, 3]];
+    const b = [[7, 8, 9, 10, 11, 12], [3, 2]];
+    const result = await compute([a, b], (ops, x, y) => ops.matmul(x, y));
+    assert.deepEqual(result.shape, [2, 2]);
+    assert.deepEqual(result.values, [58, 64, 139, 154]);
+});
+
+test("reduceSum and reduceMean over chosen axes", async () => {
+    const x = [[1, 2, 3, 4, 5, 6], [2, 3]];
+
+    const all = await compute([x], (ops, v) => ops.reduceSum(v));
+    assert.deepEqual(all.shape, []);
+    assert.deepEqual(all.values, [21]);
+
+    const columns = await compute([x], (ops, v) => ops.reduceSum(v, [0]));
+    assert.deepEqual(columns.shape, [3]);
+    assert.deepEqual(columns.values, [5, 7, 9]);
+
+    const rows = await compute([x], (ops, v) => ops.reduceSum(v, [1], true));
+    assert.deepEqual(rows.shape, [2, 1]);
+    assert.deepEqual(rows.values, [6, 15]);
+
+    assert.deepEqual((await compute([x], (ops, v) => ops.reduceSum(v, [-1]))).values, [6, 15]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.reduceMean(v, [0]))).values, [2.5, 3.5, 4.5]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.reduceMean(v))).values, [3.5]);
+
+    // The middle axis of [2, 2, 2].
+    const cube = [[1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2]];
+    assert.deepEqual((await compute([cube], (ops, v) => ops.reduceSum(v, [1]))).values, [4, 6, 12, 14]);
+    assert.deepEqual((await compute([cube], (ops, v) => ops.reduceSum(v, [0, 2]))).values, [14, 22]);
+});
+
+test("reductions of integers and booleans", async () => {
+    const ints = [[1, 2, 4], [3], "int32"];
+    const sum = await compute([ints], (ops, v) => ops.reduceSum(v));
+    assert.equal(sum.dtype, "int32");
+    assert.deepEqual(sum.values, [7]);
+
+    const mean = await compute([ints], (ops, v) => ops.reduceMean(v));
+    assert.equal(mean.dtype, "float32");
+    assertClose(mean.values, [7 / 3]);
+
+    const count = await compute([[[1, 0, 1, 1], [4], "bool"]], (ops, v) => ops.reduceSum(v));
+    assert.equal(count.dtype, "int32");
+    assert.deepEqual(count.values, [3]);
+});
+
+test("sums are accumulated in double precision", async () => {
+    // In float32, adding 1 to 2^24 is lost each time; accumulated in float64 it is not.
+    const values = [2 ** 24, ...new Array(8).fill(1)];
+    const sum = await compute([[values, [9]]], (ops, v) => ops.reduceSum(v));
+    assert.deepEqual(sum.values, [2 ** 24 + 8]);
+});
+
+test("dim gives the real batch size", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2]);
+    const [size, features] = await evaluate(graph, [ops.dim(x, 0), ops.dim(x, -1)], {
+        "feeds": { "x": [[1, 2, 3, 4, 5, 6], [3, 2]] }
+    });
+    assert.deepEqual(size.values, [3]);
+    assert.equal(size.dtype, "int32");
+    assert.deepEqual(features.values, [2]);
+});
+
+test("empty tensors and scalars", async () => {
+    const empty = await compute([[[], [0, 3]]], (ops, v) => ops.reduceSum(v, [0]));
+    assert.deepEqual(empty.shape, [3]);
+    assert.deepEqual(empty.values, [0, 0, 0]);
+
+    const scalar = await compute([[[3], []]], (ops, v) => ops.transpose(ops.mul(v, v)));
+    assert.deepEqual(scalar.shape, []);
+    assert.deepEqual(scalar.values, [9]);
+});

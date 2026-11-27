@@ -1,6 +1,6 @@
 # Plan: Core architecture (operations, backends, hardware-specific optimization)
 
-**Status:** Proposed, nothing implemented yet
+**Status:** Milestone 1 implemented; milestones 2 and later are proposed
 **Date:** 2026-11-27
 **Related:** [desktop-gpu-acceleration.md](desktop-gpu-acceleration.md). That plan's Phase 0 is designed in detail here; where the two differ, this plan takes precedence.
 
@@ -596,9 +596,10 @@ The existing empty folders `src/losses/`, `src/model/` and `src/ops/` fit this l
 
 ## Milestones
 
-1. **Graph and reference execution:** `Tensor` with `dispose()`, `using` support and `gw.memory()`; the dtype registry with `float32`, `int32` and `bool`; the IR with variables, the op registry, and JS reference kernels for the ops the README example needs, plus an interpreter that runs a graph on `"js"`. Also the project basics: package entry points (`exports`, `types`), a `node:test` runner, and CI that runs lint and tests.
+1. **Graph and reference execution (done):** `Tensor` with `dispose()`, `using` support and `gw.memory()`; the dtype registry with `float32`, `int32` and `bool`; the IR with variables, the op registry, and JS reference kernels for the ops the README example needs, plus an interpreter that runs a graph on `"js"`. Also the project basics: package entry points (`exports`, `types`), a `node:test` runner, and CI that runs lint and tests.
    Minimal op set: `constant`, `read`, `assign`, `dim`, `cast`, `reshape`, `transpose`, `broadcastTo`, `matmul`, `add`, `sub`, `mul`, `div`, `neg`, `abs`, `sqrt`, `exp`, `log`, `relu`, `greater`, `select`, `reduceSum`, `reduceMean`.
    (`broadcastTo` and `dim` are needed by the gradients of the reductions; `exp` and `log` by Adam's bias correction and by PSNR.)
+   As built: there is also an `input` op for values fed into a graph. Variables start from an `initialValue` or zeros until initializers arrive in milestone 2. Op definitions have no `grad` or `decompose` yet; those come with autodiff (milestone 2) and composite ops (milestone 4). Tensors live in host memory only, so the `FinalizationRegistry` only keeps `gw.memory()` correct for now.
 2. **Training:** autodiff; wiring (`connect`, `Input`, `share`); layers built through the op builder; losses, metrics and Adam as ops; `Dataset`; `fit`, `evaluate`, `predict`. **Done when** the README example trains on `"js"`.
 3. **Kernel registry and compiler:** the backend interface, kernel selection, lowering, memory plan, graph serialization and hashing, compile cache, `model.plan()`, conformance suite; the kernel generator (kernel IR, element-wise fusion) with its first emitter, WGSL. The WebGPU backend ([GPU plan](desktop-gpu-acceleration.md#phase-1-webgpu-backend-in-the-browser), Phase 1) is built on this.
 4. **Optimization hooks:** composite ops, rewrite rules, fallback policy; storage, compute and accumulation dtypes, conversions and master weights; the first narrow dtypes (`float16`, `bfloat16`, `int8`).

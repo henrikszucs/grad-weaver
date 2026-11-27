@@ -4,16 +4,17 @@ This file provides guidance to AI coding agents (such as Claude Code) when worki
 
 ## Project state
 
-GradWeaver (formerly "WebDL") is a **planned** hardware-independent neural network library (CPU/WebGL/WebGPU backends, distributed training, Keras-like API, PyTorch export). See `README.md` for the target API. The repository is an early scaffold, not a working implementation:
+GradWeaver (formerly "WebDL") is a **planned** hardware-independent neural network library (CPU/WebGL/WebGPU backends, distributed training, Keras-like API, PyTorch export). See `README.md` for the target API. Milestone 1 of `docs/plans/core-architecture.md` is implemented (tensors, dtypes, graph IR, op registry, reference kernels, interpreter); layers, models, training and every backend other than the reference interpreter are not:
 
-- `src/index.d.ts` has hand-written TypeScript declarations for the target API (`declare module "gradweaver"`, default export `gw`). Together with the README "Getting started" example it is the spec.
-- `src/index.js` (the build entry point), `src/uninstall.js`, and `tests/test.js` are **empty files**.
-- `src/build.js` is the only implemented script (see [Build](#build)).
-- `src/losses/`, `src/model/`, `src/ops/` may exist locally as empty directories, but git does not track them until they contain files.
+- `src/index.d.ts` has hand-written TypeScript declarations for the **whole target API** (a module with default export `gw`; `package.json` `types` points at it). It is the spec, and far ahead of the implementation.
+- `src/index.js` (the build entry point) exports only what works: `gw.version`, `gw.memory()`, `gw.data.Tensor`, `gw.ops.BATCH`, `gw.errors`. Add namespaces there as they are implemented.
+- The graph, op builder, interpreter and variable store are internal modules (see [Architecture](#architecture)); tests import them directly from `src/`.
+- `src/uninstall.js` is an empty file. `src/build.cjs` is the build script (see [Build](#build)).
+- `src/losses/` and `src/model/` may exist locally as empty directories, but git does not track them until they contain files.
 - `src/icons/` holds the project icons: `icon.svg`, `icon-256.png`, `origin.jpg`.
-- The GitHub repository is `henrikszucs/grad-weaver`; `package.json` metadata points there. There is no `main`, `exports`, or `type` field yet. `engines` requires Node >= 24 (the plans rely on `using` declarations and `Float16Array`; ESLint 10 alone would need >= 20.19).
+- The GitHub repository is `henrikszucs/grad-weaver`; `package.json` metadata points there. It is an ES module package (`"type": "module"`) with `exports` for `import` (`dist/gradweaver.mjs`), `require` (`dist/gradweaver.cjs`) and `types`. `engines` requires Node >= 24 (the plans rely on `using` declarations and `Float16Array`; ESLint 10 alone would need >= 20.19).
 
-When asked to implement functionality, treat `src/index.d.ts` as the source of truth for the public API shape (namespaces: `backend`, `data`, `ops`, `activations`, `initializers`, `layers`, `losses`, `metrics`, `optimizers`, `model`, `errors`; plus `gw.memory()` and `gw.version`). The README "Getting started" example and the mock-ups in `examples/` show it in use and must stay consistent with it: when the declarations change, update them in the same change. The examples do not run yet (nothing is implemented) and import the package by name (`"gradweaver"`).
+When asked to implement functionality, treat `src/index.d.ts` as the source of truth for the public API shape (namespaces: `backend`, `data`, `ops`, `activations`, `initializers`, `layers`, `losses`, `metrics`, `optimizers`, `model`, `errors`; plus `gw.memory()` and `gw.version`). The README "Getting started" example and the mock-ups in `examples/` show it in use and must stay consistent with it: when the declarations change, update them in the same change. The examples do not run yet (layers and models are not implemented) and import the package by name (`"gradweaver"`).
 
 API conventions (stated at the top of `src/index.d.ts`): every class is created with `new` and takes one options object; anything that touches a device returns a Promise; options have defaults wherever a sensible one exists; layers, losses, metrics and activations are all written with the same op builder; tensors and models are freed with `dispose()` or `using`.
 
@@ -21,13 +22,13 @@ API conventions (stated at the top of `src/index.d.ts`): every class is created 
 
 ```sh
 npm install         # dev tooling only: rollup, uglify-js, eslint, @stylistic/eslint-plugin (all devDependencies)
-npm run build       # node ./src/build.js: bundle + minify src/index.js into dist/
-npm test            # node ./tests/test.js: currently a no-op (file is empty)
+npm run build       # node ./src/build.cjs: bundle + minify src/index.js into dist/
+npm test            # node --test "tests/**/*.test.js": native node:test, no dependency
 npm run lint        # eslint .: enforces the code style below on every JS file (config: eslint.config.mjs); add --fix to auto-fix
 npm run uninstall   # node ./src/uninstall.js: currently a no-op (file is empty)
 ```
 
-TypeScript is not a dependency. Check the declarations with `npx -p typescript tsc --noEmit src/index.d.ts` (plain `npx tsc` fetches the deprecated `tsc` package instead). To check the examples against them, add `--allowJs --checkJs --noImplicitAny false --target esnext --module nodenext --lib esnext,dom` and the example files; errors about `node:fs`, `process` and `ws` are expected, because their type packages are not installed. No test runner is set up yet; native `node:test` would need no extra dependency.
+TypeScript is not a dependency. Check the declarations with `npx -p typescript tsc --noEmit src/index.d.ts` (plain `npx tsc` fetches the deprecated `tsc` package instead). To check the examples against them, run `npx -p typescript tsc --noEmit --allowJs --checkJs --noImplicitAny false --target esnext --module nodenext --lib esnext,dom examples/*.mjs examples/05-distributed/*.mjs`; the examples import `"gradweaver"`, which resolves to this package through its `exports`. Errors about Node built-ins (`node:fs`, `process`, `import.meta.filename`) and `ws` are expected, because their type packages are not installed. Run one test file with `node --test tests/kernels.test.js`, or one test with `--test-name-pattern="matmul"`. CI (`.github/workflows/ci.yml`) runs lint, tests and the build on Node 24; it uses `npm install` because `package-lock.json` is gitignored.
 
 ## Code style
 
@@ -37,19 +38,29 @@ TypeScript is not a dependency. Check the declarations with `npx -p typescript t
 
 ## Build
 
-`src/build.js` runs Rollup on `src/index.js`, then minifies each bundle with UglifyJS:
+`src/build.cjs` runs Rollup on `src/index.js`, then minifies each bundle with UglifyJS:
 
 - `dist/gradweaver.mjs`: ES module (UglifyJS `module: true`)
 - `dist/gradweaver.cjs`: CommonJS (UglifyJS `toplevel: true`; keeps Rollup's `"use strict"`)
 - a `.map` next to each, with paths relative to `dist/` and the source contents embedded
 
-`dist/` is deleted and recreated on every build, and is gitignored. While `src/index.js` is empty, Rollup warns `Generated an empty chunk`.
+`dist/` is deleted and recreated on every build, and is gitignored. Only code reachable from `src/index.js` is bundled, so internal modules that the entry point does not use yet are left out.
 
-Module format: library code in `src/` is bundled as ES modules, so use `import`/`export`. `src/build.js` itself is CommonJS (`require`) because `package.json` has no `"type"`. If `"type": "module"` is added later, rename it to `build.cjs` and update the `build` script.
+Module format: the package is `"type": "module"`, so every `.js` file in `src/` and `tests/` is an ES module (`import`/`export`, relative imports with the `.js` extension). The build script is CommonJS and therefore named `build.cjs`. The library uses private class fields; UglifyJS handles them, but check the build after adding newer syntax.
 
 ## Architecture
 
-The public API is a single namespaced object `gw` (default export; see the end of `src/index.d.ts`). No namespace is implemented yet. The empty `src/losses/` and `src/model/` folders suggest one `src/` subfolder per namespace, with `src/ops/` for shared tensor ops.
+The public API is a single namespaced object `gw` (default export; see the end of `src/index.d.ts`). The source layout follows "Proposed source layout" in the core plan: one `src/` subfolder per namespace, `src/core/` for internals, `src/ops/` for op definitions and kernels.
+
+Implemented internals (milestone 1):
+
+- `src/core/dtype.js`: dtype registry (`float32`, `int32`, `bool`), promotion and casting. `src/core/tensor.js`: immutable host-memory `Tensor`; internal code reads its values through the `VALUES` symbol. `src/core/memory.js`: counters behind `gw.memory()`.
+- `src/ops/registry.js`: `defineOp` with declared attributes and `shape`/`dtype` rules. `src/ops/definitions/` registers the built-in ops; `src/ops/reference/` has their JavaScript reference kernels (one per op, except `input`, `constant`, `read`, `assign`, which the interpreter handles). **A new op needs a definition, a reference kernel, and tests in `tests/graph.test.js` (rules) and `tests/kernels.test.js` (values).**
+- `src/core/graph/`: `Graph` (append-only node list, variables, inputs), `SymbolicTensor`, `Variable`, the op builder (`createBuilder(graph)`, one method per op) and shape helpers. `BATCH` marks the batch dimension; shape rules may copy it but not calculate with it.
+- `src/core/runtime/`: `run(graph, {feeds, fetches, variables, assign})` interprets a graph with the reference kernels; `VariableStore` holds variable values between steps. Reads see start-of-step values; assignments apply together at step end.
+- Values inside the interpreter are never mutated, which is why kernels such as `reshape` may share data instead of copying. Keep it that way.
+
+The namespaces below are the declared target API; apart from `data.Tensor`, `ops.BATCH` and `errors` they are not implemented.
 
 - **`backend`**: `addResource({id?, backend, device?, options?})` registers a compute resource and resolves to its id; `removeResource`, `isAvailable(name)`, `listResources()`. Backend names: `"js"` (CPU, the default), `"webgpu"`, `"webgl"`, `"cuda"`, `"rocm"`, `"remote"` (distributed computing), and `"auto"` (the fastest local one available). `offerResources(channel, {resources})` shares local resources with another GradWeaver instance over a `Channel`: a transport-independent object on which the application sets `send` and optional `onClose`/`onError` callbacks, and calls `receive(bytes)` and `close()`. `createChannel(socket)` builds one for a WebSocket, Worker or MessagePort. The library does no networking itself.
 - **`data`**: `Tensor(data, shape, {dtype?})` with async `data()` and `dispose()`; `Dataset(loader, options)`, where `loader` is an async function mapping one data definition to one sample `{x, y}` without a batch dimension. `.add(...defs)` registers definitions, and `.split(ratio)` moves a share into a new dataset.

@@ -2,7 +2,7 @@
 
 Platform-independent neural network library for training and inference.
 
-> **Status:** early scaffold. The API below is the target; nothing is implemented yet.
+> **Status:** early development. The API below is the target. So far only the core works: tensors, the graph, the first ops and a reference interpreter. Layers, models and training are not implemented yet.
 
 ## Features
 - 🚀 Hardware independent (CPU, WebGL, WebGPU)

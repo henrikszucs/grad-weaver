@@ -1,0 +1,173 @@
+// JavaScript reference kernels: the "js" backend's implementation of every primitive op, and
+// the reference that other backends are tested against. Written for clarity, not speed.
+//
+// A kernel is `(inputs, attrs, output) => values`:
+// - inputs: [{ data, shape, dtype }] with real (not symbolic) shapes
+// - attrs:  the node's attributes
+// - output: { shape, dtype } of the result
+// - values: a typed array in the host representation of output.dtype
+// Kernels never change their inputs.
+
+import "../definitions/index.js";
+import { castValues, getDType } from "../../core/dtype.js";
+import { normalizeAxes, normalizeAxis, sizeOf } from "../../core/graph/shape.js";
+import { transposeAxes } from "../definitions/shape.js";
+import { broadcastMap, offsetMap, stridesOf } from "./util.js";
+
+const kernels = new Map();
+
+export function defineReferenceKernel(op, run) {
+    if (kernels.has(op)) {
+        throw new Error(`Op "${op}" already has a reference kernel.`);
+    }
+    kernels.set(op, run);
+}
+
+export function hasReferenceKernel(op) {
+    return kernels.has(op);
+}
+
+export function getReferenceKernel(op) {
+    const kernel = kernels.get(op);
+    if (!kernel) {
+        throw new Error(`Op "${op}" has no reference kernel.`);
+    }
+    return kernel;
+}
+
+function allocate(output) {
+    return new (getDType(output.dtype).array)(sizeOf(output.shape));
+}
+
+// --- Element-wise -----------------------------------------------------------------------------
+
+function unary(compute) {
+    return ([x], attrs, output) => {
+        const result = allocate(output);
+        for (let i = 0; i < result.length; i++) {
+            result[i] = compute(x.data[i]);
+        }
+        return result;
+    };
+}
+
+function binary(compute) {
+    return ([a, b], attrs, output) => {
+        const result = allocate(output);
+        const mapA = broadcastMap(a.shape, output.shape);
+        const mapB = broadcastMap(b.shape, output.shape);
+        for (let i = 0; i < result.length; i++) {
+            result[i] = compute(a.data[mapA ? mapA[i] : i], b.data[mapB ? mapB[i] : i]);
+        }
+        return result;
+    };
+}
+
+defineReferenceKernel("add", binary((a, b) => a + b));
+defineReferenceKernel("sub", binary((a, b) => a - b));
+defineReferenceKernel("mul", binary((a, b) => a * b));
+defineReferenceKernel("div", binary((a, b) => a / b));
+defineReferenceKernel("greater", binary((a, b) => (a > b ? 1 : 0)));
+
+defineReferenceKernel("neg", unary((x) => -x));
+defineReferenceKernel("abs", unary(Math.abs));
+defineReferenceKernel("sqrt", unary(Math.sqrt));
+defineReferenceKernel("exp", unary(Math.exp));
+defineReferenceKernel("log", unary(Math.log));
+// Written so that NaN stays NaN.
+defineReferenceKernel("relu", unary((x) => (x < 0 ? 0 : x)));
+
+defineReferenceKernel("cast", ([x], attrs, output) => castValues(x.data, output.dtype));
+
+defineReferenceKernel("select", ([condition, a, b], attrs, output) => {
+    const result = allocate(output);
+    const mapC = broadcastMap(condition.shape, output.shape);
+    const mapA = broadcastMap(a.shape, output.shape);
+    const mapB = broadcastMap(b.shape, output.shape);
+    for (let i = 0; i < result.length; i++) {
+        result[i] = condition.data[mapC ? mapC[i] : i] ? a.data[mapA ? mapA[i] : i] : b.data[mapB ? mapB[i] : i];
+    }
+    return result;
+});
+
+// --- Shape ------------------------------------------------------------------------------------
+
+// The elements and their order stay the same, so the data is shared, not copied.
+defineReferenceKernel("reshape", ([x]) => x.data);
+
+defineReferenceKernel("transpose", ([x], attrs, output) => {
+    const strides = stridesOf(x.shape);
+    const axes = transposeAxes(attrs.axes, x.shape.length);
+    // Moving along result dimension d moves along input dimension axes[d].
+    const map = offsetMap(output.shape, axes.map((axis) => strides[axis]));
+    const result = allocate(output);
+    for (let i = 0; i < result.length; i++) {
+        result[i] = x.data[map[i]];
+    }
+    return result;
+});
+
+defineReferenceKernel("broadcastTo", ([x], attrs, output) => {
+    const map = broadcastMap(x.shape, output.shape);
+    if (!map) {
+        return x.data;
+    }
+    const result = allocate(output);
+    for (let i = 0; i < result.length; i++) {
+        result[i] = x.data[map[i]];
+    }
+    return result;
+});
+
+defineReferenceKernel("dim", ([x], attrs) => Int32Array.of(x.shape[normalizeAxis(attrs.axis, x.shape.length)]));
+
+// --- Linear algebra ---------------------------------------------------------------------------
+
+defineReferenceKernel("matmul", ([a, b], attrs, output) => {
+    const [rows, inner] = a.shape;
+    const columns = b.shape[1];
+    const result = allocate(output);
+    for (let i = 0; i < rows; i++) {
+        for (let j = 0; j < columns; j++) {
+            // Summed in double precision, then rounded once when stored.
+            let sum = 0;
+            for (let k = 0; k < inner; k++) {
+                sum += a.data[i * inner + k] * b.data[k * columns + j];
+            }
+            result[i * columns + j] = sum;
+        }
+    }
+    return result;
+});
+
+// --- Reductions -------------------------------------------------------------------------------
+
+function reduce(mean) {
+    return ([x], attrs, output) => {
+        const reduced = new Set(normalizeAxes(attrs.axes, x.shape.length));
+        const keptShape = x.shape.filter((_, axis) => !reduced.has(axis));
+        const keptStrides = stridesOf(keptShape);
+        // Moving along a reduced axis stays on the same result element.
+        let kept = 0;
+        const steps = x.shape.map((_, axis) => (reduced.has(axis) ? 0 : keptStrides[kept++]));
+        const map = offsetMap(x.shape, steps);
+
+        // Summed in double precision, then rounded once when stored.
+        const sums = new Float64Array(sizeOf(keptShape));
+        for (let i = 0; i < x.data.length; i++) {
+            sums[map[i]] += x.data[i];
+        }
+        if (mean) {
+            const count = sizeOf(x.shape.filter((_, axis) => reduced.has(axis)));
+            for (let i = 0; i < sums.length; i++) {
+                sums[i] /= count;
+            }
+        }
+        const result = allocate(output);
+        result.set(sums);
+        return result;
+    };
+}
+
+defineReferenceKernel("reduceSum", reduce(false));
+defineReferenceKernel("reduceMean", reduce(true));

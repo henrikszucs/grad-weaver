@@ -1,0 +1,45 @@
+// Shared test helpers.
+
+import assert from "node:assert/strict";
+import { createBuilder } from "../src/core/graph/builder.js";
+import { Graph } from "../src/core/graph/graph.js";
+import { run } from "../src/core/runtime/interpreter.js";
+import { VariableStore } from "../src/core/runtime/variables.js";
+import { Tensor } from "../src/core/tensor.js";
+
+// A new graph with its op builder.
+export function newGraph() {
+    const graph = new Graph();
+    return { graph, "ops": createBuilder(graph) };
+}
+
+// Runs a graph and resolves to plain data for each fetch: { shape, dtype, values }.
+// Every tensor made for the run is disposed again.
+export async function evaluate(graph, fetches, { feeds = {}, variables = null, assign = true } = {}) {
+    const tensors = {};
+    for (const [name, [values, shape, dtype]] of Object.entries(feeds)) {
+        tensors[name] = new Tensor(values, shape, dtype ? { dtype } : {});
+    }
+    const store = variables ?? (graph.variables.size > 0 ? new VariableStore(graph) : null);
+    const outputs = run(graph, { "feeds": tensors, fetches, "variables": store, assign });
+    const results = [];
+    for (const output of outputs) {
+        results.push({ "shape": [...output.shape], "dtype": output.dtype, "values": Array.from(await output.data()) });
+        output.dispose();
+    }
+    Object.values(tensors).forEach((tensor) => tensor.dispose());
+    return results;
+}
+
+// Compares numbers with a tolerance that suits float32 results.
+export function assertClose(actual, expected, tolerance = 1e-5) {
+    assert.equal(actual.length, expected.length, `length: ${actual.length} != ${expected.length}`);
+    actual.forEach((value, index) => {
+        if (Number.isNaN(expected[index])) {
+            assert.ok(Number.isNaN(value), `[${index}]: expected NaN, got ${value}`);
+            return;
+        }
+        const allowed = tolerance * Math.max(1, Math.abs(expected[index]));
+        assert.ok(Math.abs(value - expected[index]) <= allowed, `[${index}]: ${value} is not close to ${expected[index]}`);
+    });
+}

@@ -1,0 +1,141 @@
+// Runs a graph on the "js" backend, node by node, with the reference kernels.
+// This is the simplest possible executor: no kernel selection, no memory plan. The compiler
+// (milestone 3) replaces it for other backends; it stays as the reference.
+
+import { BATCH } from "../graph/batch.js";
+import { SymbolicTensor } from "../graph/graph.js";
+import { formatShape, resolveShape } from "../graph/shape.js";
+import { Tensor, VALUES } from "../tensor.js";
+import { getReferenceKernel } from "../../ops/reference/index.js";
+
+/**
+ * Runs one step.
+ * - feeds:     graph input name -> Tensor
+ * - fetches:   SymbolicTensors whose values are wanted
+ * - variables: a VariableStore; needed if the graph reads or assigns variables
+ * - assign:    false skips the graph's assignments (for runs that must not change state)
+ * Returns one new Tensor per fetch; the caller owns them.
+ *
+ * Only the nodes that the fetches and assignments depend on are run. Every read sees the
+ * variable's value from the start of the step; assignments are applied together at the end.
+ */
+export function run(graph, { feeds = {}, fetches = [], variables = null, assign = true } = {}) {
+    for (const name of Object.keys(feeds)) {
+        if (!graph.inputs.has(name)) {
+            throw new Error(`The graph has no input named "${name}".`);
+        }
+    }
+    for (const fetch of fetches) {
+        if (!(fetch instanceof SymbolicTensor) || fetch.graph !== graph) {
+            throw new TypeError("A fetch must be a value of the graph that is run.");
+        }
+    }
+
+    const batch = batchSize(graph, feeds);
+    const needed = neededNodes(graph, fetches, assign);
+    // SymbolicTensor -> { data, shape, dtype }. Values are never changed once they are here.
+    const values = new Map();
+    const assignments = [];
+
+    for (const node of graph.nodes) {
+        if (!needed.has(node)) {
+            continue;
+        }
+        const inputs = node.inputs.map((input) => values.get(input));
+        const [output] = node.outputs;
+
+        switch (node.op) {
+            case "input":
+                values.set(output, feedValue(node, feeds[node.attrs.name]));
+                break;
+            case "constant":
+                values.set(output, { "data": node.attrs.value, "shape": node.attrs.shape, "dtype": node.attrs.dtype });
+                break;
+            case "read":
+                values.set(output, requireVariables(variables, node).get(node.attrs.variable));
+                break;
+            case "assign":
+                requireVariables(variables, node);
+                assignments.push([node.attrs.variable, inputs[0].data]);
+                break;
+            default: {
+                const kernel = getReferenceKernel(node.op);
+                // Kernels with one output; ops with several outputs come with the op catalog.
+                const result = { "shape": resolveShape(output.shape, batch), "dtype": output.dtype };
+                result.data = kernel(inputs, node.attrs, result);
+                values.set(output, result);
+            }
+        }
+    }
+
+    // Copied, because the value may share its data with a fed tensor or another variable.
+    for (const [name, data] of assignments) {
+        variables.set(name, data.slice());
+    }
+
+    return fetches.map((fetch) => {
+        const value = values.get(fetch);
+        return new Tensor(value.data, [...value.shape], { "dtype": value.dtype });
+    });
+}
+
+// The nodes that the fetches (and, if wanted, the assignments) depend on.
+function neededNodes(graph, fetches, assign) {
+    const needed = new Set();
+    const pending = fetches.map((fetch) => fetch.node);
+    if (assign) {
+        pending.push(...graph.nodes.filter((node) => node.op === "assign"));
+    }
+    while (pending.length > 0) {
+        const node = pending.pop();
+        if (!needed.has(node)) {
+            needed.add(node);
+            pending.push(...node.inputs.map((input) => input.node));
+        }
+    }
+    return needed;
+}
+
+// The real size of the batch dimension, taken from the fed tensors.
+function batchSize(graph, feeds) {
+    let batch;
+    for (const [name, symbolic] of graph.inputs) {
+        const tensor = feeds[name];
+        if (!(tensor instanceof Tensor) || tensor.shape.length !== symbolic.shape.length) {
+            continue;   // reported by feedValue() if this input is needed
+        }
+        symbolic.shape.forEach((dimension, axis) => {
+            if (dimension !== BATCH) {
+                return;
+            }
+            if (batch !== undefined && batch !== tensor.shape[axis]) {
+                throw new RangeError(`Inputs disagree on the batch size: ${batch} and ${tensor.shape[axis]} (input "${name}").`);
+            }
+            batch = tensor.shape[axis];
+        });
+    }
+    return batch;
+}
+
+function feedValue(node, tensor) {
+    const { name, shape, dtype } = node.attrs;
+    if (!(tensor instanceof Tensor)) {
+        throw new TypeError(`Input "${name}" needs a Tensor.`);
+    }
+    const fits = tensor.shape.length === shape.length
+        && shape.every((dimension, axis) => dimension === BATCH || dimension === tensor.shape[axis]);
+    if (!fits) {
+        throw new RangeError(`Input "${name}" expects shape ${formatShape(shape)}, but got ${formatShape(tensor.shape)}.`);
+    }
+    if (tensor.dtype !== dtype) {
+        throw new TypeError(`Input "${name}" expects dtype ${dtype}, but got ${tensor.dtype}.`);
+    }
+    return { "data": tensor[VALUES], "shape": tensor.shape, "dtype": dtype };
+}
+
+function requireVariables(variables, node) {
+    if (!variables) {
+        throw new Error(`The graph uses variable "${node.attrs.variable}", but no variable store was given.`);
+    }
+    return variables;
+}
