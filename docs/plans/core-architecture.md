@@ -1,6 +1,6 @@
 # Plan: Core architecture (operations, backends, hardware-specific optimization)
 
-**Status:** Milestones 1 and 2 implemented; milestones 3 and later are proposed
+**Status:** Milestones 1 and 2 implemented; milestone 3 implemented for the `"js"` backend (the WebGPU parts are open); milestones 4 and later are proposed
 **Date:** 2026-11-27
 **Related:** [desktop-gpu-acceleration.md](desktop-gpu-acceleration.md). That plan's Phase 0 is designed in detail here; where the two differ, this plan takes precedence.
 
@@ -446,7 +446,7 @@ How fusion works (pipeline step 6):
 - A group can end in a reduction (`reduceSum` of an element-wise expression), which covers most losses.
 - Each backend states its limits, such as the most inputs and outputs one kernel can have (WebGL is the strictest). Groups are split to fit.
 - Fused nodes exist only in the compiled graph. Saved models, export and remote peers never see them.
-- The `"js"` backend does not fuse. It stays the plain reference, and the conformance suite compares every fused kernel with the unfused chain on `"js"`.
+- **The reference is the interpreter, not the `"js"` backend.** The plain interpreter (`run()` with the reference kernels, one node at a time) never fuses, and everything else is compared with it. The `"js"` backend itself does fuse: it has an emitter that generates JavaScript, and its generated kernels are required to give bit-for-bit the interpreter's results. (An earlier version of this plan kept `"js"` unfused. Fusing there made the default backend several times faster, and gave fusion a place where it can be tested exactly.)
 
 Rewrite rules remain the way to fuse *named* patterns that have a hand-tuned kernel, such as `matmul` + `add` + `relu` → `denseRelu`. They run first (step 3), so the heavy ops are taken before element-wise fusion groups what is left.
 
@@ -677,7 +677,24 @@ The existing empty folders `src/losses/`, `src/model/` and `src/ops/` fit this l
    - **`share()`** creates a node whose prototype is the original layer, so it sees the original's options and variables. A layer that is shared must keep its state in ordinary properties, not private fields.
    - **Default names** come from a static `typeName` on built-in classes, because the build shortens class names.
    - **Not yet:** master weights for narrow-dtype variables (an optimizer update is rounded into the variable's dtype, so small updates to an FP8 weight are lost; milestone 4), regularizer helpers beyond `context.addLoss`, and per-sample weights.
-3. **Kernel registry and compiler:** the backend interface, kernel selection, lowering, memory plan, graph serialization and hashing, compile cache, `model.plan()`, conformance suite; the kernel generator (kernel IR, element-wise fusion) with its first emitter, WGSL. The WebGPU backend ([GPU plan](desktop-gpu-acceleration.md#phase-1-webgpu-backend-in-the-browser), Phase 1) is built on this.
+3. **Kernel registry and compiler (done for `"js"`; WebGPU parts open):** the backend interface, kernel selection, lowering, memory plan, graph serialization and hashing, compile cache, `model.plan()`, conformance suite; the kernel generator (kernel IR, element-wise fusion) with its first emitter, WGSL. The WebGPU backend ([GPU plan](desktop-gpu-acceleration.md#phase-1-webgpu-backend-in-the-browser), Phase 1) is built on this.
+   As built:
+   - **Backend interface:** `src/backend/js/index.js` is the first backend module (`name`, `interfaceVersion`, `isAvailable`, `createDevice`). A resource owns a device; device allocations are counted per resource in `gw.memory()`.
+   - **Kernel registry** (`src/backend/kernels.js`): `registerKernel` with `dtypes` (names, or `{ storage, compute, accumulate }`), `requires`, `supports`, `cost` and `create`; selection by lowest cost with ties broken by name; forced kernels through `compile.kernels`. Every reference kernel is registered as a general `"js"` kernel, and `js.matmul.rows` is the first alternative kernel (same additions in the same order as the reference, so the same bits, about twice as fast).
+   - **Executable** (`src/core/runtime/executable.js`): planning when it is created (program, fusion, coverage check), preparation at the first run per batch size (shapes, kernels, memory plan). It replaces the interpreter inside `Model`.
+   - **Program** (`src/core/compiler/program.js`, pipeline step 2): only needed nodes, merged duplicates, constant folding, and removal of ops that do nothing. Only exact simplifications: `x + 0` is kept because it turns -0 into 0, and `-(-x)` is kept for saturating dtypes.
+   - **Fusion** (`src/core/compiler/fusion.js`, step 6) with a **JavaScript emitter** (`src/backend/js/emit.js`). A fused group is described by its member instructions, its inputs and its outputs; this is the kernel IR for element-wise work, and an emitter turns it into source text. The emitter reproduces what storing each intermediate in a typed array does (rounding to float32, wrapping to int8, ...), which is what makes the results exact. Where `new Function` is not allowed (a strict content security policy), fusion is skipped and the reference kernels run.
+   - **Memory plan** (step 10): buffers are assigned by lifetime and reused within a step and across steps; a step allocates once per batch size. Passthrough ops (`reshape`, `stopGradient`) share their input's memory and need no kernel.
+   - **`model.plan()`** lists units with op, layer, kernel, stored and compute dtype, and the step's memory. Nodes record the layer that emitted them (`node.scope`).
+   - **Serialization and hashing** (`src/core/graph/serialize.js`): a graph as JSON-compatible data and back, and a 64-bit fingerprint.
+   - **Measured** on the README model (128 → 128 → 10, batch 32), per training step: 11.8 ms with the interpreter, 2.5 ms compiled (4.6 times faster). Fusion alone gives 2.4 times; the faster `matmul` the rest. The 222 graph nodes of that step become 103 instructions after simplifying and 46 units after fusion.
+   - **Tests** compare compiled steps with the interpreter bit for bit: every element-wise op for every pair of native dtypes, random graphs, the fast `matmul`, and 25 training steps of a model.
+   Still open in this milestone:
+   - **WGSL emitter and the WebGPU backend.** Not started. They cannot be verified without a WebGPU device, and are the next step.
+   - **Lowering** (step 5) has nothing to do yet: composite ops arrive in milestone 4.
+   - **Compile cache:** generated kernels are cached by their source, and prepared plans per batch size, inside the process. Nothing is stored between runs, and the graph hash is not used as a key yet.
+   - **Conformance suite as a public tool:** the comparisons exist as tests (`tests/compiler.test.js`), not yet as something a plugin author can run on their own kernels.
+   - **Fused reductions** (a group that ends in `reduceSum`) and in-place updates are not done.
 4. **Optimization hooks:** composite ops, rewrite rules, fallback policy; storage, compute and accumulation dtypes in kernel declarations, conversions and master weights; scaled quantization (`quantize`, `dequantize`, and the first fused integer op). The narrow dtypes themselves are already implemented.
 5. **Persistence:** `export` and `load` in the native format, with op versions; checkpoints; export to other formats.
 6. **Extension API:** add `ops.define`, `registerKernel` and `registerRewrite` to `index.d.ts`, document them, and version the backend interface. (Custom dtypes are already public through the `gw.dtypes` classes.)

@@ -1,0 +1,121 @@
+// The JavaScript emitter of the kernel generator: turns a fused group of element-wise
+// instructions into one JavaScript function with a single loop.
+//
+// The generated code gives bit-for-bit the results of running the instructions one by one
+// with the reference kernels. The reference stores every intermediate result in a typed
+// array, which rounds it (to float32, say) or wraps it (to int8). The generated code keeps
+// intermediates in local variables, so it applies the same rounding or wrapping explicitly.
+
+import { sameShape, sizeOf } from "../../core/graph/shape.js";
+import { getDType } from "../../core/dtype.js";
+import { broadcastMap } from "../../ops/reference/util.js";
+
+// What storing a number in a typed array of each dtype does to it, as an expression.
+const STORE = {
+    "float64": (e) => e,
+    "float32": (e) => `Math.fround(${e})`,
+    "int32": (e) => `(${e} | 0)`,
+    "int16": (e) => `(${e} << 16 >> 16)`,
+    "int8": (e) => `(${e} << 24 >> 24)`,
+    "uint32": (e) => `(${e} >>> 0)`,
+    "uint16": (e) => `(${e} & 65535)`,
+    "uint8": (e) => `(${e} & 255)`,
+    // Only produced by comparisons, selections between booleans, and casts.
+    "bool": (e) => e
+};
+if (typeof Math.f16round === "function") {
+    STORE.float16 = (e) => `Math.f16round(${e})`;
+}
+
+// The expression of each op, from the expressions of its operands (always plain identifiers).
+const EXPRESSION = {
+    "add": ([a, b]) => `${a} + ${b}`,
+    "sub": ([a, b]) => `${a} - ${b}`,
+    "mul": ([a, b]) => `${a} * ${b}`,
+    "div": ([a, b]) => `${a} / ${b}`,
+    "greater": ([a, b]) => `(${a} > ${b} ? 1 : 0)`,
+    "neg": ([a]) => `-${a}`,
+    "abs": ([a]) => `Math.abs(${a})`,
+    "relu": ([a]) => `(${a} < 0 ? 0 : ${a})`,
+    "sqrt": ([a]) => `Math.sqrt(${a})`,
+    "exp": ([a]) => `Math.exp(${a})`,
+    "log": ([a]) => `Math.log(${a})`,
+    "select": ([condition, a, b]) => `(${condition} ? ${a} : ${b})`,
+    "cast": ([a]) => a
+};
+
+// Generating code needs `new Function`, which a strict content security policy forbids.
+let allowed = null;
+export function canGenerate() {
+    if (allowed === null) {
+        try {
+            allowed = new Function("return 1")() === 1;
+        } catch {
+            allowed = false;
+        }
+    }
+    return allowed;
+}
+
+// True if this emitter has code for an instruction.
+export function canEmit(instruction, program) {
+    const dtype = program.values[instruction.output].dtype;
+    return Object.hasOwn(EXPRESSION, instruction.op) && Object.hasOwn(STORE, dtype) && !getDType(dtype).packed;
+}
+
+// Generated functions, by their source: equal groups share one function.
+const cache = new Map();
+
+/**
+ * Generates the kernel of a fused group for concrete shapes.
+ * - group:  a fused unit (see compiler/fusion.js)
+ * - values: the program's values
+ * - shapes: value index -> concrete shape
+ * Returns { run(inputs, outputs), source }: `inputs` and `outputs` are arrays of typed arrays,
+ * in the order of group.inputs and group.outputs.
+ */
+export function emitElementwise(group, values, shapes) {
+    const resultShape = shapes[group.members[0].output];
+    const count = sizeOf(resultShape);
+    const lines = [];
+    const maps = [];
+    // Value index -> the identifier or expression that reads its element i.
+    const reads = new Map();
+
+    group.inputs.forEach((input, position) => {
+        lines.push(`const in${position} = I[${position}];`);
+        if (sameShape(shapes[input], resultShape)) {
+            reads.set(input, `in${position}[i]`);
+        } else if (sizeOf(shapes[input]) === 1) {
+            // A single value for every element: read once, before the loop.
+            lines.push(`const s${position} = in${position}[0];`);
+            reads.set(input, `s${position}`);
+        } else {
+            // Any other broadcast: an index map says which input element each result element uses.
+            maps[position] = broadcastMap(shapes[input], resultShape);
+            lines.push(`const map${position} = M[${position}];`);
+            reads.set(input, `in${position}[map${position}[i]]`);
+        }
+    });
+    group.outputs.forEach((_, position) => lines.push(`const out${position} = O[${position}];`));
+
+    lines.push("for (let i = 0; i < n; i++) {");
+    for (const member of group.members) {
+        const dtype = values[member.output].dtype;
+        let expression = EXPRESSION[member.op](member.inputs.map((input) => reads.get(input)));
+        // A cast to bool is a test, not a rounding.
+        expression = member.op === "cast" && dtype === "bool" ? `(${expression} !== 0 ? 1 : 0)` : STORE[dtype](expression);
+        lines.push(`    const v${member.output} = ${expression};`);
+        reads.set(member.output, `v${member.output}`);
+    }
+    group.outputs.forEach((output, position) => lines.push(`    out${position}[i] = v${output};`));
+    lines.push("}");
+
+    const source = lines.join("\n");
+    let kernel = cache.get(source);
+    if (!kernel) {
+        kernel = new Function("I", "M", "O", "n", `"use strict";\n${source}`);
+        cache.set(source, kernel);
+    }
+    return { "run": (inputs, outputs) => kernel(inputs, maps, outputs, count), source };
+}

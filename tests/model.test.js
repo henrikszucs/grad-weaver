@@ -534,7 +534,6 @@ test("what is not implemented yet says so", async () => {
     });
     await assert.rejects(model.export(() => {}), /Model.export\(\) is not implemented yet/);
     await assert.rejects(model.loadWeights(new Uint8Array(0)), /not implemented yet/);
-    assert.throws(() => model.plan(), /not implemented yet/);
     await assert.rejects(gw.model.load(new Uint8Array(0)), /not implemented yet/);
     assert.throws(() => gw.backend.createChannel({}), /not implemented yet/);
     assert.throws(() => new gw.backend.Channel({}), /not implemented yet/);
@@ -550,6 +549,14 @@ test("what is not implemented yet says so", async () => {
         "optimizer": new gw.optimizers.Adam(),
         "resources": ["first", "second"]
     }), /several resources is not implemented yet/);
+    const three = new Input({ "shape": [1] });
+    await assert.rejects(gw.model.create({
+        "inputs": [three],
+        "outputs": [new Dense({ "units": 1 }).connect(three)],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.Adam(),
+        "compile": { "precision": "float16" }
+    }), /compile option "precision" is not implemented yet/);
     await gw.backend.removeResource("first");
     await gw.backend.removeResource("second");
 });

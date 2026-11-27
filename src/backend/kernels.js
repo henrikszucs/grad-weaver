@@ -1,0 +1,134 @@
+// Kernel registry. A kernel is one backend's implementation of one op; an op can have several
+// kernels, even on the same backend, and the compiler picks one per node.
+// See "Kernel registry" in docs/plans/core-architecture.md.
+
+import { getDType } from "../core/dtype.js";
+import { getOp } from "../ops/registry.js";
+
+// backend -> op -> [kernel]
+const registry = new Map();
+const names = new Set();
+
+// A dtype entry of a kernel: what it takes as stored, and what it calculates and sums in.
+// A plain name means the kernel calculates natively in that dtype.
+function dtypeEntry(entry) {
+    if (typeof entry === "string") {
+        const name = getDType(entry).name;
+        return { "storage": name, "compute": name, "accumulate": name };
+    }
+    const storage = getDType(entry.storage).name;
+    const compute = getDType(entry.compute ?? storage).name;
+    return { storage, compute, "accumulate": getDType(entry.accumulate ?? compute).name };
+}
+
+/**
+ * Registers a kernel.
+ * - op, backend: what it implements, and where
+ * - name:     unique, e.g. "webgpu.matmul.tiled"
+ * - version:  raise when the kernel changes (it is part of compile cache keys)
+ * - dtypes:   the result dtypes it handles: names, or { storage, compute, accumulate }.
+ *             Left out: every dtype, calculated in whatever the dtype's host array is.
+ * - requires: device features it needs
+ * - supports(node, device): shape and attribute limits. Left out: a *general* kernel, which
+ *             accepts everything. Every op a backend offers needs one.
+ * - cost(node, device): estimated seconds per call; the lowest wins. Default 1.
+ * - create(node, device): returns { run(inputs, output) }. `inputs` are { data, shape, dtype },
+ *             `output` is the same with `data` being the buffer to write the result into.
+ *             run() may return another array instead; the caller then copies it.
+ */
+export function registerKernel(definition) {
+    const { op, backend, name, version = 1, dtypes, requires = [], supports = null, cost = () => 1, create } = definition;
+    getOp(op);
+    if (typeof backend !== "string" || backend === "") {
+        throw new TypeError("A kernel needs a \"backend\".");
+    }
+    if (typeof name !== "string" || name === "") {
+        throw new TypeError("A kernel needs a non-empty name.");
+    }
+    if (names.has(name)) {
+        throw new Error(`Kernel "${name}" is already registered.`);
+    }
+    if (!Number.isInteger(version) || version < 1) {
+        throw new TypeError(`Kernel "${name}": version must be a positive integer.`);
+    }
+    if (typeof create !== "function") {
+        throw new TypeError(`Kernel "${name}" needs a create(node, device) function.`);
+    }
+    const kernel = Object.freeze({
+        op,
+        backend,
+        name,
+        version,
+        "dtypes": dtypes === undefined ? null : Object.freeze(dtypes.map(dtypeEntry)),
+        "requires": Object.freeze([...requires]),
+        supports,
+        cost,
+        create
+    });
+    names.add(name);
+    const byOp = registry.get(backend) ?? new Map();
+    byOp.set(op, [...(byOp.get(op) ?? []), kernel]);
+    registry.set(backend, byOp);
+    return kernel;
+}
+
+export function listKernels(backend, op) {
+    const byOp = registry.get(backend);
+    if (!byOp) {
+        return [];
+    }
+    return op === undefined ? [...byOp.values()].flat() : (byOp.get(op) ?? []);
+}
+
+// The dtype a kernel calculates in for a result of the given dtype.
+export function computeDType(kernel, dtype) {
+    if (kernel.dtypes) {
+        return kernel.dtypes.find((entry) => entry.storage === dtype).compute;
+    }
+    // Kernels without a dtype list calculate in the dtype's host array: the dtype itself if it
+    // is native, the native type it widens to if it is packed.
+    const resolved = getDType(dtype);
+    return resolved.packed ? resolved.widen : resolved.name;
+}
+
+/**
+ * Picks the kernel for a node: among the kernels of the backend that handle the node's dtype,
+ * whose required features the device has and whose `supports` accepts the node, the one with
+ * the lowest cost. Ties go to the alphabetically first name, so the choice does not depend on
+ * the order in which kernels were registered.
+ * - node:      { op, attrs, inputs: [{ shape, dtype }], output: { shape, dtype } }
+ * - overrides: op -> kernel name, to force a choice (for debugging)
+ */
+export function selectKernel(node, backend, device, overrides = {}) {
+    const all = listKernels(backend, node.op);
+    const candidates = all.filter((kernel) => (kernel.dtypes === null || kernel.dtypes.some((entry) => entry.storage === node.output.dtype))
+        && kernel.requires.every((feature) => device.features.has(feature))
+        && (kernel.supports === null || kernel.supports(node, device)));
+
+    const forced = overrides[node.op];
+    if (forced !== undefined) {
+        const kernel = candidates.find((candidate) => candidate.name === forced);
+        if (!kernel) {
+            throw new Error(`Kernel "${forced}" cannot run op "${node.op}" here. Kernels that can: ${candidates.map((candidate) => candidate.name).join(", ") || "none"}.`);
+        }
+        return kernel;
+    }
+    if (candidates.length === 0) {
+        throw new Error(`Backend "${backend}" has no kernel for op "${node.op}" with dtype ${node.output.dtype}.`);
+    }
+    let best = null;
+    let bestCost = Infinity;
+    for (const kernel of [...candidates].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        const estimate = kernel.cost(node, device);
+        if (estimate < bestCost) {
+            best = kernel;
+            bestCost = estimate;
+        }
+    }
+    return best;
+}
+
+// Names and versions of a backend's kernels: changes whenever the set of kernels changes.
+export function kernelSetVersion(backend) {
+    return listKernels(backend).map((kernel) => `${kernel.name}@${kernel.version}`).sort().join(",");
+}

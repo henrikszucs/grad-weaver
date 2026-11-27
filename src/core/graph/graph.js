@@ -40,6 +40,9 @@ export class Graph {
     variables = new Map();
     // name -> the SymbolicTensor of that graph input
     inputs = new Map();
+    // Recorded on every node added while it is set: the name of the layer (or other part of
+    // a model) that emits the nodes. Lets tools show which layer a node belongs to.
+    scope = null;
 
     addVariable(name, shape, options) {
         if (typeof name !== "string" || name === "") {
@@ -85,6 +88,7 @@ export class Graph {
             "version": op.version,
             "inputs": Object.freeze([...inputs]),
             "attrs": resolved,
+            "scope": this.scope,
             "outputs": null
         };
         node.outputs = Object.freeze(op.outputs.map((_, index) => new SymbolicTensor(

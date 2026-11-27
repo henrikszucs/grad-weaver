@@ -152,7 +152,7 @@ defineOp({
 defineOp({
     "name": "stopGradient",
     "inputs": ["x"],
-    "elementwise": true,
+    "passthrough": true,
     "shape": sameShape,
     "dtype": ([x]) => x,
     "grad": () => [null]

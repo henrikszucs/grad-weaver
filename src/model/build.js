@@ -189,7 +189,13 @@ export function buildModel(options) {
                 originalState.built = true;
             }
 
-            const produced = layer.call(layerInputs, ops, context);
+            graph.scope = layer.name;
+            let produced;
+            try {
+                produced = layer.call(layerInputs, ops, context);
+            } finally {
+                graph.scope = null;
+            }
             const list = Array.isArray(produced) ? produced : [produced];
             if (list.length === 0 || !list.every((value) => value instanceof SymbolicTensor && value.graph === graph)) {
                 throw new TypeError(`Layer "${layer.name}": call() must return a value made with the op builder, or an array of them.`);
@@ -228,7 +234,13 @@ export function buildModel(options) {
 
     // Per output: the loss of every sample, shape [batch].
     const lossesOf = (values) => values.map((value, index) => {
-        const perSample = losses[index].call(targets[index], value, ops);
+        graph.scope = `loss:${losses[index].name}`;
+        let perSample;
+        try {
+            perSample = losses[index].call(targets[index], value, ops);
+        } finally {
+            graph.scope = null;
+        }
         if (!(perSample instanceof SymbolicTensor) || !sameShape(perSample.shape, [BATCH])) {
             throw new RangeError(`Loss "${losses[index].name}" must return one value per sample (shape [batch]).`);
         }
@@ -295,7 +307,9 @@ export function buildModel(options) {
     const updates = trained.map((name, index) => ({ "variable": graph.getVariable(name), "gradient": clipped[index] }));
 
     const learningRate = ops.input(LEARNING_RATE, [], "float32");
+    graph.scope = "optimizer";
     const optimizerAssigns = assignsOf(graph, () => optimizer.apply(graph, ops, updates, learningRate)).assigns;
+    graph.scope = null;
 
     return {
         graph,

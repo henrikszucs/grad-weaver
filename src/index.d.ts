@@ -540,6 +540,8 @@ export namespace model {
     export interface CompileOptions {
         /** Force a kernel for an op, by kernel name. For debugging. */
         kernels?: Record<string, string>;
+        /** `false` turns element-wise fusion off. Results are the same; for debugging. Default: true. */
+        fusion?: boolean;
         /** What to do when a backend lacks an op. Default: "error". */
         fallback?: "error" | `resource:${string}`;
         /** Default float dtype of the model. Default: "float32". */

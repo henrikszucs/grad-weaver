@@ -1,7 +1,7 @@
 // Public gw.model: creating and running models.
 
 import { defaultResource, getResource } from "../backend/registry.js";
-import { run } from "../core/runtime/interpreter.js";
+import { Executable } from "../core/runtime/executable.js";
 import { VariableStore } from "../core/runtime/variables.js";
 import { Tensor, VALUES } from "../core/tensor.js";
 import { BATCHES, Dataset } from "../data/dataset.js";
@@ -23,6 +23,10 @@ export class Model {
     #built;
     #variables;
     #resources;
+    // The compiled steps: train, evaluate, predict and metrics.
+    #steps;
+    // The batch size of the last training step, for plan().
+    #lastBatch = 1;
     #step = 0;
     #disposed = false;
     // Calls on one model run one after the other, in the order they were made.
@@ -32,10 +36,20 @@ export class Model {
     #lastPause = 0;
 
     // Use gw.model.create().
-    constructor(built, resources) {
+    constructor(built, resources, compile = {}) {
         this.#built = built;
         this.#variables = new VariableStore(built.graph);
         this.#resources = resources;
+        // Planning happens here, so a step that cannot be compiled fails in model.create().
+        const { backend, device } = getResource(resources[0]);
+        const options = { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true };
+        const { graph } = built;
+        this.#steps = {
+            "train": new Executable(graph, built.train, options),
+            "evaluate": new Executable(graph, built.evaluate, options),
+            "predict": new Executable(graph, built.predict, options),
+            "metrics": new Executable(graph, { "fetches": built.metricResults }, options)
+        };
     }
 
     /**
@@ -104,13 +118,13 @@ export class Model {
      */
     predict(input) {
         return this.#enqueue(async () => {
-            const { graph, inputNames, predict } = this.#built;
+            const { inputNames } = this.#built;
             const inputs = Array.isArray(input) ? input : [input];
             if (inputs.length !== inputNames.length) {
                 throw new RangeError(`predict() needs ${inputNames.length} input tensor(s), but got ${inputs.length}.`);
             }
             const feeds = Object.fromEntries(inputNames.map((name, index) => [name, inputs[index]]));
-            const outputs = run(graph, { feeds, "fetches": predict.fetches, "variables": this.#variables, "assign": false });
+            const outputs = this.#steps.predict.run({ feeds, "variables": this.#variables });
             return Array.isArray(input) ? outputs : outputs[0];
         });
     }
@@ -124,14 +138,28 @@ export class Model {
         throw notYet("Model.loadWeights()");
     }
 
-    // The compiler's choices per resource: milestone 3.
-    plan() {
-        throw notYet("Model.plan()");
+    /**
+     * Shows what the compiler chose for the training step on a resource (default: the primary
+     * one): for every unit of work its op, the layer it comes from, the kernel, and the dtype
+     * it is stored and calculated in; and the device memory the step needs, in bytes.
+     * The memory is for the batch size of the last training step (1 before any training).
+     */
+    plan(resourceId) {
+        if (this.#disposed) {
+            throw new Error("This model has been disposed.");
+        }
+        if (resourceId !== undefined && !this.#resources.includes(resourceId)) {
+            throw new Error(`This model does not run on resource "${resourceId}". Its resources: ${this.#resources.join(", ")}.`);
+        }
+        return this.#steps.train.plan(this.#lastBatch);
     }
 
     // Frees the model's weights and state. Safe to call more than once.
     dispose() {
         return this.#enqueue(async () => {
+            if (!this.#disposed) {
+                Object.values(this.#steps).forEach((step) => step.dispose());
+            }
             this.#disposed = true;
             this.#variables = null;
         }, { "allowDisposed": true });
@@ -144,13 +172,14 @@ export class Model {
     // One pass over a dataset: an epoch of training, or an evaluation.
     // Resolves to { losses, metrics } (means over all samples), or null if the signal stopped it.
     async #pass(dataset, epoch, training, signal, onBatchEnd) {
-        const { graph, optimizer, inputNames, targetNames, metricResults, metricVariables } = this.#built;
-        const step = training ? this.#built.train : this.#built.evaluate;
+        const { optimizer, inputNames, targetNames, metricVariables } = this.#built;
+        const step = training ? this.#steps.train : this.#steps.evaluate;
+        const lossCount = (training ? this.#built.train : this.#built.evaluate).fetches.length;
 
         // Metrics describe one pass, so their accumulators start from zero.
         metricVariables.forEach((name) => this.#variables.reset(name));
 
-        const sums = step.fetches.map(() => 0);
+        const sums = new Array(lossCount).fill(0);
         let samples = 0;
         let index = 0;
         for await (const batch of dataset[BATCHES](epoch)) {
@@ -171,7 +200,7 @@ export class Model {
                     learningRate = new Tensor([optimizer.learningRateAt(this.#step)], []);
                     feeds[LEARNING_RATE] = learningRate;
                 }
-                losses = this.#values(run(graph, { feeds, "fetches": step.fetches, "variables": this.#variables, "assign": step.assigns }));
+                losses = this.#values(step.run({ feeds, "variables": this.#variables }));
             } catch (error) {
                 throw describeFeedError(error);
             } finally {
@@ -180,6 +209,7 @@ export class Model {
             }
             if (training) {
                 this.#step++;
+                this.#lastBatch = batch.size;
             }
             losses.forEach((sum, position) => {
                 sums[position] += sum;
@@ -189,7 +219,7 @@ export class Model {
             if (onBatchEnd) {
                 await this.#callback(onBatchEnd, index, {
                     "losses": losses.map((sum) => sum / batch.size),
-                    "metrics": this.#metrics(metricResults)
+                    "metrics": this.#metrics()
                 });
             }
             index++;
@@ -205,15 +235,15 @@ export class Model {
         if (samples === 0) {
             throw new Error("The dataset produced no batches. Add data definitions with dataset.add(), and check \"dropRemainder\".");
         }
-        return { "losses": sums.map((sum) => sum / samples), "metrics": this.#metrics(metricResults) };
+        return { "losses": sums.map((sum) => sum / samples), "metrics": this.#metrics() };
     }
 
     // The current value of every metric, from its accumulators.
-    #metrics(metricResults) {
-        if (metricResults.length === 0) {
+    #metrics() {
+        if (this.#built.metricResults.length === 0) {
             return [];
         }
-        return this.#values(run(this.#built.graph, { "fetches": metricResults, "variables": this.#variables, "assign": false }));
+        return this.#values(this.#steps.metrics.run({ "variables": this.#variables }));
     }
 
     // Reads scalar results as numbers and frees their tensors.
@@ -287,6 +317,8 @@ function describeFeedError(error) {
  * - metrics:     default none
  * - lossWeights: one weight per loss. Default 1 for each.
  * - resources:   resource ids. Default: a "js" resource, added if needed.
+ * - compile:     { kernels, fusion }: force a kernel for an op by name, or turn element-wise
+ *                fusion off. For debugging.
  */
 export async function create(options) {
     let resources = options?.resources;
@@ -300,10 +332,13 @@ export async function create(options) {
     if (resources.length > 1) {
         throw notYet("Training on several resources");
     }
-    if (options.compile !== undefined) {
-        throw notYet("The \"compile\" option");
+    const compile = options.compile ?? {};
+    for (const name of Object.keys(compile)) {
+        if (name !== "kernels" && name !== "fusion") {
+            throw notYet(`The compile option "${name}"`);
+        }
     }
-    return new Model(buildModel(options), [...resources]);
+    return new Model(buildModel(options), [...resources], compile);
 }
 
 // Loading a saved model: milestone 5.

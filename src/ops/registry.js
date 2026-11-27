@@ -32,6 +32,8 @@ const ATTRIBUTE_TYPES = {
  * - args:     attribute names that the op builder accepts as positional arguments after the inputs
  * - scalars:  true if the builder turns plain numbers passed as inputs into constants
  * - elementwise: true if each output element depends only on the matching input elements
+ * - passthrough: true if the result has the same elements in the same order as the first
+ *             input (reshape, stopGradient), so that it can share the input's memory
  * - shape(inputShapes, attrs, graph): output shape (an array of shapes unless there is exactly one output)
  * - dtype(inputDTypes, attrs, graph): output dtype name (an array unless there is exactly one output)
  * - grad(ops, inputs, outputs, outputGradients, attrs): emits the ops for the gradient of each
@@ -47,6 +49,7 @@ export function defineOp(definition) {
         args = [],
         scalars = false,
         elementwise = false,
+        passthrough = false,
         shape,
         dtype,
         grad = null
@@ -85,6 +88,7 @@ export function defineOp(definition) {
         "args": Object.freeze([...args]),
         scalars,
         elementwise,
+        passthrough,
         shape,
         dtype,
         grad

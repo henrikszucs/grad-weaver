@@ -93,7 +93,7 @@ export function run(graph, { feeds = {}, fetches = [], variables = null, assign 
 
 // The "assign" nodes that take effect in this run. No variable may be assigned twice:
 // assignments are applied together at the end of the step, so the result would be ambiguous.
-function assignNodes(graph, assign) {
+export function assignNodes(graph, assign) {
     let nodes = [];
     if (assign === true) {
         nodes = graph.nodes.filter((node) => node.op === "assign");
@@ -114,7 +114,7 @@ function assignNodes(graph, assign) {
 }
 
 // The nodes that the fetches and the assignments depend on.
-function neededNodes(fetches, assigned) {
+export function neededNodes(fetches, assigned) {
     const needed = new Set();
     const pending = [...fetches.map((fetch) => fetch.node), ...assigned];
     while (pending.length > 0) {
@@ -128,7 +128,7 @@ function neededNodes(fetches, assigned) {
 }
 
 // The real size of the batch dimension, taken from the fed tensors.
-function batchSize(graph, feeds) {
+export function batchSize(graph, feeds) {
     let batch;
     for (const [name, symbolic] of graph.inputs) {
         const tensor = feeds[name];
@@ -148,7 +148,7 @@ function batchSize(graph, feeds) {
     return batch;
 }
 
-function feedValue(node, tensor) {
+export function feedValue(node, tensor) {
     const { name, shape, dtype } = node.attrs;
     if (!(tensor instanceof Tensor)) {
         throw new TypeError(`Input "${name}" needs a Tensor.`);

@@ -3,11 +3,14 @@
 // resources come with later milestones (see docs/plans/).
 
 import { listDTypes } from "../core/dtype.js";
+import js from "./js/index.js";
 
-// Backends that exist in this version.
-const AVAILABLE = ["js"];
+// The backend modules that exist in this version, by name. Each implements the backend
+// interface (see "Backend interface" in docs/plans/core-architecture.md).
+const BACKENDS = new Map([[js.name, js]]);
+const AVAILABLE = [...BACKENDS.keys()];
 
-// id -> { id, backend }
+// id -> { id, backend, device }
 const resources = new Map();
 let generated = 0;
 
@@ -17,7 +20,7 @@ function notYet(what) {
 
 // True if this runtime can use the backend.
 export async function isAvailable(backend) {
-    return AVAILABLE.includes(backend);
+    return BACKENDS.has(backend) && BACKENDS.get(backend).isAvailable();
 }
 
 /**
@@ -45,19 +48,23 @@ export async function addResource(options = {}) {
         generated++;
         resolved = `${chosen}_${generated}`;
     }
-    resources.set(resolved, { "id": resolved, "backend": chosen });
+    const device = await BACKENDS.get(chosen).createDevice({ "resource": resolved, "device": options.device, "options": options.options });
+    resources.set(resolved, { "id": resolved, "backend": chosen, device });
     return resolved;
 }
 
 // Frees a resource. Models that use it can no longer run.
 export async function removeResource(id) {
-    if (!resources.delete(id)) {
+    const resource = resources.get(id);
+    if (!resource) {
         throw new Error(`Unknown resource "${id}".`);
     }
+    resources.delete(id);
+    resource.device.destroy();
 }
 
 export function listResources() {
-    return [...resources.values()].map(({ id, backend }) => ({ id, backend, "features": [], "dtypes": listDTypes() }));
+    return [...resources.values()].map(({ id, backend, device }) => ({ id, backend, "features": [...device.features], "dtypes": listDTypes() }));
 }
 
 // For the model: the resource with this id.

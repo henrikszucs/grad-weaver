@@ -4,8 +4,10 @@
 // A kernel is `(inputs, attrs, output) => values`:
 // - inputs: [{ data, shape, dtype }] with real (not symbolic) shapes
 // - attrs:  the node's attributes
-// - output: { shape, dtype } of the result
-// - values: a typed array in the host representation of output.dtype
+// - output: { shape, dtype } of the result, and optionally `data`: a typed array of the
+//           right type and length to write the result into (its old contents are garbage)
+// - values: a typed array in the host representation of output.dtype. A kernel that was given
+//           output.data usually returns it, but may return another array (the caller copies).
 // Kernels never change their inputs.
 
 import "../definitions/index.js";
@@ -36,7 +38,7 @@ export function getReferenceKernel(op) {
 }
 
 function allocate(output) {
-    return new (getDType(output.dtype).array)(sizeOf(output.shape));
+    return output.data ?? new (getDType(output.dtype).array)(sizeOf(output.shape));
 }
 
 // --- Element-wise -----------------------------------------------------------------------------

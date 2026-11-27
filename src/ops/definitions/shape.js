@@ -15,6 +15,7 @@ defineOp({
     "inputs": ["x"],
     "attrs": { "shape": { "type": "shape" } },
     "args": ["shape"],
+    "passthrough": true,
     "shape": ([x], { shape }) => {
         const batchStays = batchCount(x) === batchCount(shape)
             && (batchCount(x) === 0 || (batchCount(x) === 1 && x[0] === BATCH && shape[0] === BATCH));

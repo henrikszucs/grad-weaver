@@ -1,17 +1,31 @@
-// Counts live tensors and the bytes they hold, per resource. "host" is JavaScript memory.
-// Backends will report their device allocations here as they are added.
+// Counts live tensors and the bytes in use, per resource. "host" is JavaScript memory held by
+// tensors; a resource id counts what a backend device has allocated for models.
 
 let tensors = 0;
 const bytes = new Map([["host", 0]]);
 
+export function trackBytes(resource, byteLength) {
+    bytes.set(resource, (bytes.get(resource) ?? 0) + byteLength);
+}
+
+export function untrackBytes(resource, byteLength) {
+    const left = (bytes.get(resource) ?? 0) - byteLength;
+    // A resource that holds nothing is not listed (except "host").
+    if (left === 0 && resource !== "host") {
+        bytes.delete(resource);
+    } else {
+        bytes.set(resource, left);
+    }
+}
+
 export function trackTensor(resource, byteLength) {
     tensors++;
-    bytes.set(resource, (bytes.get(resource) ?? 0) + byteLength);
+    trackBytes(resource, byteLength);
 }
 
 export function untrackTensor(resource, byteLength) {
     tensors--;
-    bytes.set(resource, (bytes.get(resource) ?? 0) - byteLength);
+    untrackBytes(resource, byteLength);
 }
 
 // Public gw.memory(): a snapshot, so callers cannot change the counters.
