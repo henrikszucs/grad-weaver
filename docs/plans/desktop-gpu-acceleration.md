@@ -5,17 +5,17 @@
 
 ## Goal
 
-Let GradWeaver train and run models on desktop GPUs (NVIDIA, AMD and others) when it runs outside the browser, in Node.js or Deno. The only user-facing change should be choosing a different `protocol`:
+Let GradWeaver train and run models on desktop GPUs (NVIDIA, AMD and others) when it runs outside the browser, in Node.js or Deno. The only user-facing change should be choosing a different `backend`:
 
 ```js
-await gw.backend.addResource({ "id": "gpu0", "protocol": "webgpu" });
+await gw.backend.addResource({ "id": "gpu0", "backend": "webgpu" });
 ```
 
 ## Constraints
 
 - Browsers cannot reach CUDA or ROCm. Native GPU APIs exist only in a desktop runtime (Node.js, Deno), so every native backend must be optional and must never end up in the browser bundle.
 - No backend exists yet, not even `"js"`. This plan therefore also defines what the core must provide before any GPU backend can be added ([Phase 0](#phase-0-core-prerequisites)).
-- The extension point already exists: `backend.addResource({id, protocol})` registers a resource, and `model.create({resources})` binds a model to resources by id.
+- The extension point already exists: `backend.addResource({id, backend})` registers a resource, and `model.create({resources})` binds a model to resources by id.
 
 ## Options considered
 
@@ -25,7 +25,7 @@ await gw.backend.addResource({ "id": "gpu0", "protocol": "webgpu" });
 | **B.** Node addon wrapping libtorch (PyTorch's C++ library) | NVIDIA (CUDA), AMD (ROCm builds) | Thin binding | Best (cuBLAS, cuDNN, MIOpen) | Multi-GB binaries; CUDA/ROCm version matrix |
 | **C.** Node addon wrapping ggml (the tensor library behind llama.cpp) | NVIDIA, AMD, Vulkan, Metal, SYCL | Thin binding | Good | Built mainly for inference; verify backward-pass op coverage first |
 | **D. (chosen)** Our own kernels, generated at run time (PTX for NVIDIA, HIP C++ for AMD), with no vendor math libraries; see [Phase 3](#phase-3-native-cuda--rocm-with-our-own-kernels) | NVIDIA, AMD | All kernels | Can be the best for our fused ops and dtypes; matching vendor matmul speed is hard | Largest effort; ROCm on Windows lags Linux |
-| **E.** Remote resource: a separate process owns the GPU (e.g. a Python + PyTorch server) | Whatever the server supports | Protocol + server | Good when whole graphs are sent; poor per op | Latency, serialization, securing an exposed endpoint |
+| **E.** Remote resource: another GradWeaver instance owns the GPU and offers it over the network | Whatever the other instance supports | None (protocol only) | Good when whole graphs are sent; poor per op | Latency, serialization, securing an exposed endpoint |
 
 Precedent: `@tensorflow/tfjs-node-gpu` took approach B with TensorFlow's C library. It was last published in January 2025, and keeping up with CUDA versions was a large part of its upkeep. Options B–D are a long-term maintenance commitment.
 
@@ -33,9 +33,10 @@ Precedent: `@tensorflow/tfjs-node-gpu` took approach B with TensorFlow's C libra
 
 Work in phases:
 
-1. Build one WebGPU backend and use it in both the browser and the desktop (option A).
-2. Add our own native CUDA/ROCm backend (option D) once profiling shows WebGPU is the bottleneck for target workloads.
-3. Add the remote resource (E) together with distributed training.
+1. Build the kernel generator and one WebGPU backend, and use the backend in both the browser and the desktop (option A).
+2. Add a WebGL backend as the fallback for browsers without WebGPU.
+3. Add our own native CUDA/ROCm backend (option D) once profiling shows WebGPU is the bottleneck for target workloads.
+4. Add the remote resource (E) together with distributed training.
 
 ## Phase 0: Core prerequisites
 
@@ -62,29 +63,11 @@ JavaScript's garbage collector cannot see GPU memory, so device memory is freed 
 
 ### Backend module interface (internal)
 
-Every backend is a module that implements the same internal interface. Sketch:
-
-```js
-// src/backend/<protocol>/index.js
-export default {
-    "protocol": "webgpu",
-    async isAvailable() { /* true if this runtime can use the backend */ },
-    async createDevice(options) { /* resolves to a Device */ }
-};
-
-// Device:
-//   allocate(shape, dtype) -> handle
-//   write(handle, Float32Array)
-//   read(handle) -> Promise<Float32Array>
-//   free(handle)
-//   compile(graph) -> executable     preferred: whole graph, see below
-//   run(op, inputs, attrs) -> outputs  fallback: single op
-//   destroy()
-```
+Every backend is a module that implements the same internal interface: device creation, byte buffers (allocate, write, read, free), one work submission per step, and teardown. The interface is defined in [core-architecture.md](core-architecture.md#backend-interface).
 
 ### Kernel registry
 
-Each backend registers forward and backward kernels per operation: matmul, convolution, element-wise operations, reductions and activations. If a kernel is missing, `model.create()` fails with a clear error when it compiles the graph, rather than partway through training.
+Each backend registers kernels per op: matmul, convolution, element-wise operations, reductions and activations. Gradients are built from ops, so there are no separate backward kernels; a backend only adds one when it wants a faster backward op. If a kernel is missing, `model.create()` fails with a clear error when it compiles the graph, rather than partway through training.
 
 ### Whole-graph execution
 
@@ -97,22 +80,24 @@ Extend `ResourceOptions` and add a way to remove a resource:
 ```ts
 export interface ResourceOptions {
     id?: string;
-    protocol: string;                   // "js" | "webgpu" | "cuda" | "rocm" | "remote"
+    backend: string;                    // "auto" | "js" | "webgpu" | "webgl" | "cuda" | "rocm" | "remote"
     device?: number | string;           // GPU index or adapter name
-    precision?: "float32" | "float16" | "bfloat16";
     options?: Record<string, unknown>;  // backend-specific settings
 }
 export function removeResource(id: string): Promise<void>;
 ```
 
+A resource does not choose a precision. It reports which dtypes it supports, and the model's `compile.precision` and precision plan decide (see [core-architecture.md](core-architecture.md#data-types)).
+
 `removeResource` is required. The `webgpu` package keeps the Node process alive for as long as a reference to its GPU object exists (see the "Lifetime" note in its README), so the library needs explicit teardown.
 
 ### Loading backends lazily
 
-`addResource` maps each protocol to an `await import(...)`, so a backend's code loads only when someone requests it. Native backends ship as separate npm packages.
+`addResource` maps each backend name to an `await import(...)`, so a backend's code loads only when someone requests it. Native backends ship as separate npm packages.
 
 - Give the browser and Node separate entry points using conditions in the `package.json` `exports` field. Browser bundlers then never see `import("webgpu")` or the native packages.
 - In `src/build.js`, pass `external` to `rollup()` for `webgpu` and `@gradweaver/backend-*`, so they stay runtime imports instead of being bundled.
+- The built-in backends (`"js"`, `"webgpu"`, `"webgl"`, `"remote"`) are part of the single-file bundle. Only their set-up is lazy, so the build keeps producing one file per module format.
 
 ### Conformance tests
 
@@ -122,10 +107,23 @@ One operation-level test suite, using `node:test`, runs against every available 
 
 ## Phase 1: WebGPU backend in the browser
 
-- Write WGSL kernels for every operation in the registry, forward and backward.
+- Build the kernel generator first (kernel IR, element-wise fusion) with a WGSL emitter. It supplies the kernels for element-wise ops, reductions and fused chains. See [core-architecture.md](core-architecture.md#generated-and-hand-tuned-kernels).
+- Hand-tune WGSL kernels for the heavy ops: `matmul` first, convolution when the op catalog adds it.
+- Backward passes are made of the same ops, so they need no kernels of their own.
 - Use optional WebGPU features when the adapter offers them, such as `shader-f16` and subgroups.
 
-**Done when:** the README "Getting started" example trains with `"protocol": "webgpu"` in Chrome, and the conformance suite passes in a browser (for example, driven by Puppeteer).
+**Done when:** the README "Getting started" example trains with `"backend": "webgpu"` in Chrome, and the conformance suite passes in a browser (for example, driven by Puppeteer).
+
+## Phase 1b: WebGL fallback backend
+
+WebGL is a backend of its own (`"backend": "webgl"`): the fast fallback for browsers and devices without WebGPU. Like every backend, it supports training.
+
+- **Target:** WebGL 2 with the `EXT_color_buffer_float` extension (rendering to float textures). `isAvailable()` is false without it, and the application then falls back to `"js"`.
+- **Kernels** are GLSL ES 3.00 fragment shaders: a tensor is a texture, and a kernel draws its output texture, computing one output element per pixel. Most come from the kernel generator through a GLSL emitter; `matmul` and convolution are hand-tuned.
+- **Dtypes:** computes in `float32`; integer and bool tensors use integer textures. Narrow dtypes are storage-only, as the [conversion rules](core-architecture.md#data-types) allow.
+- **Limits to design around:** no compute shaders and no shared memory, so tiled kernels do not apply; texture size limits, so large tensors are folded into 2D; reading results back is slow, so it happens only where the user asks for data.
+
+**Done when:** the README example trains with `"backend": "webgl"` in a browser with WebGPU disabled, and the conformance suite passes there.
 
 ## Phase 2: WebGPU on the desktop
 
@@ -182,8 +180,10 @@ The addon declares the few driver functions it uses itself and loads the driver 
 
 Native kernels are generated at run time for the exact shapes, dtypes and GPU of each graph node; none are precompiled. This is required for native performance: specialized code can fix tile sizes, unroll loops and use the instructions of the actual GPU.
 
+The batch dimension is the exception. By default it stays a run-time argument, so a smaller last batch does not regenerate every kernel. A kernel that gains from a fixed batch size asks for it with `"fixedBatch": true` and is generated once per batch size (see the [kernel registry](core-architecture.md#kernel-registry)).
+
 - **Where it plugs in:** a kernel's `create(node, device)` in the [kernel registry](core-architecture.md#kernel-registry) receives exact shapes, dtypes and device properties. Native backends generate code there instead of loading a prebuilt kernel.
-- **Kernel generator in JavaScript:** a small kernel IR (loops, tiles, loads and stores, math), with one emitter per target: PTX for NVIDIA and HIP C++ for AMD. The addon stays a thin bridge to the driver (allocate, copy, load a module, launch). All kernel logic lives in JavaScript, where it is easy to change and extend.
+- **Kernel generator in JavaScript:** a small kernel IR (loops, tiles, loads and stores, math), with one emitter per target. The generator and its WGSL emitter already exist from Phase 1; this phase adds the PTX emitter for NVIDIA and the HIP C++ emitter for AMD, and extends the IR with what tiled `matmul` and convolution templates need. The addon stays a thin bridge to the driver (allocate, copy, load a module, launch). All kernel logic lives in JavaScript, where it is easy to change and extend.
 - **GPU-specific paths:** emitters use the best instructions the device has, such as tensor-core `mma` instructions on NVIDIA GPUs that have them, or matrix-core instructions on AMD. On older GPUs such as Maxwell they fall back to plain arithmetic.
 - **Compile cost and caching:** compiling a generated kernel takes milliseconds through the NVIDIA driver, and can take around a second through hipRTC. Compiled kernels are cached on disk, keyed by the generated code, the GPU model and the driver or ROCm version. Kernels for a new model are compiled in parallel. The NVIDIA driver also keeps its own cache of compiled PTX.
 
@@ -209,11 +209,52 @@ Native kernels are generated at run time for the exact shapes, dtypes and GPU of
 
 ## Phase 4: Remote resource (with distributed training)
 
-- `"protocol": "remote"`, with the server address in `options.url`. The server owns the GPU.
-- Send compiled graphs and whole batches, and keep weights on the server. Never make one network call per operation.
-- Require authentication before the server accepts connections from anything other than localhost.
+The remote side is always **another GradWeaver instance** (a *peer*), never a different kind of server. Both ends run the same library, so they can compare versions, ops and dtypes directly. How data parallelism and the compatibility check work is in [core-architecture.md](core-architecture.md#multiple-resources); this phase adds the network part.
 
-**Done when:** a browser tab trains a model on a GPU in another machine on the same network.
+**The library does not send or receive data itself.** It contains no sockets, servers or network dependencies. The application opens the connection, with whatever transport it likes (WebSocket, WebRTC, a worker's `postMessage`), and hands each side a *channel*. GradWeaver only produces and consumes messages.
+
+Sketch:
+
+```js
+// A Channel is independent of the transport. The application tells it how to send,
+// and hands it every message that arrives. Messages must arrive complete and in order.
+const channel = new gw.backend.Channel({
+    "send": (bytes) => socket.send(bytes),         // bytes: Uint8Array; may return a Promise
+    "close": () => socket.close(),                 // optional: the library ended the channel
+    "onClose": (reason) => { /* optional */ },
+    "onError": (error) => { /* optional */ }
+});
+socket.onmessage = (event) => channel.receive(event.data);
+socket.onclose = () => channel.close();
+
+// Shortcut for common connection types: a WebSocket (browser, Node or the "ws" package),
+// a Worker or a MessagePort.
+const same = gw.backend.createChannel(socket);
+
+// On the machine with the GPU:
+await gw.backend.addResource({ "id": "gpu0", "backend": "webgpu" });
+gw.backend.offerResources(channel, { "resources": ["gpu0"] });
+
+// On the machine that trains:
+await gw.backend.addResource({
+    "id": "desktop",
+    "backend": "remote",
+    "options": { "channel": channel, "resource": "gpu0" }
+});
+```
+
+- **The channel object:** `send`, `onClose` and `onError` are plain properties, set in the constructor and replaceable later. The application calls `receive(bytes)` for each incoming message and `close(reason?)` when the connection ends.
+- **Flow control:** the library waits for the Promise that `send` returns before sending the next message, so a slow connection is not flooded.
+- **Errors:** a message the library cannot use is reported through `onError` and ends the channel. There is no separate error state: every failure ends in a close.
+- **`createChannel(socket)`** builds the same object for a known connection type. It sets binary mode on a `WebSocket`, and if the socket is still opening it holds messages until it is open.
+- **Handshake:** over the channel, the peers exchange library version, wire protocol version, ops, dtypes and device features. `addResource` fails if the wire protocol versions differ; `model.create()` fails if the peer lacks an op or dtype the model uses, and lists what is missing.
+- **What is sent:** the hardware-neutral graph once, in the saved-model format; the peer compiles it for its own device. Then, per step, a share of the batch one way and gradients the other way, and updated weights back. Never one message per op.
+- **Messages:** a small JSON header followed by raw little-endian bytes, the same layout as the saved-model format, so tensors are not re-encoded.
+- **Security is the application's job.** Whoever opens the connection decides who may connect and whether it is encrypted. The library trusts the channel it is given, and documents that a peer should only be offered to trusted parties.
+- **Closed channel:** treated like a lost device: `fit` rejects with a `ResourceLostError`, and the primary resource keeps the weights.
+- **Testing:** the test suite needs a real connection, so it uses a WebSocket server package (`ws`) as a `devDependency`, and a loopback channel inside one process for fast tests. Neither ships with the library.
+
+**Done when:** a browser tab trains a model on a GPU in another machine on the same network, over a WebSocket the example application opens, and connecting to a peer that lacks one of the model's ops fails with a message that names the op.
 
 ## Testing and CI
 
@@ -244,8 +285,13 @@ Made on 2026-11-27:
 5. **Native backend: our own kernels (option D)**, with no vendor math libraries (cuBLAS, cuDNN, hipBLAS, MIOpen). Reasons: no dependencies, no third-party licences, and full control over kernels, fusions and dtypes. Users need only the GPU driver (NVIDIA) or the ROCm runtime (AMD). Shipped as two packages. See [Phase 3](#phase-3-native-cuda--rocm-with-our-own-kernels).
 6. **Oldest NVIDIA GPUs: Maxwell, including the GeForce 900 series.** On these GPUs, narrow dtypes are storage-only and kernels compute in float32. See [Supported GPUs](#supported-gpus).
 7. **Native kernels are generated at run time**, specialized for exact shapes, dtypes and GPU, because native performance requires it. For NVIDIA we generate PTX, which the driver compiles; for AMD we generate HIP C++ and compile it with hipRTC from the user's ROCm installation. NVIDIA's runtime compiler (NVRTC) is not used, because it comes with the CUDA toolkit rather than the driver. No precompiled kernels ship. See [Kernel generation](#kernel-generation).
+8. **Remote resources are other GradWeaver instances.** No other kind of server is supported, so compatibility is checked by comparing versions, ops and dtypes in a handshake. See [Phase 4](#phase-4-remote-resource-with-distributed-training).
+9. **The library has no networking.** Sending and receiving is the application's job; GradWeaver works over a channel it is given. A WebSocket server is only a test dependency. `createChannel` wraps a connection the application opened; it opens nothing itself.
+13. **The option that selects a backend is named `backend`**, not `protocol`, and `"auto"` picks the fastest local backend available. `"remote"` is the backend for distributed computing.
+10. **WebGL is a backend**, the fast fallback where WebGPU is missing. See [Phase 1b](#phase-1b-webgl-fallback-backend).
+11. **CPU:** `"js"` is the default backend. A WebAssembly backend can be added later as another backend; it is not in focus now.
+12. **Kernels are hybrid:** the heavy ops (`matmul`, convolution, later attention) are hand-tuned per backend; everything else, including fused element-wise chains, comes from one kernel generator with an emitter per backend (WGSL, GLSL, PTX, HIP C++). The generator is built before Phase 1. See [Generated and hand-tuned kernels](core-architecture.md#generated-and-hand-tuned-kernels).
 
 ## Open questions
 
 1. **Oldest AMD GPUs:** which `gfx` targets do we support? The lower bound is whatever current ROCm supports.
-2. **One kernel generator for WebGPU too:** should WebGPU kernels also come from the kernel IR, through a WGSL emitter? That gives one kernel definition for every GPU backend, but means building the generator before Phase 1 instead of in Phase 3.

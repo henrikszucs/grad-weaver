@@ -24,13 +24,14 @@
     "scripts": {
         "build": "node ./src/build.js",
         "test": " node ./tests/test.js",
-        "lint": "eslint ./src/**/*.js",
+        "lint": "eslint .",
         "uninstall": "node ./src/uninstall.js"
     },
     "engines": {
         "node": ">=24.0.0"
     },
     "devDependencies": {
+        "@stylistic/eslint-plugin": "^6.0.1",
         "eslint": "^10.5.0",
         "rollup": "^4.62.1",
         "uglify-js": "^3.19.3"

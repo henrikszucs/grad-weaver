@@ -1,0 +1,34 @@
+// Mock-up: this shows the planned API. The library is not implemented yet, so it does not run.
+//
+// Run this in Node on the machine that has the GPU. It offers the GPU to whoever connects.
+// GradWeaver does no networking itself: this application opens the connection (here with the
+// "ws" package) and decides who may connect.
+
+import { WebSocketServer } from "ws";
+import gw from "gradweaver";
+
+const token = "the secret both machines share";
+
+await gw.backend.addResource({ "id": "gpu0", "backend": "webgpu" });
+
+const server = new WebSocketServer({ "port": 8470 });
+
+server.on("connection", (socket, request) => {
+    // Access control is the application's job.
+    if (new URL(request.url, "ws://localhost").searchParams.get("token") !== token) {
+        socket.close();
+        return;
+    }
+
+    // A Channel works with any transport: tell it how to send, and hand it what arrives.
+    // (For a WebSocket, gw.backend.createChannel(socket) does these steps; see trainer.mjs.)
+    const channel = new gw.backend.Channel({
+        "send": (bytes) => socket.send(bytes),
+        "close": () => socket.close(),
+        "onClose": (reason) => console.log(`peer disconnected: ${reason ?? "connection closed"}`)
+    });
+    socket.on("message", (data) => channel.receive(data));
+    socket.on("close", () => channel.close());
+
+    gw.backend.offerResources(channel, { "resources": ["gpu0"] });
+});

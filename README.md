@@ -1,6 +1,8 @@
-# WebDL
+# GradWeaver
 
 Platform-independent neural network library for training and inference.
+
+> **Status:** early scaffold. The API below is the target; nothing is implemented yet.
 
 ## Features
 - 🚀 Hardware independent (CPU, WebGL, WebGPU)
@@ -12,30 +14,30 @@ Platform-independent neural network library for training and inference.
 ## Installation
 
 ```js
-// Option A: Named exports
-import WebWeaver from "dist/gradweaver.mjs";
+// Option A: ES module
+import gw from "dist/gradweaver.mjs";
 
-// Option B: Default export
-const WebWeaver = require("dist/gradweaver.cjs");
+// Option B: CommonJS
+const gw = require("dist/gradweaver.cjs");
 ```
 
 ## Getting started
 ```js
-import gw from "src/gradweaver.mjs";
+import gw from "dist/gradweaver.mjs";
 
-// Add backend
+// Add backend (optional: without it, models run on the built-in "js" CPU backend)
 await gw.backend.addResource({
     "id": "cpu",         // optional, generated if not provided
-    "protocol": "js"
+    "backend": "js"
 });
 
 // Create Layers
 const input = new gw.layers.Flatten({ "shape": [128] });
 
-const dense = new gw.layers.Dense({ 
+const dense = new gw.layers.Dense({
     "units": 128,
     "activation": "relu",
-    "kernelInitializer": gw.initializers.HeNormal()
+    "kernelInitializer": new gw.initializers.HeNormal()
 });
 
 const output = new gw.layers.Dense({ "units": 10 });
@@ -45,7 +47,7 @@ dense.connect(input);
 output.connect(dense);
 
 // Create model
-let myModel = await gw.model.create({
+const myModel = await gw.model.create({
     "inputs": [input],
 
     "outputs": [output],
@@ -53,7 +55,7 @@ let myModel = await gw.model.create({
     "metrics": [new gw.metrics.PSNR()],
     "lossWeights": [1.0],
 
-    "optimizer": gw.optimizers.Adam({
+    "optimizer": new gw.optimizers.Adam({
         "learningRate": 0.001
     }),
     "resources": ["cpu"]
@@ -65,15 +67,15 @@ const trainDataset = new gw.data.Dataset(async (data) => {
     // Handling async data natively
     const xBuffer = await fetch(data.lr).then(r => r.arrayBuffer());
     const yBuffer = await fetch(data.hr).then(r => r.arrayBuffer());
-    
-    // Returning structured Tensors 
+
+    // Returning one sample as structured Tensors (no batch dimension)
     return {
         "x": new gw.data.Tensor(new Float32Array(xBuffer), [128]),
         "y": new gw.data.Tensor(new Float32Array(yBuffer), [10])
     };
 }, {
     "seed": 42,
-    "cacheMemory": 1024 * 1024,
+    "cacheMemory": 1024 * 1024,   // bytes
     "batch": 32,
     "shuffle": true
 });
@@ -100,13 +102,26 @@ await myModel.fit(trainDataset, {
 const logs = await myModel.evaluate(valDataset);
 console.log(`Final evaluation loss: ${logs.losses[0]}, PSNR: ${logs.metrics[0]}`);
 
-// Inference
-const prediction = await myModel.predict(new gw.data.Tensor(..., [1, 128]));
+// Inference (inputs include the batch dimension)
+const prediction = await myModel.predict(new gw.data.Tensor(new Float32Array(128), [1, 128]));
+console.log(await prediction.data());
+prediction.dispose();
 
 // Export model weights and architecture
-await myModel.export((chunck) => {
-    console.log(chunck)
+await myModel.export((chunk, file) => {
+    console.log(file, chunk);
 });
 
-
+// Free the model's memory
+await myModel.dispose();
 ```
+
+## More examples
+
+Mock-ups of the planned API, one topic per file, are in [examples/](examples/):
+
+- [01-getting-started.mjs](examples/01-getting-started.mjs): train, evaluate, predict
+- [02-custom-layers.mjs](examples/02-custom-layers.mjs): custom activation, layers and loss; several inputs and outputs
+- [03-save-load-finetune.mjs](examples/03-save-load-finetune.mjs): save, checkpoint, load, PyTorch export, fine-tuning
+- [04-backends.mjs](examples/04-backends.mjs): choosing a backend, several GPUs, stopping early, device errors
+- [05-distributed/](examples/05-distributed/): training together with a GPU on another machine (WebSocket) or in another process (IPC)

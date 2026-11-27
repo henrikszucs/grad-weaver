@@ -1,0 +1,82 @@
+// Mock-up: this shows the planned API. The library is not implemented yet, so it does not run.
+//
+// Use the fastest backend that is available, train on two GPUs, look at what the compiler
+// chose, stop training early, and handle device errors.
+
+import gw from "gradweaver";
+
+// --- Pick a backend -------------------------------------------------------------------------
+
+// "auto" takes the fastest backend this machine has: a native GPU backend if one is installed,
+// then WebGPU, then WebGL, then the CPU ("js").
+const resource = await gw.backend.addResource({ "backend": "auto" });
+console.log(gw.backend.listResources());   // shows which backend was picked
+
+// To decide yourself, ask first:
+if (!await gw.backend.isAvailable("webgpu")) {
+    console.warn("No WebGPU here; training will be slower.");
+}
+
+// --- The model does not change with the backend ---------------------------------------------
+
+const input = new gw.layers.Input({ "shape": [784] });
+const hidden = new gw.layers.Dense({ "units": 128, "activation": "relu" }).connect(input);
+const output = new gw.layers.Dense({ "units": 10 }).connect(hidden);
+
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam(),
+    "resources": [resource]
+});
+
+// What did the compiler choose for this device, and how much memory will it need?
+const plan = model.plan();
+console.table(plan.nodes);
+console.log(`planned peak memory: ${plan.peakMemory} bytes`);
+
+const dataset = new gw.data.Dataset(async (item) => ({
+    "x": new gw.data.Tensor(item.x, [784]),
+    "y": new gw.data.Tensor(item.y, [10])
+}), { "batch": 64 });
+
+// --- Stop early, and handle device errors ---------------------------------------------------
+
+const stop = new AbortController();
+document.querySelector("#stop")?.addEventListener("click", () => stop.abort());
+
+try {
+    const history = await model.fit(dataset, { "epochs": 100, "signal": stop.signal });
+    console.log(`finished ${history.length} epochs`);
+} catch (error) {
+    if (error instanceof gw.errors.OutOfMemoryError) {
+        console.error(`${error.resource} could not allocate ${error.bytes} bytes; try a smaller batch`);
+    } else if (error instanceof gw.errors.ResourceLostError) {
+        console.error(`lost ${error.resource}; reload the last checkpoint`);
+    } else {
+        throw error;
+    }
+}
+
+// --- Check for leaks, then clean up ---------------------------------------------------------
+
+console.log(gw.memory());   // { tensors: 0, bytes: { host: ..., [resource]: ... } }
+
+await model.dispose();
+await gw.backend.removeResource(resource);
+
+// --- Two GPUs in one machine (Node): each batch is divided between them ---------------------
+
+await gw.backend.addResource({ "id": "gpu0", "backend": "cuda", "device": 0 });
+await gw.backend.addResource({ "id": "gpu1", "backend": "cuda", "device": 1 });
+
+const parallel = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam(),
+    "resources": ["gpu0", "gpu1"]   // the first one applies the weight updates
+});
+await parallel.fit(dataset, { "epochs": 10 });
+await parallel.dispose();
