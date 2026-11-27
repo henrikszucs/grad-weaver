@@ -11,7 +11,7 @@ GradWeaver (formerly "WebDL"; the README heading still uses the old name) is a *
 - `src/build.js` is the only implemented script (see [Build](#build)).
 - `src/losses/`, `src/model/`, `src/ops/` may exist locally as empty directories, but git does not track them until they contain files.
 - `src/icons/` holds the project icons: `icon.svg`, `icon-256.png`, `origin.jpg`.
-- The GitHub repository is `henrikszucs/grad-weaver`; `package.json` metadata points there. There is no `main`, `exports`, or `type` field yet. `engines` says Node >= 14, but the dev tooling needs Node >= 20.19 (ESLint 10; Rollup 4 needs >= 18).
+- The GitHub repository is `henrikszucs/grad-weaver`; `package.json` metadata points there. There is no `main`, `exports`, or `type` field yet. `engines` requires Node >= 24 (the plans rely on `using` declarations and `Float16Array`; ESLint 10 alone would need >= 20.19).
 
 When asked to implement functionality, treat `src/index.d.ts` and the README "Getting started" example as the source of truth for the public API shape (namespaces: `backend`, `layers`, `initializers`, `losses`, `metrics`, `optimizers`, `data`, `model`). Known inconsistencies between them:
 
@@ -29,6 +29,11 @@ npm run uninstall   # node ./src/uninstall.js: currently a no-op (file is empty)
 ```
 
 TypeScript is not a dependency. Check the declarations with `npx -p typescript tsc --noEmit src/index.d.ts` (plain `npx tsc` fetches the deprecated `tsc` package instead). No test runner is set up yet; native `node:test` would need no extra dependency.
+
+## Code style
+
+- JavaScript and TypeScript strings use double quotes (`"`). Use template literals only when interpolating (`${...}`); never use single quotes.
+- Indent with 4 spaces, never tabs. This applies to JS, TS and JSON files, and to code examples in Markdown docs.
 
 ## Build
 

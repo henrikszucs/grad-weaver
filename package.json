@@ -28,7 +28,7 @@
         "uninstall": "node ./src/uninstall.js"
     },
     "engines": {
-        "node": ">=14.0.0"
+        "node": ">=24.0.0"
     },
     "devDependencies": {
         "eslint": "^10.5.0",
