@@ -16,7 +16,7 @@
 import { writeFile } from "node:fs/promises";
 import os from "node:os";
 import gw from "gradweaver";
-import { isDownloaded, load } from "../datasets/index.mjs";
+import { isDownloaded, load } from "../../datasets/index.mjs";
 
 // The steps at the start that are not timed: the first steps compile kernels and plan memory.
 const WARMUP = 10;
