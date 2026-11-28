@@ -1,0 +1,122 @@
+// Diagnostics: what the compiler has to tell about a model on a resource, as a list that code
+// can filter and people can read (model.diagnostics(), and CompileError.diagnostics).
+//
+// Each is { level, code, message, resource, dtype?, computeDType?, storageDType?, ops, layers }:
+// - "error":   the model cannot run there; model.create() rejects with a CompileError that
+//              lists every error.
+// - "warning": it runs, but not as its dtypes suggest: a dtype is calculated in a wider one
+//              (the results are the dtype's, the speed is the wider one's), or work moved to the
+//              host, which costs transfers.
+// - "info":    the same, caused only by built-in parts (losses, metrics, the optimizer), which
+//              keep their small sums in float64. Nothing to do about it.
+//
+// Codes:
+// - "dtype-widened":  calculated in `computeDType` (and stored as `storageDType`, where the
+//                     device says), and rounded back to `dtype` after each op
+// - "dtype-on-host":  the device cannot hold `dtype`, so the work on it runs on the host
+// - "op-on-host":     the device has no kernel for `ops` on `dtype`, so they run on the host
+// - "master-weights": `variables` of `dtype` are kept and trained in `masterDType`, and every
+//                     forward pass uses them rounded to `dtype` (an info)
+// - "kernel-missing", "kernel-not-found", "kernel-not-usable", "kernel-not-applicable": errors
+//                     of kernel selection and of the compile option `kernels`
+//
+// An executable records raw notes ({ code, dtype, computeDType, storageDType, onHost, op,
+// scope }, one per instruction); summarize() merges those of all steps of a model.
+
+import { getDType } from "../dtype.js";
+
+// The scopes of built-in parts. Every other scope is a layer of the user's.
+const isBuiltIn = (scope) => scope === null || scope === "optimizer" || scope.startsWith("loss:") || scope.startsWith("metric:");
+
+const list = (items) => [...items].sort().join(", ");
+
+const LEVELS = ["error", "warning", "info"];
+
+export function compileError(code, message, details = {}) {
+    return { "level": "error", code, message, "ops": [], "layers": [], ...details };
+}
+
+function messageOf(code, { dtype, computeDType, storageDType, onHost, ops }, resource) {
+    switch (code) {
+        case "dtype-widened": {
+            const where = onHost ? `on the host for resource "${resource}"` : `on resource "${resource}"`;
+            const stored = storageDType && storageDType !== computeDType ? `, stored as ${storageDType},` : "";
+            const { kind, packed } = getDType(dtype);
+            // Native integers wrap, packed ones saturate, floats and codebooks round.
+            const back = kind !== "int" ? "rounded" : (packed ? "saturated" : "wrapped");
+            return `${dtype} is not calculated natively ${where}: it is calculated in ${computeDType}${stored} and each result is ${back} back to ${dtype}. The results are ${dtype}'s; the speed is ${computeDType}'s.`;
+        }
+        case "dtype-on-host":
+            return `Resource "${resource}" cannot hold ${dtype}, so the work on it runs on the host (${list(ops)}), and values move between the device and the host.`;
+        default:
+            return `Resource "${resource}" has no kernel for ${list(ops)} on ${dtype}, so it runs on the host, and values move between the device and the host.`;
+    }
+}
+
+// One "master-weights" info per dtype that has variables with master weights.
+function masterWeights(variables, resource) {
+    const byDType = new Map();
+    for (const variable of variables) {
+        const key = `${variable.dtype}|${variable.masterDType}`;
+        byDType.set(key, [...(byDType.get(key) ?? []), variable]);
+    }
+    return [...byDType.values()].map((group) => {
+        const { dtype, masterDType } = group[0];
+        const names = group.map((variable) => variable.name).sort();
+        return {
+            "level": "info",
+            "code": "master-weights",
+            "message": `${names.length === 1 ? "Variable" : "Variables"} ${names.join(", ")} of ${dtype} ${names.length === 1 ? "is" : "are"} kept and trained in ${masterDType}: every forward pass uses ${names.length === 1 ? "it" : "them"} rounded to ${dtype}, and the optimizer updates the ${masterDType} master. evaluate() and predict() with { weights: "master" } measure the masters instead.`,
+            resource,
+            dtype,
+            masterDType,
+            "ops": [],
+            // A layer's variables are named "<layer>/<variable>".
+            "layers": [...new Set(names.map((name) => name.slice(0, Math.max(0, name.lastIndexOf("/")))))].filter(Boolean).sort(),
+            "variables": names
+        };
+    });
+}
+
+/**
+ * Merges the notes of a model's steps into diagnostics for a resource: one per code and dtype
+ * (and compute dtype), with the ops and layers involved, and one per dtype that has variables
+ * with master weights (`masterVariables`). Errors first, then warnings, then infos.
+ */
+export function summarize(notes, resource, masterVariables = []) {
+    const merged = new Map();
+    for (const note of notes) {
+        const key = [note.code, note.dtype, note.computeDType, note.onHost].join("|");
+        if (!merged.has(key)) {
+            merged.set(key, { ...note, "ops": new Set(), "scopes": new Set() });
+        }
+        const entry = merged.get(key);
+        entry.ops.add(note.op);
+        entry.scopes.add(note.scope);
+    }
+    const diagnostics = [...merged.values()].map((entry) => {
+        const { code, dtype, computeDType, storageDType, ops, scopes } = entry;
+        // Work moved for built-in parts alone needs no action.
+        const level = code !== "dtype-widened" && [...scopes].every(isBuiltIn) ? "info" : "warning";
+        const diagnostic = {
+            level,
+            code,
+            "message": messageOf(code, entry, resource),
+            resource,
+            dtype,
+            "ops": [...ops].sort(),
+            "layers": [...scopes].filter((scope) => scope !== null).sort()
+        };
+        if (code === "dtype-widened") {
+            diagnostic.computeDType = computeDType;
+            if (storageDType) {
+                diagnostic.storageDType = storageDType;
+            }
+        }
+        return diagnostic;
+    });
+    diagnostics.push(...masterWeights(masterVariables, resource));
+    const order = (a, b) => (a === b ? 0 : (String(a) < String(b) ? -1 : 1));
+    return diagnostics.sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level)
+        || order(a.code, b.code) || order(a.dtype, b.dtype) || order(a.computeDType, b.computeDType));
+}

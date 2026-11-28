@@ -1,0 +1,762 @@
+// The test cases of the "webgpu" backend, written to run in Node (tests/webgpu.test.js, with the
+// "webgpu" package) and in a browser (tests/browser.test.js, with Playwright) alike: they import
+// only from src/ and use nothing of Node.
+//
+// Results are compared with the interpreter: integers and booleans exactly, floats within float32
+// precision (a GPU adds in another order, and its exp, log and division are accurate to a few
+// units in the last place), narrow floats within a step of their own. Rounding to a narrow dtype
+// must be exactly the host's.
+//
+// Each case is { name, run(devices) }. `devices` is { device, plain }: two devices of the same
+// GPU, the first with every optional feature (so float16 and fp8 are stored in 16 bits where
+// the GPU has "shader-f16"), the second with none (everything in 32 bits).
+
+import gw from "../src/index.js";
+import webgpu from "../src/backend/webgpu/index.js";
+import { layoutOf } from "../src/backend/webgpu/dtypes.js";
+import { getResource } from "../src/backend/registry.js";
+import { summarize } from "../src/core/compiler/diagnostics.js";
+import { getDType } from "../src/core/dtype.js";
+import { BATCH } from "../src/core/graph/batch.js";
+import { createBuilder } from "../src/core/graph/builder.js";
+import { Graph } from "../src/core/graph/graph.js";
+import { Random } from "../src/core/random.js";
+import { Executable } from "../src/core/runtime/executable.js";
+import { run } from "../src/core/runtime/interpreter.js";
+import { DeviceVariableStore, VariableStore } from "../src/core/runtime/variables.js";
+import { Tensor, VALUES } from "../src/core/tensor.js";
+
+const { Codebook } = gw.dtypes;
+
+// Two devices of the GPU, or null where there is none.
+export async function openDevices() {
+    if (!(await webgpu.isAvailable())) {
+        return null;
+    }
+    const device = await webgpu.createDevice({ "resource": "test-gpu" });
+    const plain = await webgpu.createDevice({ "resource": "test-gpu-32", "options": { "features": [] } });
+    return {
+        device,
+        plain,
+        close() {
+            device.destroy();
+            plain.destroy();
+        }
+    };
+}
+
+// --- Checks -----------------------------------------------------------------------------------
+
+function check(condition, message) {
+    if (!condition) {
+        throw new Error(message);
+    }
+}
+
+// Equal for numbers means Object.is: NaN equals NaN, and -0 is not 0.
+function same(actual, expected, label) {
+    const equal = (a, b) => {
+        if (typeof a === "number" || typeof b === "number") {
+            return Object.is(a, b);
+        }
+        if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+            return a === b;
+        }
+        const keys = Object.keys(a);
+        return keys.length === Object.keys(b).length && keys.every((key) => equal(a[key], b[key]));
+    };
+    check(equal(actual, expected), `${label}: ${JSON.stringify(actual)} is not ${JSON.stringify(expected)}`);
+}
+
+async function rejects(promise, test, label) {
+    try {
+        await promise;
+    } catch (error) {
+        check(test(error), `${label}: wrong error: ${error?.message}`);
+        return;
+    }
+    throw new Error(`${label}: did not fail`);
+}
+
+function throws(action, test, label) {
+    try {
+        action();
+    } catch (error) {
+        check(test(error), `${label}: wrong error: ${error?.message}`);
+        return;
+    }
+    throw new Error(`${label}: did not fail`);
+}
+
+// The tolerance of one step of a narrow float, relative (absolute below 1).
+function stepOf(dtype) {
+    const found = layoutOf(dtype);
+    return found?.rounding?.kind === "float" ? 1.01 * 2 ** -found.rounding.mantissaBits : 1e-5;
+}
+
+// True if `actual` agrees with `expected` for the dtype: exactly for integers and booleans,
+// within `tolerance` (relative, or absolute below 1) for floats.
+function agree(actual, expected, dtype, tolerance, label) {
+    check(actual.length === expected.length, `${label}: ${actual.length} values, not ${expected.length}`);
+    const exact = getDType(dtype).kind !== "float";
+    for (let i = 0; i < expected.length; i++) {
+        const [a, e] = [actual[i], expected[i]];
+        const close = (Number.isNaN(a) && Number.isNaN(e)) || a === e
+            || (!exact && Math.abs(a - e) <= tolerance * Math.max(1, Math.abs(e)));
+        check(close, `${label}[${i}]: ${a} is not ${exact ? "" : "close to "}${e}`);
+    }
+}
+
+function newGraph() {
+    const graph = new Graph();
+    return { graph, "ops": createBuilder(graph) };
+}
+
+/**
+ * Runs a step with the interpreter and on a device, twice (the second run reuses the plan), and
+ * checks that results and variables agree. Returns the device's results as plain arrays.
+ * - tolerance: for floats; a number, or a function of the dtype
+ * - exact:     results must be bit for bit the interpreter's (for rounding)
+ */
+async function compare(device, graph, step, feeds = {}, { tolerance = 1e-6, exact = false, ...options } = {}) {
+    const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, dtype ? { dtype } : {})]));
+    const reference = new VariableStore(graph);
+    const compiled = new DeviceVariableStore(graph, device);
+    const executable = new Executable(graph, step, { "backend": "webgpu", device, ...options });
+    const allowed = (dtype) => (typeof tolerance === "function" ? tolerance(dtype) : tolerance);
+    const results = [];
+    try {
+        for (let round = 0; round < 2; round++) {
+            const expected = run(graph, { "feeds": tensors, "fetches": step.fetches ?? [], "variables": reference, "assign": step.assigns ?? [] });
+            const actual = await executable.run({ "feeds": tensors, "variables": compiled });
+            check(actual.length === expected.length, "number of results");
+            actual.forEach((tensor, index) => {
+                same(tensor.shape, expected[index].shape, `shape of fetch ${index}`);
+                check(tensor.dtype === expected[index].dtype, `dtype of fetch ${index}: ${tensor.dtype}`);
+                const label = `fetch ${index} (${tensor.dtype}), round ${round}`;
+                if (exact) {
+                    same(Array.from(tensor[VALUES]), Array.from(expected[index][VALUES]), label);
+                } else {
+                    agree(tensor[VALUES], expected[index][VALUES], tensor.dtype, allowed(tensor.dtype), label);
+                }
+            });
+            for (const [name, variable] of graph.variables) {
+                agree(await compiled.hostData(name), reference.get(name).data, variable.dtype, allowed(variable.dtype), `variable ${name}, round ${round}`);
+            }
+            results.push(actual.map((tensor) => Array.from(tensor[VALUES])));
+            [...actual, ...expected].forEach((tensor) => tensor.dispose());
+        }
+    } finally {
+        executable.dispose();
+        compiled.dispose();
+        Object.values(tensors).forEach((tensor) => tensor.dispose());
+    }
+    return results[0];
+}
+
+// The kernels a step chose, by unit.
+function kernelsOf(device, graph, step, batch = 2) {
+    const executable = new Executable(graph, step, { "backend": "webgpu", device });
+    try {
+        return executable.plan(batch);
+    } finally {
+        executable.dispose();
+    }
+}
+
+// --- Inputs for rounding ----------------------------------------------------------------------
+
+// Float32 numbers that test rounding to a dtype: special values, numbers around its limits, ties
+// (exactly halfway between two of its values) and their neighbours, and random numbers.
+function roundingInputs(dtype) {
+    const random = new Random(5, `rounding ${dtype}`);
+    const values = [0, -0, NaN, Infinity, -Infinity, 1, -1, 0.5, -0.5, 1.5, 2.5, -2.5, 3.5, 0.1, -0.1, 7, 100,
+        300.7, -129.5, 65504, 65519.99, 65520, 70000, 3e9, -3e9, 1e10, 3.4e38, -3.4e38, 1e-3, 1e-5, 6e-8];
+    for (let i = 0; i < 300; i++) {
+        values.push(random.normal() * 2 ** (random.below(48) - 24));
+    }
+    const { rounding } = layoutOf(dtype);
+    const halfway = [];
+    if (rounding?.kind === "float") {
+        const { mantissaBits, smallestPower, max } = rounding;
+        const largestPower = Math.floor(Math.log2(max));
+        // Powers below the smallest one stand for the subnormals.
+        const lowest = smallestPower - 1;
+        for (let i = 0; i < 200; i++) {
+            const power = lowest + random.below(largestPower - lowest + 1);
+            const units = random.below(2 ** (mantissaBits + 1));
+            halfway.push((units + 0.5) * 2 ** (Math.max(power, smallestPower) - mantissaBits));
+        }
+        values.push(max, -max, max * (1 + 2 ** -(mantissaBits + 1)), rounding.smallest, rounding.smallest / 2, rounding.smallest * 1.5);
+    } else if (rounding?.kind === "table") {
+        rounding.levels.slice(1).forEach((level, index) => halfway.push((level + rounding.levels[index]) / 2));
+        values.push(...rounding.levels, ...rounding.thresholds);
+    } else {
+        for (let i = 0; i < 100; i++) {
+            halfway.push(random.below(2 ** 12) - 2 ** 11 + 0.5);
+        }
+    }
+    for (const tie of halfway) {
+        const [tie32] = Float32Array.of(tie);
+        values.push(tie32, -tie32, tie32 * (1 + 2 ** -23), tie32 * (1 - 2 ** -23));
+    }
+    // A GPU may treat float32's own subnormal numbers as zero (WGSL allows it), so they are left
+    // out. This only matters for bfloat16, whose subnormals are float32 subnormals.
+    return Float32Array.from(values).filter((value) => value === 0 || !(Math.abs(value) < 2 ** -126));
+}
+
+const NARROW = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1", "float6_e3m2", "float16_e5m10_ieee",
+    "int8", "uint8", "int16", "uint16", "int4", "uint4", "int13", "uint30"];
+
+// --- Cases ------------------------------------------------------------------------------------
+
+export const cases = [];
+const add = (name, run) => cases.push({ name, run });
+
+add("every element-wise op agrees with the reference, for every dtype the GPU calculates in", async ({ device }) => {
+    const dtypes = ["float32", "int32", "uint32", "bool"];
+    // No NaN or infinities: WGSL does not promise to keep them in arithmetic.
+    const samples = [0, 1, -1, 0.5, -2.75, 3, 7, 127, 128, -129, 255, 256, 65535, 70000, -70000, 0.1, 1e-3, 2 ** 20];
+    const divisors = samples.map((value) => (value === 0 ? 2 : value)).reverse();
+    for (const left of dtypes) {
+        for (const right of dtypes) {
+            const { graph, ops } = newGraph();
+            const a = ops.input("a", [samples.length], left);
+            const b = ops.input("b", [samples.length], right);
+            // Inputs for the ops that need positive or small values, to stay away from NaN and
+            // overflow.
+            const positive = ops.input("positive", [samples.length]);
+            const small = ops.input("small", [samples.length]);
+            const condition = ops.greater(a, b);
+            const fetches = [
+                ops.add(a, b), ops.sub(a, b), ops.mul(a, b), ops.div(a, ops.add(ops.abs(b), 1)), condition,
+                ops.neg(a), ops.abs(a), ops.relu(a), ops.sqrt(positive), ops.exp(small), ops.log(positive),
+                ops.select(condition, a, b), ops.select(condition, 1, b),
+                ...dtypes.map((dtype) => ops.cast(a, dtype)),
+                // Chains, which become one kernel. Float chains agree within float32 precision
+                // (the GPU rounds an integer operand to float32 before it calculates, the host
+                // after), integer chains exactly.
+                ops.mul(ops.add(ops.mul(a, b), a), 0.1),
+                ops.div(ops.sub(a, b), 3),
+                ops.cast(ops.mul(ops.sub(ops.cast(a, "int32"), ops.cast(b, "int32")), 3), "uint32"),
+                ops.neg(ops.abs(ops.sub(ops.cast(a, "int32"), ops.cast(b, "uint32"))))
+            ];
+            const feeds = {
+                "a": [samples, [samples.length], left],
+                "b": [divisors, [samples.length], right],
+                "positive": [samples.map((value) => Math.abs(value) + 0.25), [samples.length]],
+                "small": [samples.map((value) => Math.max(-20, Math.min(20, value))), [samples.length]]
+            };
+            await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5 });
+            await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5, "fusion": false });
+        }
+    }
+});
+
+add("casts convert as typed arrays do, and integer arithmetic wraps exactly", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const floats = ops.input("floats", [10]);
+    const ints = ops.input("ints", [4], "int32");
+    const fetches = [
+        ops.cast(floats, "int32"), ops.cast(floats, "uint32"), ops.cast(floats, "bool"),
+        ops.mul(ints, ints), ops.add(ints, 2 ** 30), ops.neg(ops.cast(ints, "uint32")), ops.abs(ints)
+    ];
+    const results = await compare(device, graph, { fetches }, {
+        // Beyond 2^32 a typed array still wraps; NaN and infinities become 0.
+        "floats": [[-2.75, 2.75, 3e9, -70000.5, 0, 0.25, 1e10, NaN, Infinity, -3e9], [10]],
+        "ints": [[70000, -(2 ** 31), 2 ** 30, -5], [4], "int32"]
+    }, { "exact": true });
+    same(results[0], Array.from(Int32Array.of(-2, 2, 3e9, -70000, 0, 0, 1e10, 0, 0, -3e9)), "to int32");
+    same(results[1], Array.from(Uint32Array.of(-2, 2, 3e9, -70000, 0, 0, 1e10, 0, 0, -3e9)), "to uint32");
+    same(results[2], [1, 1, 1, 1, 0, 1, 1, 1, 1, 1], "to bool");
+    same(results[3], [Math.imul(70000, 70000), 0, 0, 25], "products");
+});
+
+add("rounding to a narrow dtype on the GPU is exactly the host's", async ({ device, plain }) => {
+    const levels = [
+        new Codebook({ "levels": [-1, -0.25, 0, 0.5, 2] }).name,
+        new Codebook({ "levels": [1, -0, -1, 0.75] }).name
+    ];
+    for (const target of [device, plain]) {
+        for (const dtype of [...NARROW, ...levels]) {
+            const inputs = roundingInputs(dtype);
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [inputs.length]);
+            // A cast rounds on the GPU, and its result is read back exactly.
+            const fetches = [ops.cast(x, dtype)];
+            await compare(target, graph, { fetches }, { "x": [inputs, [inputs.length]] }, { "exact": true });
+        }
+    }
+});
+
+add("arithmetic on narrow dtypes agrees with the reference within a step of the dtype", async ({ device, plain }) => {
+    const random = new Random(6, "narrow");
+    const codebook = new Codebook({ "levels": [-2, -1, -0.5, 0, 0.5, 1, 2, 4] }).name;
+    for (const target of [device, plain]) {
+        for (const dtype of [...NARROW, codebook]) {
+            const { graph, ops } = newGraph();
+            const a = ops.input("a", [4, 6], dtype);
+            const b = ops.input("b", [4, 6], dtype);
+            const w = ops.input("w", [6, 3], dtype);
+            const condition = ops.greater(a, b);
+            const fetches = [
+                ops.add(a, b), ops.sub(a, b), ops.mul(a, b), ops.div(a, ops.add(ops.abs(b), 1)), condition,
+                ops.neg(a), ops.abs(a), ops.relu(a), ops.sqrt(ops.abs(a)), ops.select(condition, a, b),
+                ops.cast(a, "float32"), ops.cast(ops.cast(a, "float32"), dtype),
+                ops.matmul(a, w), ops.reduceSum(a, [1]), ops.reduceSum(a), ops.reduceMean(a, [0]), ops.transpose(a)
+            ];
+            const values = (count) => Array.from({ "length": count }, () => (getDType(dtype).kind === "int" ? random.below(9) - 4 : random.normal() * 2));
+            await compare(target, graph, { fetches }, {
+                "a": [values(24), [4, 6], dtype],
+                "b": [values(24), [4, 6], dtype],
+                "w": [values(18), [6, 3], dtype]
+            }, { "tolerance": stepOf });
+        }
+    }
+});
+
+add("narrow dtypes run widened on the GPU; float64 and packed-integer sums on the host", async ({ device, plain }) => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 64], "fp8_e4m3");
+    const counts = ops.input("counts", [BATCH, 64], "int4");
+    const scaled = ops.mul(ops.add(x, x), x);
+    const fetches = [
+        scaled,
+        ops.matmul(ops.transpose(x), x),
+        ops.add(counts, counts),                                // saturates: exact in i32
+        ops.reduceSum(counts, [1]),                             // a sum of many may wrap in i32
+        ops.reduceSum(ops.cast(scaled, "float64"), [1])         // float64
+    ];
+    const plan = kernelsOf(device, graph, { fetches }, 32);
+    const kernel = (op, dtype) => plan.nodes.filter((node) => node.op === op && node.dtype === dtype).map((node) => node.kernel);
+    same(kernel("fused(add, mul)", "fp8_e4m3"), ["webgpu.generated"], "fp8 arithmetic");
+    same(kernel("matmul", "fp8_e4m3"), ["webgpu.matmul.tiled"], "fp8 matmul");
+    check(plan.nodes.find((node) => node.op === "matmul").computeDType === "float32", "fp8 matmul calculates in float32");
+    same(kernel("fused(add)", "int4"), ["webgpu.generated"], "int4 sum of two");
+    same(kernel("reduceSum", "int4"), ["js.reduceSum.reference"], "int4 sum of many");
+    same(kernel("reduceSum", "float64"), ["js.reduceSum.reference"], "float64");
+
+    // Where the GPU has "shader-f16", fp8 takes 16 bits instead of 32.
+    if (device.target.f16) {
+        const narrow = kernelsOf(device, graph, { "fetches": [scaled] }, 32).peakMemory;
+        const wide = kernelsOf(plain, graph, { "fetches": [scaled] }, 32).peakMemory;
+        check(narrow * 2 === wide, `peak memory with f16 ${narrow}, without ${wide}`);
+    }
+
+    const random = new Random(7, "where");
+    for (const target of [device, plain]) {
+        await compare(target, graph, { fetches }, {
+            "x": [Array.from({ "length": 3 * 64 }, () => random.normal()), [3, 64], "fp8_e4m3"],
+            "counts": [Array.from({ "length": 3 * 64 }, () => random.below(16) - 8), [3, 64], "int4"]
+        }, { "tolerance": stepOf });
+    }
+});
+
+add("broadcasting: scalars, rows, columns and the batch dimension", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const matrix = ops.input("matrix", [BATCH, 3]);
+    const row = ops.input("row", [3]);
+    const column = ops.input("column", [BATCH, 1]);
+    const scalar = ops.input("scalar", []);
+    const cube = ops.input("cube", [2, BATCH, 3]);
+    const fetches = [ops.relu(ops.sub(ops.mul(ops.add(matrix, row), column), scalar)), ops.mul(cube, column), ops.add(cube, row)];
+    for (const batch of [1, 2, 5]) {
+        await compare(device, graph, { fetches }, {
+            "matrix": [Array.from({ "length": batch * 3 }, (_, index) => index - 2), [batch, 3]],
+            "row": [[10, 20, 30], [3]],
+            "column": [Array.from({ "length": batch }, (_, index) => index + 1), [batch, 1]],
+            "scalar": [[5], []],
+            "cube": [Array.from({ "length": 2 * batch * 3 }, (_, index) => index * 0.5), [2, batch, 3]]
+        });
+    }
+});
+
+add("matmul: shapes that are not multiples of the tile, the batch dimension, and integers", async ({ device }) => {
+    const random = new Random(3, "matmul");
+    for (const [rows, inner, columns] of [[1, 1, 1], [3, 5, 2], [17, 33, 5], [64, 128, 64], [2, 300, 40], [40, 7, 1]]) {
+        const { graph, ops } = newGraph();
+        const a = ops.input("a", [rows, inner]);
+        const b = ops.input("b", [inner, columns]);
+        await compare(device, graph, { "fetches": [ops.matmul(a, b)] }, {
+            "a": [Array.from({ "length": rows * inner }, () => random.normal()), [rows, inner]],
+            "b": [Array.from({ "length": inner * columns }, () => random.normal()), [inner, columns]]
+        }, { "tolerance": 1e-4 });
+    }
+
+    // Products and sums of 32-bit integers wrap, in any order, so the result is exact.
+    const { graph, ops } = newGraph();
+    const a = ops.input("a", [BATCH, 20], "int32");
+    const b = ops.input("b", [20, 3], "int32");
+    const weights = ops.input("weights", [BATCH, 2]);
+    const product = ops.matmul(a, b);
+    // The gradient form: the batch is the inner dimension.
+    const gradient = ops.matmul(ops.transpose(weights), ops.cast(product, "float32"));
+    await compare(device, graph, { "fetches": [product, gradient] }, {
+        "a": [Array.from({ "length": 5 * 20 }, () => random.below(2 ** 30) - 2 ** 29), [5, 20], "int32"],
+        "b": [Array.from({ "length": 20 * 3 }, () => random.below(2 ** 20)), [20, 3], "int32"],
+        "weights": [Array.from({ "length": 5 * 2 }, () => random.normal() * 1e-9), [5, 2]]
+    }, { "tolerance": 1e-4 });
+});
+
+add("reductions: any axes, kept dimensions, short and long sums", async ({ device }) => {
+    const random = new Random(4, "reduce");
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [4, 5, 6]);
+    const long = ops.input("long", [3, 1000]);
+    const ints = ops.input("ints", [1000], "int32");
+    const flags = ops.input("flags", [7], "bool");
+    const empty = ops.input("empty", [3, 0]);
+    const fetches = [
+        ops.reduceSum(x), ops.reduceSum(x, [0]), ops.reduceSum(x, [1]), ops.reduceSum(x, [2]), ops.reduceSum(x, [0, 2]),
+        ops.reduceSum(x, [1], true), ops.reduceMean(x, [-1]), ops.reduceMean(x),
+        ops.reduceSum(long, [1]), ops.reduceSum(long), ops.reduceMean(long, [1]), ops.reduceSum(long, [0]),
+        ops.reduceSum(ints), ops.reduceMean(ints), ops.reduceSum(flags),
+        // A mean of nothing is NaN.
+        ops.reduceMean(empty, [1]), ops.reduceSum(empty, [1])
+    ];
+    await compare(device, graph, { fetches }, {
+        "x": [Array.from({ "length": 120 }, () => random.normal()), [4, 5, 6]],
+        "long": [Array.from({ "length": 3000 }, () => random.normal()), [3, 1000]],
+        "ints": [Array.from({ "length": 1000 }, () => random.below(2 ** 31)), [1000], "int32"],
+        "flags": [[1, 0, 1, 1, 0, 0, 1], [7], "bool"],
+        "empty": [[], [3, 0]]
+    }, { "tolerance": 1e-4 });
+});
+
+add("transpose and broadcastTo", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [2, 3, 4]);
+    const column = ops.input("column", [3, 1], "int32");
+    const fetches = [
+        ops.transpose(x), ops.transpose(x, [1, 0, 2]), ops.transpose(x, [0, 2, 1]),
+        ops.broadcastTo(column, [2, 3, 4]), ops.broadcastTo(column, [3, 5])
+    ];
+    await compare(device, graph, { fetches }, {
+        "x": [Array.from({ "length": 24 }, (_, index) => index), [2, 3, 4]],
+        "column": [[-1, 0, 7], [3, 1], "int32"]
+    });
+});
+
+add("random element-wise graphs: the GPU agrees with the interpreter", async ({ device }) => {
+    const random = new Random(11, "fuzz");
+    const unary = ["neg", "abs", "relu"];
+    const binary = ["add", "sub", "mul"];
+    for (let trial = 0; trial < 30; trial++) {
+        const { graph, ops } = newGraph();
+        const pool = [ops.input("a", [BATCH, 4]), ops.input("b", [4]), ops.input("c", [BATCH, 1], "int32")];
+        for (let step = 0; step < 12; step++) {
+            const pick = () => pool[random.below(pool.length)];
+            const kind = random.below(5);
+            if (kind === 0) {
+                pool.push(ops[unary[random.below(unary.length)]](pick()));
+            } else if (kind === 1) {
+                pool.push(ops.select(ops.greater(pick(), pick()), pick(), pick()));
+            } else if (kind === 2) {
+                pool.push(ops.reduceSum(pick(), [-1], true));
+            } else {
+                pool.push(ops[binary[random.below(binary.length)]](pick(), random.below(3) === 0 ? random.below(5) - 2 : pick()));
+            }
+        }
+        await compare(device, graph, { "fetches": pool.slice(-4) }, {
+            "a": [Array.from({ "length": 12 }, () => random.normal()), [3, 4]],
+            "b": [Array.from({ "length": 4 }, () => random.normal()), [4]],
+            "c": [[-2, 0, 3], [3, 1], "int32"]
+        }, { "tolerance": 1e-4 });
+    }
+});
+
+add("a group with more inputs than a kernel can bind is split", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const count = device.maxBindings + 4;
+    // With the batch dimension, so that the work is not small enough to stay on the host.
+    const inputs = Array.from({ "length": count }, (_, index) => ops.input(`x${index}`, [BATCH, 3]));
+    const total = inputs.reduce((sum, input) => ops.add(sum, input));
+    const fused = kernelsOf(device, graph, { "fetches": [total] }).nodes.filter((node) => node.op.startsWith("fused"));
+    check(fused.length >= 2, `${fused.length} fused units`);
+    check(fused.every((node) => node.kernel === "webgpu.generated"), "fused units on the GPU");
+    const feeds = Object.fromEntries(inputs.map((_, index) => [`x${index}`, [[index, -index, 0.5], [1, 3]]]));
+    same(await compare(device, graph, { "fetches": [total] }, feeds), [[(count * (count - 1)) / 2, -(count * (count - 1)) / 2, count / 2]], "sum");
+});
+
+add("the device reports invalid work, and allocations it cannot make", async ({ device }) => {
+    // A kernel with a bug in its source is reported when its work is sent, not ignored.
+    device.pipeline("@compute @workgroup_size(1) fn main() { let x: u32 = 1.5; }");
+    await rejects(device.submit(), (error) => /WebGPU reported an error on resource "test-gpu"/.test(error.message), "invalid shader");
+    throws(() => device.allocate(2 ** 50), (error) => error instanceof gw.errors.OutOfMemoryError && error.resource === "test-gpu", "huge allocation");
+    // The device still works.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2]);
+    same(await compare(device, graph, { "fetches": [ops.mul(x, 2)] }, { "x": [[1, 2], [1, 2]] }), [[2, 4]], "afterwards");
+});
+
+add("float64 runs on the host, exactly as the reference, between work on the GPU", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3]);
+    const wide = ops.cast(ops.mul(x, 3), "float64");                       // on the host
+    const back = ops.mul(ops.cast(ops.exp(wide), "float32"), x);          // on the GPU again
+    const fetches = [wide, back, ops.reduceSum(ops.cast(back, "float64"))];
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+    check(kernels.some((kernel) => kernel.startsWith("js.")), kernels.join(", "));
+    check(kernels.some((kernel) => kernel.startsWith("webgpu.")), kernels.join(", "));
+    await compare(device, graph, { fetches }, { "x": [[1.5, -2, 4, 0.25, 7, -10], [2, 3]] });
+});
+
+add("variables on the GPU: reads see the start of the step, and swaps work", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const a = graph.addVariable("a", [40], { "initialValue": Array.from({ "length": 40 }, (_, index) => index) });
+    const b = graph.addVariable("b", [40], { "initialValue": Array.from({ "length": 40 }, (_, index) => -index) });
+    const small = graph.addVariable("small", [2], { "initialValue": [1, 2] });
+    const counter = graph.addVariable("counter", [], { "dtype": "int32" });
+    const narrow = graph.addVariable("narrow", [40], { "dtype": "fp8_e5m2", "initialValue": Array.from({ "length": 40 }, (_, index) => index / 4) });
+    ops.assign(a, ops.read(b));
+    ops.assign(b, ops.add(ops.read(a), 10));
+    ops.assign(small, ops.mul(ops.read(small), ops.reduceSum(ops.read(a))));
+    ops.assign(counter, ops.add(ops.read(counter), 1));
+    // fp8 times a float32 scalar is float32; the cast rounds it back on the GPU.
+    ops.assign(narrow, ops.cast(ops.mul(ops.read(narrow), 1.5), "fp8_e5m2"));
+    const assigns = graph.nodes.filter((node) => node.op === "assign");
+    await compare(device, graph, { "fetches": [ops.read(a), ops.read(b), ops.read(small), ops.read(counter), ops.read(narrow)], assigns });
+});
+
+// The README model with fixed seeds and made-up data, trained on a resource.
+async function trainReadme(resource, { epochs = 3, onBatchEnd } = {}) {
+    const input = new gw.layers.Flatten({ "shape": [128] });
+    const dense = new gw.layers.Dense({ "units": 128, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 7 }) });
+    const output = new gw.layers.Dense({ "units": 10, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 8 }) });
+    dense.connect(input);
+    output.connect(dense);
+    const model = await gw.model.create({
+        "inputs": [input],
+        "outputs": [output],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "metrics": [new gw.metrics.PSNR()],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.001 }),
+        "resources": [resource]
+    });
+    const random = new Random(1, "data");
+    const samples = Array.from({ "length": 100 }, () => {
+        const x = Array.from({ "length": 128 }, () => random.uniform());
+        return { x, "y": Array.from({ "length": 10 }, (_, j) => x.slice(j * 12, j * 12 + 12).reduce((sum, value) => sum + value, 0) / 12) };
+    });
+    const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new Tensor(x, [128]), "y": new Tensor(y, [10]) }), { "batch": 32 });
+    dataset.add(...samples);
+    const callback = onBatchEnd && ((batch) => onBatchEnd(batch, model, dataset));
+    const history = await model.fit(dataset, { epochs, "callbacks": { "onBatchEnd": callback } });
+    const evaluation = await model.evaluate(dataset);
+    const probe = new Tensor(samples.slice(0, 3).flatMap((sample) => sample.x), [3, 128]);
+    const predicted = await model.predict(probe);
+    const prediction = Array.from(await predicted.data());
+    predicted.dispose();
+    probe.dispose();
+    return { model, history, evaluation, prediction };
+}
+
+add("the README model trains on the GPU as on the CPU, waiting for the GPU once per step", async () => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await trainReadme(cpu);
+
+    // Count how often a step sends work and waits for it.
+    const gpuDevice = getResource(gpu).device;
+    let submits = 0;
+    gpuDevice.submit = function submit() {
+        submits++;
+        return Object.getPrototypeOf(this).submit.call(this);
+    };
+    const batches = [];
+    const trained = await trainReadme(gpu, { "onBatchEnd": () => batches.push(submits) });
+    delete gpuDevice.submit;
+
+    // Each training step waits once: at its end, for the loss. The metrics are on the host.
+    batches.forEach((count, index) => check(count === index + 1, `submits after batch ${index}: ${count}`));
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-5, `loss of epoch ${index}`);
+        agree(epoch.metrics.train, reference.history[index].metrics.train, "float64", 1e-5, `PSNR of epoch ${index}`);
+    });
+    agree(trained.evaluation.losses, reference.evaluation.losses, "float64", 1e-5, "evaluated loss");
+    agree(trained.evaluation.metrics, reference.evaluation.metrics, "float64", 1e-5, "evaluated PSNR");
+    agree(trained.prediction, reference.prediction, "float32", 1e-4, "prediction");
+    check(gw.memory().bytes[gpu] > 0, "the model holds GPU memory");
+    check(trained.model.plan().nodes.some((node) => node.kernel === "webgpu.matmul.tiled"), "matmul on the GPU");
+
+    await reference.model.dispose();
+    await trained.model.dispose();
+    // Everything the model had on the GPU is freed.
+    check(gw.memory().bytes[gpu] === undefined, "GPU memory after dispose");
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
+add("calls during training on the GPU change nothing: steps take turns on the device", async () => {
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const plainRun = await trainReadme(gpu);
+    // An evaluation that is not awaited goes on while training does, and a prediction runs
+    // between two steps. Neither trains, so training must come out exactly the same.
+    const pending = [];
+    const busy = await trainReadme(gpu, {
+        "onBatchEnd": async (batch, model, dataset) => {
+            pending.push(model.evaluate(dataset));
+            const probe = new Tensor(new Float32Array(2 * 128).fill(0.5), [2, 128]);
+            (await model.predict(probe)).dispose();
+            probe.dispose();
+        }
+    });
+    const evaluations = await Promise.all(pending);
+    check(evaluations.length === 12, `${evaluations.length} evaluations`);
+    check(evaluations.every((evaluation) => Number.isFinite(evaluation.losses[0]) && Number.isFinite(evaluation.metrics[0])), "finite evaluations");
+    same(busy.history, plainRun.history, "history");
+    same(busy.prediction, plainRun.prediction, "prediction");
+    await plainRun.model.dispose();
+    await busy.model.dispose();
+    check(gw.memory().bytes[gpu] === undefined, "GPU memory after dispose");
+    await gw.backend.removeResource(gpu);
+});
+
+// A Dense layer whose weights are of another dtype, calculated in it.
+class NarrowDense extends gw.layers.Layer {
+    constructor(options) {
+        super(options);
+        this.dtype = options.dtype;
+    }
+
+    build([shape]) {
+        this.weights = this.addVariable("weights", [shape.at(-1), 4], { "dtype": this.dtype, "initializer": new gw.initializers.HeNormal({ "seed": 5 }) });
+    }
+
+    call([x], ops) {
+        return ops.cast(ops.matmul(ops.cast(x, this.dtype), ops.read(this.weights)), "float32");
+    }
+}
+
+// Trains a small model with a NarrowDense layer on "js" and on "webgpu"; returns both losses,
+// both evaluations with the declared and with the master weights, and the GPU model's plan.
+async function trainNarrow(dtype) {
+    const losses = [];
+    const evaluations = [];
+    let plan = null;
+    for (const backend of ["js", "webgpu"]) {
+        const resource = await gw.backend.addResource({ backend });
+        const input = new gw.layers.Input({ "shape": [6] });
+        const hidden = new gw.layers.Dense({ "units": 8, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(input);
+        const narrow = new NarrowDense({ "name": "narrow", dtype }).connect(hidden);
+        const output = new gw.layers.Dense({ "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 9 }) }).connect(narrow);
+        const model = await gw.model.create({
+            "inputs": [input],
+            "outputs": [output],
+            "losses": [new gw.losses.MeanSquaredError()],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async (index) => ({
+            "x": new Tensor(Array.from({ "length": 6 }, (_, j) => Math.sin(index + j)), [6]),
+            "y": new Tensor([Math.cos(index), index % 2], [2])
+        }), { "batch": 8 });
+        dataset.add(...Array.from({ "length": 24 }, (_, index) => index));
+        const history = await model.fit(dataset, { "epochs": 3 });
+        losses.push(history.map((epoch) => epoch.losses.train[0]));
+        evaluations.push({
+            "declared": (await model.evaluate(dataset)).losses[0],
+            "master": (await model.evaluate(dataset, { "weights": "master" })).losses[0]
+        });
+        if (backend === "webgpu") {
+            plan = model.plan();
+        }
+        await model.dispose();
+        await gw.backend.removeResource(resource);
+    }
+    return { "cpu": losses[0], "gpu": losses[1], "evaluations": { "cpu": evaluations[0], "gpu": evaluations[1] }, plan };
+}
+
+add("a float16 layer trains on the GPU, widened", async () => {
+    const { cpu, gpu, plan } = await trainNarrow("float16");
+    check(plan.nodes.some((node) => node.op === "matmul" && node.dtype === "float16" && node.kernel === "webgpu.matmul.tiled"), "float16 matmul on the GPU");
+    // A float32 difference on the GPU can move a float16 value by a step.
+    agree(gpu, cpu, "float64", 1e-2, "losses");
+});
+
+add("an fp8 layer trains on the GPU with float32 master weights, which evaluate() can measure", async () => {
+    const { cpu, gpu, evaluations, plan } = await trainNarrow("fp8_e4m3");
+    // The optimizer updates the float32 master on the GPU; the forward pass rounds it to fp8.
+    check(plan.nodes.some((node) => node.op === "matmul" && node.dtype === "fp8_e4m3" && node.kernel === "webgpu.matmul.tiled"), "fp8 matmul on the GPU");
+    check(!plan.nodes.some((node) => node.layer === "optimizer" && node.dtype === "fp8_e4m3"), "the optimizer works in float32");
+    // A float32 difference on the GPU can move a master across an fp8 tie, so the losses agree
+    // within a few percent; the masters themselves are float32 and agree closely.
+    agree(gpu, cpu, "float64", 5e-2, "losses");
+    agree([evaluations.gpu.declared], [evaluations.cpu.declared], "float64", 5e-2, "declared weights");
+    agree([evaluations.gpu.master], [evaluations.cpu.master], "float64", 5e-2, "master weights");
+    check(evaluations.gpu.master !== evaluations.gpu.declared, "the masters are not the fp8 weights");
+});
+
+add("a float64 layer trains, with that part on the host", async () => {
+    const { cpu, gpu, plan } = await trainNarrow("float64");
+    check(plan.nodes.some((node) => node.op === "matmul" && node.dtype === "float64" && node.kernel.startsWith("js.")), "float64 matmul on the host");
+    agree(gpu, cpu, "float64", 1e-4, "losses");
+});
+
+add("diagnostics tell which dtypes run widened on the GPU, and what runs on the host", async ({ device }) => {
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const modelWith = async (dtype) => {
+        const input = new gw.layers.Input({ "shape": [6] });
+        let last = new gw.layers.Dense({ "units": 8, "name": "hidden" }).connect(input);
+        if (dtype) {
+            last = new NarrowDense({ "name": "narrow", dtype }).connect(last);
+        }
+        return gw.model.create({
+            "inputs": [input],
+            "outputs": [new gw.layers.Dense({ "units": 2 }).connect(last)],
+            "losses": [new gw.losses.MeanSquaredError({ "name": "mse" })],
+            "metrics": [new gw.metrics.PSNR({ "name": "psnr" })],
+            "optimizer": new gw.optimizers.Adam(),
+            "resources": [gpu]
+        });
+    };
+    const summary = (model) => model.diagnostics().map(({ level, code, dtype, computeDType, storageDType }) => [level, code, dtype, computeDType, storageDType].filter(Boolean).join(" "));
+
+    // The built-in loss, metric and optimizer keep small sums in float64, on the host: an info.
+    const plain = await modelWith(null);
+    same(summary(plain), ["info dtype-on-host float64"], "plain model");
+    same(plain.diagnostics()[0].layers, ["loss:mse", "metric:psnr", "optimizer"], "where the float64 comes from");
+    await plain.dispose();
+
+    // fp8 runs on the GPU, calculated in float32 and stored in 16 bits where it can be.
+    const fp8 = await modelWith("fp8_e4m3");
+    const stored = device.target.f16 ? "float16" : "float32";
+    same(summary(fp8), [`warning dtype-widened fp8_e4m3 float32 ${stored}`, "info dtype-on-host float64", "info master-weights fp8_e4m3"], "fp8 model");
+    check(fp8.diagnostics()[0].message.includes("The results are fp8_e4m3's; the speed is float32's."), fp8.diagnostics()[0].message);
+    await fp8.dispose();
+
+    // A float64 layer of the user's own runs on the host: a warning.
+    const wide = await modelWith("float64");
+    same(summary(wide), ["warning dtype-on-host float64"], "float64 model");
+    check(wide.diagnostics()[0].layers.includes("narrow"), "the layer is named");
+    await wide.dispose();
+    await gw.backend.removeResource(gpu);
+
+    // A sum of saturating integers could wrap on the GPU, so it runs on the host.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 8], "int4");
+    const executable = new Executable(graph, { "fetches": [ops.reduceSum(x, [1]), ops.add(x, x)] }, { "backend": "webgpu", device, "resource": "test-gpu" });
+    const notes = summarize(executable.notes, "test-gpu");
+    executable.dispose();
+    // The sum is calculated in float64 on the host, the doubling in int32 on the GPU. (Nodes of a
+    // bare graph come from no layer, so moving them is only an info.)
+    same(notes.map(({ level, code, dtype, computeDType, ops: noted }) => [level, code, dtype, computeDType ?? null, noted]), [
+        ["warning", "dtype-widened", "int4", "float64", ["reduceSum"]],
+        ["warning", "dtype-widened", "int4", "int32", ["add"]],
+        ["info", "op-on-host", "int4", null, ["reduceSum"]]
+    ], "int4 sum");
+});
+
+add("removing the GPU resource during fit() stops it with ResourceLostError", async () => {
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    let removed = false;
+    await rejects(trainReadme(gpu, {
+        "onBatchEnd": async () => {
+            if (!removed) {
+                removed = true;
+                await gw.backend.removeResource(gpu);
+            }
+        }
+    }), (error) => error instanceof gw.errors.ResourceLostError && error.resource === gpu, "fit");
+    check(gw.memory().bytes[gpu] === undefined, "GPU memory after removal");
+});

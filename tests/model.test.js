@@ -564,17 +564,20 @@ test("what is not implemented yet says so", async () => {
 
 test("backend resources", async () => {
     assert.equal(await gw.backend.isAvailable("js"), true);
-    assert.equal(await gw.backend.isAvailable("webgpu"), false);
+    assert.equal(await gw.backend.isAvailable("cuda"), false);
+    // Depends on the machine: a GPU, and in Node the "webgpu" package.
+    const gpu = await gw.backend.isAvailable("webgpu");
 
+    // "auto" takes the fastest backend available.
     const chosen = await gw.backend.addResource({ "backend": "auto" });
     const named = await gw.backend.addResource({ "id": "mine", "backend": "js" });
     assert.equal(named, "mine");
     const listed = gw.backend.listResources();
-    assert.deepEqual(listed.find((resource) => resource.id === chosen).backend, "js");
+    assert.deepEqual(listed.find((resource) => resource.id === chosen).backend, gpu ? "webgpu" : "js");
     assert.ok(listed.find((resource) => resource.id === "mine").dtypes.includes("float32"));
 
     await assert.rejects(gw.backend.addResource({ "id": "mine", "backend": "js" }), /already exists/);
-    await assert.rejects(gw.backend.addResource({ "backend": "cuda" }), /Backend "cuda" is not available. Available backends: js/);
+    await assert.rejects(gw.backend.addResource({ "backend": "cuda" }), /Backend "cuda" is not available. Available backends: (webgpu, )?js\./);
     await assert.rejects(gw.backend.addResource({}), /needs a "backend"/);
     await assert.rejects(gw.backend.removeResource("unknown"), /Unknown resource/);
 

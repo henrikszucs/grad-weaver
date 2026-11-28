@@ -28,9 +28,14 @@ function dependsOn(group, target, seen = new Set()) {
  * Returns the program with its instruction list replaced by *units* in a valid order. A unit
  * is either an instruction as it was, or a fused group:
  * { fused: true, members: [instruction], inputs: [value index], outputs: [value index], scopes }.
- * `canFuse(instruction, program)` says whether the backend can generate code for an instruction.
+ * - canFuse(instruction, program): whether the backend can generate code for an instruction
+ * - keyOf(instruction):            only instructions with the same key share a group (a step
+ *                                  that runs partly on the host and partly on a GPU groups
+ *                                  each side on its own); default: one key for all
+ * - limitOf(key):                  the most inputs and outputs one generated kernel can have;
+ *                                  larger groups are split. Default: no limit.
  */
-export function fuse(program, canFuse) {
+export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Infinity } = {}) {
     const { values, instructions } = program;
 
     // Value -> the group that computes it. Values that come from outside have none.
@@ -39,18 +44,20 @@ export function fuse(program, canFuse) {
 
     for (const instruction of instructions) {
         const fusable = instruction.elementwise && canFuse(instruction, program);
+        const key = keyOf(instruction);
         const inputGroups = instruction.inputs.map((input) => groupOf.get(input)).filter(Boolean);
         let group = null;
         if (fusable) {
-            // Join the group of an input, if that group is fusable, has the same result shape,
-            // and joining cannot create a cycle. A group runs as one unit, so it would be a
-            // cycle if the group came to need a result of a group that needs the group.
+            // Join the group of an input, if that group is fusable, has the same key and result
+            // shape, and joining cannot create a cycle. A group runs as one unit, so it would be
+            // a cycle if the group came to need a result of a group that needs the group.
             group = inputGroups.find((candidate) => candidate.fusable
+                && candidate.key === key
                 && sameShape(candidate.shape, values[instruction.output].shape)
                 && inputGroups.every((other) => other === candidate || !dependsOn(other, candidate))) ?? null;
         }
         if (group === null) {
-            group = { fusable, "shape": values[instruction.output].shape, "members": [], "sources": new Set() };
+            group = { fusable, key, "shape": values[instruction.output].shape, "members": [], "sources": new Set() };
             groups.push(group);
         }
         group.members.push(instruction);
@@ -78,30 +85,59 @@ export function fuse(program, canFuse) {
         }
         placed.add(group);
         group.sources.forEach(place);
-        units.push(unitOf(group, groupOf, escaping));
+        if (group.fusable) {
+            units.push(...splitGroup(group.members, escaping, limitOf(group.key)));
+        } else {
+            units.push(group.members[0]);
+        }
     };
     groups.forEach(place);
 
     return { ...program, "instructions": units };
 }
 
-function unitOf(group, groupOf, escaping) {
-    if (!group.fusable) {
-        return group.members[0];
-    }
+// The fused unit of consecutive members of a group. A value is an output if it leaves the
+// group, or if a member after `members` (one of `later`) reads it.
+function unitOf(members, escaping, later = []) {
+    const produced = new Set(members.map((member) => member.output));
+    const readLater = new Set(later.flatMap((member) => member.inputs));
     const inputs = [];
-    for (const member of group.members) {
+    for (const member of members) {
         for (const input of member.inputs) {
-            if (groupOf.get(input) !== group && !inputs.includes(input)) {
+            if (!produced.has(input) && !inputs.includes(input)) {
                 inputs.push(input);
             }
         }
     }
     return {
         "fused": true,
-        "members": group.members,
+        members,
         inputs,
-        "outputs": group.members.map((member) => member.output).filter((output) => escaping.has(output)),
-        "scopes": [...new Set(group.members.flatMap((member) => member.scopes))]
+        "outputs": members.map((member) => member.output).filter((output) => escaping.has(output) || readLater.has(output)),
+        "scopes": [...new Set(members.flatMap((member) => member.scopes))]
     };
+}
+
+// The fused units of a group: one, or several in a row if one kernel could not bind all the
+// inputs and outputs. Members stay in their order, so each part only reads earlier parts.
+function splitGroup(members, escaping, limit) {
+    const whole = unitOf(members, escaping);
+    if (whole.inputs.length + whole.outputs.length <= limit) {
+        return [whole];
+    }
+    const parts = [];
+    let start = 0;
+    while (start < members.length) {
+        let end = start + 1;
+        const fits = (stop) => {
+            const unit = unitOf(members.slice(start, stop), escaping, members.slice(stop));
+            return unit.inputs.length + unit.outputs.length <= limit;
+        };
+        while (end < members.length && fits(end + 1)) {
+            end++;
+        }
+        parts.push(unitOf(members.slice(start, end), escaping, members.slice(end)));
+        start = end;
+    }
+    return parts;
 }

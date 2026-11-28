@@ -21,7 +21,15 @@ export function createBuilder(graph) {
         return graph.addNode("input", [], { name, shape, dtype })[0];
     };
     builder.constant = (value, shape, dtype) => constant(graph, value, shape, dtype);
-    builder.read = (variable) => graph.addNode("read", [], { "variable": variableName(variable) })[0];
+    // A variable with master weights is read as its master, rounded to the variable's dtype
+    // unless the graph asks for masters. The rounding is a cast, whose gradient passes straight
+    // through to the master.
+    builder.read = (variable) => {
+        const name = variableName(variable);
+        const value = graph.addNode("read", [], { "variable": name })[0];
+        const { dtype, masterDType } = graph.getVariable(name);
+        return dtype === masterDType || graph.masterReads ? value : builder.cast(value, dtype);
+    };
     builder.assign = (variable, value) => {
         graph.addNode("assign", [value], { "variable": variableName(variable) });
     };

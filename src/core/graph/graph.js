@@ -19,13 +19,22 @@ export class SymbolicTensor {
 
 // A named tensor that persists between steps: a weight or other state.
 export class Variable {
-    constructor(name, shape, { dtype = "float32", trainable = true, initializer = null, initialValue = null, seedName = null } = {}) {
+    /**
+     * - dtype:       what the variable is used (and saved) in
+     * - masterDType: what it is kept and trained in, if that is wider: master weights. Reads
+     *                then round the master to `dtype` (see Graph.masterReads). Default: `dtype`.
+     */
+    constructor(name, shape, { dtype = "float32", masterDType = null, trainable = true, initializer = null, initialValue = null, seedName = null } = {}) {
         if (typeof trainable !== "boolean") {
             throw new TypeError(`Variable "${name}": "trainable" must be true or false.`);
         }
         this.name = name;
         this.shape = validateShape(shape);
         this.dtype = getDType(dtype).name;
+        this.masterDType = masterDType === null ? this.dtype : getDType(masterDType).name;
+        if (this.masterDType !== this.dtype && (getDType(this.dtype).kind !== "float" || getDType(this.masterDType).kind !== "float")) {
+            throw new TypeError(`Variable "${name}": master weights are for floats, but the variable is ${this.dtype} and its master ${this.masterDType}.`);
+        }
         this.trainable = trainable;
         // A variable starts from its initializer (see src/initializers/), else from
         // `initialValue` (a typed array or an array of numbers), else from zeros.
@@ -48,6 +57,10 @@ export class Graph {
     // Recorded on every node added while it is set: the name of the layer (or other part of
     // a model) that emits the nodes. Lets tools show which layer a node belongs to.
     scope = null;
+    // What ops.read() gives for a variable with master weights: false (the default) for the
+    // master rounded to the variable's dtype, which is what layers calculate with; true for
+    // the master itself, which is what an optimizer updates.
+    masterReads = false;
 
     addVariable(name, shape, options) {
         if (typeof name !== "string" || name === "") {

@@ -89,7 +89,11 @@ export namespace backend {
         backend: BackendName | "auto";
         /** GPU index or adapter name. */
         device?: number | string;
-        /** Backend-specific settings. For "remote": `{ channel, resource }`. */
+        /**
+         * Backend-specific settings. For "remote": `{ channel, resource }`. For "webgpu":
+         * `{ features }`, the optional WebGPU features to use (default: each one the adapter
+         * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU).
+         */
         options?: Record<string, unknown>;
     }
 
@@ -97,9 +101,13 @@ export namespace backend {
         id: string;
         /** The backend in use; for "auto", the one that was picked. */
         backend: BackendName;
-        /** Device features that kernels can require. */
+        /** Device features that kernels can require, such as "shader-f16". */
         features: string[];
-        /** Data types the device can compute in. */
+        /**
+         * Data types the device calculates in. A narrower dtype runs on the device too, held in
+         * a wider one and rounded back after each op; what no dtype of the device holds exactly
+         * (float64 on a GPU) runs on the host.
+         */
         dtypes: DType[];
     }
 
@@ -338,14 +346,27 @@ export namespace ops {
     export interface Variable {
         readonly name: string;
         readonly shape: Shape;
+        /** The dtype it is used in: what `ops.read` gives in a layer, and what is saved. */
         readonly dtype: DType;
+        /**
+         * The dtype it is kept and trained in. For master weights (a trained variable of a
+         * layer, in a float narrower than float32) "float32", or "float64" for a packed float
+         * that float32 cannot hold; otherwise `dtype`.
+         */
+        readonly masterDType: DType;
         readonly trainable: boolean;
     }
 
     export interface VariableOptions {
         /** Default: zeros. */
         initializer?: initializers.Initializer;
-        /** Default: "float32" in a layer, "float64" in a metric (so that long sums stay accurate). */
+        /**
+         * Default: "float32" in a layer, "float64" in a metric (so that long sums stay
+         * accurate). A trained variable of a layer in a narrower float (float16, fp8, a
+         * codebook, ...) gets master weights: it is kept and updated in float32, and every
+         * read in a layer rounds it to this dtype, so that small updates add up instead of
+         * being rounded away. The gradient passes through that rounding unchanged.
+         */
         dtype?: DTypeLike;
         /**
          * Default: true. Only float variables are trained: an integer or bool variable is
@@ -601,7 +622,7 @@ export namespace optimizers {
     /** One trained variable and the gradient of the loss with respect to it. */
     export interface Update {
         variable: ops.Variable;
-        /** Has the variable's shape. Its dtype is the variable's, or the float a packed dtype widens to. */
+        /** Has the variable's shape and its `masterDType` (float32 for master weights). */
         gradient: ops.SymbolicTensor;
     }
 
@@ -616,7 +637,9 @@ export namespace optimizers {
         /**
          * Custom optimizers: emit the ops of one update, with an `ops.assign` for every
          * variable in `updates` and for the optimizer's own state, which is declared with
-         * `scope.addVariable`. `learningRate` is a "float64" scalar of the graph.
+         * `scope.addVariable`. `learningRate` is a "float64" scalar of the graph. Here
+         * `ops.read(variable)` gives what is kept, the master of a variable with master
+         * weights, and the assigned value must have that dtype (`variable.masterDType`).
          */
         protected apply(
             scope: ops.VariableScope,
@@ -680,6 +703,17 @@ export namespace model {
         metrics: { train: number[]; val: number[] };
     }
 
+    export interface WeightsOptions {
+        /**
+         * Which weights the model calculates with. "declared" (the default): each variable in
+         * its own dtype, as every forward pass uses it and as it is saved; for a variable with
+         * master weights, the master rounded to that dtype. "master": the masters themselves
+         * (`ops.Variable.masterDType`), unrounded. A model without master weights gives the
+         * same results either way.
+         */
+        weights?: "declared" | "master";
+    }
+
     export interface EvaluationLogs {
         losses: number[];
         metrics: number[];
@@ -734,15 +768,72 @@ export namespace model {
         peakMemory: number;
     }
 
+    /**
+     * What a code of a `Diagnostic` means:
+     * - "dtype-widened": `dtype` is calculated in the wider `computeDType` (and stored as
+     *   `storageDType`, where the device says) and each result is brought back to `dtype`:
+     *   the results are `dtype`'s, the speed is `computeDType`'s.
+     * - "dtype-on-host": the device cannot hold `dtype` (float64 on a GPU), so the work on it
+     *   runs on the host, and values move between the device and the host.
+     * - "op-on-host": the device has no kernel for `ops` on `dtype` (on a GPU: their exact
+     *   result could need more than 32 bits on the way), so they run on the host.
+     * - "master-weights" (an info): `variables` of `dtype` are kept and trained in
+     *   `masterDType`, and every forward pass uses them rounded to `dtype`.
+     * - "kernel-missing", "kernel-not-found", "kernel-not-usable", "kernel-not-applicable": the
+     *   errors of kernel selection and of the compile option `kernels`.
+     */
+    export type DiagnosticCode =
+        | "dtype-widened" | "dtype-on-host" | "op-on-host" | "master-weights"
+        | "kernel-missing" | "kernel-not-found" | "kernel-not-usable" | "kernel-not-applicable"
+        | (string & {});
+
+    /** Something the compiler has to tell about a model on a resource. */
+    export interface Diagnostic {
+        /**
+         * "error": the model cannot run there. "warning": it runs, but not as its dtypes
+         * suggest. "info": the same, caused only by built-in parts (losses, metrics and the
+         * optimizer keep small sums in float64), or a choice that needs no action (master
+         * weights).
+         */
+        level: "error" | "warning" | "info";
+        /** Stable, for code that filters; see `DiagnosticCode`. */
+        code: DiagnosticCode;
+        /** One sentence for people. */
+        message: string;
+        resource: string;
+        /** The dtype it is about. */
+        dtype?: DType;
+        /** "dtype-widened": the dtype it is calculated in. */
+        computeDType?: DType;
+        /** "dtype-widened": the dtype the device stores it in, where the device says. */
+        storageDType?: DType;
+        /** "master-weights": the dtype the variables are kept and trained in. */
+        masterDType?: DType;
+        /** "master-weights": the variables. */
+        variables?: string[];
+        /** The ops concerned. */
+        ops: string[];
+        /** Where they come from: layer names, "loss:<name>", "metric:<name>", "optimizer". */
+        layers: string[];
+    }
+
     export class Model {
         /** Use `model.create` or `model.load`. */
         private constructor();
         /** Resolves to one `Logs` entry per finished epoch. */
         fit(dataset: data.Dataset, options: FitOptions): Promise<Logs[]>;
-        evaluate(dataset: data.Dataset): Promise<EvaluationLogs>;
-        /** Inputs include the batch dimension. Pass and receive arrays for several inputs or outputs. */
-        predict(input: data.Tensor): Promise<data.Tensor>;
-        predict(inputs: data.Tensor[]): Promise<data.Tensor[]>;
+        /**
+         * Measures the model on a dataset. With `{ weights: "master" }`, it uses the float32
+         * masters of variables with master weights instead of their rounded values; the
+         * difference shows what the narrow dtypes cost.
+         */
+        evaluate(dataset: data.Dataset, options?: WeightsOptions): Promise<EvaluationLogs>;
+        /**
+         * Inputs include the batch dimension. Pass and receive arrays for several inputs or
+         * outputs. `options` as for `evaluate`.
+         */
+        predict(input: data.Tensor, options?: WeightsOptions): Promise<data.Tensor>;
+        predict(inputs: data.Tensor[], options?: WeightsOptions): Promise<data.Tensor[]>;
         /** Saves the model: architecture and weights. */
         export(callback: ChunkCallback, options?: ExportOptions): Promise<void>;
         /** Copies weights from a saved model into this one, matched by variable name. */
@@ -753,6 +844,14 @@ export namespace model {
          * training step (1 before any training).
          */
         plan(resourceId?: string): Plan;
+        /**
+         * What the compiler has to tell about the model on a resource (default: the primary
+         * one), over all its steps: warnings first, then infos. For example, that fp8_e4m3 is
+         * calculated in float32 there, or that float64 runs on the host of a GPU. A model with
+         * errors is not created: `model.create` rejects with an `errors.CompileError` that
+         * lists them.
+         */
+        diagnostics(resourceId?: string): Diagnostic[];
         /**
          * Frees weights, optimizer state and executables on every resource, and gives the
          * model's layers back for use in another model. Safe to call more than once, and
@@ -772,6 +871,15 @@ export namespace model {
 
 export namespace errors {
     export class GradWeaverError extends Error {}
+
+    /**
+     * `model.create` could not compile the model for a resource. `diagnostics` lists every
+     * problem found in every step, not only the first; the message has one line per error.
+     */
+    export class CompileError extends GradWeaverError {
+        constructor(diagnostics: model.Diagnostic[]);
+        readonly diagnostics: model.Diagnostic[];
+    }
 
     /** A device allocation failed. */
     export class OutOfMemoryError extends GradWeaverError {

@@ -156,12 +156,22 @@ export class Layer {
             throw new Error(`Layer "${original.name}": addVariable() can only be called inside build().`);
         }
         const dtype = getDType(options.dtype ?? "float32");
+        // A frozen layer freezes all of its variables. Only float variables are trained:
+        // a gradient does not exist for integers and booleans.
+        const trainable = original[STATE].trainable && Boolean(options.trainable ?? true) && dtype.kind === "float";
+        // Master weights: a trained variable in a float narrower than float32 is kept and
+        // updated in float32 (float64 for a packed float wider than float32), and every read
+        // rounds it to its own dtype. An update smaller than the gap between two values of the
+        // narrow dtype would otherwise be lost when it is stored.
+        let masterDType = null;
+        if (trainable && dtype.name !== "float32" && dtype.name !== "float64") {
+            masterDType = dtype.packed ? dtype.widen : "float32";
+        }
         return building.graph.addVariable(`${original.name}/${name}`, shape, {
             "dtype": dtype.name,
+            masterDType,
             "initializer": options.initializer ?? null,
-            // A frozen layer freezes all of its variables. Only float variables are trained:
-            // a gradient does not exist for integers and booleans.
-            "trainable": original[STATE].trainable && Boolean(options.trainable ?? true) && dtype.kind === "float",
+            trainable,
             "seedName": `${building.seedName}/${name}`
         });
     }

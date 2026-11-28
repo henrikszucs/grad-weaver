@@ -12,6 +12,8 @@ import { canEmit, canGenerate, emitElementwise } from "./emit.js";
 
 // A "js" device is this process's memory. Buffers are ArrayBuffers.
 class JsDevice {
+    // Kernels read and write host memory directly (see core/runtime/executable.js).
+    hostMemory = true;
     features = new Set();
     #resource;
     #buffers = new Set();

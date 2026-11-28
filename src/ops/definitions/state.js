@@ -51,12 +51,13 @@ defineOp({
     "dtype": (inputs, attrs) => attrs.dtype
 });
 
-// The value a variable had at the start of the step.
+// The value a variable had at the start of the step, as it is kept: for a variable with master
+// weights, the master (the op builder's read() rounds it to the variable's dtype).
 defineOp({
     "name": "read",
     "attrs": { "variable": { "type": "string" } },
     "shape": (inputs, attrs, graph) => graph.getVariable(attrs.variable).shape,
-    "dtype": (inputs, attrs, graph) => graph.getVariable(attrs.variable).dtype
+    "dtype": (inputs, attrs, graph) => graph.getVariable(attrs.variable).masterDType
 });
 
 // Sets a variable. Takes effect when the step ends; a variable may be assigned once per step.
@@ -74,8 +75,9 @@ defineOp({
     },
     "dtype": ([value], attrs, graph) => {
         const variable = graph.getVariable(attrs.variable);
-        if (!sameDType(variable.dtype, value)) {
-            throw new TypeError(`Variable "${variable.name}" has dtype ${variable.dtype}, but the assigned value has dtype ${value}.`);
+        if (!sameDType(variable.masterDType, value)) {
+            const kept = variable.masterDType === variable.dtype ? `has dtype ${variable.dtype}` : `is kept in ${variable.masterDType} (master weights for ${variable.dtype})`;
+            throw new TypeError(`Variable "${variable.name}" ${kept}, but the assigned value has dtype ${value}.`);
         }
         return [];
     }

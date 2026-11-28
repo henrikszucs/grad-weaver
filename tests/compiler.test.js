@@ -9,6 +9,7 @@ import js from "../src/backend/js/index.js";
 import { canGenerate } from "../src/backend/js/emit.js";
 import { listKernels, registerKernel, selectKernel } from "../src/backend/kernels.js";
 import { fuse } from "../src/core/compiler/fusion.js";
+import { DEVICE, HOST, place } from "../src/core/compiler/placement.js";
 import { buildProgram } from "../src/core/compiler/program.js";
 import { BATCH } from "../src/core/graph/batch.js";
 import { deserializeGraph, hashGraph, serializeGraph } from "../src/core/graph/serialize.js";
@@ -18,7 +19,9 @@ import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
 import { buildModel, LEARNING_RATE } from "../src/model/build.js";
-import { newGraph } from "./helpers.js";
+import { assertClose, newGraph } from "./helpers.js";
+
+const { Dataset } = gw.data;
 
 const device = await js.createDevice({ "resource": "test-device" });
 const options = (extra = {}) => ({ "backend": "js", device, ...extra });
@@ -189,8 +192,12 @@ test("fusion never makes two groups wait for each other", () => {
     const e = ops.add(d, a);
     const f = ops.sub(c, e);
     const program = fuse(buildProgram(graph, { "fetches": [f, c, e] }), () => true);
+    assertValidOrder(program);
+    runBoth(graph, { "fetches": [f, c, e] }, { "x": [[0.5, -1, 2], [3]] });
+});
 
-    // The order is valid: every unit comes after the units that make its inputs.
+// True if every unit comes after the units that make its inputs.
+function assertValidOrder(program) {
     const made = new Set(program.values.map((value, index) => (value.kind === "computed" ? null : index)).filter((index) => index !== null));
     for (const unit of program.instructions) {
         for (const input of unit.inputs) {
@@ -198,7 +205,63 @@ test("fusion never makes two groups wait for each other", () => {
         }
         (unit.fused ? unit.members.map((member) => member.output) : [unit.output]).forEach((output) => made.add(output));
     }
-    runBoth(graph, { "fetches": [f, c, e] }, { "x": [[0.5, -1, 2], [3]] });
+}
+
+test("fusion keeps apart what runs in different places, and splits groups to a kernel's limit", () => {
+    const { graph, ops } = newGraph();
+    const inputs = Array.from({ "length": 7 }, (_, index) => ops.input(`x${index}`, [BATCH, 2]));
+    const total = inputs.reduce((sum, input) => ops.add(sum, input));
+    const program = buildProgram(graph, { "fetches": [total] });
+
+    // 7 inputs and 1 output do not fit a kernel that binds 4 buffers: the chain is cut into
+    // parts that do, each passing its sum on to the next.
+    const split = fuse(program, () => true, { "limitOf": () => 4 });
+    assert.equal(split.instructions.length, 3);
+    for (const unit of split.instructions) {
+        assert.ok(unit.fused && unit.inputs.length + unit.outputs.length <= 4);
+    }
+    assert.equal(split.instructions.flatMap((unit) => unit.members).length, 6);
+    assertValidOrder(split);
+
+    // Instructions with different keys (the host and a GPU) never share a group.
+    const keyed = fuse(program, () => true, { "keyOf": (instruction) => (program.instructions.indexOf(instruction) < 2 ? HOST : DEVICE) });
+    assert.deepEqual(keyed.instructions.map((unit) => unit.members.length), [2, 4]);
+    assertValidOrder(keyed);
+});
+
+test("placement: a GPU leaves float64, and small work on values the host has, to the host", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const weights = graph.addVariable("weights", [4, 4]);
+    const moment = graph.addVariable("moment", [4]);
+    const counter = graph.addVariable("counter", [], { "dtype": "int32" });
+    const product = ops.matmul(x, ops.read(weights));
+    const loss = ops.reduceSum(ops.cast(product, "float64"));
+    ops.assign(counter, ops.add(ops.read(counter), 1));
+    ops.assign(moment, ops.add(ops.mul(ops.read(moment), 0.5), ops.reduceSum(product, [0])));
+    const program = buildProgram(graph, { "fetches": [loss], "assigns": graph.nodes.filter((node) => node.op === "assign") });
+
+    const canStore = (dtype) => ["float32", "int32", "uint32", "bool"].includes(dtype);
+    const canRun = (instruction) => [instruction.output, ...instruction.inputs].every((index) => canStore(program.values[index].dtype));
+    const location = place(program, { canRun, canStore });
+    const where = (op, dtype) => program.instructions
+        .map((instruction, position) => (instruction.op === op && program.values[instruction.output].dtype === dtype ? location[position] : null))
+        .filter((found) => found !== null);
+    assert.deepEqual(where("matmul", "float32"), [DEVICE]);
+    // float64, which a GPU cannot hold.
+    assert.deepEqual(where("cast", "float64"), [HOST]);
+    assert.deepEqual(where("reduceSum", "float64"), [HOST]);
+    // A scalar from a small variable and a constant.
+    assert.deepEqual(where("add", "int32"), [HOST]);
+    // The moment is small too, but it is assigned from work on the GPU, so it lives there,
+    // and its update runs there.
+    assert.deepEqual(where("mul", "float32"), [DEVICE]);
+    assert.deepEqual(where("add", "float32"), [DEVICE]);
+    assert.deepEqual(where("reduceSum", "float32"), [DEVICE]);
+
+    // A forced location wins.
+    const forced = place(program, { canRun, canStore, "forced": (instruction) => (instruction.op === "matmul" ? HOST : undefined) });
+    assert.equal(forced[program.instructions.findIndex((instruction) => instruction.op === "matmul")], HOST);
 });
 
 test("generated kernels match the reference bit for bit, for every op and dtype", { "skip": !canGenerate() }, () => {
@@ -536,6 +599,222 @@ test("compile options force a kernel or turn fusion off, without changing result
     const base = { "inputs": [input], "outputs": [new gw.layers.Dense({ "units": 1 }).connect(input)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() };
     // A wrong kernel name fails in model.create(), not at the first training step.
     await assert.rejects(gw.model.create({ ...base, "compile": { "kernels": { "matmul": "js.nope" } } }), /Kernel "js.nope" cannot run op "matmul" on backend "js". Kernels that can: js.matmul.reference, js.matmul.rows/);
+});
+
+// --- Diagnostics ------------------------------------------------------------------------------
+
+test("diagnostics: a packed dtype is calculated in a wider one, and the model says so", async () => {
+    // A layer whose weights and product are fp8.
+    class Fp8Dense extends gw.layers.Layer {
+        build([shape]) {
+            this.weights = this.addVariable("weights", [shape.at(-1), 3], { "dtype": "fp8_e4m3", "initializer": new gw.initializers.HeNormal() });
+        }
+
+        call([x], ops) {
+            return ops.cast(ops.matmul(ops.cast(x, "fp8_e4m3"), ops.read(this.weights)), "float32");
+        }
+    }
+    const input = new gw.layers.Input({ "shape": [4] });
+    const narrow = new Fp8Dense({ "name": "fp8_layer" }).connect(input);
+    const options = { "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() };
+    const model = await gw.model.create({ "inputs": [input], "outputs": [narrow], ...options });
+    const resource = gw.backend.listResources().find((info) => info.backend === "js").id;
+    const [widened, masters] = model.diagnostics();
+    assert.deepEqual(widened, {
+        "level": "warning",
+        "code": "dtype-widened",
+        "message": `fp8_e4m3 is not calculated natively on resource "${resource}": it is calculated in float32 and each result is rounded back to fp8_e4m3. The results are fp8_e4m3's; the speed is float32's.`,
+        resource,
+        "dtype": "fp8_e4m3",
+        "computeDType": "float32",
+        // The optimizer is not among them: it updates the float32 master.
+        "ops": ["cast", "matmul", "transpose"],
+        "layers": ["fp8_layer"]
+    });
+    assert.deepEqual({ ...masters, "message": undefined }, {
+        "level": "info",
+        "code": "master-weights",
+        "message": undefined,
+        resource,
+        "dtype": "fp8_e4m3",
+        "masterDType": "float32",
+        "ops": [],
+        "layers": ["fp8_layer"],
+        "variables": ["fp8_layer/weights"]
+    });
+    assert.match(masters.message, /Variable fp8_layer\/weights of fp8_e4m3 is kept and trained in float32/);
+    assert.equal(model.diagnostics().length, 2);
+    assert.ok(model.plan().nodes.some((node) => node.op === "matmul" && node.dtype === "fp8_e4m3" && node.computeDType === "float32"));
+    assert.throws(() => model.diagnostics("elsewhere"), /does not run on resource "elsewhere"/);
+    await model.dispose();
+    assert.throws(() => model.diagnostics(), /has been disposed/);
+
+    // Packed integers are calculated in doubles on the CPU, so that sums saturate instead of wrapping.
+    const counter = new gw.layers.Input({ "shape": [4] });
+    class Int4Sum extends gw.layers.Layer {
+        call([x], ops) {
+            return ops.cast(ops.reduceSum(ops.cast(x, "int4"), [1], true), "float32");
+        }
+    }
+    const summed = await gw.model.create({ "inputs": [counter], "outputs": [new Int4Sum().connect(counter)], ...options });
+    assert.deepEqual(summed.diagnostics().map(({ code, dtype, computeDType }) => [code, dtype, computeDType]), [["dtype-widened", "int4", "float64"]]);
+    assert.match(summed.diagnostics()[0].message, /each result is saturated back to int4/);
+    await summed.dispose();
+
+    // A model in native dtypes runs as it says: nothing to tell.
+    const plain = new gw.layers.Input({ "shape": [4] });
+    const ordinary = await gw.model.create({ "inputs": [plain], "outputs": [new gw.layers.Dense({ "units": 2 }).connect(plain)], ...options, "metrics": [new gw.metrics.PSNR()] });
+    assert.deepEqual(ordinary.diagnostics(), []);
+    await ordinary.dispose();
+});
+
+// --- Master weights ---------------------------------------------------------------------------
+
+// Starting values of 1.
+class Ones extends gw.initializers.Initializer {
+    initialize(shape) {
+        return new Float32Array(shape.reduce((count, size) => count * size, 1)).fill(1);
+    }
+}
+
+// y = x * factor, with the factor in fp8.
+class Fp8Scale extends gw.layers.Layer {
+    build([shape]) {
+        this.factor = this.addVariable("factor", [shape.at(-1)], { "dtype": "fp8_e4m3", "initializer": new Ones() });
+    }
+
+    call([x], ops) {
+        return ops.mul(x, ops.cast(ops.read(this.factor), "float32"));
+    }
+}
+
+test("master weights: a narrow weight trains in float32, and every forward pass uses it rounded", async () => {
+    const input = new gw.layers.Input({ "shape": [1] });
+    const scale = new Fp8Scale({ "name": "scale" }).connect(input);
+    const model = await gw.model.create({
+        "inputs": [input],
+        "outputs": [scale],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+    });
+    assert.equal(scale.factor.dtype, "fp8_e4m3");
+    assert.equal(scale.factor.masterDType, "float32");
+
+    // The factor starts at 1 and should become 1.2. Adam moves it by about 0.01 per step,
+    // far less than the gap to the next fp8 value (1.125): rounded into fp8 after every step,
+    // the factor would never move.
+    const dataset = new Dataset(async () => ({ "x": new Tensor([1], [1]), "y": new Tensor([1.2], [1]) }), { "batch": 1 });
+    dataset.add(0);
+    using one = new Tensor([1], [1, 1]);
+    const prediction = async (options) => {
+        const output = await model.predict(one, options);
+        const [value] = await output.data();
+        output.dispose();
+        return value;
+    };
+    assert.equal(await prediction(), 1);
+    await model.fit(dataset, { "epochs": 15 });
+    const master = await prediction({ "weights": "master" });
+    const declared = await prediction();
+    assert.ok(master > 1.1 && master < 1.2, `master ${master}`);
+    // The model calculates with the master rounded to fp8.
+    using rounded = new Tensor([master], [1], { "dtype": "fp8_e4m3" });
+    assert.equal(declared, (await rounded.data())[0]);
+    assert.notEqual(declared, 1);
+
+    // evaluate() measures either; the difference is what fp8 costs.
+    const used = await model.evaluate(dataset);
+    const masters = await model.evaluate(dataset, { "weights": "master" });
+    assertClose(used.losses, [(1.2 - declared) ** 2]);
+    assertClose(masters.losses, [(1.2 - master) ** 2]);
+
+    await assert.rejects(model.evaluate(dataset, { "weights": "fp8" }), /"weights" must be "declared" or "master"/);
+    await assert.rejects(model.predict(one, "master"), /The options of predict\(\) must be an object/);
+    await model.dispose();
+});
+
+test("master weights: only for trained narrow floats; the compiled step trains exactly like the interpreter", async () => {
+    class Variables extends gw.layers.Layer {
+        build([shape]) {
+            const size = shape.at(-1);
+            this.half = this.addVariable("half", [size], { "dtype": "float16", "initializer": new Ones() });
+            this.wide = this.addVariable("wide", [size], { "dtype": "float64", "initializer": new Ones() });
+            this.plain = this.addVariable("plain", [size], { "initializer": new Ones() });
+            this.frozen = this.addVariable("frozen", [size], { "dtype": "fp8_e5m2", "trainable": false, "initializer": new Ones() });
+            this.ternary = this.addVariable("ternary", [size], { "dtype": new gw.dtypes.Codebook({ "levels": [-1, 0, 1] }), "initializer": new Ones() });
+        }
+
+        call([x], ops) {
+            const factors = [this.half, this.wide, this.plain, this.frozen, this.ternary].map((variable) => ops.cast(ops.read(variable), "float32"));
+            return factors.reduce((product, factor) => ops.mul(product, factor), x);
+        }
+    }
+    const input = new gw.layers.Input({ "shape": [4] });
+    const layer = new Variables({ "name": "variables" }).connect(input);
+    const built = buildModel({ "inputs": [input], "outputs": [layer], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.05 }) });
+    const { graph, train } = built;
+    // float16 and the codebook get float32 masters; float32 and float64 are wide enough, and a
+    // frozen variable is never updated.
+    assert.deepEqual([layer.half, layer.wide, layer.plain, layer.frozen, layer.ternary].map(({ dtype, masterDType, trainable }) => [dtype, masterDType, trainable]), [
+        ["float16", "float32", true],
+        ["float64", "float64", true],
+        ["float32", "float32", true],
+        ["fp8_e5m2", "fp8_e5m2", false],
+        [layer.ternary.dtype, "float32", true]
+    ]);
+    assert.deepEqual(built.masterVariables.map((variable) => variable.name), ["variables/half", "variables/ternary"]);
+
+    // A saved graph keeps its master weights.
+    const restored = deserializeGraph(serializeGraph(graph));
+    assert.equal(restored.getVariable("variables/half").masterDType, "float32");
+    assert.equal(restored.getVariable("variables/frozen").masterDType, "fp8_e5m2");
+
+    // Bit for bit as the interpreter, and the masters move by less than a step of their dtype.
+    const random = new Random(9, "masters");
+    const reference = new VariableStore(graph);
+    const compiled = new VariableStore(graph);
+    const executable = new Executable(graph, train, options());
+    for (let step = 0; step < 10; step++) {
+        const feeds = {
+            [built.inputNames[0]]: new Tensor(Array.from({ "length": 12 }, () => random.normal()), [3, 4]),
+            [built.targetNames[0]]: new Tensor(Array.from({ "length": 12 }, () => random.normal()), [3, 4]),
+            [LEARNING_RATE]: new Tensor([0.05], [], { "dtype": "float64" })
+        };
+        const expected = run(graph, { feeds, "fetches": train.fetches, "variables": reference, "assign": train.assigns });
+        const actual = executable.run({ feeds, "variables": compiled });
+        assert.deepEqual(actual[0][VALUES], expected[0][VALUES], `loss at step ${step}`);
+        [...expected, ...actual, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
+    }
+    for (const name of graph.variables.keys()) {
+        assert.deepEqual(compiled.get(name).data, reference.get(name).data, name);
+    }
+    executable.dispose();
+    // The masters are float32 and have left the values their dtypes can hold.
+    const half = compiled.get("variables/half").data;
+    assert.ok(half instanceof Float32Array);
+    assert.ok(Array.from(half).some((value) => Math.f16round(value) !== value), Array.from(half).join(", "));
+    assert.deepEqual(Array.from(compiled.get("variables/frozen").data), [1, 1, 1, 1]);
+});
+
+test("a CompileError lists every problem of every step", async () => {
+    const input = new gw.layers.Input({ "shape": [2] });
+    const output = new gw.layers.Dense({ "units": 1 }).connect(input);
+    const options = { "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() };
+    const failure = await gw.model.create({ ...options, "compile": { "kernels": { "matmul": "nope", "reshape": "js.reshape.reference", "add": "js.matmul.rows" } } })
+        .then(() => null, (error) => error);
+    assert.ok(failure instanceof gw.errors.CompileError && failure instanceof gw.errors.GradWeaverError);
+    assert.equal(failure.name, "CompileError");
+    // Each problem once, although the training, evaluation and prediction steps all have it.
+    assert.deepEqual(failure.diagnostics.map(({ level, code, ops }) => [level, code, ops]), [
+        ["error", "kernel-not-found", ["matmul"]],
+        ["error", "kernel-not-applicable", ["reshape"]],
+        ["error", "kernel-not-found", ["add"]]
+    ]);
+    assert.ok(failure.diagnostics.every((diagnostic) => diagnostic.resource === failure.diagnostics[0].resource && typeof diagnostic.resource === "string"));
+    assert.equal(failure.message, failure.diagnostics.map((diagnostic) => diagnostic.message).join("\n"));
+    // The layers are free for another attempt.
+    const model = await gw.model.create(options);
+    await model.dispose();
 });
 
 // --- Serialization ----------------------------------------------------------------------------

@@ -1,0 +1,67 @@
+// Runs the cases of ../webgpu-cases.js in this page, then the library's bundle, and leaves the
+// outcome in `window.outcome` (a Promise) for tests/browser.test.js:
+// { results: [{ name, ok, error, skipped }], f16, adapter }, or { skipped }, or { error }.
+
+import { cases, openDevices } from "../webgpu-cases.js";
+
+const log = (text) => {
+    document.getElementById("log").textContent += `${text}\n`;
+};
+
+// The built library finds WebGPU in a browser and runs a model on it.
+async function bundleCase() {
+    if (!(await fetch("/dist/gradweaver.mjs", { "method": "HEAD" })).ok) {
+        return { "skipped": "dist/ is not built (npm run build)" };
+    }
+    const { "default": gw } = await import("/dist/gradweaver.mjs");
+    if (!(await gw.backend.isAvailable("webgpu"))) {
+        throw new Error("The bundle does not find WebGPU.");
+    }
+    const resource = await gw.backend.addResource({ "backend": "auto" });
+    const backend = gw.backend.listResources().find((info) => info.id === resource).backend;
+    if (backend !== "webgpu") {
+        throw new Error(`"auto" picked ${backend}.`);
+    }
+    const input = new gw.layers.Input({ "shape": [3] });
+    const model = await gw.model.create({
+        "inputs": [input],
+        "outputs": [new gw.layers.Dense({ "units": 2 }).connect(input)],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.Adam(),
+        "resources": [resource]
+    });
+    const probe = new gw.data.Tensor([1, 2, 3, 4, 5, 6], [2, 3]);
+    const output = await model.predict(probe);
+    const values = await output.data();
+    [probe, output].forEach((tensor) => tensor.dispose());
+    await model.dispose();
+    await gw.backend.removeResource(resource);
+    if (values.length !== 4 || !values.every(Number.isFinite)) {
+        throw new Error(`Unexpected prediction: ${Array.from(values)}`);
+    }
+    return null;
+}
+
+async function main() {
+    const devices = await openDevices();
+    if (!devices) {
+        return { "skipped": "no WebGPU adapter in this browser" };
+    }
+    const results = [];
+    for (const { name, run } of [...cases, { "name": "the bundle finds WebGPU and runs a model on it", "run": bundleCase }]) {
+        try {
+            const outcome = await run(devices);
+            results.push({ name, "ok": true, "skipped": outcome?.skipped ?? null });
+            log(`ok: ${name}`);
+        } catch (error) {
+            results.push({ name, "ok": false, "error": String(error?.stack ?? error) });
+            log(`FAILED: ${name}: ${error?.message}`);
+        }
+    }
+    const { f16 } = devices.device.target;
+    devices.close();
+    const info = (await navigator.gpu.requestAdapter())?.info ?? {};
+    return { results, f16, "adapter": [info.vendor, info.architecture, info.description].filter(Boolean).join(" ") };
+}
+
+window.outcome = main().catch((error) => ({ "error": String(error?.stack ?? error) }));

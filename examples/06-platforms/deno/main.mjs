@@ -9,8 +9,8 @@
 import gw from "gradweaver";
 import { mapAsText, trainCircle } from "../shared/demo.mjs";
 
-// Deno has WebGPU built in, so GradWeaver's "webgpu" backend will need nothing more here.
-// Until that backend exists, "auto" picks the CPU ("js").
+// Deno has WebGPU built in, so GradWeaver's "webgpu" backend needs nothing more here: "auto"
+// picks it if Deno finds a GPU, and the CPU ("js") otherwise.
 console.log(`WebGPU in this Deno: ${navigator.gpu ? "yes" : "no"}`);
 const resource = await gw.backend.addResource({ "backend": "auto" });
 const backend = gw.backend.listResources().find((info) => info.id === resource)?.backend;

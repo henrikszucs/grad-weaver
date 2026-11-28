@@ -121,11 +121,12 @@ export class Adam extends Optimizer {
                 ops.mul(ops.div(average, ops.cast(correction1, state)), ops.cast(learningRate, state)),
                 ops.add(ops.sqrt(ops.div(averageOfSquares, ops.cast(correction2, state))), epsilon)
             );
-            // The weight is updated in the dtype of the averages, then stored in its own
-            // (for a narrow dtype: rounded to the nearest value it can hold).
+            // The weight is updated in the dtype of the averages, then stored as it is kept. Here
+            // a read gives what is kept: for a narrow variable with master weights, its float32
+            // master, so that small updates add up instead of being rounded away.
             const current = ops.read(variable);
             const updated = ops.sub(current.dtype === state ? current : ops.cast(current, state), change);
-            ops.assign(variable, updated.dtype === variable.dtype ? updated : ops.cast(updated, variable.dtype));
+            ops.assign(variable, updated.dtype === current.dtype ? updated : ops.cast(updated, current.dtype));
         }
     }
 }

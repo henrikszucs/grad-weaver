@@ -1,0 +1,100 @@
+// Placement: where each instruction of a step runs on a device that has memory of its own
+// (a GPU). Every instruction runs either on the device or on the host, the CPU, with the "js"
+// kernels. The executable moves values between the two where an instruction needs a value
+// from the other side.
+//
+// What runs on the host:
+// - Whatever the device cannot do exactly: dtypes it cannot hold (float64 on a GPU), and ops
+//   whose kernels refuse a dtype (a device holds narrow dtypes widened, but a sum that could
+//   wrap where the host saturates stays here; see backend/webgpu/dtypes.js). GPUs have no
+//   float64, and the built-in losses, metrics and Adam use it for their scalar sums, so this is
+//   common, but the work is small.
+// - Small work whose inputs are all on the host already: a few scalars, such as the step
+//   counter and the bias correction of Adam. A GPU kernel would cost more to start than the
+//   work itself, and running it on the device would mean reading its result back.
+// - `dim`: its value follows from shapes alone, so it never needs its input's data.
+//
+// Moving a value to the device costs little: it is written into the device's queue. Moving
+// one back makes the step wait for the device, so placement avoids it where it can. A step
+// such as Adam's then waits once, at its end, where the losses are read anyway.
+//
+// Variables are where their values were last written. This pass guesses that: a variable
+// assigned from a value computed on the device lives there; otherwise a small variable lives
+// on the host and a large one on the device. A wrong guess costs a transfer, never a wrong
+// result: the variable store moves values where they are asked for.
+
+import { BATCH } from "../graph/batch.js";
+import { sizeOf } from "../graph/shape.js";
+
+// Results up to this many elements, without a batch dimension, count as small.
+const SMALL = 16;
+
+export const HOST = "host";
+export const DEVICE = "device";
+
+const isSmall = (value) => !value.shape.includes(BATCH) && sizeOf(value.shape) <= SMALL;
+
+/**
+ * Returns an array with the location of each instruction of the program, HOST or DEVICE.
+ * - canRun(instruction): true if the device can run it (its dtypes and a kernel)
+ * - canStore(dtype):     true if the device can hold values of this dtype
+ * - forced(instruction): HOST or DEVICE if the location is forced (a kernel chosen by name),
+ *                        undefined otherwise
+ */
+export function place(program, { canRun, canStore, forced = () => undefined }) {
+    const { values, instructions, assigns } = program;
+    const producer = new Map(instructions.map((instruction, position) => [instruction.output, position]));
+
+    // Where each variable is assumed to live. Only ever moves from the host to the device, so
+    // the loop below ends.
+    const home = new Map();
+    for (const value of values) {
+        if (value.kind === "variable") {
+            home.set(value.name, canStore(value.dtype) && !isSmall(value) ? DEVICE : HOST);
+        }
+    }
+
+    const location = new Array(instructions.length);
+    const onHost = (index) => {
+        const value = values[index];
+        switch (value.kind) {
+            case "constant":
+            case "input":
+                return true;
+            case "variable":
+                return home.get(value.name) === HOST;
+            default:
+                return location[producer.get(index)] === HOST;
+        }
+    };
+
+    for (;;) {
+        instructions.forEach((instruction, position) => {
+            const chosen = forced(instruction);
+            if (chosen !== undefined) {
+                location[position] = chosen;
+            } else if (instruction.op === "dim") {
+                location[position] = HOST;
+            } else if (instruction.passthrough) {
+                // Shares the memory of its input, so it stays where the input is.
+                location[position] = onHost(instruction.inputs[0]) ? HOST : DEVICE;
+            } else if (!canRun(instruction)) {
+                location[position] = HOST;
+            } else {
+                const small = isSmall(values[instruction.output]) && instruction.inputs.every(onHost);
+                location[position] = small ? HOST : DEVICE;
+            }
+        });
+        let changed = false;
+        for (const { variable, value } of assigns) {
+            const computedOnDevice = values[value].kind === "computed" && location[producer.get(value)] === DEVICE;
+            if (computedOnDevice && home.get(variable) === HOST && canStore(values[value].dtype)) {
+                home.set(variable, DEVICE);
+                changed = true;
+            }
+        }
+        if (!changed) {
+            return location;
+        }
+    }
+}

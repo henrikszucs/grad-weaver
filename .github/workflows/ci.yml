@@ -15,6 +15,9 @@ jobs:
                   node-version: 24
             # package-lock.json is not committed, so "npm ci" cannot be used.
             - run: npm install
+            # Chromium for tests/browser.test.js. The runner has no GPU, but Chromium's software
+            # GPU (SwiftShader) runs the WebGPU cases there.
+            - run: npx playwright install --with-deps chromium
             - run: npm run lint
             # Builds first ("pretest"): tests/dist.test.js runs against the bundles.
             - run: npm test

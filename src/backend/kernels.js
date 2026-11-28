@@ -16,7 +16,10 @@ const generators = new Map();
  * instructions into one kernel (see core/compiler/fusion.js).
  * - canGenerate():                  false if this runtime cannot run generated code
  * - canEmit(instruction, program):  true if the generator has code for an instruction
- * - emit(group, values, shapes):    returns { run(inputs, outputs), source }
+ * - emit(group, values, shapes, device): returns { run(inputs, outputs), source }
+ * - computeDType(dtype):            optional: the dtype generated code calculates a result of
+ *                                   `dtype` in, if not `dtype` itself (for model.plan() and
+ *                                   diagnostics)
  */
 export function registerGenerator(backend, generator) {
     for (const method of ["canGenerate", "canEmit", "emit"]) {
@@ -49,7 +52,9 @@ function dtypeEntry(entry) {
  * - op, backend: what it implements, and where
  * - name:     unique, e.g. "webgpu.matmul.tiled"
  * - version:  raise when the kernel changes (it is part of compile cache keys)
- * - dtypes:   the result dtypes it handles: names, or { storage, compute, accumulate }.
+ * - dtypes:   the result dtypes it handles: names, or { storage, compute, accumulate }; or a
+ *             function from a dtype name to such an entry or null, for families of dtypes
+ *             (every packed float, say), whose members are created on first use.
  *             Left out: every dtype, calculated in whatever the dtype's host array is.
  * - requires: device features it needs
  * - supports(node, device): shape and attribute limits. Left out: a *general* kernel, which
@@ -80,12 +85,23 @@ export function registerKernel(definition) {
     if (typeof cost !== "function" || (supports !== null && typeof supports !== "function")) {
         throw new TypeError(`Kernel "${name}": "cost" and "supports" must be functions.`);
     }
+    let entries = null;
+    if (typeof dtypes === "function") {
+        entries = (dtype) => {
+            const entry = dtypes(dtype);
+            return entry === null || entry === undefined ? null : dtypeEntry(entry);
+        };
+    } else if (dtypes !== undefined) {
+        const list = Object.freeze(dtypes.map(dtypeEntry));
+        entries = (dtype) => list.find((entry) => entry.storage === dtype) ?? null;
+    }
     const kernel = Object.freeze({
         op,
         backend,
         name,
         version,
-        "dtypes": dtypes === undefined ? null : Object.freeze(dtypes.map(dtypeEntry)),
+        // dtype name -> { storage, compute, accumulate } or null; null for "every dtype".
+        "dtypes": entries,
         "requires": Object.freeze([...requires]),
         supports,
         cost,
@@ -106,21 +122,25 @@ export function listKernels(backend, op) {
     return op === undefined ? [...byOp.values()].flat() : (byOp.get(op) ?? []);
 }
 
+// The native dtype of each host array, for kernels that calculate in a dtype's host array.
+const ARRAY_DTYPES = new Map([[Float32Array, "float32"], [Float64Array, "float64"]]);
+
 // The dtype a kernel calculates in for a result of the given dtype.
 export function computeDType(kernel, dtype) {
     if (kernel.dtypes) {
-        return kernel.dtypes.find((entry) => entry.storage === dtype).compute;
+        return kernel.dtypes(dtype).compute;
     }
     // Kernels without a dtype list calculate in the dtype's host array: the dtype itself if it
-    // is native, the native type it widens to if it is packed.
+    // is native; for a packed dtype float32 (small floats, codebooks) or float64 (integers,
+    // which then cannot wrap before they saturate, and wide floats).
     const resolved = getDType(dtype);
-    return resolved.packed ? resolved.widen : resolved.name;
+    return resolved.packed ? ARRAY_DTYPES.get(resolved.array) : resolved.name;
 }
 
 // True if a kernel handles results of this dtype and the device has what the kernel requires.
 // Says nothing about shapes: that is the kernel's `supports`.
 export function kernelUsable(kernel, dtype, device) {
-    return (kernel.dtypes === null || kernel.dtypes.some((entry) => entry.storage === dtype))
+    return (kernel.dtypes === null || kernel.dtypes(dtype) !== null)
         && kernel.requires.every((feature) => device.features.has(feature));
 }
 

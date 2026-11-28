@@ -166,6 +166,15 @@ export function buildModel(options) {
 function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, taken) {
     const graph = new Graph();
     const ops = createBuilder(graph);
+    // Nodes made by `emit` record `scope` as where they come from (model.plan(), diagnostics).
+    const scoped = (scope, emit) => {
+        graph.scope = scope;
+        try {
+            return emit();
+        } finally {
+            graph.scope = null;
+        }
+    };
 
     const order = orderLayers(outputs);
     const names = new Set();
@@ -313,7 +322,7 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
     const trainingLosses = lossesOf(trainingPass.result.values);
     const inferenceLosses = lossesOf(inferencePass.values);
     // Fetched as sums, so that the host can average over all samples of an epoch.
-    const sumsOf = (perSample) => perSample.map((values) => ops.reduceSum(ops.cast(values, "float64")));
+    const sumsOf = (perSample) => perSample.map((values, index) => scoped(`loss:${losses[index].name}`, () => ops.reduceSum(ops.cast(values, "float64"))));
 
     // Metrics: accumulators are declared once; each pass gets its own update ops.
     const metricVariables = [];
@@ -329,12 +338,12 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
         metricVariables.push(...[...graph.variables.keys()].filter((name) => !before.has(name)));
     });
     const updatesOf = (values) => assignsOf(graph, () => {
-        metrics.forEach((metric) => metric.update(targets[metric.output], values[metric.output], ops));
+        metrics.forEach((metric) => scoped(`metric:${metric.name}`, () => metric.update(targets[metric.output], values[metric.output], ops)));
     }).assigns;
     const trainingMetricUpdates = updatesOf(trainingPass.result.values);
     const inferenceMetricUpdates = updatesOf(inferencePass.values);
     const metricResults = metrics.map((metric) => {
-        const result = metric.result(ops);
+        const result = scoped(`metric:${metric.name}`, () => metric.result(ops));
         if (!(result instanceof SymbolicTensor) || result.shape.length !== 0) {
             throw new RangeError(`Metric "${metric.name}": result() must return a scalar.`);
         }
@@ -372,9 +381,28 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
 
     // Fed in float64, so that an optimizer can use it at the precision of its variables.
     const learningRate = ops.input(LEARNING_RATE, [], "float64");
-    graph.scope = "optimizer";
-    const optimizerAssigns = assignsOf(graph, () => optimizer.apply(graph, ops, updates, learningRate)).assigns;
-    graph.scope = null;
+    // An optimizer reads and updates what is kept: the masters of narrow variables.
+    const withMasters = (emit) => {
+        graph.masterReads = true;
+        try {
+            return emit();
+        } finally {
+            graph.masterReads = false;
+        }
+    };
+    const optimizerAssigns = withMasters(() => scoped("optimizer", () => assignsOf(graph, () => optimizer.apply(graph, ops, updates, learningRate)).assigns));
+
+    // For evaluate() and predict() with { weights: "master" }: an inference pass that reads the
+    // masters themselves, not rounded to their variables' dtypes. Only where there are masters.
+    const masterVariables = [...graph.variables.values()].filter((variable) => variable.masterDType !== variable.dtype);
+    let master = null;
+    if (masterVariables.length > 0) {
+        const masterPass = withMasters(() => forward(false));
+        master = {
+            "evaluate": { "fetches": sumsOf(lossesOf(masterPass.values)), "assigns": updatesOf(masterPass.values) },
+            "predict": { "fetches": masterPass.values }
+        };
+    }
 
     return {
         graph,
@@ -390,6 +418,8 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
             "assigns": inferenceMetricUpdates
         },
         "predict": { "fetches": inferencePass.values },
+        master,
+        masterVariables,
         metricResults,
         metricVariables
     };

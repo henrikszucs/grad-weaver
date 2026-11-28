@@ -36,6 +36,15 @@ const plan = model.plan();
 console.table(plan.nodes);
 console.log(`planned peak memory: ${plan.peakMemory} bytes`);
 
+// Is there anything to know? On a GPU, a dtype it cannot calculate in natively (fp8) runs in a
+// wider one: the results are the dtype's, the speed is not. float64 runs on the host. Each
+// diagnostic has a level, a stable code, and the dtype, ops and layers it is about.
+for (const diagnostic of model.diagnostics()) {
+    if (diagnostic.level === "warning") {
+        console.warn(`${diagnostic.code}: ${diagnostic.message}`);
+    }
+}
+
 const dataset = new gw.data.Dataset(async (item) => ({
     "x": new gw.data.Tensor(item.x, [784]),
     "y": new gw.data.Tensor(item.y, [10])

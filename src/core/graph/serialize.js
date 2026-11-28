@@ -12,8 +12,9 @@ import { Graph } from "./graph.js";
 import { sizeOf } from "./shape.js";
 
 // Raise when the meaning of the data changes. Format 2: constants of packed dtypes are stored
-// as their packed codes, and codebook levels as float32 bytes.
-export const GRAPH_FORMAT = 2;
+// as their packed codes, and codebook levels as float32 bytes. Format 3: a variable has a
+// `masterDType`, what it is kept in (master weights), next to `dtype`, what it is used in.
+export const GRAPH_FORMAT = 3;
 
 // Raw bytes <-> text, for constants and codebook levels. Exact for every value, including NaN
 // and -0, which JSON numbers cannot hold.
@@ -83,7 +84,7 @@ function decodeAttribute(value, spec, attrs) {
 // name alone; a codebook is not, so a graph could not be read without this.
 function codebooksOf(graph) {
     const names = new Set();
-    graph.variables.forEach((variable) => names.add(variable.dtype));
+    graph.variables.forEach((variable) => names.add(variable.dtype).add(variable.masterDType));
     for (const node of graph.nodes) {
         node.outputs.forEach((output) => names.add(output.dtype));
         if (typeof node.attrs.dtype === "string") {
@@ -125,7 +126,7 @@ function defineCodebooks(dtypes) {
 
 /**
  * The graph as plain data:
- * { format, dtypes: [{ name, bits, levels: { bytes } }], variables: [{ name, shape, dtype, trainable }],
+ * { format, dtypes: [{ name, bits, levels: { bytes } }], variables: [{ name, shape, dtype, masterDType, trainable }],
  *   nodes: [{ op, version, inputs: [[node index, output index]], attrs, scope }] }
  * `dtypes` lists the codebook dtypes in use, with their levels as float32 bytes; the names of
  * all other dtypes say everything. `bytes` is base64 text.
@@ -134,7 +135,7 @@ export function serializeGraph(graph) {
     return {
         "format": GRAPH_FORMAT,
         "dtypes": codebooksOf(graph),
-        "variables": [...graph.variables.values()].map(({ name, shape, dtype, trainable }) => ({ name, "shape": [...shape], dtype, trainable })),
+        "variables": [...graph.variables.values()].map(({ name, shape, dtype, masterDType, trainable }) => ({ name, "shape": [...shape], dtype, masterDType, trainable })),
         "nodes": graph.nodes.map((node) => ({
             "op": node.op,
             "version": node.version,
@@ -156,11 +157,11 @@ export function deserializeGraph(data) {
     }
     defineCodebooks(data.dtypes ?? []);
     const graph = new Graph();
-    for (const { name, shape, dtype, trainable } of data.variables) {
-        if (typeof dtype !== "string") {
-            throw new TypeError(`Variable "${String(name)}": the dtype must be stored as a name.`);
+    for (const { name, shape, dtype, masterDType, trainable } of data.variables) {
+        if (typeof dtype !== "string" || typeof masterDType !== "string") {
+            throw new TypeError(`Variable "${String(name)}": the dtype and the master dtype must be stored as names.`);
         }
-        graph.addVariable(name, shape, { dtype, trainable });
+        graph.addVariable(name, shape, { dtype, masterDType, trainable });
     }
     for (const [index, node] of data.nodes.entries()) {
         // Older versions of an op stay registered, so that graphs saved with them still load.

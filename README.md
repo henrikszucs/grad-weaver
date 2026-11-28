@@ -2,7 +2,7 @@
 
 Platform-independent neural network library for training and inference.
 
-> **Status:** early development. Training works on the CPU: the example below runs (with data of your own in place of the fetched files), up to the export at its end. Steps are compiled for the CPU (merged work, fused element-wise kernels, reused memory). Not implemented yet: saving and loading, GPU backends, and distributed training. Run `npm run build` first, then try `node examples/01-getting-started.mjs`.
+> **Status:** early development. Training works on the CPU and, through WebGPU, on a GPU: the example below runs (with data of your own in place of the fetched files), up to the export at its end. Steps are compiled for the device (merged work, fused element-wise kernels, reused memory). For WebGPU in Node, install the `webgpu` package (`npm install webgpu`); browsers and Deno have WebGPU built in. Not implemented yet: saving and loading, the other GPU backends (WebGL, CUDA, ROCm), and distributed training. Run `npm run build` first, then try `node examples/01-getting-started.mjs`.
 
 ## Features
 - 🚀 Hardware independent (CPU, WebGL, WebGPU)

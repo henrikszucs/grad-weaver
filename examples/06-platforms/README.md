@@ -2,7 +2,9 @@
 
 The model code is the same everywhere. Every example here runs [shared/demo.mjs](shared/demo.mjs), in which a small network learns which points of a square lie inside a circle. From platform to platform only two things change: how GradWeaver is loaded, and which backend it trains on.
 
-GradWeaver's GPU backends (WebGPU, WebGL, CUDA, ROCm) are not implemented yet. Each example checks what its platform offers and uses the fastest backend GradWeaver has there. For now that is always the CPU (`"js"`); once the GPU backends exist, the same examples will use them without any change.
+Of GradWeaver's GPU backends, WebGPU (`"webgpu"`) exists; WebGL, CUDA and ROCm are not implemented yet. Each example checks what its platform offers and uses the fastest backend GradWeaver has there: WebGPU where the platform has it (browsers and Deno have it built in; Node needs the `webgpu` package, which this repository installs as a dev dependency), otherwise the CPU (`"js"`). Once the other GPU backends exist, the same examples will use them without any change.
+
+The network in these examples is tiny, so the CPU trains it faster than a GPU, which also compiles its kernels when they are first used. The examples show where a model runs, not how fast a GPU is.
 
 Build the library first: `npm run build`.
 

@@ -1,17 +1,18 @@
 // Public gw.backend: the compute resources that models run on.
-// So far there is one backend, "js": the CPU. GPU backends and remote resources come with
-// later milestones (see docs/plans/).
+// Backends so far: "js", the CPU, and "webgpu". The others and remote resources come with later
+// milestones (see docs/plans/).
 
 import { listDTypes } from "../core/dtype.js";
 import { notImplemented as notYet } from "../errors.js";
 import js from "./js/index.js";
+import webgpu from "./webgpu/index.js";
 
 // The version of the backend interface this library speaks (see "Backend interface" in
 // docs/plans/core-architecture.md).
 const INTERFACE_VERSION = 1;
 
 // The backend modules that exist in this version, by name, fastest first.
-const BACKENDS = new Map([[js.name, js]]);
+const BACKENDS = new Map([[webgpu.name, webgpu], [js.name, js]]);
 for (const backend of BACKENDS.values()) {
     if (backend.interfaceVersion !== INTERFACE_VERSION) {
         throw new Error(`Backend "${backend.name}" implements backend interface ${backend.interfaceVersion}, but this version of GradWeaver needs ${INTERFACE_VERSION}.`);
@@ -29,25 +30,36 @@ export async function isAvailable(backend) {
     return BACKENDS.has(backend) && BACKENDS.get(backend).isAvailable();
 }
 
-/**
- * Registers a compute resource and resolves to its id.
- * - id:      generated if not provided
- * - backend: "js", or "auto" for the fastest backend available (which is "js" for now)
- */
-export async function addResource(options = {}) {
-    const { id, backend } = options;
-    if (typeof backend !== "string") {
-        throw new TypeError("addResource() needs a \"backend\", e.g. \"js\" or \"auto\".");
-    }
+// The backends this runtime can use, fastest first.
+async function availableBackends() {
     const available = [];
     for (const name of BACKENDS.keys()) {
         if (await isAvailable(name)) {
             available.push(name);
         }
     }
-    const chosen = backend === "auto" ? available[0] : backend;
-    if (!available.includes(chosen)) {
-        throw new Error(`Backend "${backend}" is not available. Available backends: ${available.join(", ")}.`);
+    return available;
+}
+
+/**
+ * Registers a compute resource and resolves to its id.
+ * - id:      generated if not provided
+ * - backend: "js", "webgpu", or "auto" for the fastest backend available
+ */
+export async function addResource(options = {}) {
+    const { id, backend } = options;
+    if (typeof backend !== "string") {
+        throw new TypeError("addResource() needs a \"backend\", e.g. \"js\" or \"auto\".");
+    }
+    // Only the backend that was asked for is tried: trying a GPU backend loads its runtime.
+    let chosen = backend;
+    if (backend === "auto") {
+        chosen = (await availableBackends())[0];
+    } else if (!(await isAvailable(backend))) {
+        chosen = undefined;
+    }
+    if (chosen === undefined) {
+        throw new Error(`Backend "${backend}" is not available. Available backends: ${(await availableBackends()).join(", ")}.`);
     }
     if (id !== undefined && (typeof id !== "string" || id === "")) {
         throw new TypeError("A resource id must be a non-empty string.");
@@ -83,8 +95,15 @@ export async function removeResource(id) {
     resource.device.destroy();
 }
 
+// `dtypes` are those the device calculates in itself; a step can use others, which then run
+// on the host (see core/compiler/placement.js).
 export function listResources() {
-    return [...resources.values()].filter((resource) => resource.device).map(({ id, backend, device }) => ({ id, backend, "features": [...device.features], "dtypes": listDTypes() }));
+    return [...resources.values()].filter((resource) => resource.device).map(({ id, backend, device }) => ({
+        id,
+        backend,
+        "features": [...device.features],
+        "dtypes": device.dtypes ? [...device.dtypes] : listDTypes()
+    }));
 }
 
 // For the model: the resource with this id.

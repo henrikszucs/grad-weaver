@@ -24,6 +24,16 @@ export class OutOfMemoryError extends GradWeaverError {
     }
 }
 
+// A model could not be compiled for a resource. `diagnostics` lists every problem that was found
+// (see model.diagnostics()), not only the first; the message is theirs, one per line.
+export class CompileError extends GradWeaverError {
+    constructor(diagnostics) {
+        super(diagnostics.filter((diagnostic) => diagnostic.level === "error").map((diagnostic) => diagnostic.message).join("\n"));
+        this.name = "CompileError";
+        this.diagnostics = diagnostics;
+    }
+}
+
 // A device, or the channel to a remote peer, disappeared.
 export class ResourceLostError extends GradWeaverError {
     constructor(resource, reason) {

@@ -15,7 +15,7 @@ import { memory } from "./core/memory.js";
 import { Tensor } from "./core/tensor.js";
 import { Dataset } from "./data/dataset.js";
 import { Codebook, DType, Float, Integer } from "./dtypes/index.js";
-import { GradWeaverError, OutOfMemoryError, ResourceLostError } from "./errors.js";
+import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } from "./errors.js";
 import { HeNormal, Initializer, Zeros } from "./initializers/index.js";
 import { Dense, Flatten, Input, Layer } from "./layers/index.js";
 import { Loss, MeanSquaredError } from "./losses/index.js";
@@ -37,7 +37,7 @@ export const losses = { Loss, MeanSquaredError };
 export const metrics = { Metric, PSNR };
 export const optimizers = { Optimizer, Adam };
 export const model = { Model, create, load };
-export const errors = { GradWeaverError, OutOfMemoryError, ResourceLostError };
+export const errors = { GradWeaverError, CompileError, OutOfMemoryError, ResourceLostError };
 
 const gw = { version, memory, backend, data, dtypes, ops, activations, initializers, layers, losses, metrics, optimizers, model, errors };
 

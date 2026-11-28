@@ -4,8 +4,8 @@
 // Run it:  npm run build && node examples/06-platforms/serve.mjs
 //          then open http://localhost:8080/examples/06-platforms/browser-webgpu/
 //
-// GradWeaver's WebGPU and WebGL backends are not implemented yet, so for now this page trains
-// on the CPU ("js") in every browser. It will use the GPU without any change once they exist.
+// GradWeaver's WebGL backend is not implemented yet, so for now a browser without WebGPU trains
+// on the CPU ("js"). This page will use WebGL without any change once it exists.
 
 import gw from "gradweaver";
 import { trainCircle } from "../shared/demo.mjs";

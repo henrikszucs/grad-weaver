@@ -1,17 +1,19 @@
 // Public gw.model: creating and running models.
 
 import { defaultResource, getResource } from "../backend/registry.js";
+import { summarize } from "../core/compiler/diagnostics.js";
 import { Executable } from "../core/runtime/executable.js";
-import { VariableStore } from "../core/runtime/variables.js";
+import { DeviceVariableStore, VariableStore } from "../core/runtime/variables.js";
 import { Tensor, VALUES } from "../core/tensor.js";
 import { BATCHES, Dataset } from "../data/dataset.js";
-import { notImplemented as notYet, ResourceLostError } from "../errors.js";
+import { CompileError, notImplemented as notYet, ResourceLostError } from "../errors.js";
 import { buildModel, LEARNING_RATE } from "./build.js";
 
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
 
 // Gives timers and rendering a chance to run. Training steps are synchronous on the "js"
 // backend, so without this a long fit() would block the thread it runs on from start to end.
+// (On a GPU, each step waits for the device anyway.)
 const pause = typeof setImmediate === "function"
     ? () => new Promise((resolve) => setImmediate(resolve))
     : () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -54,19 +56,38 @@ export class Model {
             throw new TypeError("A model is created with gw.model.create().");
         }
         this.#built = built;
-        this.#variables = new VariableStore(built.graph);
         this.#resources = resources;
         // Planning happens here, so a step that cannot be compiled fails in model.create().
         const { backend, device } = getResource(resources[0]);
         this.#device = device;
-        const options = { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true };
+        // On a GPU, weights and optimizer state stay in the device's memory between steps.
+        this.#variables = device.hostMemory === false ? new DeviceVariableStore(built.graph, device) : new VariableStore(built.graph);
+        const options = { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true, "resource": resources[0] };
         const { graph } = built;
-        this.#steps = {
-            "train": new Executable(graph, built.train, options),
-            "evaluate": new Executable(graph, built.evaluate, options),
-            "predict": new Executable(graph, built.predict, options),
-            "metrics": new Executable(graph, { "fetches": built.metricResults }, options)
-        };
+        const steps = { "train": built.train, "evaluate": built.evaluate, "predict": built.predict, "metrics": { "fetches": built.metricResults } };
+        if (built.master) {
+            // With master weights: the same evaluation and prediction with the masters themselves.
+            steps.evaluateMaster = built.master.evaluate;
+            steps.predictMaster = built.master.predict;
+        }
+        // Every step is compiled, so that a CompileError lists the problems of all of them.
+        this.#steps = {};
+        const errors = new Map();
+        for (const [name, step] of Object.entries(steps)) {
+            try {
+                this.#steps[name] = new Executable(graph, step, options);
+            } catch (error) {
+                if (!(error instanceof CompileError)) {
+                    Object.values(this.#steps).forEach((executable) => executable.dispose());
+                    throw error;
+                }
+                error.diagnostics.forEach((diagnostic) => errors.set(diagnostic.message, diagnostic));
+            }
+        }
+        if (errors.size > 0) {
+            Object.values(this.#steps).forEach((executable) => executable.dispose());
+            throw new CompileError([...errors.values()]);
+        }
     }
 
     /**
@@ -125,11 +146,17 @@ export class Model {
         });
     }
 
-    // Measures the model on a dataset. Resolves to { losses, metrics }.
-    evaluate(dataset) {
+    /**
+     * Measures the model on a dataset. Resolves to { losses, metrics }.
+     * - options.weights: "declared" (default): the weights in the dtypes they were declared
+     *   in, as every forward pass uses them; "master": the float32 master weights of narrow
+     *   variables, unrounded. The difference between the two is what the narrow dtypes cost.
+     *   A model without master weights gives the same results either way.
+     */
+    evaluate(dataset, options = {}) {
         return this.#enqueue(async () => {
             requireDataset(dataset, "evaluate()");
-            const result = await this.#pass(dataset, 0, false);
+            const result = await this.#pass(dataset, 0, false, undefined, undefined, this.#stepFor("evaluate", options, "evaluate()"));
             if (result === null) {
                 // Without a signal, only dispose() stops a pass: from a callback of fit(),
                 // while this evaluation was waiting for its data.
@@ -143,9 +170,11 @@ export class Model {
      * Runs the model on inputs that include the batch dimension.
      * Takes a tensor and resolves to a tensor, or takes an array (one tensor per model input)
      * and resolves to an array (one per model output). The caller owns the results.
+     * - options.weights: "declared" (default) or "master"; see evaluate().
      */
-    predict(input) {
+    predict(input, options = {}) {
         return this.#enqueue(async () => {
+            const step = this.#stepFor("predict", options, "predict()");
             const { inputNames } = this.#built;
             const inputs = Array.isArray(input) ? input : [input];
             if (inputs.length !== inputNames.length) {
@@ -154,7 +183,7 @@ export class Model {
             const feeds = Object.fromEntries(inputNames.map((name, index) => [name, inputs[index]]));
             let outputs;
             try {
-                outputs = this.#run(this.#steps.predict, { feeds, "variables": this.#variables });
+                outputs = await this.#run(step, { feeds, "variables": this.#variables });
             } catch (error) {
                 throw describeFeedError(error);
             }
@@ -188,6 +217,25 @@ export class Model {
     }
 
     /**
+     * What the compiler has to tell about the model on a resource (default: the primary one),
+     * over all its steps: a list of { level, code, message, resource, dtype, computeDType,
+     * storageDType, ops, layers }, errors first, then warnings, then infos. For example a
+     * warning that fp8_e4m3 is calculated in float32 there, or that float64 runs on the host
+     * of a GPU. See core/compiler/diagnostics.js for the codes. Errors never appear here: a
+     * model with errors is not created, and its CompileError carries them.
+     */
+    diagnostics(resourceId) {
+        if (this.#disposed) {
+            throw new Error("This model has been disposed.");
+        }
+        const resource = resourceId ?? this.#resources[0];
+        if (!this.#resources.includes(resource)) {
+            throw new Error(`This model does not run on resource "${resource}". Its resources: ${this.#resources.join(", ")}.`);
+        }
+        return summarize(Object.values(this.#steps).flatMap((step) => step.notes), resource, this.#built.masterVariables);
+    }
+
+    /**
      * Frees the model's weights and state, and gives its layers back for use in another
      * model. Safe to call more than once, and after the model's resource was removed.
      * Called from a callback of fit(), it stops the training. The layers are given back at
@@ -215,6 +263,7 @@ export class Model {
         }
         this.#freed = true;
         Object.values(this.#steps).forEach((step) => step.dispose());
+        this.#variables.dispose();
         this.#variables = null;
     }
 
@@ -231,7 +280,8 @@ export class Model {
 
     // Runs a compiled step. Checked before every step, not only when a call starts: the
     // resource can be removed from a callback of fit(), and its memory goes with it.
-    #run(executable, options) {
+    // Resolves to the step's results (a step on a GPU runs asynchronously).
+    async #run(executable, options) {
         this.#requireResource();
         return executable.run(options);
     }
@@ -239,9 +289,19 @@ export class Model {
     // One pass over a dataset: an epoch of training, or an evaluation.
     // Resolves to { losses, metrics } (means over all samples), or null if it was stopped
     // before all its steps had run.
-    async #pass(dataset, epoch, training, signal, onBatchEnd) {
+    // The compiled step of evaluate() or predict() for options.weights.
+    #stepFor(kind, options, what) {
+        const { weights = "declared" } = requireObject(options, `The options of ${what}`);
+        if (weights !== "declared" && weights !== "master") {
+            throw new TypeError(`${what}: "weights" must be "declared" or "master".`);
+        }
+        // Without master weights, the masters are the declared weights.
+        return weights === "master" && this.#built.master ? this.#steps[`${kind}Master`] : this.#steps[kind];
+    }
+
+    async #pass(dataset, epoch, training, signal, onBatchEnd, evaluation = this.#steps.evaluate) {
         const { optimizer, inputNames, targetNames, metricVariables } = this.#built;
-        const step = training ? this.#steps.train : this.#steps.evaluate;
+        const step = training ? this.#steps.train : evaluation;
         const lossCount = (training ? this.#built.train : this.#built.evaluate).fetches.length;
         if (this.#stopped(signal)) {
             return null;
@@ -285,7 +345,7 @@ export class Model {
                         learningRate = new Tensor([optimizer.learningRateAt(this.#step)], [], { "dtype": "float64" });
                         feeds[LEARNING_RATE] = learningRate;
                     }
-                    losses = this.#values(this.#run(step, { feeds, variables }));
+                    losses = this.#values(await this.#run(step, { feeds, variables }));
                 } catch (error) {
                     throw describeFeedError(error);
                 } finally {
@@ -304,7 +364,7 @@ export class Model {
                 if (onBatchEnd) {
                     await this.#callback(onBatchEnd, index, {
                         "losses": losses.map((sum) => sum / batch.size),
-                        "metrics": this.#metrics(variables)
+                        "metrics": await this.#metrics(variables)
                     });
                 }
                 index++;
@@ -317,18 +377,20 @@ export class Model {
             if (samples === 0) {
                 throw new Error("The dataset produced no batches. Add data definitions with dataset.add(), and check \"dropRemainder\".");
             }
-            return { "losses": sums.map((sum) => sum / samples), "metrics": this.#metrics(variables) };
+            return { "losses": sums.map((sum) => sum / samples), "metrics": await this.#metrics(variables) };
         } finally {
+            // The pass's own accumulators: device memory on a GPU.
+            variables.dispose();
             await batches.return();
         }
     }
 
     // The current value of every metric, from the accumulators of a pass.
-    #metrics(variables) {
+    async #metrics(variables) {
         if (this.#built.metricResults.length === 0) {
             return [];
         }
-        return this.#values(this.#run(this.#steps.metrics, { variables }));
+        return this.#values(await this.#run(this.#steps.metrics, { variables }));
     }
 
     // Reads scalar results as numbers and frees their tensors.

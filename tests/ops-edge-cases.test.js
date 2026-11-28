@@ -348,7 +348,14 @@ test("data cannot smuggle anything into a graph", () => {
     }, /"trainable" must be true or false/);
     broken((changed) => {
         changed.variables[0].dtype = { "name": "float32" };
-    }, /dtype must be stored as a name/);
+    }, /the dtype and the master dtype must be stored as names/);
+    broken((changed) => {
+        delete changed.variables[0].masterDType;
+    }, /the dtype and the master dtype must be stored as names/);
+    // Master weights are for floats only.
+    broken((changed) => {
+        changed.variables[0].masterDType = "int32";
+    }, /master weights are for floats/);
     broken((changed) => {
         changed.nodes.at(-1).scope = { "layer": 1 };
     }, /scope must be a string/);

@@ -10,14 +10,28 @@
 //   runs with the same batch size do no setup and allocate nothing. Only the plans of the
 //   batch sizes used most recently are kept; the memory of the others is given back.
 //
-// run() gives the results of the interpreter's run(), value for value (see the note on NaN in
-// compiler/program.js). The step is fixed when the executable is created: its fetches, and
-// the "assign" nodes that take effect (none unless they are listed; the interpreter's default
-// is all of the graph's).
+// The step is fixed when the executable is created: its fetches, and the "assign" nodes that
+// take effect (none unless they are listed; the interpreter's default is all of the graph's).
+//
+// Devices come in two kinds:
+// - Devices whose memory is host memory ("js"). Kernels run when they are called, and run()
+//   returns its results at once. They are the interpreter's results, value for value (see the
+//   note on NaN in compiler/program.js).
+// - Devices with memory of their own (a GPU). Each instruction runs on the device or on the
+//   host (compiler/placement.js). Kernels on the device only queue work, so run() returns a
+//   Promise. The step is cut into *phases*: a phase runs its host work, writes the values the
+//   device needs, queues its device work and sends it. The step waits for the device only at
+//   the end of a phase, where host work of the next phase needs a value that the device
+//   computed, and at its end, for its results. Results match the interpreter within the
+//   device's precision, not bit for bit.
 
 import { computeDType, getGenerator, kernelUsable, listKernels, selectKernel } from "../../backend/kernels.js";
+import { CompileError } from "../../errors.js";
+import { getReferenceKernel } from "../../ops/reference/index.js";
 import { getOp } from "../../ops/registry.js";
+import { compileError } from "../compiler/diagnostics.js";
 import { fuse } from "../compiler/fusion.js";
+import { DEVICE, HOST, place } from "../compiler/placement.js";
 import { buildProgram } from "../compiler/program.js";
 import { getDType } from "../dtype.js";
 import { BATCH } from "../graph/batch.js";
@@ -33,6 +47,16 @@ const NO_BATCH = "none";
 // others, and training alternates with validation, so a few sizes are in use at a time.
 const PLAN_LIMIT = 4;
 
+// What host work runs on when the device has memory of its own: the "js" kernels, which
+// require no device features.
+const HOST_BACKEND = "js";
+const HOST_DEVICE = Object.freeze({ "features": new Set() });
+
+// Device -> the last step started on it. Steps on a device with memory of its own take turns:
+// a step that waits for the device between two phases must not let another step change the
+// variables it is reading. (On "js", a step runs from start to end without waiting.)
+const turns = new WeakMap();
+
 export class Executable {
     #graph;
     #backend;
@@ -45,17 +69,29 @@ export class Executable {
     // Batch size -> prepared plan, least recently used first.
     #prepared = new Map();
     #disposed = false;
+    // On a device with memory of its own: instruction -> HOST or DEVICE, and the kernels and the
+    // generator of host work. On a host-memory device, all work is host work on that device.
+    #where = null;
+    #hostBackend;
+    #hostDevice;
+    #hostGenerator;
+    // The resource id, for diagnostics; and the raw notes of the step (see compiler/diagnostics.js).
+    #resource;
+    #notes;
 
     /**
      * @param graph   the graph
      * @param step    { fetches, assigns }: the values wanted and the "assign" nodes that take effect
      * @param options
-     * - backend: name of the backend whose kernels are used
-     * - device:  the backend's device (see "Backend interface" in the plan)
-     * - kernels: op -> kernel name, to force a choice. A forced op is kept out of fusion.
-     * - fusion:  false turns element-wise fusion off (for debugging and comparison)
+     * - backend:  name of the backend whose kernels are used
+     * - device:   the backend's device (see "Backend interface" in the plan)
+     * - kernels:  op -> kernel name, to force a choice. A forced op is kept out of fusion. On a
+     *             device with memory of its own, forcing a "js" kernel runs the op on the host.
+     * - fusion:   false turns element-wise fusion off (for debugging and comparison)
+     * - resource: the resource id, for diagnostics
+     * Throws a CompileError, which lists every problem, if the step cannot run on the device.
      */
-    constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true } = {}) {
+    constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true, resource = null } = {}) {
         for (const fetch of fetches) {
             if (!(fetch instanceof SymbolicTensor) || fetch.graph !== graph) {
                 throw new TypeError("A fetch must be a value of the graph that is run.");
@@ -65,14 +101,84 @@ export class Executable {
         this.#backend = backend;
         this.#device = device;
         this.#overrides = kernels;
+        this.#resource = resource;
         const program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) });
         // Fusion needs a backend that can generate kernels, in a runtime that allows it.
-        const generator = getGenerator(backend);
-        this.#generator = fusion && generator?.canGenerate() ? generator : null;
-        const canFuse = (instruction) => this.#generator.canEmit(instruction, program) && !Object.hasOwn(kernels, instruction.op);
-        this.#program = this.#generator ? fuse(program, canFuse) : program;
+        const generatorOf = (name) => {
+            const generator = getGenerator(name);
+            return fusion && generator?.canGenerate() ? generator : null;
+        };
+        this.#generator = generatorOf(backend);
+        const forced = (instruction) => Object.hasOwn(kernels, instruction.op);
+        if (device.hostMemory === false) {
+            this.#hostBackend = HOST_BACKEND;
+            this.#hostDevice = HOST_DEVICE;
+            this.#hostGenerator = generatorOf(HOST_BACKEND);
+            const where = this.#placeOnDevice(program);
+            this.#where = where;
+            const canFuse = (instruction) => {
+                const generator = where.get(instruction) === DEVICE ? this.#generator : this.#hostGenerator;
+                return generator !== null && generator.canEmit(instruction, program) && !forced(instruction);
+            };
+            this.#program = fuse(program, canFuse, {
+                "keyOf": (instruction) => where.get(instruction),
+                "limitOf": (key) => (key === DEVICE ? device.maxBindings : Infinity)
+            });
+        } else {
+            this.#hostBackend = backend;
+            this.#hostDevice = device;
+            this.#hostGenerator = this.#generator;
+            const canFuse = (instruction) => this.#generator.canEmit(instruction, program) && !forced(instruction);
+            this.#program = this.#generator ? fuse(program, canFuse) : program;
+        }
         this.#hasBatch = this.#program.values.some((value) => value.shape.includes(BATCH));
         this.#checkCoverage();
+        this.#notes = this.#findNotes();
+    }
+
+    /**
+     * What the compiler noted about the step, for diagnostics (see compiler/diagnostics.js), one
+     * record per instruction: { code, dtype, computeDType, storageDType, onHost, op, scope }.
+     */
+    get notes() {
+        return this.#notes.map((note) => ({ ...note }));
+    }
+
+    // True if the device can run an instruction: it holds every value, and has a general kernel.
+    #canRunOnDevice(instruction, values) {
+        const device = this.#device;
+        return [instruction.output, ...instruction.inputs].every((index) => device.canStore(values[index].dtype))
+            && listKernels(this.#backend, instruction.op)
+                .some((kernel) => kernel.supports === null && kernelUsable(kernel, values[instruction.output].dtype, device));
+    }
+
+    // Where each instruction runs on a device with memory of its own (see compiler/placement.js).
+    #placeOnDevice(program) {
+        const backend = this.#backend;
+        const device = this.#device;
+        const canRun = (instruction) => this.#canRunOnDevice(instruction, program.values);
+        const forced = (instruction) => {
+            const name = this.#overrides[instruction.op];
+            if (name === undefined) {
+                return undefined;
+            }
+            if (listKernels(backend, instruction.op).some((kernel) => kernel.name === name)) {
+                return DEVICE;
+            }
+            return listKernels(HOST_BACKEND, instruction.op).some((kernel) => kernel.name === name) ? HOST : undefined;
+        };
+        const location = place(program, { canRun, "canStore": (dtype) => device.canStore(dtype), forced });
+        return new Map(program.instructions.map((instruction, position) => [instruction, location[position]]));
+    }
+
+    #locationOf(unit) {
+        return this.#where === null ? HOST : this.#where.get(unit.fused ? unit.members[0] : unit);
+    }
+
+    #sideOf(location) {
+        return location === DEVICE
+            ? { "backend": this.#backend, "device": this.#device }
+            : { "backend": this.#hostBackend, "device": this.#hostDevice };
     }
 
     /**
@@ -90,45 +196,111 @@ export class Executable {
         const { values, instructions } = this.#program;
         const backend = this.#backend;
         const device = this.#device;
+        const errors = [];
+        const error = (code, message, details) => errors.push(compileError(code, message, { "resource": this.#resource, ...details }));
+        // On a device with memory of its own, a unit on the device must also have every value
+        // in a dtype the device can hold.
+        const storable = (unit) => this.#locationOf(unit) !== DEVICE
+            || [unit.output, ...unit.inputs].every((index) => device.canStore(values[index].dtype));
         for (const [op, name] of Object.entries(this.#overrides)) {
-            const kernels = listKernels(backend, op);
+            const kernels = [...listKernels(backend, op), ...(this.#where === null ? [] : listKernels(HOST_BACKEND, op))];
             if (kernels.length === 0 && getOp(op).passthrough) {
-                throw new Error(`Op "${op}" has no kernels to choose from: its result shares the memory of its input.`);
+                error("kernel-not-applicable", `Op "${op}" has no kernels to choose from: its result shares the memory of its input.`, { "ops": [op] });
+                continue;
             }
             const forced = kernels.find((kernel) => kernel.name === name);
             if (!forced) {
-                throw new Error(`Kernel "${name}" cannot run op "${op}" on backend "${backend}". Kernels that can: ${kernels.map((kernel) => kernel.name).join(", ") || "none"}.`);
+                error("kernel-not-found", `Kernel "${name}" cannot run op "${op}" on backend "${backend}". Kernels that can: ${kernels.map((kernel) => kernel.name).join(", ") || "none"}.`, { "ops": [op] });
+                continue;
             }
+            const refused = new Set();
             for (const unit of instructions) {
-                if (!unit.fused && unit.op === op && !kernelUsable(forced, values[unit.output].dtype, device)) {
-                    throw new Error(`Kernel "${name}" cannot run op "${op}" with dtype ${values[unit.output].dtype} on this device.`);
+                if (!unit.fused && unit.op === op) {
+                    const side = this.#sideOf(this.#locationOf(unit));
+                    if (!kernelUsable(forced, values[unit.output].dtype, side.device) || !storable(unit)) {
+                        refused.add(values[unit.output].dtype);
+                    }
                 }
             }
+            for (const dtype of refused) {
+                error("kernel-not-usable", `Kernel "${name}" cannot run op "${op}" with dtype ${dtype} on this device.`, { "ops": [op], dtype });
+            }
         }
-        const missing = new Set();
+        // backend -> "op (dtype)" -> op
+        const missing = new Map();
         for (const unit of instructions) {
             if (unit.fused || unit.passthrough) {
                 continue;
             }
             const dtype = values[unit.output].dtype;
-            if (!listKernels(backend, unit.op).some((kernel) => kernel.supports === null && kernelUsable(kernel, dtype, device))) {
-                missing.add(`${unit.op} (${dtype})`);
+            const side = this.#sideOf(this.#locationOf(unit));
+            if (!listKernels(side.backend, unit.op).some((kernel) => kernel.supports === null && kernelUsable(kernel, dtype, side.device))) {
+                missing.set(side.backend, (missing.get(side.backend) ?? new Map()).set(`${unit.op} (${dtype})`, unit.op));
             }
         }
-        if (missing.size > 0) {
-            throw new Error(`Backend "${backend}" has no general kernel for: ${[...missing].join(", ")}.`);
+        for (const [name, ops] of missing) {
+            error("kernel-missing", `Backend "${name}" has no general kernel for: ${[...ops.keys()].join(", ")}.`, { "ops": [...new Set(ops.values())] });
+        }
+        if (errors.length > 0) {
+            throw new CompileError(errors);
         }
     }
 
-    // Runs the step. See the interpreter's run() for the arguments and the result.
-    run({ feeds = {}, variables = null } = {}) {
-        this.#requireLive();
-        const graph = this.#graph;
-        for (const name of Object.keys(feeds)) {
-            if (!graph.inputs.has(name)) {
-                throw new Error(`The graph has no input named "${name}".`);
+    // Notes for diagnostics: dtypes calculated in a wider one, and work that runs on the host
+    // because the device cannot hold its dtypes or has no kernel for it. Small work that
+    // placement keeps on the host on purpose, and ops forced to a kernel, are not noted.
+    #findNotes() {
+        const { values, instructions } = this.#program;
+        const notes = [];
+        for (const unit of instructions) {
+            if (unit.passthrough || (!unit.fused && unit.op === "dim")) {
+                continue;
+            }
+            const location = this.#locationOf(unit);
+            const side = this.#sideOf(location);
+            const generator = location === DEVICE ? this.#generator : this.#hostGenerator;
+            const onHost = this.#where !== null && location === HOST;
+            for (const member of unit.fused ? unit.members : [unit]) {
+                const dtype = values[member.output].dtype;
+                const note = { "op": member.op, "scope": member.scopes[0] ?? null };
+                const calculated = unit.fused ? (generator.computeDType?.(dtype) ?? dtype) : this.#computeDTypeOf(side, member.op, dtype);
+                if (calculated !== dtype) {
+                    const storageDType = onHost ? undefined : this.#device.storageDType?.(dtype);
+                    notes.push({ ...note, "code": "dtype-widened", dtype, "computeDType": calculated, storageDType, onHost });
+                }
+                if (onHost && !Object.hasOwn(this.#overrides, member.op)) {
+                    const held = [...new Set([member.output, ...member.inputs].map((index) => values[index].dtype))];
+                    const unheld = held.filter((each) => !this.#device.canStore(each));
+                    unheld.forEach((each) => notes.push({ ...note, "code": "dtype-on-host", "dtype": each }));
+                    if (unheld.length === 0 && !this.#canRunOnDevice(member, values)) {
+                        notes.push({ ...note, "code": "op-on-host", dtype });
+                    }
+                }
             }
         }
+        return notes;
+    }
+
+    // The dtype that a side's general kernels calculate an op in, for a result of `dtype`.
+    #computeDTypeOf(side, op, dtype) {
+        const [kernel] = listKernels(side.backend, op)
+            .filter((candidate) => candidate.supports === null && kernelUsable(candidate, dtype, side.device))
+            .sort((a, b) => (a.name < b.name ? -1 : 1));
+        return kernel ? computeDType(kernel, dtype) : dtype;
+    }
+
+    /**
+     * Runs the step. See the interpreter's run() for the arguments and the result. On a
+     * device with memory of its own, returns a Promise of the results, and `variables` must be
+     * a DeviceVariableStore (or a store made from one with withOwn()).
+     */
+    run({ feeds = {}, variables = null } = {}) {
+        if (this.#where !== null) {
+            return this.#runInTurn(feeds, variables);
+        }
+        this.#requireLive();
+        const graph = this.#graph;
+        this.#requireInputs(feeds);
         const { values } = this.#program;
 
         // Values that come from outside the step. Checked before anything is prepared, so that
@@ -138,14 +310,12 @@ export class Executable {
             if (value.kind === "input") {
                 outside.set(index, feedValue({ "attrs": value }, feeds[value.name]).data);
             } else if (value.kind === "variable") {
-                if (!variables) {
-                    throw new Error(`The graph uses variable "${value.name}", but no variable store was given.`);
-                }
+                requireVariables(variables, value.name);
                 outside.set(index, variables.get(value.name).data);
             }
         });
-        if (this.#program.assigns.length > 0 && !variables) {
-            throw new Error(`The graph uses variable "${this.#program.assigns[0].variable}", but no variable store was given.`);
+        if (this.#program.assigns.length > 0) {
+            requireVariables(variables, this.#program.assigns[0].variable);
         }
         const plan = this.#prepare(batchSize(graph, feeds));
         for (const index of plan.external) {
@@ -210,6 +380,14 @@ export class Executable {
         }
     }
 
+    #requireInputs(feeds) {
+        for (const name of Object.keys(feeds)) {
+            if (!this.#graph.inputs.has(name)) {
+                throw new Error(`The graph has no input named "${name}".`);
+            }
+        }
+    }
+
     #free(plan) {
         plan.buffers.forEach((buffer) => this.#device.free(buffer));
     }
@@ -238,7 +416,7 @@ export class Executable {
     #build(batch) {
         const buffers = [];
         try {
-            return this.#buildWith(batch, buffers);
+            return this.#where === null ? this.#buildWith(batch, buffers) : this.#buildOnDevice(batch, buffers);
         } catch (error) {
             // Nothing that was allocated for a plan that could not be finished stays behind.
             buffers.forEach((buffer) => this.#device.free(buffer));
@@ -321,7 +499,7 @@ export class Executable {
                 steps.push(() => {
                     data[target].data = data[source].data;
                 });
-                description.push({ "op": unit.op, layer, "kernel": "(shares memory)", "dtype": values[target].dtype, "computeDType": values[target].dtype, "layout": "canonical" });
+                description.push(describe(unit, layer, "(shares memory)", values[target].dtype));
             } else if (unit.fused) {
                 unit.outputs.forEach((output) => {
                     data[output].data = acquire(output);
@@ -339,7 +517,7 @@ export class Executable {
                     kernel.run(arrays, outputs);
                 });
                 const dtype = values[unit.members.at(-1).output].dtype;
-                description.push({ "op": `fused(${unit.members.map((member) => member.op).join(", ")})`, layer, "kernel": `${this.#backend}.generated`, dtype, "computeDType": dtype, "layout": "canonical" });
+                description.push(describe(unit, layer, `${this.#backend}.generated`, dtype, this.#generator.computeDType?.(dtype) ?? dtype));
             } else {
                 const target = unit.output;
                 data[target].data = acquire(target);
@@ -352,20 +530,8 @@ export class Executable {
                 };
                 const kernel = selectKernel(node, this.#backend, device, this.#overrides);
                 const { run } = kernel.create(node, device);
-                const inputs = unit.inputs.map((input) => data[input]);
-                const output = data[target];
-                const { packed } = getDType(output.dtype);
-                steps.push(() => {
-                    const result = run(inputs, output);
-                    if (result !== output.data) {
-                        output.data.set(result);
-                    }
-                    if (packed) {
-                        // Kernels calculate with ordinary numbers; a narrow dtype is rounded here.
-                        output.data.set(packed.quantize(output.data));
-                    }
-                });
-                description.push({ "op": unit.op, layer, "kernel": kernel.name, "dtype": output.dtype, "computeDType": computeDType(kernel, output.dtype), "layout": "canonical" });
+                steps.push(hostStep(run, unit.inputs.map((input) => data[input]), data[target]));
+                description.push(describe(unit, layer, kernel.name, data[target].dtype, computeDType(kernel, data[target].dtype)));
             }
             // Outputs are taken before inputs are given back, so a unit never writes into a
             // buffer it is still reading.
@@ -378,5 +544,387 @@ export class Executable {
         });
 
         return { data, steps, external, buffers, bytes, description };
+    }
+
+    // --- Devices with memory of their own --------------------------------------------------------
+
+    // Steps on one device run one after the other (see `turns`). That also keeps two runs of
+    // this executable from using its buffers at the same time.
+    async #runInTurn(feeds, variables) {
+        const previous = turns.get(this.#device) ?? Promise.resolve();
+        let done;
+        const turn = new Promise((resolve) => {
+            done = resolve;
+        });
+        turns.set(this.#device, turn);
+        try {
+            await previous;
+            return await this.#runOnDevice(feeds, variables);
+        } finally {
+            done();
+        }
+    }
+
+    async #runOnDevice(feeds, variables) {
+        this.#requireLive();
+        const graph = this.#graph;
+        this.#requireInputs(feeds);
+        const { values, fetches } = this.#program;
+        const device = this.#device;
+
+        const fed = new Map();
+        values.forEach((value, index) => {
+            if (value.kind === "input") {
+                fed.set(index, feedValue({ "attrs": value }, feeds[value.name]).data);
+            } else if (value.kind === "variable") {
+                requireDeviceVariables(variables, value.name);
+            }
+        });
+        if (this.#program.assigns.length > 0) {
+            requireDeviceVariables(variables, this.#program.assigns[0].variable);
+        }
+        const plan = this.#prepare(batchSize(graph, feeds));
+        const { host, phases } = plan;
+        const onDevice = plan.device;
+        try {
+            for (const [index, data] of fed) {
+                host[index].data = data;
+            }
+            for (const index of plan.variablesOnDevice) {
+                onDevice[index].data = variables.deviceData(values[index].name);
+            }
+            for (const index of plan.variablesOnHost) {
+                host[index].data = await variables.hostData(values[index].name);
+            }
+            for (let position = 0; position < phases.length; position++) {
+                const phase = phases[position];
+                phase.host.forEach((step) => step());
+                for (const index of phase.uploads) {
+                    device.write(onDevice[index].data, host[index].data, values[index].dtype);
+                }
+                phase.device.forEach((step) => step());
+                if (position === plan.assignPhase) {
+                    // Assignments come after the last device work, which is the last that reads
+                    // the old values. A value that is itself a variable's buffer is copied aside
+                    // first, so that swaps work.
+                    for (const { index, staging } of plan.deviceAssigns) {
+                        if (staging) {
+                            device.copy(onDevice[index].data, staging, device.byteLength(values[index].dtype, sizeOf(host[index].shape)));
+                        }
+                    }
+                    for (const { variable, index, staging } of plan.deviceAssigns) {
+                        variables.setDevice(variable, staging ?? onDevice[index].data);
+                    }
+                }
+                if (phase.sends) {
+                    const reads = phase.downloads.map((index) => device.read(onDevice[index].data, values[index].dtype, sizeOf(host[index].shape)));
+                    await device.submit();
+                    const arrays = await Promise.all(reads);
+                    phase.downloads.forEach((index, read) => {
+                        host[index].data = arrays[read];
+                    });
+                }
+            }
+            const results = fetches.map((index) => {
+                const { data, shape, dtype } = host[index];
+                return new Tensor(data.slice(), [...shape], { dtype });
+            });
+            for (const { variable, index } of plan.hostAssigns) {
+                variables.setHost(variable, host[index].data.slice());
+            }
+            return results;
+        } finally {
+            // The plan does not hold on to what was fed, read back or taken from variables.
+            for (const record of host) {
+                if (!record.owned) {
+                    record.data = record.constant;
+                }
+            }
+            for (const record of onDevice) {
+                if (!record.owned) {
+                    record.data = null;
+                }
+            }
+        }
+    }
+
+    #buildOnDevice(batch, buffers) {
+        const { values, instructions, fetches, assigns } = this.#program;
+        const device = this.#device;
+        const outputsOf = (unit) => (unit.fused ? unit.outputs : [unit.output]);
+
+        // One record per value on each side: { data, shape, dtype, constant, owned }. On the
+        // host, `data` is a typed array; on the device, a buffer. `owned` marks memory of the plan.
+        const host = values.map((value) => {
+            const constant = value.kind === "constant" ? value.data : null;
+            return { "data": constant, "shape": null, "dtype": value.dtype, constant, "owned": false };
+        });
+        const onDevice = values.map((value) => ({ "data": null, "shape": null, "dtype": value.dtype, "owned": false }));
+        const shapeOf = (index) => {
+            if (host[index].shape === null) {
+                host[index].shape = resolveShape(values[index].shape, batch);
+                onDevice[index].shape = host[index].shape;
+            }
+            return host[index].shape;
+        };
+        fetches.forEach(shapeOf);
+        assigns.forEach((assign) => shapeOf(assign.value));
+
+        // Where each value comes from: "constant", "input", "variable", HOST or DEVICE.
+        const origin = values.map((value) => (value.kind === "computed" ? null : value.kind));
+
+        // `dim` follows from shapes, which are known now: its result becomes a constant.
+        const description = [];
+        const units = [];
+        for (const unit of instructions) {
+            unit.inputs.forEach(shapeOf);
+            outputsOf(unit).forEach(shapeOf);
+            if (unit.fused) {
+                unit.members.forEach((member) => shapeOf(member.output));
+            }
+            if (!unit.fused && unit.op === "dim") {
+                const value = getReferenceKernel("dim")([{ "shape": shapeOf(unit.inputs[0]) }], unit.attrs);
+                host[unit.output].data = value;
+                host[unit.output].constant = value;
+                origin[unit.output] = "constant";
+                description.push(describe(unit, unit.scopes.join(", "), "(from shapes)", values[unit.output].dtype));
+            } else {
+                units.push(unit);
+            }
+        }
+        units.forEach((unit) => outputsOf(unit).forEach((output) => {
+            origin[output] = this.#locationOf(unit);
+        }));
+
+        // --- Phases ---------------------------------------------------------------------------
+        // A unit runs in the first phase in which its inputs are ready on its side. A value
+        // computed on the device reaches the host one phase later; one computed on the host
+        // reaches the device in the same phase, because host work runs first.
+        const ready = new Array(values.length).fill(0);
+        const phaseOf = new Map();
+        for (const unit of units) {
+            const side = this.#locationOf(unit);
+            let phase = 0;
+            for (const input of unit.inputs) {
+                if (origin[input] === HOST || origin[input] === DEVICE) {
+                    phase = Math.max(phase, ready[input] + (origin[input] === DEVICE && side === HOST ? 1 : 0));
+                }
+            }
+            phaseOf.set(unit, phase);
+            outputsOf(unit).forEach((output) => {
+                ready[output] = phase;
+            });
+        }
+        const phases = Array.from({ "length": Math.max(1, ...[...phaseOf.values()].map((phase) => phase + 1)) },
+            () => ({ "host": [], "uploads": [], "device": [], "downloads": [], "sends": false }));
+        // Within a phase, host work runs first; otherwise the program's order is kept.
+        const order = units
+            .map((unit, position) => ({ unit, position, "phase": phaseOf.get(unit), "side": this.#locationOf(unit) === HOST ? 0 : 1 }))
+            .sort((a, b) => a.phase - b.phase || a.side - b.side || a.position - b.position)
+            .map(({ unit }) => unit);
+        const endOf = [];
+        order.forEach((unit, position) => {
+            endOf[phaseOf.get(unit)] = position;
+        });
+
+        // --- Transfers ------------------------------------------------------------------------
+        const needHost = new Set(fetches);
+        const needDevice = new Set();
+        for (const unit of units) {
+            unit.inputs.forEach((input) => (this.#locationOf(unit) === HOST ? needHost : needDevice).add(input));
+        }
+        // An assignment takes its value from the side that computed it.
+        const deviceAssigns = [];
+        const hostAssigns = [];
+        for (const { variable, value } of assigns) {
+            const fromDevice = origin[value] === DEVICE || (origin[value] === "variable" && device.canStore(values[value].dtype));
+            (fromDevice ? deviceAssigns : hostAssigns).push({ variable, "index": value, "staging": null });
+            (fromDevice ? needDevice : needHost).add(value);
+        }
+
+        let bytes = 0;
+        // Memory that only this value uses, for the whole step.
+        const dedicated = (index) => {
+            const size = device.byteLength(values[index].dtype, sizeOf(shapeOf(index)));
+            const buffer = device.allocate(size);
+            buffers.push(buffer);
+            bytes += size;
+            return buffer;
+        };
+        const variablesOnHost = [];
+        const variablesOnDevice = [];
+        values.forEach((value, index) => {
+            const from = origin[index];
+            if (from === "variable") {
+                if (needHost.has(index)) {
+                    variablesOnHost.push(index);
+                }
+                if (needDevice.has(index)) {
+                    variablesOnDevice.push(index);
+                }
+            } else if ((from === "input" || from === HOST || from === "constant") && needDevice.has(index)) {
+                // Its own buffer: a write lands before all the work of its phase, so a buffer that
+                // earlier work of that phase still used would be overwritten too soon.
+                onDevice[index].data = dedicated(index);
+                onDevice[index].owned = true;
+                if (from === "constant") {
+                    device.write(onDevice[index].data, host[index].data, value.dtype);
+                } else {
+                    phases[from === "input" ? 0 : ready[index]].uploads.push(index);
+                }
+            } else if (from === DEVICE && needHost.has(index)) {
+                phases[ready[index]].downloads.push(index);
+            }
+        });
+
+        // --- Memory plan ----------------------------------------------------------------------
+        // As on host-memory devices, but over the order in which units run, and per side. A
+        // value that is read back or uploaded at the end of its phase is kept until then.
+        const root = new Map();
+        const rootOf = (index) => root.get(index) ?? index;
+        const lastUse = new Map();
+        const keep = (index, position) => lastUse.set(rootOf(index), Math.max(lastUse.get(rootOf(index)) ?? -1, position));
+        order.forEach((unit, position) => {
+            if (unit.passthrough) {
+                root.set(unit.output, rootOf(unit.inputs[0]));
+            }
+            unit.inputs.forEach((input) => keep(input, position));
+            outputsOf(unit).forEach((output) => keep(output, position));
+        });
+        phases.forEach((phase, number) => [...phase.uploads, ...phase.downloads].forEach((index) => keep(index, endOf[number] ?? -1)));
+        [...fetches, ...assigns.map((assign) => assign.value)].forEach((index) => keep(index, Infinity));
+        for (const assign of deviceAssigns) {
+            if (values[rootOf(assign.index)].kind === "variable") {
+                assign.staging = dedicated(assign.index);
+            }
+        }
+
+        const freeOnDevice = new Map();
+        const freeOnHost = new Map();
+        const ownedOnDevice = new Set();
+        const ownedOnHost = new Set();
+        const acquire = (index, side) => {
+            const length = sizeOf(shapeOf(index));
+            if (side === DEVICE) {
+                const size = device.byteLength(values[index].dtype, length);
+                onDevice[index].owned = true;
+                ownedOnDevice.add(index);
+                return freeOnDevice.get(size)?.pop() ?? dedicated(index);
+            }
+            const { array } = getDType(values[index].dtype);
+            host[index].owned = true;
+            ownedOnHost.add(index);
+            return freeOnHost.get(`${array.name}:${length}`)?.pop() ?? new array(length);
+        };
+        const release = (position) => {
+            for (const index of ownedOnDevice) {
+                if (lastUse.get(index) === position) {
+                    const size = device.byteLength(values[index].dtype, sizeOf(host[index].shape));
+                    freeOnDevice.set(size, [...(freeOnDevice.get(size) ?? []), onDevice[index].data]);
+                    ownedOnDevice.delete(index);
+                }
+            }
+            for (const index of ownedOnHost) {
+                if (lastUse.get(index) === position) {
+                    const array = host[index].data;
+                    const key = `${array.constructor.name}:${array.length}`;
+                    freeOnHost.set(key, [...(freeOnHost.get(key) ?? []), array]);
+                    ownedOnHost.delete(index);
+                }
+            }
+        };
+
+        // --- Kernels --------------------------------------------------------------------------
+        order.forEach((unit, position) => {
+            const location = this.#locationOf(unit);
+            const { backend, "device": target } = this.#sideOf(location);
+            const phase = phases[phaseOf.get(unit)];
+            const steps = location === HOST ? phase.host : phase.device;
+            const records = location === HOST ? host : onDevice;
+            const layer = unit.scopes.join(", ");
+            if (unit.passthrough) {
+                const [source] = unit.inputs;
+                const output = unit.output;
+                steps.push(() => {
+                    records[output].data = records[source].data;
+                });
+                description.push(describe(unit, layer, "(shares memory)", values[output].dtype));
+            } else if (unit.fused) {
+                unit.outputs.forEach((output) => {
+                    records[output].data = acquire(output, location);
+                });
+                const generator = location === HOST ? this.#hostGenerator : this.#generator;
+                const kernel = generator.emit(unit, values, host.map((record) => record.shape), device);
+                const inputs = unit.inputs.map((input) => records[input]);
+                const outputs = unit.outputs.map((output) => records[output].data);
+                const arrays = new Array(inputs.length);
+                steps.push(() => {
+                    for (let i = 0; i < inputs.length; i++) {
+                        arrays[i] = inputs[i].data;
+                    }
+                    kernel.run(arrays, outputs);
+                });
+                const dtype = values[unit.members.at(-1).output].dtype;
+                description.push(describe(unit, layer, `${backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
+            } else {
+                const output = unit.output;
+                records[output].data = acquire(output, location);
+                const node = {
+                    "op": unit.op,
+                    "attrs": unit.attrs,
+                    "inputs": unit.inputs.map((input) => ({ "shape": shapeOf(input), "dtype": values[input].dtype })),
+                    "output": { "shape": shapeOf(output), "dtype": values[output].dtype }
+                };
+                const kernel = selectKernel(node, backend, target, this.#overrides);
+                const { run } = kernel.create(node, target);
+                const inputs = unit.inputs.map((input) => records[input]);
+                steps.push(location === HOST ? hostStep(run, inputs, records[output]) : () => run(inputs, records[output]));
+                description.push(describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)));
+            }
+            release(position);
+        });
+
+        // Assignments on the device go with the last phase that has device work, so that host
+        // work at the end of the step does not need another round trip.
+        const withDeviceWork = phases.map((phase, number) => (phase.device.length > 0 ? number : -1)).filter((number) => number >= 0);
+        const assignPhase = withDeviceWork.at(-1) ?? phases.length - 1;
+        phases.forEach((phase, number) => {
+            phase.sends = phase.device.length > 0 || phase.downloads.length > 0 || (number === assignPhase && deviceAssigns.length > 0);
+        });
+        return { host, "device": onDevice, phases, assignPhase, variablesOnHost, variablesOnDevice, deviceAssigns, hostAssigns, buffers, bytes, description };
+    }
+}
+
+// A unit's line in plan().
+function describe(unit, layer, kernel, dtype, computeDType = dtype) {
+    const op = unit.fused ? `fused(${unit.members.map((member) => member.op).join(", ")})` : unit.op;
+    return { op, layer, kernel, dtype, computeDType, "layout": "canonical" };
+}
+
+// The step of a kernel that runs on the host: it calculates with ordinary numbers, and a result
+// of a narrow dtype is rounded afterwards.
+function hostStep(run, inputs, output) {
+    const { packed } = getDType(output.dtype);
+    return () => {
+        const result = run(inputs, output);
+        if (result !== output.data) {
+            output.data.set(result);
+        }
+        if (packed) {
+            output.data.set(packed.quantize(output.data));
+        }
+    };
+}
+
+function requireVariables(variables, name) {
+    if (!variables) {
+        throw new Error(`The graph uses variable "${name}", but no variable store was given.`);
+    }
+}
+
+function requireDeviceVariables(variables, name) {
+    requireVariables(variables, name);
+    if (typeof variables.deviceData !== "function") {
+        throw new TypeError("A step on a device with memory of its own needs a DeviceVariableStore for its variables.");
     }
 }

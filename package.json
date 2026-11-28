@@ -48,10 +48,20 @@
     "engines": {
         "node": ">=24.0.0"
     },
+    "peerDependencies": {
+        "webgpu": ">=0.6.2"
+    },
+    "peerDependenciesMeta": {
+        "webgpu": {
+            "optional": true
+        }
+    },
     "devDependencies": {
         "@stylistic/eslint-plugin": "^6.0.1",
         "eslint": "^10.5.0",
+        "playwright": "^1.65.1",
         "rollup": "^4.62.1",
-        "uglify-js": "^3.19.3"
+        "uglify-js": "^3.19.3",
+        "webgpu": "^0.6.2"
     }
 }
