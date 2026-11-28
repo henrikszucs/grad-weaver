@@ -1,7 +1,8 @@
 // Slow motion: a network makes up the frame between two frames of a video (frame
 // interpolation), so that a clip can be played at half speed without stuttering. Each pixel of
 // the made-up frame is a number to get right, which makes this regression. Also shows a small
-// network slid over a frame, and two simple methods for it to beat.
+// network slid over a frame, built by hand (it computes what convolution layers do), and two
+// simple methods for it to beat.
 //
 // Run it:  npm run build && node examples/video/slow-motion/main.mjs
 //
@@ -127,6 +128,12 @@ console.log(`Averaging two frames:  ${psnr(averaged).toFixed(1)} dB`);
 
 // It sees one place in both frames at a time, so it only has to learn how a moving edge looks
 // before and after, which is the same everywhere in the frame.
+//
+// Applied to every place, this network computes exactly what a Conv2D layer with a 5 x 5 kernel
+// and 32 filters, followed by two 1 x 1 convolutions (32 filters, then 1), computes over the
+// two frames given as the two channels of one image, with "same" padding. It is built by hand
+// here to show the idea, and to stay fast on a CPU: it trains on patches at random places, not
+// on every pixel of every frame.
 const input = new gw.layers.Input({ "shape": [2, PATCH, PATCH] });
 const flat = new gw.layers.Flatten().connect(input);
 const first = new gw.layers.Dense({ "units": 32, "activation": "relu" }).connect(flat);

@@ -1,9 +1,9 @@
 // Image denoising: a network learns to remove noise from images. Each pixel it gives back is a
 // number to get as close as possible to the clean image's, which makes this regression: the
 // loss is the mean squared error, and the results are measured in PSNR, the usual measure of
-// image quality. Also shows a small network slid over an image (which is what a convolution
-// layer does), new random noise in every epoch, and how to check that a network beats a simple
-// method.
+// image quality. Also shows a small network slid over an image, built by hand (it computes
+// what convolution layers do), new random noise in every epoch, and how to check that a network
+// beats a simple method.
 //
 // Run it:  npm run build && node examples/image/denoising/main.mjs
 //
@@ -155,6 +155,11 @@ console.log(`Blurred images: ${psnr(testImages.map(({ noisy }) => blur(noisy)), 
 
 // Small, because it sees one patch at a time. It learns which differences between neighbours
 // are noise and which are edges, which a blur cannot tell apart.
+//
+// Applied to every patch, this network computes exactly what a Conv2D layer with a 5 x 5 kernel
+// and 32 filters, followed by two 1 x 1 convolutions (32 filters, then 1), computes over the
+// whole image with "same" padding. It is built by hand here to show the idea, and to stay fast
+// on a CPU: it trains on patches at random places, not on every pixel of every image.
 const input = new gw.layers.Input({ "shape": [PATCH, PATCH] });
 const flat = new gw.layers.Flatten().connect(input);
 const first = new gw.layers.Dense({ "units": 32, "activation": "relu" }).connect(flat);

@@ -44,7 +44,7 @@ const mnist = await loadMnist();
 ```
 
 - Tables (`iris`, `penguins`, `wine`, `breast-cancer`, `california-housing`) are `{ columns, rows }`: one object per row, with a number, a string, or null (a missing value) per column.
-- Images (`digits`, `mnist`, `fashion-mnist`, `cifar10`, `cifar100`) are `{ shape, maxValue, classes, train, test }`, with `{ images, labels, count }` for each part. Colour images are `[3, 32, 32]`: red, green and blue, each row by row. CIFAR-100 also has `coarseClasses` and `coarseLabels` for its superclasses.
+- Images (`digits`, `mnist`, `fashion-mnist`, `cifar10`, `cifar100`) are `{ shape, maxValue, classes, train, test }`, with `{ images, labels, count }` for each part. Colour images are `[32, 32, 3]`, channels last as everywhere in GradWeaver: each pixel's red, green and blue next to each other, the pixels row by row. CIFAR-100 also has `coarseClasses` and `coarseLabels` for its superclasses.
 - `sms-spam` is `{ messages }`, each `{ label, text }` with the label `"spam"` or `"ham"`; `tiny-shakespeare` is `{ text }`.
 
 A loader downloads its dataset if it is missing; `{ download: false }` makes it reject instead, with a message that says how to download it. `isDownloaded(name)` tells whether a dataset is there, which is how the tests decide to skip.

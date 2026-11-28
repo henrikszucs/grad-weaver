@@ -438,6 +438,28 @@ export namespace ops {
         /** Passes the value through and blocks the gradient. */
         stopGradient(x: SymbolicTensor): SymbolicTensor;
         /**
+         * A 2-D convolution of images [batch, height, width, channels] (channels last) with a
+         * kernel [height, width, input channels, output channels]. `strides` is [down, across],
+         * default [1, 1]. `padding`: "valid" (the default: the kernel stays inside the image,
+         * which shrinks) or "same" (zeros around the image, so that with strides of 1 the result
+         * keeps its size; an odd total padding puts the extra zero after the image, as in
+         * TensorFlow).
+         */
+        conv2d(x: SymbolicTensor, kernel: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
+        /**
+         * The transpose of conv2d, which spreads each element back over the positions the kernel
+         * covered: conv2d's gradient with respect to its input, and the op that makes images
+         * larger in decoders. `size` is the [height, width] of the result; convolving the result
+         * with the same settings gives the shape of `x`.
+         */
+        conv2dTranspose(x: SymbolicTensor, kernel: SymbolicTensor, size: [number, number], strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
+        /**
+         * conv2d's gradient with respect to a kernel of `size` [height, width]: each kernel
+         * element is the sum, over the batch and every position, of the image element it
+         * multiplied times `gradient` there.
+         */
+        conv2dKernelGradient(x: SymbolicTensor, gradient: SymbolicTensor, size: [number, number], strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
+        /**
          * Probabilities along an axis (default: the last), which add up to 1: exp(x) divided by
          * the sum of exp(x). Made of other ops; it subtracts the largest value first, so exp()
          * cannot overflow.
@@ -590,6 +612,61 @@ export namespace layers {
     export class Dense extends Layer {
         constructor(options: DenseOptions);
     }
+
+    export interface Conv2DOptions extends LayerOptions {
+        /** The number of kernels, which is the number of channels of the result. */
+        filters: number;
+        /** A number for both axes, or [height, width]. */
+        kernelSize: number | [number, number];
+        /** Default 1; a number, or [down, across]. */
+        strides?: number | [number, number];
+        /**
+         * "valid" (the default: the kernel stays inside the image, which shrinks) or "same"
+         * (zeros around the image keep its size).
+         */
+        padding?: "valid" | "same";
+        /** Default: none (linear). */
+        activation?: activations.Activation;
+        /** Default: HeNormal. */
+        kernelInitializer?: initializers.Initializer;
+        /** Default: Zeros. */
+        biasInitializer?: initializers.Initializer;
+        /** Default: true. */
+        useBias?: boolean;
+    }
+
+    /**
+     * A 2-D convolution over images [batch, height, width, channels] (channels last): each of
+     * `filters` kernels looks at every channel of the pixels it covers, and gives one channel of
+     * the result. Its kernel is [height, width, input channels, filters].
+     */
+    export class Conv2D extends Layer {
+        constructor(options: Conv2DOptions);
+    }
+
+    export interface Pooling2DOptions extends LayerOptions {
+        /**
+         * The window, a number or [height, width]. Default 2. It moves by its own size, so that
+         * windows do not overlap; the image's height and width must be multiples of it.
+         */
+        poolSize?: number | [number, number];
+    }
+
+    /** The largest value of each window and channel; values that tie share the gradient. */
+    export class MaxPooling2D extends Layer {
+        constructor(options?: Pooling2DOptions);
+    }
+
+    /** The mean of each window and channel. */
+    export class AveragePooling2D extends Layer {
+        constructor(options?: Pooling2DOptions);
+    }
+
+    /** The mean of each channel over the whole image: [batch, height, width, channels] becomes [batch, channels]. */
+    export class GlobalAveragePooling2D extends Layer {}
+
+    /** The largest value of each channel over the whole image: [batch, channels]. */
+    export class GlobalMaxPooling2D extends Layer {}
 }
 
 export namespace losses {

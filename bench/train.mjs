@@ -1,10 +1,11 @@
 // Measures how fast GradWeaver trains, on every backend this machine has: fixed models on real
-// datasets, for a fixed number of steps each. Reports the time per step (leaving out the first
-// steps, which compile the kernels), the samples per second, the planned peak memory of a
-// training step, and how well the model does afterwards, which shows that it really trained.
+// datasets (networks of Dense layers, and convolutional networks for images), for a fixed number
+// of steps each. Reports the time per step (leaving out the first steps, which compile the
+// kernels), the samples per second, the planned peak memory of a training step, and how well the
+// model does afterwards, which shows that it really trained.
 //
 //   npm run bench                           every benchmark on every backend (builds first)
-//   npm run bench -- mnist cifar10          only these benchmarks
+//   npm run bench -- mnist mnist-cnn        only these benchmarks
 //   npm run bench -- --backend webgpu       only these backends (comma-separated)
 //   npm run bench -- --steps 300            steps per benchmark (default 100)
 //   npm run bench -- --json results.json    also writes the results as JSON
@@ -22,12 +23,17 @@ const WARMUP = 10;
 // Test samples the model is measured on afterwards.
 const TEST_SAMPLES = 2000;
 
-// Each benchmark: its dataset, the sizes of the hidden Dense layers, and the batch size. Images
-// are classified (accuracy); the housing prices are a regression (mean absolute error).
+// Each benchmark: its dataset, the sizes of the hidden Dense layers, and the batch size. A
+// convolutional network also has "filters": before the Dense layers, a 3 x 3 convolution layer
+// with that many filters for each number, each followed by 2 x 2 max pooling. Those two are the
+// networks of the mnist and cifar10 tutorials in examples/image/. Images are classified
+// (accuracy); the housing prices are a regression (mean absolute error).
 const BENCHMARKS = {
     "mnist": { "dataset": "mnist", "hidden": [128], "batch": 128 },
+    "mnist-cnn": { "dataset": "mnist", "filters": [32, 64], "hidden": [64], "batch": 128 },
     "fashion-mnist": { "dataset": "fashion-mnist", "hidden": [128], "batch": 128 },
     "cifar10": { "dataset": "cifar10", "hidden": [512, 256], "batch": 128 },
+    "cifar10-cnn": { "dataset": "cifar10", "filters": [32, 64, 64], "hidden": [64], "batch": 128 },
     "cifar100": { "dataset": "cifar100", "hidden": [512, 256], "batch": 128 },
     "california-housing": { "dataset": "california-housing", "hidden": [64, 64], "batch": 64 }
 };
@@ -65,12 +71,20 @@ function parseOptions(args) {
 
 // --- Data -------------------------------------------------------------------------------------
 
-// The samples of a benchmark: { features, outputs, train, test, regression }, where train and
-// test are arrays of { x: Float32Array, y: Float32Array }.
+// The samples of a benchmark: { features, shape, outputs, train, test, regression }. features
+// is the number of values of one sample, and shape the shape the model takes them in.
+// train(count) gives that many training samples, and test is the test samples, each
+// { x: Float32Array, y: Float32Array }.
 async function samplesOf(benchmark) {
     const data = await load(benchmark.dataset, { "download": false });
     if (data.train) {
         const size = data.shape.reduce((a, b) => a * b, 1);
+        // A network of Dense layers takes all the values of an image in one row. A convolutional
+        // network takes [height, width, channels], where a grey image has one channel.
+        let shape = [size];
+        if (benchmark.filters) {
+            shape = data.shape.length === 2 ? [...data.shape, 1] : data.shape;
+        }
         const classes = data.classes.length;
         const sample = (part, index) => {
             const x = new Float32Array(size);
@@ -83,6 +97,7 @@ async function samplesOf(benchmark) {
         };
         return {
             "features": size,
+            shape,
             "outputs": classes,
             "train": (count) => Array.from({ "length": count }, (_, index) => sample(data.train, index % data.train.count)),
             "test": Array.from({ "length": Math.min(TEST_SAMPLES, data.test.count) }, (_, index) => sample(data.test, index)),
@@ -104,6 +119,7 @@ async function samplesOf(benchmark) {
     });
     return {
         "features": columns.length,
+        "shape": [columns.length],
         "outputs": 1,
         "train": (count) => Array.from({ "length": count }, (_, index) => sample(trainRows[index % trainRows.length])),
         "test": testRows.slice(0, TEST_SAMPLES).map(sample),
@@ -115,8 +131,15 @@ async function samplesOf(benchmark) {
 
 // Trains one benchmark on one resource and measures it.
 async function run(benchmark, samples, resource, steps) {
-    const input = new gw.layers.Input({ "shape": [samples.features] });
+    const input = new gw.layers.Input({ "shape": samples.shape });
     let last = input;
+    for (const filters of benchmark.filters ?? []) {
+        last = new gw.layers.Conv2D({ filters, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(last);
+        last = new gw.layers.MaxPooling2D().connect(last);
+    }
+    if (benchmark.filters) {
+        last = new gw.layers.Flatten().connect(last);
+    }
     for (const units of benchmark.hidden) {
         last = new gw.layers.Dense({ units, "activation": "relu" }).connect(last);
     }
@@ -130,7 +153,7 @@ async function run(benchmark, samples, resource, steps) {
     });
     try {
         const dataset = new gw.data.Dataset(async ({ x, y }) => ({
-            "x": new gw.data.Tensor(x, [samples.features]),
+            "x": new gw.data.Tensor(x, samples.shape),
             "y": new gw.data.Tensor(y, [samples.outputs])
         }), { "batch": benchmark.batch, "shuffle": true });
         for (const sample of samples.train(steps * benchmark.batch)) {
@@ -153,7 +176,7 @@ async function run(benchmark, samples, resource, steps) {
         // How well it does on the test samples.
         const values = new Float32Array(samples.test.length * samples.features);
         samples.test.forEach(({ x }, index) => values.set(x, index * samples.features));
-        const batch = new gw.data.Tensor(values, [samples.test.length, samples.features]);
+        const batch = new gw.data.Tensor(values, [samples.test.length, ...samples.shape]);
         const predicted = await model.predict(batch);
         const answers = await predicted.data();
         batch.dispose();

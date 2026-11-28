@@ -37,14 +37,22 @@ export function unbroadcast(ops, gradient, shape) {
 }
 
 /**
+ * A value of the shape of a reduction's result, reshaped as if the reduction had kept its axes
+ * (with size 1). Element-wise ops with the input broadcast it from there without a copy.
+ */
+export function keepReduced(ops, value, x, { axes, keepDims }) {
+    const reduced = normalizeAxes(axes, x.shape.length);
+    const keptShape = x.shape.map((dimension, axis) => (reduced.includes(axis) ? 1 : dimension));
+    return keepDims || sameShape(value.shape, keptShape) ? value : ops.reshape(value, keptShape);
+}
+
+/**
  * Spreads the gradient of a reduction back over the input: each input element gets the
  * gradient of the result element it was reduced into.
  */
-export function expandReduced(ops, gradient, x, { axes, keepDims }) {
-    const reduced = normalizeAxes(axes, x.shape.length);
-    const keptShape = x.shape.map((dimension, axis) => (reduced.includes(axis) ? 1 : dimension));
-    const kept = keepDims || sameShape(gradient.shape, keptShape) ? gradient : ops.reshape(gradient, keptShape);
-    return sameShape(keptShape, x.shape) ? kept : ops.broadcastTo(kept, [...x.shape]);
+export function expandReduced(ops, gradient, x, attrs) {
+    const kept = keepReduced(ops, gradient, x, attrs);
+    return sameShape(kept.shape, x.shape) ? kept : ops.broadcastTo(kept, [...x.shape]);
 }
 
 /**

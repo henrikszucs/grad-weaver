@@ -1,14 +1,14 @@
 # Image
 
-Tasks with images as input, one folder each. An image is a tensor of shape `[height, width]` for grey images, or `[colours, height, width]` for colour ones. A Flatten layer turns it into one row of numbers for the Dense layers.
+Tasks with images as input, one folder each. An image is a tensor of shape `[height, width, channels]`, channels last: one channel for grey images, three (red, green, blue) for colour ones. Convolution layers take images like this; for Dense layers, a Flatten layer turns an image into one row of numbers (a grey image can then also be just `[height, width]`).
 
 | Task | Also under | What it shows |
 |---|---|---|
-| [mnist/](mnist/) | Classification | handwritten digits: a real dataset downloaded once, training on the GPU, looking at the mistakes |
-| [cifar10/](cifar10/) | Classification | colour photos of ten classes: scaling each colour, overfitting, where Dense layers reach their limit |
+| [mnist/](mnist/) | Classification | handwritten digits: a convolutional network, a real dataset, training on the GPU, looking at the mistakes |
+| [cifar10/](cifar10/) | Classification | colour photos of ten classes: a convolutional network, scaling each colour, what convolution layers do better than Dense layers, overfitting |
 | [shapes/](shapes/) | Classification | circles, squares, triangles and crosses that the tutorial draws itself, so it needs no download |
 | [denoising/](denoising/) | Regression | removing noise with a small network slid over the image, new noise in every epoch, PSNR, a blur to beat |
 
 Run one with `npm run build`, then `node examples/image/<task>/main.mjs`.
 
-A Dense layer has a weight for every pixel, so it must learn a shape at every place in the image. Convolution layers, which are planned, look for the same pattern everywhere. The denoising tutorial does this by hand: it applies one small network to every patch of the image.
+A Dense layer has a weight for every pixel, so it must learn a shape at every place in the image. Convolution layers (`Conv2D`, with pooling layers after them) look for the same pattern everywhere, as the mnist and cifar10 tasks show. The denoising tutorial builds the same idea by hand: it applies one small network to every patch of the image.

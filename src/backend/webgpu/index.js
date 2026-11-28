@@ -19,7 +19,7 @@ import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { notImplemented, OutOfMemoryError, ResourceLostError } from "../../errors.js";
 import { registerGenerator, registerKernel } from "../kernels.js";
 import { computeDTypeOf, layoutOf, NATIVE, storageDTypeOf, supports } from "./dtypes.js";
-import { broadcastShader, matmulShader, reduceShader, transposeShader } from "./shaders.js";
+import { broadcastShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, matmulShader, reduceShader, transposeShader } from "./shaders.js";
 import { canEmit, elementwiseShader } from "./wgsl.js";
 
 // Optional WebGPU features the backend uses when the adapter has them. "shader-f16" lets the
@@ -458,5 +458,8 @@ registerKernel({ "name": "webgpu.matmul.tiled", ...shaderKernel("matmul", matmul
 registerKernel({ "name": "webgpu.reduceSum.generated", ...shaderKernel("reduceSum", reduceShader) });
 registerKernel({ "name": "webgpu.reduceMean.generated", ...shaderKernel("reduceMean", reduceShader) });
 registerKernel({ "name": "webgpu.reduceMax.generated", ...shaderKernel("reduceMax", reduceShader) });
+registerKernel({ "name": "webgpu.conv2d.direct", ...shaderKernel("conv2d", conv2dShader) });
+registerKernel({ "name": "webgpu.conv2dTranspose.direct", ...shaderKernel("conv2dTranspose", conv2dTransposeShader) });
+registerKernel({ "name": "webgpu.conv2dKernelGradient.direct", ...shaderKernel("conv2dKernelGradient", conv2dKernelGradientShader) });
 registerKernel({ "name": "webgpu.transpose.generated", ...shaderKernel("transpose", transposeShader) });
 registerKernel({ "name": "webgpu.broadcastTo.generated", ...shaderKernel("broadcastTo", broadcastShader) });

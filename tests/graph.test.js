@@ -225,3 +225,33 @@ test("reduceMax keeps the dtype, and softmax, logSoftmax and sigmoid keep the sh
         assert.equal(made.dtype, "float32");
     }
 });
+
+test("convolutions: shapes for valid and same padding and for strides, and their dtypes", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 7, 9, 3]);
+    const kernel = ops.input("kernel", [3, 2, 3, 5]);
+    assert.deepEqual(ops.conv2d(x, kernel).shape, [BATCH, 5, 8, 5]);
+    assert.deepEqual(ops.conv2d(x, kernel, [2, 2]).shape, [BATCH, 3, 4, 5]);
+    assert.deepEqual(ops.conv2d(x, kernel, [1, 1], "same").shape, [BATCH, 7, 9, 5]);
+    assert.deepEqual(ops.conv2d(x, kernel, [2, 3], "same").shape, [BATCH, 4, 3, 5]);
+    const y = ops.conv2d(x, kernel, [2, 2], "same");
+    assert.deepEqual(y.shape, [BATCH, 4, 5, 5]);
+    assert.deepEqual(ops.conv2dTranspose(y, kernel, [7, 9], [2, 2], "same").shape, [BATCH, 7, 9, 3]);
+    assert.deepEqual(ops.conv2dKernelGradient(x, y, [3, 2], [2, 2], "same").shape, [3, 2, 3, 5]);
+    assert.equal(ops.conv2d(ops.input("small", [1, 4, 4, 3], "int8"), ops.input("smallKernel", [2, 2, 3, 1], "int8")).dtype, "int8");
+    assert.equal(ops.conv2d(ops.input("flags", [1, 4, 4, 3], "bool"), ops.input("flagKernel", [2, 2, 3, 1], "bool")).dtype, "int32");
+});
+
+test("convolution shape rules reject what cannot work", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 5, 5, 2]);
+    const kernel = ops.input("kernel", [3, 3, 2, 4]);
+    assert.throws(() => ops.conv2d(x, ops.input("wrong", [3, 3, 3, 4])), /takes 3 channels, but the image .* has 2/);
+    assert.throws(() => ops.conv2d(ops.input("flat", [BATCH, 25]), kernel), /needs an image of shape \[batch, height, width, channels\]/);
+    assert.throws(() => ops.conv2d(ops.input("batchInside", [2, BATCH, 5, 2]), kernel), /needs an image of shape/);
+    assert.throws(() => ops.conv2d(x, ops.input("large", [7, 7, 2, 1])), /a 7 x 7 kernel does not fit a 5 x 5 image without padding/);
+    assert.throws(() => ops.conv2d(x, kernel, [0, 1]), /two strides of at least 1/);
+    assert.throws(() => ops.conv2d(x, kernel, [1, 1], "full"), /"valid" or "same", not "full"/);
+    assert.throws(() => ops.conv2dTranspose(ops.conv2d(x, kernel), kernel, [6, 6]), /gives \[batch, 4, 4, 4\], not the input's/);
+    assert.throws(() => ops.conv2dKernelGradient(x, ops.input("gradient", [BATCH, 2, 2, 4]), [3, 3]), /not the gradient's/);
+});

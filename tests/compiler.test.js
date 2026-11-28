@@ -601,6 +601,8 @@ test("model.plan() shows units, layers, kernels and memory", async () => {
     await model.fit(dataset, { "epochs": 1 });
     assert.ok(model.plan().peakMemory > small);
     assert.throws(() => model.plan("elsewhere"), /does not run on resource "elsewhere"/);
+    // The memory is always for the last training batch; there is no option to ask for another.
+    assert.throws(() => model.plan({ "batch": 64 }), /plan\(\) takes the id of a resource \(a string\) or nothing, not an object\. The memory it shows is for the batch size of the last training step\./);
 
     const resource = gw.backend.listResources()[0].id;
     assert.ok(gw.memory().bytes[resource] > 0);
@@ -689,6 +691,7 @@ test("diagnostics: a packed dtype is calculated in a wider one, and the model sa
     assert.equal(model.diagnostics().length, 2);
     assert.ok(model.plan().nodes.some((node) => node.op === "matmul" && node.dtype === "fp8_e4m3" && node.computeDType === "float32"));
     assert.throws(() => model.diagnostics("elsewhere"), /does not run on resource "elsewhere"/);
+    assert.throws(() => model.diagnostics(0), /diagnostics\(\) takes the id of a resource \(a string\) or nothing, not a number\.$/);
     await model.dispose();
     assert.throws(() => model.diagnostics(), /has been disposed/);
 
@@ -941,4 +944,73 @@ test("the hash changes with the graph, and broken data is rejected", () => {
     const extra = structuredClone(data);
     extra.nodes.at(-1).attrs.extra = 1;
     assert.throws(() => deserializeGraph(extra), /Op "mul" has no attribute "extra"/);
+});
+
+test("the fast convolution kernels match the reference bit for bit", () => {
+    const random = new Random(5, "conv");
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(20) === 0 ? NaN : random.normal() * 50));
+    for (const dtype of ["float32", "float64", "int32", "uint8", "fp8_e4m3"]) {
+        for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of [
+            [4, 4, 3, 3, 2, 3, [1, 1], "valid"], [5, 6, 3, 2, 3, 2, [2, 2], "same"], [6, 5, 2, 3, 1, 4, [1, 2], "same"], [3, 3, 3, 3, 2, 2, [3, 3], "valid"]
+        ]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [2, height, width, inChannels], dtype);
+            const kernel = ops.input("kernel", [kernelHeight, kernelWidth, inChannels, outChannels], dtype);
+            const result = ops.conv2d(x, kernel, strides, padding);
+            const gradient = ops.input("gradient", result.shape, dtype);
+            const fetches = [
+                result,
+                ops.conv2dTranspose(gradient, kernel, [height, width], strides, padding),
+                ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], strides, padding)
+            ];
+            runBoth(graph, { fetches }, {
+                "x": [numbers(2 * height * width * inChannels), [2, height, width, inChannels], dtype],
+                "kernel": [numbers(kernelHeight * kernelWidth * inChannels * outChannels), [kernelHeight, kernelWidth, inChannels, outChannels], dtype],
+                "gradient": [numbers(result.shape.reduce((a, b) => a * b, 1)), result.shape, dtype]
+            });
+        }
+    }
+});
+
+test("a convolutional network trains exactly like the interpreter", () => {
+    const input = new gw.layers.Input({ "shape": [6, 6, 2] });
+    const first = new gw.layers.Conv2D({ "filters": 3, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(input);
+    const pooled = new gw.layers.MaxPooling2D().connect(first);
+    const second = new gw.layers.Conv2D({ "filters": 4, "kernelSize": 2, "strides": 1 }).connect(pooled);
+    const averaged = new gw.layers.AveragePooling2D().connect(second);
+    const global = new gw.layers.GlobalMaxPooling2D().connect(averaged);
+    const scores = new gw.layers.Dense({ "units": 3 }).connect(global);
+    const built = buildModel({
+        "inputs": [input],
+        "outputs": [scores],
+        "losses": [new gw.losses.SoftmaxCrossEntropy()],
+        "metrics": [new gw.metrics.CategoricalAccuracy()],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+    });
+    const { graph, train } = built;
+    const random = new Random(10, "images");
+    const reference = new VariableStore(graph);
+    const compiled = new VariableStore(graph);
+    const executable = new Executable(graph, train, options());
+    for (let step = 0; step < 12; step++) {
+        const batch = step % 3 === 2 ? 3 : 5;
+        const feeds = {
+            [built.inputNames[0]]: new Tensor(Array.from({ "length": batch * 72 }, () => random.normal()), [batch, 6, 6, 2]),
+            [built.targetNames[0]]: new Tensor(Array.from({ "length": batch * 3 }, (_, index) => (index % 3 === step % 3 ? 1 : 0)), [batch, 3]),
+            [LEARNING_RATE]: new Tensor([0.01], [], { "dtype": "float64" })
+        };
+        const expected = run(graph, { feeds, "fetches": train.fetches, "variables": reference, "assign": train.assigns });
+        const actual = executable.run({ feeds, "variables": compiled });
+        actual.forEach((tensor, index) => assert.deepEqual(tensor[VALUES], expected[index][VALUES], `fetch ${index} at step ${step}`));
+        [...expected, ...actual, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
+    }
+    for (const name of graph.variables.keys()) {
+        assert.deepEqual(compiled.get(name).data, reference.get(name).data, name);
+    }
+    // The fast kernels did the work.
+    const kernels = new Set(executable.plan(5).nodes.map((node) => node.kernel));
+    executable.dispose();
+    for (const name of ["js.conv2d.rows", "js.conv2dTranspose.rows", "js.conv2dKernelGradient.rows"]) {
+        assert.ok(kernels.has(name), name);
+    }
 });

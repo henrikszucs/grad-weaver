@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BATCH } from "../src/core/graph/batch.js";
+import { Random } from "../src/core/random.js";
 import { assertClose, evaluate, newGraph } from "./helpers.js";
 
 // Builds a graph with one float32 input per entry of `inputs`, applies `build`, and runs it.
@@ -295,4 +296,47 @@ test("softmax, logSoftmax and sigmoid, also for extreme values", async () => {
     // Along the first axis: columns [1, 3] and [1, 1] after exp().
     assertClose((await compute([[[0, 0, Math.log(3), 0], [2, 2]]], (ops, v) => ops.softmax(v, 0))).values, [0.25, 0.5, 0.75, 0.5]);
     assertClose((await compute([[[-1000, -1, 0, 1, 1000], [5]]], (ops, v) => ops.sigmoid(v))).values, [0, 1 / (1 + Math.E), 0.5, 1 / (1 + Math.exp(-1)), 1]);
+});
+
+test("conv2d: valid and same padding, strides, channels, and 32-bit integers that wrap", async () => {
+    const image = [[1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 3, 3, 1]];
+    const ones = [[1, 1, 1, 1], [2, 2, 1, 1]];
+    const valid = await compute([image, ones], (ops, x, k) => ops.conv2d(x, k));
+    assert.deepEqual(valid.shape, [1, 2, 2, 1]);
+    assert.deepEqual(valid.values, [12, 16, 24, 28]);
+    // The extra zero of an odd padding goes after the image, as in TensorFlow.
+    const same = await compute([image, ones], (ops, x, k) => ops.conv2d(x, k, [1, 1], "same"));
+    assert.deepEqual(same.values, [12, 16, 9, 24, 28, 15, 15, 17, 9]);
+    assert.deepEqual((await compute([image, ones], (ops, x, k) => ops.conv2d(x, k, [2, 2], "same"))).values, [12, 9, 15, 9]);
+
+    // Two channels in and out with a 1 x 1 kernel: each output channel weighs the input channels.
+    const pixels = [[1, 10, 2, 20], [1, 1, 2, 2]];
+    const mix = [[1, 2, 3, 4], [1, 1, 2, 2]];
+    assert.deepEqual((await compute([pixels, mix], (ops, x, k) => ops.conv2d(x, k))).values, [31, 42, 62, 84]);
+
+    // int32 wraps as matmul does: 3 * 2^30 is -2^30 in 32 bits.
+    const wrapped = await compute([[[2 ** 30, 3], [1, 1, 1, 2], "int32"], [[3, 5], [1, 1, 2, 1], "int32"]], (ops, x, k) => ops.conv2d(x, k));
+    assert.equal(wrapped.dtype, "int32");
+    assert.deepEqual(wrapped.values, [-(2 ** 30) + 15]);
+});
+
+test("conv2dTranspose and conv2dKernelGradient are the adjoints of conv2d", async () => {
+    // <conv2d(x, k), g> = <x, conv2dTranspose(g, k)> = <k, conv2dKernelGradient(x, g)>, which is
+    // what makes the two conv2d's gradients.
+    const random = new Random(6, "adjoint");
+    const values = (count) => Array.from({ "length": count }, () => random.normal());
+    const dot = (a, b) => a.reduce((sum, value, index) => sum + value * b[index], 0);
+    for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of [
+        [5, 5, 3, 3, 2, 3, [1, 1], "valid"], [5, 5, 3, 3, 2, 3, [1, 1], "same"], [6, 7, 3, 2, 1, 2, [2, 2], "same"],
+        [7, 6, 3, 3, 2, 2, [2, 3], "valid"], [9, 9, 5, 5, 2, 2, [3, 3], "same"]
+    ]) {
+        const x = [values(2 * height * width * inChannels), [2, height, width, inChannels], "float64"];
+        const kernel = [values(kernelHeight * kernelWidth * inChannels * outChannels), [kernelHeight, kernelWidth, inChannels, outChannels], "float64"];
+        const y = await compute([x, kernel], (ops, image, k) => ops.conv2d(image, k, strides, padding));
+        const g = [values(y.values.length), y.shape, "float64"];
+        const back = await compute([g, kernel], (ops, gradient, k) => ops.conv2dTranspose(gradient, k, [height, width], strides, padding));
+        const kernelGradient = await compute([x, g], (ops, image, gradient) => ops.conv2dKernelGradient(image, gradient, [kernelHeight, kernelWidth], strides, padding));
+        const expected = dot(y.values, g[0]);
+        assertClose([dot(x[0], back.values), dot(kernel[0], kernelGradient.values)], [expected, expected], 1e-12);
+    }
 });

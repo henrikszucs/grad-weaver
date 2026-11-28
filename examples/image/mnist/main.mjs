@@ -1,12 +1,13 @@
 // MNIST: recognise handwritten digits. 70,000 small grey images of the digits 0 to 9, written
-// by about 500 people: the "hello world" of image classification. Shows a real dataset,
-// training on the GPU where there is one, and how to look at the mistakes.
+// by about 500 people: the "hello world" of image classification. Shows a convolutional
+// network, a real dataset, training on the GPU where there is one, and how to look at the
+// mistakes.
 //
 // Run it:  npm run build && node examples/image/mnist/main.mjs
 //
 // The dataset comes from the repository's datasets/ folder, which npm install fills (see
 // datasets/README.md); if it is missing, loadMnist() downloads it (11 MB). On a GPU it trains
-// in seconds, on the CPU in about two minutes.
+// in about half a minute. The CPU is much slower, so there it trains on fewer images.
 
 import gw from "gradweaver";
 import { loadMnist } from "../../../datasets/index.mjs";
@@ -24,10 +25,22 @@ const resource = await gw.backend.addResource({ "backend": "auto" });
 const backend = gw.backend.listResources().find((info) => info.id === resource)?.backend;
 console.log(`Training on "${backend}"`);
 
+// On the CPU, an epoch of all 60,000 images would take more than ten minutes. There the
+// tutorial trains on 6,000 of them for one epoch, and measures on 2,000 test images. It also
+// trains in smaller batches there: each batch is one step of training, so smaller batches make
+// more steps out of the same images. A GPU works on all the images of a batch at once, so there
+// larger batches are faster.
+const onCpu = backend === "js";
+const trainCount = onCpu ? 6000 : mnist.train.count;
+const testCount = onCpu ? 2000 : mnist.test.count;
+const epochs = onCpu ? 1 : 3;
+const batchSize = onCpu ? 32 : 128;
+
 // --- The data -------------------------------------------------------------------------------
 
-// A sample is one image as [28, 28], with the pixels scaled from 0 to 1, and its digit one-hot.
-function makeDataset(part, options) {
+// A sample is one image as [28, 28, 1]: height, width, and one channel, since the images are
+// grey. The pixels are scaled from 0 to 1, and the digit is one-hot.
+function makeDataset(part, count, options) {
     const dataset = new gw.data.Dataset(async (index) => {
         const pixels = new Float32Array(PIXELS);
         for (let i = 0; i < PIXELS; i++) {
@@ -35,9 +48,9 @@ function makeDataset(part, options) {
         }
         const label = new Float32Array(DIGITS);
         label[part.labels[index]] = 1;
-        return { "x": new gw.data.Tensor(pixels, [SIZE, SIZE]), "y": new gw.data.Tensor(label, [DIGITS]) };
+        return { "x": new gw.data.Tensor(pixels, [SIZE, SIZE, 1]), "y": new gw.data.Tensor(label, [DIGITS]) };
     }, options);
-    for (let index = 0; index < part.count; index++) {
+    for (let index = 0; index < count; index++) {
         dataset.add(index);
     }
     return dataset;
@@ -45,11 +58,20 @@ function makeDataset(part, options) {
 
 // --- The network ------------------------------------------------------------------------------
 
-// Dense layers, as in the classic MNIST examples: every pixel is an input of the first layer.
-// Convolution layers, which are planned, would reach higher accuracy with fewer weights.
-const input = new gw.layers.Input({ "shape": [SIZE, SIZE] });
-const flat = new gw.layers.Flatten().connect(input);
-const hidden = new gw.layers.Dense({ "units": 128, "activation": "relu" }).connect(flat);
+// A convolution layer looks at small patches of the image, 3 x 3 pixels here, with the same
+// weights everywhere: a kernel that finds a stroke at the top finds it at the bottom too. The
+// first layer finds small strokes and corners, the second the shapes made of them. Pooling
+// keeps the largest response of each 2 x 2 window, which halves the height and width and makes
+// the network care less about exact positions. ("same" padding keeps the size before pooling:
+// 28 x 28, then 14 x 14, then 7 x 7.) A network of Dense layers alone, which sees every pixel
+// on its own, gets about 97.4% of the test images right.
+const input = new gw.layers.Input({ "shape": [SIZE, SIZE, 1] });
+const strokes = new gw.layers.Conv2D({ "filters": 32, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(input);
+const smaller = new gw.layers.MaxPooling2D().connect(strokes);
+const shapes = new gw.layers.Conv2D({ "filters": 64, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(smaller);
+const smallest = new gw.layers.MaxPooling2D().connect(shapes);
+const flat = new gw.layers.Flatten().connect(smallest);
+const hidden = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(flat);
 const scores = new gw.layers.Dense({ "units": DIGITS }).connect(hidden);
 
 const model = await gw.model.create({
@@ -64,9 +86,9 @@ const model = await gw.model.create({
 // --- Train ------------------------------------------------------------------------------------
 
 const start = performance.now();
-await model.fit(makeDataset(mnist.train, { "batch": 128, "shuffle": true }), {
-    "epochs": 5,
-    "validationData": makeDataset(mnist.test, { "batch": 1000 }),
+await model.fit(makeDataset(mnist.train, trainCount, { "batch": batchSize, "shuffle": true }), {
+    epochs,
+    "validationData": makeDataset(mnist.test, testCount, { "batch": 1000 }),
     "callbacks": {
         "onEpochEnd": (epoch, logs) => {
             const seconds = (performance.now() - start) / 1000;
@@ -79,10 +101,10 @@ await model.fit(makeDataset(mnist.train, { "batch": 128, "shuffle": true }), {
 
 // The answer for every test image, and how sure the network is, 1000 images at a time.
 const results = [];
-for (let first = 0; first < mnist.test.count; first += 1000) {
-    const count = Math.min(1000, mnist.test.count - first);
+for (let first = 0; first < testCount; first += 1000) {
+    const count = Math.min(1000, testCount - first);
     const pixels = Float32Array.from(mnist.test.images.subarray(first * PIXELS, (first + count) * PIXELS), (value) => value / 255);
-    using batch = new gw.data.Tensor(pixels, [count, SIZE, SIZE]);
+    using batch = new gw.data.Tensor(pixels, [count, SIZE, SIZE, 1]);
     using output = await model.predict(batch);
     const values = await output.data();
     for (let row = 0; row < count; row++) {

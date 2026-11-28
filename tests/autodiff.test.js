@@ -221,3 +221,29 @@ test("only a scalar float can be differentiated", () => {
     assert.throws(() => gradients(graph, ops, x, [x]), /scalar float value/);
     assert.throws(() => gradients(graph, ops, ops.dim(x, 0), [x]), /scalar float value/);
 });
+
+// Numbers for a [2, 4, 4, channels] image and other small tensors, all different from each other.
+const spread = (count, start) => Array.from({ "length": count }, (_, index) => Math.sin(start + index * 1.7) * 2);
+
+test("conv2d, its transpose and its kernel gradient", async () => {
+    const image = [spread(64, 1), [2, 4, 4, 2], [BATCH, 4, 4, 2]];
+    const kernel = [spread(54, 2), [3, 3, 2, 3]];
+    const squares = (ops, value) => ops.reduceSum(ops.mul(value, value));
+    await checkGradients([image, kernel], (ops, x, k) => squares(ops, ops.conv2d(x, k)));
+    await checkGradients([image, kernel], (ops, x, k) => squares(ops, ops.conv2d(x, k, [2, 2], "same")));
+    await checkGradients([image, kernel], (ops, x, k) => squares(ops, ops.conv2d(x, k, [1, 2], "same")));
+    // The other two are linear in each input, and their gradients are made of the three.
+    const gradient = [spread(24, 3), [2, 2, 2, 3], [BATCH, 2, 2, 3]];
+    await checkGradients([gradient, kernel], (ops, g, k) => squares(ops, ops.conv2dTranspose(g, k, [4, 4], [2, 2], "same")));
+    await checkGradients([image, gradient], (ops, x, g) => squares(ops, ops.conv2dKernelGradient(x, g, [3, 3], [2, 2], "same")));
+});
+
+test("pooling as the layers build it: windows of their own axes, then reduced", async () => {
+    const image = [spread(64, 4), [2, 4, 4, 2], [BATCH, 4, 4, 2]];
+    const weights = [spread(8, 5), [2, 2, 2]];
+    const windows = (ops, x) => ops.reshape(x, [BATCH, 2, 2, 2, 2, 2]);
+    await checkGradients([image, weights], (ops, x, w) => ops.reduceSum(ops.mul(ops.reduceMax(windows(ops, x), [2, 4]), w)));
+    await checkGradients([image, weights], (ops, x, w) => ops.reduceSum(ops.mul(ops.reduceMean(windows(ops, x), [2, 4]), w)));
+    // The largest over the batch too, whose size is only known when the graph runs.
+    await checkGradients([image], (ops, x) => ops.reduceSum(ops.mul(ops.reduceMax(x, [0, 2]), ops.reduceMax(x, [0, 2]))));
+});

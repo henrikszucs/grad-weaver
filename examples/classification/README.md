@@ -7,8 +7,8 @@ The network picks one answer out of a fixed set of classes. It gives one score p
 | [iris/](iris/) | 150 flowers, 4 measurements, 3 species | the classic first dataset: reading a CSV file, a fair test set, scaling, a confusion matrix |
 | [penguins/](penguins/) | 344 penguins, measurements and categories, 3 species | preparing real data: incomplete rows, one-hot encoding, measurements in different units |
 | [spirals/](spirals/) | points in a square, 3 classes | softmax cross-entropy and accuracy explained, a map of what the network learned |
-| [image/mnist/](../image/mnist/) | handwritten digits, 10 classes | a real dataset downloaded once, training on the GPU, looking at the mistakes |
-| [image/cifar10/](../image/cifar10/) | colour photos, 10 classes | overfitting, where Dense layers reach their limit |
+| [image/mnist/](../image/mnist/) | handwritten digits, 10 classes | a convolutional network, a real dataset, training on the GPU, looking at the mistakes |
+| [image/cifar10/](../image/cifar10/) | colour photos, 10 classes | a convolutional network for photos, overfitting |
 | [image/shapes/](../image/shapes/) | drawn shapes, 4 classes | images as input, without a download |
 | [video/motion/](../video/motion/) | clips of 4 frames, 5 classes | why one frame is not enough |
 | [nlp/sentiment/](../nlp/sentiment/) | short reviews, 2 classes | one score for two classes, binary cross-entropy |

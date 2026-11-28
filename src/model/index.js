@@ -348,6 +348,7 @@ export class Model {
         if (this.#disposed) {
             throw new Error("This model has been disposed.");
         }
+        requireResourceId(resourceId, "plan", " The memory it shows is for the batch size of the last training step.");
         if (resourceId !== undefined && !this.#resources.includes(resourceId)) {
             throw new Error(`This model does not run on resource "${resourceId}". Its resources: ${this.#resources.join(", ")}.`);
         }
@@ -366,6 +367,7 @@ export class Model {
         if (this.#disposed) {
             throw new Error("This model has been disposed.");
         }
+        requireResourceId(resourceId, "diagnostics", "");
         const resource = resourceId ?? this.#resources[0];
         if (!this.#resources.includes(resource)) {
             throw new Error(`This model does not run on resource "${resource}". Its resources: ${this.#resources.join(", ")}.`);
@@ -593,6 +595,15 @@ export class Model {
 function requireDataset(dataset, what) {
     if (!(dataset instanceof Dataset)) {
         throw new TypeError(`${what} needs a gw.data.Dataset.`);
+    }
+}
+
+// plan() and diagnostics() take the id of a resource or nothing; an options object would
+// otherwise end in a message about the resource "[object Object]".
+function requireResourceId(resourceId, method, note) {
+    if (resourceId !== undefined && typeof resourceId !== "string") {
+        const given = resourceId === null ? "null" : `${typeof resourceId === "object" ? "an" : "a"} ${typeof resourceId}`;
+        throw new TypeError(`${method}() takes the id of a resource (a string) or nothing, not ${given}.${note}`);
     }
 }
 

@@ -752,7 +752,11 @@ The source follows this layout, with three exceptions: the error classes are one
    - **`reduceMax`**, a primitive with a reference kernel and a WebGPU shader. It follows `Math.max`: NaN wins and +0 beats -0, also on the GPU (tested on the bits, as WGSL may assume there is no NaN), and the GPU matches the host bit for bit. The largest of an empty axis is -Infinity, an integer dtype's smallest number, or false. Its gradient goes to the largest elements, shared among ties.
    - **`softmax`, `logSoftmax` and `sigmoid`** are builder methods made of primitives, not ops: with no composite ops yet (milestone 4), they run on every backend and autodiff handles them. Softmax subtracts the largest value (behind `stopGradient`, since the result does not depend on it); sigmoid is written with exp(-|x|), so that neither branch of its `select` can overflow and poison the gradient. The activations `"softmax"` and `"sigmoid"` use them.
    - **Losses and metrics for classes** (see [Losses and metrics](#losses-and-metrics)), and `MeanAbsoluteError`. The tutorials use them instead of writing their own.
-   - Still to do: step 2, `conv2d` and pooling with their layers; step 3, `random` with `Dropout`, normalization, `gather` with `Embedding`, and `concat`.
+   As built (step 2 of 3, 2026-11-28: convolution):
+   - **`conv2d`, `conv2dTranspose` and `conv2dKernelGradient`** are primitives, NHWC (see open question 1). The last two are the first one's gradients with respect to its input and its kernel; each of the three is linear in each input and has the other two as its gradients, so no gradient op of a new kind is ever needed. Strides and "valid" or "same" padding (TensorFlow's split); no dilation or groups yet. Each has a reference kernel, a faster `js.*.rows` kernel that adds in the same order (bit-for-bit equal), and a WebGPU shader: a direct convolution, and for the kernel gradient a workgroup per kernel element. They are not hand-tuned yet (tiles in workgroup memory, as matmul has, would be next).
+   - **Layers:** `Conv2D`; `MaxPooling2D` and `AveragePooling2D` made of a reshape and a reduction, for windows that do not overlap; `GlobalAveragePooling2D` and `GlobalMaxPooling2D`. Overlapping windows and padding in pooling need ops of their own and come later.
+   - The CIFAR loaders give channels-last images.
+   - Still to do: step 3, `random` with `Dropout`, normalization, `gather` with `Embedding`, and `concat`.
 8. **Several resources:** data parallelism across local resources, then remote peers ([GPU plan](desktop-gpu-acceleration.md#phase-4-remote-resource-with-distributed-training), Phase 4). Needs the graph serialization from milestone 3.
 9. **Precision optimization:** designed in its own plan; builds on milestone 4.
 
@@ -765,7 +769,7 @@ The source follows this layout, with three exceptions: the error classes are one
 
 ## Open questions
 
-1. **Canonical layout:** NCHW (matches PyTorch, which simplifies export) or NHWC (TensorFlow.js's choice, often faster on GPUs)?
+1. **Canonical layout:** decided on 2026-11-28: NHWC, channels last. Images are [batch, height, width, channels] and kernels [height, width, in, out], as in Keras and TensorFlow.js, which is also the layout WebGPU convolution kernels usually prefer. Export to PyTorch transposes the weights once.
 2. **Eager mode:** do we offer immediate ops (`gw.ops.add(a, b)` returning a tensor) for preprocessing and debugging? It could reuse the compiler by compiling and caching single-op graphs. If yes, it also needs a `tidy`-style scope helper for its temporary tensors. Without it, custom layers still need a way to look at intermediate values, for example `predict(x, { "fetch": [layer] })`.
 3. **Dynamic shapes:** is a symbolic batch dimension enough, or will sequence models need more symbolic dimensions? Until this is decided, shape rules cannot calculate with the batch dimension (so a `reshape` cannot merge it with another dimension).
 4. **Fallback default:** `"error"` everywhere, or automatic fallback to `"js"` during development?

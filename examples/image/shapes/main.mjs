@@ -83,8 +83,8 @@ const test = makeImages(100);
 // Dense layer takes one row of numbers per sample.
 //
 // A Dense layer sees every pixel on its own, so it has to learn each shape at every place.
-// Convolution layers, which are planned, look for the same patterns everywhere in an image:
-// they learn this with fewer weights and fewer images.
+// Convolution layers look for the same patterns everywhere in an image, so they learn this with
+// fewer weights and fewer images; the mnist and cifar10 tasks use them.
 const input = new gw.layers.Input({ "shape": [SIZE, SIZE] });
 const flat = new gw.layers.Flatten().connect(input);
 const hidden = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(flat);

@@ -8,8 +8,9 @@
 //   object per row with a value per column: a number, a string, or null where the value is
 //   missing.
 // - Images (digits, mnist, fashion-mnist, cifar10, cifar100): { shape, maxValue, classes, train,
-//   test }. `shape` is the shape of one image: [height, width] for grey images, [3, height,
-//   width] for colour ones (red, green and blue, each row by row). Pixels go from 0 to maxValue.
+//   test }. `shape` is the shape of one image: [height, width] for grey images, [height, width,
+//   3] for colour ones (channels last: each pixel's red, green and blue next to each other, the
+//   pixels row by row). Pixels go from 0 to maxValue.
 //   train and test are { images, labels, count }: `images` holds the pixels of one image after
 //   the other, `labels` the class of each image (both Uint8Array).
 // - Text (sms-spam, tiny-shakespeare): see their loaders.
@@ -146,7 +147,8 @@ export async function loadDigits(options) {
     return { "shape": [8, 8], "maxValue": 16, "classes": DIGIT_CLASSES, "train": await part("optdigits.tra"), "test": await part("optdigits.tes") };
 }
 
-const CIFAR_IMAGE = 3 * 32 * 32;
+const CIFAR_PIXELS = 32 * 32;
+const CIFAR_IMAGE = 3 * CIFAR_PIXELS;
 
 // The images of CIFAR's binary files. Each record is `labelBytes` bytes of labels (the class;
 // for CIFAR-100 the superclass first), then the pixels: 1024 red values, 1024 green, 1024 blue.
@@ -166,7 +168,15 @@ function cifarPart(contents, labelBytes) {
                 coarseLabels[index] = part[offset];
             }
             labels[index] = part[offset + labelBytes - 1];
-            images.set(part.subarray(offset + labelBytes, offset + record), index * CIFAR_IMAGE);
+            // The file holds a plane per colour; the images are channels last, so each pixel's
+            // red, green and blue go next to each other.
+            const pixels = offset + labelBytes;
+            const start = index * CIFAR_IMAGE;
+            for (let pixel = 0; pixel < CIFAR_PIXELS; pixel++) {
+                images[start + pixel * 3] = part[pixels + pixel];
+                images[start + pixel * 3 + 1] = part[pixels + CIFAR_PIXELS + pixel];
+                images[start + pixel * 3 + 2] = part[pixels + 2 * CIFAR_PIXELS + pixel];
+            }
             index++;
         }
     }
@@ -187,11 +197,11 @@ async function cifarFiles(name, fileName, folder, options) {
 
 const lines = (text) => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
 
-/** 50,000 training and 10,000 test photos, 3 x 32 x 32, in 10 classes. */
+/** 50,000 training and 10,000 test photos, 32 x 32 x 3, in 10 classes. */
 export async function loadCifar10(options) {
     const file = await cifarFiles("cifar10", "cifar-10-binary.tar.gz", "cifar-10-batches-bin", options);
     return {
-        "shape": [3, 32, 32],
+        "shape": [32, 32, 3],
         "maxValue": 255,
         "classes": lines(textOf(file("batches.meta.txt"))),
         "train": cifarPart([1, 2, 3, 4, 5].map((batch) => file(`data_batch_${batch}.bin`)), 1),
@@ -200,14 +210,14 @@ export async function loadCifar10(options) {
 }
 
 /**
- * 50,000 training and 10,000 test photos, 3 x 32 x 32, in 100 classes. Each class belongs to
+ * 50,000 training and 10,000 test photos, 32 x 32 x 3, in 100 classes. Each class belongs to
  * one of 20 superclasses: `coarseClasses` names them, and train and test also have
  * `coarseLabels`.
  */
 export async function loadCifar100(options) {
     const file = await cifarFiles("cifar100", "cifar-100-binary.tar.gz", "cifar-100-binary", options);
     return {
-        "shape": [3, 32, 32],
+        "shape": [32, 32, 3],
         "maxValue": 255,
         "classes": lines(textOf(file("fine_label_names.txt"))),
         "coarseClasses": lines(textOf(file("coarse_label_names.txt"))),

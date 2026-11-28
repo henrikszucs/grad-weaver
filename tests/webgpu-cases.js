@@ -469,6 +469,92 @@ add("largest values: NaN, signed zeros, integers, narrow dtypes, long rows and e
     }
 });
 
+add("convolutions: conv2d, its transpose and its kernel gradient, over strides, padding and dtypes", async ({ device, plain }) => {
+    const random = new Random(12, "conv");
+    const geometries = [
+        // height, width, kernel height and width, channels in and out, strides, padding
+        [7, 7, 3, 3, 2, 4, [1, 1], "valid"], [7, 7, 3, 3, 2, 4, [1, 1], "same"], [8, 9, 3, 2, 3, 2, [2, 2], "same"],
+        [9, 8, 5, 5, 1, 3, [2, 3], "valid"], [6, 6, 2, 2, 4, 4, [2, 2], "valid"], [5, 6, 4, 4, 2, 1, [1, 2], "same"]
+    ];
+    for (const target of [device, plain]) {
+        for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of geometries) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, height, width, inChannels]);
+            const kernel = ops.input("kernel", [kernelHeight, kernelWidth, inChannels, outChannels]);
+            const result = ops.conv2d(x, kernel, strides, padding);
+            const gradient = ops.input("gradient", result.shape);
+            const ints = ops.input("ints", [BATCH, height, width, inChannels], "int32");
+            const intKernel = ops.input("intKernel", [kernelHeight, kernelWidth, inChannels, outChannels], "int32");
+            const fetches = [
+                result,
+                ops.conv2dTranspose(gradient, kernel, [height, width], strides, padding),
+                ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], strides, padding),
+                // Narrow and integer dtypes: float16 is widened to f32, int32 wraps as on the host.
+                ops.conv2d(ops.cast(x, "float16"), ops.cast(kernel, "float16"), strides, padding),
+                ops.conv2d(ints, intKernel, strides, padding)
+            ];
+            const batch = 3;
+            const resultSize = batch * result.shape.slice(1).reduce((a, b) => a * b, 1);
+            await compare(target, graph, { fetches }, {
+                "x": [Array.from({ "length": batch * height * width * inChannels }, () => random.normal()), [batch, height, width, inChannels]],
+                "kernel": [Array.from({ "length": kernelHeight * kernelWidth * inChannels * outChannels }, () => random.normal()), [kernelHeight, kernelWidth, inChannels, outChannels]],
+                "gradient": [Array.from({ "length": resultSize }, () => random.normal()), [batch, ...result.shape.slice(1)]],
+                "ints": [Array.from({ "length": batch * height * width * inChannels }, () => random.below(2 ** 32) - 2 ** 31), [batch, height, width, inChannels], "int32"],
+                "intKernel": [Array.from({ "length": kernelHeight * kernelWidth * inChannels * outChannels }, () => random.below(2001) - 1000), [kernelHeight, kernelWidth, inChannels, outChannels], "int32"]
+            }, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4) });
+        }
+    }
+});
+
+add("a convolutional network with pooling trains on the GPU as on the CPU", async () => {
+    const random = new Random(13, "images");
+    // Is the bright square in the top half or the bottom half of an 8 x 8 image?
+    const samples = Array.from({ "length": 64 }, () => {
+        const row = random.below(7);
+        const column = random.below(7);
+        const pixels = Array.from({ "length": 64 }, () => random.uniform() * 0.2);
+        for (const [dy, dx] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+            pixels[(row + dy) * 8 + column + dx] = 1;
+        }
+        return { pixels, "label": row < 3 ? [1, 0] : [0, 1] };
+    });
+    const train = async (resource) => {
+        const input = new gw.layers.Input({ "shape": [8, 8, 1] });
+        const first = new gw.layers.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
+        const pooled = new gw.layers.MaxPooling2D().connect(first);
+        const second = new gw.layers.Conv2D({ "filters": 6, "kernelSize": 3, "strides": 1, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(pooled);
+        const averaged = new gw.layers.GlobalAveragePooling2D().connect(second);
+        const scores = new gw.layers.Dense({ "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 3 }) }).connect(averaged);
+        const model = await gw.model.create({
+            "inputs": [input],
+            "outputs": [scores],
+            "losses": [new gw.losses.SoftmaxCrossEntropy()],
+            "metrics": [new gw.metrics.CategoricalAccuracy()],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async ({ pixels, label }) => ({ "x": new Tensor(pixels, [8, 8, 1]), "y": new Tensor(label, [2]) }), { "batch": 16 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 4 });
+        return { model, history };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `loss of epoch ${index}`);
+    });
+    const kernels = new Set(trained.model.plan().nodes.map((node) => node.kernel));
+    for (const name of ["webgpu.conv2d.direct", "webgpu.conv2dTranspose.direct", "webgpu.conv2dKernelGradient.direct", "webgpu.reduceMax.generated"]) {
+        check(kernels.has(name), `${name} runs on the GPU`);
+    }
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
 add("softmax cross-entropy, binary cross-entropy and their metrics train on the GPU as on the CPU", async () => {
     const random = new Random(2, "classes");
     // The class is the largest of the first 4 inputs; the flag is whether the fifth is above 0.5.

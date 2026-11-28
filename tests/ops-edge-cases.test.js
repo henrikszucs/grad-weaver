@@ -219,7 +219,14 @@ function everyOp() {
     const special = ops.constant(new Float64Array([NaN, -0, Infinity]), [3], "float64");
     const counter = graph.addVariable("counter", [], { "dtype": "int32" });
     ops.assign(counter, ops.add(ops.read(counter), 1));
-    return { graph, "outputs": [ops.add(total, size), special] };
+    // The convolutions, on the input as an image [batch, 2, 3, 1].
+    const image = ops.reshape(x, [BATCH, 2, 3, 1]);
+    const kernel = ops.constant([0.5, -1, 2, 0.25, 1, 1, -0.5, 3], [2, 2, 1, 2]);
+    const convolved = ops.conv2d(image, kernel, [1, 1], "same");
+    const back = ops.conv2dTranspose(convolved, kernel, [2, 3], [1, 1], "same");
+    const kernelGradient = ops.conv2dKernelGradient(image, convolved, [2, 2], [1, 1], "same");
+    const convolutions = ops.add(ops.reduceSum(back), ops.reduceSum(kernelGradient));
+    return { graph, "outputs": [ops.add(total, size), special, convolutions] };
 }
 
 test("every op and attribute type survives a round trip", async () => {

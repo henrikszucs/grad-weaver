@@ -67,7 +67,12 @@ async function exercise(gw) {
             new gw.losses.BinaryCrossEntropy().name,
             new gw.metrics.CategoricalAccuracy().name,
             new gw.metrics.BinaryAccuracy().name,
-            new gw.metrics.MeanAbsoluteError().name
+            new gw.metrics.MeanAbsoluteError().name,
+            new gw.layers.Conv2D({ "filters": 1, "kernelSize": 1 }).name,
+            new gw.layers.MaxPooling2D().name,
+            new gw.layers.AveragePooling2D().name,
+            new gw.layers.GlobalAveragePooling2D().name,
+            new gw.layers.GlobalMaxPooling2D().name
         ],
         "errorName": new gw.errors.ResourceLostError("gpu0").name,
         "dtypeName": new gw.dtypes.Float({ "exponentBits": 3, "mantissaBits": 2 }).name
@@ -84,7 +89,8 @@ function check(result) {
     assert.match(result.names[1], /^dense_\d+$/);
     assert.match(result.names[2], /^meanSquaredError_\d+$/);
     assert.match(result.names[3], /^psnr_\d+$/);
-    const typeNames = ["softmaxCrossEntropy", "binaryCrossEntropy", "categoricalAccuracy", "binaryAccuracy", "meanAbsoluteError"];
+    const typeNames = ["softmaxCrossEntropy", "binaryCrossEntropy", "categoricalAccuracy", "binaryAccuracy", "meanAbsoluteError",
+        "conv2d", "maxPooling2d", "averagePooling2d", "globalAveragePooling2d", "globalMaxPooling2d"];
     typeNames.forEach((name, index) => assert.match(result.classNames[index], new RegExp(`^${name}_\\d+$`)));
     assert.equal(result.errorName, "ResourceLostError");
     assert.equal(result.dtypeName, "float6_e3m2");

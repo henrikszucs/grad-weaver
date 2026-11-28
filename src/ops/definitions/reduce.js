@@ -2,7 +2,7 @@
 
 import { normalizeAxes } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic, expandReduced, real, reducedCount } from "./rules.js";
+import { arithmetic, expandReduced, keepReduced, real, reducedCount } from "./rules.js";
 
 const attrs = {
     // null: all axes.
@@ -56,11 +56,13 @@ defineOp({
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
     "dtype": ([x]) => x,
-    // The gradient goes to the elements that are the largest; elements that tie share it.
+    // The gradient goes to the elements that are the largest; elements that tie share it. The
+    // result and its gradient are broadcast over x by the element-wise ops, not copied to its
+    // shape first: under max pooling, x is all of a layer's images.
     "grad": (ops, [x], [y], [g], nodeAttrs) => {
-        const expand = (value, keepDims) => expandReduced(ops, value, x, { "axes": nodeAttrs.axes, keepDims });
-        const largest = ops.sub(1, ops.cast(ops.greater(expand(y, nodeAttrs.keepDims), x), g.dtype));
+        const keep = (value) => keepReduced(ops, value, x, nodeAttrs);
+        const largest = ops.sub(1, ops.cast(ops.greater(keep(y), x), g.dtype));
         const ties = ops.reduceSum(largest, nodeAttrs.axes, true);
-        return [ops.div(ops.mul(expand(g, nodeAttrs.keepDims), largest), expand(ties, true))];
+        return [ops.div(ops.mul(keep(g), largest), ties)];
     }
 });

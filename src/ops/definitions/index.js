@@ -5,3 +5,4 @@ import "./elementwise.js";
 import "./shape.js";
 import "./linalg.js";
 import "./reduce.js";
+import "./conv.js";

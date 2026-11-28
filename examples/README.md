@@ -4,7 +4,7 @@ Tutorials for GradWeaver, grouped by category. Build the library first (`npm run
 
 Each category is a folder with a README and one folder per task. A task can belong to two categories: the MNIST digits are an image task and a classification task. It is stored once, in the folder of its kind of data (image, video, NLP) or, for plain numbers, of its kind of task (classification, regression), and the README of every category it belongs to lists it.
 
-The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, the Palmer penguins), which come from the repository's [datasets/](../datasets/) folder: `npm install` fills it, and a tutorial downloads what is missing. The other tasks make up their data from a seed, so they need no download and print the same results on every run. Most train on the CPU (the `"js"` backend), which is the fastest for small networks; MNIST and CIFAR-10 use a GPU where there is one. All use only what GradWeaver has today, Dense layers and the op builder, and say where a layer that is still planned would do better.
+The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, the Palmer penguins), which come from the repository's [datasets/](../datasets/) folder: `npm install` fills it, and a tutorial downloads what is missing. The other tasks make up their data from a seed, so they need no download and print the same results on every run. Most train on the CPU (the `"js"` backend), which is the fastest for small networks; MNIST and CIFAR-10 use a GPU where there is one. All use only what GradWeaver has today (Dense and convolution layers, pooling, and the op builder), and say where a layer that is still planned would do better.
 
 ## Categories
 
@@ -25,8 +25,8 @@ The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, t
 | [04-backends.mjs](getting-started/04-backends.mjs) | Getting started | choosing a backend, several GPUs, stopping early, device errors (planned API) |
 | [05-distributed/](getting-started/05-distributed/) | Getting started | training with a GPU on another machine or in another process (planned API) |
 | [06-platforms/](getting-started/06-platforms/) | Getting started | the same model in Node.js, Bun, Deno, browsers and Electron |
-| [image/mnist/](image/mnist/) | Image, Classification | handwritten digits: a real dataset downloaded once, training on the GPU, looking at the mistakes |
-| [image/cifar10/](image/cifar10/) | Image, Classification | colour photos: scaling each colour, overfitting, where Dense layers reach their limit |
+| [image/mnist/](image/mnist/) | Image, Classification | handwritten digits: a convolutional network, a real dataset, training on the GPU, looking at the mistakes |
+| [image/cifar10/](image/cifar10/) | Image, Classification | colour photos: a convolutional network, scaling each colour, overfitting |
 | [image/shapes/](image/shapes/) | Image, Classification | drawn shapes: images as input, without a download |
 | [image/denoising/](image/denoising/) | Image, Regression | a small network slid over an image, new noise in every epoch, PSNR, a blur to beat |
 | [video/motion/](video/motion/) | Video, Classification | clips as input, why one frame is not enough |
