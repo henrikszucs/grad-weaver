@@ -533,9 +533,7 @@ test("what is not implemented yet says so", async () => {
         "losses": [new gw.losses.MeanSquaredError()],
         "optimizer": new gw.optimizers.Adam()
     });
-    await assert.rejects(model.export(() => {}), /Model.export\(\) is not implemented yet/);
-    await assert.rejects(model.loadWeights(new Uint8Array(0)), /not implemented yet/);
-    await assert.rejects(gw.model.load(new Uint8Array(0)), /not implemented yet/);
+    await assert.rejects(model.export(() => {}, { "format": "pytorch" }), /Exporting to PyTorch is not implemented yet/);
     assert.throws(() => gw.backend.createChannel({}), /not implemented yet/);
     assert.throws(() => new gw.backend.Channel({}), /not implemented yet/);
     await model.dispose();

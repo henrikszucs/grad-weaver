@@ -2,12 +2,17 @@
 
 import { defaultResource, getResource } from "../backend/registry.js";
 import { summarize } from "../core/compiler/diagnostics.js";
+import { castValues, valuesFrom } from "../core/dtype.js";
+import { formatShape, sameShape } from "../core/graph/shape.js";
 import { Executable } from "../core/runtime/executable.js";
 import { DeviceVariableStore, VariableStore } from "../core/runtime/variables.js";
 import { Tensor, VALUES } from "../core/tensor.js";
 import { BATCHES, Dataset } from "../data/dataset.js";
 import { CompileError, notImplemented as notYet, ResourceLostError } from "../errors.js";
-import { buildModel, LEARNING_RATE } from "./build.js";
+import { optimizerFromSettings, optimizerSettings } from "../optimizers/index.js";
+import { VERSION } from "../version.js";
+import { buildModel, checkLoadOptions, LEARNING_RATE, rebuildModel, saveParts } from "./build.js";
+import { MODEL_FILE, openModelFile, writeModelFile } from "./file.js";
 
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
 
@@ -50,10 +55,14 @@ export class Model {
     #running = 0;
     #lastPause = 0;
 
-    // Use gw.model.create().
+    /**
+     * Use gw.model.create() or gw.model.load(). `built` is what model/build.js makes; a loaded
+     * model's also has `initial` (variable name -> values from the file, in the dtype each
+     * variable is kept in) and `training` (the counters of a checkpoint, or null).
+     */
     constructor(built, resources, compile = {}) {
         if (!built?.graph || !Array.isArray(resources)) {
-            throw new TypeError("A model is created with gw.model.create().");
+            throw new TypeError("A model is created with gw.model.create() or gw.model.load().");
         }
         this.#built = built;
         this.#resources = resources;
@@ -62,9 +71,20 @@ export class Model {
         this.#device = device;
         // On a GPU, weights and optimizer state stay in the device's memory between steps.
         this.#variables = device.hostMemory === false ? new DeviceVariableStore(built.graph, device) : new VariableStore(built.graph);
+        for (const [name, data] of built.initial ?? []) {
+            this.#variables.set(name, data);
+        }
+        // The store has them now; on a GPU it moves them to the device and may let go of them.
+        built.initial = null;
+        this.#step = built.training?.step ?? 0;
+        this.#epoch = built.training?.epoch ?? 0;
         const options = { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true, "resource": resources[0] };
         const { graph } = built;
-        const steps = { "train": built.train, "evaluate": built.evaluate, "predict": built.predict, "metrics": { "fetches": built.metricResults } };
+        // A model without an optimizer (loaded from a file that holds none) has no training step.
+        const steps = { "evaluate": built.evaluate, "predict": built.predict, "metrics": { "fetches": built.metricResults } };
+        if (built.train) {
+            steps.train = built.train;
+        }
         if (built.master) {
             // With master weights: the same evaluation and prediction with the masters themselves.
             steps.evaluateMaster = built.master.evaluate;
@@ -105,6 +125,9 @@ export class Model {
      */
     fit(dataset, options = {}) {
         return this.#enqueue(async () => {
+            if (!this.#steps.train) {
+                throw new Error("This model cannot train: it was loaded without an optimizer, and its file holds none (an optimizer class of your own, or a learning rate given as a function, cannot be saved). Pass one: gw.model.load(source, { optimizer }).");
+            }
             const { epochs, validationData, signal } = requireObject(options, "The options of fit()");
             const callbacks = requireObject(options.callbacks ?? {}, "\"callbacks\"");
             if (!Number.isInteger(epochs) || epochs < 1) {
@@ -191,19 +214,134 @@ export class Model {
         });
     }
 
-    // Saving and loading: milestone 5.
-    async export() {
-        throw notYet("Model.export()");
+    /**
+     * Saves the model: calls `callback(chunk, file)` for every chunk of the file, in order, and
+     * waits for a callback that returns a Promise. The native format is one file, "model.gw"
+     * (see model/file.js): the graph that the layers, losses and metrics made, and every weight
+     * in its own dtype; a narrow weight with master weights is saved narrow, as every forward
+     * pass and evaluate() used it. The backward pass and the optimizer's update are built again
+     * when the file is loaded.
+     * - options.optimizer: true makes a checkpoint, from which training resumes exactly: it
+     *   also holds the masters of narrow weights, the optimizer's state and settings, and the
+     *   training counters. Default false.
+     * - options.format: "gradweaver" (the default); "pytorch" is not implemented yet.
+     */
+    export(callback, options = {}) {
+        return this.#enqueue(async () => {
+            if (typeof callback !== "function") {
+                throw new TypeError("export() needs a callback, which is given each chunk and the name of its file.");
+            }
+            const { format = "gradweaver", optimizer = false } = requireObject(options, "The options of export()");
+            if (format === "pytorch") {
+                throw notYet("Exporting to PyTorch");
+            }
+            if (format !== "gradweaver") {
+                throw new TypeError("export(): \"format\" must be \"gradweaver\" or \"pytorch\".");
+            }
+            if (typeof optimizer !== "boolean") {
+                throw new TypeError("export(): \"optimizer\" must be true or false.");
+            }
+            for await (const chunk of this.#write(optimizer)) {
+                await callback(chunk, MODEL_FILE);
+            }
+        });
     }
 
-    async loadWeights() {
-        throw notYet("Model.loadWeights()");
+    // The chunks of the model's file (see export()).
+    #write(checkpoint) {
+        const built = this.#built;
+        const { graph, model } = saveParts(built);
+        const store = this.#variables;
+        const current = (name) => (typeof store.hostData === "function" ? store.hostData(name) : store.get(name).data);
+        const metricVariables = new Set(built.metricVariables);
+        const saved = new Set(graph.variables.map(({ name }) => name));
+        const entries = [];
+        for (const name of saved) {
+            const variable = built.graph.getVariable(name);
+            if (!metricVariables.has(name)) {
+                // In its own dtype: a master is rounded, as every read in a layer rounds it.
+                const values = async () => (variable.masterDType === variable.dtype ? current(name) : castValues(await current(name), variable.dtype));
+                entries.push({ name, "role": "weight", "dtype": variable.dtype, "shape": variable.shape, values });
+            }
+        }
+        if (checkpoint) {
+            for (const name of saved) {
+                const variable = built.graph.getVariable(name);
+                if (variable.masterDType !== variable.dtype) {
+                    entries.push({ name, "role": "master", "dtype": variable.masterDType, "shape": variable.shape, "values": () => current(name) });
+                }
+            }
+            // The optimizer's state: the variables it declared, which the file's graph does not hold.
+            for (const variable of built.graph.variables.values()) {
+                if (!saved.has(variable.name)) {
+                    entries.push({ "name": variable.name, "role": "optimizer", "dtype": variable.masterDType, "shape": variable.shape, "values": () => current(variable.name) });
+                }
+            }
+        }
+        const header = {
+            "library": "gradweaver",
+            "version": VERSION,
+            graph,
+            model,
+            "optimizer": built.optimizer ? optimizerSettings(built.optimizer) : null,
+            ...(checkpoint ? { "training": { "step": this.#step, "epoch": this.#epoch } } : {})
+        };
+        return writeModelFile(header, entries);
+    }
+
+    /**
+     * Copies weights from a saved model into this one, matched by variable name ("<layer
+     * name>/<variable name>"): the way to reuse trained layers in a new model. Shapes must be
+     * equal; dtypes are converted (a narrow weight with a master gets the saved value, or the
+     * saved master where the file has one). Optimizer state and metrics are not touched.
+     * - options.strict: true (the default) requires every weight of this model to be in the
+     *   file and every weight of the file to be in this model; false copies those that match.
+     */
+    loadWeights(source, options = {}) {
+        return this.#enqueue(async () => {
+            const { strict = true } = requireObject(options, "The options of loadWeights()");
+            if (typeof strict !== "boolean") {
+                throw new TypeError("loadWeights(): \"strict\" must be true or false.");
+            }
+            const file = await openModelFile(source);
+            try {
+                const entries = new Map(file.header.variables.map((entry) => [`${entry.role}:${entry.name}`, entry]));
+                const metricVariables = new Set(this.#built.metricVariables);
+                const own = saveParts(this.#built).graph.variables
+                    .filter(({ name }) => !metricVariables.has(name))
+                    .map(({ name }) => this.#built.graph.getVariable(name));
+                const ownNames = new Set(own.map((variable) => variable.name));
+                const missing = own.filter((variable) => !entries.has(`weight:${variable.name}`)).map((variable) => variable.name);
+                const extra = file.header.variables.filter((entry) => entry.role === "weight" && !ownNames.has(entry.name)).map((entry) => entry.name);
+                if (strict && (missing.length > 0 || extra.length > 0)) {
+                    const lists = [missing.length > 0 ? ` Not in the file: ${missing.join(", ")}.` : "", extra.length > 0 ? ` Not in this model: ${extra.join(", ")}.` : ""].join("");
+                    throw new Error(`loadWeights(): the weights of the file and of this model differ.${lists} Pass { strict: false } to copy those that match.`);
+                }
+                const matched = own.filter((variable) => entries.has(`weight:${variable.name}`));
+                for (const variable of matched) {
+                    const { shape } = entries.get(`weight:${variable.name}`);
+                    if (!sameShape(shape, variable.shape)) {
+                        throw new RangeError(`loadWeights(): variable "${variable.name}" has shape ${formatShape(shape)} in the file, but ${formatShape(variable.shape)} in this model.`);
+                    }
+                }
+                const values = await file.read();
+                for (const variable of matched) {
+                    const master = entries.get(`master:${variable.name}`);
+                    const saved = master?.dtype === variable.masterDType ? values.get(`master:${variable.name}`) : values.get(`weight:${variable.name}`);
+                    this.#variables.set(variable.name, valuesFrom(saved, variable.masterDType));
+                }
+            } catch (error) {
+                file.close();
+                throw error;
+            }
+        });
     }
 
     /**
      * Shows what the compiler chose for the training step on a resource (default: the primary
-     * one): for every unit of work its op, the layer it comes from, the kernel, and the dtype
-     * it is stored and calculated in; and the device memory the step needs, in bytes.
+     * one), or for the prediction step of a model that cannot train: for every unit of work its
+     * op, the layer it comes from, the kernel, and the dtype it is stored and calculated in;
+     * and the device memory the step needs, in bytes.
      * The memory is for the batch size of the last training step (1 before any training).
      */
     plan(resourceId) {
@@ -213,7 +351,7 @@ export class Model {
         if (resourceId !== undefined && !this.#resources.includes(resourceId)) {
             throw new Error(`This model does not run on resource "${resourceId}". Its resources: ${this.#resources.join(", ")}.`);
         }
-        return this.#steps.train.plan(this.#lastBatch);
+        return (this.#steps.train ?? this.#steps.predict).plan(this.#lastBatch);
     }
 
     /**
@@ -489,27 +627,11 @@ function describeFeedError(error) {
  */
 export async function create(options) {
     requireObject(options, "The options of model.create()");
-    const compile = requireObject(options.compile ?? {}, "\"compile\"");
-    for (const name of Object.keys(compile)) {
-        if (name !== "kernels" && name !== "fusion") {
-            throw notYet(`The compile option "${name}"`);
-        }
-    }
-    requireObject(compile.kernels ?? {}, "\"compile.kernels\"");
-    let { resources } = options;
-    if (resources === undefined) {
-        resources = [await defaultResource()];
-    }
-    if (!Array.isArray(resources) || resources.length === 0) {
-        throw new TypeError("model.create(): \"resources\" must be a non-empty array of resource ids.");
-    }
-    resources.forEach((id) => getResource(id));
-    if (resources.length > 1) {
-        throw notYet("Training on several resources");
-    }
+    const compile = checkCompile(options.compile);
+    const resources = await resourcesOf(options.resources, "model.create()");
     const built = buildModel(options);
     try {
-        return new Model(built, [...resources], compile);
+        return new Model(built, resources, compile);
     } catch (error) {
         // The layers are free again for another attempt.
         built.release();
@@ -517,7 +639,110 @@ export async function create(options) {
     }
 }
 
-// Loading a saved model: milestone 5.
-export async function load() {
-    throw notYet("gw.model.load()");
+// The compile options of create() and load().
+function checkCompile(given) {
+    const compile = requireObject(given ?? {}, "\"compile\"");
+    for (const name of Object.keys(compile)) {
+        if (name !== "kernels" && name !== "fusion") {
+            throw notYet(`The compile option "${name}"`);
+        }
+    }
+    requireObject(compile.kernels ?? {}, "\"compile.kernels\"");
+    return compile;
+}
+
+// The resources of create() and load(): checked, or a "js" resource if none are given.
+async function resourcesOf(given, what) {
+    const resources = given === undefined ? [await defaultResource()] : given;
+    if (!Array.isArray(resources) || resources.length === 0) {
+        throw new TypeError(`${what}: "resources" must be a non-empty array of resource ids.`);
+    }
+    resources.forEach((id) => getResource(id));
+    if (resources.length > 1) {
+        throw notYet("Training on several resources");
+    }
+    return [...resources];
+}
+
+/**
+ * Loads a model saved with Model.export(), from a Uint8Array, a ReadableStream or an async
+ * iterable of Uint8Arrays (a Node file stream is one). The file holds the graph that the layers,
+ * losses and metrics made; the backward pass and the optimizer's update are built again, so the
+ * loaded model trains as the saved one did. It needs none of the layer classes: a model of
+ * custom layers loads without them.
+ * - losses, lossWeights, metrics: replace the saved ones (new loss weights default to 1)
+ * - optimizer: replaces the saved one. Needed to train a model whose optimizer could not be
+ *              saved: a class of your own, or a learning rate given as a function. Without
+ *              one, such a model predicts and evaluates but does not train.
+ * - resources, compile: as for create()
+ * A checkpoint (export with { optimizer: true }) resumes where it stopped: its masters,
+ * optimizer state and training counters come back too. The file is checked before anything
+ * is allocated for it.
+ */
+export async function load(source, options = {}) {
+    requireObject(options, "The options of model.load()");
+    const compile = checkCompile(options.compile);
+    const file = await openModelFile(source);
+    let built;
+    try {
+        const { header } = file;
+        const outputs = header.model?.outputs?.training;
+        if (!Array.isArray(outputs)) {
+            throw new TypeError("The model file is damaged: it does not say what the model's outputs are.");
+        }
+        const training = checkLoadOptions(options, outputs.length);
+        built = rebuildModel(header, { ...training, "optimizer": training.optimizer ?? optimizerFromSettings(header.optimizer) });
+        const kept = checkSavedVariables(header.variables, built);
+        const values = await file.read();
+        built.initial = new Map();
+        for (const { name, role } of header.variables) {
+            const variable = kept.get(`${role}:${name}`);
+            if (variable) {
+                // A master replaces the weight it was saved with; it comes later in the file.
+                built.initial.set(name, valuesFrom(values.get(`${role}:${name}`), variable.masterDType));
+            }
+        }
+        built.training = header.training ?? null;
+    } catch (error) {
+        file.close();
+        throw error;
+    }
+    return new Model(built, await resourcesOf(options.resources, "model.load()"), compile);
+}
+
+/**
+ * Checks that the variables a file holds values for are those of the graph built from it:
+ * every weight is there, with its shape and dtype. Returns `${role}:${name}` -> variable for the
+ * values to use. Optimizer state is used where a variable of that name, shape and dtype exists
+ * (the same optimizer); another optimizer starts afresh.
+ */
+function checkSavedVariables(entries, built) {
+    const kept = new Map();
+    const damaged = (what) => new TypeError(`The model file is damaged: ${what}.`);
+    const metricVariables = new Set(built.metricVariables);
+    // The variables of the saved part of the graph; the others are the optimizer's.
+    const savedNames = new Set(saveParts(built).graph.variables.map(({ name }) => name));
+    for (const { name, role, dtype, shape } of entries) {
+        const variable = built.graph.variables.get(name);
+        const fits = variable !== undefined && sameShape(variable.shape, shape);
+        if (role === "weight") {
+            if (!fits || variable.dtype !== dtype) {
+                throw damaged(`it has values for variable "${name}", which its graph does not have in that shape and dtype`);
+            }
+            kept.set(`${role}:${name}`, variable);
+        } else if (role === "master") {
+            if (!fits || variable.masterDType !== dtype) {
+                throw damaged(`it has a master for variable "${name}", which its graph does not keep in that shape and dtype`);
+            }
+            kept.set(`${role}:${name}`, variable);
+        } else if (fits && variable.masterDType === dtype && !savedNames.has(name)) {
+            kept.set(`${role}:${name}`, variable);
+        }
+    }
+    for (const name of savedNames) {
+        if (!metricVariables.has(name) && !kept.has(`weight:${name}`)) {
+            throw damaged(`it has no values for variable "${name}"`);
+        }
+    }
+    return kept;
 }

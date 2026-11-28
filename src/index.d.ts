@@ -66,10 +66,16 @@ export type TypedArray =
     | Int32Array
     | Uint32Array;
 
-/** Receives a saved model piece by piece. `file` names the file the chunk belongs to. */
+/**
+ * Receives a saved model piece by piece, in order. `file` names the file the chunk belongs
+ * to ("model.gw" for the native format). Saving waits for a returned Promise.
+ */
 export type ChunkCallback = (chunk: Uint8Array, file: string) => void | Promise<void>;
 
-/** Where a saved model is read from. */
+/**
+ * Where a saved model is read from: its bytes, a stream (such as `fetch(url).body`), or an
+ * async iterable of chunks (such as a Node file stream).
+ */
 export type ModelSource = Uint8Array | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>;
 
 export namespace backend {
@@ -693,6 +699,12 @@ export namespace model {
         compile?: CompileOptions;
     }
 
+    /**
+     * `losses`, `lossWeights`, `metrics` and `optimizer` replace the saved ones; new loss
+     * weights default to 1. A model whose optimizer could not be saved (a class of your own,
+     * or a learning rate given as a function) needs `optimizer` to train; without it, it
+     * predicts and evaluates.
+     */
     export interface LoadOptions extends Partial<TrainingOptions> {
         resources?: string[];
         compile?: CompileOptions;
@@ -742,9 +754,16 @@ export namespace model {
     }
 
     export interface ExportOptions {
-        /** Default: "gradweaver". "pytorch" writes a Python module and a safetensors file. */
+        /**
+         * Default: "gradweaver", one file "model.gw". "pytorch" is to write a Python module
+         * and a safetensors file (not implemented yet).
+         */
         format?: "gradweaver" | "pytorch";
-        /** Also save optimizer state, so that training can resume. Default: false. */
+        /**
+         * Make a checkpoint, from which training resumes exactly: also save the optimizer's
+         * state and settings, the float32 masters of narrow weights, and the training
+         * counters. Default: false.
+         */
         optimizer?: boolean;
     }
 
@@ -834,9 +853,19 @@ export namespace model {
          */
         predict(input: data.Tensor, options?: WeightsOptions): Promise<data.Tensor>;
         predict(inputs: data.Tensor[], options?: WeightsOptions): Promise<data.Tensor[]>;
-        /** Saves the model: architecture and weights. */
+        /**
+         * Saves the model: the graph that its layers, losses and metrics made, and every
+         * weight in its own dtype (a narrow weight is saved narrow, as every forward pass and
+         * `evaluate` used it). The backward pass and the optimizer's update are built again
+         * when it is loaded. Loading needs none of the layer classes.
+         */
         export(callback: ChunkCallback, options?: ExportOptions): Promise<void>;
-        /** Copies weights from a saved model into this one, matched by variable name. */
+        /**
+         * Copies weights from a saved model into this one, matched by variable name
+         * ("<layer name>/<variable name>"), to reuse trained layers. Shapes must be equal;
+         * dtypes are converted. `strict` (default true) requires the same weights on both
+         * sides; false copies those that match. Optimizer state is not touched.
+         */
         loadWeights(source: ModelSource, options?: { strict?: boolean }): Promise<void>;
         /**
          * Shows what the compiler chose for the training step on a resource (default: the
@@ -865,7 +894,11 @@ export namespace model {
 
     export function create(options: ModelOptions): Promise<Model>;
 
-    /** Loads a model saved with `Model.export`. Training options replace the saved ones. */
+    /**
+     * Loads a model saved with `Model.export`. It trains as the saved model did, and a
+     * checkpoint resumes where it stopped. The file is checked before anything is allocated
+     * for it; a damaged one is refused with a message that says what is wrong.
+     */
     export function load(source: ModelSource, options?: LoadOptions): Promise<Model>;
 }
 

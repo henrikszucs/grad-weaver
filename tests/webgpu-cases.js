@@ -747,6 +747,73 @@ add("diagnostics tell which dtypes run widened on the GPU, and what runs on the 
     ], "int4 sum");
 });
 
+// Collects what export() writes into one Uint8Array.
+async function exportBytes(model, options) {
+    const chunks = [];
+    await model.export((chunk) => {
+        chunks.push(chunk);
+    }, options);
+    const bytes = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return bytes;
+}
+
+add("a model trained on the GPU saves, resumes exactly from a checkpoint, and loads on the CPU", async () => {
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const input = new gw.layers.Input({ "shape": [6] });
+    const hidden = new gw.layers.Dense({ "units": 8, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(input);
+    const narrow = new NarrowDense({ "name": "narrow", "dtype": "fp8_e4m3" }).connect(hidden);
+    const whole = await gw.model.create({
+        "inputs": [input],
+        "outputs": [narrow],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+        "resources": [gpu]
+    });
+    const dataset = new gw.data.Dataset(async (index) => ({
+        "x": new Tensor(Array.from({ "length": 6 }, (_, j) => Math.sin(index + j)), [6]),
+        "y": new Tensor([Math.cos(index), Math.sin(index), index % 2, 0.5], [4])
+    }), { "batch": 8, "shuffle": true, "seed": 3 });
+    dataset.add(...Array.from({ "length": 24 }, (_, index) => index));
+    let checkpoint = null;
+    const history = await whole.fit(dataset, {
+        "epochs": 4,
+        "callbacks": {
+            "onEpochEnd": async (epoch) => {
+                if (epoch === 1) {
+                    // Read back from the GPU: weights, fp8 masters and Adam's state.
+                    checkpoint = await exportBytes(whole, { "optimizer": true });
+                }
+            }
+        }
+    });
+    const resumed = await gw.model.load(checkpoint, { "resources": [gpu] });
+    same(await resumed.fit(dataset, { "epochs": 2 }), history.slice(2), "the epochs after the checkpoint");
+
+    const probe = new Tensor(Array.from({ "length": 12 }, (_, index) => Math.cos(index)), [2, 6]);
+    const predict = async (model) => {
+        const output = await model.predict(probe);
+        const values = Array.from(await output.data());
+        output.dispose();
+        return values;
+    };
+    const final = await exportBytes(whole);
+    const onCpu = await gw.model.load(final, { "resources": [cpu] });
+    // The same fp8 weights; the GPU's float32 sums can move a result across an fp8 tie.
+    agree(await predict(onCpu), await predict(whole), "float32", 0.15, "predictions on the CPU");
+    probe.dispose();
+    for (const model of [whole, resumed, onCpu]) {
+        await model.dispose();
+    }
+    await gw.backend.removeResource(gpu);
+    await gw.backend.removeResource(cpu);
+});
+
 add("removing the GPU resource during fit() stops it with ResourceLostError", async () => {
     const gpu = await gw.backend.addResource({ "backend": "webgpu" });
     let removed = false;

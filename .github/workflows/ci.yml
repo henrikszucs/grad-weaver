@@ -26,5 +26,6 @@ jobs:
             # The examples that are meant to run, against the bundles.
             - run: node examples/01-getting-started.mjs
             - run: node examples/02-custom-layers.mjs
+            - run: node examples/03-save-load-finetune.mjs
             - run: node examples/06-platforms/node/main.mjs
             - run: node examples/06-platforms/node/main.cjs

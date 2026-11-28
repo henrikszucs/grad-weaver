@@ -1,0 +1,430 @@
+// Saving and loading models: Model.export(), gw.model.load() and Model.loadWeights(), and the
+// file format behind them (src/model/file.js). A loaded model must compute exactly what the
+// saved one did, and a checkpoint must resume training exactly where it stopped.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import gw from "../src/index.js";
+import { assertClose } from "./helpers.js";
+
+const { Tensor, Dataset } = gw.data;
+const { Input, Dense, Layer } = gw.layers;
+
+// Collects what export() writes into one Uint8Array.
+async function exportBytes(model, options) {
+    const chunks = [];
+    await model.export((chunk, file) => {
+        assert.equal(file, "model.gw");
+        assert.ok(chunk instanceof Uint8Array);
+        chunks.push(chunk);
+    }, options);
+    const bytes = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return bytes;
+}
+
+// The parts of a model file: its header and the values after it.
+function splitFile(bytes) {
+    const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + length)));
+    return { header, "data": bytes.slice(12 + length) };
+}
+
+function joinFile(header, data) {
+    const text = new TextEncoder().encode(JSON.stringify(header));
+    const bytes = new Uint8Array(12 + text.length + data.length);
+    bytes.set(new TextEncoder().encode("GWMODEL\n"));
+    new DataView(bytes.buffer).setUint32(8, text.length, true);
+    bytes.set(text, 12);
+    bytes.set(data, 12 + text.length);
+    return bytes;
+}
+
+async function predictValues(model, values, options) {
+    const input = new Tensor(values, [values.length / 4, 4]);
+    const output = await model.predict(input, options);
+    const result = Array.from(await output.data());
+    input.dispose();
+    output.dispose();
+    return result;
+}
+
+const PROBE = [0.1, -0.2, 0.3, 0.4, 1, 2, -3, 0.5];
+
+// A dataset of 20 samples of 4 inputs and 2 targets, shuffled.
+function makeDataset() {
+    const dataset = new Dataset(async (index) => ({
+        "x": new Tensor(Array.from({ "length": 4 }, (_, j) => Math.sin(index * 3 + j)), [4]),
+        "y": new Tensor([Math.cos(index), (index % 3) / 3], [2])
+    }), { "batch": 5, "shuffle": true, "seed": 7 });
+    dataset.add(...Array.from({ "length": 20 }, (_, index) => index));
+    return dataset;
+}
+
+function makeModel({ learningRate = 0.01, dtype = "float32", metrics = [new gw.metrics.PSNR()] } = {}) {
+    const input = new Input({ "shape": [4], "name": "in" });
+    const hidden = new Dense({ "units": 6, "activation": "relu", "name": "hidden", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 3 }) }).connect(input);
+    const narrow = new NarrowDense({ "name": "narrow", dtype }).connect(hidden);
+    return gw.model.create({
+        "inputs": [input],
+        "outputs": [narrow],
+        "losses": [new gw.losses.MeanSquaredError()],
+        metrics,
+        "optimizer": new gw.optimizers.Adam({ learningRate })
+    });
+}
+
+// A dense layer without bias, whose weights may be of a narrow dtype.
+class NarrowDense extends Layer {
+    constructor(options) {
+        super(options);
+        this.dtype = options.dtype ?? "float32";
+    }
+
+    build([shape]) {
+        this.weights = this.addVariable("weights", [shape.at(-1), 2], { "dtype": this.dtype, "initializer": new gw.initializers.HeNormal({ "seed": 4 }) });
+    }
+
+    call([x], ops) {
+        const weights = ops.read(this.weights);
+        return ops.cast(ops.matmul(ops.cast(x, this.dtype), weights), "float32");
+    }
+}
+
+test("a saved model loads and computes exactly as before; saving it again gives the same bytes", async () => {
+    const model = await makeModel();
+    const dataset = makeDataset();
+    await model.fit(dataset, { "epochs": 2 });
+    const bytes = await exportBytes(model);
+
+    const { header } = splitFile(bytes);
+    assert.equal(header.format, 1);
+    assert.equal(header.version, gw.version);
+    assert.deepEqual(header.optimizer, { "type": "adam", "learningRate": 0.01, "beta1": 0.9, "beta2": 0.999, "epsilon": 1e-7 });
+    assert.equal(header.training, undefined);
+    // Only the weights: no optimizer state, no metric accumulators.
+    assert.deepEqual(header.variables.map(({ name, role, dtype, shape }) => [name, role, dtype, shape]), [
+        ["hidden/kernel", "weight", "float32", [4, 6]],
+        ["hidden/bias", "weight", "float32", [6]],
+        ["narrow/weights", "weight", "float32", [6, 2]]
+    ]);
+    // Nothing of the backward pass or the optimizer is saved.
+    assert.ok(!header.graph.nodes.some((node) => node.scope === "optimizer"));
+
+    const loaded = await gw.model.load(bytes);
+    assert.deepEqual(await predictValues(loaded, PROBE), await predictValues(model, PROBE));
+    assert.deepEqual(await loaded.evaluate(dataset), await model.evaluate(dataset));
+    assert.deepEqual(await exportBytes(loaded), bytes);
+    assert.deepEqual(loaded.diagnostics(), []);
+    // The loaded model trains, with the optimizer the file describes.
+    await loaded.fit(dataset, { "epochs": 1 });
+    assert.notDeepEqual(await predictValues(loaded, PROBE), await predictValues(model, PROBE));
+    await model.dispose();
+    await loaded.dispose();
+});
+
+test("a checkpoint resumes training exactly where it stopped", async () => {
+    const dataset = makeDataset();
+    for (const schedule of [false, true]) {
+        // A learning rate given as a function cannot be saved: it is given again when loading.
+        const learningRate = schedule ? (step) => 0.02 / (1 + step / 10) : 0.01;
+        const whole = await makeModel({ learningRate });
+        let checkpoint = null;
+        const history = await whole.fit(dataset, {
+            "epochs": 4,
+            "callbacks": {
+                "onEpochEnd": async (epoch) => {
+                    if (epoch === 1) {
+                        checkpoint = await exportBytes(whole, { "optimizer": true });
+                    }
+                }
+            }
+        });
+        const { header } = splitFile(checkpoint);
+        assert.deepEqual(header.training, { "step": 8, "epoch": 2 });
+        assert.ok(header.variables.some((entry) => entry.role === "optimizer" && entry.name === "optimizer/step"));
+
+        let resumed;
+        if (schedule) {
+            assert.equal(header.optimizer, null);
+            const untrainable = await gw.model.load(checkpoint);
+            await assert.rejects(untrainable.fit(dataset, { "epochs": 1 }), /cannot train: it was loaded without an optimizer/);
+            assert.equal((await predictValues(untrainable, PROBE)).length, 4);
+            await untrainable.dispose();
+            resumed = await gw.model.load(checkpoint, { "optimizer": new gw.optimizers.Adam({ learningRate }) });
+        } else {
+            resumed = await gw.model.load(checkpoint);
+        }
+        // The shuffled order, Adam's state and the step count all continue.
+        assert.deepEqual(await resumed.fit(dataset, { "epochs": 2 }), history.slice(2));
+        assert.deepEqual(await predictValues(resumed, PROBE), await predictValues(whole, PROBE));
+        await whole.dispose();
+        await resumed.dispose();
+    }
+});
+
+test("narrow weights are saved narrow; checkpoints add their float32 masters", async () => {
+    const dataset = makeDataset();
+    const model = await makeModel({ "dtype": "fp8_e4m3" });
+    await model.fit(dataset, { "epochs": 2 });
+    const plain = await exportBytes(model);
+    const checkpoint = await exportBytes(model, { "optimizer": true });
+
+    // fp8 takes one byte per weight.
+    const narrow = splitFile(plain).header.variables.find((entry) => entry.name === "narrow/weights");
+    assert.deepEqual([narrow.dtype, narrow.byteLength], ["fp8_e4m3", 12]);
+    const master = splitFile(checkpoint).header.variables.find((entry) => entry.role === "master");
+    assert.deepEqual([master.name, master.dtype, master.byteLength], ["narrow/weights", "float32", 48]);
+
+    // Every forward pass used the fp8 values, so the plain file computes what the model did.
+    const fromPlain = await gw.model.load(plain);
+    const declared = await predictValues(model, PROBE);
+    assert.deepEqual(await predictValues(fromPlain, PROBE), declared);
+    // Its masters start from those fp8 values. With masters, this layer's product is float32
+    // instead of fp8; rounded to fp8, it is what the model gave.
+    using rounded = new Tensor(await predictValues(fromPlain, PROBE, { "weights": "master" }), [4], { "dtype": "fp8_e4m3" });
+    assert.deepEqual(Array.from(await rounded.data()), declared);
+    // The checkpoint's masters are the model's own.
+    const fromCheckpoint = await gw.model.load(checkpoint);
+    assert.deepEqual(await predictValues(fromCheckpoint, PROBE, { "weights": "master" }), await predictValues(model, PROBE, { "weights": "master" }));
+    assert.ok(fromPlain.diagnostics().some((diagnostic) => diagnostic.code === "master-weights"));
+    for (const each of [model, fromPlain, fromCheckpoint]) {
+        await each.dispose();
+    }
+});
+
+test("losses, loss weights, metrics and the optimizer can be replaced when loading", async () => {
+    const dataset = makeDataset();
+    const model = await makeModel();
+    await model.fit(dataset, { "epochs": 1 });
+    const bytes = await exportBytes(model);
+    const saved = await model.evaluate(dataset);
+
+    class MeanAbsoluteError extends gw.losses.Loss {
+        call(yTrue, yPred, ops) {
+            return ops.reduceMean(ops.abs(ops.sub(yTrue, yPred)), [1]);
+        }
+    }
+    const replaced = await gw.model.load(bytes, {
+        "losses": [new MeanAbsoluteError()],
+        "lossWeights": [0.5],
+        "metrics": [new gw.metrics.PSNR({ "maxValue": 2 }), new gw.metrics.PSNR()],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.1 })
+    });
+    const evaluation = await replaced.evaluate(dataset);
+    assert.equal(evaluation.metrics.length, 2);
+    // PSNR with twice the peak value is 20 log10(2) dB higher; the same peak gives the same.
+    assertClose([evaluation.metrics[0] - evaluation.metrics[1]], [20 * Math.log10(2)], 1e-9);
+    assertClose([evaluation.metrics[1]], saved.metrics, 1e-12);
+    assert.notDeepEqual(evaluation.losses, saved.losses);
+    await replaced.fit(dataset, { "epochs": 1 });
+
+    await assert.rejects(gw.model.load(bytes, { "losses": [] }), /"losses" needs one gw.losses.Loss per output \(1\)/);
+    await assert.rejects(gw.model.load(bytes, { "lossWeights": [1, 2] }), /"lossWeights" needs one number per loss \(1\)/);
+    await assert.rejects(gw.model.load(bytes, { "metrics": [{}] }), /"metrics" must be an array/);
+    await assert.rejects(gw.model.load(bytes, { "optimizer": {} }), /"optimizer" must be an optimizer/);
+    await model.dispose();
+    await replaced.dispose();
+});
+
+test("loadWeights() copies weights by name, for fine-tuning", async () => {
+    const dataset = makeDataset();
+    const trained = await makeModel();
+    await trained.fit(dataset, { "epochs": 2 });
+    const bytes = await exportBytes(trained, { "optimizer": true });
+
+    // The same architecture computes the same once it has the weights.
+    const twin = await makeModel();
+    await twin.loadWeights(bytes);
+    assert.deepEqual(await predictValues(twin, PROBE), await predictValues(trained, PROBE));
+
+    // A new head: the hidden layer's weights match, the head's do not.
+    const input = new Input({ "shape": [4] });
+    const hidden = new Dense({ "units": 6, "activation": "relu", "name": "hidden", "trainable": false }).connect(input);
+    const head = new Dense({ "units": 3, "name": "head" }).connect(hidden);
+    const fineTuned = await gw.model.create({ "inputs": [input], "outputs": [head], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() });
+    await assert.rejects(fineTuned.loadWeights(bytes), /Not in the file: head\/kernel, head\/bias\. Not in this model: narrow\/weights\. Pass \{ strict: false \}/);
+    await fineTuned.loadWeights(bytes, { "strict": false });
+
+    const wrongShape = new Input({ "shape": [4] });
+    const wide = await gw.model.create({
+        "inputs": [wrongShape],
+        "outputs": [new Dense({ "units": 7, "name": "hidden" }).connect(wrongShape)],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.Adam()
+    });
+    await assert.rejects(wide.loadWeights(bytes, { "strict": false }), /variable "hidden\/kernel" has shape \[4, 6\] in the file, but \[4, 7\] in this model/);
+    await assert.rejects(wide.loadWeights(bytes, { "strict": "no" }), /"strict" must be true or false/);
+    for (const each of [trained, twin, fineTuned, wide]) {
+        await each.dispose();
+    }
+});
+
+test("a loaded model needs no layer objects, and reads every kind of source", async () => {
+    const model = await makeModel();
+    const bytes = await exportBytes(model);
+    const expected = await predictValues(model, PROBE);
+    await model.dispose();
+
+    const chunksOf = (size) => Array.from({ "length": Math.ceil(bytes.length / size) }, (_, index) => bytes.slice(index * size, (index + 1) * size));
+    const sources = [
+        bytes,
+        // A stream, as fetch() gives one.
+        new ReadableStream({
+            start(controller) {
+                chunksOf(1000).forEach((chunk) => controller.enqueue(chunk));
+                controller.close();
+            }
+        }),
+        // Small chunks, as a file stream might give them.
+        (async function* chunks() {
+            yield* chunksOf(7);
+        })()
+    ];
+    for (const source of sources) {
+        const loaded = await gw.model.load(source);
+        assert.deepEqual(await predictValues(loaded, PROBE), expected);
+        await loaded.dispose();
+    }
+    await assert.rejects(gw.model.load("model.gw"), /read from a Uint8Array, a ReadableStream or an async iterable/);
+    await assert.rejects(gw.model.load((async function* strings() {
+        yield "GWMODEL";
+    })()), /read as Uint8Array chunks/);
+});
+
+test("export() waits for its callback, and checks its options", async () => {
+    const model = await makeModel();
+    const order = [];
+    await model.export(async (chunk) => {
+        order.push(chunk.length);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+    });
+    assert.ok(order.length >= 2);
+    await assert.rejects(model.export(), /export\(\) needs a callback/);
+    await assert.rejects(model.export(() => {}, { "format": "onnx" }), /"format" must be "gradweaver" or "pytorch"/);
+    await assert.rejects(model.export(() => {}, { "format": "pytorch" }), /Exporting to PyTorch is not implemented yet/);
+    await assert.rejects(model.export(() => {}, { "optimizer": "yes" }), /"optimizer" must be true or false/);
+    // A callback that fails stops the export.
+    await assert.rejects(model.export(() => {
+        throw new Error("disk full");
+    }), /disk full/);
+    await model.dispose();
+});
+
+test("a damaged file is refused with a clear message, before anything is allocated", async () => {
+    const model = await makeModel();
+    const bytes = await exportBytes(model);
+    await model.dispose();
+    const { header, data } = splitFile(bytes);
+    const changed = (change) => {
+        const copy = structuredClone(header);
+        change(copy);
+        return joinFile(copy, data);
+    };
+    const before = gw.memory();
+    const cases = [
+        [new Uint8Array(0), /ends in its first bytes; it is truncated/],
+        [new TextEncoder().encode("PK\u0003\u0004 not a model at all"), /not a GradWeaver model file/],
+        [bytes.slice(0, 40), /ends in its header; it is truncated/],
+        [bytes.slice(0, bytes.length - 3), /ends in the values of variable "narrow\/weights"; it is truncated/],
+        [joinFile(header, new Uint8Array([...data, 1, 2, 3])), /goes on after its last variable/],
+        [changed((copy) => {
+            copy.format = 2;
+        }), /has format 2; this version of GradWeaver reads format 1/],
+        [changed((copy) => {
+            copy.variables[0].byteLength += 4;
+        }), /does not take the bytes its dtype and shape need/],
+        [changed((copy) => {
+            copy.variables[1].dtype = "float7";
+        }), /has an unknown dtype, float7/],
+        [changed((copy) => {
+            copy.variables[0].role = "secret";
+        }), /an unknown role/],
+        [changed((copy) => {
+            copy.graph.nodes.find((node) => node.op === "matmul").op = "evil";
+        }), /Unknown op "evil"/],
+        [changed((copy) => {
+            copy.model.outputs.inference = [[9999, 0]];
+        }), /Node 9999 does not exist/],
+        [changed((copy) => {
+            copy.model.losses = "everything";
+        }), /The model file is damaged: the losses/],
+        [changed((copy) => {
+            copy.model.outputs = {};
+        }), /does not say what the model's outputs are/],
+        [changed((copy) => {
+            copy.variables[0].name = "nobody";
+        }), /it has values for variable "nobody"/],
+        [changed((copy) => {
+            copy.optimizer.type = "sgd";
+        }), /an optimizer of unknown type "sgd"/]
+    ];
+    for (const [source, message] of cases) {
+        await assert.rejects(gw.model.load(source), message);
+    }
+    const length = new Uint8Array(bytes.slice(0, 12));
+    new DataView(length.buffer).setUint32(8, 2 ** 31, true);
+    await assert.rejects(gw.model.load(length), /its header would be 2147483648 bytes long/);
+    assert.deepEqual(gw.memory(), before);
+
+    // A source that fails is given up: a file stream is closed.
+    let closed = false;
+    const source = (async function* chunks() {
+        try {
+            yield bytes.slice(0, 20);
+            yield new Uint8Array([1, 2, 3]);
+        } finally {
+            closed = true;
+        }
+    })();
+    await assert.rejects(gw.model.load(source), /The model file is damaged: its header is not JSON|ends in its header/);
+    assert.equal(closed, true);
+});
+
+test("a model with custom layers, losses and an optimizer of its own loads without them", async () => {
+    class Scale extends Layer {
+        build([shape]) {
+            this.factor = this.addVariable("factor", [shape.at(-1)], { "initializer": new gw.initializers.HeNormal({ "seed": 1 }) });
+        }
+
+        call([x], ops, context) {
+            if (context.training) {
+                context.addLoss(ops.mul(0.01, ops.reduceSum(ops.mul(ops.read(this.factor), ops.read(this.factor)))));
+            }
+            return ops.mul(x, ops.read(this.factor));
+        }
+    }
+    class Huber extends gw.losses.Loss {
+        call(yTrue, yPred, ops) {
+            const error = ops.abs(ops.sub(yTrue, yPred));
+            return ops.reduceMean(ops.select(ops.greater(error, 1), ops.sub(error, 0.5), ops.mul(ops.mul(error, error), 0.5)), [1]);
+        }
+    }
+    class Plain extends gw.optimizers.Adam {}
+    const input = new Input({ "shape": [4] });
+    const scaled = new Scale({ "name": "scale" }).connect(input);
+    const output = new Dense({ "units": 2, "name": "out" }).connect(scaled);
+    const options = { "inputs": [input], "outputs": [output], "losses": [new Huber()], "optimizer": new Plain() };
+    const model = await gw.model.create(options);
+    const dataset = makeDataset();
+    await model.fit(dataset, { "epochs": 1 });
+    const checkpoint = await exportBytes(model, { "optimizer": true });
+    const expected = await predictValues(model, PROBE);
+    // The layers go back to be used elsewhere; the loaded model does not need them.
+    await model.dispose();
+    const again = await gw.model.create(options);
+    await again.dispose();
+
+    // An optimizer class of the user's own is not saved: the loaded model is given one.
+    assert.equal(splitFile(checkpoint).header.optimizer, null);
+    const loaded = await gw.model.load(checkpoint, { "optimizer": new Plain() });
+    assert.deepEqual(await predictValues(loaded, PROBE), expected);
+    // Its loss, the extra loss term of the layer, and the Adam state came back with it.
+    const resumed = await loaded.fit(dataset, { "epochs": 1 });
+    assert.ok(Number.isFinite(resumed[0].losses.train[0]));
+    await loaded.dispose();
+});

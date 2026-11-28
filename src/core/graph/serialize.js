@@ -96,8 +96,13 @@ function codebooksOf(graph) {
         .map(({ name, bits, levels }) => ({ name, bits, "levels": { "bytes": bytesToText(arrayBytes(Float32Array.from(levels))) } }));
 }
 
-// Makes the codebook dtypes of a serialized graph known. A name that already exists must
+// Makes the codebook dtypes of a serialized graph known, so that their names can be used
+// before the graph is read (a saved model's variables, say). A name that already exists must
 // mean the same levels.
+export function defineGraphDTypes(data) {
+    defineCodebooks(data?.dtypes ?? []);
+}
+
 function defineCodebooks(dtypes) {
     if (!Array.isArray(dtypes)) {
         throw new TypeError("The dtypes of a graph must be stored as an array.");
@@ -144,6 +149,48 @@ export function serializeGraph(graph) {
             "scope": node.scope
         }))
     };
+}
+
+/**
+ * The serialized form of only the nodes that the nodes at `roots` (positions in `data.nodes`)
+ * depend on, in their order, with only the variables those nodes use. A saved model holds the
+ * part of a model's graph that its layers, losses and metrics made (see model/build.js), and a
+ * loaded model may leave out the losses or metrics it replaces. Returns { data, indexOf }:
+ * indexOf maps a position in `data.nodes` to its position in the result.
+ * The data may come from a file, so its references are checked on the way.
+ */
+export function pruneGraphData(data, roots) {
+    if (!Array.isArray(data?.nodes) || !Array.isArray(data.variables)) {
+        throw new TypeError("A graph must be stored with an array of nodes and an array of variables.");
+    }
+    const needed = new Set();
+    const pending = [...roots];
+    while (pending.length > 0) {
+        const index = pending.pop();
+        if (needed.has(index)) {
+            continue;
+        }
+        const node = Number.isInteger(index) ? data.nodes[index] : undefined;
+        if (node === undefined || node === null) {
+            throw new RangeError(`Node ${String(index)} does not exist.`);
+        }
+        if (!Array.isArray(node.inputs)) {
+            throw new TypeError(`Node ${index}: its inputs must be stored as an array.`);
+        }
+        needed.add(index);
+        for (const input of node.inputs) {
+            const source = Array.isArray(input) ? input[0] : undefined;
+            if (!Number.isInteger(source) || source < 0 || source >= index) {
+                throw new RangeError(`Node ${index} refers to node ${String(source)}, which does not exist before it.`);
+            }
+            pending.push(source);
+        }
+    }
+    const kept = [...needed].sort((a, b) => a - b);
+    const indexOf = new Map(kept.map((old, position) => [old, position]));
+    const nodes = kept.map((old) => ({ ...data.nodes[old], "inputs": data.nodes[old].inputs.map(([source, output]) => [indexOf.get(source), output]) }));
+    const used = new Set(nodes.filter((node) => node.op === "read" || node.op === "assign").map((node) => node.attrs?.variable));
+    return { "data": { ...data, nodes, "variables": data.variables.filter((variable) => used.has(variable?.name)) }, indexOf };
 }
 
 /**

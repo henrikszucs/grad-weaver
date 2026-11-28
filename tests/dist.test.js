@@ -36,13 +36,30 @@ async function exercise(gw) {
     const probe = new gw.data.Tensor([1], [1, 1]);
     const prediction = await model.predict(probe);
     const [value] = await prediction.data();
-    probe.dispose();
     prediction.dispose();
+
+    // Saved and loaded through the bundle: the optimizer is found again by its type name,
+    // which the build must not shorten.
+    const chunks = [];
+    await model.export((chunk) => {
+        chunks.push(chunk);
+    }, { "optimizer": true });
+    const loaded = await gw.model.load((async function* source() {
+        yield* chunks;
+    })());
+    const reloaded = await loaded.predict(probe);
+    const [loadedValue] = await reloaded.data();
+    reloaded.dispose();
+    const resumed = await loaded.fit(dataset, { "epochs": 1 });
+    probe.dispose();
     await model.dispose();
+    await loaded.dispose();
 
     return {
         "finalLoss": history.at(-1).losses.train[0],
         value,
+        loadedValue,
+        "resumedLoss": resumed[0].losses.train[0],
         "names": [input.name, line.name, loss.name, metric.name],
         "errorName": new gw.errors.ResourceLostError("gpu0").name,
         "dtypeName": new gw.dtypes.Float({ "exponentBits": 3, "mantissaBits": 2 }).name
@@ -52,6 +69,8 @@ async function exercise(gw) {
 function check(result) {
     assert.ok(result.finalLoss < 1e-3, `loss ${result.finalLoss}`);
     assert.ok(Math.abs(result.value - 3) < 0.05, `prediction ${result.value}`);
+    assert.equal(result.loadedValue, result.value);
+    assert.ok(result.resumedLoss < 1e-3, `loss after loading ${result.resumedLoss}`);
     // Default names come from the type, not from the (shortened) class names.
     assert.match(result.names[0], /^input_\d+$/);
     assert.match(result.names[1], /^dense_\d+$/);
