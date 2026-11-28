@@ -1,0 +1,5 @@
+{
+    "imports": {
+        "gradweaver": "../../../../dist/gradweaver.mjs"
+    }
+}

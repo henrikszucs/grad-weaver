@@ -39,8 +39,12 @@
     ],
     "scripts": {
         "build": "node ./src/build.js",
+        "prepare": "node ./datasets/download.mjs --install",
+        "datasets": "node ./datasets/download.mjs",
         "pretest": "npm run build",
         "test": "node --test \"tests/**/*.test.js\"",
+        "prebench": "npm run build",
+        "bench": "node ./bench/train.mjs",
         "prepack": "npm run build",
         "lint": "eslint .",
         "uninstall": "node ./src/uninstall.js"

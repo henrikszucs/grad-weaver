@@ -2,7 +2,7 @@
 
 Platform-independent neural network library for training and inference.
 
-> **Status:** early development. Training works on the CPU and, through WebGPU, on a GPU: the example below runs, with data of your own in place of the fetched files. Models are saved and loaded with their weights, and checkpoints resume training exactly. Steps are compiled for the device (merged work, fused element-wise kernels, reused memory). For WebGPU in Node, install the `webgpu` package (`npm install webgpu`); browsers and Deno have WebGPU built in. Not implemented yet: export to PyTorch, the other GPU backends (WebGL, CUDA, ROCm), and distributed training. Run `npm run build` first, then try `node examples/01-getting-started.mjs`.
+> **Status:** early development. Training works on the CPU and, through WebGPU, on a GPU: the example below runs, with data of your own in place of the fetched files. Models are saved and loaded with their weights, and checkpoints resume training exactly. Steps are compiled for the device (merged work, fused element-wise kernels, reused memory). For WebGPU in Node, install the `webgpu` package (`npm install webgpu`); browsers and Deno have WebGPU built in. Not implemented yet: export to PyTorch, the other GPU backends (WebGL, CUDA, ROCm), and distributed training. Run `npm run build` first, then try `node examples/getting-started/01-first-model.mjs`, or a tutorial from [examples/](examples/).
 
 ## Features
 - 🚀 Hardware independent (CPU, WebGL, WebGPU)
@@ -115,8 +115,8 @@ const prediction = await myModel.predict(new gw.data.Tensor(new Float32Array(128
 console.log(await prediction.data());
 prediction.dispose();
 
-// Save the model: the chunks of the file "model.gw", in order. examples/03-save-load-finetune.mjs
-// writes them to disk and loads the model again.
+// Save the model: the chunks of the file "model.gw", in order.
+// examples/getting-started/03-save-load-finetune.mjs writes them to disk and loads the model again.
 await myModel.export((chunk, file) => {
     console.log(file, chunk);
 });
@@ -127,11 +127,17 @@ await myModel.dispose();
 
 ## More examples
 
-One topic per file, in [examples/](examples/). The first three run today (`npm run build`, then `node examples/<file>`), and so do the platform examples; the others show API that is planned but not implemented yet.
+Tutorials in [examples/](examples/), grouped by category, one folder per task; [the list of all examples](examples/README.md) says what each one shows. Run one with `npm run build`, then `node examples/<category>/<task>/main.mjs`.
 
-- [01-getting-started.mjs](examples/01-getting-started.mjs): train, evaluate, predict
-- [02-custom-layers.mjs](examples/02-custom-layers.mjs): custom activation, layers and loss; several inputs and outputs
-- [03-save-load-finetune.mjs](examples/03-save-load-finetune.mjs): save, checkpoint, load, fine-tuning (PyTorch export is planned)
-- [04-backends.mjs](examples/04-backends.mjs): choosing a backend, several GPUs, stopping early, device errors
-- [05-distributed/](examples/05-distributed/): training together with a GPU on another machine (WebSocket) or in another process (IPC)
-- [06-platforms/](examples/06-platforms/): the same model in Node.js (ES modules and CommonJS), Bun, Deno, the browser (WebGPU, WebGL only, a Web Worker) and Electron
+- [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends and distributed training (planned API), the same model on every platform
+- [Image](examples/image/): handwritten digits (MNIST), photos (CIFAR-10), drawn shapes, removing noise
+- [Video](examples/video/): the direction of a movement, making up frames for slow motion
+- [NLP](examples/nlp/): whether a review is positive, writing new text
+- [Classification](examples/classification/): flowers (Iris), penguins (Palmer penguins), spirals, and the image, video and NLP tasks that pick a class
+- [Regression](examples/regression/): house prices, and the image and video tasks that calculate pixels
+
+A task can be in two categories: MNIST is under Image and under Classification.
+
+## Datasets and benchmarks
+
+In this repository, `npm install` also downloads twelve well-known datasets into [datasets/](datasets/): MNIST, Fashion-MNIST, CIFAR-10, CIFAR-100, Iris, the Palmer penguins and others, about 370 MB the first time. The tests, the benchmark and the examples use them; the npm package does not include them. `npm run bench` measures how fast each backend of the machine trains a few fixed networks on them.

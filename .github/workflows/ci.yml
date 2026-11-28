@@ -13,8 +13,18 @@ jobs:
             - uses: actions/setup-node@v4
               with:
                   node-version: 24
-            # package-lock.json is not committed, so "npm ci" cannot be used.
+            # The datasets that npm install downloads into datasets/downloads/ (about 370 MB, see
+            # datasets/README.md), kept between runs. The key changes with datasets/sources.mjs.
+            - uses: actions/cache@v4
+              with:
+                  path: datasets/downloads
+                  key: datasets-${{ hashFiles('datasets/sources.mjs') }}
+            # package-lock.json is not committed, so "npm ci" cannot be used. Its "prepare" script
+            # downloads the datasets that the cache did not have.
             - run: npm install
+            # Tries again what npm install could not download, and fails if a dataset is still
+            # missing, rather than letting its tests be skipped.
+            - run: npm run datasets
             # Chromium for tests/browser.test.js. The runner has no GPU, but Chromium's software
             # GPU (SwiftShader) runs the WebGPU cases there.
             - run: npx playwright install --with-deps chromium
@@ -23,9 +33,22 @@ jobs:
             - run: npm test
             # The declarations are the spec of the public API; they must at least be valid.
             - run: npx -p typescript tsc --noEmit src/index.d.ts
-            # The examples that are meant to run, against the bundles.
-            - run: node examples/01-getting-started.mjs
-            - run: node examples/02-custom-layers.mjs
-            - run: node examples/03-save-load-finetune.mjs
-            - run: node examples/06-platforms/node/main.mjs
-            - run: node examples/06-platforms/node/main.cjs
+            # The examples that are meant to run, against the bundles. Left out: image/mnist and
+            # image/cifar10, which take minutes on a CPU (the dataset tests train on MNIST, briefly).
+            # The benchmark (npm run bench) does not run here: the runner has no GPU, and shared
+            # machines time unevenly.
+            - run: node examples/getting-started/01-first-model.mjs
+            - run: node examples/getting-started/02-custom-layers.mjs
+            - run: node examples/getting-started/03-save-load-finetune.mjs
+            - run: node examples/getting-started/06-platforms/node/main.mjs
+            - run: node examples/getting-started/06-platforms/node/main.cjs
+            - run: node examples/classification/iris/main.mjs
+            - run: node examples/classification/penguins/main.mjs
+            - run: node examples/classification/spirals/main.mjs
+            - run: node examples/regression/house-prices/main.mjs
+            - run: node examples/image/shapes/main.mjs
+            - run: node examples/image/denoising/main.mjs
+            - run: node examples/video/motion/main.mjs
+            - run: node examples/video/slow-motion/main.mjs
+            - run: node examples/nlp/sentiment/main.mjs
+            - run: node examples/nlp/text-generation/main.mjs

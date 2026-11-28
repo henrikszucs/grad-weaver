@@ -125,7 +125,7 @@ test("greater and select", async () => {
     const larger = await compute([a, b], (ops, x, y) => ops.select(ops.greater(x, y), x, y));
     assert.deepEqual(larger.values, [4, 5, 3]);
 
-    // A leaky relu, as in examples/02-custom-layers.mjs: the condition and scalars broadcast.
+    // A leaky relu, as in examples/getting-started/02-custom-layers.mjs: the condition and scalars broadcast.
     const leaky = await compute([[[-10, 10], [2]]], (ops, x) => ops.select(ops.greater(x, 0), x, ops.mul(x, 0.5)));
     assert.deepEqual(leaky.values, [-5, 10]);
 

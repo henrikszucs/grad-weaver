@@ -1,0 +1,18 @@
+# Classification
+
+The network picks one answer out of a fixed set of classes. It gives one score per class, and the answer is the class with the highest score. With two classes, one score is enough: above 0 means one class, below 0 the other.
+
+| Task | Data | What it shows |
+|---|---|---|
+| [iris/](iris/) | 150 flowers, 4 measurements, 3 species | the classic first dataset: reading a CSV file, a fair test set, scaling, a confusion matrix |
+| [penguins/](penguins/) | 344 penguins, measurements and categories, 3 species | preparing real data: incomplete rows, one-hot encoding, measurements in different units |
+| [spirals/](spirals/) | points in a square, 3 classes | softmax cross-entropy and accuracy explained, a map of what the network learned |
+| [image/mnist/](../image/mnist/) | handwritten digits, 10 classes | a real dataset downloaded once, training on the GPU, looking at the mistakes |
+| [image/cifar10/](../image/cifar10/) | colour photos, 10 classes | overfitting, where Dense layers reach their limit |
+| [image/shapes/](../image/shapes/) | drawn shapes, 4 classes | images as input, without a download |
+| [video/motion/](../video/motion/) | clips of 4 frames, 5 classes | why one frame is not enough |
+| [nlp/sentiment/](../nlp/sentiment/) | short reviews, 2 classes | one score for two classes, binary cross-entropy |
+
+Run one with `npm run build`, then `node examples/<category>/<task>/main.mjs`, for example `node examples/classification/iris/main.mjs`.
+
+GradWeaver has no built-in loss or metric for classes yet, so each tutorial writes them with the op builder, in a few lines: softmax cross-entropy (explained in [spirals/](spirals/main.mjs)) or binary cross-entropy (in [nlp/sentiment/](../nlp/sentiment/main.mjs)), and accuracy.

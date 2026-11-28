@@ -1,3 +1,5 @@
 node_modules/
 package-lock.json
 dist/
+# The datasets that npm install (or npm run datasets) downloads.
+datasets/downloads/
