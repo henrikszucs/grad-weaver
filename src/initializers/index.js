@@ -11,7 +11,7 @@ export class Initializer {
      *                seed, so runs are repeatable and variables get unrelated numbers. The
      *                stream is named after the variable: by the layer's name if it was given
      *                one, by the layer's position in the model otherwise (see
-     *                src/model/build.js).
+     *                src/model/build/layers.js).
      */
     constructor(options = {}) {
         if (options === null || typeof options !== "object") {

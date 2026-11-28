@@ -2,7 +2,7 @@
 // kernels, even on the same backend, and the compiler picks one per node.
 // See "Kernel registry" in docs/plans/core-architecture.md.
 
-import { getDType } from "../core/dtype.js";
+import { getDType } from "../core/dtype/index.js";
 import { getOp } from "../ops/registry.js";
 
 // backend -> op -> [kernel]

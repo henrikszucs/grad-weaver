@@ -1,6 +1,6 @@
 // Ops that rearrange or measure a tensor without calculating on its values.
 
-import { promote, sameDType } from "../../core/dtype.js";
+import { promote, sameDType } from "../../core/dtype/index.js";
 import { BATCH } from "../../core/graph/batch.js";
 import { broadcastShapes, formatShape, normalizeAxis, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";

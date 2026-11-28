@@ -1,15 +1,13 @@
-// Public entry point. The API is declared in index.d.ts.
-// Parts that are declared but not implemented yet throw an error that says so: saving and
-// loading, compile options other than "kernels" and "fusion", several resources, and remote
-// resources.
-//
-// The API is one object, `gw`, which is the default export. Every namespace is a named export
-// too, as index.d.ts declares: `import gw from "gradweaver"` and
-// `import { layers } from "gradweaver"` both work, and so does `require("gradweaver")`.
+// Public entry point. The API is declared in index.d.ts: one object, `gw`, the default export,
+// whose namespaces are named exports too (`import gw from "gradweaver"`, `import { layers } from
+// "gradweaver"` and `require("gradweaver")` all work). What is declared but not implemented yet
+// throws an error that says so: export to PyTorch, compile options other than "kernels",
+// "fusion", "rewrites" and "fallback", a fallback to a resource that is not "js", several
+// resources, the "device" option of a "webgpu" resource, and channels to remote peers.
 
 import * as activationRegistry from "./activations/index.js";
 import { addResource, Channel, createChannel, isAvailable, listResources, offerResources, removeResource } from "./backend/registry.js";
-import { listDTypes } from "./core/dtype.js";
+import { listDTypes } from "./core/dtype/index.js";
 import { BATCH } from "./core/graph/batch.js";
 import { memory } from "./core/memory.js";
 import { Tensor } from "./core/tensor.js";

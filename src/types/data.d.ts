@@ -1,0 +1,81 @@
+// The `data` namespace: tensors, the samples that a dataset's loader returns, and datasets.
+
+/// <reference lib="esnext.disposable" />
+
+import { DType, DTypeLike, Shape, TypedArray } from "./shared.js";
+
+export namespace data {
+    export interface TensorOptions {
+        /** Default: taken from the typed array; "float32" for a plain array. */
+        dtype?: DTypeLike;
+    }
+
+    export class Tensor {
+        /**
+         * For a packed dtype, the values are rounded to the nearest ones it can hold.
+         * A typed array that already has the tensor's dtype is used as it is, without a copy:
+         * do not change it afterwards. Everything else is copied (a plain array, a typed
+         * array of another type, any data for "bool" or a packed dtype).
+         */
+        constructor(data: TypedArray | number[], shape: Shape, options?: TensorOptions);
+        readonly shape: Shape;
+        readonly dtype: DType;
+        readonly disposed: boolean;
+        /**
+         * Creates a tensor from its stored bytes, as returned by `bytes()`: the typed array's
+         * bytes for a native dtype, the packed codes for a packed dtype. The bytes are copied.
+         */
+        static fromBytes(bytes: Uint8Array, shape: Shape, dtype: DTypeLike): Tensor;
+        /**
+         * Reads the values back as numbers, optionally converted. For a packed dtype the
+         * numbers come in a Float32Array, or in a Float64Array if a float32 cannot hold them
+         * exactly (integers, and floats with a wide exponent).
+         */
+        data(dtype?: DTypeLike): Promise<TypedArray>;
+        /** Reads the stored bytes: the compact form, for saving or sending. */
+        bytes(): Promise<Uint8Array>;
+        /** Frees host and device memory. Safe to call more than once. */
+        dispose(): void;
+        [Symbol.dispose](): void;
+    }
+
+    /** One sample, without a batch dimension. Use arrays for models with several inputs or outputs. */
+    export interface Sample {
+        x: Tensor | Tensor[];
+        y: Tensor | Tensor[];
+    }
+
+    export interface DatasetOptions {
+        /** Seed for `shuffle` and `split`: an integer from 0 to 4294967295. Default: 0. */
+        seed?: number;
+        /** Most host memory, in bytes, that loaded samples may occupy. Default: 0 (nothing is kept). */
+        cacheMemory?: number;
+        /** Samples per batch. Default: 1. */
+        batch?: number;
+        /**
+         * Reorder the definitions before every epoch of training. Default: false. The order
+         * follows the seed and the number of epochs the model has trained, so it is new in
+         * every epoch, also over several calls of `fit`. Evaluation always uses the same order.
+         */
+        shuffle?: boolean;
+        /** Skip a last batch that is smaller than `batch`. Default: false. */
+        dropRemainder?: boolean;
+        /** Loader calls that may run at once. Default: 1. */
+        concurrency?: number;
+    }
+
+    export class Dataset<Definition = any> {
+        /** The dataset takes ownership of the tensors a loader returns, and disposes them. */
+        constructor(loader: (definition: Definition) => Promise<Sample>, options?: DatasetOptions);
+        /** Number of definitions. */
+        readonly size: number;
+        add(...definitions: Definition[]): void;
+        /**
+         * Moves a random share of the definitions into a new dataset and returns it. The new
+         * dataset has the same options, so each of the two may cache up to `cacheMemory` bytes.
+         */
+        split(ratio: number): Dataset<Definition>;
+        /** Frees the samples kept by `cacheMemory`. The dataset can still be used afterwards. */
+        dispose(): void;
+    }
+}

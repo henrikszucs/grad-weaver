@@ -1,27 +1,13 @@
 // Op registry. An op says *what* is computed: inputs, attributes, and the rules for the shape
 // and dtype of its outputs. *How* it is computed is a kernel's job (see src/ops/reference/).
+// The types of attributes, and how a node's are checked, are in attributes.js.
 // See "Op registry" in docs/plans/core-architecture.md.
 
-import { BATCH } from "../core/graph/batch.js";
-import { getDType, hasDType, isTypedArray } from "../core/dtype.js";
+import { ATTRIBUTE_TYPES } from "./attributes.js";
+
 
 // name -> (version -> op)
 const registry = new Map();
-
-const isInteger = Number.isInteger;
-
-// Attribute types and their checks. Attributes are declared so they can be validated, and later
-// saved and hashed.
-const ATTRIBUTE_TYPES = {
-    "int": (value) => isInteger(value),
-    "number": (value) => typeof value === "number" && Number.isFinite(value),
-    "bool": (value) => typeof value === "boolean",
-    "string": (value) => typeof value === "string",
-    "dtype": (value) => hasDType(value),
-    "ints": (value) => Array.isArray(value) && value.every(isInteger),
-    "shape": (value) => Array.isArray(value) && value.every((d) => d === BATCH || (isInteger(d) && d >= 0)),
-    "values": isTypedArray
-};
 
 /**
  * Defines an op.
@@ -37,15 +23,18 @@ const ATTRIBUTE_TYPES = {
  * - elementwise: true if each output element depends only on the matching input elements
  * - passthrough: true if the result has the same elements in the same order as the first
  *             input (reshape, stopGradient), so that it can share the input's memory
- * - shape(inputShapes, attrs, graph): output shape (an array of shapes unless there is exactly one output)
- * - dtype(inputDTypes, attrs, graph): output dtype name (an array unless there is exactly one output)
+ * - shape(inputShapes, attrs, graph): output shape (an array of shapes unless there is exactly
+ *   one output)
+ * - dtype(inputDTypes, attrs, graph): output dtype name (an array unless there is exactly one
+ *   output)
  * - grad(ops, inputs, outputs, outputGradients, attrs): emits the ops for the gradient of each
  *   input (null where none flows). It may use the op's inputs and outputs, nothing from inside.
  * - decompose(ops, inputs, attrs): for a composite op, emits the simpler ops it is made of and
  *   returns its output (an array of them for several). The decomposition is what the op
  *   computes: the interpreter runs it, and a backend without a kernel of its own for the op
- *   runs it instead (see "lowering" in core/compiler/program.js). A composite op without
- *   `grad` is differentiated through its decomposition.
+ *   runs it instead (see core/compiler/program/lower.js). A kernel of its own must give
+ *   what the decomposition gives: bit for bit on the "js" backend, within its precision on a
+ *   GPU. A composite op without `grad` is differentiated through its decomposition.
  * - kernelInputs(inputDTypes, outputDType): for a composite op, true if its kernels take inputs
  *   of these dtypes. Default: every input has the result's dtype. Elsewhere it is lowered.
  */
@@ -71,7 +60,7 @@ export function defineOp(definition) {
     if (typeof name !== "string" || name === "") {
         throw new TypeError("An op needs a non-empty name.");
     }
-    if (!isInteger(version) || version < 1) {
+    if (!Number.isInteger(version) || version < 1) {
         throw new TypeError(`Op "${name}": version must be a positive integer.`);
     }
     if (typeof shape !== "function" || typeof dtype !== "function") {
@@ -149,35 +138,4 @@ export function requireCurrentVersion(node) {
 // The newest version of every op.
 export function listOps() {
     return [...registry.keys()].map((name) => getOp(name));
-}
-
-// Fills in defaults and checks the attributes of one node.
-export function resolveAttributes(op, given = {}) {
-    for (const name of Object.keys(given)) {
-        if (!Object.hasOwn(op.attrs, name)) {
-            throw new TypeError(`Op "${op.name}" has no attribute "${name}".`);
-        }
-    }
-    const resolved = {};
-    for (const [name, spec] of Object.entries(op.attrs)) {
-        let value = given[name];
-        if (value === undefined) {
-            if (!Object.hasOwn(spec, "default")) {
-                throw new TypeError(`Op "${op.name}": attribute "${name}" is required.`);
-            }
-            value = spec.default;
-        }
-        // null means "not set", and only an attribute whose default is null can be left unset.
-        const unset = value === null && Object.hasOwn(spec, "default") && spec.default === null;
-        if (!unset && (value === null || !ATTRIBUTE_TYPES[spec.type](value))) {
-            throw new TypeError(`Op "${op.name}": attribute "${name}" must be of type ${spec.type}.`);
-        }
-        if (spec.type === "dtype" && value !== null) {
-            // A dtype may be given as an object; graphs store its name.
-            resolved[name] = getDType(value).name;
-        } else {
-            resolved[name] = Array.isArray(value) ? Object.freeze([...value]) : value;
-        }
-    }
-    return Object.freeze(resolved);
 }

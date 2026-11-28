@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { castValues, defineDType, getDType, inferDType, promote, valuesFrom } from "../src/core/dtype.js";
+import { castValues, defineDType, getDType, inferDType, promote, valuesFrom } from "../src/core/dtype/index.js";
 
 test("built-in dtypes are registered, each with its typed array", () => {
     const expected = {

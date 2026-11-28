@@ -1,6 +1,6 @@
 // Dtype rules and gradient helpers shared by op definitions.
 
-import { getDType, promote } from "../../core/dtype.js";
+import { getDType, promote } from "../../core/dtype/index.js";
 import { BATCH } from "../../core/graph/batch.js";
 import { normalizeAxes, sameShape } from "../../core/graph/shape.js";
 

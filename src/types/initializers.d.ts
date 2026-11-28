@@ -1,0 +1,58 @@
+// The `initializers` namespace: the starting values of variables, drawn from seeded streams so
+// that runs are repeatable.
+
+import { Shape } from "./shared.js";
+
+export namespace initializers {
+    export interface InitializerOptions {
+        /**
+         * An integer from 0 to 4294967295. Default: 0. Each variable draws from its own stream
+         * of the seed, so runs are repeatable and variables get unrelated numbers. The stream
+         * is named after the variable: by the name of its layer if the layer was given one,
+         * by the position of the layer in the model otherwise. The same model with the same
+         * seeds therefore starts with the same weights, however many layers were created
+         * before it.
+         */
+        seed?: number;
+    }
+
+    /** A seeded stream of random numbers; the same seed and variable give the same numbers. */
+    export interface Random {
+        /** An unsigned 32-bit integer. */
+        uint32(): number;
+        /** Uniform in the open interval (0, 1). */
+        uniform(): number;
+        /** Normally distributed with mean 0 and standard deviation 1. */
+        normal(): number;
+        /** An integer from 0 up to, but not including, `limit`. */
+        below(limit: number): number;
+        /** Shuffles an array in place and returns it. */
+        shuffle<T>(items: T[]): T[];
+    }
+
+    export class Initializer {
+        constructor(options?: InitializerOptions);
+        readonly seed: number;
+        /**
+         * Custom initializers: return the starting values of a variable with this shape, one
+         * number per element. Use `random`, not `Math.random()`, so that runs are repeatable.
+         */
+        protected initialize(shape: Shape, random: Random): ArrayLike<number>;
+    }
+
+    export class Zeros extends Initializer {}
+    export class Ones extends Initializer {}
+    export class HeNormal extends Initializer {}
+
+    export interface RandomUniformOptions extends InitializerOptions {
+        /** Default -0.05. */
+        min?: number;
+        /** Default 0.05. */
+        max?: number;
+    }
+
+    /** Uniform between `min` and `max`: what an Embedding starts with. */
+    export class RandomUniform extends Initializer {
+        constructor(options?: RandomUniformOptions);
+    }
+}

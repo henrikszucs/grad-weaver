@@ -1,0 +1,70 @@
+// The layout of a model file, "model.gw", and how values are stored in it, shared by the
+// writer (writer.js) and the reader (reader.js). See "Saving, loading and export" in
+// docs/plans/core-architecture.md.
+
+import { castValues, getDType } from "../../core/dtype/index.js";
+
+// Layout: the 8 bytes "GWMODEL\n", the length of the header as a 32-bit little-endian
+// integer, the header as UTF-8 JSON, then the values of the variables one after another, at
+// the offsets the header gives (counted from the end of the header). The header comes first
+// and says how long everything is, so a file is written and read as a stream, and it is
+// checked before anything is allocated for it.
+//
+// Header:
+// { format, library, version,
+//   graph:     the saved part of the model's graph (core/graph/serialize.js)
+//   model:     which of its nodes are outputs, losses and metrics (saveParts() in
+//              model/build/saved.js)
+//   optimizer: the settings of a built-in optimizer, or null (optimizerSettings())
+//   training:  { step, epoch }: only in checkpoints
+//   variables: [{ name, role, dtype, shape, offset, byteLength }] }
+// Roles: "weight": every variable the graph keeps, except metric accumulators, in its own
+// dtype: a narrow weight is saved narrow, as every forward pass used it. Checkpoints also hold
+// "master": the masters of narrow weights, and "optimizer": the optimizer's state.
+// Values are stored as their dtype stores them: packed codes for a packed dtype, typed-array
+// bytes for a native one, little-endian.
+export const MODEL_FILE = "model.gw";
+export const MODEL_FORMAT = 1;
+
+// "GWMODEL\n"
+export const MAGIC = [0x47, 0x57, 0x4d, 0x4f, 0x44, 0x45, 0x4c, 0x0a];
+
+// The roles of a variable's values in a file (see above).
+export const ROLES = new Set(["weight", "master", "optimizer"]);
+
+// Typed arrays use the byte order of the platform; the format is little-endian, which every
+// platform GradWeaver runs on is.
+const LITTLE_ENDIAN = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
+export function requireLittleEndian() {
+    if (!LITTLE_ENDIAN) {
+        throw new Error("Saving and loading models needs a little-endian platform.");
+    }
+}
+
+// The bytes that `count` values of a dtype take in a file.
+export function byteLengthOf(dtype, count) {
+    const resolved = getDType(dtype);
+    return resolved.packed ? resolved.packed.byteLength(count) : count * resolved.array.BYTES_PER_ELEMENT;
+}
+
+// Values (in the dtype's typed array) as the bytes a file holds.
+export function encodeValues(values, dtype) {
+    const resolved = getDType(dtype);
+    if (resolved.packed) {
+        return resolved.packed.encode(values);
+    }
+    const typed = values.constructor === resolved.array ? values : castValues(values, resolved.name);
+    return new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength);
+}
+
+// The bytes of `count` values as values in the dtype's typed array. `bytes` starts at the
+// beginning of a buffer of its own (see byte-reader.js), so a typed array can be made on it.
+export function decodeValues(bytes, dtype, count) {
+    const resolved = getDType(dtype);
+    if (resolved.packed) {
+        return resolved.packed.decode(bytes, count);
+    }
+    const values = new resolved.array(bytes.buffer, bytes.byteOffset, count);
+    // A boolean is always 0 or 1, whatever the bytes say.
+    return resolved.kind === "bool" ? castValues(values, "bool") : values;
+}

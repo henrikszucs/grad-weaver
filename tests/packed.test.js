@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
-import { castValues, getDType, hasDType, promote } from "../src/core/dtype.js";
-import { floatCodec, minifloatTable, tableCodec } from "../src/core/packed.js";
-import { VariableStore } from "../src/core/runtime/variables.js";
+import { castValues, getDType, hasDType, promote } from "../src/core/dtype/index.js";
+import { floatCodec, minifloatTable, tableCodec } from "../src/core/packed/index.js";
+import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { evaluate, newGraph } from "./helpers.js";
 
 const { Tensor } = gw.data;

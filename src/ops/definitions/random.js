@@ -14,7 +14,7 @@ import { defineOp } from "../registry.js";
  * philox([n mod 2^32, floor(n / 2^32), step, 0], [seed, hash(stream)]): the order in which a
  * Random(seed, stream) of core/random.js hands out its words, with the step in the third word
  * of the counter. `step` is a uint32 scalar. A model feeds the number of training steps, so
- * that each step draws new numbers (see context.randomUniform in model/build.js).
+ * that each step draws new numbers (see context.randomUniform in model/build/forward.js).
  */
 defineOp({
     "name": "randomUniform",

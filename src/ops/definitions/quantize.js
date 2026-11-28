@@ -3,7 +3,7 @@
 // is an ordinary tensor that broadcasts to the codes: one number per tensor, or one per channel.
 // There are no zero points: weights are quantized symmetrically.
 
-import { getDType, promote } from "../../core/dtype.js";
+import { getDType, promote } from "../../core/dtype/index.js";
 import { broadcastShapes, formatShape, sameShape } from "../../core/graph/shape.js";
 import { defineOp, getOp } from "../registry.js";
 

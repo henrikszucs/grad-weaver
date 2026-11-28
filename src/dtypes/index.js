@@ -11,7 +11,7 @@
 // Each object has a `name` that states its whole layout ("int5", "float6_e3m2"). The name is
 // what graphs and saved models store, and it can be used in place of the object.
 
-import { codebookBits, defineDType, getDType, hasDType } from "../core/dtype.js";
+import { codebookBits, defineDType, getDType, hasDType } from "../core/dtype/index.js";
 
 // Base class of the dtype descriptions. Not constructed directly.
 export class DType {

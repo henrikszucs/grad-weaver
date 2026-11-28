@@ -1,8 +1,9 @@
 // Graph IR: a hardware-neutral list of op nodes. See "Graph IR" and "Variables and state" in
 // docs/plans/core-architecture.md.
 
-import { getDType } from "../dtype.js";
-import { getOp, resolveAttributes } from "../../ops/registry.js";
+import { getDType } from "../dtype/index.js";
+import { getOp } from "../../ops/registry.js";
+import { resolveAttributes } from "../../ops/attributes.js";
 import { validateShape } from "./shape.js";
 
 // A value in the graph: it has a shape and a dtype, but no data.

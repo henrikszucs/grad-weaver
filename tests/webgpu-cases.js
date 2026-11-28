@@ -13,18 +13,18 @@
 
 import gw from "../src/index.js";
 import webgpu from "../src/backend/webgpu/index.js";
-import { layoutOf } from "../src/backend/webgpu/dtypes.js";
+import { layoutOf } from "../src/backend/webgpu/dtypes/index.js";
 import { registerKernel } from "../src/backend/kernels.js";
 import { getResource } from "../src/backend/registry.js";
 import { summarize } from "../src/core/compiler/diagnostics.js";
-import { getDType } from "../src/core/dtype.js";
+import { getDType } from "../src/core/dtype/index.js";
 import { BATCH } from "../src/core/graph/batch.js";
 import { createBuilder } from "../src/core/graph/builder.js";
 import { Graph } from "../src/core/graph/graph.js";
 import { Random } from "../src/core/random.js";
-import { Executable } from "../src/core/runtime/executable.js";
+import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
-import { DeviceVariableStore, VariableStore } from "../src/core/runtime/variables.js";
+import { DeviceVariableStore, VariableStore } from "../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
 import { defineReferenceKernel, getReferenceKernel } from "../src/ops/reference/index.js";
 import { defineOp } from "../src/ops/registry.js";
@@ -769,6 +769,33 @@ add("reductions of few long sums are split into chunks, with the same results", 
     }, { "tolerance": 1e-4 });
     const kernels = kernelsOf(device, graph, { fetches }, 3).nodes.map((node) => node.kernel);
     check(kernels.filter((name) => name.endsWith(".split")).length === fetches.length, `every reduction is split: ${kernels.join(", ")}`);
+});
+
+add("a split reduction of nothing gives what the other kernels give: 0, NaN and the smallest value", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    // Computed on the GPU, as in a model; the reduced axis has no elements.
+    const x = ops.mul(ops.input("x", [BATCH, 0, 3]), 2);
+    const fetches = [ops.reduceSum(x, [1]), ops.reduceMean(x, [1]), ops.reduceMax(x, [1])];
+    const kernels = { "reduceSum": "webgpu.reduceSum.split", "reduceMean": "webgpu.reduceMean.split", "reduceMax": "webgpu.reduceMax.split" };
+    const results = await compare(device, graph, { fetches }, { "x": [[], [2, 0, 3]] }, { "exact": true, kernels });
+    same(results, [new Array(6).fill(0), new Array(6).fill(NaN), new Array(6).fill(-Infinity)], "the results");
+    const executable = new Executable(graph, { fetches }, { "backend": "webgpu", device, kernels });
+    try {
+        const chosen = executable.plan(2).nodes.map((node) => node.kernel).filter((name) => name.endsWith(".split"));
+        same(chosen.sort(), Object.values(kernels).sort(), "the kernels");
+    } finally {
+        executable.dispose();
+    }
+});
+
+add("forcing a kernel that does not exist names the kernels of the GPU and of its host", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const product = ops.matmul(ops.input("a", [BATCH, 3]), ops.input("b", [3, 2]));
+    throws(() => new Executable(graph, { "fetches": [product] }, { "backend": "webgpu", device, "kernels": { "matmul": "nope" } }),
+        (error) => error instanceof gw.errors.CompileError
+            && /Kernel "nope" cannot run op "matmul" on backend "webgpu", nor on the host \("js"\)\. Kernels that can: /.test(error.message)
+            && error.message.includes("webgpu.matmul.tiled") && error.message.includes("js.matmul.reference"),
+        "the message");
 });
 
 add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they replace", async ({ device }) => {

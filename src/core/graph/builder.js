@@ -2,7 +2,7 @@
 // It has one method per registered op: the op's inputs first, then its positional attributes.
 
 import "../../ops/definitions/index.js";
-import { getDType, inferDType, isTypedArray, requireNumbers, valuesFrom } from "../dtype.js";
+import { getDType, inferDType, isTypedArray, requireNumbers, valuesFrom } from "../dtype/index.js";
 import { listOps } from "../../ops/registry.js";
 import { SymbolicTensor, Variable } from "./graph.js";
 import { formatShape, sizeOf, validateShape } from "./shape.js";

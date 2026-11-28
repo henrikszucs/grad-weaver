@@ -1,0 +1,89 @@
+// buildProgram(): the program of a step (index.js says what a program is). It walks the graph's
+// nodes that the step needs, in order, and adds the work of each to the program: simplified
+// (simplify.js), folded (fold.js), merged with equal work (program-builder.js) or lowered
+// (lower.js). removeUnused() then drops what simplification left without a use.
+
+import { getOp, requireCurrentVersion } from "../../../ops/registry.js";
+import { neededNodes } from "../../runtime/step.js";
+import { fold, foldable } from "./fold.js";
+import { lowerComposite } from "./lower.js";
+import { ProgramBuilder } from "./program-builder.js";
+import { simplify } from "./simplify.js";
+
+/**
+ * Builds the program of a step.
+ * - lower(description): true if a composite op must be lowered, because the backend has no
+ *   kernel for it. `description` is { op, attrs, inputs: [{ shape, dtype }], output: { shape,
+ *   dtype } }; shapes may hold BATCH. By default nothing is lowered.
+ */
+export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = () => false } = {}) {
+    const needed = neededNodes(fetches, assigns);
+    needed.forEach(requireCurrentVersion);
+    const program = new ProgramBuilder();
+
+    // Adds the work of an op on program values: simplified, computed now if its inputs are
+    // constants, merged with equal work, or lowered if it is a composite op the backend cannot
+    // run. Returns the index of the value that holds its result.
+    const add = (op, version, attrs, inputs, output, scope) => {
+        const definition = getOp(op, version);
+        if (definition.decompose !== null) {
+            const description = { op, attrs, "inputs": inputs.map((index) => ({ "shape": program.values[index].shape, "dtype": program.values[index].dtype })), "output": { "shape": output.shape, "dtype": output.dtype } };
+            if (foldable(program, inputs, output) || lower(description)) {
+                return lowerComposite(program, definition, attrs, inputs, output, scope, add);
+            }
+        }
+        const simplest = simplify(program, { op, attrs, inputs }, output);
+        if (typeof simplest === "number") {
+            return simplest;
+        }
+        return fold(program, simplest, output) ?? program.addInstruction(simplest, version, output, scope);
+    };
+
+    // Graph value -> program value index.
+    const indexOf = new Map();
+    const assigned = [];
+    for (const node of graph.nodes) {
+        if (!needed.has(node)) {
+            continue;
+        }
+        const [output] = node.outputs;
+        switch (node.op) {
+            case "input":
+                indexOf.set(output, program.addLeaf("input", node.attrs.name, node.attrs.shape, node.attrs.dtype));
+                continue;
+            case "constant":
+                indexOf.set(output, program.addConstant(node.attrs.value, node.attrs.shape, node.attrs.dtype));
+                continue;
+            case "read":
+                indexOf.set(output, program.addLeaf("variable", node.attrs.variable, output.shape, output.dtype));
+                continue;
+            case "assign":
+                assigned.push({ "variable": node.attrs.variable, "value": indexOf.get(node.inputs[0]) });
+                continue;
+            default:
+        }
+
+        indexOf.set(output, add(node.op, node.version, node.attrs, node.inputs.map((input) => indexOf.get(input)), output, node.scope));
+    }
+
+    return removeUnused({
+        "values": program.values,
+        "instructions": program.instructions,
+        "fetches": fetches.map((fetch) => indexOf.get(fetch)),
+        "assigns": assigned
+    });
+}
+
+// Simplification can leave instructions whose result nothing uses any more.
+function removeUnused(program) {
+    const used = new Set([...program.fetches, ...program.assigns.map((assign) => assign.value)]);
+    const kept = [];
+    for (let i = program.instructions.length - 1; i >= 0; i--) {
+        const instruction = program.instructions[i];
+        if (used.has(instruction.output)) {
+            instruction.inputs.forEach((input) => used.add(input));
+            kept.unshift(instruction);
+        }
+    }
+    return { ...program, "instructions": kept };
+}

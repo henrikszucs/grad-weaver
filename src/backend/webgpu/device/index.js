@@ -1,0 +1,203 @@
+// The device of the "webgpu" backend: one GPUDevice, with the memory, transfers, pipelines and
+// dispatches that executables use. Kernels only queue work: it is recorded (commands.js) until
+// submit() sends it, checks it for errors (error-scopes.js) and resolves the reads queued since
+// the last submit. buffers.js converts values on their way into buffers and back.
+
+import { trackBytes, untrackBytes } from "../../../core/memory.js";
+import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
+import { layoutOf, NATIVE, storageDTypeOf } from "../dtypes/index.js";
+import { bytesToWrite, finishRead, MAP_MODE_READ, paddedSize, USAGE_COPY_DST, USAGE_COPY_SRC, USAGE_MAP_READ, USAGE_STORAGE } from "./buffers.js";
+import { Commands } from "./commands.js";
+import { ErrorScopes } from "./error-scopes.js";
+
+export class WebGpuDevice {
+    // Buffers are GPU memory, not ArrayBuffers: the executable moves values in and out.
+    hostMemory = false;
+    // The dtypes the device calculates in; others are widened to them (see dtypes/).
+    dtypes = NATIVE;
+    features;
+    // What shaders are built for: { f16, maxWorkgroups }.
+    target;
+    #resource;
+    #gpu;
+    // buffer -> its size, for gw.memory()
+    #buffers = new Map();
+    #destroyed = false;
+    #lost = null;
+    // The work recorded since the last submit, and the error scopes that check it.
+    #commands;
+    #scopes;
+    // Reads queued since the last submit: { staging, dtype, count, resolve, reject }.
+    #reads = [];
+    // Compiled pipelines by their source.
+    #pipelines = new Map();
+
+    constructor(resource, gpu, features) {
+        this.#resource = resource;
+        this.#gpu = gpu;
+        this.features = new Set(features);
+        this.target = Object.freeze({
+            "f16": this.features.has("shader-f16") && typeof Float16Array === "function",
+            "maxWorkgroups": gpu.limits.maxComputeWorkgroupsPerDimension
+        });
+        gpu.lost.then((info) => {
+            if (!this.#destroyed) {
+                this.#lost = info?.message || "the GPU device was lost";
+            }
+        });
+        this.#commands = new Commands(gpu);
+        this.#scopes = new ErrorScopes(gpu, resource);
+    }
+
+    // False once the resource was removed or the device was lost.
+    get alive() {
+        return !this.#destroyed && this.#lost === null;
+    }
+
+    // The most buffers one kernel can bind: fused groups are split to fit.
+    get maxBindings() {
+        return this.#gpu.limits.maxStorageBuffersPerShaderStage;
+    }
+
+    // True if the device can hold the dtype, natively or widened.
+    canStore(dtype) {
+        return layoutOf(dtype, this.target) !== null;
+    }
+
+    // The dtype the device stores a dtype in: itself if native, a wider one if widened.
+    storageDType(dtype) {
+        return storageDTypeOf(dtype, this.target);
+    }
+
+    // Bytes that `count` elements of a dtype take on this device.
+    byteLength(dtype, count) {
+        return paddedSize(count * layoutOf(dtype, this.target).bytes);
+    }
+
+    allocate(byteLength) {
+        this.#requireAlive();
+        const size = paddedSize(byteLength);
+        if (size > this.#gpu.limits.maxBufferSize || size > this.#gpu.limits.maxStorageBufferBindingSize) {
+            throw new OutOfMemoryError(this.#resource, byteLength);
+        }
+        this.#scopes.open();
+        const buffer = this.#gpu.createBuffer({ size, "usage": USAGE_STORAGE | USAGE_COPY_SRC | USAGE_COPY_DST });
+        this.#buffers.set(buffer, size);
+        trackBytes(this.#resource, size);
+        return buffer;
+    }
+
+    free(buffer) {
+        const size = this.#buffers.get(buffer);
+        if (size !== undefined) {
+            this.#buffers.delete(buffer);
+            untrackBytes(this.#resource, size);
+            buffer.destroy();
+        }
+    }
+
+    // Writes host values of a dtype (its typed array) into a buffer, in the type the device
+    // stores it in. The write happens on the device's queue, before any work that is submitted
+    // later, so work queued but not yet sent is sent first.
+    write(buffer, values, dtype) {
+        this.#requireAlive();
+        if (values.length === 0) {
+            return;
+        }
+        const data = bytesToWrite(values, dtype, this.target);
+        this.#commands.flush();
+        this.#scopes.open();
+        this.#gpu.queue.writeBuffer(buffer, 0, data.buffer, data.byteOffset, data.byteLength);
+    }
+
+    // Queues a read of `count` elements of a dtype. Resolves to them, in the dtype's typed
+    // array, after the next submit().
+    read(buffer, dtype, count) {
+        this.#requireAlive();
+        const size = paddedSize(count * layoutOf(dtype, this.target).bytes);
+        const staging = this.#gpu.createBuffer({ size, "usage": USAGE_MAP_READ | USAGE_COPY_DST });
+        this.#commands.endPass();
+        this.#scopes.open();
+        this.#commands.encoder().copyBufferToBuffer(buffer, 0, staging, 0, size);
+        return new Promise((resolve, reject) => this.#reads.push({ staging, dtype, count, resolve, reject }));
+    }
+
+    // Queues a copy of `byteLength` bytes from one buffer to another.
+    copy(source, target, byteLength) {
+        this.#requireAlive();
+        this.#commands.endPass();
+        this.#scopes.open();
+        this.#commands.encoder().copyBufferToBuffer(source, 0, target, 0, paddedSize(byteLength));
+    }
+
+    // The compute pipeline of a WGSL source, compiled once per device.
+    pipeline(source) {
+        let pipeline = this.#pipelines.get(source);
+        if (!pipeline) {
+            this.#requireAlive();
+            this.#scopes.open();
+            const module = this.#gpu.createShaderModule({ "code": source });
+            pipeline = this.#gpu.createComputePipeline({ "layout": "auto", "compute": { module, "entryPoint": "main" } });
+            this.#pipelines.set(source, pipeline);
+        }
+        return pipeline;
+    }
+
+    bindGroup(pipeline, buffers) {
+        return this.#gpu.createBindGroup({
+            "layout": pipeline.getBindGroupLayout(0),
+            "entries": buffers.map((buffer, binding) => ({ binding, "resource": { buffer } }))
+        });
+    }
+
+    // Queues a run of a pipeline over a grid of workgroups.
+    dispatch(pipeline, bindGroup, [x, y, z]) {
+        this.#requireAlive();
+        this.#scopes.open();
+        const pass = this.#commands.pass();
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, bindGroup);
+        pass.dispatchWorkgroups(x, y, z);
+    }
+
+    /**
+     * Sends the queued work. Resolves when the device has run it and every queued read has
+     * its values; rejects with the first error the device reported for the work.
+     */
+    async submit() {
+        this.#requireAlive();
+        this.#commands.flush();
+        const reads = this.#reads;
+        this.#reads = [];
+        const checked = this.#scopes.close();
+        const mapped = reads.map((read) => read.staging.mapAsync(MAP_MODE_READ).then(() => finishRead(read, this.target)));
+        try {
+            await Promise.all([checked, ...mapped]);
+        } catch (error) {
+            const failure = this.alive ? error : new ResourceLostError(this.#resource, this.#lost ?? "it was removed");
+            reads.forEach((read) => read.reject(failure));
+            throw failure;
+        }
+    }
+
+    destroy() {
+        this.#destroyed = true;
+        for (const buffer of [...this.#buffers.keys()]) {
+            this.free(buffer);
+        }
+        this.#reads.forEach((read) => read.reject(new ResourceLostError(this.#resource, "it was removed")));
+        this.#reads = [];
+        this.#pipelines.clear();
+        this.#commands.discard();
+        this.#gpu.destroy();
+    }
+
+    #requireAlive() {
+        if (this.#destroyed) {
+            throw new ResourceLostError(this.#resource, "it was removed");
+        }
+        if (this.#lost !== null) {
+            throw new ResourceLostError(this.#resource, this.#lost);
+        }
+    }
+}

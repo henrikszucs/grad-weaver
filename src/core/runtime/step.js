@@ -1,0 +1,100 @@
+// What the interpreter (interpreter.js), the compiler (compiler/program/) and the executable
+// (executable/) share about a step: the "assign" nodes that take effect, the nodes it needs,
+// its batch size, and the checks of a fed tensor and of the variable store.
+
+import { sameDType } from "../dtype/index.js";
+import { BATCH } from "../graph/batch.js";
+import { formatShape } from "../graph/shape.js";
+import { Tensor, VALUES } from "../tensor.js";
+
+// The "assign" nodes that take effect in this run. No variable may be assigned twice:
+// assignments are applied together at the end of the step, so the result would be ambiguous.
+export function assignNodes(graph, assign) {
+    let nodes = [];
+    if (assign === true) {
+        nodes = graph.nodes.filter((node) => node.op === "assign");
+    } else if (assign) {
+        nodes = [...assign];
+    }
+    const seen = new Set();
+    for (const node of nodes) {
+        if (node.op !== "assign" || graph.nodes[node.id] !== node) {
+            throw new TypeError("The assignments to run must be \"assign\" nodes of the graph that is run.");
+        }
+        if (seen.has(node.attrs.variable)) {
+            throw new Error(`Variable "${node.attrs.variable}" is assigned more than once in one step.`);
+        }
+        seen.add(node.attrs.variable);
+    }
+    return nodes;
+}
+
+// The nodes that the fetches and the assignments depend on.
+export function neededNodes(fetches, assigned) {
+    const needed = new Set();
+    const pending = [...fetches.map((fetch) => fetch.node), ...assigned];
+    while (pending.length > 0) {
+        const node = pending.pop();
+        if (!needed.has(node)) {
+            needed.add(node);
+            pending.push(...node.inputs.map((input) => input.node));
+        }
+    }
+    return needed;
+}
+
+// The real size of the batch dimension, taken from the fed tensors.
+export function batchSize(graph, feeds) {
+    let batch;
+    for (const [name, symbolic] of graph.inputs) {
+        const tensor = feeds[name];
+        if (!(tensor instanceof Tensor) || tensor.shape.length !== symbolic.shape.length) {
+            continue;   // reported by feedValue() if this input is needed
+        }
+        symbolic.shape.forEach((dimension, axis) => {
+            if (dimension !== BATCH) {
+                return;
+            }
+            if (batch !== undefined && batch !== tensor.shape[axis]) {
+                throw new RangeError(`Inputs disagree on the batch size: ${batch} and ${tensor.shape[axis]} (input "${name}").`);
+            }
+            batch = tensor.shape[axis];
+        });
+    }
+    return batch;
+}
+
+// An error about a fed input also says what is wrong as data (`feed`), so that a caller can
+// describe it in its own terms: { name, what: "tensor" | "shape" | "dtype", expected, actual }.
+function feedError(ErrorType, message, feed) {
+    return Object.assign(new ErrorType(message), { feed });
+}
+
+// The value of an "input" node from the tensor fed to it: { data, shape, dtype }. Throws if the
+// tensor does not fit the input.
+export function feedValue(node, tensor) {
+    const { name, shape, dtype } = node.attrs;
+    if (!(tensor instanceof Tensor)) {
+        throw feedError(TypeError, `Input "${name}" needs a Tensor.`, { name, "what": "tensor" });
+    }
+    const fits = tensor.shape.length === shape.length
+        && shape.every((dimension, axis) => dimension === BATCH || dimension === tensor.shape[axis]);
+    if (!fits) {
+        throw feedError(RangeError, `Input "${name}" expects shape ${formatShape(shape)}, but got ${formatShape(tensor.shape)}.`,
+            { name, "what": "shape", "expected": formatShape(shape), "actual": formatShape(tensor.shape) });
+    }
+    // Two names of one layout are one dtype; the value takes the name of the input.
+    if (!sameDType(tensor.dtype, dtype)) {
+        throw feedError(TypeError, `Input "${name}" expects dtype ${dtype}, but got ${tensor.dtype}.`,
+            { name, "what": "dtype", "expected": dtype, "actual": tensor.dtype });
+    }
+    return { "data": tensor[VALUES], "shape": tensor.shape, "dtype": dtype };
+}
+
+// The variable store of a step that reads or assigns variable `name`: throws if none was given.
+export function requireVariables(variables, name) {
+    if (!variables) {
+        throw new Error(`The graph uses variable "${name}", but no variable store was given.`);
+    }
+    return variables;
+}

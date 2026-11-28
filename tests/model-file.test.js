@@ -1,5 +1,5 @@
 // Saving and loading models: Model.export(), gw.model.load() and Model.loadWeights(), and the
-// file format behind them (src/model/file.js). A loaded model must compute exactly what the
+// file format behind them (src/model/file/). A loaded model must compute exactly what the
 // saved one did, and a checkpoint must resume training exactly where it stopped.
 
 import assert from "node:assert/strict";

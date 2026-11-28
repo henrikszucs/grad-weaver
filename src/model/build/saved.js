@@ -1,0 +1,168 @@
+// The saving half of the build: saveParts() is what a saved model holds of a model's graph
+// (see model/file/), and rebuildModel() builds the model again from it, with the losses,
+// metrics and optimizer it is given.
+
+import { createBuilder } from "../../core/graph/builder.js";
+import { deserializeGraph, pruneGraphData, serializeGraph } from "../../core/graph/serialize.js";
+import { finishModel } from "./finish.js";
+import { emitLosses, emitMetrics } from "./losses-metrics.js";
+
+// The passes through the layers that a model's parts are given for (see index.js).
+const PASSES = ["training", "inference", "master"];
+
+/**
+ * What a saved model holds of a model's graph (see model/file/): `graph`, the serialized
+ * nodes that `parts` needs and nothing of what finishModel() emitted, and `model`, which says
+ * what those nodes are: values as [node, output] and "assign" nodes as positions in
+ * `graph.nodes`. The variables that the graph keeps are the ones a saved model has values for.
+ */
+export function saveParts({ graph, parts }) {
+    const inputNodes = [...parts.inputNames, ...parts.targetNames].map((name) => graph.inputs.get(name).node);
+    const values = [
+        ...PASSES.flatMap((pass) => parts.outputs[pass] ?? []),
+        ...parts.extraLosses,
+        ...parts.losses.flatMap((loss) => PASSES.map((pass) => loss[pass]).filter(Boolean)),
+        ...parts.metrics.results
+    ];
+    const assigns = [...parts.trainingAssigns, ...PASSES.flatMap((pass) => parts.metrics.updates[pass])];
+    const { data, indexOf } = pruneGraphData(serializeGraph(graph), [...values.map((value) => value.node.id), ...assigns.map((node) => node.id), ...inputNodes.map((node) => node.id)]);
+    const value = (tensor) => [indexOf.get(tensor.node.id), tensor.index];
+    const node = (assign) => indexOf.get(assign.id);
+    return {
+        "graph": data,
+        "model": {
+            "inputs": [...parts.inputNames],
+            "targets": [...parts.targetNames],
+            "outputs": Object.fromEntries(PASSES.map((pass) => [pass, parts.outputs[pass]?.map(value) ?? null])),
+            "extraLosses": parts.extraLosses.map(value),
+            "trainingAssigns": parts.trainingAssigns.map(node),
+            "lossWeights": [...parts.lossWeights],
+            "losses": parts.losses.map((loss) => ({ "name": loss.name, ...Object.fromEntries(PASSES.map((pass) => [pass, loss[pass] ? value(loss[pass]) : null])) })),
+            "metrics": {
+                "names": [...parts.metrics.names],
+                "variables": [...parts.metrics.variables],
+                "updates": Object.fromEntries(PASSES.map((pass) => [pass, parts.metrics.updates[pass].map(node)])),
+                "results": parts.metrics.results.map(value)
+            }
+        }
+    };
+}
+
+// The error for a saved model whose graph or description is not what saveParts() makes.
+function damaged(what) {
+    return new TypeError(`The model file is damaged: ${what}.`);
+}
+
+/**
+ * Checks what saveParts() made, read from a file, before it is used: the serialized `data` and
+ * the description `model`. Returns the lists that rebuildModel() uses: { inputNames,
+ * targetNames, outputs, savedLosses, savedMetrics }.
+ */
+function checkDescription(data, model) {
+    const isIndex = (item) => Number.isInteger(item) && item >= 0;
+    const isRef = (item) => Array.isArray(item) && item.length === 2 && isIndex(item[0]) && isIndex(item[1]);
+    const list = (items, test, what) => {
+        if (!Array.isArray(items) || !items.every(test)) {
+            throw damaged(what);
+        }
+        return items;
+    };
+    if (model === null || typeof model !== "object" || data === null || typeof data !== "object") {
+        throw damaged("it has no graph or no model description");
+    }
+    const inputNames = list(model.inputs, (name) => typeof name === "string", "the model inputs");
+    const targetNames = list(model.targets, (name) => typeof name === "string", "the targets");
+    const outputs = model.outputs ?? {};
+    const outputCount = list(outputs.training, isRef, "the outputs").length;
+    for (const pass of ["inference", "master"]) {
+        if (!(pass === "master" && outputs.master === null) && list(outputs[pass], isRef, "the outputs").length !== outputCount) {
+            throw damaged("the passes have different numbers of outputs");
+        }
+    }
+    list(model.extraLosses, isRef, "the extra losses");
+    list(model.trainingAssigns, isIndex, "the assignments of the training pass");
+    const savedLosses = list(model.losses, (loss) => typeof loss?.name === "string" && isRef(loss.training) && isRef(loss.inference) && (loss.master === null || isRef(loss.master)), "the losses");
+    list(model.lossWeights, Number.isFinite, "the loss weights");
+    const savedMetrics = model.metrics ?? {};
+    list(savedMetrics.names, (name) => typeof name === "string", "the metric names");
+    list(savedMetrics.variables, (name) => typeof name === "string", "the metric variables");
+    list(savedMetrics.results, isRef, "the metric results");
+    PASSES.forEach((pass) => list(savedMetrics.updates?.[pass], isIndex, "the metric updates"));
+    if (targetNames.length !== outputCount || savedLosses.length !== outputCount || model.lossWeights.length !== outputCount
+        || savedMetrics.results.length !== savedMetrics.names.length || savedLosses.some((loss) => (loss.master === null) !== (outputs.master === null))) {
+        throw damaged("its outputs, targets, losses and metrics do not fit together");
+    }
+    return { inputNames, targetNames, outputs, savedLosses, savedMetrics };
+}
+
+/**
+ * Builds a model again from what saveParts() made (read from a file, so it is checked), and
+ * returns what buildModel() returns.
+ * - losses, lossWeights, metrics: replace the saved ones (checked already, see checkLoadOptions)
+ * - optimizer: the optimizer to train with, or null for a model that only predicts and evaluates
+ */
+export function rebuildModel({ graph: data, model }, { losses, lossWeights, metrics, optimizer = null } = {}) {
+    const { inputNames, targetNames, outputs, savedLosses, savedMetrics } = checkDescription(data, model);
+
+    // Only the nodes that are used: replaced losses and metrics are left out, together with
+    // their variables, so that the new ones can take their names.
+    const roots = [
+        ...PASSES.flatMap((pass) => outputs[pass] ?? []).map(([index]) => index),
+        ...model.extraLosses.map(([index]) => index),
+        ...model.trainingAssigns,
+        ...[...inputNames, ...targetNames].map((name) => {
+            const index = Array.isArray(data.nodes) ? data.nodes.findIndex((node) => node?.op === "input" && node.attrs?.name === name) : -1;
+            if (index < 0) {
+                throw damaged(`it has no graph input "${name}"`);
+            }
+            return index;
+        })
+    ];
+    if (losses === undefined) {
+        roots.push(...savedLosses.flatMap((loss) => PASSES.map((pass) => loss[pass]).filter(Boolean)).map(([index]) => index));
+    }
+    if (metrics === undefined) {
+        roots.push(...savedMetrics.results.map(([index]) => index), ...PASSES.flatMap((pass) => savedMetrics.updates[pass]));
+    }
+    const { "data": pruned, indexOf } = pruneGraphData(data, roots);
+    const graph = deserializeGraph(pruned);
+    const ops = createBuilder(graph);
+    const value = ([index, output]) => {
+        const found = graph.nodes[indexOf.get(index)]?.outputs[output];
+        if (!found) {
+            throw damaged(`it refers to output ${output} of node ${index}, which does not exist`);
+        }
+        return found;
+    };
+    const assign = (index) => {
+        const found = graph.nodes[indexOf.get(index)];
+        if (found?.op !== "assign") {
+            throw damaged(`node ${index} is not an assignment`);
+        }
+        return found;
+    };
+
+    const passes = Object.fromEntries(PASSES.map((pass) => [pass, outputs[pass]?.map(value) ?? null]));
+    const targets = targetNames.map((name) => graph.inputs.get(name));
+    const parts = {
+        inputNames,
+        targetNames,
+        "outputs": passes,
+        "extraLosses": model.extraLosses.map(value),
+        "trainingAssigns": model.trainingAssigns.map(assign),
+        "lossWeights": lossWeights ?? (losses === undefined ? model.lossWeights : losses.map(() => 1)),
+        "losses": losses === undefined
+            ? savedLosses.map((loss) => ({ "name": loss.name, ...Object.fromEntries(PASSES.map((pass) => [pass, loss[pass] ? value(loss[pass]) : null])) }))
+            : emitLosses(graph, ops, losses, targets, passes),
+        "metrics": metrics === undefined
+            ? {
+                "names": savedMetrics.names,
+                "variables": savedMetrics.variables.filter((name) => graph.variables.has(name)),
+                "updates": Object.fromEntries(PASSES.map((pass) => [pass, savedMetrics.updates[pass].map(assign)])),
+                "results": savedMetrics.results.map(value)
+            }
+            : emitMetrics(graph, ops, metrics, targets, passes)
+    };
+    // A loaded model has no layer objects to give back.
+    return { ...finishModel(graph, ops, parts, optimizer), "release": () => {} };
+}

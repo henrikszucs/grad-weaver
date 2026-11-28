@@ -1,0 +1,98 @@
+// The coverage check of a step's plan (see "Compilation pipeline" in
+// docs/plans/core-architecture.md): every unit must have a kernel where it runs, whatever the
+// batch size turns out to be. A step that fails it cannot be created: it throws one
+// CompileError that lists every problem.
+
+import { kernelUsable, listKernels } from "../../../backend/kernels.js";
+import { CompileError } from "../../../errors.js";
+import { getOp } from "../../../ops/registry.js";
+import { compileError } from "../../compiler/diagnostics.js";
+import { DEVICE, HOST } from "../../compiler/placement.js";
+
+/**
+ * Checks that every unit of a program has a kernel on the side that runs it (sides.js). Only
+ * *general* kernels count (those that accept every shape), so this can be decided now, and a
+ * step that passes cannot fail to find a kernel later.
+ *
+ * A forced kernel is checked here as far as that is possible without shapes: it must
+ * exist for the op, and handle the dtype of every node it is forced on with the features
+ * of this device. If it has shape limits (`supports`), those are checked when a batch size
+ * is prepared, where the shapes are known.
+ * - overrides: op -> kernel name, forced
+ * - fallback:  the "js" resource that runs what the device's backend has no kernel for, or null
+ * - resource:  the resource id, for diagnostics
+ */
+export function checkCoverage(program, sides, { overrides, fallback, resource }) {
+    const { values, instructions } = program;
+    const { backend, device } = sides.onDevice;
+    const errors = [];
+    const error = (code, message, details) => errors.push(compileError(code, message, { resource, ...details }));
+    // On a device with memory of its own, a unit on the device must also have every value
+    // in a dtype the device can hold.
+    const storable = (unit) => sides.locationOf(unit) !== DEVICE
+        || [unit.output, ...unit.inputs].every((index) => device.canStore(values[index].dtype));
+    for (const [op, name] of Object.entries(overrides)) {
+        const kernels = [...listKernels(backend, op), ...(sides.hostMemory ? [] : listKernels(sides.onHost.backend, op))];
+        if (kernels.length === 0 && getOp(op).passthrough) {
+            error("kernel-not-applicable", `Op "${op}" has no kernels to choose from: its result shares the memory of its input.`, { "ops": [op] });
+            continue;
+        }
+        const forced = kernels.find((kernel) => kernel.name === name);
+        if (!forced) {
+            // On a device with memory of its own, the host's kernels can be forced too.
+            const where = sides.hostMemory ? `backend "${backend}"` : `backend "${backend}", nor on the host ("${sides.onHost.backend}")`;
+            error("kernel-not-found", `Kernel "${name}" cannot run op "${op}" on ${where}. Kernels that can: ${kernels.map((kernel) => kernel.name).join(", ") || "none"}.`, { "ops": [op] });
+            continue;
+        }
+        const refused = new Set();
+        for (const unit of instructions) {
+            if (!unit.fused && unit.op === op) {
+                const side = sides.of(sides.locationOf(unit));
+                if (!kernelUsable(forced, values[unit.output].dtype, side.device) || !storable(unit)) {
+                    refused.add(values[unit.output].dtype);
+                }
+            }
+        }
+        for (const dtype of refused) {
+            error("kernel-not-usable", `Kernel "${name}" cannot run op "${op}" with dtype ${dtype} on this device.`, { "ops": [op], dtype });
+        }
+    }
+    // backend -> "op (dtype)" -> op
+    const missing = new Map();
+    for (const unit of instructions) {
+        if (unit.fused || unit.passthrough) {
+            continue;
+        }
+        const dtype = values[unit.output].dtype;
+        const side = sides.of(sides.locationOf(unit));
+        if (!listKernels(side.backend, unit.op).some((kernel) => kernel.supports === null && kernelUsable(kernel, dtype, side.device))) {
+            missing.set(side.backend, (missing.get(side.backend) ?? new Map()).set(`${unit.op} (${dtype})`, unit.op));
+        }
+    }
+    for (const [name, ops] of missing) {
+        error("kernel-missing", `Backend "${name}" has no general kernel for: ${[...ops.keys()].join(", ")}.`, { "ops": [...new Set(ops.values())] });
+    }
+    // Ops that the device's backend has no kernel for at all run on the host only with a
+    // fallback. (Placement puts work on the host on purpose too: dtypes the device cannot
+    // hold or calculate exactly, small work, and `dim`; that is not a missing kernel.)
+    if (!sides.hostMemory && fallback === null) {
+        const lacking = new Set();
+        for (const unit of instructions) {
+            if (sides.locationOf(unit) !== HOST) {
+                continue;
+            }
+            for (const member of unit.fused ? unit.members : [unit]) {
+                const { op } = member;
+                if (!getOp(op).passthrough && op !== "dim" && !Object.hasOwn(overrides, op) && listKernels(backend, op).length === 0) {
+                    lacking.add(op);
+                }
+            }
+        }
+        if (lacking.size > 0) {
+            error("kernel-missing", `Backend "${backend}" has no kernel for: ${[...lacking].join(", ")}. To run ${lacking.size === 1 ? "it" : "them"} on the CPU instead, set compile.fallback to "resource:<id>" with the id of a "js" resource.`, { "ops": [...lacking] });
+        }
+    }
+    if (errors.length > 0) {
+        throw new CompileError(errors);
+    }
+}

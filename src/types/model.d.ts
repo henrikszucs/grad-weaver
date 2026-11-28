@@ -1,0 +1,268 @@
+// The `model` namespace: the options of creating, loading, training, evaluating and saving a
+// model and the logs they give back; what the compiler reports (`plan()`, `diagnostics()`); and
+// the `Model` class, with `create` and `load`. It stays one block in one file, as every
+// namespace does (see src/index.d.ts), hence its length.
+
+/// <reference lib="esnext.disposable" />
+
+import { data } from "./data.js";
+import { layers } from "./layers.js";
+import { losses } from "./losses.js";
+import { metrics } from "./metrics.js";
+import { optimizers } from "./optimizers.js";
+import { ChunkCallback, DType, DTypeLike, ModelSource } from "./shared.js";
+
+export namespace model {
+    export interface CompileOptions {
+        /** Force a kernel for an op, by kernel name. For debugging. */
+        kernels?: Record<string, string>;
+        /** `false` turns element-wise fusion off. Results are the same; for debugging. Default: true. */
+        fusion?: boolean;
+        /**
+         * `false` turns the rewrite rules off: patterns that a backend runs as one op, such as a
+         * Dense or Conv2D layer's product, bias and activation. Results are the same (bit for bit
+         * on "js"); for debugging and comparison. Default: true.
+         */
+        rewrites?: boolean;
+        /**
+         * What to do when the backend has no kernel at all for an op (after composite ops are
+         * lowered): "error" (the default) makes `model.create` reject with a CompileError that
+         * names the ops; "resource:<id>" runs them on that resource instead, which must be a "js"
+         * resource for now (a GPU backend then runs them on the CPU). Work that a GPU backend
+         * puts on the CPU by design (float64, dtypes it cannot calculate exactly, small work)
+         * needs no fallback.
+         */
+        fallback?: "error" | `resource:${string}`;
+        /** Default float dtype of the model. Default: "float32". */
+        precision?: DTypeLike;
+    }
+
+    export interface TrainingOptions {
+        /** `losses[i]` compares `outputs[i]` with `y[i]`. */
+        losses: losses.Loss[];
+        /** Default: none. */
+        metrics?: metrics.Metric[];
+        /** One weight per loss. Default: 1 for each. */
+        lossWeights?: number[];
+        optimizer: optimizers.Optimizer;
+    }
+
+    export interface ModelOptions extends TrainingOptions {
+        inputs: layers.Layer[];
+        outputs: layers.Source[];
+        /** Resource ids; the first is the primary. Default: a "js" resource, added if needed. */
+        resources?: string[];
+        compile?: CompileOptions;
+    }
+
+    /**
+     * `losses`, `lossWeights`, `metrics` and `optimizer` replace the saved ones; new loss
+     * weights default to 1. A model whose optimizer could not be saved (a class of your own,
+     * or a learning rate given as a function) needs `optimizer` to train; without it, it
+     * predicts and evaluates.
+     */
+    export interface LoadOptions extends Partial<TrainingOptions> {
+        resources?: string[];
+        compile?: CompileOptions;
+    }
+
+    export interface Logs {
+        losses: { train: number[]; val: number[] };
+        metrics: { train: number[]; val: number[] };
+    }
+
+    export interface WeightsOptions {
+        /**
+         * Which weights the model calculates with. "declared" (the default): each variable in
+         * its own dtype, as every forward pass uses it and as it is saved; for a variable with
+         * master weights, the master rounded to that dtype. "master": the masters themselves
+         * (`ops.Variable.masterDType`), unrounded. A model without master weights gives the
+         * same results either way.
+         */
+        weights?: "declared" | "master";
+    }
+
+    export interface EvaluationLogs {
+        losses: number[];
+        metrics: number[];
+    }
+
+    export interface FitOptions {
+        epochs: number;
+        validationData?: data.Dataset;
+        /**
+         * Stops training before the next step. `fit` then resolves with the epochs finished
+         * so far: an epoch counts if all of its steps have run, including those of
+         * `validationData`. A signal that is aborted already trains nothing.
+         */
+        signal?: AbortSignal;
+        /**
+         * `fit` waits for a callback that returns a Promise. Calls on the model are queued,
+         * except while `fit` waits for a callback: then they run at once, so a callback can
+         * `evaluate`, `predict` or `dispose` (which stops the training like the signal).
+         *
+         * `onBatchEnd` gets the losses of that batch, and the metrics of the epoch so far.
+         */
+        callbacks?: {
+            onEpochEnd?: (epoch: number, logs: Logs) => void | Promise<void>;
+            onBatchEnd?: (batch: number, logs: EvaluationLogs) => void | Promise<void>;
+        };
+    }
+
+    export interface ExportOptions {
+        /**
+         * Default: "gradweaver", one file "model.gw". "pytorch" is to write a Python module
+         * and a safetensors file (not implemented yet).
+         */
+        format?: "gradweaver" | "pytorch";
+        /**
+         * Make a checkpoint, from which training resumes exactly: also save the optimizer's
+         * state and settings, the float32 masters of narrow weights, and the training
+         * counters. Default: false.
+         */
+        optimizer?: boolean;
+        /**
+         * Save the matrices and kernels (trained weights of two dimensions or more, in float16,
+         * float32 or float64) as integer codes with one scale per channel of the last axis
+         * (symmetric, see `ops.quantize`): a file about 4 ("int8") or 8 ("int4") times
+         * smaller, whose model calculates with the values the codes stand for, and trains only
+         * its other weights. Biases, normalization parameters and narrow weights are saved as
+         * they are. Not with `optimizer: true`. Default: none.
+         */
+        quantize?: "int8" | "int4";
+    }
+
+    export interface PlanNode {
+        op: string;
+        layer: string;
+        kernel: string;
+        /** The dtype the result is stored in. */
+        dtype: DType;
+        /**
+         * The dtype the kernel calculates in. If it differs from `dtype`, the narrow dtype
+         * only saves storage for this op on this device; if it is the same, the op runs in it natively.
+         */
+        computeDType: DType;
+        layout: string;
+    }
+
+    export interface Plan {
+        nodes: PlanNode[];
+        /** Planned peak device memory, in bytes. */
+        peakMemory: number;
+    }
+
+    /**
+     * What a code of a `Diagnostic` means:
+     * - "dtype-widened": `dtype` is calculated in the wider `computeDType` (and stored as
+     *   `storageDType`, where the device says) and each result is brought back to `dtype`:
+     *   the results are `dtype`'s, the speed is `computeDType`'s.
+     * - "dtype-on-host": the device cannot hold `dtype` (float64 on a GPU), so the work on it
+     *   runs on the host, and values move between the device and the host.
+     * - "op-on-host": the device has no kernel for `ops` on `dtype` (on a GPU: their exact
+     *   result could need more than 32 bits on the way), so they run on the host.
+     * - "master-weights" (an info): `variables` of `dtype` are kept and trained in
+     *   `masterDType`, and every forward pass uses them rounded to `dtype`.
+     * - "kernel-missing", "kernel-not-found", "kernel-not-usable", "kernel-not-applicable": the
+     *   errors of kernel selection and of the compile option `kernels`.
+     */
+    export type DiagnosticCode =
+        | "dtype-widened" | "dtype-on-host" | "op-on-host" | "master-weights"
+        | "kernel-missing" | "kernel-not-found" | "kernel-not-usable" | "kernel-not-applicable"
+        | (string & {});
+
+    /** Something the compiler has to tell about a model on a resource. */
+    export interface Diagnostic {
+        /**
+         * "error": the model cannot run there. "warning": it runs, but not as its dtypes
+         * suggest. "info": the same, caused only by built-in parts (losses, metrics and the
+         * optimizer keep small sums in float64), or a choice that needs no action (master
+         * weights).
+         */
+        level: "error" | "warning" | "info";
+        /** Stable, for code that filters; see `DiagnosticCode`. */
+        code: DiagnosticCode;
+        /** One sentence for people. */
+        message: string;
+        resource: string;
+        /** The dtype it is about. */
+        dtype?: DType;
+        /** "dtype-widened": the dtype it is calculated in. */
+        computeDType?: DType;
+        /** "dtype-widened": the dtype the device stores it in, where the device says. */
+        storageDType?: DType;
+        /** "master-weights": the dtype the variables are kept and trained in. */
+        masterDType?: DType;
+        /** "master-weights": the variables. */
+        variables?: string[];
+        /** The ops concerned. */
+        ops: string[];
+        /** Where they come from: layer names, "loss:<name>", "metric:<name>", "optimizer". */
+        layers: string[];
+    }
+
+    export class Model {
+        /** Use `model.create` or `model.load`. */
+        private constructor();
+        /** Resolves to one `Logs` entry per finished epoch. */
+        fit(dataset: data.Dataset, options: FitOptions): Promise<Logs[]>;
+        /**
+         * Measures the model on a dataset. With `{ weights: "master" }`, it uses the float32
+         * masters of variables with master weights instead of their rounded values; the
+         * difference shows what the narrow dtypes cost.
+         */
+        evaluate(dataset: data.Dataset, options?: WeightsOptions): Promise<EvaluationLogs>;
+        /**
+         * Inputs include the batch dimension. Pass and receive arrays for several inputs or
+         * outputs. `options` as for `evaluate`.
+         */
+        predict(input: data.Tensor, options?: WeightsOptions): Promise<data.Tensor>;
+        predict(inputs: data.Tensor[], options?: WeightsOptions): Promise<data.Tensor[]>;
+        /**
+         * Saves the model: the graph that its layers, losses and metrics made, and every
+         * weight in its own dtype (a narrow weight is saved narrow, as every forward pass and
+         * `evaluate` used it). The backward pass and the optimizer's update are built again
+         * when it is loaded. Loading needs none of the layer classes.
+         */
+        export(callback: ChunkCallback, options?: ExportOptions): Promise<void>;
+        /**
+         * Copies weights from a saved model into this one, matched by variable name
+         * ("<layer name>/<variable name>"), to reuse trained layers. Shapes must be equal;
+         * dtypes are converted. `strict` (default true) requires the same weights on both
+         * sides; false copies those that match. Optimizer state is not touched.
+         */
+        loadWeights(source: ModelSource, options?: { strict?: boolean }): Promise<void>;
+        /**
+         * Shows what the compiler chose for the training step on a resource (default: the
+         * primary resource), and the memory that step needs for the batch size of the last
+         * training step (1 before any training).
+         */
+        plan(resourceId?: string): Plan;
+        /**
+         * What the compiler has to tell about the model on a resource (default: the primary
+         * one), over all its steps: warnings first, then infos. For example, that fp8_e4m3 is
+         * calculated in float32 there, or that float64 runs on the host of a GPU. A model with
+         * errors is not created: `model.create` rejects with an `errors.CompileError` that
+         * lists them.
+         */
+        diagnostics(resourceId?: string): Diagnostic[];
+        /**
+         * Frees weights, optimizer state and executables on every resource, and gives the
+         * model's layers back for use in another model. Safe to call more than once, and
+         * after a resource of the model was removed. Called from a callback of `fit`, it
+         * stops the training: the layers are given back at once, the memory once `fit` has
+         * ended. An `evaluate` that is running then rejects.
+         */
+        dispose(): Promise<void>;
+        [Symbol.asyncDispose](): Promise<void>;
+    }
+
+    export function create(options: ModelOptions): Promise<Model>;
+
+    /**
+     * Loads a model saved with `Model.export`. It trains as the saved model did, and a
+     * checkpoint resumes where it stopped. The file is checked before anything is allocated
+     * for it; a damaged one is refused with a message that says what is wrong.
+     */
+    export function load(source: ModelSource, options?: LoadOptions): Promise<Model>;
+}

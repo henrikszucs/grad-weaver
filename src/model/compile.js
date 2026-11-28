@@ -1,0 +1,109 @@
+// Where and how a model's steps are compiled: the "resources" and "compile" options of
+// gw.model.create() and load(), and compileSteps(), which compiles one Executable per kind of
+// step for the runner (runner.js).
+
+import { defaultResource, getResource } from "../backend/registry.js";
+import { Executable } from "../core/runtime/executable/index.js";
+import { CompileError, notImplemented as notYet } from "../errors.js";
+import { requireObject } from "./checks.js";
+
+// The compile options of create() and load().
+export function checkCompile(given) {
+    const compile = requireObject(given ?? {}, "\"compile\"");
+    for (const name of Object.keys(compile)) {
+        if (!["kernels", "fusion", "rewrites", "fallback"].includes(name)) {
+            throw notYet(`The compile option "${name}"`);
+        }
+    }
+    requireObject(compile.kernels ?? {}, "\"compile.kernels\"");
+    for (const name of ["fusion", "rewrites"]) {
+        if (compile[name] !== undefined && typeof compile[name] !== "boolean") {
+            throw new TypeError(`"compile.${name}" must be true or false.`);
+        }
+    }
+    const { fallback = "error" } = compile;
+    if (fallback !== "error" && !(typeof fallback === "string" && fallback.startsWith("resource:"))) {
+        throw new TypeError("\"compile.fallback\" must be \"error\" or \"resource:<id>\", with the id of a resource.");
+    }
+    return compile;
+}
+
+/**
+ * The resource that work runs on when the model's backend has no kernel for an op (see "When a
+ * backend lacks a kernel" in docs/plans/core-architecture.md): null for "error", the default,
+ * which makes such a model fail to compile with the ops named. A backend whose device has memory
+ * of its own (a GPU) can hand such work to the host's "js" kernels, so the resource named must
+ * be a "js" one. A "js" model needs no fallback: every op has a "js" kernel.
+ */
+function fallbackOf(fallback = "error", resource) {
+    if (fallback === "error") {
+        return null;
+    }
+    const id = fallback.slice("resource:".length);
+    const target = getResource(id);
+    if (target.backend !== "js") {
+        throw notYet(`Falling back to a resource of backend "${target.backend}"`);
+    }
+    return getResource(resource).device.hostMemory === false ? id : null;
+}
+
+// The resources of create() and load(): checked, or a "js" resource if none are given.
+export async function resourcesOf(given, what) {
+    const resources = given === undefined ? [await defaultResource()] : given;
+    if (!Array.isArray(resources) || resources.length === 0) {
+        throw new TypeError(`${what}: "resources" must be a non-empty array of resource ids.`);
+    }
+    resources.forEach((id) => getResource(id));
+    if (resources.length > 1) {
+        throw notYet("Training on several resources");
+    }
+    return [...resources];
+}
+
+/**
+ * Compiles the steps of a model (`built`, what model/build makes) with the checked compile
+ * options: train (only with an optimizer), evaluate, predict and metrics, and with master
+ * weights evaluateMaster and predictMaster. `target` is where they run: { resource (its id),
+ * backend, device }. Returns step name -> Executable.
+ */
+export function compileSteps(built, { resource, backend, device }, compile) {
+    const options = {
+        backend,
+        device,
+        "kernels": compile.kernels ?? {},
+        "fusion": compile.fusion ?? true,
+        "rewrites": compile.rewrites ?? true,
+        "fallback": fallbackOf(compile.fallback, resource),
+        resource
+    };
+    const { graph } = built;
+    // A model without an optimizer (loaded from a file that holds none) has no training step.
+    const steps = { "evaluate": built.evaluate, "predict": built.predict, "metrics": { "fetches": built.metricResults } };
+    if (built.train) {
+        steps.train = built.train;
+    }
+    if (built.master) {
+        // With master weights: the same evaluation and prediction with the masters themselves.
+        steps.evaluateMaster = built.master.evaluate;
+        steps.predictMaster = built.master.predict;
+    }
+    // Every step is compiled, so that a CompileError lists the problems of all of them.
+    const compiled = {};
+    const errors = new Map();
+    for (const [name, step] of Object.entries(steps)) {
+        try {
+            compiled[name] = new Executable(graph, step, options);
+        } catch (error) {
+            if (!(error instanceof CompileError)) {
+                Object.values(compiled).forEach((executable) => executable.dispose());
+                throw error;
+            }
+            error.diagnostics.forEach((diagnostic) => errors.set(diagnostic.message, diagnostic));
+        }
+    }
+    if (errors.size > 0) {
+        Object.values(compiled).forEach((executable) => executable.dispose());
+        throw new CompileError([...errors.values()]);
+    }
+    return compiled;
+}

@@ -1,0 +1,176 @@
+// The Shader class, which builds the source of one compute shader for a device: buffers in the
+// type each dtype is stored in, loads and stores, conversions and rounding between dtypes, and
+// the helper functions (rounding.js, functions.js) that these need.
+
+import { layoutOf } from "../dtypes/index.js";
+import { MAX_F32, QUANTIZE_F32, SIGMOID_F32, WRAP_TO_U32 } from "./functions.js";
+import { floatRounding, tableRounding } from "./rounding.js";
+
+// The zero of each type that values are calculated in.
+export const ZERO = { "f32": "0.0", "i32": "0i", "u32": "0u" };
+
+// Invocations per workgroup, in every kernel but the tiled matmul.
+export const WORKGROUP = 256;
+
+/**
+ * Builds one compute shader for a device. It knows how the device holds each dtype (see
+ * dtypes/), declares the buffers, and collects the helper functions that rounding to narrow
+ * dtypes needs. `target` is { f16, maxWorkgroups } of the device.
+ */
+export class Shader {
+    #target;
+    #helpers = new Map();
+    #usesF16 = false;
+
+    constructor(target) {
+        this.#target = target;
+    }
+
+    get maxWorkgroups() {
+        return this.#target.maxWorkgroups;
+    }
+
+    layout(dtype) {
+        const found = layoutOf(dtype, this.#target);
+        if (found === null) {
+            throw new Error(`The GPU cannot hold dtype ${dtype}.`);
+        }
+        if (found.storage === "f16") {
+            this.#usesF16 = true;
+        }
+        return found;
+    }
+
+    // The WGSL type a dtype is calculated in: f32, i32 or u32.
+    computeOf(dtype) {
+        return this.layout(dtype).compute;
+    }
+
+    // A buffer element of a dtype, as the type it is calculated in.
+    load(expression, dtype) {
+        return this.layout(dtype).storage === "f16" ? `f32(${expression})` : expression;
+    }
+
+    // A calculated value of a dtype (already rounded to it), as its buffer holds it.
+    store(expression, dtype) {
+        return this.layout(dtype).storage === "f16" ? `f16(${expression})` : expression;
+    }
+
+    buffers(inputs, outputs) {
+        const lines = inputs.map((dtype, position) => `@group(0) @binding(${position}) var<storage, read> input${position}: array<${this.layout(dtype).storage}>;`);
+        outputs.forEach((dtype, position) => lines.push(`@group(0) @binding(${inputs.length + position}) var<storage, read_write> output${position}: array<${this.layout(dtype).storage}>;`));
+        return lines;
+    }
+
+    // Rounds a value calculated for a dtype to the values the dtype can hold. Native dtypes
+    // need nothing; narrow integers wrap or saturate; narrow floats and codebooks round.
+    round(expression, dtype) {
+        const { rounding } = this.layout(dtype);
+        if (rounding === null) {
+            return expression;
+        }
+        switch (rounding.kind) {
+            case "wrap":
+                // WGSL wants parentheses where arithmetic meets shifts and bit operations.
+                return rounding.signed
+                    ? `(((${expression}) << ${32 - rounding.bits}u) >> ${32 - rounding.bits}u)`
+                    : `((${expression}) & ${2 ** rounding.bits - 1}u)`;
+            case "clamp":
+                return `clamp(${expression}, ${rounding.min}i, ${rounding.max}i)`;
+            default: {
+                if (!this.#helpers.has(dtype)) {
+                    const name = `round${this.#helpers.size}`;
+                    this.#helper(dtype, name, rounding.kind === "float" ? floatRounding(name, rounding) : tableRounding(name, rounding));
+                }
+                return `${this.#helpers.get(dtype).name}(${expression})`;
+            }
+        }
+    }
+
+    // quantize's code of an f32 quotient, as an f32 (see QUANTIZE_F32).
+    quantize(quotient, smallest, largest) {
+        return `${this.#helper("quantizeF32", "quantizeF32", QUANTIZE_F32)}(${quotient}, ${smallest}.0, ${largest}.0)`;
+    }
+
+    // The sigmoid of an f32 value.
+    sigmoid(expression) {
+        return `${this.#helper("sigmoidF32", "sigmoidF32", SIGMOID_F32)}(${expression})`;
+    }
+
+    // The larger of two values of a compute type; for f32, as Math.max finds it.
+    max(a, b, type) {
+        return type === "f32" ? `${this.#helper("maxF32", "maxF32", MAX_F32)}(${a}, ${b})` : `max(${a}, ${b})`;
+    }
+
+    // Adds a helper function to the shader once.
+    #helper(key, name, source) {
+        if (!this.#helpers.has(key)) {
+            this.#helpers.set(key, { name, source });
+        }
+        return this.#helpers.get(key).name;
+    }
+
+    /**
+     * A value of dtype `from` (in the type it is calculated in) as another compute type, exactly
+     * where that type holds it. `expression` must be an identifier or a read: it may be used
+     * twice. Floats convert to integers as a typed array stores them: rounded toward zero and
+     * wrapped, NaN and infinities as 0.
+     */
+    widen(expression, from, to) {
+        const source = this.computeOf(from);
+        if (source === to) {
+            return expression;
+        }
+        switch (to) {
+            case "f32":
+                // WGSL may round an integer beyond 2^24 either way; the host rounds to nearest.
+                // The two 16-bit halves convert exactly, and their sum is rounded once.
+                return from === "bool"
+                    ? `f32(${expression})`
+                    : `(f32(${expression} >> 16u) * 65536.0 + f32(${expression} & 65535${source === "u32" ? "u" : "i"}))`;
+            case "i32":
+                return source === "u32"
+                    ? `bitcast<i32>(${expression})`
+                    : `bitcast<i32>(${this.#helper("wrapToU32", "wrapToU32", WRAP_TO_U32)}(${expression}))`;
+            default:
+                return source === "i32"
+                    ? `bitcast<u32>(${expression})`
+                    : `${this.#helper("wrapToU32", "wrapToU32", WRAP_TO_U32)}(${expression})`;
+        }
+    }
+
+    /**
+     * Converts a value of one dtype to another, as castValues() in core/dtype/values.js does: to bool,
+     * anything but zero is true; to a native integer, truncated and wrapped; to a packed dtype,
+     * rounded to its nearest value and saturated.
+     */
+    convert(expression, from, to) {
+        if (to === "bool") {
+            if (from === "bool") {
+                return expression;
+            }
+            // NaN counts as true. Tested on the bits, because WGSL may assume that there is no NaN.
+            return this.computeOf(from) === "f32"
+                ? `select(0u, 1u, (bitcast<u32>(${expression}) & 0x7fffffffu) != 0u)`
+                : `select(0u, 1u, ${expression} != ${ZERO[this.computeOf(from)]})`;
+        }
+        const target = this.layout(to);
+        if (target.rounding?.kind === "clamp") {
+            const { min, max } = target.rounding;
+            const source = this.computeOf(from);
+            if (source === "f32") {
+                // Rounded half to even, then saturated; NaN becomes 0.
+                return `select(clamp(i32(round(${expression})), ${min}i, ${max}i), 0i, (bitcast<u32>(${expression}) & 0x7fffffffu) > 0x7f800000u)`;
+            }
+            return `clamp(${source === "u32" ? `i32(min(${expression}, 2147483647u))` : expression}, ${min}i, ${max}i)`;
+        }
+        return this.round(this.widen(expression, from, target.compute), to);
+    }
+
+    // The whole source: what the shader enables, its helper functions, then `lines`.
+    source(lines) {
+        const head = this.#usesF16 ? ["enable f16;", ""] : [];
+        const helpers = [...this.#helpers.values()].flatMap((helper) => [helper.source, ""]);
+        return [...head, ...helpers, ...lines].join("\n");
+    }
+}

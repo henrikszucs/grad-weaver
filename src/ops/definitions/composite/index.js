@@ -1,0 +1,10 @@
+// Composite ops: each is defined by its decomposition into simpler ops, which is what it
+// computes and what its kernels must give (see `decompose` in ops/registry.js). Their gradients
+// use only their inputs and outputs, never values from inside the decomposition, so that a
+// kernel can skip those values and the backward pass does not keep them. Two more are defined
+// with the rest of quantization in ops/definitions/quantize.js: dequantize and quantizedMatmul.
+// See "Op registry" in docs/plans/core-architecture.md.
+
+import "./softmax.js";
+import "./normalize.js";
+import "./layer-ops.js";

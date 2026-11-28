@@ -7,9 +7,9 @@ import { test } from "node:test";
 import gw from "../src/index.js";
 import { Random } from "../src/core/random.js";
 import { run } from "../src/core/runtime/interpreter.js";
-import { VariableStore } from "../src/core/runtime/variables.js";
+import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
-import { buildModel, RANDOM_STEP } from "../src/model/build.js";
+import { buildModel, RANDOM_STEP } from "../src/model/build/index.js";
 import { assertClose } from "./helpers.js";
 
 // A model of `layers` in a row after an input of `shape`, which is not trained.

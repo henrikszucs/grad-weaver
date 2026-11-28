@@ -33,6 +33,13 @@ export function convolved(size, kernel, stride, padding) {
     return { "out": Math.floor((size - kernel) / stride) + 1, "before": 0 };
 }
 
+// The padding before the first row and column of an image [height, width] that a kernel of
+// [kernelHeight, kernelWidth] convolves with these strides and padding: where the kernel starts
+// for the first result position. Every backend's kernels use it.
+export function convolutionPadding(height, width, [kernelHeight, kernelWidth], { strides, padding }) {
+    return [convolved(height, kernelHeight, strides[0], padding).before, convolved(width, kernelWidth, strides[1], padding).before];
+}
+
 function checkSettings(op, { strides, padding }) {
     if (strides.length !== 2 || strides.some((stride) => stride < 1)) {
         throw new RangeError(`"${op}" needs two strides of at least 1, [down, across], but got [${strides.join(", ")}].`);

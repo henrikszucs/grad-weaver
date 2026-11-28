@@ -1,0 +1,212 @@
+// The `ops` namespace: what layers, losses, metrics, activations and optimizers are written
+// with: symbolic tensors, variables, and the op builder, which emits ops into the graph.
+
+import { initializers } from "./initializers.js";
+import { DType, DTypeLike, Shape, TypedArray } from "./shared.js";
+
+export namespace ops {
+    /** Stands for the batch dimension in a symbolic shape. */
+    export const BATCH: unique symbol;
+
+    /** A value in the graph. It has a shape and a dtype, but no data. */
+    export interface SymbolicTensor {
+        readonly shape: (number | typeof BATCH)[];
+        readonly dtype: DType;
+    }
+
+    /** A named tensor that persists between steps: a weight or other state. */
+    export interface Variable {
+        readonly name: string;
+        readonly shape: Shape;
+        /** The dtype it is used in: what `ops.read` gives in a layer, and what is saved. */
+        readonly dtype: DType;
+        /**
+         * The dtype it is kept and trained in. For master weights (a trained variable of a
+         * layer, in a float narrower than float32) "float32", or "float64" for a packed float
+         * that float32 cannot hold; otherwise `dtype`.
+         */
+        readonly masterDType: DType;
+        readonly trainable: boolean;
+    }
+
+    export interface VariableOptions {
+        /** Default: zeros. */
+        initializer?: initializers.Initializer;
+        /**
+         * Default: "float32" in a layer, "float64" in a metric (so that long sums stay
+         * accurate). A trained variable of a layer in a narrower float (float16, fp8, a
+         * codebook, ...) gets master weights: it is kept and updated in float32, and every
+         * read in a layer rounds it to this dtype, so that small updates add up instead of
+         * being rounded away. The gradient passes through that rounding unchanged.
+         */
+        dtype?: DTypeLike;
+        /**
+         * Default: true. Only float variables are trained: an integer or bool variable is
+         * never trainable, and a metric's variables never are.
+         */
+        trainable?: boolean;
+    }
+
+    /** Where an optimizer declares its own state. */
+    export interface VariableScope {
+        addVariable(name: string, shape: Shape, options?: VariableOptions): Variable;
+    }
+
+    /**
+     * A plain number becomes a constant. It takes the dtype of the tensor it is combined with
+     * if that dtype holds the number exactly, so that `ops.add(bytes, 1)` stays "uint8".
+     * Otherwise it is "float32", or "float64" if float32 cannot hold it (`1e39`, `2 ** 24 + 1`),
+     * and the result is promoted: `ops.add(bytes, 300)` and `ops.mul(ints, 0.5)` give
+     * "float32". Next to a packed float it is always one of those two, never the packed
+     * dtype, which would round it (0.01 is 0 in "fp4_e2m1").
+     */
+    export type Operand = SymbolicTensor | number;
+
+    /**
+     * Emits ops into the graph. More ops are added as the op catalog grows.
+     *
+     * Some ops are composite: defined by the simpler ops they are made of (their decomposition),
+     * which is what they compute. A backend runs one with a kernel of its own where it has one
+     * (faster, and keeping no values of the decomposition for the backward pass); elsewhere the
+     * compiler runs the decomposition instead. Their kernels give the decomposition's results:
+     * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
+     * sigmoid, variance, normalize and normalizeGrad.
+     */
+    export interface OpBuilder {
+        constant(value: number | number[] | TypedArray, shape?: Shape, dtype?: DTypeLike): SymbolicTensor;
+        read(variable: Variable): SymbolicTensor;
+        assign(variable: Variable, value: SymbolicTensor): void;
+        /** Size of one dimension as a run-time scalar; the way to get the batch size. */
+        dim(x: SymbolicTensor, axis: number): SymbolicTensor;
+        /** Converts to another dtype. Casting to a narrow dtype quantizes. */
+        cast(x: SymbolicTensor, dtype: DTypeLike): SymbolicTensor;
+        /**
+         * Same elements in the same order. The batch dimension stays a dimension of its own:
+         * the dimensions in front of it may be regrouped among themselves, and so may those
+         * behind it.
+         */
+        reshape(x: SymbolicTensor, shape: (number | typeof BATCH)[]): SymbolicTensor;
+        transpose(x: SymbolicTensor, axes?: number[]): SymbolicTensor;
+        broadcastTo(x: SymbolicTensor, shape: (number | typeof BATCH)[]): SymbolicTensor;
+        matmul(a: SymbolicTensor, b: SymbolicTensor): SymbolicTensor;
+        add(a: Operand, b: Operand): SymbolicTensor;
+        sub(a: Operand, b: Operand): SymbolicTensor;
+        mul(a: Operand, b: Operand): SymbolicTensor;
+        div(a: Operand, b: Operand): SymbolicTensor;
+        neg(x: SymbolicTensor): SymbolicTensor;
+        abs(x: SymbolicTensor): SymbolicTensor;
+        sqrt(x: SymbolicTensor): SymbolicTensor;
+        exp(x: SymbolicTensor): SymbolicTensor;
+        log(x: SymbolicTensor): SymbolicTensor;
+        relu(x: SymbolicTensor): SymbolicTensor;
+        greater(a: Operand, b: Operand): SymbolicTensor;
+        select(condition: SymbolicTensor, a: Operand, b: Operand): SymbolicTensor;
+        reduceSum(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        reduceMean(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /**
+         * The largest element, as `Math.max` finds it: NaN if there is one, and +0 rather than
+         * -0. The dtype stays (for bools it is "or"). The largest of nothing (an axis of size 0)
+         * is -Infinity, an integer dtype's smallest number, or false. The gradient goes to the
+         * largest elements; elements that tie share it.
+         */
+        reduceMax(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /** Passes the value through and blocks the gradient. */
+        stopGradient(x: SymbolicTensor): SymbolicTensor;
+        /**
+         * A 2-D convolution of images [batch, height, width, channels] (channels last) with a
+         * kernel [height, width, input channels, output channels]. `strides` is [down, across],
+         * default [1, 1]. `padding`: "valid" (the default: the kernel stays inside the image,
+         * which shrinks) or "same" (zeros around the image, so that with strides of 1 the result
+         * keeps its size; an odd total padding puts the extra zero after the image, as in
+         * TensorFlow).
+         */
+        conv2d(x: SymbolicTensor, kernel: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
+        /**
+         * The transpose of conv2d, which spreads each element back over the positions the kernel
+         * covered: conv2d's gradient with respect to its input, and the op that makes images
+         * larger in decoders. `size` is the [height, width] of the result; convolving the result
+         * with the same settings gives the shape of `x`.
+         */
+        conv2dTranspose(x: SymbolicTensor, kernel: SymbolicTensor, size: [number, number], strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
+        /**
+         * conv2d's gradient with respect to a kernel of `size` [height, width]: each kernel
+         * element is the sum, over the batch and every position, of the image element it
+         * multiplied times `gradient` there.
+         */
+        conv2dKernelGradient(x: SymbolicTensor, gradient: SymbolicTensor, size: [number, number], strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
+        /**
+         * Rows of `x` picked by integer indices: x is [rows, ...row], without the batch
+         * dimension (a table, such as the vectors of an Embedding), and the result is
+         * [...indices, ...row]. An index that names no row (negative, or not below the number of
+         * rows) gives zeros: a GPU cannot report it, so no backend does. The gradient with
+         * respect to x is scatterAdd.
+         */
+        gather(x: SymbolicTensor, indices: SymbolicTensor): SymbolicTensor;
+        /**
+         * A tensor of `rows` rows, each the sum of the rows of `values` whose index names it:
+         * values is [...indices, ...row] and the result [rows, ...row]. An index that names no
+         * row adds nothing. The gradient of gather, and the other way around.
+         */
+        scatterAdd(indices: SymbolicTensor, values: SymbolicTensor, rows: number): SymbolicTensor;
+        /**
+         * Joins tensors of one dtype along an axis. They must agree on every other dimension;
+         * the batch dimension cannot be joined.
+         */
+        concat(values: SymbolicTensor[], axis: number): SymbolicTensor;
+        /** `size` elements of an axis, from `start` on. Not along the batch dimension. */
+        slice(x: SymbolicTensor, axis: number, start: number, size: number): SymbolicTensor;
+        /**
+         * Numbers uniform in [0, 1) as float32, of `shape` (which may hold BATCH): multiples of
+         * 2^-24 from the counter-based generator Philox4x32-10. They are a pure function of the
+         * seed (default 0), the stream (a name, default ""), the step and their position, so
+         * every backend draws the same numbers. `step` is a uint32 scalar. A layer draws with
+         * `context.randomUniform()`, which supplies the step and a stream of its own.
+         */
+        randomUniform(step: SymbolicTensor, shape: (number | typeof BATCH)[], seed?: number, stream?: string): SymbolicTensor;
+        /**
+         * Probabilities along an axis (default: the last), which add up to 1: exp(x) divided by
+         * the sum of exp(x). Composite; it subtracts the largest value first, so exp() cannot
+         * overflow.
+         */
+        softmax(x: SymbolicTensor, axis?: number): SymbolicTensor;
+        /** The log of softmax, calculated without taking the log of 0. Composite. */
+        logSoftmax(x: SymbolicTensor, axis?: number): SymbolicTensor;
+        /** 1 / (1 + exp(-x)), written so that it cannot overflow. Composite. */
+        sigmoid(x: SymbolicTensor): SymbolicTensor;
+        /**
+         * The mean of the squared distances from the mean over some axes (default: all):
+         * calculated in two passes, which stays accurate. Composite.
+         */
+        variance(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /**
+         * (x - mean) / sqrt(variance + epsilon), the statistics over `axes` (each group of the
+         * other axes gets its own), then times `scale` plus `offset`, which broadcast to x. The
+         * work of batch and layer normalization. x, scale and offset are float16, float32 or
+         * float64, all of one dtype. `epsilon` defaults to 0.001. Composite; its gradient
+         * keeps nothing of the size of x but x itself.
+         */
+        normalize(x: SymbolicTensor, scale: SymbolicTensor, offset: SymbolicTensor, axes: number[], epsilon?: number): SymbolicTensor;
+        /**
+         * The gradient of normalize with respect to x, given the gradient of its result and the
+         * mean and variance of x over `axes` (broadcast to x). Composite.
+         */
+        normalizeGrad(x: SymbolicTensor, scale: SymbolicTensor, gradient: SymbolicTensor, mean: SymbolicTensor, variance: SymbolicTensor, axes: number[], epsilon?: number): SymbolicTensor;
+        /**
+         * Symmetric quantization: the integer codes of x, x / scale rounded to the nearest
+         * integer (halfway cases to the even one) and saturated to `dtype`, an integer dtype
+         * ("int8", "int4", ...). NaN gives 0. x and the scale are floats; the scale broadcasts
+         * to x: one for all, or one per channel. The quotient is calculated as the dtype the
+         * two promote to is (float32 for packed floats). No gradient flows through codes.
+         */
+        quantize(x: SymbolicTensor, scale: SymbolicTensor, dtype: DTypeLike): SymbolicTensor;
+        /** codes times scale, in the scale's dtype: the values that the codes stand for. Composite. */
+        dequantize(codes: SymbolicTensor, scale: SymbolicTensor): SymbolicTensor;
+        /**
+         * The product of two quantized matrices, a [rows, inner] and b [inner, columns] of
+         * integer codes: their products added up as int32 (exact, wrapping as int32 does), then
+         * times aScale (one per row, [rows, 1], or one for all) and bScale (one per column, or
+         * one for all), which are floats of one dtype, the result's. Composite.
+         */
+        quantizedMatmul(a: SymbolicTensor, aScale: SymbolicTensor, b: SymbolicTensor, bScale: SymbolicTensor): SymbolicTensor;
+    }
+}

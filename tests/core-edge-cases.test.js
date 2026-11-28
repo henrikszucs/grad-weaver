@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
-import { castValues, getDType, hasDType, inferDType, listDTypes, promote } from "../src/core/dtype.js";
+import { castValues, getDType, hasDType, inferDType, listDTypes, promote } from "../src/core/dtype/index.js";
 import { hashString, philox, Random } from "../src/core/random.js";
-import { VariableStore } from "../src/core/runtime/variables.js";
+import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { Tensor } from "../src/core/tensor.js";
 import { BATCHES } from "../src/data/dataset.js";
+import { describe } from "../src/data/sample.js";
 import { evaluate, newGraph } from "./helpers.js";
 
 const { Dataset } = gw.data;
@@ -258,4 +259,27 @@ test("disposing a dataset while a batch is being built does not break that batch
     assert.deepEqual(await drain(dataset), [2]);   // loader call 4 disposes the cache meanwhile
     dataset.dispose();
     assert.equal(gw.memory().tensors, before);
+});
+
+test("a dataset's loader is called as a plain function: it does not get the dataset as `this`", async () => {
+    const seen = [];
+    const dataset = new Dataset(async function (n) {
+        seen.push(this);
+        return { "x": scalar(n), "y": scalar(n) };
+    });
+    dataset.add(1);
+    await drain(dataset);
+    assert.deepEqual(seen, [undefined]);
+});
+
+test("a definition that JSON cannot describe is described with String() in messages", () => {
+    const cyclic = {};
+    cyclic.self = cyclic;
+    assert.equal(describe(undefined), "undefined");
+    assert.equal(describe(10n), "10");
+    assert.equal(describe(Symbol("file")), "Symbol(file)");
+    assert.equal(describe(cyclic), "[object Object]");
+    assert.equal(describe({ "file": "a.png" }), "{\"file\":\"a.png\"}");
+    // Long JSON is cut at 200 characters.
+    assert.equal(describe("x".repeat(300)), `"${"x".repeat(199)}...`);
 });

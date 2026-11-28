@@ -1,0 +1,70 @@
+// Metric: the base class of all metrics, and valuesIn(), which counts the values of a batch
+// for the built-in ones. See "Losses and metrics" in docs/plans/core-architecture.md.
+//
+// A metric has two parts, both written in ops: update() adds one batch to accumulator
+// variables, and result() computes the value from them. The accumulators are reset at the
+// start of every epoch, so the value covers the whole epoch, not the last batch.
+
+import { BATCH } from "../core/graph/batch.js";
+import { nextName, typeNameOf } from "../core/naming.js";
+
+const STATE = Symbol("gradweaver.metric.state");
+
+// For the model: where a metric's accumulators are being declared.
+export function metricState(metric) {
+    return metric[STATE];
+}
+
+export class Metric {
+    /**
+     * @param options
+     * - name:   default: generated from the class name and a counter
+     * - output: index of the model output this metric measures. Default 0.
+     */
+    constructor(options = {}) {
+        if (options === null || typeof options !== "object") {
+            throw new TypeError("Metric options must be an object.");
+        }
+        const { name, output = 0 } = options;
+        if (!Number.isInteger(output) || output < 0) {
+            throw new TypeError("A metric's \"output\" must be the index of a model output.");
+        }
+        this.name = name ?? nextName(typeNameOf(this));
+        this.output = output;
+        Object.defineProperty(this, STATE, { "value": { "building": null } });
+    }
+
+    // Custom metrics: declare accumulator variables here.
+    build() {}
+
+    // Custom metrics: add one batch to the accumulators, with ops.assign().
+    update(yTrue, yPred, ops) {
+        throw new Error(`Metric "${this.name}" does not implement update(yTrue, yPred, ops).`);
+    }
+
+    // Custom metrics: return the value (a scalar) computed from the accumulators.
+    result(ops) {
+        throw new Error(`Metric "${this.name}" does not implement result(ops).`);
+    }
+
+    // Declares an accumulator. Only inside build(). Accumulators start at zero by default,
+    // are never trained, and default to float64 so that long sums stay accurate.
+    addVariable(name, shape, options = {}) {
+        const building = this[STATE].building;
+        if (!building) {
+            throw new Error(`Metric "${this.name}": addVariable() can only be called inside build().`);
+        }
+        return building.graph.addVariable(`${building.prefix}/${name}`, shape, {
+            "dtype": options.dtype ?? "float64",
+            "initializer": options.initializer ?? null,
+            "trainable": false
+        });
+    }
+}
+
+// How many values a batch has along all axes but the last `skip`: the batch size times the
+// sizes of the other axes, as a float64 that an accumulator can add.
+export function valuesIn(ops, tensor, skip = 0) {
+    const sizes = tensor.shape.slice(0, tensor.shape.length - skip).filter((dimension) => dimension !== BATCH);
+    return ops.mul(ops.cast(ops.dim(tensor, 0), "float64"), sizes.reduce((a, b) => a * b, 1));
+}

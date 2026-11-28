@@ -4,8 +4,8 @@
 // Storage: a native dtype is kept in its typed array. A packed dtype (FP4, FP8, int4, ...) is
 // kept as tightly packed bytes, so a float4 tensor really takes half a byte per element.
 
-import { castValues, getDType, inferDType, isTypedArray, requireNumbers, valuesFrom } from "./dtype.js";
-import { validateShape, sizeOf, formatShape } from "./graph/shape.js";
+import { castValues, getDType, inferDType, isTypedArray, requireNumbers, valuesFrom } from "./dtype/index.js";
+import { formatShape, sizeOf, validateShape } from "./graph/shape.js";
 import { trackTensor, untrackTensor } from "./memory.js";
 
 // Internal access to a tensor's values as numbers that kernels can calculate with.

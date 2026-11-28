@@ -5,10 +5,10 @@
 // turns one definition into one sample { x, y }, without a batch dimension. Samples are
 // loaded when a batch needs them, and stacked into tensors with a leading batch dimension.
 
-import { getDType, sameDType } from "../core/dtype.js";
-import { formatShape, sameShape, sizeOf } from "../core/graph/shape.js";
 import { Random, requireSeed } from "../core/random.js";
-import { Tensor, VALUES } from "../core/tensor.js";
+import { Tensor } from "../core/tensor.js";
+import { describe, disposeSample, sampleBytes, tensorList, unpin } from "./sample.js";
+import { stackAll } from "./stack.js";
 
 // For the model: an async iterator over the batches of one epoch.
 export const BATCHES = Symbol("gradweaver.dataset.batches");
@@ -18,88 +18,6 @@ function positiveInteger(value, name) {
         throw new TypeError(`Dataset option "${name}" must be a positive integer.`);
     }
     return value;
-}
-
-// A sample part (x or y) as an array of tensors.
-function tensorList(value, part, definition) {
-    const list = Array.isArray(value) ? value : [value];
-    if (list.length === 0 || !list.every((item) => item instanceof Tensor)) {
-        throw new TypeError(`The loader must return { x, y } where each is a Tensor or an array of Tensors; "${part}" is not (definition: ${describe(definition)}).`);
-    }
-    return list;
-}
-
-function describe(definition) {
-    try {
-        const text = JSON.stringify(definition);
-        return text.length > 200 ? `${text.slice(0, 200)}...` : text;
-    } catch {
-        return String(definition);
-    }
-}
-
-// Host bytes a sample occupies, for the cache budget.
-function sampleBytes(sample) {
-    let bytes = 0;
-    for (const tensor of [...sample.x, ...sample.y]) {
-        bytes += Math.ceil((sizeOf(tensor.shape) * getDType(tensor.dtype).bits) / 8);
-    }
-    return bytes;
-}
-
-function disposeSample(sample) {
-    [...sample.x, ...sample.y].forEach((tensor) => tensor.dispose());
-}
-
-// A sample is used by the cache and by every batch that is being built from it. It is
-// disposed when the last of them lets go: `pins` counts the batches, `cached` is the cache.
-function unpin(sample) {
-    sample.pins--;
-    if (sample.pins === 0 && !sample.cached) {
-        disposeSample(sample);
-    }
-}
-
-// Stacks the k-th tensor of every sample into one tensor with a leading batch dimension.
-function stack(samples, part, index) {
-    const first = samples[0][part][index];
-    const size = sizeOf(first.shape);
-    const firstValues = first[VALUES];
-    const values = new firstValues.constructor(size * samples.length);
-    samples.forEach((sample, position) => {
-        const tensor = sample[part][index];
-        // Two names of one layout are one dtype; the batch takes the name of the first sample.
-        if (!tensor || !sameShape(tensor.shape, first.shape) || !sameDType(tensor.dtype, first.dtype)) {
-            throw new RangeError(`Samples of one dataset must have the same shapes and dtypes, but "${part}" has ${formatShape(first.shape)} ${first.dtype} and ${tensor ? `${formatShape(tensor.shape)} ${tensor.dtype}` : "nothing"}.`);
-        }
-        values.set(position === 0 ? firstValues : tensor[VALUES], position * size);
-    });
-    return new Tensor(values, [samples.length, ...first.shape], { "dtype": first.dtype });
-}
-
-// Stacks every tensor of the samples: { x: [Tensor], y: [Tensor] }. Nothing is left behind
-// if a sample does not fit the others.
-function stackAll(samples) {
-    const made = [];
-    try {
-        const result = {};
-        for (const part of ["x", "y"]) {
-            const count = samples[0][part].length;
-            const odd = samples.find((sample) => sample[part].length !== count);
-            if (odd) {
-                throw new RangeError(`Samples of one dataset must have the same number of tensors, but "${part}" has ${count} in one sample and ${odd[part].length} in another.`);
-            }
-            result[part] = samples[0][part].map((_, index) => {
-                const tensor = stack(samples, part, index);
-                made.push(tensor);
-                return tensor;
-            });
-        }
-        return result;
-    } catch (error) {
-        made.forEach((tensor) => tensor.dispose());
-        throw error;
-    }
 }
 
 export class Dataset {
@@ -265,8 +183,10 @@ export class Dataset {
             return entry.sample;
         }
         let raw;
+        // Called as a plain function: the loader is not given the dataset as `this`.
+        const loader = this.#loader;
         try {
-            raw = await this.#loader(entry.definition);
+            raw = await loader(entry.definition);
         } catch (error) {
             throw new Error(`The dataset loader failed for definition ${describe(entry.definition)}: ${error?.message ?? error}`, { "cause": error });
         }

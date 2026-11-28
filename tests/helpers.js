@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createBuilder } from "../src/core/graph/builder.js";
 import { Graph } from "../src/core/graph/graph.js";
 import { run } from "../src/core/runtime/interpreter.js";
-import { VariableStore } from "../src/core/runtime/variables.js";
+import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { Tensor } from "../src/core/tensor.js";
 
 // A new graph with its op builder.

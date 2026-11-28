@@ -2,7 +2,7 @@
 // Backends so far: "js", the CPU, and "webgpu". The others and remote resources come with later
 // milestones (see docs/plans/).
 
-import { listDTypes } from "../core/dtype.js";
+import { listDTypes } from "../core/dtype/index.js";
 import { notImplemented as notYet } from "../errors.js";
 import js from "./js/index.js";
 import webgpu from "./webgpu/index.js";

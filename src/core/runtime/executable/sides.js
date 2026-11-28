@@ -1,0 +1,134 @@
+// Where the work of a step runs: on the device, and on a device with memory of its own (a GPU)
+// also on the host, with the "js" kernels. Decides which composite ops a step keeps, where each
+// instruction runs (compiler/placement.js), and which element-wise work each side fuses
+// (compiler/fusion.js).
+
+import { getGenerator, kernelUsable, listKernels } from "../../../backend/kernels.js";
+import { getOp } from "../../../ops/registry.js";
+import { fuse } from "../../compiler/fusion.js";
+import { DEVICE, HOST, place } from "../../compiler/placement.js";
+
+// What host work runs on when the device has memory of its own: the "js" kernels, which
+// require no device features.
+const HOST_BACKEND = "js";
+const HOST_DEVICE = Object.freeze({ "features": new Set() });
+
+/**
+ * The sides of an executable, each { backend, device, generator }: `onDevice` runs the work on
+ * the device, `onHost` the work on the host. On a device whose memory is host memory
+ * (`hostMemory`), they are one: all work is host work on that device. `generator` is the
+ * side's kernel generator, or null if the side's work is not fused.
+ */
+export class Sides {
+    #overrides;
+    // On a device with memory of its own: instruction -> HOST or DEVICE, once placed.
+    #where = null;
+
+    /**
+     * - backend, device: the executable's
+     * - overrides:       op -> kernel name, to force a choice
+     * - fusion:          false turns element-wise fusion off
+     */
+    constructor({ backend, device, overrides, fusion }) {
+        this.#overrides = overrides;
+        // Fusion needs a backend that can generate kernels, in a runtime that allows it.
+        const generatorOf = (name) => {
+            const generator = getGenerator(name);
+            return fusion && generator?.canGenerate() ? generator : null;
+        };
+        this.hostMemory = device.hostMemory !== false;
+        this.onDevice = { backend, device, "generator": generatorOf(backend) };
+        this.onHost = this.hostMemory ? this.onDevice : { "backend": HOST_BACKEND, "device": HOST_DEVICE, "generator": generatorOf(HOST_BACKEND) };
+    }
+
+    // The side that runs the work at a location, HOST or DEVICE.
+    of(location) {
+        return location === DEVICE ? this.onDevice : this.onHost;
+    }
+
+    // Where a unit (an instruction or a fused group) runs: HOST or DEVICE. On a host-memory
+    // device, all work is host work.
+    locationOf(unit) {
+        return this.#where === null ? HOST : this.#where.get(unit.fused ? unit.members[0] : unit);
+    }
+
+    /**
+     * True if a composite op is kept as it is rather than lowered to its decomposition: where its
+     * work can run, there is a kernel of its own for it, or generated code for an element-wise
+     * one. A kernel of a composite op works in one dtype, so every input must have the result's,
+     * unless the op says which inputs its kernels take (`kernelInputs`: quantizedMatmul's codes).
+     * On a device with memory of its own the host must be able to run it too, because placement
+     * may put it there. An op with a kernel forced by name is kept.
+     * - description: { op, attrs, inputs: [{ shape, dtype }], output: { shape, dtype } }
+     */
+    keepsComposite(description) {
+        const { op, inputs, output } = description;
+        if (Object.hasOwn(this.#overrides, op)) {
+            return true;
+        }
+        const { kernelInputs } = getOp(op);
+        const takes = kernelInputs ? kernelInputs(inputs.map((input) => input.dtype), output.dtype) : inputs.every((input) => input.dtype === output.dtype);
+        if (!takes) {
+            return false;
+        }
+        const sides = this.hostMemory ? [this.onDevice] : [this.onDevice, this.onHost];
+        // The op as a program of one instruction, for an emitter to look at.
+        const values = [...inputs, output];
+        const instruction = { op, "attrs": description.attrs, "inputs": inputs.map((_, index) => index), "output": inputs.length };
+        return sides.every(({ backend, device, generator }) => {
+            const kernel = listKernels(backend, op).some((each) => kernelUsable(each, output.dtype, device) && (each.supports === null || each.supports(description, device)));
+            return kernel || (getOp(op).elementwise && generator !== null && generator.canEmit(instruction, { values }));
+        });
+    }
+
+    // True if the device can run an instruction: it holds every value, and has a general kernel.
+    canRunOnDevice(instruction, values) {
+        const { backend, device } = this.onDevice;
+        return [instruction.output, ...instruction.inputs].every((index) => device.canStore(values[index].dtype))
+            && listKernels(backend, instruction.op)
+                .some((kernel) => kernel.supports === null && kernelUsable(kernel, values[instruction.output].dtype, device));
+    }
+
+    // Decides where each instruction of a program runs, on a device with memory of its own
+    // (see compiler/placement.js).
+    placeOnDevice(program) {
+        const { backend, device } = this.onDevice;
+        const canRun = (instruction) => this.canRunOnDevice(instruction, program.values);
+        const forced = (instruction) => {
+            const name = this.#overrides[instruction.op];
+            if (name === undefined) {
+                return undefined;
+            }
+            if (listKernels(backend, instruction.op).some((kernel) => kernel.name === name)) {
+                return DEVICE;
+            }
+            return listKernels(HOST_BACKEND, instruction.op).some((kernel) => kernel.name === name) ? HOST : undefined;
+        };
+        const location = place(program, { canRun, "canStore": (dtype) => device.canStore(dtype), forced });
+        this.#where = new Map(program.instructions.map((instruction, position) => [instruction, location[position]]));
+    }
+
+    /**
+     * The program with its element-wise instructions fused into units, where the side that runs
+     * them can generate code for them. A forced kernel keeps its op out of fusion. On a device
+     * with memory of its own, each side's work is grouped on its own (after placeOnDevice()), and
+     * a group on the device is split to the device's binding limit.
+     */
+    fuseProgram(program) {
+        const forced = (instruction) => Object.hasOwn(this.#overrides, instruction.op);
+        if (!this.hostMemory) {
+            const where = this.#where;
+            const canFuse = (instruction) => {
+                const { generator } = this.of(where.get(instruction));
+                return generator !== null && generator.canEmit(instruction, program) && !forced(instruction);
+            };
+            return fuse(program, canFuse, {
+                "keyOf": (instruction) => where.get(instruction),
+                "limitOf": (key) => (key === DEVICE ? this.onDevice.device.maxBindings : Infinity)
+            });
+        }
+        const { generator } = this.onDevice;
+        const canFuse = (instruction) => generator.canEmit(instruction, program) && !forced(instruction);
+        return generator ? fuse(program, canFuse) : program;
+    }
+}

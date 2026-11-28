@@ -1,0 +1,55 @@
+// Layers in one op, composite (see index.js): what a Dense or Conv2D layer computes, as one op
+// that a backend can run in one pass over its result: the bias and the activation are applied
+// as the result is stored. Layers emit the ops these are made of; rewrite rules (ops/rewrites.js)
+// put these into compiled steps where a backend has a kernel for them, so saved models never
+// hold them.
+
+import { formatShape } from "../../../core/graph/shape.js";
+import { defineOp, getOp } from "../../registry.js";
+
+const ACTIVATIONS = ["linear", "relu"];
+
+const layerAttrs = { "activation": { "type": "string", "default": "linear" } };
+
+// The shape and dtype of the decomposition, from the rules of its ops.
+function layerOp(name, product, attrNames) {
+    const productAttrs = (attrs) => Object.fromEntries(attrNames.map((attr) => [attr, attrs[attr]]));
+    return {
+        "shape": ([x, kernel, bias], attrs) => {
+            if (!ACTIVATIONS.includes(attrs.activation)) {
+                throw new TypeError(`${name}: the activation must be "linear" or "relu", not "${attrs.activation}".`);
+            }
+            const shape = getOp(product).shape([x, kernel], productAttrs(attrs));
+            if (bias.length !== 1 || bias[0] !== shape.at(-1)) {
+                throw new RangeError(`${name} takes a bias of one value per unit, [${shape.at(-1)}], but got ${formatShape(bias)}.`);
+            }
+            return shape;
+        },
+        "dtype": ([x, kernel, bias], attrs) => {
+            const sum = getOp("add").dtype([getOp(product).dtype([x, kernel], productAttrs(attrs)), bias], {});
+            return attrs.activation === "relu" ? getOp("relu").dtype([sum], {}) : sum;
+        }
+    };
+}
+
+const activated = (ops, value, activation) => (activation === "relu" ? ops.relu(value) : value);
+
+// activation(x * kernel + bias): a Dense layer.
+defineOp({
+    "name": "dense",
+    "inputs": ["x", "kernel", "bias"],
+    "attrs": layerAttrs,
+    "args": ["activation"],
+    ...layerOp("dense", "matmul", []),
+    "decompose": (ops, [x, kernel, bias], { activation }) => activated(ops, ops.add(ops.matmul(x, kernel), bias), activation)
+});
+
+// activation(conv2d(x, kernel) + bias): a Conv2D layer.
+defineOp({
+    "name": "conv2dBias",
+    "inputs": ["x", "kernel", "bias"],
+    "attrs": { ...layerAttrs, "strides": { "type": "ints", "default": [1, 1] }, "padding": { "type": "string", "default": "valid" } },
+    "args": ["strides", "padding", "activation"],
+    ...layerOp("conv2dBias", "conv2d", ["strides", "padding"]),
+    "decompose": (ops, [x, kernel, bias], { strides, padding, activation }) => activated(ops, ops.add(ops.conv2d(x, kernel, strides, padding), bias), activation)
+});

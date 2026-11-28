@@ -1,0 +1,97 @@
+// WGSL functions that round a float32 to a narrow dtype exactly as the host does: to a float
+// format (floatRounding) or to the levels of a codebook (tableRounding). Shader.round() adds
+// them to a shader, built from the parameters that dtypes/ finds for each dtype. Also bitsOf()
+// and exactF32(), which exact float32 constants in WGSL are written with.
+
+// The bits of a float32, for exact constants in WGSL.
+export function bitsOf(value) {
+    return new Uint32Array(Float32Array.of(value).buffer)[0];
+}
+
+// An exact float32 constant, as WGSL source.
+export function exactF32(value) {
+    return `bitcast<f32>(0x${bitsOf(value).toString(16)}u)`;
+}
+
+// A WGSL function that rounds a float32 to a float format, as floatCodec() in core/packed/float.js
+// does (or as Float16Array does, for float16): to the nearest value, halfway cases to the even
+// mantissa, with the format's rules for NaN, infinity and numbers beyond its range.
+export function floatRounding(name, format) {
+    const { mantissaBits, smallestPower, max } = format;
+    // x * 2^exponent, exact. WGSL promises ldexp only for exponents from -126 to 128; formats
+    // with float32's range (bfloat16) need more, so they scale in two steps.
+    const wide = mantissaBits - smallestPower > 120;
+    const scaled = (x, exponent) => (wide ? `ldexp(ldexp(${x}, (${exponent}) / 2), (${exponent}) - (${exponent}) / 2)` : `ldexp(${x}, ${exponent})`);
+    const lines = [
+        `fn ${name}(x: f32) -> f32 {`,
+        "    let bits = bitcast<u32>(x);",
+        "    let sign = bits & 0x80000000u;",
+        "    var magnitude = bits & 0x7fffffffu;",
+        // NaN stays NaN (the input's own: WGSL refuses a NaN constant), or becomes 0.
+        "    if (magnitude > 0x7f800000u) {",
+        `        return ${format.nan === "keep" ? "x" : "0.0"};`,
+        "    }"
+    ];
+    if (format.overflow === "infinity") {
+        lines.push(
+            `    if (bitcast<f32>(magnitude) >= ${exactF32(format.threshold)}) {`,
+            "        return bitcast<f32>(sign | 0x7f800000u);",
+            "    }"
+        );
+    } else {
+        if (format.infinity === "keep") {
+            lines.push("    if (magnitude == 0x7f800000u) {", "        return x;", "    }");
+        }
+        // Beyond the largest value: saturate. The bits of non-negative floats are in order.
+        lines.push(`    magnitude = min(magnitude, 0x${bitsOf(max).toString(16)}u);`);
+    }
+    lines.push(
+        `    let power = max(i32(magnitude >> 23u) - 127, ${smallestPower});`,
+        "    let magnitudeValue = bitcast<f32>(magnitude);",
+        `    let units = round(${scaled("magnitudeValue", `${mantissaBits} - power`)});`,
+        `    return bitcast<f32>(sign | bitcast<u32>(${scaled("units", `power - ${mantissaBits}`)}));`,
+        "}"
+    );
+    return lines.join("\n");
+}
+
+// A WGSL function that rounds a float32 to the nearest level of a codebook, with thresholds
+// taken from the host's quantizer (see codebookRounding() in dtypes/formats.js).
+export function tableRounding(name, { levels, thresholds, nan, zero, negativeZero }) {
+    const lines = [
+        `var<private> ${name}Levels: array<f32, ${levels.length}> = array<f32, ${levels.length}>(${levels.map(exactF32).join(", ")});`
+    ];
+    if (thresholds.length > 0) {
+        lines.push(`var<private> ${name}Thresholds: array<f32, ${thresholds.length}> = array<f32, ${thresholds.length}>(${thresholds.map(exactF32).join(", ")});`);
+    }
+    lines.push(
+        `fn ${name}(x: f32) -> f32 {`,
+        "    let bits = bitcast<u32>(x);",
+        "    if ((bits & 0x7fffffffu) > 0x7f800000u) {",
+        `        return ${exactF32(nan)};`,
+        "    }",
+        "    if ((bits & 0x7fffffffu) == 0u) {",
+        `        return select(${exactF32(zero)}, ${exactF32(negativeZero)}, bits != 0u);`,
+        "    }",
+        "    var low = 0u;"
+    );
+    if (thresholds.length > 0) {
+        // How many thresholds lie at or below x: that is the index of its level.
+        lines.push(
+            `    var high = ${thresholds.length}u;`,
+            "    loop {",
+            "        if (low >= high) {",
+            "            break;",
+            "        }",
+            "        let middle = (low + high) / 2u;",
+            `        if (${name}Thresholds[middle] <= x) {`,
+            "            low = middle + 1u;",
+            "        } else {",
+            "            high = middle;",
+            "        }",
+            "    }"
+        );
+    }
+    lines.push(`    return ${name}Levels[low];`, "}");
+    return lines.join("\n");
+}

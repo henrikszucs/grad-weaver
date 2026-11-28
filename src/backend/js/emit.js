@@ -7,7 +7,7 @@
 // intermediates in local variables, so it applies the same rounding or wrapping explicitly.
 
 import { sameShape, sizeOf } from "../../core/graph/shape.js";
-import { getDType } from "../../core/dtype.js";
+import { getDType } from "../../core/dtype/index.js";
 import { broadcastMap, wrapsAt32Bits } from "../../ops/reference/util.js";
 
 // What storing a number in a typed array of each dtype does to it, as an expression.
@@ -44,7 +44,8 @@ const EXPRESSION = {
     "log": ([a]) => `Math.log(${a})`,
     "select": ([condition, a, b]) => `(${condition} ? ${a} : ${b})`,
     "cast": ([a]) => a,
-    // The decomposition of sigmoid (ops/definitions/composite.js), rounded where it stores values.
+    // The decomposition of sigmoid (ops/definitions/composite/softmax.js), rounded where it
+    // stores values.
     "sigmoid": ([a], dtype, name, lines) => {
         const store = STORE[dtype];
         lines.push(`    const ${name}s = ${store(`Math.exp(-Math.abs(${a}))`)};`, `    const ${name}t = ${store(`${name}s + 1`)};`);

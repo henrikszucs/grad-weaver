@@ -1,0 +1,181 @@
+// The executable: one step of a graph, compiled for one device (see the class). This module is
+// the orchestrator; its siblings are the parts it puts together. See "Compilation pipeline" in
+// docs/plans/core-architecture.md.
+
+import { buildProgram } from "../../compiler/program/index.js";
+import { rewriteProgram } from "../../compiler/rewrite.js";
+// The built-in rewrite rules, which register themselves as they load.
+import "../../../ops/rewrites.js";
+import { BATCH } from "../../graph/batch.js";
+import { SymbolicTensor } from "../../graph/graph.js";
+import { assignNodes, batchSize } from "../step.js";
+import { checkCoverage } from "./coverage.js";
+import { buildDevicePlan } from "./device-plan.js";
+import { deviceFeeds, inTurn, runDevicePlan } from "./device-run.js";
+import { buildHostPlan, outsideValues, runHostPlan } from "./host-plan.js";
+import { findNotes } from "./notes.js";
+import { PreparedPlans } from "./prepared-plans.js";
+import { Sides } from "./sides.js";
+
+/**
+ * One step of a graph, compiled for one device. Compiling has two parts, as in the plan:
+ * - Planning, when the executable is created: the step's nodes become a simplified program
+ *   (compiler/program/), and its element-wise instructions are fused (compiler/fusion.js).
+ *   The batch dimension is still symbolic here.
+ * - Preparation, at the first run with each batch size: shapes become concrete, a kernel is
+ *   chosen or generated for every unit, and memory is planned. The result is kept, so later
+ *   runs with the same batch size do no setup and allocate nothing. Only the plans of the
+ *   batch sizes used most recently are kept; the memory of the others is given back.
+ *
+ * The step is fixed when the executable is created: its fetches, and the "assign" nodes that
+ * take effect (none unless they are listed; the interpreter's default is all of the graph's).
+ *
+ * Devices come in two kinds:
+ * - Devices whose memory is host memory ("js"). Kernels run when they are called, and run()
+ *   returns its results at once. They are the interpreter's results, value for value (see the
+ *   note on NaN in compiler/program/index.js). See host-plan.js.
+ * - Devices with memory of their own (a GPU). Each instruction runs on the device or on the
+ *   host (compiler/placement.js). Kernels on the device only queue work, so run() returns a
+ *   Promise. The step is cut into *phases*: a phase runs its host work, writes the values the
+ *   device needs, queues its device work and sends it. The step waits for the device only at
+ *   the end of a phase, where host work of the next phase needs a value that the device
+ *   computed, and at its end, for its results. Results match the interpreter within the
+ *   device's precision, not bit for bit. See device-plan.js and device-run.js.
+ */
+export class Executable {
+    #graph;
+    #device;
+    #overrides;
+    // Where the step's work runs (sides.js).
+    #sides;
+    #program;
+    // The prepared plans, per batch size.
+    #plans;
+    #disposed = false;
+    // The raw notes of the step (see compiler/diagnostics.js).
+    #notes;
+
+    /**
+     * @param graph   the graph
+     * @param step    { fetches, assigns }: the values wanted and the "assign" nodes that take effect
+     * @param options
+     * - backend:  name of the backend whose kernels are used
+     * - device:   the backend's device (see "Backend interface" in the plan)
+     * - kernels:  op -> kernel name, to force a choice. A forced op is kept out of fusion. On a
+     *             device with memory of its own, forcing a "js" kernel runs the op on the host.
+     * - fusion:   false turns element-wise fusion off (for debugging and comparison)
+     * - rewrites: false turns the rewrite rules off (for debugging and comparison)
+     * - fallback: on a device with memory of its own, the id of the "js" resource that runs the
+     *             ops the backend has no kernel for, on the host; null (the default) makes such
+     *             an op a compile error. Work that placement puts on the host on purpose (dtypes
+     *             the device cannot hold or calculate exactly, small work) needs none.
+     * - resource: the resource id, for diagnostics
+     * Throws a CompileError, which lists every problem, if the step cannot run on the device.
+     */
+    constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true, rewrites = true, fallback = null, resource = null } = {}) {
+        for (const fetch of fetches) {
+            if (!(fetch instanceof SymbolicTensor) || fetch.graph !== graph) {
+                throw new TypeError("A fetch must be a value of the graph that is run.");
+            }
+        }
+        this.#graph = graph;
+        this.#device = device;
+        this.#overrides = kernels;
+        const sides = new Sides({ backend, device, "overrides": kernels, fusion });
+        this.#sides = sides;
+        let program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) }, { "lower": (description) => !sides.keepsComposite(description) });
+        // Patterns that the backend runs as one op (ops/rewrites.js), not where a kernel is forced.
+        if (rewrites) {
+            program = rewriteProgram(program, { "canRun": (description) => sides.keepsComposite(description), "keep": (op) => Object.hasOwn(kernels, op) });
+        }
+        if (!sides.hostMemory) {
+            sides.placeOnDevice(program);
+        }
+        this.#program = sides.fuseProgram(program);
+        // True if any shape of the step depends on the batch size.
+        const hasBatch = this.#program.values.some((value) => value.shape.includes(BATCH));
+        this.#plans = new PreparedPlans(hasBatch, (batch) => this.#build(batch), (plan) => this.#free(plan));
+        checkCoverage(this.#program, sides, { "overrides": kernels, fallback, resource });
+        this.#notes = findNotes(this.#program, sides, kernels);
+    }
+
+    /**
+     * What the compiler noted about the step, for diagnostics (see compiler/diagnostics.js), one
+     * record per instruction: { code, dtype, computeDType, storageDType, onHost, op, scope }.
+     */
+    get notes() {
+        return this.#notes.map((note) => ({ ...note }));
+    }
+
+    /**
+     * Runs the step. See the interpreter's run() for the arguments and the result. On a
+     * device with memory of its own, returns a Promise of the results, and `variables` must be
+     * a DeviceVariableStore (or a store made from one with withOwn()).
+     */
+    run({ feeds = {}, variables = null } = {}) {
+        if (!this.#sides.hostMemory) {
+            return inTurn(this.#device, () => this.#runOnDevice(feeds, variables));
+        }
+        this.#requireLive();
+        this.#requireInputs(feeds);
+        const outside = outsideValues(this.#program, feeds, variables);
+        const plan = this.#plans.prepare(batchSize(this.#graph, feeds));
+        return runHostPlan(plan, this.#program, outside, variables);
+    }
+
+    /**
+     * What was chosen for each unit of the step, and the device memory the step needs, for a
+     * batch size (default 1). Asking does not keep any memory allocated.
+     */
+    plan(batch = 1) {
+        this.#requireLive();
+        return this.#plans.inspect(batch, (prepared) => ({ "nodes": prepared.description.map((node) => ({ ...node })), "peakMemory": prepared.bytes }));
+    }
+
+    // Frees the device memory of every prepared plan. The executable cannot run afterwards.
+    dispose() {
+        this.#plans.clear();
+        this.#disposed = true;
+    }
+
+    // On a device with memory of its own, once the step's turn has come (see inTurn()).
+    #runOnDevice(feeds, variables) {
+        this.#requireLive();
+        this.#requireInputs(feeds);
+        const fed = deviceFeeds(this.#program, feeds, variables);
+        const plan = this.#plans.prepare(batchSize(this.#graph, feeds));
+        return runDevicePlan(plan, this.#program, fed, variables, this.#device);
+    }
+
+    #requireLive() {
+        if (this.#disposed) {
+            throw new Error("This executable has been disposed.");
+        }
+    }
+
+    #requireInputs(feeds) {
+        for (const name of Object.keys(feeds)) {
+            if (!this.#graph.inputs.has(name)) {
+                throw new Error(`The graph has no input named "${name}".`);
+            }
+        }
+    }
+
+    // Prepares the plan of a batch size (see PreparedPlans).
+    #build(batch) {
+        const buffers = [];
+        try {
+            return this.#sides.hostMemory
+                ? buildHostPlan(this.#program, batch, this.#sides.onHost, this.#overrides, buffers)
+                : buildDevicePlan(this.#program, batch, this.#sides, this.#overrides, buffers);
+        } catch (error) {
+            // Nothing that was allocated for a plan that could not be finished stays behind.
+            buffers.forEach((buffer) => this.#device.free(buffer));
+            throw error;
+        }
+    }
+
+    #free(plan) {
+        plan.buffers.forEach((buffer) => this.#device.free(buffer));
+    }
+}

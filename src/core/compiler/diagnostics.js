@@ -23,7 +23,7 @@
 // An executable records raw notes ({ code, dtype, computeDType, storageDType, onHost, op,
 // scope }, one per instruction); summarize() merges those of all steps of a model.
 
-import { getDType } from "../dtype.js";
+import { getDType } from "../dtype/index.js";
 
 // The scopes of built-in parts. Every other scope is a layer of the user's.
 const isBuiltIn = (scope) => scope === null || scope === "optimizer" || scope.startsWith("loss:") || scope.startsWith("metric:");

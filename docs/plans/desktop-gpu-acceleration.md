@@ -46,7 +46,7 @@ These are needed before any GPU backend, and they are cheapest to do now, while 
 
 ### Tensors as device handles
 
-`Tensor(Float32Array, shape)` implies the data lives in JavaScript memory. GPU data must stay on the device and be read back asynchronously. Proposed additions to `src/index.d.ts`:
+`Tensor(Float32Array, shape)` implies the data lives in JavaScript memory. GPU data must stay on the device and be read back asynchronously. Proposed additions to the declarations (`src/types/data.d.ts`):
 
 ```ts
 export class Tensor {

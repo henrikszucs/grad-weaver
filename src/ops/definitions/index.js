@@ -1,4 +1,6 @@
-// Registers the built-in ops. Import this module for its side effect.
+// Registers the built-in ops, one file per family; composite/ holds the ops that are defined by
+// their decomposition, rules.js the dtype rules and gradient helpers that the families share.
+// Import this module for its side effect.
 
 import "./state.js";
 import "./elementwise.js";
@@ -8,5 +10,5 @@ import "./reduce.js";
 import "./conv.js";
 import "./gather.js";
 import "./random.js";
-import "./composite.js";
+import "./composite/index.js";
 import "./quantize.js";

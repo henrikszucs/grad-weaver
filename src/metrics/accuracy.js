@@ -1,0 +1,73 @@
+// The accuracy metrics: the share of right answers, for picking one class out of several
+// (CategoricalAccuracy) and for yes-or-no answers (BinaryAccuracy).
+
+import { Metric, valuesIn } from "./metric.js";
+
+/**
+ * The share of samples whose highest score is that of the true class, the class with the
+ * largest target (one-hot or not). A tie for the highest score counts as right if the true
+ * class is among them. For an output with more axes than [batch, classes], every position
+ * counts. Each batch is counted on the device; only its count is added in float64.
+ */
+export class CategoricalAccuracy extends Metric {
+    static typeName = "categoricalAccuracy";
+
+    build() {
+        this.right = this.addVariable("right", []);
+        this.count = this.addVariable("count", []);
+    }
+
+    update(yTrue, yPred, ops) {
+        if (yPred.shape.length < 2) {
+            throw new RangeError(`Metric "${this.name}" needs an output with an axis of classes, such as [batch, classes]; this output has only the batch axis.`);
+        }
+        // 1 where a value is the largest along the class axis, 0 elsewhere.
+        const largest = (values) => ops.sub(1, ops.cast(ops.greater(ops.reduceMax(values, [-1], true), values), "float32"));
+        const right = ops.reduceMax(ops.mul(largest(yPred), largest(yTrue)), [-1]);
+        ops.assign(this.right, ops.add(ops.read(this.right), ops.cast(ops.reduceSum(right), "float64")));
+        ops.assign(this.count, ops.add(ops.read(this.count), valuesIn(ops, yPred, 1)));
+    }
+
+    result(ops) {
+        return ops.div(ops.read(this.right), ops.read(this.count));
+    }
+}
+
+/**
+ * The share of yes-or-no answers that are right, over every value of the output. A score above
+ * `threshold` means yes, and so does a target above 0.5. The default threshold, 0, suits scores
+ * (it is a probability of 0.5); an output that gives probabilities needs a threshold of 0.5.
+ */
+export class BinaryAccuracy extends Metric {
+    static typeName = "binaryAccuracy";
+
+    /**
+     * @param options the metric options, and
+     * - threshold: a score above it means yes. Default 0.
+     */
+    constructor(options = {}) {
+        super(options);
+        this.threshold = options.threshold ?? 0;
+        if (typeof this.threshold !== "number" || Number.isNaN(this.threshold)) {
+            throw new TypeError(`Metric "${this.name}": "threshold" must be a number.`);
+        }
+    }
+
+    build() {
+        this.wrong = this.addVariable("wrong", []);
+        this.count = this.addVariable("count", []);
+    }
+
+    update(yTrue, yPred, ops) {
+        // An answer and a target, each 1 for yes and 0 for no, differ by 1 where it is wrong.
+        const answers = ops.cast(ops.greater(yPred, this.threshold), "float32");
+        const truths = ops.cast(ops.greater(yTrue, 0.5), "float32");
+        const wrong = ops.reduceSum(ops.abs(ops.sub(answers, truths)));
+        ops.assign(this.wrong, ops.add(ops.read(this.wrong), ops.cast(wrong, "float64")));
+        ops.assign(this.count, ops.add(ops.read(this.count), valuesIn(ops, yPred)));
+    }
+
+    result(ops) {
+        return ops.sub(1, ops.div(ops.read(this.wrong), ops.read(this.count)));
+    }
+}

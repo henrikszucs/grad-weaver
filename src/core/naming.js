@@ -6,7 +6,7 @@
 // stable (a class that goes through a minifier should set `typeName`).
 //
 // A generated name is for people to read: it depends on how many objects were created before.
-// Nothing that must be repeatable is derived from it; see the seed names in model/build.js.
+// Nothing that must be repeatable is derived from it; see the seed names in model/build/layers.js.
 
 const counters = new Map();
 

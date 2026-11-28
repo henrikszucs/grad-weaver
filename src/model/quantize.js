@@ -4,7 +4,7 @@
 // int4 codes. In the saved graph, every read of such a weight becomes a dequantize of its codes
 // and scale, so a loaded model calculates with the values the codes stand for.
 
-import { getDType } from "../core/dtype.js";
+import { getDType } from "../core/dtype/index.js";
 import { sizeOf } from "../core/graph/shape.js";
 import { getReferenceKernel } from "../ops/reference/index.js";
 import { getOp } from "../ops/registry.js";
@@ -17,7 +17,7 @@ export function quantizedNames(name) {
 }
 
 /**
- * The weights of a saved graph (see saveParts() in model/build.js) that quantizing replaces:
+ * The weights of a saved graph (see saveParts() in model/build/saved.js) that quantizing replaces:
  * trainable variables of a native float dtype without masters, with two dimensions or more,
  * which nothing in the graph assigns, and whose replacements' names are free. Biases,
  * normalization parameters and narrow weights stay as they are.

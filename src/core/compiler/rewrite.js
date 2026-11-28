@@ -4,15 +4,16 @@
 // step is computed, never what: on "js" the replacement's kernel gives the pattern's results bit
 // for bit, as every kernel of a composite op must.
 //
-// Rules apply to a compiled program (core/compiler/program.js) for one backend, after autodiff,
+// Rules apply to a compiled program (core/compiler/program/) for one backend, after autodiff,
 // so they see the backward pass too, and saved models never hold their replacements. A rule
 // applies only where the backend can run its replacement, and only where no value computed
 // inside the pattern is used outside it: a rewrite must not remove a value that something else
 // needs. The built-in rules are in ops/rewrites.js.
 
-import { sameDType } from "../dtype.js";
+import { sameDType } from "../dtype/index.js";
 import { formatShape, sameShape } from "../graph/shape.js";
-import { getOp, resolveAttributes } from "../../ops/registry.js";
+import { getOp } from "../../ops/registry.js";
+import { resolveAttributes } from "../../ops/attributes.js";
 
 // name -> rule
 const rules = new Map();

@@ -8,9 +8,9 @@ import js from "../src/backend/js/index.js";
 import { emitElementwise } from "../src/backend/js/emit.js";
 import { getGenerator, registerKernel, selectKernel } from "../src/backend/kernels.js";
 import { fuse } from "../src/core/compiler/fusion.js";
-import { buildProgram } from "../src/core/compiler/program.js";
+import { buildProgram } from "../src/core/compiler/program/index.js";
 import { BATCH } from "../src/core/graph/batch.js";
-import { Executable } from "../src/core/runtime/executable.js";
+import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
 import { newGraph } from "./helpers.js";
@@ -255,4 +255,42 @@ test("equal fused groups of different programs share one generated function", ()
         return emitElementwise(group, program.values, program.values.map((value) => [...value.shape])).source;
     };
     assert.equal(sourceOf(0), sourceOf(3));
+});
+
+test("no more than four prepared plans hold memory, also while the plan of a fifth batch size is prepared", () => {
+    // The "js" device, counting the buffers it holds.
+    let live = 0;
+    let most = 0;
+    const counting = {
+        "hostMemory": true,
+        "features": device.features,
+        "allocate": (bytes) => {
+            live++;
+            most = Math.max(most, live);
+            return device.allocate(bytes);
+        },
+        "free": (buffer) => {
+            live--;
+            device.free(buffer);
+        }
+    };
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const result = ops.reduceSum(ops.matmul(ops.relu(x), ops.constant(new Float32Array(12).fill(0.5), [4, 3])), [1]);
+    const executable = new Executable(graph, { "fetches": [result] }, { "backend": "js", "device": counting });
+    const runWith = (batch) => {
+        const fed = new Tensor(new Float32Array(batch * 4).fill(1), [batch, 4]);
+        executable.run({ "feeds": { "x": fed } }).forEach((tensor) => tensor.dispose());
+        fed.dispose();
+    };
+    runWith(1);
+    const perPlan = live;
+    assert.ok(perPlan > 0);
+    for (const batch of [2, 3, 4, 5, 6]) {
+        runWith(batch);
+    }
+    assert.equal(live, 4 * perPlan);
+    assert.equal(most, 4 * perPlan);
+    executable.dispose();
+    assert.equal(live, 0);
 });

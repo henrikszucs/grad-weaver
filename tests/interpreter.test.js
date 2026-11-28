@@ -5,7 +5,7 @@ import { test } from "node:test";
 import gw from "../src/index.js";
 import { BATCH } from "../src/core/graph/batch.js";
 import { run } from "../src/core/runtime/interpreter.js";
-import { VariableStore } from "../src/core/runtime/variables.js";
+import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { assertClose, evaluate, newGraph } from "./helpers.js";
 
 const { Tensor } = gw.data;

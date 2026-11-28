@@ -1,7 +1,7 @@
 // Ops that bring values into the graph or keep them between steps.
 // The interpreter handles these itself; they have no kernels.
 
-import { castValues, getDType, sameDType } from "../../core/dtype.js";
+import { castValues, getDType, sameDType } from "../../core/dtype/index.js";
 import { BATCH } from "../../core/graph/batch.js";
 import { formatShape, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";

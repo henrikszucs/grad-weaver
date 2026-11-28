@@ -4,7 +4,7 @@
 // An index that names no row (negative, or not below the number of rows) picks a row of zeros,
 // and adds nothing. A GPU cannot report a bad index, so every backend treats it this way.
 
-import { getDType } from "../../core/dtype.js";
+import { getDType } from "../../core/dtype/index.js";
 import { BATCH } from "../../core/graph/batch.js";
 import { formatShape, sameShape } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";

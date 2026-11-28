@@ -4,7 +4,7 @@ import { BATCH } from "../src/core/graph/batch.js";
 import { defineOp, getOp, listOps } from "../src/ops/registry.js";
 import { hasReferenceKernel } from "../src/ops/reference/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
-import { VariableStore } from "../src/core/runtime/variables.js";
+import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { newGraph } from "./helpers.js";
 
 // Ops the interpreter handles itself.

@@ -1,0 +1,37 @@
+// Saving and recreating the built-in optimizers: a saved model records its optimizer as a type
+// name and options, which loading checks and creates the optimizer from. See "Saving, loading
+// and export" in docs/plans/core-architecture.md.
+
+import { Adam } from "./adam.js";
+
+// The built-in optimizers, by the name a saved model gives them.
+const BUILT_IN = new Map([[Adam.typeName, Adam]]);
+
+/**
+ * What a saved model records about its optimizer, so that loading creates it again: the type
+ * name and options of a built-in optimizer, or null if it cannot be created from data: a class
+ * of the user's own (even a subclass of a built-in one), or a learning rate given as a
+ * function. A model loaded without an optimizer can then only train if it is given one.
+ */
+export function optimizerSettings(optimizer) {
+    const type = optimizer?.constructor;
+    if (!type || !Object.hasOwn(type, "typeName") || BUILT_IN.get(type.typeName) !== type || typeof optimizer.learningRate !== "number") {
+        return null;
+    }
+    return { "type": type.typeName, ...optimizer.settings() };
+}
+
+// The optimizer that optimizerSettings() describes, or null for null. The settings come from a
+// file, so they are checked as the optimizer's own options are.
+export function optimizerFromSettings(settings) {
+    if (settings === null || settings === undefined) {
+        return null;
+    }
+    const type = BUILT_IN.get(settings.type);
+    if (!type) {
+        throw new TypeError(`The model file names an optimizer of unknown type "${String(settings.type)}".`);
+    }
+    const options = { ...settings };
+    delete options.type;
+    return new type(options);
+}

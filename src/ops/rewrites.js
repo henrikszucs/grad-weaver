@@ -1,13 +1,14 @@
 // The built-in rewrite rules (see core/compiler/rewrite.js): the ops of a Dense or a Conv2D
-// layer as one op, `dense` or `conv2dBias` (ops/definitions/composite.js), where a backend has a
-// kernel for it. The kernel adds the bias and applies the activation as it stores the product,
-// which saves a pass over the result and the memory of the values in between.
+// layer as one op, `dense` or `conv2dBias` (ops/definitions/composite/layer-ops.js), where a
+// backend has a kernel for it. The kernel adds the bias and applies the activation as it stores
+// the product, which saves a pass over the result and the memory of the values in between.
 //
 // In a training step this needs relu's gradient to use its result, not its input (see relu in
 // ops/definitions/elementwise.js): otherwise the backward pass would use the value before the
 // activation, and the pattern could not be replaced.
 
 import { registerRewrite } from "../core/compiler/rewrite.js";
+import "./definitions/index.js";
 
 /**
  * A layer's ops, read backwards from `instruction`: [relu <-] add <- product (matmul or conv2d),

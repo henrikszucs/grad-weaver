@@ -1,0 +1,127 @@
+// The build of a model's graph: buildModel() turns layers, losses, metrics and an optimizer
+// into one graph that holds every kind of step (training, evaluation and prediction), and
+// rebuildModel() (saved.js) builds it again from a saved model. See "Compilation pipeline" in
+// docs/plans/core-architecture.md; this is its step 1 and 4 for the reference backend. This
+// file is the folder's surface, and the orchestrator of a new model's build.
+
+import { BATCH } from "../../core/graph/batch.js";
+import { createBuilder } from "../../core/graph/builder.js";
+import { Graph } from "../../core/graph/graph.js";
+import { formatShape } from "../../core/graph/shape.js";
+import { layerState } from "../../layers/layer.js";
+import { finishModel } from "./finish.js";
+import { emitPass } from "./forward.js";
+import { checkLayers, orderLayers, randomStreamNames, requireUnowned } from "./layers.js";
+import { emitLosses, emitMetrics } from "./losses-metrics.js";
+import { checkOptions } from "./options.js";
+import { assignsOf, withMasterReads } from "./scope.js";
+
+export { LEARNING_RATE } from "./finish.js";
+export { RANDOM_STEP } from "./forward.js";
+export { checkLoadOptions } from "./options.js";
+export { rebuildModel, saveParts } from "./saved.js";
+
+// The plan speaks of a training graph and an inference graph. Here both live in one Graph
+// object and share its variables and inputs; a run only executes the nodes its fetches and
+// assignments depend on, so they behave as two graphs.
+//
+// A model's graph has two parts:
+// - What only the layers, losses and metrics can make, which a saved model holds: the inputs;
+//   the training, inference and (with master weights) master passes through the layers; the
+//   targets; the losses of each pass; the metrics' accumulators, updates and results. `parts`
+//   says which node is what:
+//   { inputNames, targetNames,
+//     outputs:         { training, inference, master }: the model outputs of each pass
+//                      (master: null without master weights)
+//     extraLosses:     what layers added with context.addLoss(), in the training pass
+//     trainingAssigns: the "assign" nodes that layers emitted in the training pass
+//     lossWeights:     one number per loss
+//     losses:          [{ name, training, inference, master }]: each loss per sample, per pass
+//     metrics:         { names, variables, updates: { training, inference, master }, results } }
+//   build() below makes them for a new model, rebuildModel() (saved.js) for a loaded one.
+// - What follows from those and an optimizer: the loss sums that steps fetch, the objective,
+//   its gradients and the optimizer's update. finishModel() (finish.js) emits it for a new
+//   model and for a loaded one alike, so that a loaded model trains as the saved one did, and
+//   can be given another optimizer. Its losses and metrics can be replaced as well.
+
+/**
+ * Builds the graph of a model. Returns everything the model needs to run its steps (see
+ * finishModel()), and `release`.
+ *
+ * A layer object belongs to one model at a time: its variables live in that model's graph.
+ * `release()` gives the layers back, so that they can be used for another model; the model
+ * calls it when it is disposed. If building fails, the layers are given back at once.
+ */
+export function buildModel(options) {
+    const checked = checkOptions(options);
+    // The layers this call has taken.
+    const taken = [];
+    const release = () => {
+        taken.forEach((state) => {
+            state.built = false;
+        });
+        taken.length = 0;
+    };
+    try {
+        return { ...build(checked, taken), release };
+    } catch (error) {
+        release();
+        throw error;
+    }
+}
+
+// Makes the parts of a new model (see above) from the checked options of model.create(), and
+// finishes its graph. The layers it builds are added to `taken`.
+function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, taken) {
+    const graph = new Graph();
+    const ops = createBuilder(graph);
+
+    const order = orderLayers(outputs);
+    checkLayers(order, inputs);
+    const { seedNames, streamNames } = randomStreamNames(order);
+
+    // One graph input per model input, shared by the training and the inference pass.
+    const inputNames = inputs.map((input) => `input:${input.name}`);
+    const placeholders = new Map(inputs.map((input, index) => {
+        const { shape, dtype } = layerState(input).input;
+        return [input, ops.input(inputNames[index], [BATCH, ...shape], dtype)];
+    }));
+
+    // Emits the ops of every layer, in order. Returns the model outputs and the extra loss
+    // terms that layers added.
+    const layers = { order, placeholders, outputs, seedNames, streamNames, taken };
+    const forward = (training) => emitPass(graph, ops, layers, training);
+
+    requireUnowned(order);
+
+    const trainingPass = assignsOf(graph, () => forward(true));
+    const inferencePass = forward(false);
+
+    for (const value of trainingPass.result.values) {
+        if (value.shape[0] !== BATCH) {
+            throw new RangeError(`A model output must keep the batch dimension first, but one has shape ${formatShape(value.shape)}.`);
+        }
+    }
+
+    // For evaluate() and predict() with { weights: "master" }: an inference pass that reads the
+    // masters themselves, not rounded to their variables' dtypes. Only where there are masters.
+    const hasMasters = [...graph.variables.values()].some((variable) => variable.masterDType !== variable.dtype);
+    const masterPass = hasMasters ? withMasterReads(graph, () => forward(false)) : null;
+
+    // One graph input per model output, for the values the output should have.
+    const targetNames = outputs.map((_, index) => `target:${index}`);
+    const targets = trainingPass.result.values.map((value, index) => ops.input(targetNames[index], [...value.shape], value.dtype));
+
+    const passes = { "training": trainingPass.result.values, "inference": inferencePass.values, "master": masterPass?.values ?? null };
+    const parts = {
+        inputNames,
+        targetNames,
+        "outputs": passes,
+        "extraLosses": trainingPass.result.extraLosses,
+        "trainingAssigns": trainingPass.assigns,
+        lossWeights,
+        "losses": emitLosses(graph, ops, losses, targets, passes),
+        "metrics": emitMetrics(graph, ops, metrics, targets, passes)
+    };
+    return finishModel(graph, ops, parts, optimizer);
+}

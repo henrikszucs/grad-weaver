@@ -4,9 +4,10 @@
 // A layer is one node in the layer graph. It never calculates anything itself: call() emits
 // ops through the op builder, and the model runs them.
 
+import { getDType } from "../core/dtype/index.js";
 import { validateShape } from "../core/graph/shape.js";
-import { getDType } from "../core/dtype.js";
 import { nextName, typeNameOf } from "../core/naming.js";
+import { Initializer } from "../initializers/index.js";
 
 // The wiring of a layer node. Kept under a symbol, not in private fields, because share()
 // creates a node whose prototype is the original layer, and private fields do not follow
@@ -47,6 +48,15 @@ export function sourceReference(value) {
     return null;
 }
 
+// For built-in layers: checks an option that must be an initializer, and returns it. `example`
+// names one for the message.
+export function requireInitializer(layer, option, value, example = "HeNormal") {
+    if (!(value instanceof Initializer)) {
+        throw new TypeError(`Layer "${layer.name}": "${option}" must be an initializer, e.g. new gw.initializers.${example}().`);
+    }
+    return value;
+}
+
 export class Layer {
     /**
      * @param options
@@ -73,7 +83,8 @@ export class Layer {
             // Set by the model while build() runs: where addVariable() puts variables, and
             // the name of the random streams its initializers draw from.
             "building": null,
-            // The model this layer's variables belong to, while that model exists.
+            // True while a model holds this layer's variables: a layer belongs to one model at
+            // a time.
             "built": false
         });
     }

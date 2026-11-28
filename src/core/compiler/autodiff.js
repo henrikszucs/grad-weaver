@@ -3,7 +3,7 @@
 // itself part of the graph and runs on whatever backend the graph runs on.
 // See "Automatic differentiation" in docs/plans/core-architecture.md.
 
-import { getDType } from "../dtype.js";
+import { getDType } from "../dtype/index.js";
 import { getOp } from "../../ops/registry.js";
 
 const isFloat = (tensor) => getDType(tensor.dtype).kind === "float";

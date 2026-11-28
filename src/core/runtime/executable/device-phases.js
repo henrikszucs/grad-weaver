@@ -1,0 +1,113 @@
+// The phases of a step on a device with memory of its own, and what moves between the host and
+// the device. A phase runs its host work, writes the values the device needs, queues its device
+// work and sends it. The step waits for the device only at the end of a phase, where host work
+// of the next phase needs a value that the device computed, and at its end, for its results.
+
+import { DEVICE, HOST } from "../../compiler/placement.js";
+import { outputsOf } from "./steps.js";
+
+/**
+ * When each unit runs. A unit runs in the first phase in which its inputs are ready on its
+ * side. A value computed on the device reaches the host one phase later; one computed on the
+ * host reaches the device in the same phase, because host work runs first.
+ * - units:  the units that run, in the program's order
+ * - origin: where each value comes from: "constant", "input", "variable", HOST or DEVICE
+ * - sides:  where each unit runs (sides.js)
+ * Returns { phases, phaseOf, ready, order, endOf }:
+ * - phases:  [{ host, uploads, device, downloads, sends }], with empty lists to fill
+ * - phaseOf: unit -> its phase; ready: value -> the phase in which it is computed
+ * - order:   the units in the order in which they run; endOf: phase -> its last position there
+ */
+export function planPhases(units, origin, sides) {
+    const ready = new Array(origin.length).fill(0);
+    const phaseOf = new Map();
+    for (const unit of units) {
+        const side = sides.locationOf(unit);
+        let phase = 0;
+        for (const input of unit.inputs) {
+            if (origin[input] === HOST || origin[input] === DEVICE) {
+                phase = Math.max(phase, ready[input] + (origin[input] === DEVICE && side === HOST ? 1 : 0));
+            }
+        }
+        phaseOf.set(unit, phase);
+        outputsOf(unit).forEach((output) => {
+            ready[output] = phase;
+        });
+    }
+    const phases = Array.from({ "length": Math.max(1, ...[...phaseOf.values()].map((phase) => phase + 1)) },
+        () => ({ "host": [], "uploads": [], "device": [], "downloads": [], "sends": false }));
+    // Within a phase, host work runs first; otherwise the program's order is kept.
+    const order = units
+        .map((unit, position) => ({ unit, position, "phase": phaseOf.get(unit), "side": sides.locationOf(unit) === HOST ? 0 : 1 }))
+        .sort((a, b) => a.phase - b.phase || a.side - b.side || a.position - b.position)
+        .map(({ unit }) => unit);
+    const endOf = [];
+    order.forEach((unit, position) => {
+        endOf[phaseOf.get(unit)] = position;
+    });
+    return { phases, phaseOf, ready, order, endOf };
+}
+
+/**
+ * What moves between the host and the device. A value that one side uses and the other has is
+ * uploaded in the phase that computes it (an input: the first phase), or read back at the end
+ * of that phase; constants are written once, when the plan is prepared. Adds the uploads and
+ * the downloads to the phases (see planPhases()).
+ * Returns { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written }:
+ * - the assignments on each side, { variable, index, staging: null }: each takes its value from
+ *   the side that computed it
+ * - the variables read on each side
+ * - written: the values written to the device (constants, inputs and results of the host)
+ */
+export function planTransfers(program, units, origin, { phases, ready }, sides) {
+    const { values, fetches, assigns } = program;
+    const { device } = sides.onDevice;
+    const needHost = new Set(fetches);
+    const needDevice = new Set();
+    for (const unit of units) {
+        unit.inputs.forEach((input) => (sides.locationOf(unit) === HOST ? needHost : needDevice).add(input));
+    }
+    // An assignment takes its value from the side that computed it.
+    const deviceAssigns = [];
+    const hostAssigns = [];
+    for (const { variable, value } of assigns) {
+        const fromDevice = origin[value] === DEVICE || (origin[value] === "variable" && device.canStore(values[value].dtype));
+        (fromDevice ? deviceAssigns : hostAssigns).push({ variable, "index": value, "staging": null });
+        (fromDevice ? needDevice : needHost).add(value);
+    }
+
+    const variablesOnHost = [];
+    const variablesOnDevice = [];
+    const written = [];
+    values.forEach((value, index) => {
+        const from = origin[index];
+        if (from === "variable") {
+            if (needHost.has(index)) {
+                variablesOnHost.push(index);
+            }
+            if (needDevice.has(index)) {
+                variablesOnDevice.push(index);
+            }
+        } else if ((from === "input" || from === HOST || from === "constant") && needDevice.has(index)) {
+            written.push(index);
+            if (from !== "constant") {
+                phases[from === "input" ? 0 : ready[index]].uploads.push(index);
+            }
+        } else if (from === DEVICE && needHost.has(index)) {
+            phases[ready[index]].downloads.push(index);
+        }
+    });
+    return { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written };
+}
+
+// Assignments on the device go with the last phase that has device work, so that host work at
+// the end of the step does not need another round trip. Marks the phases that send work to the
+// device (or read from it), and returns the phase of the assignments.
+export function finishPhases(phases, deviceAssigns) {
+    const withDeviceWork = phases.map((phase, number) => (phase.device.length > 0 ? number : -1)).filter((number) => number >= 0);
+    const assignPhase = withDeviceWork.at(-1) ?? phases.length - 1;
+    phases.forEach((phase, number) => {
+        phase.sends = phase.device.length > 0 || phase.downloads.length > 0 || (number === assignPhase && deviceAssigns.length > 0);
+    });
+    return assignPhase;
+}
