@@ -33,6 +33,40 @@ export class Zeros extends Initializer {
     }
 }
 
+export class Ones extends Initializer {
+    initialize(shape) {
+        return new Float64Array(sizeOf(shape)).fill(1);
+    }
+}
+
+/**
+ * Uniform between `min` and `max`: by default from -0.05 to 0.05, which is what an Embedding
+ * starts with.
+ */
+export class RandomUniform extends Initializer {
+    /**
+     * @param options the initializer options, and
+     * - min, max: the range. Default -0.05 and 0.05.
+     */
+    constructor(options = {}) {
+        super(options);
+        const { min = -0.05, max = 0.05 } = options;
+        if (!Number.isFinite(min) || !Number.isFinite(max) || !(min < max)) {
+            throw new TypeError("RandomUniform needs finite numbers \"min\" and \"max\", with \"min\" below \"max\".");
+        }
+        this.min = min;
+        this.max = max;
+    }
+
+    initialize(shape, random) {
+        const values = new Float64Array(sizeOf(shape));
+        for (let i = 0; i < values.length; i++) {
+            values[i] = this.min + random.uniform() * (this.max - this.min);
+        }
+        return values;
+    }
+}
+
 /**
  * Normal distribution with standard deviation sqrt(2 / fanIn), where fanIn is the number of
  * inputs that feed one output (He et al. 2015). Keeps the size of activations steady through

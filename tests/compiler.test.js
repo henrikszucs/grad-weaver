@@ -18,7 +18,7 @@ import { Executable } from "../src/core/runtime/executable.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
-import { buildModel, LEARNING_RATE } from "../src/model/build.js";
+import { buildModel, LEARNING_RATE, RANDOM_STEP } from "../src/model/build.js";
 import { assertClose, newGraph } from "./helpers.js";
 
 const { Dataset } = gw.data;
@@ -1013,4 +1013,74 @@ test("a convolutional network trains exactly like the interpreter", () => {
     for (const name of ["js.conv2d.rows", "js.conv2dTranspose.rows", "js.conv2dKernelGradient.rows"]) {
         assert.ok(kernels.has(name), name);
     }
+});
+
+test("gathering, joining and random numbers compile to the interpreter's results, bit for bit", () => {
+    const random = new Random(8, "gathering");
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(20) === 0 ? NaN : random.normal() * 10));
+    for (const dtype of ["float32", "float64", "int32", "uint8", "fp8_e4m3", "bool"]) {
+        const { graph, ops } = newGraph();
+        const table = ops.input("table", [5, 3], dtype);
+        const indices = ops.input("indices", [BATCH, 2], "int32");
+        const values = ops.input("values", [BATCH, 2, 3], dtype);
+        const x = ops.input("x", [BATCH, 4], dtype);
+        const step = ops.input("step", [], "uint32");
+        const fetches = [
+            ops.gather(table, indices),
+            ops.scatterAdd(indices, values, 5),
+            ops.concat([x, ops.slice(x, 1, 1, 2), x], -1),
+            ops.slice(ops.concat([x, x], 1), 1, 3, 4),
+            ops.randomUniform(step, [BATCH, 7], 4, "compiled")
+        ];
+        runBoth(graph, { fetches }, {
+            "table": [numbers(15), [5, 3], dtype],
+            "indices": [[4, -1, 0, 4, 7, 2], [3, 2], "int32"],
+            "values": [numbers(18), [3, 2, 3], dtype],
+            "x": [numbers(12), [3, 4], dtype],
+            "step": [[9], [], "uint32"]
+        });
+    }
+});
+
+test("a model with dropout, normalization, an embedding and a concatenation trains exactly like the interpreter", () => {
+    const tokens = new gw.layers.Input({ "shape": [3], "dtype": "int32" });
+    const numbers = new gw.layers.Input({ "shape": [4] });
+    const embedded = new gw.layers.Flatten().connect(new gw.layers.Embedding({ "inputDim": 6, "outputDim": 2 }).connect(tokens));
+    const joined = new gw.layers.Concatenate().connect(embedded, numbers);
+    const hidden = new gw.layers.Dense({ "units": 8, "activation": "relu" }).connect(joined);
+    const normal = new gw.layers.BatchNormalization().connect(hidden);
+    const dropped = new gw.layers.Dropout({ "rate": 0.25 }).connect(normal);
+    const scores = new gw.layers.Dense({ "units": 3 }).connect(new gw.layers.LayerNormalization().connect(dropped));
+    const built = buildModel({
+        "inputs": [tokens, numbers],
+        "outputs": [scores],
+        "losses": [new gw.losses.SoftmaxCrossEntropy()],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+    });
+    const { graph, train } = built;
+    const random = new Random(11, "embedded");
+    const reference = new VariableStore(graph);
+    const compiled = new VariableStore(graph);
+    const executable = new Executable(graph, train, options());
+    for (let step = 0; step < 12; step++) {
+        const batch = step % 3 === 2 ? 3 : 5;
+        const feeds = {
+            [built.inputNames[0]]: new Tensor(Array.from({ "length": batch * 3 }, () => random.below(7)), [batch, 3], { "dtype": "int32" }),
+            [built.inputNames[1]]: new Tensor(Array.from({ "length": batch * 4 }, () => random.normal()), [batch, 4]),
+            [built.targetNames[0]]: new Tensor(Array.from({ "length": batch * 3 }, (_, index) => (index % 3 === step % 3 ? 1 : 0)), [batch, 3]),
+            [LEARNING_RATE]: new Tensor([0.01], [], { "dtype": "float64" }),
+            [RANDOM_STEP]: new Tensor([step], [], { "dtype": "uint32" })
+        };
+        const expected = run(graph, { feeds, "fetches": train.fetches, "variables": reference, "assign": train.assigns });
+        const actual = executable.run({ feeds, "variables": compiled });
+        actual.forEach((tensor, index) => assert.deepEqual(tensor[VALUES], expected[index][VALUES], `fetch ${index} at step ${step}`));
+        [...expected, ...actual, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
+    }
+    for (const name of graph.variables.keys()) {
+        assert.deepEqual(compiled.get(name).data, reference.get(name).data, name);
+    }
+    executable.dispose();
+    // The moving averages of the normalization moved.
+    const movingMean = [...graph.variables.keys()].find((name) => name.endsWith("/movingMean"));
+    assert.ok(compiled.get(movingMean).data.some((value) => value !== 0));
 });

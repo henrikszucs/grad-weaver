@@ -26,6 +26,8 @@ const ATTRIBUTE_TYPES = {
  * Defines an op.
  * - name, version
  * - inputs:   names of the tensor inputs
+ * - variadic: true if the op takes any number (at least one) of inputs of one kind, named by
+ *             its single entry in `inputs` (concat). The builder takes them as an array.
  * - outputs:  names of the outputs (default: one, "output")
  * - attrs:    name -> { type, default? }. Without a default the attribute is required.
  *             A default of null means "optional, not set".
@@ -44,6 +46,7 @@ export function defineOp(definition) {
         name,
         version = 1,
         inputs = [],
+        variadic = false,
         outputs = ["output"],
         attrs = {},
         args = [],
@@ -64,6 +67,9 @@ export function defineOp(definition) {
     if (typeof shape !== "function" || typeof dtype !== "function") {
         throw new TypeError(`Op "${name}": "shape" and "dtype" rules are required.`);
     }
+    if (variadic && inputs.length !== 1) {
+        throw new TypeError(`Op "${name}": a variadic op names its inputs once.`);
+    }
     for (const [attribute, spec] of Object.entries(attrs)) {
         if (!Object.hasOwn(ATTRIBUTE_TYPES, spec.type)) {
             throw new TypeError(`Op "${name}": attribute "${attribute}" has unknown type "${spec.type}".`);
@@ -83,6 +89,7 @@ export function defineOp(definition) {
         name,
         version,
         "inputs": Object.freeze([...inputs]),
+        "variadic": Boolean(variadic),
         "outputs": Object.freeze([...outputs]),
         "attrs": Object.freeze({ ...attrs }),
         "args": Object.freeze([...args]),

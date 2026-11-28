@@ -19,7 +19,8 @@ import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { notImplemented, OutOfMemoryError, ResourceLostError } from "../../errors.js";
 import { registerGenerator, registerKernel } from "../kernels.js";
 import { computeDTypeOf, layoutOf, NATIVE, storageDTypeOf, supports } from "./dtypes.js";
-import { broadcastShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, matmulShader, reduceShader, transposeShader } from "./shaders.js";
+import { normalizeAxis } from "../../core/graph/shape.js";
+import { broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, gatherRowsShader, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "./shaders.js";
 import { canEmit, elementwiseShader } from "./wgsl.js";
 
 // Optional WebGPU features the backend uses when the adapter has them. "shader-f16" lets the
@@ -463,3 +464,40 @@ registerKernel({ "name": "webgpu.conv2dTranspose.direct", ...shaderKernel("conv2
 registerKernel({ "name": "webgpu.conv2dKernelGradient.direct", ...shaderKernel("conv2dKernelGradient", conv2dKernelGradientShader) });
 registerKernel({ "name": "webgpu.transpose.generated", ...shaderKernel("transpose", transposeShader) });
 registerKernel({ "name": "webgpu.broadcastTo.generated", ...shaderKernel("broadcastTo", broadcastShader) });
+registerKernel({ "name": "webgpu.gather.rows", ...shaderKernel("gather", gatherRowsShader) });
+registerKernel({ "name": "webgpu.scatterAdd.direct", ...shaderKernel("scatterAdd", scatterAddShader) });
+registerKernel({ "name": "webgpu.slice.copy", ...shaderKernel("slice", sliceShader) });
+registerKernel({ "name": "webgpu.randomUniform.philox", ...shaderKernel("randomUniform", randomUniformShader) });
+
+// A dispatch per input, each copying the input into its place in the result.
+registerKernel({
+    "op": "concat",
+    "backend": "webgpu",
+    "name": "webgpu.concat.copy",
+    "dtypes": (dtype) => supports("concat", dtype),
+    "create": (node, device) => {
+        const along = normalizeAxis(node.attrs.axis, node.output.shape.length);
+        let offset = 0;
+        const parts = node.inputs.map((input) => {
+            const part = concatPartShader(input, node.output, along, offset, device.target);
+            offset += input.shape[along];
+            return { ...part, "pipeline": device.pipeline(part.source), "bound": [], "group": null };
+        });
+        return {
+            "run": (inputs, output) => {
+                parts.forEach((part, index) => {
+                    if (part.count === 0) {
+                        return;
+                    }
+                    const buffers = [inputs[index].data, output.data];
+                    if (part.group === null || buffers.some((buffer, position) => buffer !== part.bound[position])) {
+                        part.group = device.bindGroup(part.pipeline, buffers);
+                        part.bound = buffers;
+                    }
+                    device.dispatch(part.pipeline, part.group, part.workgroups);
+                });
+            },
+            "source": parts.map((part) => part.source).join("\n\n")
+        };
+    }
+});

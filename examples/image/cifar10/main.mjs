@@ -91,15 +91,25 @@ function makeDataset(part, count, options) {
 // (32, 16, 8, 4), so later layers see larger parts of the image. A network of Dense layers
 // alone, which has a weight for every pixel and shares none, gets about 51% of the test images
 // right: it has to learn a cat in the corner apart from a cat in the middle.
+//
+// Two more kinds of layer help it learn. BatchNormalization rescales each channel to mean 0 and
+// variance 1 over the batch, so that the next layer gets inputs of a steady size while the ones
+// before it change; that makes training faster. Dropout sets 30% of the hidden values to zero
+// in each training step, a different 30% each time, so the network cannot lean on a few of
+// them and must spread what it learns. Both act only while the model trains: for predictions,
+// batch normalization uses the averages it kept, and dropout keeps every value. Without them
+// the network gets about 70% right after the same four epochs.
 const input = new gw.layers.Input({ "shape": [SIZE, SIZE, 3] });
 let features = input;
 for (const filters of [32, 64, 64]) {
     features = new gw.layers.Conv2D({ filters, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(features);
+    features = new gw.layers.BatchNormalization().connect(features);
     features = new gw.layers.MaxPooling2D().connect(features);
 }
 const flat = new gw.layers.Flatten().connect(features);
 const hidden = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(flat);
-const scores = new gw.layers.Dense({ "units": CLASSES.length }).connect(hidden);
+const dropped = new gw.layers.Dropout({ "rate": 0.3 }).connect(hidden);
+const scores = new gw.layers.Dense({ "units": CLASSES.length }).connect(dropped);
 
 const model = await gw.model.create({
     "inputs": [input],
@@ -114,8 +124,9 @@ const model = await gw.model.create({
 
 // The accuracy on the training images and on the test images, which the network never trains
 // on. Trained for longer, the first keeps rising while the second stops: the network begins to
-// learn the training images by heart instead of what the classes look like (overfitting). After
-// these few epochs the gap has only begun to open.
+// learn the training images by heart instead of what the classes look like (overfitting).
+// Dropout delays that. It also makes the accuracy on the training images look lower than it is,
+// because it is measured while values are dropped.
 const start = performance.now();
 await model.fit(makeDataset(cifar.train, trainCount, { "batch": batchSize, "shuffle": true }), {
     epochs,

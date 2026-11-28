@@ -255,3 +255,62 @@ test("convolution shape rules reject what cannot work", () => {
     assert.throws(() => ops.conv2dTranspose(ops.conv2d(x, kernel), kernel, [6, 6]), /gives \[batch, 4, 4, 4\], not the input's/);
     assert.throws(() => ops.conv2dKernelGradient(x, ops.input("gradient", [BATCH, 2, 2, 4]), [3, 3]), /not the gradient's/);
 });
+
+test("gather and scatterAdd: shapes, dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const table = ops.input("table", [10, 4, 2]);
+    const indices = ops.input("indices", [BATCH, 3], "int32");
+    const picked = ops.gather(table, indices);
+    assert.deepEqual(picked.shape, [BATCH, 3, 4, 2]);
+    assert.equal(picked.dtype, "float32");
+    assert.equal(ops.gather(ops.input("bytes", [5], "uint8"), ops.input("small", [2], "uint4")).dtype, "uint8");
+    assert.deepEqual(ops.scatterAdd(indices, picked, 10).shape, [10, 4, 2]);
+    assert.equal(ops.scatterAdd(indices, ops.input("flags", [BATCH, 3], "bool"), 4).dtype, "int32");
+
+    assert.throws(() => ops.gather(table, ops.input("floats", [3])), /gather needs integer indices, not float32/);
+    assert.throws(() => ops.gather(table, ops.input("flagIndices", [3], "bool")), /integer indices, not bool/);
+    assert.throws(() => ops.gather(ops.input("scalar", []), indices), /takes rows of a tensor, but got a scalar/);
+    assert.throws(() => ops.gather(ops.input("batched", [BATCH, 4]), indices), /without the batch dimension, but got \[batch, 4\]/);
+    assert.throws(() => ops.scatterAdd(indices, ops.input("short", [BATCH, 2, 4]), 10), /begins with the shape of the indices, \[batch, 3\]/);
+    assert.throws(() => ops.scatterAdd(ops.input("rowIndices", [3], "int32"), ops.input("batchRows", [3, BATCH]), 10), /the rows of \[3, batch\] have the batch dimension/);
+    assert.throws(() => ops.scatterAdd(indices, picked, -1), /at least 0 rows/);
+});
+
+test("concat and slice: shapes, dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const a = ops.input("a", [BATCH, 2, 3]);
+    const b = ops.input("b", [BATCH, 2, 5]);
+    assert.deepEqual(ops.concat([a, b], -1).shape, [BATCH, 2, 8]);
+    assert.deepEqual(ops.concat([a, a, a], 1).shape, [BATCH, 6, 3]);
+    assert.deepEqual(ops.concat([a], 2).shape, [BATCH, 2, 3]);
+    assert.equal(ops.concat([ops.input("x8", [2], "fp8_e4m3"), ops.input("y8", [3], "float8_e4m3_nan")], 0).dtype, "fp8_e4m3");
+    assert.deepEqual(ops.slice(b, -1, 1, 3).shape, [BATCH, 2, 3]);
+    assert.deepEqual(ops.slice(b, 1, 0, 0).shape, [BATCH, 0, 5]);
+    assert.equal(ops.slice(ops.input("ints", [4], "int16"), 0, 1, 2).dtype, "int16");
+
+    assert.throws(() => ops.concat([a, b], 1), /agree except along axis 1, but got \[batch, 2, 3\], \[batch, 2, 5\]/);
+    assert.throws(() => ops.concat([a, ops.input("flat", [BATCH, 6])], -1), /agree except along axis -1/);
+    assert.throws(() => ops.concat([a, a], 0), /cannot join along the batch dimension/);
+    assert.throws(() => ops.concat([a, ops.cast(a, "float16")], -1), /one dtype, but got float32, float16\. Cast them to one first/);
+    assert.throws(() => ops.concat([ops.input("scalar", [])], 0), /out of range for a tensor with 0 dimensions/);
+    assert.throws(() => ops.concat([], 0), /takes one or more inputs, but got 0/);
+    assert.throws(() => ops.concat(a, b, 0), /takes its inputs as an array: ops\.concat\(\[a, b, \.\.\.\], \.\.\.\)/);
+    assert.throws(() => ops.slice(b, 0, 0, 1), /cannot cut the batch dimension/);
+    assert.throws(() => ops.slice(b, 2, 3, 3), /3 element\(s\) from 3 do not fit in axis 2 of \[batch, 2, 5\], which has 5/);
+    assert.throws(() => ops.slice(b, 2, -1, 1), /from -1 do not fit/);
+});
+
+test("randomUniform: the shape it is given, float32, and a uint32 scalar step", () => {
+    const { ops } = newGraph();
+    const step = ops.input("step", [], "uint32");
+    const draws = ops.randomUniform(step, [BATCH, 3], 7, "stream");
+    assert.deepEqual(draws.shape, [BATCH, 3]);
+    assert.equal(draws.dtype, "float32");
+    assert.deepEqual(draws.node.attrs, { "shape": [BATCH, 3], "seed": 7, "stream": "stream" });
+    assert.deepEqual(ops.randomUniform(step, [2]).node.attrs, { "shape": [2], "seed": 0, "stream": "" });
+
+    assert.throws(() => ops.randomUniform(ops.input("wide", [2], "uint32"), [2]), /takes the step as a scalar, but got shape \[2\]/);
+    assert.throws(() => ops.randomUniform(ops.input("signed", [], "int32"), [2]), /takes the step as uint32, not int32/);
+    assert.throws(() => ops.randomUniform(step, [2], 2 ** 32), /seed of randomUniform must be an integer from 0 to 4294967295/);
+    assert.throws(() => ops.randomUniform(step, [BATCH, BATCH]), /more than one batch dimension/);
+});

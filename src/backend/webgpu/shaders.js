@@ -8,7 +8,8 @@
 // in, summed there, and rounded once at the end, as on the host.
 
 import { getDType } from "../../core/dtype.js";
-import { normalizeAxes, sizeOf } from "../../core/graph/shape.js";
+import { normalizeAxes, normalizeAxis, sizeOf } from "../../core/graph/shape.js";
+import { hashString } from "../../core/random.js";
 import { convolved } from "../../ops/definitions/conv.js";
 import { transposeAxes } from "../../ops/definitions/shape.js";
 import { stridesOf } from "../../ops/reference/util.js";
@@ -403,4 +404,197 @@ export function conv2dKernelGradientShader(node, target) {
         "}"
     ];
     return { "source": shader.source(lines), "workgroups": [gridX, gridY, 1], count };
+}
+
+// --- Gathering and joining --------------------------------------------------------------------
+
+// The row an index names, and whether it names one, for an index held as i32 or u32 (narrower
+// integers are held in those). An index that names no row picks zeros and adds nothing (see
+// ops/definitions/gather.js).
+function rowOf(shader, indexDType, rows) {
+    return shader.computeOf(indexDType) === "i32"
+        ? { "valid": (index) => `(${index} >= 0i && ${index} < ${rows}i)`, "row": (index) => `u32(max(${index}, 0i))`, "named": (index, row) => `${index} == i32(${row})` }
+        : { "valid": (index) => `(${index} < ${rows}u)`, "row": (index) => index, "named": (index, row) => `${index} == ${row}` };
+}
+
+// One invocation per result element. Rows are copied as they are stored. A bad index gives
+// zeros: the value of the dtype nearest to 0, as on the host (a codebook may lack 0).
+export function gatherRowsShader(node, target) {
+    const shader = new Shader(target);
+    const [x, indices] = node.inputs;
+    const { dtype } = node.output;
+    const rows = x.shape[0];
+    const width = sizeOf(x.shape.slice(1));
+    const count = sizeOf(node.output.shape);
+    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const index = rowOf(shader, indices.dtype, rows);
+    const zero = shader.store(shader.round(ZERO[shader.computeOf(dtype)], dtype), dtype);
+    const lines = [
+        ...shader.buffers([x.dtype, indices.dtype], [dtype]),
+        "",
+        `@compute @workgroup_size(${WORKGROUP})`,
+        "fn main(@builtin(global_invocation_id) id: vec3u) {",
+        `    let i = id.x + id.y * ${grid.stride}u;`,
+        `    if (i >= ${count}u) {`,
+        "        return;",
+        "    }",
+        `    let index = input1[i / ${width}u];`,
+        `    if (${index.valid("index")}) {`,
+        `        output0[i] = input0[${index.row("index")} * ${width}u + i % ${width}u];`,
+        "    } else {",
+        `        output0[i] = ${zero};`,
+        "    }",
+        "}"
+    ];
+    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+}
+
+// One invocation per result element, which looks at every index in order and adds the values of
+// those that name its row. Simple, and exact for integers, but its work grows with rows times
+// indices: fine for small tables, slow for large vocabularies (sorting the indices first is the
+// way to make it fast).
+export function scatterAddShader(node, target) {
+    const shader = new Shader(target);
+    const [indices, values] = node.inputs;
+    const { dtype } = node.output;
+    const positions = sizeOf(indices.shape);
+    const width = sizeOf(values.shape.slice(indices.shape.length));
+    const count = sizeOf(node.output.shape);
+    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const type = shader.computeOf(dtype);
+    const index = rowOf(shader, indices.dtype, node.attrs.rows);
+    const lines = [
+        ...shader.buffers([indices.dtype, values.dtype], [dtype]),
+        "",
+        `@compute @workgroup_size(${WORKGROUP})`,
+        "fn main(@builtin(global_invocation_id) id: vec3u) {",
+        `    let i = id.x + id.y * ${grid.stride}u;`,
+        `    if (i >= ${count}u) {`,
+        "        return;",
+        "    }",
+        `    let row = i / ${width}u;`,
+        `    let column = i % ${width}u;`,
+        `    var sum = ${ZERO[type]};`,
+        `    for (var p = 0u; p < ${positions}u; p++) {`,
+        `        if (${index.named("input0[p]", "row")}) {`,
+        `            let v = ${shader.load(`input1[p * ${width}u + column]`, values.dtype)};`,
+        `            sum += ${shader.widen("v", values.dtype, type)};`,
+        "        }",
+        "    }",
+        `    output0[i] = ${shader.store(shader.round("sum", dtype), dtype)};`,
+        "}"
+    ];
+    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+}
+
+// One invocation per result element; elements are copied as they are stored.
+export function sliceShader(node, target) {
+    const shader = new Shader(target);
+    const [x] = node.inputs;
+    const { axis, start, size } = node.attrs;
+    const along = normalizeAxis(axis, x.shape.length);
+    const inner = sizeOf(x.shape.slice(along + 1));
+    const whole = x.shape[along] * inner;
+    const part = size * inner;
+    const count = sizeOf(node.output.shape);
+    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const lines = [
+        ...shader.buffers([x.dtype], [node.output.dtype]),
+        "",
+        `@compute @workgroup_size(${WORKGROUP})`,
+        "fn main(@builtin(global_invocation_id) id: vec3u) {",
+        `    let i = id.x + id.y * ${grid.stride}u;`,
+        `    if (i >= ${count}u) {`,
+        "        return;",
+        "    }",
+        `    output0[i] = input0[(i / ${part}u) * ${whole}u + ${start * inner}u + i % ${part}u];`,
+        "}"
+    ];
+    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+}
+
+// Copies one input of a concat into its place in the result. A concat runs one of these per
+// input, so that it binds two buffers at a time however many inputs it has. `offset` is where
+// the input starts along the axis.
+export function concatPartShader(input, output, along, offset, target) {
+    const shader = new Shader(target);
+    const inner = sizeOf(output.shape.slice(along + 1));
+    const part = input.shape[along] * inner;
+    const total = output.shape[along] * inner;
+    const count = sizeOf(input.shape);
+    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const lines = [
+        ...shader.buffers([input.dtype], [output.dtype]),
+        "",
+        `@compute @workgroup_size(${WORKGROUP})`,
+        "fn main(@builtin(global_invocation_id) id: vec3u) {",
+        `    let i = id.x + id.y * ${grid.stride}u;`,
+        `    if (i >= ${count}u) {`,
+        "        return;",
+        "    }",
+        `    output0[(i / ${part}u) * ${total}u + ${offset * inner}u + i % ${part}u] = input0[i];`,
+        "}"
+    ];
+    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+}
+
+// --- Random numbers ---------------------------------------------------------------------------
+
+// Philox4x32-10, as philox() in core/random.js computes it. WGSL has no 64-bit integers, so the
+// high half of a product is put together from products of 16-bit halves, which are exact.
+const PHILOX = [
+    "fn mulHigh(a: u32, b: u32) -> u32 {",
+    "    let a0 = a & 0xffffu;",
+    "    let a1 = a >> 16u;",
+    "    let b0 = b & 0xffffu;",
+    "    let b1 = b >> 16u;",
+    "    let low = a0 * b0;",
+    "    let cross0 = a0 * b1;",
+    "    let cross1 = a1 * b0;",
+    "    let carry = ((low >> 16u) + (cross0 & 0xffffu) + (cross1 & 0xffffu)) >> 16u;",
+    "    return a1 * b1 + (cross0 >> 16u) + (cross1 >> 16u) + carry;",
+    "}",
+    "",
+    "fn philox(counter: vec4u, key: vec2u) -> vec4u {",
+    "    var c = counter;",
+    "    var k = key;",
+    "    for (var r = 0u; r < 10u; r++) {",
+    "        if (r > 0u) {",
+    "            k = k + vec2u(0x9e3779b9u, 0xbb67ae85u);",
+    "        }",
+    "        let high0 = mulHigh(0xd2511f53u, c.x);",
+    "        let low0 = 0xd2511f53u * c.x;",
+    "        let high1 = mulHigh(0xcd9e8d57u, c.z);",
+    "        let low1 = 0xcd9e8d57u * c.z;",
+    "        c = vec4u(high1 ^ c.y ^ k.x, low1, high0 ^ c.w ^ k.y, low0);",
+    "    }",
+    "    return c;",
+    "}"
+].join("\n");
+
+// One invocation per element, which computes its block (see ops/definitions/random.js). The
+// numbers are bit for bit the host's: the same integers, and a conversion that float32 holds
+// exactly.
+export function randomUniformShader(node, target) {
+    const shader = new Shader(target);
+    const count = sizeOf(node.output.shape);
+    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const { seed, stream } = node.attrs;
+    const lines = [
+        ...shader.buffers([node.inputs[0].dtype], [node.output.dtype]),
+        "",
+        PHILOX,
+        "",
+        `@compute @workgroup_size(${WORKGROUP})`,
+        "fn main(@builtin(global_invocation_id) id: vec3u) {",
+        `    let i = id.x + id.y * ${grid.stride}u;`,
+        `    if (i >= ${count}u) {`,
+        "        return;",
+        "    }",
+        `    let words = philox(vec4u(i / 4u, 0u, input0[0], 0u), vec2u(${seed}u, ${hashString(stream)}u));`,
+        // The top 24 bits, times 2^-24.
+        "    output0[i] = f32(words[3u - i % 4u] >> 8u) * 5.9604644775390625e-8;",
+        "}"
+    ];
+    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
 }

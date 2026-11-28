@@ -428,3 +428,47 @@ test("a model with custom layers, losses and an optimizer of its own loads witho
     assert.ok(Number.isFinite(resumed[0].losses.train[0]));
     await loaded.dispose();
 });
+
+test("dropout draws, and batch normalization's running averages, resume exactly from a checkpoint", async () => {
+    const dataset = makeDataset();
+    const build = () => {
+        const input = new Input({ "shape": [4] });
+        const hidden = new Dense({ "units": 8, "activation": "relu" }).connect(input);
+        const normal = new gw.layers.BatchNormalization({ "momentum": 0.9 }).connect(hidden);
+        const dropped = new gw.layers.Dropout({ "rate": 0.4, "seed": 5 }).connect(normal);
+        const output = new Dense({ "units": 2 }).connect(dropped);
+        return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.02 }) });
+    };
+    const whole = await build();
+    let checkpoint = null;
+    let weights = null;
+    const history = await whole.fit(dataset, {
+        "epochs": 4,
+        "callbacks": {
+            "onEpochEnd": async (epoch) => {
+                if (epoch === 1) {
+                    checkpoint = await exportBytes(whole, { "optimizer": true });
+                    weights = await exportBytes(whole);
+                }
+            }
+        }
+    });
+    // The running averages are weights: a file without the optimizer has them too.
+    const names = splitFile(weights).header.variables.map((entry) => entry.name);
+    assert.ok(names.some((name) => name.endsWith("/movingMean")) && names.some((name) => name.endsWith("/movingVariance")));
+
+    // The same steps draw the same values to drop, so training continues exactly.
+    const resumed = await gw.model.load(checkpoint);
+    assert.deepEqual(await resumed.fit(dataset, { "epochs": 2 }), history.slice(2));
+    assert.deepEqual(await predictValues(resumed, PROBE), await predictValues(whole, PROBE));
+
+    // The draws follow the seed, the position of the layer and the step, not how many layers
+    // the program created before: the same model built again trains the same.
+    const fresh = await build();
+    assert.deepEqual(await fresh.fit(dataset, { "epochs": 4 }), history);
+    // Predictions use the running averages, which the file of weights holds.
+    const loaded = await gw.model.load(weights);
+    const atCheckpoint = await gw.model.load(checkpoint);
+    assert.deepEqual(await predictValues(loaded, PROBE), await predictValues(atCheckpoint, PROBE));
+    await Promise.all([whole, resumed, fresh, loaded, atCheckpoint].map((model) => model.dispose()));
+});

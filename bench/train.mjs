@@ -26,8 +26,10 @@ const TEST_SAMPLES = 2000;
 // Each benchmark: its dataset, the sizes of the hidden Dense layers, and the batch size. A
 // convolutional network also has "filters": before the Dense layers, a 3 x 3 convolution layer
 // with that many filters for each number, each followed by 2 x 2 max pooling. Those two are the
-// networks of the mnist and cifar10 tutorials in examples/image/. Images are classified
-// (accuracy); the housing prices are a regression (mean absolute error).
+// networks of the mnist and cifar10 tutorials in examples/image/, without the batch
+// normalization and dropout that the cifar10 tutorial adds: the benchmarks stay as they were, so
+// that timings can be compared over time. Images are classified (accuracy); the housing prices
+// are a regression (mean absolute error).
 const BENCHMARKS = {
     "mnist": { "dataset": "mnist", "hidden": [128], "batch": 128 },
     "mnist-cnn": { "dataset": "mnist", "filters": [32, 64], "hidden": [64], "batch": 128 },

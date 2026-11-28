@@ -1,5 +1,6 @@
 // Ops that rearrange or measure a tensor without calculating on its values.
 
+import { promote, sameDType } from "../../core/dtype.js";
 import { BATCH } from "../../core/graph/batch.js";
 import { broadcastShapes, formatShape, normalizeAxis, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
@@ -94,4 +95,81 @@ defineOp({
     },
     "dtype": () => "int32",
     "grad": () => [null]
+});
+
+// Joins tensors along an axis. They must agree on their dtype and on every other dimension.
+// The batch dimension cannot be joined: shape rules cannot add batch sizes.
+defineOp({
+    "name": "concat",
+    "inputs": ["values"],
+    "variadic": true,
+    "attrs": { "axis": { "type": "int" } },
+    "args": ["axis"],
+    "shape": (shapes, { axis }) => {
+        const [first] = shapes;
+        const along = normalizeAxis(axis, first.length);
+        let total = 0;
+        for (const shape of shapes) {
+            const fits = shape.length === first.length && shape.every((dimension, index) => index === along || dimension === first[index]);
+            if (!fits) {
+                throw new RangeError(`concat needs shapes that agree except along axis ${axis}, but got ${shapes.map(formatShape).join(", ")}.`);
+            }
+            if (shape[along] === BATCH) {
+                throw new RangeError(`concat cannot join along the batch dimension (axis ${axis} of ${formatShape(shape)}).`);
+            }
+            total += shape[along];
+        }
+        const result = [...first];
+        result[along] = total;
+        return result;
+    },
+    "dtype": (dtypes) => {
+        if (!dtypes.every((dtype) => sameDType(dtype, dtypes[0]))) {
+            throw new TypeError(`concat needs values of one dtype, but got ${dtypes.join(", ")}. Cast them to one first.`);
+        }
+        return dtypes.reduce((a, b) => promote(a, b));
+    },
+    // Each input gets its part of the gradient.
+    "grad": (ops, inputs, outputs, [g], { axis }) => {
+        const along = normalizeAxis(axis, g.shape.length);
+        let start = 0;
+        return inputs.map((input) => {
+            const size = input.shape[along];
+            start += size;
+            return ops.slice(g, axis, start - size, size);
+        });
+    }
+});
+
+// `size` elements of an axis, from `start` on. Not along the batch dimension.
+defineOp({
+    "name": "slice",
+    "inputs": ["x"],
+    "attrs": { "axis": { "type": "int" }, "start": { "type": "int" }, "size": { "type": "int" } },
+    "args": ["axis", "start", "size"],
+    "shape": ([x], { axis, start, size }) => {
+        const along = normalizeAxis(axis, x.length);
+        if (x[along] === BATCH) {
+            throw new RangeError(`slice cannot cut the batch dimension (axis ${axis} of ${formatShape(x)}).`);
+        }
+        if (start < 0 || size < 0 || start + size > x[along]) {
+            throw new RangeError(`slice: ${size} element(s) from ${start} do not fit in axis ${axis} of ${formatShape(x)}, which has ${x[along]}.`);
+        }
+        const result = [...x];
+        result[along] = size;
+        return result;
+    },
+    "dtype": ([x]) => x,
+    // The gradient goes back where the part came from; the rest of x gets zeros.
+    "grad": (ops, [x], outputs, [g], { axis, start, size }) => {
+        const along = normalizeAxis(axis, x.shape.length);
+        const zeros = (count) => {
+            const shape = [...x.shape];
+            shape[along] = count;
+            return ops.broadcastTo(ops.constant(0, [], g.dtype), shape);
+        };
+        const after = x.shape[along] - start - size;
+        const parts = [...(start > 0 ? [zeros(start)] : []), g, ...(after > 0 ? [zeros(after)] : [])];
+        return [parts.length === 1 ? g : ops.concat(parts, axis)];
+    }
 });

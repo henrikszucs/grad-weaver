@@ -30,13 +30,17 @@ import { BATCH } from "../core/graph/batch.js";
 import { createBuilder } from "../core/graph/builder.js";
 import { Graph, SymbolicTensor } from "../core/graph/graph.js";
 import { deserializeGraph, pruneGraphData, serializeGraph } from "../core/graph/serialize.js";
-import { formatShape, sameShape } from "../core/graph/shape.js";
+import { formatShape, sameShape, validateShape } from "../core/graph/shape.js";
+import { requireSeed } from "../core/random.js";
 import { Layer, layerState, sourceReference } from "../layers/layer.js";
 import { Loss } from "../losses/index.js";
 import { Metric, metricState } from "../metrics/index.js";
 import { Optimizer } from "../optimizers/index.js";
 
 export const LEARNING_RATE = "optimizer:learningRate";
+// The graph input that random numbers are drawn for (context.randomUniform): a uint32 scalar,
+// which the model feeds with the number of training steps so far. Created by the first draw.
+export const RANDOM_STEP = "random:step";
 
 // Runs `emit` and returns the "assign" nodes it added to the graph.
 function assignsOf(graph, emit) {
@@ -236,6 +240,24 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
         }
     });
 
+    // The name of each layer node's random streams (context.randomUniform): its own name if it
+    // was given one, its position in the model otherwise, as for the initializers. A node made
+    // by share() draws numbers of its own.
+    const streamNames = new Map(order.map((layer, position) => [layer, layerState(layer).named ? layer.name : `/layer#${position}`]));
+    const randomStep = () => {
+        if (!graph.inputs.has(RANDOM_STEP)) {
+            // An input of the model, not of the layer that happens to draw first.
+            const scope = graph.scope;
+            graph.scope = null;
+            try {
+                ops.input(RANDOM_STEP, [], "uint32");
+            } finally {
+                graph.scope = scope;
+            }
+        }
+        return graph.inputs.get(RANDOM_STEP);
+    };
+
     // One graph input per model input, shared by the training and the inference pass.
     const inputNames = inputs.map((input) => `input:${input.name}`);
     const placeholders = new Map(inputs.map((input, index) => {
@@ -247,15 +269,29 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
     // terms that layers added.
     const forward = (training) => {
         const extraLosses = [];
-        const context = Object.freeze({
-            training,
-            "addLoss": (value) => {
-                if (!(value instanceof SymbolicTensor) || value.shape.length !== 0 || getDType(value.dtype).kind !== "float") {
-                    throw new TypeError("addLoss() takes a scalar float value of the graph.");
-                }
-                extraLosses.push(value);
+        const addLoss = (value) => {
+            if (!(value instanceof SymbolicTensor) || value.shape.length !== 0 || getDType(value.dtype).kind !== "float") {
+                throw new TypeError("addLoss() takes a scalar float value of the graph.");
             }
-        });
+            extraLosses.push(value);
+        };
+        // What a layer's call() gets besides its inputs. Each draw of a layer node is a stream
+        // of its own: "<node>:random0", "<node>:random1", ... in the order of its draws.
+        const contextOf = (layer) => {
+            let draws = 0;
+            return Object.freeze({
+                training,
+                addLoss,
+                "randomUniform": (shape, options = {}) => {
+                    if (options === null || typeof options !== "object") {
+                        throw new TypeError("randomUniform() options must be an object.");
+                    }
+                    const resolved = validateShape(shape, { "allowBatch": true });
+                    const seed = requireSeed(options.seed ?? 0, "The \"seed\" of randomUniform()");
+                    return ops.randomUniform(randomStep(), [...resolved], seed, `${streamNames.get(layer)}:random${draws++}`);
+                }
+            });
+        };
         const results = new Map();
         for (const layer of order) {
             const state = layerState(layer);
@@ -294,7 +330,7 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
             graph.scope = layer.name;
             let produced;
             try {
-                produced = layer.call(layerInputs, ops, context);
+                produced = layer.call(layerInputs, ops, contextOf(layer));
             } finally {
                 graph.scope = null;
             }

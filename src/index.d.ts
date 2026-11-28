@@ -460,6 +460,35 @@ export namespace ops {
          */
         conv2dKernelGradient(x: SymbolicTensor, gradient: SymbolicTensor, size: [number, number], strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
         /**
+         * Rows of `x` picked by integer indices: x is [rows, ...row], without the batch
+         * dimension (a table, such as the vectors of an Embedding), and the result is
+         * [...indices, ...row]. An index that names no row (negative, or not below the number of
+         * rows) gives zeros: a GPU cannot report it, so no backend does. The gradient with
+         * respect to x is scatterAdd.
+         */
+        gather(x: SymbolicTensor, indices: SymbolicTensor): SymbolicTensor;
+        /**
+         * A tensor of `rows` rows, each the sum of the rows of `values` whose index names it:
+         * values is [...indices, ...row] and the result [rows, ...row]. An index that names no
+         * row adds nothing. The gradient of gather, and the other way around.
+         */
+        scatterAdd(indices: SymbolicTensor, values: SymbolicTensor, rows: number): SymbolicTensor;
+        /**
+         * Joins tensors of one dtype along an axis. They must agree on every other dimension;
+         * the batch dimension cannot be joined.
+         */
+        concat(values: SymbolicTensor[], axis: number): SymbolicTensor;
+        /** `size` elements of an axis, from `start` on. Not along the batch dimension. */
+        slice(x: SymbolicTensor, axis: number, start: number, size: number): SymbolicTensor;
+        /**
+         * Numbers uniform in [0, 1) as float32, of `shape` (which may hold BATCH): multiples of
+         * 2^-24 from the counter-based generator Philox4x32-10. They are a pure function of the
+         * seed (default 0), the stream (a name, default ""), the step and their position, so
+         * every backend draws the same numbers. `step` is a uint32 scalar. A layer draws with
+         * `context.randomUniform()`, which supplies the step and a stream of its own.
+         */
+        randomUniform(step: SymbolicTensor, shape: (number | typeof BATCH)[], seed?: number, stream?: string): SymbolicTensor;
+        /**
          * Probabilities along an axis (default: the last), which add up to 1: exp(x) divided by
          * the sum of exp(x). Made of other ops; it subtracts the largest value first, so exp()
          * cannot overflow.
@@ -523,7 +552,20 @@ export namespace initializers {
     }
 
     export class Zeros extends Initializer {}
+    export class Ones extends Initializer {}
     export class HeNormal extends Initializer {}
+
+    export interface RandomUniformOptions extends InitializerOptions {
+        /** Default -0.05. */
+        min?: number;
+        /** Default 0.05. */
+        max?: number;
+    }
+
+    /** Uniform between `min` and `max`: what an Embedding starts with. */
+    export class RandomUniform extends Initializer {
+        constructor(options?: RandomUniformOptions);
+    }
 }
 
 export namespace layers {
@@ -558,6 +600,16 @@ export namespace layers {
          * model's `losses`, one per output.
          */
         addLoss(value: ops.SymbolicTensor): void;
+        /**
+         * Random numbers uniform in [0, 1), float32, of `shape` (which may hold ops.BATCH), new
+         * in every training step: the model feeds the number of steps it has trained, so a model
+         * resumed from a checkpoint draws what it would have drawn. Each call draws from a
+         * stream of its own, named after the layer (its name if it was given one, its position
+         * in the model otherwise) and the order of the calls. The same seed (default 0) gives
+         * the same numbers on every backend. `evaluate()` and `predict()` draw the numbers of
+         * the next training step.
+         */
+        randomUniform(shape: (number | typeof ops.BATCH)[], options?: { seed?: number }): ops.SymbolicTensor;
     }
 
     /**
@@ -667,6 +719,102 @@ export namespace layers {
 
     /** The largest value of each channel over the whole image: [batch, channels]. */
     export class GlobalMaxPooling2D extends Layer {}
+
+    export interface DropoutOptions extends LayerOptions {
+        /** The share of values set to zero while the model trains, from 0 up to, but not including, 1. */
+        rate: number;
+        /** Default 0. */
+        seed?: number;
+    }
+
+    /**
+     * While the model trains, sets a share of its input (`rate`) to zero and scales the rest up
+     * by 1 / (1 - rate), so that sums keep their expected size; otherwise it passes its input
+     * through. Which values it drops follows the seed, the layer, the training step and the
+     * position of each value: the same on every backend, and again after a checkpoint is
+     * resumed.
+     */
+    export class Dropout extends Layer {
+        constructor(options: DropoutOptions);
+    }
+
+    export interface BatchNormalizationOptions extends LayerOptions {
+        /** The axis of the features, counting the batch dimension as axis 0. Default -1. */
+        axis?: number;
+        /** How much of the running averages each training step keeps. Default 0.99. */
+        momentum?: number;
+        /** Added to the variance, so that a feature that does not vary is not divided by zero. Default 0.001. */
+        epsilon?: number;
+        /** Shift by a trained beta. Default true. */
+        center?: boolean;
+        /** Scale by a trained gamma. Default true. */
+        scale?: boolean;
+    }
+
+    /**
+     * Normalizes each feature (an axis, by default the last: the channels of an image) to mean 0
+     * and variance 1, then scales and shifts it by trained amounts. While the model trains, the
+     * mean and variance are those of the batch, and running averages of them are kept, which
+     * are saved with the weights. Otherwise the averages are used, so that the result for a
+     * sample does not depend on the rest of its batch.
+     */
+    export class BatchNormalization extends Layer {
+        constructor(options?: BatchNormalizationOptions);
+    }
+
+    export interface LayerNormalizationOptions extends LayerOptions {
+        /**
+         * The axis or axes to normalize over, counting the batch dimension as axis 0. Default
+         * -1. The trained scale and shift have one value per element of those axes.
+         */
+        axis?: number | number[];
+        /** Added to the variance. Default 0.001. */
+        epsilon?: number;
+        /** Shift by a trained beta. Default true. */
+        center?: boolean;
+        /** Scale by a trained gamma. Default true. */
+        scale?: boolean;
+    }
+
+    /**
+     * Normalizes each sample over its features to mean 0 and variance 1, then scales and shifts
+     * each feature by trained amounts. It does not depend on the rest of the batch, so it trains
+     * and predicts alike.
+     */
+    export class LayerNormalization extends Layer {
+        constructor(options?: LayerNormalizationOptions);
+    }
+
+    export interface EmbeddingOptions extends LayerOptions {
+        /** The number of rows: indices go from 0 to inputDim - 1. */
+        inputDim: number;
+        /** The length of each vector. */
+        outputDim: number;
+        /** Default: RandomUniform (from -0.05 to 0.05). */
+        embeddingsInitializer?: initializers.Initializer;
+    }
+
+    /**
+     * Turns integer indices into trained vectors: index i gives row i of a table of `inputDim`
+     * rows of `outputDim` numbers. An input [batch, ...] gives [batch, ..., outputDim]. Float
+     * inputs are converted to int32 first; an index outside 0 to inputDim - 1 gives zeros.
+     */
+    export class Embedding extends Layer {
+        constructor(options: EmbeddingOptions);
+    }
+
+    export interface ConcatenateOptions extends LayerOptions {
+        /** Counting the batch dimension as axis 0, which cannot be joined. Default -1. */
+        axis?: number;
+    }
+
+    /**
+     * Joins its inputs (two or more) along an axis. They must agree on every other dimension;
+     * inputs of different dtypes are converted to one that holds them all.
+     */
+    export class Concatenate extends Layer {
+        constructor(options?: ConcatenateOptions);
+    }
 }
 
 export namespace losses {

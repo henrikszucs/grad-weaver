@@ -16,8 +16,8 @@ import { Tensor } from "./core/tensor.js";
 import { Dataset } from "./data/dataset.js";
 import { Codebook, DType, Float, Integer } from "./dtypes/index.js";
 import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } from "./errors.js";
-import { HeNormal, Initializer, Zeros } from "./initializers/index.js";
-import { AveragePooling2D, Conv2D, Dense, Flatten, GlobalAveragePooling2D, GlobalMaxPooling2D, Input, Layer, MaxPooling2D } from "./layers/index.js";
+import { HeNormal, Initializer, Ones, RandomUniform, Zeros } from "./initializers/index.js";
+import { AveragePooling2D, BatchNormalization, Concatenate, Conv2D, Dense, Dropout, Embedding, Flatten, GlobalAveragePooling2D, GlobalMaxPooling2D, Input, Layer, LayerNormalization, MaxPooling2D } from "./layers/index.js";
 import { BinaryCrossEntropy, Loss, MeanSquaredError, SoftmaxCrossEntropy } from "./losses/index.js";
 import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR } from "./metrics/index.js";
 import { create, load, Model } from "./model/index.js";
@@ -31,8 +31,11 @@ export const data = { Tensor, Dataset };
 export const dtypes = { DType, Integer, Float, Codebook, "list": listDTypes };
 export const ops = { BATCH };
 export const activations = { "define": activationRegistry.define };
-export const initializers = { Initializer, Zeros, HeNormal };
-export const layers = { Layer, Input, Flatten, Dense, Conv2D, MaxPooling2D, AveragePooling2D, GlobalAveragePooling2D, GlobalMaxPooling2D };
+export const initializers = { Initializer, Zeros, Ones, HeNormal, RandomUniform };
+export const layers = {
+    Layer, Input, Flatten, Dense, Conv2D, MaxPooling2D, AveragePooling2D, GlobalAveragePooling2D, GlobalMaxPooling2D,
+    Dropout, BatchNormalization, LayerNormalization, Embedding, Concatenate
+};
 export const losses = { Loss, MeanSquaredError, SoftmaxCrossEntropy, BinaryCrossEntropy };
 export const metrics = { Metric, PSNR, CategoricalAccuracy, BinaryAccuracy, MeanAbsoluteError };
 export const optimizers = { Optimizer, Adam };

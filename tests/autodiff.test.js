@@ -247,3 +247,27 @@ test("pooling as the layers build it: windows of their own axes, then reduced", 
     // The largest over the batch too, whose size is only known when the graph runs.
     await checkGradients([image], (ops, x) => ops.reduceSum(ops.mul(ops.reduceMax(x, [0, 2]), ops.reduceMax(x, [0, 2]))));
 });
+
+test("gather, scatterAdd, concat and slice", async () => {
+    // Index 2 is picked twice, -1 names no row, and row 1 of three is never picked.
+    const indices = (ops) => ops.constant([2, 0, 2, -1], [4], "int32");
+    const table = [spread(6, 6), [3, 2]];
+    const rows = [spread(8, 7), [4, 2]];
+    const squares = (ops, value) => ops.reduceSum(ops.mul(value, value));
+    await checkGradients([table, rows], (ops, x, w) => ops.reduceSum(ops.mul(ops.gather(x, indices(ops)), w)));
+    await checkGradients([table], (ops, x) => squares(ops, ops.gather(x, indices(ops))));
+    await checkGradients([rows], (ops, values) => squares(ops, ops.scatterAdd(indices(ops), values, 3)));
+    await checkGradients([A, B], (ops, a, b) => squares(ops, ops.concat([a, ops.mul(b, b), a], 1)));
+    await checkGradients([[...A, [BATCH, 3]]], (ops, a) => {
+        const middle = ops.slice(a, 1, 1, 1);
+        return ops.reduceSum(ops.mul(ops.concat([middle, ops.slice(a, -1, 0, 2)], -1), ops.exp(ops.slice(a, 1, 0, 3))));
+    });
+});
+
+test("random numbers pass no gradient: dropout's gradient is its mask", async () => {
+    await checkGradients([A], (ops, a) => {
+        const draws = ops.randomUniform(ops.constant(3, [], "uint32"), [2, 3], 1, "drop");
+        const kept = ops.select(ops.greater(0.5, draws), 0, ops.mul(a, 2));
+        return ops.reduceSum(ops.mul(kept, a));
+    });
+});

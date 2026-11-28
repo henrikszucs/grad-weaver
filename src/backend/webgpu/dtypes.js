@@ -225,7 +225,7 @@ export function storageDTypeOf(dtype, target) {
  * the GPU cannot calculate it exactly (it then runs on the host).
  */
 // The ops whose results are long sums of products or values.
-const LONG_SUMS = new Set(["matmul", "reduceSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient"]);
+const LONG_SUMS = new Set(["matmul", "reduceSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd"]);
 
 export function supports(op, dtype) {
     const found = layoutOf(dtype);
@@ -233,8 +233,8 @@ export function supports(op, dtype) {
         return null;
     }
     if (found.rounding?.kind === "clamp") {
-        // Saturating integers: a sum of many (matmul, reduceSum, the convolutions) can wrap in
-        // i32, and so can a product of wide ones.
+        // Saturating integers: a sum of many (matmul, reduceSum, the convolutions, scatterAdd)
+        // can wrap in i32, and so can a product of wide ones.
         if (LONG_SUMS.has(op) || (op === "mul" && found.rounding.bits > PACKED_INT_PRODUCT_BITS)) {
             return null;
         }

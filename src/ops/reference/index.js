@@ -13,6 +13,7 @@
 import "../definitions/index.js";
 import { castValues, getDType } from "../../core/dtype.js";
 import { normalizeAxes, normalizeAxis, sizeOf } from "../../core/graph/shape.js";
+import { hashString, philox } from "../../core/random.js";
 import { convolved } from "../definitions/conv.js";
 import { transposeAxes } from "../definitions/shape.js";
 import { broadcastMap, offsetMap, stridesOf, wrapsAt32Bits } from "./util.js";
@@ -345,6 +346,96 @@ defineReferenceKernel("conv2dKernelGradient", ([x, gradient], attrs, output) => 
                     result[index++] = sum;
                 }
             }
+        }
+    }
+    return result;
+});
+
+// --- Gathering and joining --------------------------------------------------------------------
+
+// An index that names no row picks zeros (gather) and adds nothing (scatterAdd).
+defineReferenceKernel("gather", ([x, indices], attrs, output) => {
+    const rows = x.shape[0];
+    const width = sizeOf(x.shape.slice(1));
+    const result = allocate(output);
+    for (let i = 0; i < indices.data.length; i++) {
+        const row = indices.data[i];
+        if (row >= 0 && row < rows) {
+            for (let j = 0; j < width; j++) {
+                result[i * width + j] = x.data[row * width + j];
+            }
+        } else {
+            result.fill(0, i * width, (i + 1) * width);
+        }
+    }
+    return result;
+});
+
+// Summed in double precision in the order of the indices, then rounded once when stored.
+defineReferenceKernel("scatterAdd", ([indices, values], { rows }, output) => {
+    const width = sizeOf(values.shape.slice(indices.shape.length));
+    const sums = new Float64Array(rows * width);
+    const wrapped = wrapsAt32Bits(output.dtype);
+    for (let i = 0; i < indices.data.length; i++) {
+        const row = indices.data[i];
+        if (!(row >= 0 && row < rows)) {
+            continue;
+        }
+        for (let j = 0; j < width; j++) {
+            const at = row * width + j;
+            sums[at] = wrapped ? (sums[at] + values.data[i * width + j]) | 0 : sums[at] + values.data[i * width + j];
+        }
+    }
+    const result = allocate(output);
+    result.set(sums);
+    return result;
+});
+
+defineReferenceKernel("concat", (inputs, { axis }, output) => {
+    const along = normalizeAxis(axis, output.shape.length);
+    const outer = sizeOf(output.shape.slice(0, along));
+    const inner = sizeOf(output.shape.slice(along + 1));
+    const total = output.shape[along] * inner;
+    const result = allocate(output);
+    let offset = 0;
+    for (const input of inputs) {
+        const part = input.shape[along] * inner;
+        for (let o = 0; o < outer; o++) {
+            for (let k = 0; k < part; k++) {
+                result[o * total + offset + k] = input.data[o * part + k];
+            }
+        }
+        offset += part;
+    }
+    return result;
+});
+
+defineReferenceKernel("slice", ([x], { axis, start, size }, output) => {
+    const along = normalizeAxis(axis, x.shape.length);
+    const outer = sizeOf(x.shape.slice(0, along));
+    const inner = sizeOf(x.shape.slice(along + 1));
+    const whole = x.shape[along] * inner;
+    const part = size * inner;
+    const result = allocate(output);
+    for (let o = 0; o < outer; o++) {
+        for (let k = 0; k < part; k++) {
+            result[o * part + k] = x.data[o * whole + start * inner + k];
+        }
+    }
+    return result;
+});
+
+// --- Random numbers ---------------------------------------------------------------------------
+
+// See the definition in ops/definitions/random.js for the order of the numbers.
+defineReferenceKernel("randomUniform", ([step], { seed, stream }, output) => {
+    const result = allocate(output);
+    const key = [seed, hashString(stream)];
+    const counter = step.data[0];
+    for (let block = 0; block * 4 < result.length; block++) {
+        const words = philox([block >>> 0, Math.floor(block / 2 ** 32) >>> 0, counter, 0], key);
+        for (let word = 0; word < 4 && block * 4 + word < result.length; word++) {
+            result[block * 4 + word] = (words[3 - word] >>> 8) * 2 ** -24;
         }
     }
     return result;

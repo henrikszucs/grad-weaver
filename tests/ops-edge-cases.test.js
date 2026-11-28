@@ -226,7 +226,13 @@ function everyOp() {
     const back = ops.conv2dTranspose(convolved, kernel, [2, 3], [1, 1], "same");
     const kernelGradient = ops.conv2dKernelGradient(image, convolved, [2, 2], [1, 1], "same");
     const convolutions = ops.add(ops.reduceSum(back), ops.reduceSum(kernelGradient));
-    return { graph, "outputs": [ops.add(total, size), special, convolutions] };
+    // Gathering and joining, and random numbers.
+    const indices = ops.cast(ops.mul(flat, 3), "int32");
+    const picked = ops.gather(ops.constant([1, 2, 3, 4, 5, 6], [3, 2]), indices);
+    const joined = ops.slice(ops.concat([flat, ops.neg(flat)], 1), 1, 3, 6);
+    const draws = ops.randomUniform(ops.input("step", [], "uint32"), [BATCH, 2], 3, "every op");
+    const gathered = ops.add(ops.add(ops.reduceSum(ops.scatterAdd(indices, picked, 3)), ops.reduceSum(joined)), ops.reduceSum(draws));
+    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered] };
 }
 
 test("every op and attribute type survives a round trip", async () => {
@@ -238,7 +244,7 @@ test("every op and attribute type survives a round trip", async () => {
     assert.equal(hashGraph(restored), hashGraph(graph));
     assert.equal(restored.getVariable("weights").trainable, false);
 
-    const feeds = { "x": [Array.from({ "length": 12 }, (_, index) => index / 7 - 0.5), [2, 2, 3]] };
+    const feeds = { "x": [Array.from({ "length": 12 }, (_, index) => index / 7 - 0.5), [2, 2, 3]], "step": [[3], [], "uint32"] };
     const restoredOutputs = outputs.map((output) => restored.nodes[output.node.id].outputs[0]);
     const expected = await evaluate(graph, outputs, { feeds });
     assert.deepEqual(await evaluate(restored, restoredOutputs, { feeds }), expected);

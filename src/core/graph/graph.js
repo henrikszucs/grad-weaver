@@ -78,12 +78,14 @@ export class Graph {
     // older version of the op, for graphs that were saved with it; default: the newest.
     addNode(opName, inputs = [], attrs = {}, version = undefined) {
         const op = getOp(opName, version);
-        if (inputs.length !== op.inputs.length) {
-            throw new TypeError(`Op "${op.name}" takes ${op.inputs.length} input(s) (${op.inputs.join(", ")}), but got ${inputs.length}.`);
+        if (op.variadic ? inputs.length === 0 : inputs.length !== op.inputs.length) {
+            const expected = op.variadic ? "one or more inputs" : `${op.inputs.length} input(s) (${op.inputs.join(", ")})`;
+            throw new TypeError(`Op "${op.name}" takes ${expected}, but got ${inputs.length}.`);
         }
         inputs.forEach((input, index) => {
             if (!(input instanceof SymbolicTensor) || input.graph !== this) {
-                throw new TypeError(`Op "${op.name}": input "${op.inputs[index]}" is not a value of this graph.`);
+                const name = op.variadic ? `${op.inputs[0]}[${index}]` : op.inputs[index];
+                throw new TypeError(`Op "${op.name}": input "${name}" is not a value of this graph.`);
             }
         });
 

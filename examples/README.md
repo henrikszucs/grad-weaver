@@ -4,7 +4,7 @@ Tutorials for GradWeaver, grouped by category. Build the library first (`npm run
 
 Each category is a folder with a README and one folder per task. A task can belong to two categories: the MNIST digits are an image task and a classification task. It is stored once, in the folder of its kind of data (image, video, NLP) or, for plain numbers, of its kind of task (classification, regression), and the README of every category it belongs to lists it.
 
-The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, the Palmer penguins), which come from the repository's [datasets/](../datasets/) folder: `npm install` fills it, and a tutorial downloads what is missing. The other tasks make up their data from a seed, so they need no download and print the same results on every run. Most train on the CPU (the `"js"` backend), which is the fastest for small networks; MNIST and CIFAR-10 use a GPU where there is one. All use only what GradWeaver has today (Dense and convolution layers, pooling, and the op builder), and say where a layer that is still planned would do better.
+The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, the Palmer penguins), which come from the repository's [datasets/](../datasets/) folder: `npm install` fills it, and a tutorial downloads what is missing. The other tasks make up their data from a seed, so they need no download and print the same results on every run. Most train on the CPU (the `"js"` backend), which is the fastest for small networks; MNIST and CIFAR-10 use a GPU where there is one. All use only what GradWeaver has today: Dense and convolution layers, pooling, dropout, normalization, embeddings, and the op builder.
 
 ## Categories
 
@@ -26,13 +26,13 @@ The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, t
 | [05-distributed/](getting-started/05-distributed/) | Getting started | training with a GPU on another machine or in another process (planned API) |
 | [06-platforms/](getting-started/06-platforms/) | Getting started | the same model in Node.js, Bun, Deno, browsers and Electron |
 | [image/mnist/](image/mnist/) | Image, Classification | handwritten digits: a convolutional network, a real dataset, training on the GPU, looking at the mistakes |
-| [image/cifar10/](image/cifar10/) | Image, Classification | colour photos: a convolutional network, scaling each colour, overfitting |
+| [image/cifar10/](image/cifar10/) | Image, Classification | colour photos: a convolutional network, scaling each colour, batch normalization and dropout, overfitting |
 | [image/shapes/](image/shapes/) | Image, Classification | drawn shapes: images as input, without a download |
 | [image/denoising/](image/denoising/) | Image, Regression | a small network slid over an image, new noise in every epoch, PSNR, a blur to beat |
 | [video/motion/](video/motion/) | Video, Classification | clips as input, why one frame is not enough |
 | [video/slow-motion/](video/slow-motion/) | Video, Regression | making up the frame between two frames, two simple methods to beat |
 | [nlp/sentiment/](nlp/sentiment/) | NLP, Classification | text to numbers, a bag of words with word pairs, binary cross-entropy |
-| [nlp/text-generation/](nlp/text-generation/) | NLP | characters as input, writing with a trained network, temperature |
+| [nlp/text-generation/](nlp/text-generation/) | NLP | characters as input, an Embedding layer, writing with a trained network, temperature |
 | [classification/iris/](classification/iris/) | Classification | the classic first dataset: a CSV file, a fair test set, scaling, a confusion matrix |
 | [classification/penguins/](classification/penguins/) | Classification | preparing real data: incomplete rows, one-hot encoding, different units |
 | [classification/spirals/](classification/spirals/) | Classification | softmax cross-entropy and accuracy explained, a map of what the network learned |

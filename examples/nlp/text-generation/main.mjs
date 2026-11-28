@@ -49,20 +49,15 @@ const random = randomNumbers(9);
 const characters = [...new Set(TEXT)].sort();
 console.log(`${TEXT.length} characters of text, ${characters.length} different ones`);
 
-// One-hot: each character of the context becomes a row of numbers, with a 1 at the
-// character's number and 0 everywhere else.
+// The numbers of the characters of a context, as int32: the network looks each one up.
 function encode(context) {
-    const values = new Float32Array(CONTEXT * characters.length);
-    [...context].forEach((character, position) => {
-        values[position * characters.length + characters.indexOf(character)] = 1;
-    });
-    return values;
+    return Int32Array.from(context, (character) => characters.indexOf(character));
 }
 
-// A sample is the CONTEXT characters before a place in the text, [CONTEXT, characters], and
-// the answer is the character at that place, one-hot.
+// A sample is the numbers of the CONTEXT characters before a place in the text, and the answer
+// is the character at that place, one-hot: a 1 at its number and 0 everywhere else.
 const dataset = new gw.data.Dataset(async (end) => ({
-    "x": new gw.data.Tensor(encode(TEXT.slice(end - CONTEXT, end)), [CONTEXT, characters.length]),
+    "x": new gw.data.Tensor(encode(TEXT.slice(end - CONTEXT, end)), [CONTEXT], { "dtype": "int32" }),
     "y": new gw.data.Tensor(characters.map((character) => (character === TEXT[end] ? 1 : 0)), [characters.length])
 }), { "batch": 32, "shuffle": true });
 for (let end = CONTEXT; end < TEXT.length; end++) {
@@ -71,10 +66,14 @@ for (let end = CONTEXT; end < TEXT.length; end++) {
 
 // --- The network ----------------------------------------------------------------------------
 
-// One score per character. The first Dense layer has weights for every character at every
-// place of the context, so it learns which letters go together where.
-const input = new gw.layers.Input({ "shape": [CONTEXT, characters.length] });
-const flat = new gw.layers.Flatten().connect(input);
+// An Embedding layer turns each character's number into a vector of 16 numbers, one row of a
+// table it learns. Characters that are used alike (two vowels, say) end up with similar rows,
+// so what the network learns about one helps with the other. The rows of the context are put
+// side by side, and a Dense layer learns which characters go together where. One score per
+// character comes out.
+const input = new gw.layers.Input({ "shape": [CONTEXT], "dtype": "int32" });
+const embedded = new gw.layers.Embedding({ "inputDim": characters.length, "outputDim": 16 }).connect(input);
+const flat = new gw.layers.Flatten().connect(embedded);
 const hidden = new gw.layers.Dense({ "units": 96, "activation": "relu" }).connect(flat);
 const scores = new gw.layers.Dense({ "units": characters.length }).connect(hidden);
 
@@ -95,7 +94,7 @@ const model = await gw.model.create({
 async function write(start, length, temperature) {
     let text = start;
     for (let i = 0; i < length; i++) {
-        using batch = new gw.data.Tensor(encode(text.slice(-CONTEXT)), [1, CONTEXT, characters.length]);
+        using batch = new gw.data.Tensor(encode(text.slice(-CONTEXT)), [1, CONTEXT], { "dtype": "int32" });
         using output = await model.predict(batch);
         const weights = Array.from(await output.data(), (score) => score / temperature);
         const largest = Math.max(...weights);

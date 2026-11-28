@@ -604,6 +604,104 @@ add("softmax cross-entropy, binary cross-entropy and their metrics train on the 
     await gw.backend.removeResource(gpu);
 });
 
+add("gathering and joining: gather, scatterAdd, concat and slice, over dtypes and bad indices", async ({ device, plain }) => {
+    const random = new Random(10, "gathering");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 4);
+    for (const target of [device, plain]) {
+        for (const dtype of ["float32", "int32", "uint8", "int8", "float16", "fp8_e4m3", "bool", "int4"]) {
+            const { graph, ops } = newGraph();
+            const table = ops.input("table", [6, 3], dtype);
+            // Indices that name no row: negative, and not below the number of rows.
+            const indices = ops.input("indices", [BATCH, 4], "int32");
+            const small = ops.input("small", [BATCH, 4], "uint16");
+            const values = ops.input("values", [BATCH, 4, 3], dtype);
+            const x = ops.input("x", [BATCH, 5], dtype);
+            const fetches = [
+                ops.gather(table, indices),
+                ops.gather(table, small),
+                ops.scatterAdd(indices, values, 6),
+                ops.scatterAdd(small, values, 6),
+                ops.concat([x, ops.slice(x, 1, 1, 3), x], -1),
+                ops.slice(x, 1, 2, 3)
+            ];
+            await compare(target, graph, { fetches }, {
+                "table": [numbers(18), [6, 3], dtype],
+                "indices": [[5, -1, 0, 6, 2, 2, 7, -3], [2, 4], "int32"],
+                "small": [[0, 1, 5, 9, 3, 3, 3, 4], [2, 4], "uint16"],
+                "values": [numbers(24), [2, 4, 3], dtype],
+                "x": [numbers(10), [2, 5], dtype]
+            }, { "tolerance": stepOf });
+        }
+    }
+    // A concat of more inputs than a kernel can bind copies one input at a time.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2]);
+    const many = Array.from({ "length": device.maxBindings + 3 }, (_, index) => ops.add(x, index));
+    const results = await compare(device, graph, { "fetches": [ops.concat(many, 1)] }, { "x": [[1, 2, 3, 4], [2, 2]] }, { "exact": true });
+    check(results[0].length === 4 * many.length, "every input is in the result");
+    check(kernelsOf(device, graph, { "fetches": [ops.concat(many, 1)] }).nodes.some((node) => node.kernel === "webgpu.concat.copy"), "the concat runs on the GPU");
+});
+
+add("random numbers on the GPU are bit for bit the host's, for any step, seed and stream", async ({ device }) => {
+    for (const [step, seed, stream] of [[0, 0, ""], [1, 7, "drop"], [2 ** 32 - 1, 2 ** 32 - 1, "/layer#12:random3"]]) {
+        const { graph, ops } = newGraph();
+        ops.input("x", [BATCH, 3]);
+        const counter = ops.input("step", [], "uint32");
+        const fetches = [ops.randomUniform(counter, [BATCH, 1001], seed, stream), ops.randomUniform(counter, [3, 7], seed, `${stream}!`)];
+        await compare(device, graph, { fetches }, { "x": [new Array(15).fill(0), [5, 3]], "step": [[step], [], "uint32"] }, { "exact": true });
+        check(kernelsOf(device, graph, { fetches }, 5).nodes.some((node) => node.kernel === "webgpu.randomUniform.philox"), "the numbers are drawn on the GPU");
+    }
+});
+
+add("dropout, normalization, an embedding and a concatenation train on the GPU as on the CPU", async () => {
+    const random = new Random(12, "tokens");
+    const samples = Array.from({ "length": 60 }, () => {
+        const tokens = Array.from({ "length": 4 }, () => random.below(9));
+        const numbers = Array.from({ "length": 3 }, () => random.normal());
+        return { tokens, numbers, "label": (tokens[0] + tokens[1]) % 2 === 0 ? [1, 0] : [0, 1] };
+    });
+    const train = async (resource) => {
+        const tokens = new gw.layers.Input({ "shape": [4], "dtype": "int32" });
+        const numbers = new gw.layers.Input({ "shape": [3] });
+        const embedded = new gw.layers.Flatten().connect(new gw.layers.Embedding({ "inputDim": 8, "outputDim": 3, "embeddingsInitializer": new gw.initializers.RandomUniform({ "seed": 1 }) }).connect(tokens));
+        const joined = new gw.layers.Concatenate().connect(embedded, numbers);
+        const hidden = new gw.layers.Dense({ "units": 12, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(joined);
+        const normal = new gw.layers.BatchNormalization().connect(hidden);
+        const dropped = new gw.layers.Dropout({ "rate": 0.3 }).connect(normal);
+        const scores = new gw.layers.Dense({ "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 3 }) }).connect(new gw.layers.LayerNormalization().connect(dropped));
+        const model = await gw.model.create({
+            "inputs": [tokens, numbers],
+            "outputs": [scores],
+            "losses": [new gw.losses.SoftmaxCrossEntropy()],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async (sample) => ({
+            "x": [new Tensor(sample.tokens, [4], { "dtype": "int32" }), new Tensor(sample.numbers, [3])],
+            "y": new Tensor(sample.label, [2])
+        }), { "batch": 12 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 4 });
+        return { model, history };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    // The same values are dropped on both: otherwise the losses would differ far more.
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `loss of epoch ${index}`);
+    });
+    const kernels = new Set(trained.model.plan().nodes.map((node) => node.kernel));
+    for (const name of ["webgpu.randomUniform.philox", "webgpu.gather.rows", "webgpu.scatterAdd.direct", "webgpu.concat.copy", "webgpu.slice.copy"]) {
+        check(kernels.has(name), `${name} runs on the GPU`);
+    }
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
 add("transpose and broadcastTo", async ({ device }) => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [2, 3, 4]);

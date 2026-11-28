@@ -340,3 +340,89 @@ test("conv2dTranspose and conv2dKernelGradient are the adjoints of conv2d", asyn
         assertClose([dot(x[0], back.values), dot(kernel[0], kernelGradient.values)], [expected, expected], 1e-12);
     }
 });
+
+test("gather: rows by index, zeros for an index that names no row, any dtype", async () => {
+    const table = [[1, 2, 3, 4, 5, 6], [3, 2]];
+    const picked = await compute([table, [[2, 0, 2, -1, 3, 1], [2, 3], "int32"]], (ops, x, indices) => ops.gather(x, indices));
+    assert.deepEqual(picked.shape, [2, 3, 2]);
+    assert.deepEqual(picked.values, [5, 6, 1, 2, 5, 6, 0, 0, 0, 0, 3, 4]);
+    const bytes = await compute([[[10, 20, 30], [3], "uint8"], [[2, 2, 0], [3], "uint16"]], (ops, x, indices) => ops.gather(x, indices));
+    assert.equal(bytes.dtype, "uint8");
+    assert.deepEqual(bytes.values, [30, 30, 10]);
+    // Rows of a 3-D table, and a scalar index.
+    const blocks = await compute([[[1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2]], [[1], [], "int8"]], (ops, x, indices) => ops.gather(x, indices));
+    assert.deepEqual(blocks, { "shape": [2, 2], "dtype": "float32", "values": [5, 6, 7, 8] });
+    const narrow = await compute([[[0.3, 2.7], [2], "fp8_e4m3"], [[1, 0, 1], [3], "int32"]], (ops, x, indices) => ops.gather(x, indices));
+    assert.deepEqual(narrow.values, [2.75, 0.3125, 2.75]);
+});
+
+test("scatterAdd: rows added up in the order of the indices, ints wrapping at 32 bits", async () => {
+    const values = [[1, 2, 3, 4, 5, 6, 7, 8], [4, 2]];
+    const sums = await compute([[[2, 0, 2, 5], [4], "int32"], values], (ops, indices, x) => ops.scatterAdd(indices, x, 3));
+    assert.deepEqual(sums, { "shape": [3, 2], "dtype": "float32", "values": [3, 4, 0, 0, 6, 8] });
+    const counted = await compute([[[1, 1, -1, 0], [2, 2], "int8"], [[1, 0, 1, 1], [2, 2], "bool"]], (ops, indices, flags) => ops.scatterAdd(indices, flags, 2));
+    assert.deepEqual(counted, { "shape": [2], "dtype": "int32", "values": [1, 1] });
+    const wrapped = await compute([[[0, 0], [2], "uint8"], [[2 ** 31 - 1, 5], [2], "int32"]], (ops, indices, x) => ops.scatterAdd(indices, x, 1));
+    assert.deepEqual(wrapped.values, [-(2 ** 31) + 4]);
+    // NaN spreads only to its own row.
+    const special = await compute([[[0, 1, 1], [3], "int32"], [[NaN, 1, -0], [3]]], (ops, indices, x) => ops.scatterAdd(indices, x, 2));
+    assert.ok(Number.isNaN(special.values[0]));
+    assert.equal(special.values[1], 1);
+});
+
+test("gather and scatterAdd are adjoint: <gather(x, i), y> = <x, scatterAdd(i, y)>", async () => {
+    const random = new Random(3, "adjoint");
+    const x = Array.from({ "length": 12 }, () => random.normal());
+    const indices = Array.from({ "length": 10 }, () => random.below(6) - 1);
+    const y = Array.from({ "length": 30 }, () => random.normal());
+    const picked = await compute([[x, [4, 3]], [indices, [10], "int32"]], (ops, table, at) => ops.gather(table, at));
+    const summed = await compute([[indices, [10], "int32"], [y, [10, 3]]], (ops, at, rows) => ops.scatterAdd(at, rows, 4));
+    const left = picked.values.reduce((sum, value, index) => sum + value * y[index], 0);
+    const right = summed.values.reduce((sum, value, index) => sum + value * x[index], 0);
+    assert.ok(Math.abs(left - right) < 1e-5 * Math.max(1, Math.abs(left)), `${left} != ${right}`);
+});
+
+test("concat and slice: along any axis but the batch, and back", async () => {
+    const a = [[1, 2, 3, 4, 5, 6], [2, 3]];
+    const b = [[7, 8, 9, 10], [2, 2]];
+    const joined = await compute([a, b], (ops, x, y) => ops.concat([x, y], 1));
+    assert.deepEqual(joined, { "shape": [2, 5], "dtype": "float32", "values": [1, 2, 3, 7, 8, 4, 5, 6, 9, 10] });
+    const stacked = await compute([a, [[0, 0, 0], [1, 3]], a], (ops, x, zeros, y) => ops.concat([x, zeros, y], 0));
+    assert.deepEqual(stacked.values, [1, 2, 3, 4, 5, 6, 0, 0, 0, 1, 2, 3, 4, 5, 6]);
+    const cut = await compute([a], (ops, x) => ops.slice(x, -1, 1, 2));
+    assert.deepEqual(cut, { "shape": [2, 2], "dtype": "float32", "values": [2, 3, 5, 6] });
+    const rows = await compute([[[1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2], "int16"]], (ops, x) => ops.slice(x, 1, 1, 1));
+    assert.deepEqual(rows, { "shape": [2, 1, 2], "dtype": "int16", "values": [3, 4, 7, 8] });
+    // Joining the parts of a slice gives the tensor back, bit for bit (signed zeros and NaN too).
+    const special = [[-0, NaN, Infinity, 1, -1, 0], [3, 2]];
+    const parts = await compute([special], (ops, x) => ops.concat([ops.slice(x, 0, 0, 1), ops.slice(x, 0, 1, 2)], 0));
+    assert.deepEqual(parts.values, [-0, NaN, Infinity, 1, -1, 0]);
+});
+
+test("randomUniform: the stream of a Random with the step in the counter, in [0, 1)", async () => {
+    const draw = async (step, shape, seed, stream) => (await compute([[[step], [], "uint32"]], (ops, s) => ops.randomUniform(s, shape, seed, stream))).values;
+    // At step 0, the top 24 bits of what new Random(seed, stream) hands out, in order.
+    const random = new Random(7, "a/stream");
+    const expected = Array.from({ "length": 11 }, () => (random.uint32() >>> 8) * 2 ** -24);
+    assert.deepEqual(await draw(0, [11], 7, "a/stream"), expected);
+    // The shape only arranges them.
+    assert.deepEqual(await draw(0, [1, 11], 7, "a/stream"), expected);
+    // Another step, seed or stream draws other numbers; the same ones draw the same.
+    const first = await draw(5, [1000], 7, "a/stream");
+    assert.deepEqual(await draw(5, [1000], 7, "a/stream"), first);
+    for (const other of [await draw(6, [1000], 7, "a/stream"), await draw(5, [1000], 8, "a/stream"), await draw(5, [1000], 7, "b/stream")]) {
+        assert.ok(other.filter((value, index) => value === first[index]).length < 5);
+    }
+    // Uniform in [0, 1), and multiples of 2^-24.
+    const many = await draw(1, [20000], 0, "");
+    assert.ok(many.every((value) => value >= 0 && value < 1 && Number.isInteger(value * 2 ** 24)));
+    const mean = many.reduce((sum, value) => sum + value, 0) / many.length;
+    assert.ok(Math.abs(mean - 0.5) < 0.01, `mean ${mean}`);
+    assert.ok(Math.abs(many.filter((value) => value < 0.25).length / many.length - 0.25) < 0.01);
+    // A batch dimension takes its size from the step that runs.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2]);
+    const draws = ops.randomUniform(ops.input("step", [], "uint32"), [...x.shape]);
+    const [result] = await evaluate(graph, [draws], { "feeds": { "x": [[1, 2, 3, 4, 5, 6], [3, 2]], "step": [[0], [], "uint32"] } });
+    assert.deepEqual(result.shape, [3, 2]);
+});

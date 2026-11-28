@@ -11,7 +11,7 @@ import { BATCHES, Dataset } from "../data/dataset.js";
 import { CompileError, notImplemented as notYet, ResourceLostError } from "../errors.js";
 import { optimizerFromSettings, optimizerSettings } from "../optimizers/index.js";
 import { VERSION } from "../version.js";
-import { buildModel, checkLoadOptions, LEARNING_RATE, rebuildModel, saveParts } from "./build.js";
+import { buildModel, checkLoadOptions, LEARNING_RATE, RANDOM_STEP, rebuildModel, saveParts } from "./build.js";
 import { MODEL_FILE, openModelFile, writeModelFile } from "./file.js";
 
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
@@ -423,7 +423,18 @@ export class Model {
     // Resolves to the step's results (a step on a GPU runs asynchronously).
     async #run(executable, options) {
         this.#requireResource();
-        return executable.run(options);
+        if (options.feeds === undefined || !this.#built.graph.inputs.has(RANDOM_STEP)) {
+            return executable.run(options);
+        }
+        // Random numbers (Dropout) are drawn for the number of training steps so far: each
+        // training step draws new ones, and a model resumed from a checkpoint draws what it
+        // would have drawn.
+        const step = new Tensor([this.#step % 2 ** 32], [], { "dtype": "uint32" });
+        try {
+            return await executable.run({ ...options, "feeds": { ...options.feeds, [RANDOM_STEP]: step } });
+        } finally {
+            step.dispose();
+        }
     }
 
     // One pass over a dataset: an epoch of training, or an evaluation.

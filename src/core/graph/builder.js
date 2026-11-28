@@ -58,10 +58,15 @@ export function createBuilder(graph) {
 }
 
 function emit(graph, builder, op, args) {
-    const inputs = args.slice(0, op.inputs.length);
-    const positional = args.slice(op.inputs.length);
+    // A variadic op (concat) takes its inputs as one array.
+    if (op.variadic && !Array.isArray(args[0])) {
+        throw new TypeError(`Op "${op.name}" takes its inputs as an array: ops.${op.name}([a, b, ...]${op.args.length > 0 ? ", ..." : ""}).`);
+    }
+    const inputCount = op.variadic ? 1 : op.inputs.length;
+    const inputs = op.variadic ? [...args[0]] : args.slice(0, inputCount);
+    const positional = args.slice(inputCount);
     if (positional.length > op.args.length) {
-        throw new TypeError(`Op "${op.name}" takes at most ${op.inputs.length + op.args.length} argument(s), but got ${args.length}.`);
+        throw new TypeError(`Op "${op.name}" takes at most ${inputCount + op.args.length} argument(s), but got ${args.length}.`);
     }
 
     if (op.scalars) {

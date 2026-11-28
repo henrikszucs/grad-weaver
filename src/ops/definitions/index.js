@@ -6,3 +6,5 @@ import "./shape.js";
 import "./linalg.js";
 import "./reduce.js";
 import "./conv.js";
+import "./gather.js";
+import "./random.js";
