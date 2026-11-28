@@ -283,8 +283,22 @@ function featureAxis(layer, axis, rank) {
     return along;
 }
 
-// The value of a normalization layer's dtype that statistics are calculated in.
-const statisticsDType = (dtype) => (getDType(dtype).kind === "float" ? dtype : "float32");
+// What a normalization layer calculates on: its input in a native float (float16, float32 or
+// float64), which the normalize op needs; integers and narrow floats become float32.
+function normalizable(ops, x) {
+    const { kind, packed } = getDType(x.dtype);
+    return kind === "float" && !packed ? x : ops.cast(x, "float32");
+}
+
+// A variable of a normalization layer in the dtype it calculates in, or a constant if the layer
+// has none (center or scale turned off). `shape` makes it broadcast along the right axes.
+function parameterOf(ops, variable, fallback, dtype, shape) {
+    if (!variable) {
+        return ops.constant(fallback, [], dtype);
+    }
+    const value = ops.read(variable);
+    return ops.reshape(value.dtype === dtype ? value : ops.cast(value, dtype), shape);
+}
 
 /**
  * Normalizes each feature (an axis, by default the last: the channels of an image) to mean 0
@@ -334,36 +348,27 @@ export class BatchNormalization extends Layer {
     }
 
     call([x], ops, context) {
+        const input = normalizable(ops, x);
+        const { dtype } = input;
         const rank = x.shape.length;
         const along = featureAxis(this, this.axis, rank);
         // A value per feature, shaped to broadcast along the feature axis.
-        const spread = (value) => (along === rank - 1 ? value : ops.reshape(value, [x.shape[along], ...new Array(rank - 1 - along).fill(1)]));
-        const dtype = statisticsDType(x.dtype);
-        let mean;
-        let variance;
+        const perFeature = [x.shape[along], ...new Array(rank - 1 - along).fill(1)];
+        const scale = parameterOf(ops, this.gamma, 1, dtype, perFeature);
+        const offset = parameterOf(ops, this.beta, 0, dtype, perFeature);
         if (context.training) {
             const others = x.shape.map((_, axis) => axis).filter((axis) => axis !== along);
-            mean = ops.reduceMean(x, others);
-            const centred = ops.sub(x, spread(mean));
-            variance = ops.reduceMean(ops.mul(centred, centred), others);
-            // The running averages, updated when the step ends.
-            for (const [variable, value] of [[this.movingMean, mean], [this.movingVariance, variance]]) {
+            // The running averages of the statistics of the batch, updated when the step ends.
+            for (const [variable, value] of [[this.movingMean, ops.reduceMean(input, others)], [this.movingVariance, ops.variance(input, others)]]) {
                 const kept = ops.mul(ops.read(variable), this.momentum);
                 const updated = ops.add(kept, ops.mul(ops.cast(ops.stopGradient(value), variable.dtype), 1 - this.momentum));
                 ops.assign(variable, updated.dtype === variable.dtype ? updated : ops.cast(updated, variable.dtype));
             }
-        } else {
-            mean = ops.cast(ops.read(this.movingMean), dtype);
-            variance = ops.cast(ops.read(this.movingVariance), dtype);
+            return ops.normalize(input, scale, offset, others, this.epsilon);
         }
-        let result = ops.div(ops.sub(x, spread(mean)), spread(ops.sqrt(ops.add(variance, this.epsilon))));
-        if (this.gamma) {
-            result = ops.mul(result, spread(ops.read(this.gamma)));
-        }
-        if (this.beta) {
-            result = ops.add(result, spread(ops.read(this.beta)));
-        }
-        return result;
+        const average = (variable) => ops.reshape(ops.cast(ops.read(variable), dtype), perFeature);
+        const deviation = ops.sqrt(ops.add(average(this.movingVariance), this.epsilon));
+        return ops.add(ops.mul(ops.div(ops.sub(input, average(this.movingMean)), deviation), scale), offset);
     }
 }
 
@@ -416,21 +421,13 @@ export class LayerNormalization extends Layer {
     }
 
     call([x], ops) {
+        const input = normalizable(ops, x);
         const axes = this.axesOf(x.shape.length);
         // Gamma and beta, shaped to broadcast over the other axes.
         const kept = x.shape.slice(1).map((dimension, index) => (axes.includes(index + 1) ? dimension : 1));
-        const spread = (variable) => ops.reshape(ops.read(variable), kept);
-        const mean = ops.reduceMean(x, axes, true);
-        const centred = ops.sub(x, mean);
-        const variance = ops.reduceMean(ops.mul(centred, centred), axes, true);
-        let result = ops.div(centred, ops.sqrt(ops.add(variance, this.epsilon)));
-        if (this.gamma) {
-            result = ops.mul(result, spread(this.gamma));
-        }
-        if (this.beta) {
-            result = ops.add(result, spread(this.beta));
-        }
-        return result;
+        const scale = parameterOf(ops, this.gamma, 1, input.dtype, kept);
+        const offset = parameterOf(ops, this.beta, 0, input.dtype, kept);
+        return ops.normalize(input, scale, offset, axes, this.epsilon);
     }
 }
 

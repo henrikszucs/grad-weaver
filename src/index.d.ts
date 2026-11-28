@@ -396,7 +396,16 @@ export namespace ops {
      */
     export type Operand = SymbolicTensor | number;
 
-    /** Emits ops into the graph. More ops are added as the op catalog grows. */
+    /**
+     * Emits ops into the graph. More ops are added as the op catalog grows.
+     *
+     * Some ops are composite: defined by the simpler ops they are made of (their decomposition),
+     * which is what they compute. A backend runs one with a kernel of its own where it has one
+     * (faster, and keeping no values of the decomposition for the backward pass); elsewhere the
+     * compiler runs the decomposition instead. Their kernels give the decomposition's results:
+     * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
+     * sigmoid, variance, normalize and normalizeGrad.
+     */
     export interface OpBuilder {
         constant(value: number | number[] | TypedArray, shape?: Shape, dtype?: DTypeLike): SymbolicTensor;
         read(variable: Variable): SymbolicTensor;
@@ -490,14 +499,32 @@ export namespace ops {
         randomUniform(step: SymbolicTensor, shape: (number | typeof BATCH)[], seed?: number, stream?: string): SymbolicTensor;
         /**
          * Probabilities along an axis (default: the last), which add up to 1: exp(x) divided by
-         * the sum of exp(x). Made of other ops; it subtracts the largest value first, so exp()
-         * cannot overflow.
+         * the sum of exp(x). Composite; it subtracts the largest value first, so exp() cannot
+         * overflow.
          */
         softmax(x: SymbolicTensor, axis?: number): SymbolicTensor;
-        /** The log of softmax, calculated without taking the log of 0. Made of other ops. */
+        /** The log of softmax, calculated without taking the log of 0. Composite. */
         logSoftmax(x: SymbolicTensor, axis?: number): SymbolicTensor;
-        /** 1 / (1 + exp(-x)), written so that it cannot overflow. Made of other ops. */
+        /** 1 / (1 + exp(-x)), written so that it cannot overflow. Composite. */
         sigmoid(x: SymbolicTensor): SymbolicTensor;
+        /**
+         * The mean of the squared distances from the mean over some axes (default: all):
+         * calculated in two passes, which stays accurate. Composite.
+         */
+        variance(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /**
+         * (x - mean) / sqrt(variance + epsilon), the statistics over `axes` (each group of the
+         * other axes gets its own), then times `scale` plus `offset`, which broadcast to x. The
+         * work of batch and layer normalization. x, scale and offset are float16, float32 or
+         * float64, all of one dtype. `epsilon` defaults to 0.001. Composite; its gradient
+         * keeps nothing of the size of x but x itself.
+         */
+        normalize(x: SymbolicTensor, scale: SymbolicTensor, offset: SymbolicTensor, axes: number[], epsilon?: number): SymbolicTensor;
+        /**
+         * The gradient of normalize with respect to x, given the gradient of its result and the
+         * mean and variance of x over `axes` (broadcast to x). Composite.
+         */
+        normalizeGrad(x: SymbolicTensor, scale: SymbolicTensor, gradient: SymbolicTensor, mean: SymbolicTensor, variance: SymbolicTensor, axes: number[], epsilon?: number): SymbolicTensor;
     }
 }
 

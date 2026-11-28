@@ -8,3 +8,4 @@ import "./reduce.js";
 import "./conv.js";
 import "./gather.js";
 import "./random.js";
+import "./composite.js";

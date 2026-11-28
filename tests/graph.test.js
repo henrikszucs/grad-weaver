@@ -18,13 +18,15 @@ const MILESTONE_OPS = [
     "reduceSum", "reduceMean"
 ];
 
-test("every op of the milestone is defined, and has a reference kernel", () => {
+test("every op of the milestone is defined; each has a reference kernel or else a decomposition", () => {
     const defined = listOps().map((op) => op.name);
     for (const name of MILESTONE_OPS) {
         assert.ok(defined.includes(name), `op "${name}" is not defined`);
     }
-    for (const name of defined.filter((op) => !STATE_OPS.includes(op))) {
-        assert.ok(hasReferenceKernel(name), `op "${name}" has no reference kernel`);
+    // A primitive op has a reference kernel. A composite op has a decomposition and no reference
+    // kernel: its decomposition is the reference, so that lowering it changes no result.
+    for (const op of listOps().filter((each) => !STATE_OPS.includes(each.name))) {
+        assert.notEqual(hasReferenceKernel(op.name), op.decompose !== null, `op "${op.name}" needs a reference kernel or else a decomposition`);
     }
 });
 
@@ -313,4 +315,43 @@ test("randomUniform: the shape it is given, float32, and a uint32 scalar step", 
     assert.throws(() => ops.randomUniform(ops.input("signed", [], "int32"), [2]), /takes the step as uint32, not int32/);
     assert.throws(() => ops.randomUniform(step, [2], 2 ** 32), /seed of randomUniform must be an integer from 0 to 4294967295/);
     assert.throws(() => ops.randomUniform(step, [BATCH, BATCH]), /more than one batch dimension/);
+});
+
+test("composite ops: their shapes and dtypes are those of their decompositions", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4, 3]);
+    assert.deepEqual(ops.softmax(x).shape, [BATCH, 4, 3]);
+    assert.equal(ops.logSoftmax(ops.input("ints", [2, 3], "int8"), 0).dtype, "float32");
+    assert.equal(ops.sigmoid(ops.input("half", [3], "float16")).dtype, "float16");
+    assert.deepEqual(ops.variance(x, [0, 1]).shape, [3]);
+    assert.deepEqual(ops.variance(x, [0, 1], true).shape, [1, 1, 3]);
+    assert.equal(ops.variance(ops.input("bytes", [5], "uint8")).dtype, "float32");
+    const scale = ops.input("scale", [3]);
+    const normalized = ops.normalize(x, scale, scale, [0, 1]);
+    assert.deepEqual(normalized.shape, [BATCH, 4, 3]);
+    assert.deepEqual(normalized.node.attrs, { "axes": [0, 1], "epsilon": 1e-3 });
+    assert.equal(ops.normalize(x, scale, scale, [-1], 0).node.attrs.epsilon, 0);
+    const statistics = ops.input("statistics", [1, 1, 3]);
+    assert.deepEqual(ops.normalizeGrad(x, scale, x, statistics, statistics, [0, 1], 1e-5).shape, [BATCH, 4, 3]);
+    // The decompositions are what these ops compute.
+    for (const name of ["softmax", "logSoftmax", "sigmoid", "variance", "normalize", "normalizeGrad"]) {
+        assert.equal(typeof getOp(name).decompose, "function", name);
+        assert.equal(hasReferenceKernel(name), false, name);
+    }
+    assert.equal(getOp("sigmoid").elementwise, true);
+});
+
+test("normalize and normalizeGrad refuse what they cannot use", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4, 3]);
+    const scale = ops.input("scale", [3]);
+    assert.throws(() => ops.normalize(ops.input("ints", [2, 3], "int32"), ops.input("intScale", [3], "int32"), ops.input("intOffset", [3], "int32"), [0]), /takes float16, float32 or float64, not int32\. Cast to float32 first/);
+    assert.throws(() => ops.normalize(ops.cast(x, "fp8_e4m3"), ops.input("narrowScale", [3], "fp8_e4m3"), ops.input("narrowOffset", [3], "fp8_e4m3"), [0]), /not fp8_e4m3/);
+    assert.throws(() => ops.normalize(x, ops.cast(scale, "float16"), scale, [0]), /one dtype, but got float32, float16, float32/);
+    assert.throws(() => ops.normalize(x, ops.input("wide", [4]), scale, [0]), /the scale, \[4\], does not broadcast to the shape of x, \[batch, 4, 3\]/);
+    assert.throws(() => ops.normalize(x, scale, ops.input("tall", [2, 4, 3]), [0]), /the offset, \[2, 4, 3\], does not broadcast/);
+    assert.throws(() => ops.normalize(x, scale, scale, [0], -1), /epsilon must be at least 0, not -1/);
+    assert.throws(() => ops.normalize(x, scale, scale, [3]), /out of range/);
+    assert.throws(() => ops.normalize(x, scale, scale, [0], NaN), /attribute "epsilon" must be of type number/);
+    assert.throws(() => ops.normalizeGrad(x, scale, ops.input("short", [BATCH, 4, 2]), scale, scale, [0]), /the gradient, \[batch, 4, 2\], must have the shape of x/);
 });

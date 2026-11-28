@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { gradients } from "../src/core/compiler/autodiff.js";
 import { BATCH } from "../src/core/graph/batch.js";
 import { BinaryCrossEntropy, SoftmaxCrossEntropy } from "../src/losses/index.js";
-import { getOp, listOps } from "../src/ops/registry.js";
+import { defineOp, getOp, listOps } from "../src/ops/registry.js";
 import { assertClose, evaluate, newGraph } from "./helpers.js";
 
 /**
@@ -48,10 +48,10 @@ const ROW = [[0.6, -1.4, 2.5], [3]];
 const COLUMN = [[1.3, -0.7], [2, 1]];
 const POSITIVE = [[0.5, 1.2, 2.0, 0.7, 3.3, 1.5], [2, 3]];
 
-test("every op that takes inputs has a gradient rule", () => {
+test("every op that takes inputs has a gradient rule, or a decomposition to differentiate", () => {
     for (const op of listOps()) {
         if (op.inputs.length > 0 && op.name !== "assign") {
-            assert.equal(typeof getOp(op.name).grad, "function", `op "${op.name}"`);
+            assert.ok(typeof getOp(op.name).grad === "function" || typeof getOp(op.name).decompose === "function", `op "${op.name}"`);
         }
     }
 });
@@ -269,5 +269,41 @@ test("random numbers pass no gradient: dropout's gradient is its mask", async ()
         const draws = ops.randomUniform(ops.constant(3, [], "uint32"), [2, 3], 1, "drop");
         const kept = ops.select(ops.greater(0.5, draws), 0, ops.mul(a, 2));
         return ops.reduceSum(ops.mul(kept, a));
+    });
+});
+
+test("variance, normalize and normalizeGrad", async () => {
+    const image = [spread(24, 8), [2, 2, 3, 2], [BATCH, 2, 3, 2]];
+    const perChannel = [spread(2, 9), [2]];
+    const squares = (ops, value) => ops.reduceSum(ops.mul(value, value));
+    const weights = (ops) => ops.constant(spread(12, 10), [2, 3, 2], "float64");
+    await checkGradients([image], (ops, x) => squares(ops, ops.variance(x, [0, 1, 2])));
+    await checkGradients([image], (ops, x) => squares(ops, ops.variance(x, [3], true)));
+    // As batch normalization uses it: over every axis but the channels.
+    await checkGradients([image, perChannel, perChannel], (ops, x, scale, offset) => ops.reduceSum(ops.mul(ops.normalize(x, scale, offset, [0, 1, 2], 1e-3), weights(ops))));
+    // As layer normalization uses it: over the features of each sample, with a scale per element.
+    const perElement = [spread(6, 11), [3, 2]];
+    await checkGradients([image, perElement, perElement], (ops, x, scale, offset) => ops.reduceSum(ops.mul(ops.normalize(x, scale, offset, [2, 3], 1e-3), weights(ops))));
+    // normalizeGrad has no gradient rule: it is differentiated through its decomposition.
+    await checkGradients([image, perChannel, [spread(24, 12), [2, 2, 3, 2], [BATCH, 2, 3, 2]]], (ops, x, scale, g) => {
+        const mean = ops.reduceMean(x, [0, 1, 2], true);
+        return squares(ops, ops.normalizeGrad(x, scale, g, mean, ops.variance(x, [0, 1, 2], true), [0, 1, 2], 1e-3));
+    });
+});
+
+defineOp({
+    "name": "testCube",
+    "inputs": ["x"],
+    "shape": ([x]) => x,
+    "dtype": ([x]) => x,
+    "decompose": (ops, [x]) => ops.mul(x, ops.mul(x, x))
+});
+
+test("a composite op without a gradient rule is differentiated through its decomposition", async () => {
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.testCube(a), a)));
+    // Its second derivative too: the gradient of the gradient.
+    await checkGradients([A], (ops, a) => {
+        const [first] = gradients(ops.testCube(a).graph, ops, ops.reduceSum(ops.testCube(a)), [a]);
+        return ops.reduceSum(ops.mul(first, first));
     });
 });

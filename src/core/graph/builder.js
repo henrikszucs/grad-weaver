@@ -34,26 +34,6 @@ export function createBuilder(graph) {
         graph.addNode("assign", [value], { "variable": variableName(variable) });
     };
 
-    // Made of other ops, so that every backend runs them and autodiff differentiates them.
-    // Softmax subtracts the largest value along the axis first, which changes nothing in the
-    // result but keeps exp() from overflowing; that shift needs no gradient.
-    const shifted = (x, axis) => builder.sub(x, builder.stopGradient(builder.reduceMax(x, [axis], true)));
-    builder.softmax = (x, axis = -1) => {
-        const exps = builder.exp(shifted(x, axis));
-        return builder.div(exps, builder.reduceSum(exps, [axis], true));
-    };
-    builder.logSoftmax = (x, axis = -1) => {
-        const centred = shifted(x, axis);
-        return builder.sub(centred, builder.log(builder.reduceSum(builder.exp(centred), [axis], true)));
-    };
-    // 1 / (1 + exp(-x)), written with exp(-|x|), which is at most 1: neither branch can
-    // overflow, so neither gives the gradient an Infinity or a NaN.
-    builder.sigmoid = (x) => {
-        const small = builder.exp(builder.neg(builder.abs(x)));
-        const sum = builder.add(small, 1);
-        return builder.select(builder.greater(x, 0), builder.div(1, sum), builder.div(small, sum));
-    };
-
     return Object.freeze(builder);
 }
 

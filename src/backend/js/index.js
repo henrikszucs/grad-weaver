@@ -10,6 +10,7 @@ import { getReferenceKernel, hasReferenceKernel } from "../../ops/reference/inde
 import { wrapsAt32Bits } from "../../ops/reference/util.js";
 import { registerGenerator, registerKernel } from "../kernels.js";
 import { canEmit, canGenerate, emitElementwise } from "./emit.js";
+import "./composite.js";
 
 // A "js" device is this process's memory. Buffers are ArrayBuffers.
 class JsDevice {

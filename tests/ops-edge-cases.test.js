@@ -232,7 +232,13 @@ function everyOp() {
     const joined = ops.slice(ops.concat([flat, ops.neg(flat)], 1), 1, 3, 6);
     const draws = ops.randomUniform(ops.input("step", [], "uint32"), [BATCH, 2], 3, "every op");
     const gathered = ops.add(ops.add(ops.reduceSum(ops.scatterAdd(indices, picked, 3)), ops.reduceSum(joined)), ops.reduceSum(draws));
-    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered] };
+    // The composite ops.
+    const one = ops.constant(1, [], "float32");
+    const normal = ops.normalize(flat, ops.constant(2, [], "float32"), one, [1], 0.01);
+    const backward = ops.normalizeGrad(flat, one, normal, ops.reduceMean(flat, [1], true), ops.variance(flat, [1], true), [1]);
+    const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward]
+        .map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
+    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites] };
 }
 
 test("every op and attribute type survives a round trip", async () => {

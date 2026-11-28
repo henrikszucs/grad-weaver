@@ -426,3 +426,25 @@ test("randomUniform: the stream of a Random with the step in the counter, in [0,
     const [result] = await evaluate(graph, [draws], { "feeds": { "x": [[1, 2, 3, 4, 5, 6], [3, 2]], "step": [[0], [], "uint32"] } });
     assert.deepEqual(result.shape, [3, 2]);
 });
+
+test("variance, normalize and normalizeGrad: the values of their decompositions", async () => {
+    const square = [[1, 2, 3, 4], [2, 2]];
+    // Per column: [1, 3] and [2, 4], both of variance 1; over everything: 1.25.
+    assert.deepEqual((await compute([square], (ops, x) => ops.variance(x, [0]))).values, [1, 1]);
+    assert.deepEqual((await compute([square], (ops, x) => ops.variance(x))).values, [1.25]);
+    // Each column to mean 0 and variance 1, then times [2, 1] plus [0, 10].
+    const normalized = await compute([square, [[2, 1], [2]], [[0, 10], [2]]], (ops, x, scale, offset) => ops.normalize(x, scale, offset, [0], 0));
+    assert.deepEqual(normalized.values, [-2, 9, 2, 11]);
+    // The gradient of normalize for x = [0, 1, 5] (mean 2, variance 14 / 3) and a gradient of
+    // [1, 0, 0]: sqrt(3 / 14) * [8, -10, 2] / 21, which adds up to 0, as the normalized values
+    // do not change when x moves as a whole.
+    const gradient = await compute([[[0, 1, 5], [3]], [[1, 0, 0], [3]]], (ops, x, g) => {
+        const one = ops.constant(1, [], "float32");
+        return ops.normalizeGrad(x, one, g, ops.reduceMean(x, [0], true), ops.variance(x, [0], true), [0], 0);
+    });
+    const r = Math.sqrt(3 / 14);
+    assertClose(gradient.values, [8 * r / 21, -10 * r / 21, 2 * r / 21]);
+    // A group whose elements are all equal: epsilon keeps the division finite.
+    const flat = await compute([[[3, 3, 3, 3], [4]]], (ops, x) => ops.normalize(x, ops.constant(1, [], "float32"), ops.constant(0, [], "float32"), [0]));
+    assert.deepEqual(flat.values, [0, 0, 0, 0]);
+});

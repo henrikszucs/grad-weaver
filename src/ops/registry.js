@@ -14,6 +14,7 @@ const isInteger = Number.isInteger;
 // saved and hashed.
 const ATTRIBUTE_TYPES = {
     "int": (value) => isInteger(value),
+    "number": (value) => typeof value === "number" && Number.isFinite(value),
     "bool": (value) => typeof value === "boolean",
     "string": (value) => typeof value === "string",
     "dtype": (value) => hasDType(value),
@@ -40,6 +41,11 @@ const ATTRIBUTE_TYPES = {
  * - dtype(inputDTypes, attrs, graph): output dtype name (an array unless there is exactly one output)
  * - grad(ops, inputs, outputs, outputGradients, attrs): emits the ops for the gradient of each
  *   input (null where none flows). It may use the op's inputs and outputs, nothing from inside.
+ * - decompose(ops, inputs, attrs): for a composite op, emits the simpler ops it is made of and
+ *   returns its output (an array of them for several). The decomposition is what the op
+ *   computes: the interpreter runs it, and a backend without a kernel of its own for the op
+ *   runs it instead (see "lowering" in core/compiler/program.js). A composite op without
+ *   `grad` is differentiated through its decomposition.
  */
 export function defineOp(definition) {
     const {
@@ -55,7 +61,8 @@ export function defineOp(definition) {
         passthrough = false,
         shape,
         dtype,
-        grad = null
+        grad = null,
+        decompose = null
     } = definition;
 
     if (typeof name !== "string" || name === "") {
@@ -66,6 +73,9 @@ export function defineOp(definition) {
     }
     if (typeof shape !== "function" || typeof dtype !== "function") {
         throw new TypeError(`Op "${name}": "shape" and "dtype" rules are required.`);
+    }
+    if (decompose !== null && typeof decompose !== "function") {
+        throw new TypeError(`Op "${name}": "decompose" must be a function.`);
     }
     if (variadic && inputs.length !== 1) {
         throw new TypeError(`Op "${name}": a variadic op names its inputs once.`);
@@ -98,7 +108,8 @@ export function defineOp(definition) {
         passthrough,
         shape,
         dtype,
-        grad
+        grad,
+        decompose
     });
     versions.set(version, op);
     registry.set(name, versions);

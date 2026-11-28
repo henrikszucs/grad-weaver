@@ -9,6 +9,7 @@
 // host's rules exactly; the value it rounds may differ as float32 results do. Tests compare
 // with tolerances.
 
+import { getDType } from "../../core/dtype.js";
 import { sameShape, sizeOf } from "../../core/graph/shape.js";
 import { stridesOf } from "../../ops/reference/util.js";
 import { bitsOf, layoutOf, supports } from "./dtypes.js";
@@ -139,6 +140,16 @@ const MAX_F32 = [
     "}"
 ].join("\n");
 
+// 1 / (1 + exp(-x)) as the decomposition of sigmoid writes it (ops/definitions/composite.js):
+// with exp(-|x|), which is at most 1, so that neither branch overflows.
+const SIGMOID_F32 = [
+    "fn sigmoidF32(x: f32) -> f32 {",
+    "    let small = exp(-abs(x));",
+    "    let sum = small + 1.0;",
+    "    return select(small / sum, 1.0 / sum, x > 0.0);",
+    "}"
+].join("\n");
+
 /**
  * Builds one compute shader for a device. It knows how the device holds each dtype (see
  * dtypes.js), declares the buffers, and collects the helper functions that rounding to narrow
@@ -212,6 +223,11 @@ export class Shader {
                 return `${this.#helpers.get(dtype).name}(${expression})`;
             }
         }
+    }
+
+    // The sigmoid of an f32 value.
+    sigmoid(expression) {
+        return `${this.#helper("sigmoidF32", "sigmoidF32", SIGMOID_F32)}(${expression})`;
     }
 
     // The larger of two values of a compute type; for f32, as Math.max finds it.
@@ -382,8 +398,14 @@ const EXPRESSION = {
     "log": ([a], dtype, shader) => `log(${operand(shader, a, dtype)})`,
     "select": ([condition, a, b], dtype, shader) => `select(${operand(shader, b, dtype)}, ${operand(shader, a, dtype)}, ${condition.name} != 0u)`,
     // Rounds by itself (see Shader.convert()).
-    "cast": ([a], dtype, shader) => shader.convert(a.name, a.dtype, dtype)
+    "cast": ([a], dtype, shader) => shader.convert(a.name, a.dtype, dtype),
+    // A composite op: calculated in f32 and rounded once, which is within the precision promised
+    // on a GPU of its decomposition, which rounds each step.
+    "sigmoid": ([a], dtype, shader) => shader.sigmoid(operand(shader, a, dtype))
 };
+
+// Composite ops whose expression holds only where every operand has the result's dtype.
+const SAME_DTYPE = new Set(["sigmoid"]);
 
 // Ops whose expression is already a value of the result's dtype.
 const ROUNDED = new Set(["greater", "cast"]);
@@ -396,9 +418,11 @@ function operand(shader, { name, dtype }, resultDType) {
 // whose result the GPU can calculate exactly (see supports() in dtypes.js).
 export function canEmit(instruction, program) {
     const { values } = program;
+    const dtype = values[instruction.output].dtype;
     return Object.hasOwn(EXPRESSION, instruction.op)
-        && supports(instruction.op, values[instruction.output].dtype) !== null
-        && instruction.inputs.every((input) => layoutOf(values[input].dtype) !== null);
+        && supports(instruction.op, dtype) !== null
+        && instruction.inputs.every((input) => layoutOf(values[input].dtype) !== null)
+        && (!SAME_DTYPE.has(instruction.op) || (getDType(dtype).kind === "float" && instruction.inputs.every((input) => values[input].dtype === dtype)));
 }
 
 /**

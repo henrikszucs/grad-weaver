@@ -102,18 +102,19 @@ export class Executable {
         this.#device = device;
         this.#overrides = kernels;
         this.#resource = resource;
-        const program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) });
         // Fusion needs a backend that can generate kernels, in a runtime that allows it.
         const generatorOf = (name) => {
             const generator = getGenerator(name);
             return fusion && generator?.canGenerate() ? generator : null;
         };
         this.#generator = generatorOf(backend);
+        const hostMemory = device.hostMemory !== false;
+        this.#hostBackend = hostMemory ? backend : HOST_BACKEND;
+        this.#hostDevice = hostMemory ? device : HOST_DEVICE;
+        this.#hostGenerator = hostMemory ? this.#generator : generatorOf(HOST_BACKEND);
+        const program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) }, { "lower": (description) => !this.#keepsComposite(description) });
         const forced = (instruction) => Object.hasOwn(kernels, instruction.op);
-        if (device.hostMemory === false) {
-            this.#hostBackend = HOST_BACKEND;
-            this.#hostDevice = HOST_DEVICE;
-            this.#hostGenerator = generatorOf(HOST_BACKEND);
+        if (!hostMemory) {
             const where = this.#placeOnDevice(program);
             this.#where = where;
             const canFuse = (instruction) => {
@@ -125,9 +126,6 @@ export class Executable {
                 "limitOf": (key) => (key === DEVICE ? device.maxBindings : Infinity)
             });
         } else {
-            this.#hostBackend = backend;
-            this.#hostDevice = device;
-            this.#hostGenerator = this.#generator;
             const canFuse = (instruction) => this.#generator.canEmit(instruction, program) && !forced(instruction);
             this.#program = this.#generator ? fuse(program, canFuse) : program;
         }
@@ -142,6 +140,35 @@ export class Executable {
      */
     get notes() {
         return this.#notes.map((note) => ({ ...note }));
+    }
+
+    /**
+     * True if a composite op is kept as it is rather than lowered to its decomposition: where its
+     * work can run, there is a kernel of its own for it, or generated code for an element-wise
+     * one. A kernel of a composite op works in one dtype, so every input must have the result's.
+     * On a device with memory of its own the host must be able to run it too, because placement
+     * may put it there. An op with a kernel forced by name is kept.
+     * - description: { op, attrs, inputs: [{ shape, dtype }], output: { shape, dtype } }
+     */
+    #keepsComposite(description) {
+        const { op, inputs, output } = description;
+        if (Object.hasOwn(this.#overrides, op)) {
+            return true;
+        }
+        if (!inputs.every((input) => input.dtype === output.dtype)) {
+            return false;
+        }
+        const sides = [[this.#backend, this.#device, this.#generator]];
+        if (this.#device.hostMemory === false) {
+            sides.push([HOST_BACKEND, HOST_DEVICE, this.#hostGenerator]);
+        }
+        // The op as a program of one instruction, for an emitter to look at.
+        const values = [...inputs, output];
+        const instruction = { op, "attrs": description.attrs, "inputs": inputs.map((_, index) => index), "output": inputs.length };
+        return sides.every(([backend, device, generator]) => {
+            const kernel = listKernels(backend, op).some((each) => kernelUsable(each, output.dtype, device) && (each.supports === null || each.supports(description, device)));
+            return kernel || (getOp(op).elementwise && generator !== null && generator.canEmit(instruction, { values }));
+        });
     }
 
     // True if the device can run an instruction: it holds every value, and has a general kernel.
@@ -876,9 +903,21 @@ export class Executable {
                     "output": { "shape": shapeOf(output), "dtype": values[output].dtype }
                 };
                 const kernel = selectKernel(node, backend, target, this.#overrides);
-                const { run } = kernel.create(node, target);
+                const { run, scratch = 0 } = kernel.create(node, target);
                 const inputs = unit.inputs.map((input) => records[input]);
-                steps.push(location === HOST ? hostStep(run, inputs, records[output]) : () => run(inputs, records[output]));
+                if (location === HOST) {
+                    steps.push(hostStep(run, inputs, records[output]));
+                } else {
+                    // Memory a device kernel asks for, of its own (partial sums, say): kept with
+                    // the plan, which counts it, and handed to every run.
+                    let own = null;
+                    if (scratch > 0) {
+                        own = device.allocate(scratch);
+                        buffers.push(own);
+                        bytes += Math.ceil(scratch / 4) * 4;
+                    }
+                    steps.push(() => run(inputs, records[output], own));
+                }
                 description.push(describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)));
             }
             release(position);

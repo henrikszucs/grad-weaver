@@ -20,7 +20,10 @@ import { notImplemented, OutOfMemoryError, ResourceLostError } from "../../error
 import { registerGenerator, registerKernel } from "../kernels.js";
 import { computeDTypeOf, layoutOf, NATIVE, storageDTypeOf, supports } from "./dtypes.js";
 import { normalizeAxis } from "../../core/graph/shape.js";
-import { broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, gatherRowsShader, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "./shaders.js";
+import {
+    broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, gatherRowsShader, matmulShader, normalizeGradShader,
+    normalizeShader, randomUniformShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader
+} from "./shaders.js";
 import { canEmit, elementwiseShader } from "./wgsl.js";
 
 // Optional WebGPU features the backend uses when the adapter has them. "shader-f16" lets the
@@ -412,6 +415,43 @@ function shaderKernel(op, shader) {
     };
 }
 
+/**
+ * A kernel of `op` that runs several shaders in turn. `build(node, target)` returns
+ * { passes: [{ source, workgroups, count }], scratch }: every pass binds the node's inputs, the
+ * kernel's scratch memory (`scratch` bytes, which the plan allocates), then the result.
+ * - dtypes: the dtypes it handles (default: float32 only)
+ * - cost:   its cost estimate for a node, for kernel selection
+ */
+function passesKernel(op, build, { dtypes = ["float32"], cost } = {}) {
+    return {
+        op,
+        "backend": "webgpu",
+        dtypes,
+        ...(cost ? { cost } : {}),
+        "create": (node, device) => {
+            const { passes, scratch } = build(node, device.target);
+            const prepared = passes.map((pass) => ({ ...pass, "pipeline": device.pipeline(pass.source), "group": null, "bound": [] }));
+            return {
+                "run": (inputs, output, own) => {
+                    const buffers = [...inputs.map((input) => input.data), own, output.data];
+                    for (const pass of prepared) {
+                        if (pass.count === 0) {
+                            continue;
+                        }
+                        if (pass.group === null || buffers.some((buffer, position) => buffer !== pass.bound[position])) {
+                            pass.group = device.bindGroup(pass.pipeline, buffers);
+                            pass.bound = buffers;
+                        }
+                        device.dispatch(pass.pipeline, pass.group, pass.workgroups);
+                    }
+                },
+                "source": prepared.map((pass) => pass.source).join("\n\n"),
+                scratch
+            };
+        }
+    };
+}
+
 // The kernel generator: one shader for each fused group of element-wise instructions.
 function emitElementwise(group, values, shapes, device) {
     const { source, workgroups, count } = elementwiseShader(group, values, shapes, device.target);
@@ -443,7 +483,7 @@ registerGenerator("webgpu", {
 });
 
 // Every element-wise op the emitter knows also has a kernel of its own: a group of one.
-for (const op of ["add", "sub", "mul", "div", "greater", "neg", "abs", "relu", "sqrt", "exp", "log", "select", "cast"]) {
+for (const op of ["add", "sub", "mul", "div", "greater", "neg", "abs", "relu", "sqrt", "exp", "log", "select", "cast", "sigmoid"]) {
     registerKernel({
         "name": `webgpu.${op}.generated`,
         ...shaderKernel(op, (node, target) => {
@@ -501,3 +541,19 @@ registerKernel({
         };
     }
 });
+
+// Composite ops: float32 only. Other dtypes are lowered to their decompositions.
+registerKernel({ "name": "webgpu.softmax.rows", ...shaderKernel("softmax", softmaxShader), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.logSoftmax.rows", ...shaderKernel("logSoftmax", softmaxShader), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.variance.groups", ...passesKernel("variance", varianceShader) });
+registerKernel({ "name": "webgpu.normalize.groups", ...passesKernel("normalize", normalizeShader) });
+registerKernel({ "name": "webgpu.normalizeGrad.groups", ...passesKernel("normalizeGrad", normalizeGradShader) });
+
+// Reductions with few results of long sums: split into chunks (see reduceSplitShader). Chosen over
+// the generated reductions by cost where that pays.
+for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
+    registerKernel({
+        "name": `webgpu.${op}.split`,
+        ...passesKernel(op, reduceSplitShader, { "dtypes": (dtype) => supports(op, dtype), "cost": (node) => (splitPays(node) ? 0.5 : 2) })
+    });
+}

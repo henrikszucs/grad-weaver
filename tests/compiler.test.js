@@ -1084,3 +1084,101 @@ test("a model with dropout, normalization, an embedding and a concatenation trai
     const movingMean = [...graph.variables.keys()].find((name) => name.endsWith("/movingMean"));
     assert.ok(compiled.get(movingMean).data.some((value) => value !== 0));
 });
+
+// --- Composite ops ----------------------------------------------------------------------------
+
+test("composite ops run with kernels of their own, bit for bit as their decompositions", () => {
+    const random = new Random(13, "composite");
+    const special = [NaN, Infinity, -Infinity, -0];
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(30) === 0 ? special[random.below(4)] : random.normal() * 3));
+    for (const dtype of ["float32", "float64"]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 3, 4, 5], dtype);
+        const scale = ops.input("scale", [5], dtype);
+        const offset = ops.input("offset", [4, 5], dtype);
+        const g = ops.input("g", [BATCH, 3, 4, 5], dtype);
+        const statistics = (axes) => [ops.reduceMean(x, axes, true), ops.variance(x, axes, true)];
+        const fetches = [
+            ops.softmax(x), ops.softmax(x, 1), ops.logSoftmax(x, 0), ops.logSoftmax(x, -2), ops.sigmoid(x),
+            ops.variance(x, [0, 1, 2]), ops.variance(x, [1, 3], true), ops.variance(x),
+            // Per channel (batch normalization), per row (layer normalization), and middle axes.
+            ops.normalize(x, scale, offset, [0, 1, 2]),
+            ops.normalize(x, scale, offset, [3], 1e-5),
+            ops.normalize(x, offset, scale, [1, 2]),
+            ops.normalizeGrad(x, scale, g, ...statistics([0, 1, 2]), [0, 1, 2]),
+            ops.normalizeGrad(x, offset, g, ...statistics([1, 2]), [1, 2], 1e-2)
+        ];
+        runBoth(graph, { fetches }, {
+            "x": [numbers(120), [2, 3, 4, 5], dtype],
+            "scale": [numbers(5), [5], dtype],
+            "offset": [numbers(20), [4, 5], dtype],
+            "g": [numbers(120), [2, 3, 4, 5], dtype]
+        });
+        const executable = new Executable(graph, { fetches }, options());
+        const kernels = new Set(executable.plan(2).nodes.map((node) => node.kernel));
+        executable.dispose();
+        for (const name of ["js.softmax.rows", "js.logSoftmax.rows", "js.variance.groups", "js.normalize.groups", "js.normalizeGrad.groups"]) {
+            assert.ok(kernels.has(name), `${name} (${dtype})`);
+        }
+    }
+});
+
+test("composite ops are lowered where no kernel runs them, with the same results", () => {
+    const { graph, ops } = newGraph();
+    const half = ops.input("half", [BATCH, 6], "float16");
+    const ints = ops.input("ints", [BATCH, 6], "int32");
+    const narrow = ops.cast(half, "fp8_e4m3");
+    // float16 and fp8 have no kernels of their own on the CPU; an int32 input gives a float32
+    // result, and kernels work in one dtype.
+    const fetches = [
+        ops.softmax(half), ops.logSoftmax(ints), ops.variance(half, [0]), ops.sigmoid(ints), ops.softmax(narrow),
+        ops.normalize(half, ops.constant(2, [], "float16"), ops.constant(1, [], "float16"), [1])
+    ];
+    const random = new Random(14, "lowered");
+    const values = Array.from({ "length": 18 }, () => random.normal() * 4);
+    runBoth(graph, { fetches }, { "half": [values, [3, 6], "float16"], "ints": [values.map(Math.round), [3, 6], "int32"] });
+    const executable = new Executable(graph, { fetches }, options());
+    const lowered = executable.plan(3).nodes.map((node) => node.op);
+    executable.dispose();
+    assert.ok(!lowered.some((op) => ["softmax", "logSoftmax", "variance", "normalize"].includes(op)), lowered.join(" "));
+    assert.ok(lowered.includes("reduceMax"), "softmax as the ops it is made of");
+
+    // Without fusion, sigmoid has no kernel on the CPU at all: it is lowered too.
+    const floats = ops.input("floats", [4]);
+    const sigmoid = ops.sigmoid(floats);
+    runBoth(graph, { "fetches": [sigmoid] }, { "floats": [[-50, -0, 1, NaN], [4]] }, { "fusion": false });
+    const unfused = new Executable(graph, { "fetches": [sigmoid] }, options({ "fusion": false }));
+    assert.deepEqual(unfused.plan().nodes.map((node) => node.op).sort(), ["abs", "add", "div", "div", "exp", "greater", "neg", "select"]);
+    unfused.dispose();
+});
+
+test("a composite op on constants is computed while compiling", () => {
+    const { graph, ops } = newGraph();
+    const result = ops.softmax(ops.constant([1, 2, 3], [3]));
+    const program = buildProgram(graph, { "fetches": [result] });
+    assert.equal(program.instructions.length, 0);
+    assert.equal(program.values[program.fetches[0]].kind, "constant");
+});
+
+test("batch normalization keeps only its result: no value of the size of its input for the backward pass", () => {
+    // The planned memory of a training step with and without it differs by one copy of its input,
+    // its own result; made of separate ops, it was six.
+    const peak = (normalize) => {
+        const input = new gw.layers.Input({ "shape": [16, 16, 4] });
+        let x = new gw.layers.Conv2D({ "filters": 8, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(input);
+        if (normalize) {
+            x = new gw.layers.BatchNormalization().connect(x);
+        }
+        const pooled = new gw.layers.MaxPooling2D().connect(x);
+        const scores = new gw.layers.Dense({ "units": 3 }).connect(new gw.layers.Flatten().connect(pooled));
+        const built = buildModel({ "inputs": [input], "outputs": [scores], "losses": [new gw.losses.SoftmaxCrossEntropy()], "optimizer": new gw.optimizers.Adam() });
+        const executable = new Executable(built.graph, built.train, options());
+        const bytes = executable.plan(32).peakMemory;
+        executable.dispose();
+        built.release();
+        return bytes;
+    };
+    const copy = 32 * 16 * 16 * 8 * 4;
+    const extra = peak(true) - peak(false);
+    assert.ok(extra <= 1.01 * copy, `batch normalization takes ${(extra / copy).toFixed(2)} copies of its input`);
+});

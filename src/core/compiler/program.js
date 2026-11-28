@@ -14,6 +14,11 @@
 // - Ops that do nothing are removed: x * 1, x / 1, x - 0, a cast to the same dtype, a reshape
 //   to the same shape, a transpose that undoes another, -(-x).
 //
+// Composite ops (ops/definitions/composite.js) that the backend cannot run itself are lowered:
+// replaced by their decomposition, op by op, which goes through the same simplifications. The
+// interpreter runs the decomposition too, so lowering changes no result. A composite op whose
+// inputs are all constants is lowered as well, so that it is folded.
+//
 // A program has
 // - values:       [{ kind, shape, dtype, ... }] where kind is "input" (name), "constant" (data),
 //                 "variable" (name) or "computed"; shapes may contain BATCH
@@ -21,12 +26,14 @@
 // - fetches:      [value index]
 // - assigns:      [{ variable, value: value index }]
 
-import { getDType } from "../dtype.js";
+import { getDType, sameDType } from "../dtype.js";
 import { BATCH } from "../graph/batch.js";
-import { sameShape, sizeOf } from "../graph/shape.js";
+import { createBuilder } from "../graph/builder.js";
+import { Graph } from "../graph/graph.js";
+import { formatShape, sameShape, sizeOf } from "../graph/shape.js";
 import { transposeAxes } from "../../ops/definitions/shape.js";
 import { getOp, requireCurrentVersion } from "../../ops/registry.js";
-import { getReferenceKernel } from "../../ops/reference/index.js";
+import { getReferenceKernel, hasReferenceKernel } from "../../ops/reference/index.js";
 import { neededNodes } from "../runtime/interpreter.js";
 
 // Constants up to this many elements are computed while compiling.
@@ -43,7 +50,13 @@ function attributeKey(attrs) {
     }).join(";");
 }
 
-export function buildProgram(graph, { fetches = [], assigns = [] }) {
+/**
+ * Builds the program of a step.
+ * - lower(description): true if a composite op must be lowered, because the backend has no
+ *   kernel for it. `description` is { op, attrs, inputs: [{ shape, dtype }], output: { shape,
+ *   dtype } }; shapes may hold BATCH. By default nothing is lowered.
+ */
+export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = () => false } = {}) {
     const needed = neededNodes(fetches, assigns);
     needed.forEach(requireCurrentVersion);
     const values = [];
@@ -121,13 +134,15 @@ export function buildProgram(graph, { fetches = [], assigns = [] }) {
         }
     };
 
+    // True if an op on these inputs is computed while compiling.
+    const foldable = (inputs, output) => inputs.length > 0
+        && inputs.every(isConstant)
+        && !output.shape.includes(BATCH)
+        && sizeOf(output.shape) <= FOLD_LIMIT;
+
     // Computes an instruction on constants now. Returns the new constant, or null.
     const fold = (op, attrs, inputs, output) => {
-        const foldable = inputs.length > 0
-            && inputs.every(isConstant)
-            && !output.shape.includes(BATCH)
-            && sizeOf(output.shape) <= FOLD_LIMIT;
-        if (!foldable) {
+        if (!foldable(inputs, output) || !hasReferenceKernel(op)) {
             return null;
         }
         const result = { "shape": [...output.shape], "dtype": output.dtype };
@@ -139,6 +154,86 @@ export function buildProgram(graph, { fetches = [], assigns = [] }) {
             data = data.slice();   // the kernel passed an input through
         }
         return addConstant(data, [...output.shape], output.dtype);
+    };
+
+    // Adds the work of an op on program values: simplified, computed now if its inputs are
+    // constants, merged with equal work, or lowered if it is a composite op the backend cannot
+    // run. Returns the index of the value that holds its result.
+    const add = (op, version, attrs, inputs, output, scope) => {
+        const definition = getOp(op, version);
+        if (definition.decompose !== null) {
+            const description = { op, attrs, "inputs": inputs.map((index) => ({ "shape": values[index].shape, "dtype": values[index].dtype })), "output": { "shape": output.shape, "dtype": output.dtype } };
+            if (foldable(inputs, output) || lower(description)) {
+                return lowered(definition, attrs, inputs, output, scope);
+            }
+        }
+        let description = { op, attrs, inputs };
+        let existing = null;
+        // A simplification can enable another (a reshape of a reshape of a reshape).
+        for (;;) {
+            const simpler = simplify(description.op, description.attrs, description.inputs, output);
+            if (simpler === null) {
+                break;
+            }
+            if (typeof simpler === "number") {
+                existing = simpler;
+                break;
+            }
+            description = simpler;
+        }
+        if (existing === null) {
+            existing = fold(description.op, description.attrs, description.inputs, output);
+        }
+        const key = `${description.op}@${version}(${description.inputs.join(",")}){${attributeKey(description.attrs)}}`;
+        if (existing === null && known.has(key)) {
+            existing = known.get(key);
+        }
+        if (existing !== null) {
+            return existing;
+        }
+
+        const index = addValue({ "kind": "computed", "shape": output.shape, "dtype": output.dtype });
+        const instruction = {
+            "op": description.op,
+            version,
+            "attrs": description.attrs,
+            "inputs": description.inputs,
+            "output": index,
+            "passthrough": getOp(description.op, version).passthrough,
+            "elementwise": getOp(description.op, version).elementwise,
+            "scopes": scope === null ? [] : [scope]
+        };
+        instructions.push(instruction);
+        producer.set(index, instruction);
+        known.set(key, index);
+        return index;
+    };
+
+    // A composite op as its decomposition: built on placeholders that stand for its inputs, then
+    // added op by op (a composite op inside it is lowered or kept in turn). The work keeps the
+    // composite op's scope, the layer it belongs to.
+    const lowered = (definition, attrs, inputs, output, scope) => {
+        const scratch = new Graph();
+        const ops = createBuilder(scratch);
+        const placeholders = inputs.map((index, position) => ops.input(`input${position}`, [...values[index].shape], values[index].dtype));
+        const produced = definition.decompose(ops, placeholders, attrs);
+        const result = Array.isArray(produced) ? produced[0] : produced;
+        if (!sameShape(result.shape, output.shape) || !sameDType(result.dtype, output.dtype)) {
+            throw new Error(`The decomposition of op "${definition.name}" gives ${formatShape(result.shape)} of ${result.dtype}, but the op ${formatShape(output.shape)} of ${output.dtype}.`);
+        }
+        const local = new Map(placeholders.map((placeholder, position) => [placeholder, inputs[position]]));
+        for (const inner of scratch.nodes) {
+            const [value] = inner.outputs;
+            if (inner.op === "constant") {
+                local.set(value, addConstant(inner.attrs.value, inner.attrs.shape, inner.attrs.dtype));
+            } else if (inner.op !== "input") {
+                if (inner.op === "read" || inner.op === "assign") {
+                    throw new Error(`The decomposition of op "${definition.name}" may not read or assign variables.`);
+                }
+                local.set(value, add(inner.op, inner.version, inner.attrs, inner.inputs.map((input) => local.get(input)), value, scope));
+            }
+        }
+        return local.get(result);
     };
 
     const assigned = [];
@@ -174,47 +269,7 @@ export function buildProgram(graph, { fetches = [], assigns = [] }) {
             default:
         }
 
-        let description = { "op": node.op, "attrs": node.attrs, "inputs": node.inputs.map((input) => indexOf.get(input)) };
-        let existing = null;
-        // A simplification can enable another (a reshape of a reshape of a reshape).
-        for (;;) {
-            const simpler = simplify(description.op, description.attrs, description.inputs, output);
-            if (simpler === null) {
-                break;
-            }
-            if (typeof simpler === "number") {
-                existing = simpler;
-                break;
-            }
-            description = simpler;
-        }
-        if (existing === null) {
-            existing = fold(description.op, description.attrs, description.inputs, output);
-        }
-        const key = `${description.op}@${node.version}(${description.inputs.join(",")}){${attributeKey(description.attrs)}}`;
-        if (existing === null && known.has(key)) {
-            existing = known.get(key);
-        }
-        if (existing !== null) {
-            indexOf.set(output, existing);
-            continue;
-        }
-
-        const index = addValue({ "kind": "computed", "shape": output.shape, "dtype": output.dtype });
-        const instruction = {
-            "op": description.op,
-            "version": node.version,
-            "attrs": description.attrs,
-            "inputs": description.inputs,
-            "output": index,
-            "passthrough": getOp(description.op, node.version).passthrough,
-            "elementwise": getOp(description.op, node.version).elementwise,
-            "scopes": node.scope === null ? [] : [node.scope]
-        };
-        instructions.push(instruction);
-        producer.set(index, instruction);
-        known.set(key, index);
-        indexOf.set(output, index);
+        indexOf.set(output, add(node.op, node.version, node.attrs, node.inputs.map((input) => indexOf.get(input)), output, node.scope));
     }
 
     return removeUnused({

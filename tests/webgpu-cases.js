@@ -702,6 +702,72 @@ add("dropout, normalization, an embedding and a concatenation train on the GPU a
     await gw.backend.removeResource(gpu);
 });
 
+add("composite ops agree with their decompositions on the GPU, and are lowered for dtypes their kernels do not take", async ({ device, plain }) => {
+    const random = new Random(15, "composite");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 3);
+    const { graph, ops } = newGraph();
+    // Channels of 8192 elements each (the chunked sums), and rows of 4 (one invocation each).
+    const x = ops.input("x", [BATCH, 32, 32, 4]);
+    const scale = ops.input("scale", [4]);
+    const offset = ops.input("offset", [32, 4]);
+    const g = ops.input("g", [BATCH, 32, 32, 4]);
+    const statistics = (axes) => [ops.reduceMean(x, axes, true), ops.variance(x, axes, true)];
+    const fetches = [
+        ops.softmax(x), ops.logSoftmax(x, 1), ops.sigmoid(x),
+        ops.variance(x, [0, 1, 2]), ops.variance(x, [3], true),
+        ops.normalize(x, scale, offset, [0, 1, 2]),
+        ops.normalize(x, scale, offset, [3], 1e-5),
+        ops.normalize(x, offset, scale, [1, 2]),
+        ops.normalizeGrad(x, scale, g, ...statistics([0, 1, 2]), [0, 1, 2]),
+        ops.normalizeGrad(x, offset, g, ...statistics([2, 3]), [2, 3], 1e-2)
+    ];
+    const feeds = {
+        "x": [numbers(8192), [2, 32, 32, 4]],
+        "scale": [numbers(4), [4]],
+        "offset": [numbers(128), [32, 4]],
+        "g": [numbers(8192), [2, 32, 32, 4]]
+    };
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 2e-4 });
+    const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel));
+    for (const name of ["webgpu.softmax.rows", "webgpu.logSoftmax.rows", "webgpu.variance.groups", "webgpu.normalize.groups", "webgpu.normalizeGrad.groups"]) {
+        check(kernels.has(name), `${name} runs on the GPU`);
+    }
+    // float16 has no kernels of its own here: the ops are lowered, and still run on the GPU.
+    const half = newGraph();
+    const h = half.ops.input("h", [BATCH, 8]);
+    const narrowFetches = [half.ops.softmax(half.ops.cast(h, "float16")), half.ops.variance(half.ops.cast(h, "float16"), [0])];
+    await compare(plain, half.graph, { "fetches": narrowFetches }, { "h": [numbers(16), [2, 8]] }, { "tolerance": stepOf("float16") * 4 });
+    const lowered = kernelsOf(plain, half.graph, { "fetches": narrowFetches }).nodes;
+    check(!lowered.some((node) => node.op === "softmax" || node.op === "variance"), "the float16 ops are lowered");
+    check(lowered.some((node) => node.kernel === "webgpu.reduceMax.generated"), "their parts run on the GPU");
+});
+
+add("reductions of few long sums are split into chunks, with the same results", async ({ device }) => {
+    const random = new Random(16, "split");
+    const { graph, ops } = newGraph();
+    // Values computed on the GPU, as in a model: reductions of fed inputs, which the host has
+    // already, with small results, would run on the host.
+    const x = ops.mul(ops.input("x", [BATCH, 64, 32, 3]), 2);
+    const ints = ops.mul(ops.input("ints", [BATCH, 64, 32, 3], "int32"), 3);
+    const bytes = ops.add(ops.input("bytes", [BATCH, 64, 32, 3], "uint8"), 1);
+    const fetches = [
+        ops.reduceSum(x, [0, 1, 2]), ops.reduceMean(x, [0, 1, 2], true), ops.reduceMax(x, [0, 1, 2]), ops.reduceSum(x),
+        ops.reduceSum(ints, [0, 1, 2]), ops.reduceMax(ints, [0, 1, 2]), ops.reduceSum(bytes, [0, 1, 2]), ops.reduceMax(bytes)
+    ];
+    const count = 3 * 64 * 32 * 3;
+    const values = Array.from({ "length": count }, () => random.normal());
+    // One NaN in the second channel: the largest there is NaN, as Math.max finds it.
+    values[1] = NaN;
+    const intValues = Array.from({ "length": count }, () => random.below(2 ** 31) * (random.below(2) === 0 ? 1 : -1));
+    await compare(device, graph, { fetches }, {
+        "x": [values, [3, 64, 32, 3]],
+        "ints": [intValues, [3, 64, 32, 3], "int32"],
+        "bytes": [intValues.map((value) => Math.abs(value) % 256), [3, 64, 32, 3], "uint8"]
+    }, { "tolerance": 1e-4 });
+    const kernels = kernelsOf(device, graph, { fetches }, 3).nodes.map((node) => node.kernel);
+    check(kernels.filter((name) => name.endsWith(".split")).length === fetches.length, `every reduction is split: ${kernels.join(", ")}`);
+});
+
 add("transpose and broadcastTo", async ({ device }) => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [2, 3, 4]);

@@ -28,7 +28,8 @@ if (typeof Math.f16round === "function") {
 }
 
 // The expression of each op, from the expressions of its operands (always plain identifiers)
-// and the dtype of its result.
+// and the dtype of its result. An op that needs statements first adds them to `lines`, with
+// local names that start with `name`, the name of its result.
 const EXPRESSION = {
     "add": ([a, b]) => `${a} + ${b}`,
     "sub": ([a, b]) => `${a} - ${b}`,
@@ -42,8 +43,18 @@ const EXPRESSION = {
     "exp": ([a]) => `Math.exp(${a})`,
     "log": ([a]) => `Math.log(${a})`,
     "select": ([condition, a, b]) => `(${condition} ? ${a} : ${b})`,
-    "cast": ([a]) => a
+    "cast": ([a]) => a,
+    // The decomposition of sigmoid (ops/definitions/composite.js), rounded where it stores values.
+    "sigmoid": ([a], dtype, name, lines) => {
+        const store = STORE[dtype];
+        lines.push(`    const ${name}s = ${store(`Math.exp(-Math.abs(${a}))`)};`, `    const ${name}t = ${store(`${name}s + 1`)};`);
+        return `(${a} > 0 ? ${store(`1 / ${name}t`)} : ${store(`${name}s / ${name}t`)})`;
+    }
 };
+
+// Composite ops whose code above holds only where every operand has the result's dtype (the
+// dtypes inside their decomposition differ otherwise).
+const SAME_DTYPE = new Set(["sigmoid"]);
 
 // Generating code needs `new Function`, which a strict content security policy forbids.
 let allowed = null;
@@ -61,7 +72,8 @@ export function canGenerate() {
 // True if this emitter has code for an instruction.
 export function canEmit(instruction, program) {
     const dtype = program.values[instruction.output].dtype;
-    return Object.hasOwn(EXPRESSION, instruction.op) && Object.hasOwn(STORE, dtype) && !getDType(dtype).packed;
+    return Object.hasOwn(EXPRESSION, instruction.op) && Object.hasOwn(STORE, dtype) && !getDType(dtype).packed
+        && (!SAME_DTYPE.has(instruction.op) || instruction.inputs.every((input) => program.values[input].dtype === dtype));
 }
 
 // Generated functions, by their source: equal groups share one function. The oldest are
@@ -108,7 +120,7 @@ export function emitElementwise(group, values, shapes) {
     lines.push("for (let i = 0; i < n; i++) {");
     for (const member of group.members) {
         const dtype = values[member.output].dtype;
-        let expression = EXPRESSION[member.op](member.inputs.map((input) => reads.get(input)), dtype);
+        let expression = EXPRESSION[member.op](member.inputs.map((input) => reads.get(input)), dtype, local.get(member.output), lines);
         // A cast to bool is a test, not a rounding.
         expression = member.op === "cast" && dtype === "bool" ? `(${expression} !== 0 ? 1 : 0)` : STORE[dtype](expression);
         lines.push(`    const ${local.get(member.output)} = ${expression};`);

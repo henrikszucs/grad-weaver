@@ -1,14 +1,16 @@
 // Runs a graph on the "js" backend, node by node, with the reference kernels.
 // This is the simplest possible executor: no kernel selection, no memory plan. The compiler
-// (milestone 3) replaces it for other backends; it stays as the reference.
+// (milestone 3) replaces it for other backends; it stays as the reference. A composite op runs
+// as its decomposition, which is what it computes (see ops/definitions/composite.js).
 
 import { getDType, sameDType } from "../dtype.js";
 import { BATCH } from "../graph/batch.js";
-import { SymbolicTensor } from "../graph/graph.js";
+import { createBuilder } from "../graph/builder.js";
+import { Graph, SymbolicTensor } from "../graph/graph.js";
 import { formatShape, resolveShape } from "../graph/shape.js";
 import { Tensor, VALUES } from "../tensor.js";
-import { getReferenceKernel } from "../../ops/reference/index.js";
-import { requireCurrentVersion } from "../../ops/registry.js";
+import { getReferenceKernel, hasReferenceKernel } from "../../ops/reference/index.js";
+import { getOp, requireCurrentVersion } from "../../ops/registry.js";
 
 /**
  * Runs one step.
@@ -65,20 +67,8 @@ export function run(graph, { feeds = {}, fetches = [], variables = null, assign 
                 requireVariables(variables, node);
                 assignments.push([node.attrs.variable, inputs[0].data]);
                 break;
-            default: {
-                const kernel = getReferenceKernel(node.op);
-                // Kernels with one output; ops with several outputs come with the op catalog.
-                const result = { "shape": resolveShape(output.shape, batch), "dtype": output.dtype };
-                result.data = kernel(inputs, node.attrs, result);
-                // Kernels calculate with ordinary numbers. A result of a packed dtype is then
-                // rounded to the values that dtype can hold, unless the kernel passed an
-                // input through unchanged (reshape), which is already rounded.
-                const { packed } = getDType(output.dtype);
-                if (packed && !inputs.some((input) => input.data === result.data)) {
-                    result.data = packed.quantize(result.data);
-                }
-                values.set(output, result);
-            }
+            default:
+                values.set(output, compute(node, inputs, batch));
         }
     }
 
@@ -94,6 +84,51 @@ export function run(graph, { feeds = {}, fetches = [], variables = null, assign 
         const data = getDType(value.dtype).packed ? value.data : value.data.slice();
         return new Tensor(data, [...value.shape], { "dtype": value.dtype });
     });
+}
+
+/**
+ * The value of one node, from the values of its inputs: { data, shape, dtype }.
+ * Kernels have one output; ops with several outputs would need more here.
+ */
+function compute(node, inputs, batch) {
+    const [output] = node.outputs;
+    if (!hasReferenceKernel(node.op)) {
+        return decomposed(node, inputs);
+    }
+    const result = { "shape": resolveShape(output.shape, batch), "dtype": output.dtype };
+    result.data = getReferenceKernel(node.op)(inputs, node.attrs, result);
+    // Kernels calculate with ordinary numbers. A result of a packed dtype is then rounded to
+    // the values that dtype can hold, unless the kernel passed an input through unchanged
+    // (reshape), which is already rounded.
+    const { packed } = getDType(output.dtype);
+    if (packed && !inputs.some((input) => input.data === result.data)) {
+        result.data = packed.quantize(result.data);
+    }
+    return result;
+}
+
+// A composite op: the value of its decomposition, built for the inputs' real shapes and run
+// node by node (a decomposition may use composite ops too).
+function decomposed(node, inputs) {
+    const { decompose } = getOp(node.op, node.version);
+    if (!decompose) {
+        throw new Error(`Op "${node.op}" has no reference kernel and no decomposition.`);
+    }
+    const graph = new Graph();
+    const ops = createBuilder(graph);
+    const placeholders = inputs.map((input, index) => ops.input(`input${index}`, [...input.shape], input.dtype));
+    const produced = decompose(ops, placeholders, node.attrs);
+    const result = Array.isArray(produced) ? produced[0] : produced;
+    const values = new Map(placeholders.map((placeholder, index) => [placeholder, inputs[index]]));
+    for (const inner of graph.nodes) {
+        const [value] = inner.outputs;
+        if (inner.op === "constant") {
+            values.set(value, { "data": inner.attrs.value, "shape": inner.attrs.shape, "dtype": inner.attrs.dtype });
+        } else if (inner.op !== "input") {
+            values.set(value, compute(inner, inner.inputs.map((input) => values.get(input)), undefined));
+        }
+    }
+    return values.get(result);
 }
 
 // The "assign" nodes that take effect in this run. No variable may be assigned twice:

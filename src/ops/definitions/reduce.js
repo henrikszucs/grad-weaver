@@ -11,7 +11,7 @@ const attrs = {
     "keepDims": { "type": "bool", "default": false }
 };
 
-function reducedShape([x], { axes, keepDims }) {
+export function reducedShape([x], { axes, keepDims }) {
     const reduced = new Set(normalizeAxes(axes, x.length));
     const result = [];
     x.forEach((dimension, axis) => {
