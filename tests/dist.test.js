@@ -1,7 +1,8 @@
 // Runs against the built bundles in dist/, which is what users get. The other tests import
 // the sources, so they cannot see what the build changes (it shortens names, for one).
 // "npm test" builds first, so the bundles are current. Run on its own without a build
-// ("node --test tests/dist.test.js" in a fresh checkout), this file is skipped.
+// ("node --test tests/dist.test.js"), it tests the bundles that are in dist/, which the
+// repository holds too; it is skipped only if they are missing.
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";

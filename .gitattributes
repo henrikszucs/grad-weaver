@@ -1,0 +1,3 @@
+# dist/ is build output, committed so that the repository works without a build. Diffs and
+# GitHub leave it out: the bundles are minified, and the sources in src/ are what to review.
+dist/** -diff linguist-generated=true
