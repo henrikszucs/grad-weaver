@@ -985,7 +985,20 @@ export namespace model {
         kernels?: Record<string, string>;
         /** `false` turns element-wise fusion off. Results are the same; for debugging. Default: true. */
         fusion?: boolean;
-        /** What to do when a backend lacks an op. Default: "error". */
+        /**
+         * `false` turns the rewrite rules off: patterns that a backend runs as one op, such as a
+         * Dense or Conv2D layer's product, bias and activation. Results are the same (bit for bit
+         * on "js"); for debugging and comparison. Default: true.
+         */
+        rewrites?: boolean;
+        /**
+         * What to do when the backend has no kernel at all for an op (after composite ops are
+         * lowered): "error" (the default) makes `model.create` reject with a CompileError that
+         * names the ops; "resource:<id>" runs them on that resource instead, which must be a "js"
+         * resource for now (a GPU backend then runs them on the CPU). Work that a GPU backend
+         * puts on the CPU by design (float64, dtypes it cannot calculate exactly, small work)
+         * needs no fallback.
+         */
         fallback?: "error" | `resource:${string}`;
         /** Default float dtype of the model. Default: "float32". */
         precision?: DTypeLike;

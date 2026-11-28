@@ -307,3 +307,15 @@ test("a composite op without a gradient rule is differentiated through its decom
         return ops.reduceSum(ops.mul(first, first));
     });
 });
+
+test("dense and conv2dBias, through their decompositions", async () => {
+    const rows = [spread(12, 13), [2, 6], [BATCH, 6]];
+    const kernel = [spread(24, 14), [6, 4]];
+    const bias = [spread(4, 15), [4]];
+    const squares = (ops, value) => ops.reduceSum(ops.mul(value, value));
+    await checkGradients([rows, kernel, bias], (ops, x, k, b) => squares(ops, ops.dense(x, k, b, "relu")));
+    await checkGradients([rows, kernel, bias], (ops, x, k, b) => squares(ops, ops.dense(x, k, b)));
+    const image = [spread(64, 16), [2, 4, 4, 2], [BATCH, 4, 4, 2]];
+    const filters = [spread(36, 17), [3, 3, 2, 2]];
+    await checkGradients([image, filters, [spread(2, 18), [2]]], (ops, x, k, b) => squares(ops, ops.conv2dBias(x, k, b, [2, 2], "same", "relu")));
+});

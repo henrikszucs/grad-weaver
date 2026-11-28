@@ -163,7 +163,42 @@ function addScaled(sums, scale, values, offset, wrapped) {
 }
 
 // conv2d: for each result pixel, the output channels; adds in the order kernel row, kernel
-// column, input channel.
+// column, input channel. `store(sums, offset)` stores the channels of a pixel.
+function convolveRows(x, kernel, output, attrs, wrapped, store) {
+    const [batch, height, width, inChannels] = x.shape;
+    const [kernelHeight, kernelWidth, , outChannels] = kernel.shape;
+    const [, outHeight, outWidth] = output.shape;
+    const [top, left] = convolutionPadding(height, width, kernel.shape, attrs);
+    const [down, across] = attrs.strides;
+    const sums = new Float64Array(outChannels);
+    for (let b = 0; b < batch; b++) {
+        for (let oh = 0; oh < outHeight; oh++) {
+            for (let ow = 0; ow < outWidth; ow++) {
+                sums.fill(0);
+                for (let i = 0; i < kernelHeight; i++) {
+                    const ih = oh * down + i - top;
+                    if (ih < 0 || ih >= height) {
+                        continue;
+                    }
+                    for (let j = 0; j < kernelWidth; j++) {
+                        const iw = ow * across + j - left;
+                        if (iw < 0 || iw >= width) {
+                            continue;
+                        }
+                        const xOffset = ((b * height + ih) * width + iw) * inChannels;
+                        const kernelOffset = (i * kernelWidth + j) * inChannels * outChannels;
+                        for (let c = 0; c < inChannels; c++) {
+                            addScaled(sums, x.data[xOffset + c], kernel.data, kernelOffset + c * outChannels, wrapped);
+                        }
+                    }
+                }
+                store(sums, ((b * outHeight + oh) * outWidth + ow) * outChannels);
+            }
+        }
+    }
+    return output.data;
+}
+
 registerKernel({
     "op": "conv2d",
     "backend": "js",
@@ -171,42 +206,28 @@ registerKernel({
     "cost": () => 0.25,
     "create": (node) => {
         const wrapped = wrapsAt32Bits(node.output.dtype);
+        return { "run": ([x, kernel], output) => convolveRows(x, kernel, output, node.attrs, wrapped, (sums, offset) => output.data.set(sums, offset)) };
+    }
+});
+
+// conv2dBias, a composite op: conv2d as js.conv2d.rows computes it, rounded as conv2d stores it,
+// then the bias added and rounded as add stores it, then relu; bit for bit its decomposition.
+registerKernel({
+    "op": "conv2dBias",
+    "backend": "js",
+    "name": "js.conv2dBias.rows",
+    "dtypes": ["float32", "float64"],
+    "cost": () => 0.25,
+    "create": (node) => {
+        const round = node.output.dtype === "float32" ? Math.fround : (value) => value;
+        const relu = node.attrs.activation === "relu";
         return {
-            "run": ([x, kernel], output) => {
-                const [batch, height, width, inChannels] = x.shape;
-                const [kernelHeight, kernelWidth, , outChannels] = kernel.shape;
-                const [, outHeight, outWidth] = output.shape;
-                const [top, left] = convolutionPadding(height, width, kernel.shape, node.attrs);
-                const [down, across] = node.attrs.strides;
-                const sums = new Float64Array(outChannels);
-                const result = output.data;
-                for (let b = 0; b < batch; b++) {
-                    for (let oh = 0; oh < outHeight; oh++) {
-                        for (let ow = 0; ow < outWidth; ow++) {
-                            sums.fill(0);
-                            for (let i = 0; i < kernelHeight; i++) {
-                                const ih = oh * down + i - top;
-                                if (ih < 0 || ih >= height) {
-                                    continue;
-                                }
-                                for (let j = 0; j < kernelWidth; j++) {
-                                    const iw = ow * across + j - left;
-                                    if (iw < 0 || iw >= width) {
-                                        continue;
-                                    }
-                                    const xOffset = ((b * height + ih) * width + iw) * inChannels;
-                                    const kernelOffset = (i * kernelWidth + j) * inChannels * outChannels;
-                                    for (let c = 0; c < inChannels; c++) {
-                                        addScaled(sums, x.data[xOffset + c], kernel.data, kernelOffset + c * outChannels, wrapped);
-                                    }
-                                }
-                            }
-                            result.set(sums, ((b * outHeight + oh) * outWidth + ow) * outChannels);
-                        }
-                    }
+            "run": ([x, kernel, bias], output) => convolveRows(x, kernel, output, node.attrs, false, (sums, offset) => {
+                for (let c = 0; c < sums.length; c++) {
+                    const value = round(round(sums[c]) + bias.data[c]);
+                    output.data[offset + c] = relu && value < 0 ? 0 : value;
                 }
-                return result;
-            }
+            })
         };
     }
 });

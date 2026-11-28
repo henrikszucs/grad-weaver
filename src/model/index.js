@@ -78,7 +78,15 @@ export class Model {
         built.initial = null;
         this.#step = built.training?.step ?? 0;
         this.#epoch = built.training?.epoch ?? 0;
-        const options = { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true, "resource": resources[0] };
+        const options = {
+            backend,
+            device,
+            "kernels": compile.kernels ?? {},
+            "fusion": compile.fusion ?? true,
+            "rewrites": compile.rewrites ?? true,
+            "fallback": fallbackOf(compile.fallback, resources[0]),
+            "resource": resources[0]
+        };
         const { graph } = built;
         // A model without an optimizer (loaded from a file that holds none) has no training step.
         const steps = { "evaluate": built.evaluate, "predict": built.predict, "metrics": { "fetches": built.metricResults } };
@@ -665,12 +673,40 @@ export async function create(options) {
 function checkCompile(given) {
     const compile = requireObject(given ?? {}, "\"compile\"");
     for (const name of Object.keys(compile)) {
-        if (name !== "kernels" && name !== "fusion") {
+        if (!["kernels", "fusion", "rewrites", "fallback"].includes(name)) {
             throw notYet(`The compile option "${name}"`);
         }
     }
     requireObject(compile.kernels ?? {}, "\"compile.kernels\"");
+    for (const name of ["fusion", "rewrites"]) {
+        if (compile[name] !== undefined && typeof compile[name] !== "boolean") {
+            throw new TypeError(`"compile.${name}" must be true or false.`);
+        }
+    }
+    const { fallback = "error" } = compile;
+    if (fallback !== "error" && !(typeof fallback === "string" && fallback.startsWith("resource:"))) {
+        throw new TypeError("\"compile.fallback\" must be \"error\" or \"resource:<id>\", with the id of a resource.");
+    }
     return compile;
+}
+
+/**
+ * The resource that work runs on when the model's backend has no kernel for an op (see "When a
+ * backend lacks a kernel" in docs/plans/core-architecture.md): null for "error", the default,
+ * which makes such a model fail to compile with the ops named. A backend whose device has memory
+ * of its own (a GPU) can hand such work to the host's "js" kernels, so the resource named must
+ * be a "js" one. A "js" model needs no fallback: every op has a "js" kernel.
+ */
+function fallbackOf(fallback = "error", resource) {
+    if (fallback === "error") {
+        return null;
+    }
+    const id = fallback.slice("resource:".length);
+    const target = getResource(id);
+    if (target.backend !== "js") {
+        throw notYet(`Falling back to a resource of backend "${target.backend}"`);
+    }
+    return getResource(resource).device.hostMemory === false ? id : null;
 }
 
 // The resources of create() and load(): checked, or a "js" resource if none are given.

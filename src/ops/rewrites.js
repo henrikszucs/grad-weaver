@@ -1,0 +1,52 @@
+// The built-in rewrite rules (see core/compiler/rewrite.js): the ops of a Dense or a Conv2D
+// layer as one op, `dense` or `conv2dBias` (ops/definitions/composite.js), where a backend has a
+// kernel for it. The kernel adds the bias and applies the activation as it stores the product,
+// which saves a pass over the result and the memory of the values in between.
+//
+// In a training step this needs relu's gradient to use its result, not its input (see relu in
+// ops/definitions/elementwise.js): otherwise the backward pass would use the value before the
+// activation, and the pattern could not be replaced.
+
+import { registerRewrite } from "../core/compiler/rewrite.js";
+
+/**
+ * A layer's ops, read backwards from `instruction`: [relu <-] add <- product (matmul or conv2d),
+ * where the add takes the product and a bias of one value per unit, in either order.
+ */
+function layerPattern(product, activation) {
+    return (instruction, view) => {
+        let add = instruction;
+        if (activation === "relu") {
+            if (instruction.op !== "relu") {
+                return null;
+            }
+            add = view.producer(instruction.inputs[0]);
+        }
+        if (add?.op !== "add") {
+            return null;
+        }
+        for (const [productInput, biasInput] of [[0, 1], [1, 0]]) {
+            const made = view.producer(add.inputs[productInput]);
+            if (made?.op !== product) {
+                continue;
+            }
+            const bias = view.values[add.inputs[biasInput]].shape;
+            if (bias.length !== 1 || bias[0] !== view.values[made.output].shape.at(-1)) {
+                continue;
+            }
+            return {
+                "nodes": activation === "relu" ? [made, add, instruction] : [made, add],
+                "inputs": [...made.inputs, add.inputs[biasInput]],
+                "attrs": { ...made.attrs, activation }
+            };
+        }
+        return null;
+    };
+}
+
+// The rules with the activation go first, so that a layer with relu becomes one op, not an op
+// and a relu.
+registerRewrite({ "name": "dense-relu", "replacement": "dense", "priority": 1, "match": layerPattern("matmul", "relu") });
+registerRewrite({ "name": "dense", "replacement": "dense", "match": layerPattern("matmul", "linear") });
+registerRewrite({ "name": "conv2d-bias-relu", "replacement": "conv2dBias", "priority": 1, "match": layerPattern("conv2d", "relu") });
+registerRewrite({ "name": "conv2d-bias", "replacement": "conv2dBias", "match": layerPattern("conv2d", "linear") });

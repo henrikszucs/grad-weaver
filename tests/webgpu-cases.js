@@ -14,6 +14,7 @@
 import gw from "../src/index.js";
 import webgpu from "../src/backend/webgpu/index.js";
 import { layoutOf } from "../src/backend/webgpu/dtypes.js";
+import { registerKernel } from "../src/backend/kernels.js";
 import { getResource } from "../src/backend/registry.js";
 import { summarize } from "../src/core/compiler/diagnostics.js";
 import { getDType } from "../src/core/dtype.js";
@@ -25,6 +26,8 @@ import { Executable } from "../src/core/runtime/executable.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { DeviceVariableStore, VariableStore } from "../src/core/runtime/variables.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
+import { defineReferenceKernel, getReferenceKernel } from "../src/ops/reference/index.js";
+import { defineOp } from "../src/ops/registry.js";
 
 const { Codebook } = gw.dtypes;
 
@@ -546,7 +549,7 @@ add("a convolutional network with pooling trains on the GPU as on the CPU", asyn
         agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `loss of epoch ${index}`);
     });
     const kernels = new Set(trained.model.plan().nodes.map((node) => node.kernel));
-    for (const name of ["webgpu.conv2d.direct", "webgpu.conv2dTranspose.direct", "webgpu.conv2dKernelGradient.direct", "webgpu.reduceMax.generated"]) {
+    for (const name of ["webgpu.conv2dBias.direct", "webgpu.conv2dTranspose.direct", "webgpu.conv2dKernelGradient.direct", "webgpu.reduceMax.generated"]) {
         check(kernels.has(name), `${name} runs on the GPU`);
     }
     await reference.model.dispose();
@@ -766,6 +769,58 @@ add("reductions of few long sums are split into chunks, with the same results", 
     }, { "tolerance": 1e-4 });
     const kernels = kernelsOf(device, graph, { fetches }, 3).nodes.map((node) => node.kernel);
     check(kernels.filter((name) => name.endsWith(".split")).length === fetches.length, `every reduction is split: ${kernels.join(", ")}`);
+});
+
+add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they replace", async ({ device }) => {
+    const random = new Random(18, "layers");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    for (const conv of [false, true]) {
+        for (const relu of [false, true]) {
+            const { graph, ops } = newGraph();
+            // Computed on the GPU, as in a model.
+            const x = ops.mul(ops.input("x", conv ? [BATCH, 6, 6, 3] : [BATCH, 20]), 1.5);
+            const kernel = ops.input("kernel", conv ? [3, 3, 3, 5] : [20, 5]);
+            const bias = ops.input("bias", [5]);
+            const sum = ops.add(conv ? ops.conv2d(x, kernel, [2, 2], "same") : ops.matmul(x, kernel), bias);
+            const fetches = [relu ? ops.relu(sum) : sum];
+            await compare(device, graph, { fetches }, {
+                "x": conv ? [numbers(216), [2, 6, 6, 3]] : [numbers(40), [2, 20]],
+                "kernel": conv ? [numbers(135), [3, 3, 3, 5]] : [numbers(100), [20, 5]],
+                "bias": [numbers(5), [5]]
+            }, { "tolerance": 1e-5 });
+            const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+            const fused = conv ? "webgpu.conv2dBias.direct" : "webgpu.dense.tiled";
+            check(kernels.includes(fused) && !kernels.some((name) => name.startsWith("webgpu.add")), `${fused}: ${kernels.join(", ")}`);
+        }
+    }
+});
+
+// An op that only the host has a kernel for, for the fallback policy.
+defineOp({ "name": "testHalve", "inputs": ["x"], "shape": ([x]) => x, "dtype": ([x]) => x, "grad": (ops, inputs, outputs, [g]) => [ops.mul(g, 0.5)] });
+defineReferenceKernel("testHalve", ([x], attrs, output) => {
+    const result = output.data ?? new (getDType(output.dtype).array)(x.data.length);
+    for (let i = 0; i < x.data.length; i++) {
+        result[i] = x.data[i] / 2;
+    }
+    return result;
+});
+registerKernel({ "op": "testHalve", "backend": "js", "name": "js.testHalve.test", "create": (node) => ({ "run": (inputs, output) => getReferenceKernel("testHalve")(inputs, node.attrs, output) }) });
+
+add("an op the GPU has no kernel for is a compile error, unless compile.fallback hands it to the host", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const fetches = [ops.mul(ops.testHalve(ops.mul(x, 3)), 2)];
+    throws(
+        () => new Executable(graph, { fetches }, { "backend": "webgpu", device }),
+        (error) => error instanceof gw.errors.CompileError && /Backend "webgpu" has no kernel for: testHalve\. To run it on the CPU instead, set compile\.fallback to "resource:<id>"/.test(error.message),
+        "without a fallback"
+    );
+    const results = await compare(device, graph, { fetches }, { "x": [[1, 2, 3, 4, 5, 6, 7, 8], [2, 4]] }, { "fallback": "cpu", "exact": true });
+    same(results[0], [3, 6, 9, 12, 15, 18, 21, 24], "the host halves between work on the GPU");
+    const executable = new Executable(graph, { fetches }, { "backend": "webgpu", device, "fallback": "cpu" });
+    check(executable.plan(2).nodes.some((node) => node.kernel === "js.testHalve.test"), "testHalve runs on the host");
+    check(executable.notes.some((note) => note.code === "op-on-host" && note.op === "testHalve"), "diagnostics tell");
+    executable.dispose();
 });
 
 add("transpose and broadcastTo", async ({ device }) => {

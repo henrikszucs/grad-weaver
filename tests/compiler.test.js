@@ -11,6 +11,7 @@ import { listKernels, registerKernel, selectKernel } from "../src/backend/kernel
 import { fuse } from "../src/core/compiler/fusion.js";
 import { DEVICE, HOST, place } from "../src/core/compiler/placement.js";
 import { buildProgram } from "../src/core/compiler/program.js";
+import { listRewrites, registerRewrite } from "../src/core/compiler/rewrite.js";
 import { BATCH } from "../src/core/graph/batch.js";
 import { deserializeGraph, hashGraph, serializeGraph } from "../src/core/graph/serialize.js";
 import { Random } from "../src/core/random.js";
@@ -583,9 +584,14 @@ test("model.plan() shows units, layers, kernels and memory", async () => {
 
     const plan = model.plan();
     assert.ok(plan.peakMemory > 0);
+    // Each layer is one op (its product, bias and activation; see ops/rewrites.js), and the
+    // backward pass has the products for the gradients with respect to the weights and to the
+    // hidden layer.
+    const layers = plan.nodes.filter((node) => node.op === "dense");
+    assert.deepEqual(layers.map((node) => node.layer), ["plan_hidden", "plan_output"]);
+    assert.ok(layers.every((node) => node.kernel === "js.dense.rows" && node.dtype === "float32"));
     const matmuls = plan.nodes.filter((node) => node.op === "matmul");
-    // Two forward products, and the gradients with respect to weights and to the hidden layer.
-    assert.equal(matmuls.length, 5);
+    assert.equal(matmuls.length, 3);
     assert.ok(matmuls.every((node) => node.kernel === "js.matmul.rows" && node.dtype === "float32" && node.computeDType === "float32"));
     assert.ok(plan.nodes.some((node) => node.kernel === "js.generated" && node.op.startsWith("fused(")));
     assert.ok(plan.nodes.some((node) => node.layer === "plan_hidden"));
@@ -1010,7 +1016,7 @@ test("a convolutional network trains exactly like the interpreter", () => {
     // The fast kernels did the work.
     const kernels = new Set(executable.plan(5).nodes.map((node) => node.kernel));
     executable.dispose();
-    for (const name of ["js.conv2d.rows", "js.conv2dTranspose.rows", "js.conv2dKernelGradient.rows"]) {
+    for (const name of ["js.conv2dBias.rows", "js.conv2dTranspose.rows", "js.conv2dKernelGradient.rows"]) {
         assert.ok(kernels.has(name), name);
     }
 });
@@ -1181,4 +1187,81 @@ test("batch normalization keeps only its result: no value of the size of its inp
     const copy = 32 * 16 * 16 * 8 * 4;
     const extra = peak(true) - peak(false);
     assert.ok(extra <= 1.01 * copy, `batch normalization takes ${(extra / copy).toFixed(2)} copies of its input`);
+});
+
+// --- Rewrite rules ----------------------------------------------------------------------------
+
+// A layer's ops on inputs: activation(product(x, kernel) + bias).
+function layerGraph(dtype, { conv = false, relu = true, fetchInside = false } = {}) {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", conv ? [BATCH, 5, 5, 3] : [BATCH, 6], dtype);
+    const kernel = ops.input("kernel", conv ? [3, 3, 3, 4] : [6, 4], dtype);
+    const bias = ops.input("bias", [4], dtype);
+    const product = conv ? ops.conv2d(x, kernel, [1, 1], "same") : ops.matmul(x, kernel);
+    const sum = ops.add(product, bias);
+    const result = relu ? ops.relu(sum) : sum;
+    return { graph, "fetches": fetchInside ? [result, sum] : [result] };
+}
+
+const layerFeeds = (dtype, conv) => {
+    const random = new Random(17, `layer ${conv}`);
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(25) === 0 ? [NaN, -0, Infinity][random.below(3)] : random.normal() * 2));
+    return conv
+        ? { "x": [numbers(150), [2, 5, 5, 3], dtype], "kernel": [numbers(108), [3, 3, 3, 4], dtype], "bias": [numbers(4), [4], dtype] }
+        : { "x": [numbers(18), [3, 6], dtype], "kernel": [numbers(24), [6, 4], dtype], "bias": [numbers(4), [4], dtype] };
+};
+
+const opsOf = (graph, fetches, extra = {}) => {
+    const executable = new Executable(graph, { fetches }, options(extra));
+    const plan = executable.plan(2).nodes.map((node) => `${node.op}:${node.kernel}`);
+    executable.dispose();
+    return plan;
+};
+
+test("rewrite rules make a layer's ops one op, bit for bit as the ops it replaces", () => {
+    for (const dtype of ["float32", "float64"]) {
+        for (const conv of [false, true]) {
+            for (const relu of [false, true]) {
+                const { graph, fetches } = layerGraph(dtype, { conv, relu });
+                runBoth(graph, { fetches }, layerFeeds(dtype, conv));
+                const name = conv ? "conv2dBias:js.conv2dBias.rows" : "dense:js.dense.rows";
+                assert.deepEqual(opsOf(graph, fetches), [name], `${dtype}, ${conv ? "conv2d" : "matmul"}, ${relu ? "relu" : "linear"}`);
+            }
+        }
+    }
+});
+
+test("rewrite rules leave a pattern alone where a value inside it is used, or the backend cannot run it", () => {
+    // The sum before the activation is fetched too: replacing the whole pattern would lose it, so
+    // only the product and the bias become one op, whose result is that sum, and relu stays.
+    const inside = layerGraph("float32", { "fetchInside": true });
+    runBoth(inside.graph, { "fetches": inside.fetches }, layerFeeds("float32", false));
+    assert.deepEqual(opsOf(inside.graph, inside.fetches), ["dense:js.dense.rows", "fused(relu):js.generated"]);
+    // float16 has no kernel of dense on "js": the ops stay.
+    const half = layerGraph("float16");
+    assert.ok(opsOf(half.graph, half.fetches).some((entry) => entry.startsWith("matmul:")));
+    // A kernel forced for matmul keeps matmul; and rewrites can be turned off.
+    const forced = layerGraph("float32");
+    assert.ok(opsOf(forced.graph, forced.fetches, { "kernels": { "matmul": "js.matmul.reference" } }).includes("matmul:js.matmul.reference"));
+    assert.ok(opsOf(forced.graph, forced.fetches, { "rewrites": false }).some((entry) => entry.startsWith("matmul:")));
+});
+
+test("rewrite rules are checked when they are registered, and when they match", () => {
+    assert.throws(() => registerRewrite({ "name": "dense", "replacement": "dense", "match": () => null }), /"dense" is already registered/);
+    assert.throws(() => registerRewrite({ "name": "test-primitive", "replacement": "add", "match": () => null }), /must be a composite op/);
+    assert.throws(() => registerRewrite({ "name": "test-unknown", "replacement": "noSuchOp", "match": () => null }), /Unknown op "noSuchOp"/);
+    assert.throws(() => registerRewrite({ "name": "test-no-match", "replacement": "dense" }), /a match function/);
+    assert.ok(listRewrites().findIndex((rule) => rule.name === "dense-relu") < listRewrites().findIndex((rule) => rule.name === "dense"), "the larger pattern first");
+    // A rule whose replacement does not give what its pattern gave is a bug, and says so. (Rules
+    // are global: this one only matches work of its own scope.)
+    registerRewrite({
+        "name": "test-wrong-shape",
+        "replacement": "variance",
+        "match": (instruction) => (instruction.scopes.includes("test-wrong-shape") ? { "nodes": [instruction], "inputs": [instruction.inputs[0]] } : null)
+    });
+    const { graph, ops } = newGraph();
+    graph.scope = "test-wrong-shape";
+    const result = ops.exp(ops.input("x", [2, 4]));
+    graph.scope = null;
+    assert.throws(() => new Executable(graph, { "fetches": [result] }, options()), /Rewrite rule "test-wrong-shape" replaces a result of \[2, 4\] float32 with "variance", which gives \[\] float32/);
 });

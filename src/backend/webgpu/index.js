@@ -557,3 +557,8 @@ for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
         ...passesKernel(op, reduceSplitShader, { "dtypes": (dtype) => supports(op, dtype), "cost": (node) => (splitPays(node) ? 0.5 : 2) })
     });
 }
+
+// A Dense or Conv2D layer as one op (ops/rewrites.js): the product with the bias and the
+// activation applied as each result is stored. float32 only; elsewhere no rewrite happens.
+registerKernel({ "name": "webgpu.dense.tiled", ...shaderKernel("dense", matmulShader), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.conv2dBias.direct", ...shaderKernel("conv2dBias", conv2dShader), "dtypes": ["float32"] });

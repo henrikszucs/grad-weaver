@@ -33,6 +33,8 @@ import { compileError } from "../compiler/diagnostics.js";
 import { fuse } from "../compiler/fusion.js";
 import { DEVICE, HOST, place } from "../compiler/placement.js";
 import { buildProgram } from "../compiler/program.js";
+import { rewriteProgram } from "../compiler/rewrite.js";
+import "../../ops/rewrites.js";
 import { getDType } from "../dtype.js";
 import { BATCH } from "../graph/batch.js";
 import { SymbolicTensor } from "../graph/graph.js";
@@ -62,6 +64,8 @@ export class Executable {
     #backend;
     #device;
     #overrides;
+    // The "js" resource that runs what the device's backend has no kernel for, or null.
+    #fallback;
     #generator;
     #program;
     // True if any shape of the step depends on the batch size.
@@ -88,10 +92,15 @@ export class Executable {
      * - kernels:  op -> kernel name, to force a choice. A forced op is kept out of fusion. On a
      *             device with memory of its own, forcing a "js" kernel runs the op on the host.
      * - fusion:   false turns element-wise fusion off (for debugging and comparison)
+     * - rewrites: false turns the rewrite rules off (for debugging and comparison)
+     * - fallback: on a device with memory of its own, the id of the "js" resource that runs the
+     *             ops the backend has no kernel for, on the host; null (the default) makes such
+     *             an op a compile error. Work that placement puts on the host on purpose (dtypes
+     *             the device cannot hold or calculate exactly, small work) needs none.
      * - resource: the resource id, for diagnostics
      * Throws a CompileError, which lists every problem, if the step cannot run on the device.
      */
-    constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true, resource = null } = {}) {
+    constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true, rewrites = true, fallback = null, resource = null } = {}) {
         for (const fetch of fetches) {
             if (!(fetch instanceof SymbolicTensor) || fetch.graph !== graph) {
                 throw new TypeError("A fetch must be a value of the graph that is run.");
@@ -101,6 +110,7 @@ export class Executable {
         this.#backend = backend;
         this.#device = device;
         this.#overrides = kernels;
+        this.#fallback = fallback;
         this.#resource = resource;
         // Fusion needs a backend that can generate kernels, in a runtime that allows it.
         const generatorOf = (name) => {
@@ -112,7 +122,11 @@ export class Executable {
         this.#hostBackend = hostMemory ? backend : HOST_BACKEND;
         this.#hostDevice = hostMemory ? device : HOST_DEVICE;
         this.#hostGenerator = hostMemory ? this.#generator : generatorOf(HOST_BACKEND);
-        const program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) }, { "lower": (description) => !this.#keepsComposite(description) });
+        let program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) }, { "lower": (description) => !this.#keepsComposite(description) });
+        // Patterns that the backend runs as one op (ops/rewrites.js), not where a kernel is forced.
+        if (rewrites) {
+            program = rewriteProgram(program, { "canRun": (description) => this.#keepsComposite(description), "keep": (op) => Object.hasOwn(kernels, op) });
+        }
         const forced = (instruction) => Object.hasOwn(kernels, instruction.op);
         if (!hostMemory) {
             const where = this.#placeOnDevice(program);
@@ -267,6 +281,26 @@ export class Executable {
         }
         for (const [name, ops] of missing) {
             error("kernel-missing", `Backend "${name}" has no general kernel for: ${[...ops.keys()].join(", ")}.`, { "ops": [...new Set(ops.values())] });
+        }
+        // Ops that the device's backend has no kernel for at all run on the host only with a
+        // fallback. (Placement puts work on the host on purpose too: dtypes the device cannot
+        // hold or calculate exactly, small work, and `dim`; that is not a missing kernel.)
+        if (this.#where !== null && this.#fallback === null) {
+            const lacking = new Set();
+            for (const unit of instructions) {
+                if (this.#locationOf(unit) !== HOST) {
+                    continue;
+                }
+                for (const member of unit.fused ? unit.members : [unit]) {
+                    const { op } = member;
+                    if (!getOp(op).passthrough && op !== "dim" && !Object.hasOwn(this.#overrides, op) && listKernels(backend, op).length === 0) {
+                        lacking.add(op);
+                    }
+                }
+            }
+            if (lacking.size > 0) {
+                error("kernel-missing", `Backend "${backend}" has no kernel for: ${[...lacking].join(", ")}. To run ${lacking.size === 1 ? "it" : "them"} on the CPU instead, set compile.fallback to "resource:<id>" with the id of a "js" resource.`, { "ops": [...lacking] });
+            }
         }
         if (errors.length > 0) {
             throw new CompileError(errors);

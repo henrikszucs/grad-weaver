@@ -105,7 +105,10 @@ defineOp({
     "elementwise": true,
     "shape": sameShape,
     "dtype": arithmeticOf,
-    "grad": (ops, [x], outputs, [g]) => [ops.select(ops.greater(x, 0), g, 0)]
+    // From the result, which is above 0 exactly where x is (for -0 and NaN too): then the backward
+    // pass needs nothing from before the activation, and a layer's ops can become one (see
+    // ops/rewrites.js).
+    "grad": (ops, [x], [y], [g]) => [ops.select(ops.greater(y, 0), g, 0)]
 });
 
 defineOp({

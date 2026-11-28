@@ -355,3 +355,20 @@ test("normalize and normalizeGrad refuse what they cannot use", () => {
     assert.throws(() => ops.normalize(x, scale, scale, [0], NaN), /attribute "epsilon" must be of type number/);
     assert.throws(() => ops.normalizeGrad(x, scale, ops.input("short", [BATCH, 4, 2]), scale, scale, [0]), /the gradient, \[batch, 4, 2\], must have the shape of x/);
 });
+
+test("dense and conv2dBias: the shapes and dtypes of the layers they stand for", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 6]);
+    const kernel = ops.input("kernel", [6, 4]);
+    const bias = ops.input("bias", [4]);
+    assert.deepEqual(ops.dense(x, kernel, bias).shape, [BATCH, 4]);
+    assert.equal(ops.dense(x, kernel, bias, "relu").node.attrs.activation, "relu");
+    const image = ops.input("image", [BATCH, 8, 8, 3]);
+    const filters = ops.input("filters", [3, 3, 3, 4]);
+    assert.deepEqual(ops.conv2dBias(image, filters, bias, [2, 2], "same", "relu").shape, [BATCH, 4, 4, 4]);
+    assert.equal(ops.dense(ops.input("ints", [2, 6], "int8"), ops.input("intKernel", [6, 4], "int8"), ops.input("intBias", [4], "int8")).dtype, "int8");
+    assert.throws(() => ops.dense(x, kernel, ops.input("wide", [1, 4])), /a bias of one value per unit, \[4\], but got \[1, 4\]/);
+    assert.throws(() => ops.dense(x, kernel, bias, "tanh"), /the activation must be "linear" or "relu", not "tanh"/);
+    assert.throws(() => ops.dense(x, ops.input("tall", [5, 4]), bias), /matmul|5/);
+    assert.throws(() => ops.conv2dBias(image, filters, bias, [1, 1], "full"), /"valid" or "same", not "full"/);
+});

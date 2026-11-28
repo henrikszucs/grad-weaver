@@ -608,3 +608,31 @@ test("options of losses, metrics and optimizers are validated", () => {
     assert.equal(new gw.losses.MeanSquaredError({ "name": "mse" }).name, "mse");
     assert.match(new gw.metrics.PSNR().name, /^psnr_\d+$/);
 });
+
+test("the compile options rewrites and fallback are checked, and a model trains the same without rewrites", async () => {
+    const make = (compile) => {
+        const input = new Input({ "shape": [3] });
+        const hidden = new Dense({ "units": 4, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
+        const output = new Dense({ "units": 1, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(hidden);
+        return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam(), compile });
+    };
+    await assert.rejects(make({ "rewrites": "no" }), /"compile.rewrites" must be true or false/);
+    await assert.rejects(make({ "fusion": 0 }), /"compile.fusion" must be true or false/);
+    await assert.rejects(make({ "fallback": "cpu" }), /"compile.fallback" must be "error" or "resource:<id>"/);
+    await assert.rejects(make({ "fallback": "resource:nowhere" }), /Unknown resource "nowhere"/);
+    // A "js" model has a kernel for every op: a fallback to a "js" resource changes nothing.
+    const cpu = await gw.backend.addResource({ "id": "fallback-cpu", "backend": "js" });
+    const dataset = new Dataset(async (value) => ({ "x": new Tensor([value, -value, value / 2], [3]), "y": new Tensor([value * 2 - 1], [1]) }), { "batch": 4 });
+    dataset.add(0.1, 0.5, -0.3, 0.9, -0.7, 0.2, 0.4, -0.1);
+    const histories = [];
+    for (const compile of [{}, { "rewrites": false }, { "fallback": `resource:${cpu}` }]) {
+        const model = await make(compile);
+        assert.equal(model.plan().nodes.some((node) => node.op === "dense"), compile.rewrites !== false);
+        histories.push(await model.fit(dataset, { "epochs": 3 }));
+        await model.dispose();
+    }
+    // The rewrites change how the steps are computed, never the results.
+    assert.deepEqual(histories[1], histories[0]);
+    assert.deepEqual(histories[2], histories[0]);
+    await gw.backend.removeResource(cpu);
+});

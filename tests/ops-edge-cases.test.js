@@ -236,7 +236,9 @@ function everyOp() {
     const one = ops.constant(1, [], "float32");
     const normal = ops.normalize(flat, ops.constant(2, [], "float32"), one, [1], 0.01);
     const backward = ops.normalizeGrad(flat, one, normal, ops.reduceMean(flat, [1], true), ops.variance(flat, [1], true), [1]);
-    const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward]
+    const layer = ops.dense(flat, ops.constant(new Float32Array(12).fill(0.5), [6, 2]), ops.constant([1, -1], [2]), "relu");
+    const convolved2 = ops.conv2dBias(image, kernel, ops.constant([0.5, -0.5], [2]), [1, 1], "same", "relu");
+    const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward, layer, convolved2]
         .map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
     return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites] };
 }

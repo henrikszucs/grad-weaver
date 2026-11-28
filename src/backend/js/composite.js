@@ -209,3 +209,29 @@ compositeKernel("normalizeGrad", "js.normalizeGrad.groups", ([x, scale, gradient
     }
     return result;
 });
+
+// activation(x * kernel + bias), a row of the result at a time: the matrix product as
+// js.matmul.rows adds it (in doubles, in the same order), rounded as matmul stores it, then the
+// bias added and rounded as add stores it, then relu.
+compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, { activation }, round) => {
+    const [rows, inner] = x.shape;
+    const columns = kernel.shape[1];
+    const sums = new Float64Array(columns);
+    const result = output.data;
+    const relu = activation === "relu";
+    for (let i = 0; i < rows; i++) {
+        sums.fill(0);
+        for (let k = 0; k < inner; k++) {
+            const scale = x.data[i * inner + k];
+            const offset = k * columns;
+            for (let j = 0; j < columns; j++) {
+                sums[j] += scale * kernel.data[offset + j];
+            }
+        }
+        for (let j = 0; j < columns; j++) {
+            const value = round(round(sums[j]) + bias.data[j]);
+            result[i * columns + j] = relu && value < 0 ? 0 : value;
+        }
+    }
+    return result;
+});

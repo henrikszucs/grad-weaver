@@ -448,3 +448,16 @@ test("variance, normalize and normalizeGrad: the values of their decompositions"
     const flat = await compute([[[3, 3, 3, 3], [4]]], (ops, x) => ops.normalize(x, ops.constant(1, [], "float32"), ops.constant(0, [], "float32"), [0]));
     assert.deepEqual(flat.values, [0, 0, 0, 0]);
 });
+
+test("dense and conv2dBias: the product, plus the bias, then the activation", async () => {
+    const x = [[1, -2, 3, 0.5], [2, 2]];
+    const kernel = [[1, 2, 3, -4], [2, 2]];
+    const bias = [[-10, 1], [2]];
+    // x * kernel = [[-5, 10], [4.5, 4]]; plus the bias: [[-15, 11], [-5.5, 5]].
+    assert.deepEqual((await compute([x, kernel, bias], (ops, a, k, b) => ops.dense(a, k, b))).values, [-15, 11, -5.5, 5]);
+    assert.deepEqual((await compute([x, kernel, bias], (ops, a, k, b) => ops.dense(a, k, b, "relu"))).values, [0, 11, 0, 5]);
+    // A 1 x 1 convolution is a matrix product per pixel.
+    const image = [[1, -2, 3, 0.5], [1, 1, 2, 2]];
+    const filters = [[1, 2, 3, -4], [1, 1, 2, 2]];
+    assert.deepEqual((await compute([image, filters, bias], (ops, a, k, b) => ops.conv2dBias(a, k, b, [1, 1], "valid", "relu"))).values, [0, 11, 0, 5]);
+});

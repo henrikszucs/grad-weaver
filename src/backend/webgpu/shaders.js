@@ -22,6 +22,25 @@ const TILE = 16;
 const ZERO = { "f32": "0.0", "i32": "0i", "u32": "0u" };
 
 /**
+ * What a product kernel stores for the sum of a result element: the sum rounded to the result's
+ * dtype; for dense and conv2dBias (a third input, the bias) then the bias of its unit added and
+ * rounded, then the activation, which keeps NaN as relu does.
+ */
+function stored(shader, node, sum, unit) {
+    const { dtype } = node.output;
+    let value = shader.round(sum, dtype);
+    if (node.inputs.length === 3) {
+        const bias = node.inputs[2];
+        const type = shader.computeOf(dtype);
+        value = shader.round(`${value} + ${shader.widen(shader.load(`input2[${unit}]`, bias.dtype), bias.dtype, type)}`, dtype);
+        if (node.attrs.activation === "relu") {
+            value = `select(${value}, ${ZERO[type]}, ${value} < ${ZERO[type]})`;
+        }
+    }
+    return shader.store(value, dtype);
+}
+
+/**
  * Matrix product of [rows, inner] and [inner, columns]. Each workgroup computes a tile of the
  * result; for each step along the inner dimension, it loads a tile of both matrices into
  * workgroup memory, so that each element is read from the buffers once per workgroup instead
@@ -41,7 +60,7 @@ export function matmulShader(node, target) {
     const type = shader.computeOf(dtype);
     const zero = ZERO[type];
     const lines = [
-        ...shader.buffers([a.dtype, b.dtype], [dtype]),
+        ...shader.buffers(node.inputs.map((input) => input.dtype), [dtype]),
         "",
         `var<workgroup> tileA: array<array<${type}, ${TILE}>, ${TILE}>;`,
         `var<workgroup> tileB: array<array<${type}, ${TILE}>, ${TILE}>;`,
@@ -75,7 +94,7 @@ export function matmulShader(node, target) {
         "                workgroupBarrier();",
         "            }",
         `            if (row < ${rows}u && column < ${columns}u) {`,
-        `                output0[row * ${columns}u + column] = ${shader.store(shader.round("sum", dtype), dtype)};`,
+        `                output0[row * ${columns}u + column] = ${stored(shader, node, "sum", "column")};`,
         "            }",
         "        }",
         "    }",
@@ -256,7 +275,7 @@ export function conv2dShader(node, target) {
     const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
     const type = shader.computeOf(dtype);
     const lines = [
-        ...shader.buffers([x.dtype, kernel.dtype], [dtype]),
+        ...shader.buffers(node.inputs.map((input) => input.dtype), [dtype]),
         "",
         `@compute @workgroup_size(${WORKGROUP})`,
         "fn main(@builtin(global_invocation_id) id: vec3u) {",
@@ -288,7 +307,7 @@ export function conv2dShader(node, target) {
         "            }",
         "        }",
         "    }",
-        `    output0[index] = ${shader.store(shader.round("sum", dtype), dtype)};`,
+        `    output0[index] = ${stored(shader, node, "sum", "o")};`,
         "}"
     ];
     return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
