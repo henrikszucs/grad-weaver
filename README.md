@@ -140,4 +140,4 @@ A task can be in two categories: MNIST is under Image and under Classification.
 
 ## Datasets and benchmarks
 
-In this repository, `npm install` also downloads twelve well-known datasets into [datasets/](datasets/): MNIST, Fashion-MNIST, CIFAR-10, CIFAR-100, Iris, the Palmer penguins and others, about 370 MB the first time. The tests, the benchmark and the examples use them; the npm package does not include them. `npm run bench` measures how fast each backend of the machine trains a few fixed networks on them.
+In this repository, `npm install` also downloads twelve well-known datasets into [datasets/](datasets/): MNIST, Fashion-MNIST, CIFAR-10, CIFAR-100, Iris, the Palmer penguins and others, about 370 MB the first time. The tests, the benchmark and the examples use them; the npm package does not include them. `npm run bench` measures how fast each backend of the machine trains a few fixed networks on them. `npm run uninstall` removes the datasets again, together with `node_modules/` and every other file that git does not track; it lists them and asks first.
