@@ -240,7 +240,12 @@ function everyOp() {
     const convolved2 = ops.conv2dBias(image, kernel, ops.constant([0.5, -0.5], [2]), [1, 1], "same", "relu");
     const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward, layer, convolved2]
         .map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
-    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites] };
+    // Quantization.
+    const quarter = ops.constant(0.25, []);
+    const codes = ops.quantize(flat, quarter, "int8");
+    const quantized = ops.add(ops.reduceSum(ops.dequantize(codes, quarter)),
+        ops.reduceSum(ops.quantizedMatmul(codes, quarter, ops.constant([1, -2, 3, 4, -5, 6, 7, -8, 0, 2, -1, 5], [6, 2], "int4"), ops.constant([0.5, 2], [2]))));
+    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites, quantized] };
 }
 
 test("every op and attribute type survives a round trip", async () => {

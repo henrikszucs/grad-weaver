@@ -449,6 +449,48 @@ test("variance, normalize and normalizeGrad: the values of their decompositions"
     assert.deepEqual(flat.values, [0, 0, 0, 0]);
 });
 
+test("quantize: halfway cases to the even code, saturation, NaN, and a scale per channel", async () => {
+    const codes = async (values, scale, dtype, valueDType = "float32", scaleDType = valueDType) => {
+        const result = await compute([[values, [values.length], valueDType], [scale, [scale.length], scaleDType]], (ops, x, s) => ops.quantize(x, s, dtype));
+        assert.equal(result.dtype, dtype);
+        return result.values;
+    };
+    assert.deepEqual(await codes([0.5, 1.5, 2.5, -0.5, -1.5, -2.5, 0.49999997, -0, 1000, -1000, NaN, Infinity, -Infinity], [1], "int8"),
+        [0, 2, 2, 0, -2, -2, 0, 0, 127, -128, 0, 127, -128]);
+    // int4 saturates at -8 and 7 (7.5 rounds to 8 first); unsigned codes at 0.
+    assert.deepEqual(await codes([10, -10, 7.5, -8.5, 6.5, 3.25], [1], "int4"), [7, -8, 7, -8, 6, 3]);
+    assert.deepEqual(await codes([-3, 254.5, 255.5, 1e9], [1], "uint8"), [0, 254, 255, 255]);
+    assert.deepEqual(await codes([2 ** 40, -(2 ** 40), 3], [1], "int32"), [2147483647, -2147483648, 3]);
+    // A scale per channel: [1, 1] over 0.5 is 2, over 2 a tie at 0.5; [3, -3], 6 and a tie at -1.5.
+    const perChannel = await compute([[[1, 1, 3, -3], [2, 2]], [[0.5, 2], [2]]], (ops, x, s) => ops.quantize(x, s, "int8"));
+    assert.deepEqual(perChannel.values, [2, 0, 6, -2]);
+    // The quotient is calculated as float32 calculates it, which lands on a halfway point here:
+    // 3.680339813232422 / 1.4721359014511108 is 2.50000004 exactly, 2.5 in float32, so the code
+    // is 2, not 3.
+    assert.deepEqual(await codes([3.680339813232422], [1.4721359014511108], "int8"), [2]);
+    assert.deepEqual(await codes([3.680339813232422], [1.4721359014511108], "int8", "float64"), [3]);
+    // And float16 operands as float16 does: 4.046875 / 1.6181640625 is 2.5009 exactly, 2.5 in
+    // float16, but not in float32.
+    assert.deepEqual(await codes([4.046875], [1.6181640625], "int8", "float16"), [2]);
+    assert.deepEqual(await codes([4.046875], [1.6181640625], "int8", "float16", "float32"), [3]);
+});
+
+test("dequantize and quantizedMatmul: the values the codes stand for, and their products", async () => {
+    const values = await compute([[[-128, 0, 5, 127], [2, 2], "int8"], [[0.5, -2], [2]]], (ops, c, s) => ops.dequantize(c, s));
+    assert.equal(values.dtype, "float32");
+    assert.deepEqual(values.values, [-64, -0, 2.5, -254]);
+    // [[1, 2], [3, 4]] times [[5, 6], [7, -8]] is [[19, -10], [43, -14]]; times the rows' scales
+    // [0.5, 2], then the columns' [1, 0.25].
+    const a = [[1, 2, 3, 4], [2, 2], "int8"];
+    const b = [[5, 6, 7, -8], [2, 2], "int4"];
+    const product = await compute([a, [[0.5, 2], [2, 1]], b, [[1, 0.25], [2]]], (ops, x, rows, y, columns) => ops.quantizedMatmul(x, rows, y, columns));
+    assert.equal(product.dtype, "float32");
+    assert.deepEqual(product.values, [9.5, -1.25, 86, -7]);
+    // The sums are int32 and wrap as int32 does: 2^30 * 2 + 2^30 * 2 is 2^32, which is 0.
+    const wrapped = await compute([[[2 ** 30, 2 ** 30], [1, 2], "int32"], [[2, 2], [2, 1], "int32"]], (ops, x, y) => ops.quantizedMatmul(x, ops.constant(1, []), y, ops.constant(1, [])));
+    assert.deepEqual(wrapped.values, [0]);
+});
+
 test("dense and conv2dBias: the product, plus the bias, then the activation", async () => {
     const x = [[1, -2, 3, 0.5], [2, 2]];
     const kernel = [[1, 2, 3, -4], [2, 2]];

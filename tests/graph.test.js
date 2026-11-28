@@ -356,6 +356,50 @@ test("normalize and normalizeGrad refuse what they cannot use", () => {
     assert.throws(() => ops.normalizeGrad(x, scale, ops.input("short", [BATCH, 4, 2]), scale, scale, [0]), /the gradient, \[batch, 4, 2\], must have the shape of x/);
 });
 
+test("quantize, dequantize and quantizedMatmul: their shapes and dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4, 3]);
+    const scale = ops.input("scale", [3]);
+    const codes = ops.quantize(x, scale, "int8");
+    assert.deepEqual(codes.shape, [BATCH, 4, 3]);
+    assert.equal(codes.dtype, "int8");
+    assert.deepEqual(codes.node.attrs, { "dtype": "int8" });
+    assert.equal(ops.quantize(x, ops.constant(0.5, []), "int4").dtype, "int4");
+    assert.equal(ops.quantize(ops.cast(x, "float16"), ops.input("halfScale", [1, 3], "float16"), "uint8").dtype, "uint8");
+    const values = ops.dequantize(codes, scale);
+    assert.deepEqual(values.shape, [BATCH, 4, 3]);
+    assert.equal(values.dtype, "float32");
+    assert.equal(ops.dequantize(ops.cast(codes, "int4"), ops.input("wideScale", [4, 1], "float64")).dtype, "float64");
+    const a = ops.input("a", [BATCH, 5], "int8");
+    const b = ops.input("b", [5, 3], "int4");
+    const product = ops.quantizedMatmul(a, ops.input("rows", [BATCH, 1]), b, scale);
+    assert.deepEqual(product.shape, [BATCH, 3]);
+    assert.equal(product.dtype, "float32");
+    assert.deepEqual(ops.quantizedMatmul(a, ops.constant(1, []), b, ops.constant([1, 2, 3], [1, 3])).shape, [BATCH, 3]);
+    // quantize is element-wise and has no gradient; the other two are what their decompositions
+    // compute.
+    assert.equal(getOp("quantize").elementwise, true);
+    assert.equal(hasReferenceKernel("quantize"), true);
+    for (const name of ["dequantize", "quantizedMatmul"]) {
+        assert.equal(typeof getOp(name).decompose, "function", name);
+        assert.equal(hasReferenceKernel(name), false, name);
+    }
+
+    assert.throws(() => ops.quantize(x, ops.input("long", [4]), "int8"), /quantize: the scale, \[4\], does not broadcast to \[batch, 4, 3\]/);
+    assert.throws(() => ops.quantize(codes, scale, "int8"), /quantize: x must be of a float dtype, not int8/);
+    assert.throws(() => ops.quantize(x, ops.input("intScale", [3], "int32"), "int8"), /quantize: the scale must be of a float dtype, not int32/);
+    assert.throws(() => ops.quantize(x, scale, "float16"), /quantize: the codes must be of an integer dtype, not float16/);
+    assert.throws(() => ops.quantize(x, scale, "bool"), /quantize: the codes must be of an integer dtype, not bool/);
+    assert.throws(() => ops.dequantize(x, scale), /dequantize: the codes must be of an integer dtype, not float32/);
+    assert.throws(() => ops.dequantize(codes, ops.cast(scale, "int8")), /dequantize: the scale must be of a float dtype, not int8/);
+    assert.throws(() => ops.dequantize(codes, ops.input("tall", [2, 4, 3])), /dequantize: the scale, \[2, 4, 3\], does not broadcast/);
+    assert.throws(() => ops.quantizedMatmul(a, scale, b, scale), /the scale of a, \[3\], does not broadcast to \[batch, 1\]/);
+    assert.throws(() => ops.quantizedMatmul(a, ops.constant(1, []), b, ops.input("five", [5])), /the scale of b, \[5\], does not broadcast to \[1, 3\]/);
+    assert.throws(() => ops.quantizedMatmul(ops.cast(a, "float32"), ops.constant(1, []), b, scale), /quantizedMatmul: a must be of an integer dtype, not float32/);
+    assert.throws(() => ops.quantizedMatmul(a, ops.constant(1, []), b, ops.cast(scale, "float64")), /quantizedMatmul takes scales of one dtype, but got float32 and float64/);
+    assert.throws(() => ops.quantizedMatmul(a, ops.constant(1, []), ops.input("short", [4, 3], "int8"), scale), /matmul/);
+});
+
 test("dense and conv2dBias: the shapes and dtypes of the layers they stand for", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 6]);

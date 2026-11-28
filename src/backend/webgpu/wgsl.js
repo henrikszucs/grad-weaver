@@ -9,7 +9,7 @@
 // host's rules exactly; the value it rounds may differ as float32 results do. Tests compare
 // with tolerances.
 
-import { getDType } from "../../core/dtype.js";
+import { getDType, promote } from "../../core/dtype.js";
 import { sameShape, sizeOf } from "../../core/graph/shape.js";
 import { stridesOf } from "../../ops/reference/util.js";
 import { bitsOf, layoutOf, supports } from "./dtypes.js";
@@ -150,6 +150,18 @@ const SIGMOID_F32 = [
     "}"
 ].join("\n");
 
+// quantize's code from the quotient x / scale, as an f32 holding an integer: rounded half to even
+// (WGSL's round), saturated; NaN gives 0 (tested on the bits, because WGSL may assume that there
+// is no NaN).
+const QUANTIZE_F32 = [
+    "fn quantizeF32(quotient: f32, smallest: f32, largest: f32) -> f32 {",
+    "    if ((bitcast<u32>(quotient) & 0x7fffffffu) > 0x7f800000u) {",
+    "        return 0.0;",
+    "    }",
+    "    return clamp(round(quotient), smallest, largest);",
+    "}"
+].join("\n");
+
 /**
  * Builds one compute shader for a device. It knows how the device holds each dtype (see
  * dtypes.js), declares the buffers, and collects the helper functions that rounding to narrow
@@ -223,6 +235,11 @@ export class Shader {
                 return `${this.#helpers.get(dtype).name}(${expression})`;
             }
         }
+    }
+
+    // quantize's code of an f32 quotient, as an f32 (see QUANTIZE_F32).
+    quantize(quotient, smallest, largest) {
+        return `${this.#helper("quantizeF32", "quantizeF32", QUANTIZE_F32)}(${quotient}, ${smallest}.0, ${largest}.0)`;
     }
 
     // The sigmoid of an f32 value.
@@ -401,7 +418,25 @@ const EXPRESSION = {
     "cast": ([a], dtype, shader) => shader.convert(a.name, a.dtype, dtype),
     // A composite op: calculated in f32 and rounded once, which is within the precision promised
     // on a GPU of its decomposition, which rounds each step.
-    "sigmoid": ([a], dtype, shader) => shader.sigmoid(operand(shader, a, dtype))
+    "sigmoid": ([a], dtype, shader) => shader.sigmoid(operand(shader, a, dtype)),
+    // The quotient in f32, rounded as the host's kernel calculates it: in the array of the dtype
+    // the operands promote to (float16 for two float16 operands, float32 for packed floats).
+    // WGSL divides to within 2.5 units in the last place, so a quotient that close to a halfway
+    // point can give the next code; with a power of two as the scale, the codes are the host's.
+    "quantize": ([x, scale], dtype, shader) => {
+        const { bits, signed } = getDType(dtype);
+        const smallest = signed ? -(2 ** (bits - 1)) : 0;
+        const largest = signed ? 2 ** (bits - 1) - 1 : 2 ** bits - 1;
+        const calculated = getDType(promote(x.dtype, scale.dtype)).array === Float16Array ? "float16" : "float32";
+        const quotient = shader.round(`(${shader.widen(x.name, x.dtype, "f32")} / ${shader.widen(scale.name, scale.dtype, "f32")})`, calculated);
+        const type = shader.computeOf(dtype);
+        const code = `${type}(${shader.quantize(quotient, smallest, largest)})`;
+        // Where f32 cannot hold the largest code (int32, uint32), the bound is the next power of
+        // two, which WGSL converts to the largest f32 below it: saturate in the integer instead.
+        return Math.fround(largest) === largest
+            ? code
+            : `select(${code}, ${largest}${type === "i32" ? "i" : "u"}, ${shader.quantize(quotient, smallest, largest)} >= ${Math.fround(largest)}.0)`;
+    }
 };
 
 // Composite ops whose expression holds only where every operand has the result's dtype.

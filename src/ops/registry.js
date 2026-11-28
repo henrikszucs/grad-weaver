@@ -46,6 +46,8 @@ const ATTRIBUTE_TYPES = {
  *   computes: the interpreter runs it, and a backend without a kernel of its own for the op
  *   runs it instead (see "lowering" in core/compiler/program.js). A composite op without
  *   `grad` is differentiated through its decomposition.
+ * - kernelInputs(inputDTypes, outputDType): for a composite op, true if its kernels take inputs
+ *   of these dtypes. Default: every input has the result's dtype. Elsewhere it is lowered.
  */
 export function defineOp(definition) {
     const {
@@ -62,7 +64,8 @@ export function defineOp(definition) {
         shape,
         dtype,
         grad = null,
-        decompose = null
+        decompose = null,
+        kernelInputs = null
     } = definition;
 
     if (typeof name !== "string" || name === "") {
@@ -109,7 +112,8 @@ export function defineOp(definition) {
         shape,
         dtype,
         grad,
-        decompose
+        decompose,
+        kernelInputs
     });
     versions.set(version, op);
     registry.set(name, versions);

@@ -291,6 +291,22 @@ test("variance, normalize and normalizeGrad", async () => {
     });
 });
 
+test("quantization: gradients reach the scales, never the codes", async () => {
+    const codes = (ops) => ops.constant([3, -7, 0, 127, -128, 5], [2, 3], "int8");
+    // dequantize and quantizedMatmul are differentiated through their decompositions.
+    await checkGradients([[[0.5, -1.25, 2], [3]]], (ops, scale) => ops.reduceSum(ops.mul(ops.dequantize(codes(ops), scale), ops.constant(spread(6, 13), [2, 3], "float64"))));
+    await checkGradients([[[0.25, 1.5], [2, 1]], [[2, -0.75], [2]]], (ops, rows, columns) => {
+        const product = ops.quantizedMatmul(codes(ops), rows, ops.constant([1, -2, 3, 4, -5, 6], [3, 2], "int4"), columns);
+        return ops.reduceSum(ops.mul(product, ops.constant([1, 2, -1, 0.5], [2, 2], "float64")));
+    });
+    // Codes are integers: nothing flows back through quantize, to x or to its scale.
+    const { "graph": graph2, "ops": ops2 } = newGraph();
+    const x = ops2.input("x", [3], "float64");
+    const scale = ops2.input("scale", [], "float64");
+    const loss = ops2.reduceSum(ops2.dequantize(ops2.quantize(x, scale, "int8"), ops2.constant(1, [], "float64")));
+    assert.deepEqual(gradients(graph2, ops2, loss, [x, scale]), [null, null]);
+});
+
 defineOp({
     "name": "testCube",
     "inputs": ["x"],

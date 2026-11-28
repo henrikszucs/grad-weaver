@@ -40,6 +40,20 @@ function stored(shader, node, sum, unit) {
     return shader.store(value, dtype);
 }
 
+// quantizedMatmul's result from the int32 sum of the codes: converted to the result's dtype
+// (exactly as the host rounds), times the scale of its row, then of its column. A scale of one
+// element is the same for all.
+function rescaled(shader, node, sum, row, column) {
+    const { dtype } = node.output;
+    const [, aScale, , bScale] = node.inputs;
+    const type = shader.computeOf(dtype);
+    const at = (scale, index) => (scale.shape.reduce((count, size) => count * size, 1) === 1 ? "0u" : index);
+    let value = shader.round(shader.widen(sum, "int32", type), dtype);
+    value = shader.round(`${value} * ${shader.load(`input1[${at(aScale, row)}]`, aScale.dtype)}`, dtype);
+    value = shader.round(`${value} * ${shader.load(`input3[${at(bScale, column)}]`, bScale.dtype)}`, dtype);
+    return shader.store(value, dtype);
+}
+
 /**
  * Matrix product of [rows, inner] and [inner, columns]. Each workgroup computes a tile of the
  * result; for each step along the inner dimension, it loads a tile of both matrices into
@@ -49,7 +63,10 @@ function stored(shader, node, sum, unit) {
  */
 export function matmulShader(node, target) {
     const shader = new Shader(target);
-    const [a, b] = node.inputs;
+    // quantizedMatmul takes [a, aScale, b, bScale]: its codes are summed as int32.
+    const quantized = node.op === "quantizedMatmul";
+    const [a, b] = quantized ? [node.inputs[0], node.inputs[2]] : node.inputs;
+    const bInput = quantized ? "input2" : "input1";
     const { dtype } = node.output;
     const [rows, inner] = a.shape;
     const columns = b.shape[1];
@@ -57,7 +74,7 @@ export function matmulShader(node, target) {
     const columnTiles = Math.ceil(columns / TILE);
     const gridX = Math.max(1, Math.min(columnTiles, shader.maxWorkgroups));
     const gridY = Math.max(1, Math.min(rowTiles, shader.maxWorkgroups));
-    const type = shader.computeOf(dtype);
+    const type = quantized ? "i32" : shader.computeOf(dtype);
     const zero = ZERO[type];
     const lines = [
         ...shader.buffers(node.inputs.map((input) => input.dtype), [dtype]),
@@ -83,7 +100,7 @@ export function matmulShader(node, target) {
         "                let kb = start + local.y;",
         `                var right = ${zero};`,
         `                if (kb < ${inner}u && column < ${columns}u) {`,
-        `                    let y = ${shader.load(`input1[kb * ${columns}u + column]`, b.dtype)};`,
+        `                    let y = ${shader.load(`${bInput}[kb * ${columns}u + column]`, b.dtype)};`,
         `                    right = ${shader.widen("y", b.dtype, type)};`,
         "                }",
         "                tileB[local.y][local.x] = right;",
@@ -94,7 +111,7 @@ export function matmulShader(node, target) {
         "                workgroupBarrier();",
         "            }",
         `            if (row < ${rows}u && column < ${columns}u) {`,
-        `                output0[row * ${columns}u + column] = ${stored(shader, node, "sum", "column")};`,
+        `                output0[row * ${columns}u + column] = ${quantized ? rescaled(shader, node, "sum", "row", "column") : stored(shader, node, "sum", "column")};`,
         "            }",
         "        }",
         "    }",

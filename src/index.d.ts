@@ -525,6 +525,23 @@ export namespace ops {
          * mean and variance of x over `axes` (broadcast to x). Composite.
          */
         normalizeGrad(x: SymbolicTensor, scale: SymbolicTensor, gradient: SymbolicTensor, mean: SymbolicTensor, variance: SymbolicTensor, axes: number[], epsilon?: number): SymbolicTensor;
+        /**
+         * Symmetric quantization: the integer codes of x, x / scale rounded to the nearest
+         * integer (halfway cases to the even one) and saturated to `dtype`, an integer dtype
+         * ("int8", "int4", ...). NaN gives 0. x and the scale are floats; the scale broadcasts
+         * to x: one for all, or one per channel. The quotient is calculated as the dtype the
+         * two promote to is (float32 for packed floats). No gradient flows through codes.
+         */
+        quantize(x: SymbolicTensor, scale: SymbolicTensor, dtype: DTypeLike): SymbolicTensor;
+        /** codes times scale, in the scale's dtype: the values that the codes stand for. Composite. */
+        dequantize(codes: SymbolicTensor, scale: SymbolicTensor): SymbolicTensor;
+        /**
+         * The product of two quantized matrices, a [rows, inner] and b [inner, columns] of
+         * integer codes: their products added up as int32 (exact, wrapping as int32 does), then
+         * times aScale (one per row, [rows, 1], or one for all) and bScale (one per column, or
+         * one for all), which are floats of one dtype, the result's. Composite.
+         */
+        quantizedMatmul(a: SymbolicTensor, aScale: SymbolicTensor, b: SymbolicTensor, bScale: SymbolicTensor): SymbolicTensor;
     }
 }
 
@@ -1088,6 +1105,15 @@ export namespace model {
          * counters. Default: false.
          */
         optimizer?: boolean;
+        /**
+         * Save the matrices and kernels (trained weights of two dimensions or more, in float16,
+         * float32 or float64) as integer codes with one scale per channel of the last axis
+         * (symmetric, see `ops.quantize`): a file about 4 ("int8") or 8 ("int4") times
+         * smaller, whose model calculates with the values the codes stand for, and trains only
+         * its other weights. Biases, normalization parameters and narrow weights are saved as
+         * they are. Not with `optimizer: true`. Default: none.
+         */
+        quantize?: "int8" | "int4";
     }
 
     export interface PlanNode {

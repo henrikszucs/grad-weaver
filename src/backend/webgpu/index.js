@@ -483,7 +483,7 @@ registerGenerator("webgpu", {
 });
 
 // Every element-wise op the emitter knows also has a kernel of its own: a group of one.
-for (const op of ["add", "sub", "mul", "div", "greater", "neg", "abs", "relu", "sqrt", "exp", "log", "select", "cast", "sigmoid"]) {
+for (const op of ["add", "sub", "mul", "div", "greater", "neg", "abs", "relu", "sqrt", "exp", "log", "select", "cast", "sigmoid", "quantize"]) {
     registerKernel({
         "name": `webgpu.${op}.generated`,
         ...shaderKernel(op, (node, target) => {
@@ -562,3 +562,6 @@ for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
 // activation applied as each result is stored. float32 only; elsewhere no rewrite happens.
 registerKernel({ "name": "webgpu.dense.tiled", ...shaderKernel("dense", matmulShader), "dtypes": ["float32"] });
 registerKernel({ "name": "webgpu.conv2dBias.direct", ...shaderKernel("conv2dBias", conv2dShader), "dtypes": ["float32"] });
+
+// The product of two quantized matrices: the tiled matmul on int32 sums of the codes, rescaled.
+registerKernel({ "name": "webgpu.quantizedMatmul.tiled", ...shaderKernel("quantizedMatmul", matmulShader), "dtypes": ["float32"] });

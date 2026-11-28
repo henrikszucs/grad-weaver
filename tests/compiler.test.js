@@ -1129,6 +1129,52 @@ test("composite ops run with kernels of their own, bit for bit as their decompos
     }
 });
 
+test("quantization: generated code and the quantizedMatmul kernel, bit for bit as the reference", () => {
+    const random = new Random(17, "quantize");
+    const special = [NaN, Infinity, -Infinity, -0, 0.5, 2.5, -1.5];
+    const numbers = (count, size) => Array.from({ "length": count }, () => (random.below(8) === 0 ? special[random.below(special.length)] : random.normal() * size));
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 6]);
+    const scale = ops.input("scale", [6]);
+    const half = ops.input("half", [BATCH, 6], "float16");
+    const a = ops.input("a", [BATCH, 6], "int8");
+    const b = ops.input("b", [6, 5], "int4");
+    const wide = ops.input("wide", [6, 5], "int32");
+    const rows = ops.input("rows", [BATCH, 1]);
+    const columns = ops.input("columns", [5]);
+    const fetches = [
+        // Generated: float32 operands, also inside a chain.
+        ops.quantize(x, scale, "int8"), ops.quantize(ops.mul(x, 3), ops.constant(0.25, []), "int4"),
+        ops.quantize(x, ops.constant(1e-3, []), "uint8"), ops.quantize(ops.mul(x, 1e10), scale, "int32"),
+        ops.dequantize(ops.quantize(x, scale, "int8"), scale),
+        // The reference kernel: float16 and float64 operands.
+        ops.quantize(half, ops.constant(0.25, [], "float16"), "int8"), ops.quantize(x, ops.cast(scale, "float64"), "int16"),
+        // quantizedMatmul's kernel, with scales per row and column, of one value, and int32 sums
+        // that wrap.
+        ops.quantizedMatmul(a, rows, b, columns), ops.quantizedMatmul(a, ops.constant(0.5, []), b, ops.constant(-3, [])),
+        ops.quantizedMatmul(ops.cast(a, "int32"), rows, ops.mul(wide, 65537), columns)
+    ];
+    const feeds = {
+        "x": [numbers(18, 4), [3, 6]],
+        "scale": [numbers(6, 1).map((value) => (Number.isFinite(value) ? Math.abs(value) + 0.05 : value)), [6]],
+        "half": [numbers(18, 4), [3, 6], "float16"],
+        "a": [Array.from({ "length": 18 }, () => random.below(256) - 128), [3, 6], "int8"],
+        "b": [Array.from({ "length": 30 }, () => random.below(16) - 8), [6, 5], "int4"],
+        "wide": [Array.from({ "length": 30 }, () => random.below(2 ** 31)), [6, 5], "int32"],
+        "rows": [numbers(3, 1), [3, 1]],
+        "columns": [numbers(5, 1), [5]]
+    };
+    runBoth(graph, { fetches }, feeds);
+    runBoth(graph, { fetches }, feeds, { "fusion": false });
+    const executable = new Executable(graph, { fetches }, options());
+    const nodes = executable.plan(3).nodes;
+    executable.dispose();
+    assert.equal(nodes.filter((node) => node.kernel === "js.quantizedMatmul.rows").length, 3);
+    assert.ok(nodes.some((node) => node.op.startsWith("fused(") && node.op.includes("quantize")), "quantize joins a generated group");
+    assert.ok(nodes.some((node) => node.op === "quantize" && node.kernel === "js.quantize.reference"), "float16 operands use the reference kernel");
+    assert.ok(!nodes.some((node) => node.op === "dequantize"), "dequantize is lowered: no kernel of its own");
+});
+
 test("composite ops are lowered where no kernel runs them, with the same results", () => {
     const { graph, ops } = newGraph();
     const half = ops.input("half", [BATCH, 6], "float16");

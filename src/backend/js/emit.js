@@ -56,6 +56,16 @@ const EXPRESSION = {
 // dtypes inside their decomposition differ otherwise).
 const SAME_DTYPE = new Set(["sigmoid"]);
 
+// quantize for float32 operands, as the reference kernel calculates it: the quotient rounded to
+// float32, then to the nearest integer (halfway cases to the even one), saturated; NaN gives 0.
+EXPRESSION.quantize = ([x, scale], dtype, name, lines) => {
+    const { bits, signed } = getDType(dtype);
+    const smallest = signed ? -(2 ** (bits - 1)) : 0;
+    const largest = signed ? 2 ** (bits - 1) - 1 : 2 ** bits - 1;
+    lines.push(`    const ${name}q = Math.fround(${x} / ${scale});`, `    const ${name}r = Math.round(${name}q);`);
+    return `(${name}q !== ${name}q ? 0 : Math.min(${largest}, Math.max(${smallest}, ${name}r - ${name}q === 0.5 && ${name}r % 2 !== 0 ? ${name}r - 1 : ${name}r)))`;
+};
+
 // Generating code needs `new Function`, which a strict content security policy forbids.
 let allowed = null;
 export function canGenerate() {
@@ -73,7 +83,8 @@ export function canGenerate() {
 export function canEmit(instruction, program) {
     const dtype = program.values[instruction.output].dtype;
     return Object.hasOwn(EXPRESSION, instruction.op) && Object.hasOwn(STORE, dtype) && !getDType(dtype).packed
-        && (!SAME_DTYPE.has(instruction.op) || instruction.inputs.every((input) => program.values[input].dtype === dtype));
+        && (!SAME_DTYPE.has(instruction.op) || instruction.inputs.every((input) => program.values[input].dtype === dtype))
+        && (instruction.op !== "quantize" || instruction.inputs.every((input) => program.values[input].dtype === "float32"));
 }
 
 // Generated functions, by their source: equal groups share one function. The oldest are

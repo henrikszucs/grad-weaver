@@ -13,6 +13,7 @@ import { optimizerFromSettings, optimizerSettings } from "../optimizers/index.js
 import { VERSION } from "../version.js";
 import { buildModel, checkLoadOptions, LEARNING_RATE, RANDOM_STEP, rebuildModel, saveParts } from "./build.js";
 import { MODEL_FILE, openModelFile, writeModelFile } from "./file.js";
+import { QUANTIZED_DTYPES, quantizableWeights, quantizedNames, quantizeGraph, quantizeValues } from "./quantize.js";
 
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
 
@@ -232,6 +233,11 @@ export class Model {
      * - options.optimizer: true makes a checkpoint, from which training resumes exactly: it
      *   also holds the masters of narrow weights, the optimizer's state and settings, and the
      *   training counters. Default false.
+     * - options.quantize: "int8" or "int4" saves the matrices and kernels (weights of two
+     *   dimensions or more in float16, float32 or float64) as integer codes with one scale per
+     *   channel of the last axis: a file about 4 or 8 times smaller, whose model calculates with
+     *   the values the codes stand for. Biases, normalization parameters and narrow weights are
+     *   saved as they are. Not with optimizer: true.
      * - options.format: "gradweaver" (the default); "pytorch" is not implemented yet.
      */
     export(callback, options = {}) {
@@ -239,7 +245,7 @@ export class Model {
             if (typeof callback !== "function") {
                 throw new TypeError("export() needs a callback, which is given each chunk and the name of its file.");
             }
-            const { format = "gradweaver", optimizer = false } = requireObject(options, "The options of export()");
+            const { format = "gradweaver", optimizer = false, quantize = null } = requireObject(options, "The options of export()");
             if (format === "pytorch") {
                 throw notYet("Exporting to PyTorch");
             }
@@ -249,16 +255,23 @@ export class Model {
             if (typeof optimizer !== "boolean") {
                 throw new TypeError("export(): \"optimizer\" must be true or false.");
             }
-            for await (const chunk of this.#write(optimizer)) {
+            if (quantize !== null && !QUANTIZED_DTYPES.includes(quantize)) {
+                throw new TypeError(`export(): "quantize" must be ${QUANTIZED_DTYPES.map((dtype) => `"${dtype}"`).join(" or ")}.`);
+            }
+            if (quantize !== null && optimizer) {
+                throw new TypeError("export(): a checkpoint (optimizer: true) cannot be quantized: training resumes from the exact weights.");
+            }
+            for await (const chunk of this.#write(optimizer, quantize)) {
                 await callback(chunk, MODEL_FILE);
             }
         });
     }
 
     // The chunks of the model's file (see export()).
-    #write(checkpoint) {
+    #write(checkpoint, quantize) {
         const built = this.#built;
-        const { graph, model } = saveParts(built);
+        let { graph, model } = saveParts(built);
+        const quantized = quantize === null ? new Set() : quantizableWeights(graph);
         const store = this.#variables;
         const current = (name) => (typeof store.hostData === "function" ? store.hostData(name) : store.get(name).data);
         const metricVariables = new Set(built.metricVariables);
@@ -266,7 +279,16 @@ export class Model {
         const entries = [];
         for (const name of saved) {
             const variable = built.graph.getVariable(name);
-            if (!metricVariables.has(name)) {
+            if (quantized.has(name)) {
+                // Computed when the codes are written, and kept for the scale that follows.
+                let both = null;
+                const parts = () => (both ??= (async () => quantizeValues(await current(name), variable.shape, variable.dtype, quantize))());
+                const { codes, scale } = quantizedNames(name);
+                entries.push(
+                    { "name": codes, "role": "weight", "dtype": quantize, "shape": variable.shape, "values": async () => (await parts()).codes },
+                    { "name": scale, "role": "weight", "dtype": variable.dtype, "shape": [variable.shape.at(-1)], "values": async () => (await parts()).scale }
+                );
+            } else if (!metricVariables.has(name)) {
                 // In its own dtype: a master is rounded, as every read in a layer rounds it.
                 const values = async () => (variable.masterDType === variable.dtype ? current(name) : castValues(await current(name), variable.dtype));
                 entries.push({ name, "role": "weight", "dtype": variable.dtype, "shape": variable.shape, values });
@@ -285,6 +307,9 @@ export class Model {
                     entries.push({ "name": variable.name, "role": "optimizer", "dtype": variable.masterDType, "shape": variable.shape, "values": () => current(variable.name) });
                 }
             }
+        }
+        if (quantized.size > 0) {
+            ({ graph, model } = quantizeGraph({ graph, model }, quantized, quantize));
         }
         const header = {
             "library": "gradweaver",

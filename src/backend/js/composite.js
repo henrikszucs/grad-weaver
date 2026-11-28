@@ -235,3 +235,30 @@ compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, { activati
     }
     return result;
 });
+
+// quantizedMatmul, a row at a time: the codes' products added up as int32, as js.matmul.rows adds
+// an int32 product (wrapping, in the same order); the sum converted to the result's dtype, times
+// the row's scale, then the column's, each rounded as the decomposition's ops store it.
+compositeKernel("quantizedMatmul", "js.quantizedMatmul.rows", ([a, aScale, b, bScale], output, attrs, round) => {
+    const [rows, inner] = a.shape;
+    const columns = b.shape[1];
+    const sums = new Int32Array(columns);
+    const result = output.data;
+    const rowScale = (i) => aScale.data[aScale.data.length === 1 ? 0 : i];
+    const columnScale = (j) => bScale.data[bScale.data.length === 1 ? 0 : j];
+    for (let i = 0; i < rows; i++) {
+        sums.fill(0);
+        for (let k = 0; k < inner; k++) {
+            const code = a.data[i * inner + k];
+            const offset = k * columns;
+            for (let j = 0; j < columns; j++) {
+                sums[j] = (sums[j] + Math.imul(code, b.data[offset + j])) | 0;
+            }
+        }
+        const scale = rowScale(i);
+        for (let j = 0; j < columns; j++) {
+            result[i * columns + j] = round(round(round(sums[j]) * scale) * columnScale(j));
+        }
+    }
+    return result;
+});

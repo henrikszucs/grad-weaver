@@ -795,6 +795,96 @@ add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they
     }
 });
 
+add("quantization: codes, values and products of codes on the GPU, as on the host", async ({ device, plain }) => {
+    const random = new Random(19, "quantize");
+    const count = 2 * 64;
+    // Ties of every scale below (multiples of 1/16), their neighbours, values that saturate, NaN,
+    // infinities and random numbers.
+    const values = [0, -0, NaN, Infinity, -Infinity, 1e6, -1e6, 0.0625, -0.0625, 0.1875, 2.5, -3.5, 1.25];
+    while (values.length < count) {
+        const tie = (random.below(400) - 200 + 0.5) / 8;
+        values.push(tie, Math.fround(tie * (1 + 2 ** -22)), random.normal() * 20);
+    }
+    values.length = count;
+    // With powers of two as scales, the GPU divides exactly, so its codes are the host's.
+    const powers = Array.from({ "length": 64 }, (_, index) => 2 ** ((index % 7) - 3));
+    for (const [target, label] of [[device, "device"], [plain, "32-bit"]]) {
+        const { graph, ops } = newGraph();
+        // Computed on the GPU, as in a model.
+        const x = ops.mul(ops.input("x", [BATCH, 64]), 1);
+        const x16 = ops.cast(x, "float16");
+        const channels = ops.reshape(x, [BATCH, 16, 4]);
+        const fetches = [
+            ops.quantize(x, ops.constant(0.25, []), "int8"),
+            ops.quantize(x, ops.constant(powers, [64]), "int8"),
+            ops.quantize(channels, ops.constant([0.125, 0.5, 2, 4], [4]), "int4"),
+            ops.quantize(channels, ops.constant([0.125, 0.5, 2, 4], [4]), "uint8"),
+            ops.quantize(x, ops.constant(0.5, [], "float16"), "int16"),
+            // float16 operands: the quotient is rounded to float16 first, as on the host.
+            ops.quantize(x16, ops.constant(0.25, [], "float16"), "int8"),
+            ops.quantize(x16, ops.constant(0.25, []), "int32"),
+            ops.dequantize(ops.quantize(x, ops.constant(0.25, []), "int8"), ops.constant(-0.375, [])),
+            ops.dequantize(ops.quantize(channels, ops.constant([0.125, 0.5, 2, 4], [4]), "int4"), ops.constant([1, 0.5, 2, 3], [4]))
+        ];
+        const feeds = { "x": [values, [2, 64]] };
+        await compare(target, graph, { fetches }, feeds, { "exact": true });
+        await compare(target, graph, { fetches }, feeds, { "exact": true, "fusion": false });
+        const kernels = kernelsOf(target, graph, { fetches }).nodes;
+        check(!kernels.some((node) => node.op.includes("quantize") && !node.kernel.startsWith("webgpu.")), `${label}: quantize runs on the GPU`);
+    }
+
+    // Any other scale: WGSL divides to within 2.5 units in the last place, so a quotient next to a
+    // halfway point may round to the next code.
+    {
+        const { graph, ops } = newGraph();
+        const scales = Array.from({ "length": 64 }, () => 0.01 + random.below(1000) / 997);
+        const codes = ops.quantize(ops.mul(ops.input("x", [BATCH, 64]), 1), ops.constant(scales, [64]), "int8");
+        const feeds = { "x": new Tensor(values, [2, 64]) };
+        const executable = new Executable(graph, { "fetches": [codes] }, { "backend": "webgpu", device });
+        try {
+            const [expected] = run(graph, { feeds, "fetches": [codes] });
+            const [actual] = await executable.run({ feeds });
+            let different = 0;
+            expected[VALUES].forEach((code, index) => {
+                check(Math.abs(actual[VALUES][index] - code) <= 1, `code ${index}: ${actual[VALUES][index]} is not within 1 of ${code}`);
+                different += actual[VALUES][index] === code ? 0 : 1;
+            });
+            check(different <= count / 16, `${different} codes differ`);
+            [expected, actual].forEach((tensor) => tensor.dispose());
+        } finally {
+            executable.dispose();
+            feeds.x.dispose();
+        }
+    }
+
+    // Products of codes: summed in int32, exactly (and wrapping as int32 does), then rescaled.
+    {
+        const { graph, ops } = newGraph();
+        const a = ops.input("a", [BATCH, 37], "int8");
+        const b = ops.input("b", [37, 19], "int4");
+        const wideA = ops.input("wideA", [BATCH, 37], "int32");
+        const wideB = ops.input("wideB", [37, 19], "int32");
+        const rows = ops.input("rows", [BATCH, 1]);
+        const columns = ops.input("columns", [19]);
+        const fetches = [
+            ops.quantizedMatmul(a, rows, b, columns),
+            ops.quantizedMatmul(a, ops.constant(0.5, []), b, ops.constant(-0.125, [])),
+            ops.quantizedMatmul(wideA, ops.constant(1, []), wideB, columns)
+        ];
+        const codes = (length, bits) => Array.from({ "length": length }, () => random.below(2 ** bits) - 2 ** (bits - 1));
+        await compare(device, graph, { fetches }, {
+            "a": [codes(2 * 37, 8), [2, 37], "int8"],
+            "b": [codes(37 * 19, 4), [37, 19], "int4"],
+            "wideA": [codes(2 * 37, 32), [2, 37], "int32"],
+            "wideB": [codes(37 * 19, 32), [37, 19], "int32"],
+            "rows": [[0.01, 3.5], [2, 1]],
+            "columns": [Array.from({ "length": 19 }, () => random.normal()), [19]]
+        }, { "exact": true });
+        const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+        check(kernels.filter((name) => name === "webgpu.quantizedMatmul.tiled").length === fetches.length, `quantizedMatmul runs on the GPU: ${kernels.join(", ")}`);
+    }
+});
+
 // An op that only the host has a kernel for, for the fallback policy.
 defineOp({ "name": "testHalve", "inputs": ["x"], "shape": ([x]) => x, "dtype": ([x]) => x, "grad": (ops, inputs, outputs, [g]) => [ops.mul(g, 0.5)] });
 defineReferenceKernel("testHalve", ([x], attrs, output) => {
@@ -1206,8 +1296,13 @@ add("a model trained on the GPU saves, resumes exactly from a checkpoint, and lo
     const onCpu = await gw.model.load(final, { "resources": [cpu] });
     // The same fp8 weights; the GPU's float32 sums can move a result across an fp8 tie.
     agree(await predict(onCpu), await predict(whole), "float32", 0.15, "predictions on the CPU");
+    // Quantized, read back from the GPU: the same codes on either side.
+    const quantized = await exportBytes(whole, { "quantize": "int8" });
+    const quantizedOnGpu = await gw.model.load(quantized, { "resources": [gpu] });
+    const quantizedOnCpu = await gw.model.load(quantized, { "resources": [cpu] });
+    agree(await predict(quantizedOnGpu), await predict(quantizedOnCpu), "float32", 0.15, "quantized predictions");
     probe.dispose();
-    for (const model of [whole, resumed, onCpu]) {
+    for (const model of [whole, resumed, onCpu, quantizedOnGpu, quantizedOnCpu]) {
         await model.dispose();
     }
     await gw.backend.removeResource(gpu);

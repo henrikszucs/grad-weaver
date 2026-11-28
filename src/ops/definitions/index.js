@@ -9,3 +9,4 @@ import "./conv.js";
 import "./gather.js";
 import "./random.js";
 import "./composite.js";
+import "./quantize.js";

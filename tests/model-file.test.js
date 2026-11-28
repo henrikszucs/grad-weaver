@@ -315,6 +315,74 @@ test("export() waits for its callback, and checks its options", async () => {
     await model.dispose();
 });
 
+test("export with quantize: matrices as int8 or int4 codes with a scale per channel, which a loaded model dequantizes", async () => {
+    const model = await makeModel();
+    const dataset = makeDataset();
+    await model.fit(dataset, { "epochs": 2 });
+    const plain = splitFile(await exportBytes(model));
+    const entryOf = (file, name) => file.header.variables.find((entry) => entry.name === name);
+    const valuesOf = (file, name, type) => {
+        const { offset, byteLength } = entryOf(file, name);
+        return new type(file.data.buffer.slice(offset, offset + byteLength));
+    };
+    const expected = await predictValues(model, PROBE);
+    for (const [quantize, size, tolerance] of [["int8", 92, 0.02], ["int4", 74, 0.25]]) {
+        const bytes = await exportBytes(model, { quantize });
+        const file = splitFile(bytes);
+        // The matrices become codes and scales; the bias stays as it is.
+        assert.deepEqual(file.header.variables.map(({ name, role, dtype, shape }) => [name, role, dtype, shape]), [
+            ["hidden/kernel/codes", "weight", quantize, [4, 6]],
+            ["hidden/kernel/scale", "weight", "float32", [6]],
+            ["hidden/bias", "weight", "float32", [6]],
+            ["narrow/weights/codes", "weight", quantize, [6, 2]],
+            ["narrow/weights/scale", "weight", "float32", [2]]
+        ]);
+        // 96 + 48 bytes of matrices become 24 + 12 (int8) or 12 + 6 (int4), plus 32 of scales.
+        assert.equal(plain.data.length, 168);
+        assert.equal(file.data.length, size);
+        // Every read of a matrix became a dequantize of its codes and scale, in the layer's scope.
+        const { nodes } = file.header.graph;
+        assert.ok(!nodes.some((node) => node.op === "read" && ["hidden/kernel", "narrow/weights"].includes(node.attrs.variable)));
+        const dequantized = nodes.filter((node) => node.op === "dequantize");
+        assert.ok(dequantized.length >= 2 && dequantized.every((node) => ["hidden", "narrow"].includes(node.scope)));
+        if (quantize === "int8") {
+            // Per column, the scale is the largest magnitude over 127, whose code is 127 or -127,
+            // and every value is within half a scale of what its code stands for.
+            const weights = valuesOf(plain, "hidden/kernel", Float32Array);
+            const codes = valuesOf(file, "hidden/kernel/codes", Int8Array);
+            const scales = valuesOf(file, "hidden/kernel/scale", Float32Array);
+            for (let column = 0; column < 6; column++) {
+                const magnitudes = [0, 1, 2, 3].map((row) => Math.abs(weights[row * 6 + column]));
+                assert.equal(scales[column], Math.fround(Math.max(...magnitudes) / 127));
+                assert.equal(Math.abs(codes[magnitudes.indexOf(Math.max(...magnitudes)) * 6 + column]), 127);
+                for (let row = 0; row < 4; row++) {
+                    assert.ok(Math.abs(weights[row * 6 + column] - codes[row * 6 + column] * scales[column]) <= scales[column] * 0.5001);
+                }
+            }
+        }
+        const loaded = await gw.model.load(bytes);
+        assertClose(await predictValues(loaded, PROBE), expected, tolerance);
+        // Saved again, with or without quantize, it is the same file: nothing is left to quantize.
+        assert.deepEqual(await exportBytes(loaded), bytes);
+        assert.deepEqual(await exportBytes(loaded, { quantize }), bytes);
+        // The codes are not trained; the bias is.
+        const before = await predictValues(loaded, PROBE);
+        await loaded.fit(dataset, { "epochs": 1 });
+        assert.notDeepEqual(await predictValues(loaded, PROBE), before);
+        assert.deepEqual(valuesOf(splitFile(await exportBytes(loaded)), "hidden/kernel/codes", Uint8Array), valuesOf(file, "hidden/kernel/codes", Uint8Array));
+        await loaded.dispose();
+    }
+    await model.dispose();
+
+    // Narrow weights, which have masters, are saved as they are.
+    const narrow = await makeModel({ "dtype": "fp8_e4m3" });
+    const names = splitFile(await exportBytes(narrow, { "quantize": "int8" })).header.variables.map(({ name, dtype }) => `${name}:${dtype}`);
+    assert.deepEqual(names, ["hidden/kernel/codes:int8", "hidden/kernel/scale:float32", "hidden/bias:float32", "narrow/weights:fp8_e4m3"]);
+    await assert.rejects(narrow.export(() => {}, { "quantize": "int2" }), /"quantize" must be "int8" or "int4"/);
+    await assert.rejects(narrow.export(() => {}, { "quantize": "int8", "optimizer": true }), /a checkpoint \(optimizer: true\) cannot be quantized/);
+    await narrow.dispose();
+});
+
 test("a damaged file is refused with a clear message, before anything is allocated", async () => {
     const model = await makeModel();
     const bytes = await exportBytes(model);
