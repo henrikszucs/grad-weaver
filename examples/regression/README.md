@@ -4,7 +4,7 @@ The answer is a number, or many numbers, such as the pixels of an image. The las
 
 | Task | Data | What it shows |
 |---|---|---|
-| [house-prices/](house-prices/) | houses and their prices | scaling inputs and answers, a metric in euros, a learning rate that falls, a simple guess to beat |
+| [house-prices/](house-prices/) | houses and their prices | scaling inputs and answers, the error in euros, a learning rate that falls, a simple guess to beat |
 | [image/denoising/](../image/denoising/) | noisy images | the clean pixels from a small network slid over the image, PSNR, a blur to beat |
 | [video/slow-motion/](../video/slow-motion/) | frames of a moving ball | the frame between two frames, two simple methods to beat |
 

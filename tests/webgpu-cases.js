@@ -423,6 +423,101 @@ add("reductions: any axes, kept dimensions, short and long sums", async ({ devic
     }, { "tolerance": 1e-4 });
 });
 
+add("largest values: NaN, signed zeros, integers, narrow dtypes, long rows and empty axes, bit for bit", async ({ device, plain }) => {
+    const random = new Random(9, "reduceMax");
+    const xValues = Array.from({ "length": 120 }, () => random.normal());
+    // NaN wins in every row it is in; of two zeros, +0 is the larger.
+    xValues[7] = NaN;
+    xValues.splice(30, 6, -0, -0, -0, -0, -0, -0);
+    xValues.splice(36, 6, -0, 0, -0, -1, -2, -3);
+    const longValues = Array.from({ "length": 3000 }, () => random.normal());
+    longValues[1500] = NaN;
+    for (let i = 2000; i < 3000; i++) {
+        longValues[i] = -1 - random.uniform();
+    }
+    longValues[2400] = -0;
+    longValues[2700] = 0;
+    // On a device that stores in 16 bits and on one that stores everything in 32.
+    for (const target of [device, plain]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [4, 5, 6]);
+        const long = ops.input("long", [3, 1000]);
+        const ints = ops.input("ints", [1000], "int32");
+        const bytes = ops.input("bytes", [2, 50], "uint8");
+        const small = ops.input("small", [2, 50], "int8");
+        const flags = ops.input("flags", [2, 4], "bool");
+        const empty = ops.input("empty", [3, 0]);
+        const emptyInts = ops.input("emptyInts", [3, 0], "int8");
+        const fetches = [
+            ops.reduceMax(x), ops.reduceMax(x, [0]), ops.reduceMax(x, [1]), ops.reduceMax(x, [2]), ops.reduceMax(x, [0, 2], true),
+            ops.reduceMax(long, [1]), ops.reduceMax(long), ops.reduceMax(long, [0]),
+            ops.reduceMax(ints), ops.reduceMax(bytes, [1]), ops.reduceMax(small, [1]), ops.reduceMax(flags, [1]),
+            ops.reduceMax(ops.cast(x, "float16"), [2]), ops.reduceMax(ops.cast(x, "fp8_e4m3"), [1]), ops.reduceMax(ops.cast(small, "int4"), [1]),
+            // The largest of nothing: -Infinity, and the smallest int8.
+            ops.reduceMax(empty, [1]), ops.reduceMax(emptyInts, [1])
+        ];
+        await compare(target, graph, { fetches }, {
+            "x": [xValues, [4, 5, 6]],
+            "long": [longValues, [3, 1000]],
+            "ints": [Array.from({ "length": 1000 }, () => random.below(2 ** 32) - 2 ** 31), [1000], "int32"],
+            "bytes": [Array.from({ "length": 100 }, () => random.below(256)), [2, 50], "uint8"],
+            "small": [Array.from({ "length": 100 }, () => random.below(256) - 128), [2, 50], "int8"],
+            "flags": [[0, 0, 1, 0, 0, 0, 0, 0], [2, 4], "bool"],
+            "empty": [[], [3, 0]],
+            "emptyInts": [[], [3, 0], "int8"]
+        }, { "exact": true });
+    }
+});
+
+add("softmax cross-entropy, binary cross-entropy and their metrics train on the GPU as on the CPU", async () => {
+    const random = new Random(2, "classes");
+    // The class is the largest of the first 4 inputs; the flag is whether the fifth is above 0.5.
+    const samples = Array.from({ "length": 100 }, () => {
+        const x = Array.from({ "length": 8 }, () => random.uniform());
+        const best = x.slice(0, 4).indexOf(Math.max(...x.slice(0, 4)));
+        return { x, "classes": [0, 1, 2, 3].map((index) => (index === best ? 1 : 0)), "flag": [x[4] > 0.5 ? 1 : 0] };
+    });
+    const train = async (resource) => {
+        const input = new gw.layers.Input({ "shape": [8] });
+        const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 3 }) }).connect(input);
+        const scores = new gw.layers.Dense({ "units": 4, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 4 }) }).connect(hidden);
+        const flag = new gw.layers.Dense({ "units": 1, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 5 }) }).connect(hidden);
+        const model = await gw.model.create({
+            "inputs": [input],
+            "outputs": [scores, flag],
+            "losses": [new gw.losses.SoftmaxCrossEntropy(), new gw.losses.BinaryCrossEntropy()],
+            "metrics": [new gw.metrics.CategoricalAccuracy({ "output": 0 }), new gw.metrics.MeanAbsoluteError({ "output": 0 }), new gw.metrics.BinaryAccuracy({ "output": 1 })],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async (sample) => ({
+            "x": new Tensor(sample.x, [8]),
+            "y": [new Tensor(sample.classes, [4]), new Tensor(sample.flag, [1])]
+        }), { "batch": 20 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 3 });
+        const evaluation = await model.evaluate(dataset);
+        return { model, history, evaluation };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    // The losses agree within float32 precision. An accuracy may differ by a sample whose two
+    // best scores are nearly equal; there are 100 samples.
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `losses of epoch ${index}`);
+        agree(epoch.metrics.train.slice(1, 2), reference.history[index].metrics.train.slice(1, 2), "float64", 1e-4, `mean absolute error of epoch ${index}`);
+        [0, 2].forEach((metric) => check(Math.abs(epoch.metrics.train[metric] - reference.history[index].metrics.train[metric]) <= 0.02, `accuracy ${metric} of epoch ${index}`));
+    });
+    agree(trained.evaluation.losses, reference.evaluation.losses, "float64", 1e-4, "evaluated losses");
+    check(trained.model.plan().nodes.some((node) => node.kernel === "webgpu.reduceMax.generated"), "softmax's largest value is taken on the GPU");
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
 add("transpose and broadcastTo", async ({ device }) => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [2, 3, 4]);

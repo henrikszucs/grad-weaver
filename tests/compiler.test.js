@@ -325,7 +325,8 @@ test("random element-wise graphs: compiled equals interpreted", () => {
             } else if (kind === 1) {
                 pool.push(ops.select(ops.greater(pick(), pick()), pick(), pick()));
             } else if (kind === 2) {
-                pool.push(ops.reduceSum(pick(), [-1], true));   // a non-element-wise op in between
+                // A non-element-wise op in between.
+                pool.push(ops[random.below(2) === 0 ? "reduceSum" : "reduceMax"](pick(), [-1], true));
             } else {
                 pool.push(ops[binary[random.below(binary.length)]](pick(), random.below(3) === 0 ? random.below(5) - 2 : pick()));
             }
@@ -521,6 +522,48 @@ test("a training step compiles to few units, and trains exactly like the interpr
         assert.deepEqual(actual[0][VALUES], expected[0][VALUES], `loss at step ${step}`);
         [...expected, ...actual, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
     }
+    for (const name of graph.variables.keys()) {
+        assert.deepEqual(compiled.get(name).data, reference.get(name).data, name);
+    }
+    executable.dispose();
+});
+
+test("a classifier with softmax cross-entropy and the class metrics trains exactly like the interpreter", () => {
+    const input = new gw.layers.Input({ "shape": [6] });
+    const hidden = new gw.layers.Dense({ "units": 5, "activation": "relu" }).connect(input);
+    const scores = new gw.layers.Dense({ "units": 4 }).connect(hidden);
+    const flags = new gw.layers.Dense({ "units": 2 }).connect(hidden);
+    const built = buildModel({
+        "inputs": [input],
+        "outputs": [scores, flags],
+        "losses": [new gw.losses.SoftmaxCrossEntropy(), new gw.losses.BinaryCrossEntropy()],
+        "metrics": [
+            new gw.metrics.CategoricalAccuracy({ "output": 0 }),
+            new gw.metrics.MeanAbsoluteError({ "output": 0 }),
+            new gw.metrics.BinaryAccuracy({ "output": 1 })
+        ],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+    });
+    const { graph, train } = built;
+    const random = new Random(9, "classes");
+    const reference = new VariableStore(graph);
+    const compiled = new VariableStore(graph);
+    const executable = new Executable(graph, train, options());
+    for (let step = 0; step < 20; step++) {
+        const batch = step % 3 === 2 ? 3 : 8;
+        const classes = Array.from({ "length": batch * 4 }, (_, index) => (index % 4 === Math.floor(index / 4) % 4 ? 1 : 0));
+        const feeds = {
+            [built.inputNames[0]]: new Tensor(Array.from({ "length": batch * 6 }, () => random.normal()), [batch, 6]),
+            [built.targetNames[0]]: new Tensor(classes, [batch, 4]),
+            [built.targetNames[1]]: new Tensor(Array.from({ "length": batch * 2 }, () => random.below(2)), [batch, 2]),
+            [LEARNING_RATE]: new Tensor([0.01], [], { "dtype": "float64" })
+        };
+        const expected = run(graph, { feeds, "fetches": train.fetches, "variables": reference, "assign": train.assigns });
+        const actual = executable.run({ feeds, "variables": compiled });
+        actual.forEach((tensor, index) => assert.deepEqual(tensor[VALUES], expected[index][VALUES], `fetch ${index} at step ${step}`));
+        [...expected, ...actual, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
+    }
+    // The weights, Adam's moments and the metrics' accumulators.
     for (const name of graph.variables.keys()) {
         assert.deepEqual(compiled.get(name).data, reference.get(name).data, name);
     }

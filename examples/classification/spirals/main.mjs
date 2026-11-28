@@ -61,42 +61,6 @@ const training = makePoints(300);
 // New points from the same spirals, kept apart to measure the network on.
 const test = makePoints(100);
 
-// --- A loss and a metric for classes --------------------------------------------------------
-
-// The usual loss for picking one class out of several. Softmax turns the scores into
-// probabilities, and the loss is -log(the probability of the true class). Written as
-// log(sum(exp(score - true score))), which is the same number, it never takes the log of 0:
-// the true class alone adds exp(0) = 1 to the sum.
-class SoftmaxCrossEntropy extends gw.losses.Loss {
-    call(yTrue, yPred, ops) {
-        // yTrue is one-hot, so this is the score of the true class, with shape [batch, 1].
-        const trueScore = ops.reduceSum(ops.mul(yTrue, yPred), [1], true);
-        return ops.log(ops.reduceSum(ops.exp(ops.sub(yPred, trueScore)), [1]));
-    }
-}
-
-// The share of samples whose true class has the highest score. A metric adds up every batch
-// in accumulator variables (update) and calculates its value from them (result).
-class Accuracy extends gw.metrics.Metric {
-    build() {
-        this.right = this.addVariable("right", []);
-        this.seen = this.addVariable("seen", []);
-    }
-
-    update(yTrue, yPred, ops) {
-        const trueScore = ops.reduceSum(ops.mul(yTrue, yPred), [1], true);
-        // How many classes score higher than the true one. None means the answer is right.
-        const higher = ops.reduceSum(ops.cast(ops.greater(yPred, trueScore), "float32"), [1]);
-        const right = ops.reduceSum(ops.cast(ops.greater(0.5, higher), "float64"));
-        ops.assign(this.right, ops.add(ops.read(this.right), right));
-        ops.assign(this.seen, ops.add(ops.read(this.seen), ops.cast(ops.dim(yPred, 0), "float64")));
-    }
-
-    result(ops) {
-        return ops.div(ops.read(this.right), ops.read(this.seen));
-    }
-}
-
 // --- The network ----------------------------------------------------------------------------
 
 // It ends in one score per class, without an activation: scores can be any number, and the
@@ -106,11 +70,18 @@ const first = new gw.layers.Dense({ "units": 32, "activation": "relu" }).connect
 const second = new gw.layers.Dense({ "units": 32, "activation": "relu" }).connect(first);
 const scores = new gw.layers.Dense({ "units": CLASSES.length }).connect(second);
 
+// The usual loss and metric for picking one class out of several:
+// - SoftmaxCrossEntropy: softmax turns the scores of a sample into probabilities that add up
+//   to 1, and the loss is -log(the probability of the true class). It is 0 when the network
+//   is sure of the right class, and grows without bound when it is sure of a wrong one. It
+//   applies softmax itself, which is why the last layer has no activation; calculated from the
+//   scores, it cannot overflow or take the log of 0.
+// - CategoricalAccuracy: the share of samples whose true class has the highest score.
 const model = await gw.model.create({
     "inputs": [input],
     "outputs": [scores],
-    "losses": [new SoftmaxCrossEntropy()],
-    "metrics": [new Accuracy()],
+    "losses": [new gw.losses.SoftmaxCrossEntropy()],
+    "metrics": [new gw.metrics.CategoricalAccuracy()],
     "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
 });
 

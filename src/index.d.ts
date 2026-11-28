@@ -428,15 +428,35 @@ export namespace ops {
         select(condition: SymbolicTensor, a: Operand, b: Operand): SymbolicTensor;
         reduceSum(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
         reduceMean(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /**
+         * The largest element, as `Math.max` finds it: NaN if there is one, and +0 rather than
+         * -0. The dtype stays (for bools it is "or"). The largest of nothing (an axis of size 0)
+         * is -Infinity, an integer dtype's smallest number, or false. The gradient goes to the
+         * largest elements; elements that tie share it.
+         */
+        reduceMax(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
         /** Passes the value through and blocks the gradient. */
         stopGradient(x: SymbolicTensor): SymbolicTensor;
+        /**
+         * Probabilities along an axis (default: the last), which add up to 1: exp(x) divided by
+         * the sum of exp(x). Made of other ops; it subtracts the largest value first, so exp()
+         * cannot overflow.
+         */
+        softmax(x: SymbolicTensor, axis?: number): SymbolicTensor;
+        /** The log of softmax, calculated without taking the log of 0. Made of other ops. */
+        logSoftmax(x: SymbolicTensor, axis?: number): SymbolicTensor;
+        /** 1 / (1 + exp(-x)), written so that it cannot overflow. Made of other ops. */
+        sigmoid(x: SymbolicTensor): SymbolicTensor;
     }
 }
 
 export namespace activations {
     export type ActivationFunction = (x: ops.SymbolicTensor, ops: ops.OpBuilder) => ops.SymbolicTensor;
 
-    /** A registered name such as "relu", or a function. */
+    /**
+     * A registered name, or a function. Built in: "linear" (the default of a layer), "relu",
+     * "sigmoid", and "softmax" (along the last axis).
+     */
     export type Activation = string | ActivationFunction;
 
     /** Registers an activation under a name. */
@@ -589,6 +609,21 @@ export namespace losses {
     }
 
     export class MeanSquaredError extends Loss {}
+
+    /**
+     * Cross-entropy for picking one class out of several. The output gives a score per class
+     * along its last axis, with no activation (softmax is part of the loss). The targets are the
+     * true class one-hot, or probabilities that add up to 1. An output with more axes than
+     * [batch, classes] gives the mean over its positions.
+     */
+    export class SoftmaxCrossEntropy extends Loss {}
+
+    /**
+     * Cross-entropy for yes-or-no answers. Each output value is a score, with no activation:
+     * above 0 means yes (the sigmoid is part of the loss). The targets are 1 or 0, or
+     * probabilities. Several values per sample give their mean.
+     */
+    export class BinaryCrossEntropy extends Loss {}
 }
 
 export namespace metrics {
@@ -615,6 +650,29 @@ export namespace metrics {
     export class PSNR extends Metric {
         constructor(options?: MetricOptions & { maxValue?: number });
     }
+
+    /**
+     * The share of samples whose highest score is the true class's: the class with the largest
+     * target. A tie for the highest score counts as right if the true class is among them. With
+     * more axes than [batch, classes], every position counts.
+     */
+    export class CategoricalAccuracy extends Metric {}
+
+    /**
+     * The share of yes-or-no answers that are right, over every value of the output: a score
+     * above `threshold` means yes, and so does a target above 0.5.
+     */
+    export class BinaryAccuracy extends Metric {
+        /**
+         * threshold: default 0, which suits scores (it is a probability of 0.5); use 0.5 for an
+         * output that gives probabilities.
+         */
+        constructor(options?: MetricOptions & { threshold?: number });
+        readonly threshold: number;
+    }
+
+    /** The mean of |prediction - target| over every value of the epoch. */
+    export class MeanAbsoluteError extends Metric {}
 }
 
 export namespace optimizers {

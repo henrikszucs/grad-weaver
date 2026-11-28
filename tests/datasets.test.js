@@ -227,13 +227,6 @@ for (const name of Object.keys(DATASETS)) {
 
 // --- Training on real data --------------------------------------------------------------------
 
-class SoftmaxCrossEntropy extends gw.losses.Loss {
-    call(yTrue, yPred, ops) {
-        const trueScore = ops.reduceSum(ops.mul(yTrue, yPred), [1], true);
-        return ops.log(ops.reduceSum(ops.exp(ops.sub(yPred, trueScore)), [1]));
-    }
-}
-
 /**
  * Trains a Dense network on samples ({ x: number[] or typed array, label }), then returns the
  * share of `test` it classifies right.
@@ -245,7 +238,7 @@ async function trainClassifier({ train, test: testSamples, features, classes, hi
     const model = await gw.model.create({
         "inputs": [input],
         "outputs": [scores],
-        "losses": [new SoftmaxCrossEntropy()],
+        "losses": [new gw.losses.SoftmaxCrossEntropy()],
         "optimizer": new gw.optimizers.Adam({ learningRate }),
         resources
     });

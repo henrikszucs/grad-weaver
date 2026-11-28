@@ -15,4 +15,4 @@ The network picks one answer out of a fixed set of classes. It gives one score p
 
 Run one with `npm run build`, then `node examples/<category>/<task>/main.mjs`, for example `node examples/classification/iris/main.mjs`.
 
-GradWeaver has no built-in loss or metric for classes yet, so each tutorial writes them with the op builder, in a few lines: softmax cross-entropy (explained in [spirals/](spirals/main.mjs)) or binary cross-entropy (in [nlp/sentiment/](../nlp/sentiment/main.mjs)), and accuracy.
+The tutorials use GradWeaver's losses and metrics for classes: `gw.losses.SoftmaxCrossEntropy` with `gw.metrics.CategoricalAccuracy` for one class out of several, and `gw.losses.BinaryCrossEntropy` with `gw.metrics.BinaryAccuracy` for yes or no ([nlp/sentiment/](../nlp/sentiment/main.mjs)). Both losses take scores and turn them into probabilities themselves, so the last layer has no activation; [spirals/](spirals/main.mjs) explains what they compute.

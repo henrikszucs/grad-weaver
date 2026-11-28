@@ -36,4 +36,4 @@ The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, t
 | [classification/iris/](classification/iris/) | Classification | the classic first dataset: a CSV file, a fair test set, scaling, a confusion matrix |
 | [classification/penguins/](classification/penguins/) | Classification | preparing real data: incomplete rows, one-hot encoding, different units |
 | [classification/spirals/](classification/spirals/) | Classification | softmax cross-entropy and accuracy explained, a map of what the network learned |
-| [regression/house-prices/](regression/house-prices/) | Regression | scaling inputs and answers, a metric in euros, a learning rate that falls, a simple guess to beat |
+| [regression/house-prices/](regression/house-prices/) | Regression | scaling inputs and answers, the error in euros, a learning rate that falls, a simple guess to beat |

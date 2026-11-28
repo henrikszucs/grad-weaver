@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gradients } from "../src/core/compiler/autodiff.js";
 import { BATCH } from "../src/core/graph/batch.js";
+import { BinaryCrossEntropy, SoftmaxCrossEntropy } from "../src/losses/index.js";
 import { getOp, listOps } from "../src/ops/registry.js";
 import { assertClose, evaluate, newGraph } from "./helpers.js";
 
@@ -110,6 +111,34 @@ test("reduceSum and reduceMean over chosen axes", async () => {
     await checkGradients([A, ROW], (ops, a, row) => ops.reduceSum(ops.mul(ops.reduceMean(ops.mul(a, a), [0]), row)));
     await checkGradients([A], (ops, a) => ops.reduceMean(ops.mul(a, a)));
     await checkGradients([A], (ops, a) => ops.reduceMean(ops.reduceMean(ops.mul(a, a), [1])));
+});
+
+test("reduceMax, softmax, logSoftmax and sigmoid", async () => {
+    // Away from ties, the largest element takes the whole gradient.
+    await checkGradients([A, ROW], (ops, a, row) => ops.reduceSum(ops.mul(ops.reduceMax(ops.mul(a, a), [0]), row)));
+    await checkGradients([A, COLUMN], (ops, a, column) => ops.reduceSum(ops.mul(ops.reduceMax(a, [1], true), column)));
+    await checkGradients([A], (ops, a) => ops.reduceMax(ops.mul(a, a)));
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(ops.softmax(a), b)));
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(ops.softmax(a, 0), b)));
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(ops.logSoftmax(a), b)));
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(ops.sigmoid(a), b)));
+});
+
+test("elements that tie for the largest share its gradient", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [2, 3], "float64");
+    const [gradient] = gradients(graph, ops, ops.reduceSum(ops.reduceMax(x, [1])), [x]);
+    const [result] = await evaluate(graph, [gradient], { "feeds": { "x": [[1, 3, 3, 5, 2, 4], [2, 3], "float64"] } });
+    assert.deepEqual(result.values, [0, 0.5, 0.5, 1, 0, 0]);
+});
+
+test("softmax and binary cross-entropy", async () => {
+    const softmax = new SoftmaxCrossEntropy();
+    const binary = new BinaryCrossEntropy();
+    const targets = (ops, values) => ops.constant(values, [2, 3], "float64");
+    // One-hot targets, and probabilities.
+    await checkGradients([A], (ops, a) => ops.reduceSum(softmax.call(targets(ops, [0, 1, 0, 0.2, 0.3, 0.5]), a, ops)));
+    await checkGradients([A], (ops, a) => ops.reduceSum(binary.call(targets(ops, [1, 0, 1, 0, 0.5, 1]), a, ops)));
 });
 
 test("the batch dimension: a dense layer with mean squared error", async () => {

@@ -251,3 +251,48 @@ test("empty tensors and scalars", async () => {
     assert.deepEqual(scalar.shape, []);
     assert.deepEqual(scalar.values, [9]);
 });
+
+test("reduceMax: Math.max over chosen axes, with NaN, signed zeros, integers, bools and empty axes", async () => {
+    const x = [[1, 5, 3, 4, 2, 6], [2, 3]];
+    assert.deepEqual((await compute([x], (ops, v) => ops.reduceMax(v))).values, [6]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.reduceMax(v, [0]))).values, [4, 5, 6]);
+    const rows = await compute([x], (ops, v) => ops.reduceMax(v, [1], true));
+    assert.deepEqual(rows.shape, [2, 1]);
+    assert.deepEqual(rows.values, [5, 6]);
+
+    // NaN wins; of two zeros +0 is the larger; only zeros that are all -0 give -0.
+    const special = await compute([[[1, NaN, 2, -0, 0, -1, -0, -0, -5], [3, 3]]], (ops, v) => ops.reduceMax(v, [1]));
+    assert.ok(Number.isNaN(special.values[0]));
+    assert.ok(Object.is(special.values[1], 0));
+    assert.ok(Object.is(special.values[2], -0));
+
+    const small = await compute([[[-5, -3, -100], [3], "int8"]], (ops, v) => ops.reduceMax(v));
+    assert.equal(small.dtype, "int8");
+    assert.deepEqual(small.values, [-3]);
+    assert.deepEqual((await compute([[[4000000000, 1, 3000000000], [3], "uint32"]], (ops, v) => ops.reduceMax(v))).values, [4000000000]);
+    const flags = await compute([[[0, 1, 0, 0], [2, 2], "bool"]], (ops, v) => ops.reduceMax(v, [1]));
+    assert.equal(flags.dtype, "bool");
+    assert.deepEqual(flags.values, [1, 0]);
+    // A packed dtype: the largest of its values (2.7 is stored as 2.75).
+    const narrow = await compute([[[0.3, 2.7, -1], [3], "fp8_e4m3"]], (ops, v) => ops.reduceMax(v));
+    assert.equal(narrow.dtype, "fp8_e4m3");
+    assert.deepEqual(narrow.values, [2.75]);
+
+    // The largest of nothing is the smallest value.
+    assert.deepEqual((await compute([[[], [0, 2]]], (ops, v) => ops.reduceMax(v, [0]))).values, [-Infinity, -Infinity]);
+    assert.deepEqual((await compute([[[], [0], "int8"]], (ops, v) => ops.reduceMax(v))).values, [-128]);
+    assert.deepEqual((await compute([[[], [0], "uint16"]], (ops, v) => ops.reduceMax(v))).values, [0]);
+});
+
+test("softmax, logSoftmax and sigmoid, also for extreme values", async () => {
+    const x = [[1, 2, 3, 1000, 0, -1000], [2, 3]];
+    const exps = [Math.exp(1), Math.exp(2), Math.exp(3)];
+    const sum = exps[0] + exps[1] + exps[2];
+    assertClose((await compute([x], (ops, v) => ops.softmax(v))).values, [exps[0] / sum, exps[1] / sum, exps[2] / sum, 1, 0, 0]);
+    const logs = (await compute([x], (ops, v) => ops.logSoftmax(v))).values;
+    assertClose(logs.slice(0, 3), [1 - Math.log(sum), 2 - Math.log(sum), 3 - Math.log(sum)]);
+    assert.deepEqual(logs.slice(3), [0, -1000, -2000]);
+    // Along the first axis: columns [1, 3] and [1, 1] after exp().
+    assertClose((await compute([[[0, 0, Math.log(3), 0], [2, 2]]], (ops, v) => ops.softmax(v, 0))).values, [0.25, 0.5, 0.75, 0.5]);
+    assertClose((await compute([[[-1000, -1, 0, 1, 1000], [5]]], (ops, v) => ops.sigmoid(v))).values, [0, 1 / (1 + Math.E), 0.5, 1 / (1 + Math.exp(-1)), 1]);
+});

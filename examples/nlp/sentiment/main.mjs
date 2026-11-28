@@ -99,46 +99,12 @@ function makeDataset(reviews) {
     return dataset;
 }
 
-// --- A loss and a metric for two classes ----------------------------------------------------
-
-// With two classes, one score is enough: above 0 means positive. The sigmoid function turns it
-// into the probability of "positive", and binary cross-entropy is -log(the probability of the
-// true answer). Written as relu(s) - s * y + log(1 + exp(-|s|)), which is the same number, no
-// exp() can overflow, whatever the score s.
-class BinaryCrossEntropy extends gw.losses.Loss {
-    call(yTrue, yPred, ops) {
-        const loss = ops.add(
-            ops.sub(ops.relu(yPred), ops.mul(yPred, yTrue)),
-            ops.log(ops.add(ops.exp(ops.neg(ops.abs(yPred))), 1))
-        );
-        // One value per review: the mean over its one score.
-        return ops.reduceMean(loss, [1]);
-    }
-}
-
-// The share of reviews the network gets right.
-class BinaryAccuracy extends gw.metrics.Metric {
-    build() {
-        this.wrong = this.addVariable("wrong", []);
-        this.seen = this.addVariable("seen", []);
-    }
-
-    update(yTrue, yPred, ops) {
-        // The answer is 1 (positive) for a score above 0. It differs from the label by 1 when
-        // it is wrong, and by 0 when it is right.
-        const answers = ops.cast(ops.greater(yPred, 0), "float32");
-        const wrong = ops.reduceSum(ops.abs(ops.sub(answers, yTrue)));
-        ops.assign(this.wrong, ops.add(ops.read(this.wrong), ops.cast(wrong, "float64")));
-        ops.assign(this.seen, ops.add(ops.read(this.seen), ops.cast(ops.dim(yPred, 0), "float64")));
-    }
-
-    result(ops) {
-        return ops.sub(1, ops.div(ops.read(this.wrong), ops.read(this.seen)));
-    }
-}
-
 // --- The network ----------------------------------------------------------------------------
 
+// With two classes, one score is enough: above 0 means positive. It has no activation, because
+// binary cross-entropy turns it into the probability of "positive" itself (with the sigmoid
+// function), and the loss is -log(the probability of the true answer). BinaryAccuracy counts
+// a score above 0 as "positive".
 const input = new gw.layers.Input({ "shape": [vocabulary.size] });
 const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu" }).connect(input);
 const score = new gw.layers.Dense({ "units": 1 }).connect(hidden);
@@ -146,8 +112,8 @@ const score = new gw.layers.Dense({ "units": 1 }).connect(hidden);
 const model = await gw.model.create({
     "inputs": [input],
     "outputs": [score],
-    "losses": [new BinaryCrossEntropy()],
-    "metrics": [new BinaryAccuracy()],
+    "losses": [new gw.losses.BinaryCrossEntropy()],
+    "metrics": [new gw.metrics.BinaryAccuracy()],
     "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
 });
 

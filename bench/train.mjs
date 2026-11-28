@@ -113,13 +113,6 @@ async function samplesOf(benchmark) {
 
 // --- The models -------------------------------------------------------------------------------
 
-class SoftmaxCrossEntropy extends gw.losses.Loss {
-    call(yTrue, yPred, ops) {
-        const trueScore = ops.reduceSum(ops.mul(yTrue, yPred), [1], true);
-        return ops.log(ops.reduceSum(ops.exp(ops.sub(yPred, trueScore)), [1]));
-    }
-}
-
 // Trains one benchmark on one resource and measures it.
 async function run(benchmark, samples, resource, steps) {
     const input = new gw.layers.Input({ "shape": [samples.features] });
@@ -131,7 +124,7 @@ async function run(benchmark, samples, resource, steps) {
     const model = await gw.model.create({
         "inputs": [input],
         "outputs": [output],
-        "losses": [samples.regression ? new gw.losses.MeanSquaredError() : new SoftmaxCrossEntropy()],
+        "losses": [samples.regression ? new gw.losses.MeanSquaredError() : new gw.losses.SoftmaxCrossEntropy()],
         "optimizer": new gw.optimizers.Adam({ "learningRate": 0.001 }),
         "resources": [resource]
     });

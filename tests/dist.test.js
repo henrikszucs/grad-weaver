@@ -62,6 +62,13 @@ async function exercise(gw) {
         loadedValue,
         "resumedLoss": resumed[0].losses.train[0],
         "names": [input.name, line.name, loss.name, metric.name],
+        "classNames": [
+            new gw.losses.SoftmaxCrossEntropy().name,
+            new gw.losses.BinaryCrossEntropy().name,
+            new gw.metrics.CategoricalAccuracy().name,
+            new gw.metrics.BinaryAccuracy().name,
+            new gw.metrics.MeanAbsoluteError().name
+        ],
         "errorName": new gw.errors.ResourceLostError("gpu0").name,
         "dtypeName": new gw.dtypes.Float({ "exponentBits": 3, "mantissaBits": 2 }).name
     };
@@ -77,6 +84,8 @@ function check(result) {
     assert.match(result.names[1], /^dense_\d+$/);
     assert.match(result.names[2], /^meanSquaredError_\d+$/);
     assert.match(result.names[3], /^psnr_\d+$/);
+    const typeNames = ["softmaxCrossEntropy", "binaryCrossEntropy", "categoricalAccuracy", "binaryAccuracy", "meanAbsoluteError"];
+    typeNames.forEach((name, index) => assert.match(result.classNames[index], new RegExp(`^${name}_\\d+$`)));
     assert.equal(result.errorName, "ResourceLostError");
     assert.equal(result.dtypeName, "float6_e3m2");
 }

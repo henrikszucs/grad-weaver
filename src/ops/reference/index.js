@@ -188,3 +188,24 @@ function reduce(mean) {
 
 defineReferenceKernel("reduceSum", reduce(false));
 defineReferenceKernel("reduceMean", reduce(true));
+
+defineReferenceKernel("reduceMax", ([x], attrs, output) => {
+    const reduced = new Set(normalizeAxes(attrs.axes, x.shape.length));
+    const keptShape = x.shape.filter((_, axis) => !reduced.has(axis));
+    const keptStrides = stridesOf(keptShape);
+    let kept = 0;
+    const steps = x.shape.map((_, axis) => (reduced.has(axis) ? 0 : keptStrides[kept++]));
+    const map = offsetMap(x.shape, steps);
+
+    // Starts from the smallest value, which is also the result for an axis of size 0.
+    const { kind, bits, signed } = getDType(output.dtype);
+    const smallest = kind === "float" ? -Infinity : (kind === "int" && signed ? -(2 ** (bits - 1)) : 0);
+    const largest = new Float64Array(sizeOf(keptShape)).fill(smallest);
+    // Math.max: NaN wins, and +0 is larger than -0.
+    for (let i = 0; i < x.data.length; i++) {
+        largest[map[i]] = Math.max(largest[map[i]], x.data[i]);
+    }
+    const result = allocate(output);
+    result.set(largest);
+    return result;
+});

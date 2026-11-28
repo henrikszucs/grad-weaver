@@ -1,7 +1,7 @@
 // House prices: a network learns to estimate the price of a house from its area, rooms, age
 // and distance to the city centre. The answer is a number, not a class, which makes this
-// regression. Shows how to scale inputs and answers for training, a metric in the answer's own
-// unit (euros), how to check that the network beats a simple guess, and what it has learned.
+// regression. Shows how to scale inputs and answers for training, the mean absolute error turned
+// back into euros, how to check that the network beats a simple guess, and what it has learned.
 //
 // Run it:  npm run build && node examples/regression/house-prices/main.mjs
 //
@@ -83,32 +83,6 @@ function makeDataset(houses) {
     return dataset;
 }
 
-// --- A metric in euros ----------------------------------------------------------------------
-
-// The mean absolute error: how far off a price is, on average. The network works with scaled
-// prices, so the metric multiplies by the scale to report thousands of euros.
-class MeanAbsoluteError extends gw.metrics.Metric {
-    constructor(options = {}) {
-        super(options);
-        this.scale = options.scale ?? 1;
-    }
-
-    build() {
-        this.total = this.addVariable("total", []);
-        this.seen = this.addVariable("seen", []);
-    }
-
-    update(yTrue, yPred, ops) {
-        const errors = ops.reduceSum(ops.abs(ops.sub(yPred, yTrue)));
-        ops.assign(this.total, ops.add(ops.read(this.total), ops.cast(errors, "float64")));
-        ops.assign(this.seen, ops.add(ops.read(this.seen), ops.cast(ops.dim(yPred, 0), "float64")));
-    }
-
-    result(ops) {
-        return ops.mul(ops.div(ops.read(this.total), ops.read(this.seen)), this.scale);
-    }
-}
-
 // --- A simple guess to beat -----------------------------------------------------------------
 
 // Without a network: guess the mean price of the training houses for every house. A network
@@ -129,11 +103,14 @@ const price = new gw.layers.Dense({ "units": 1 }).connect(second);
 // good answer instead of jumping around it. A step is one batch.
 const batchesPerEpoch = Math.ceil(training.length / BATCH);
 
+// The metric is the mean absolute error: how far off a price is, on average. It is in the unit
+// of the answers the network learns, scaled prices, so it is multiplied by the scale where it
+// is printed, which gives thousands of euros.
 const model = await gw.model.create({
     "inputs": [input],
     "outputs": [price],
     "losses": [new gw.losses.MeanSquaredError()],
-    "metrics": [new MeanAbsoluteError({ "scale": priceDeviation })],
+    "metrics": [new gw.metrics.MeanAbsoluteError()],
     "optimizer": new gw.optimizers.Adam({ "learningRate": (step) => 0.01 * 0.95 ** (step / batchesPerEpoch) })
 });
 
@@ -145,7 +122,7 @@ await model.fit(makeDataset(training), {
     "callbacks": {
         "onEpochEnd": (epoch, logs) => {
             if (epoch % 10 === 9) {
-                console.log(`epoch ${epoch + 1}: loss ${logs.losses.train[0].toFixed(4)}, off by ${logs.metrics.val[0].toFixed(1)} thousand euros on new houses`);
+                console.log(`epoch ${epoch + 1}: loss ${logs.losses.train[0].toFixed(4)}, off by ${(logs.metrics.val[0] * priceDeviation).toFixed(1)} thousand euros on new houses`);
             }
         }
     }

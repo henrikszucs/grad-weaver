@@ -69,17 +69,6 @@ for (let end = CONTEXT; end < TEXT.length; end++) {
     dataset.add(end);
 }
 
-// --- The loss for classes -------------------------------------------------------------------
-
-// Softmax cross-entropy: -log(the probability the network gives the right character), written
-// so that it never takes the log of 0. See classification/spirals/main.mjs for how it works.
-class SoftmaxCrossEntropy extends gw.losses.Loss {
-    call(yTrue, yPred, ops) {
-        const trueScore = ops.reduceSum(ops.mul(yTrue, yPred), [1], true);
-        return ops.log(ops.reduceSum(ops.exp(ops.sub(yPred, trueScore)), [1]));
-    }
-}
-
 // --- The network ----------------------------------------------------------------------------
 
 // One score per character. The first Dense layer has weights for every character at every
@@ -89,10 +78,11 @@ const flat = new gw.layers.Flatten().connect(input);
 const hidden = new gw.layers.Dense({ "units": 96, "activation": "relu" }).connect(flat);
 const scores = new gw.layers.Dense({ "units": characters.length }).connect(hidden);
 
+// Softmax cross-entropy: -log(the probability the network gives the right character).
 const model = await gw.model.create({
     "inputs": [input],
     "outputs": [scores],
-    "losses": [new SoftmaxCrossEntropy()],
+    "losses": [new gw.losses.SoftmaxCrossEntropy()],
     "optimizer": new gw.optimizers.Adam({ "learningRate": 0.005 })
 });
 

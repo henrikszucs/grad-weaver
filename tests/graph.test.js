@@ -209,3 +209,19 @@ test("variables are declared once and assigned at most once", () => {
     assert.throws(() => ops.assign(weights, ops.constant([1, 2, 3])), /has shape \[2\], but the assigned value has shape \[3\]/);
     assert.throws(() => ops.assign(weights, ops.constant(new Int32Array([1, 2]))), /has dtype float32/);
 });
+
+test("reduceMax keeps the dtype, and softmax, logSoftmax and sigmoid keep the shape", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    assert.deepEqual(ops.reduceMax(x, [1]).shape, [BATCH]);
+    assert.deepEqual(ops.reduceMax(x, [-1], true).shape, [BATCH, 1]);
+    assert.deepEqual(ops.reduceMax(x).shape, []);
+    assert.equal(ops.reduceMax(ops.input("small", [3], "int8")).dtype, "int8");
+    assert.equal(ops.reduceMax(ops.input("flags", [3], "bool")).dtype, "bool");
+    assert.equal(ops.reduceMax(ops.input("narrow", [3], "fp8_e4m3")).dtype, "fp8_e4m3");
+    assert.throws(() => ops.reduceMax(x, [2]), /out of range/);
+    for (const made of [ops.softmax(x), ops.logSoftmax(x, 1), ops.sigmoid(x)]) {
+        assert.deepEqual(made.shape, [BATCH, 4]);
+        assert.equal(made.dtype, "float32");
+    }
+});

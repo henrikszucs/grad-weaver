@@ -457,5 +457,6 @@ for (const op of ["add", "sub", "mul", "div", "greater", "neg", "abs", "relu", "
 registerKernel({ "name": "webgpu.matmul.tiled", ...shaderKernel("matmul", matmulShader) });
 registerKernel({ "name": "webgpu.reduceSum.generated", ...shaderKernel("reduceSum", reduceShader) });
 registerKernel({ "name": "webgpu.reduceMean.generated", ...shaderKernel("reduceMean", reduceShader) });
+registerKernel({ "name": "webgpu.reduceMax.generated", ...shaderKernel("reduceMax", reduceShader) });
 registerKernel({ "name": "webgpu.transpose.generated", ...shaderKernel("transpose", transposeShader) });
 registerKernel({ "name": "webgpu.broadcastTo.generated", ...shaderKernel("broadcastTo", broadcastShader) });

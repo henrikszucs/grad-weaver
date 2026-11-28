@@ -144,6 +144,7 @@ class Dense extends gw.layers.Layer {
 - **Loss terms from layers:** a layer can add a term to the training loss with `context.addLoss(value)` in `call`, for example a weight regularizer. These terms are added to the weighted sum. `ops.stopGradient(x)` blocks the gradient where a layer needs that.
 - **Gradient clipping** is an optimizer option (`clipNorm`), applied to the averaged gradients before the update.
 - **Aggregation over an epoch:** a reported loss is the mean over all samples, not the mean of batch means, so a smaller last batch does not distort it. A metric has two parts, both written in ops: `update` adds a batch to accumulator variables, and `result` computes the value from them. Accumulators are reset at the start of every epoch.
+- **Built in** (as of 2026-11-28): the losses `MeanSquaredError`, `SoftmaxCrossEntropy` and `BinaryCrossEntropy`, and the metrics `PSNR`, `CategoricalAccuracy`, `BinaryAccuracy` and `MeanAbsoluteError`. The cross-entropies take scores, not probabilities: softmax or the sigmoid is part of the loss, so that it can be calculated without overflow (log-softmax with the largest score subtracted; relu(s) - s·y + log(1 + exp(-|s|))). The targets are one-hot or probabilities; class indices need `gather` (step 3 of milestone 7). The class metrics sum each batch on the device, so that a GPU sends one number per batch to the float64 accumulators on the host.
 
 ## Data types
 
@@ -747,6 +748,11 @@ The source follows this layout, with three exceptions: the error classes are one
 5. **Persistence (done for the native format; PyTorch open):** `export` and `load` in the native format, with op versions; checkpoints; export to other formats. See "As implemented" in [Saving, loading and export](#saving-loading-and-export).
 6. **Extension API:** add `ops.define`, `registerKernel` and `registerRewrite` to `index.d.ts`, document them, and version the backend interface. (Custom dtypes are already public through the `gw.dtypes` classes.)
 7. **Op and layer catalog:** convolution, pooling, normalization, dropout (which needs a `random` op built on the counter-based generator), embedding (`gather`), `concat`, `softmax` and the layers built on them. Can run alongside milestones 3–6. Needed for the convolutional benchmark in the GPU plan.
+   As built (step 1 of 3, 2026-11-28: classes):
+   - **`reduceMax`**, a primitive with a reference kernel and a WebGPU shader. It follows `Math.max`: NaN wins and +0 beats -0, also on the GPU (tested on the bits, as WGSL may assume there is no NaN), and the GPU matches the host bit for bit. The largest of an empty axis is -Infinity, an integer dtype's smallest number, or false. Its gradient goes to the largest elements, shared among ties.
+   - **`softmax`, `logSoftmax` and `sigmoid`** are builder methods made of primitives, not ops: with no composite ops yet (milestone 4), they run on every backend and autodiff handles them. Softmax subtracts the largest value (behind `stopGradient`, since the result does not depend on it); sigmoid is written with exp(-|x|), so that neither branch of its `select` can overflow and poison the gradient. The activations `"softmax"` and `"sigmoid"` use them.
+   - **Losses and metrics for classes** (see [Losses and metrics](#losses-and-metrics)), and `MeanAbsoluteError`. The tutorials use them instead of writing their own.
+   - Still to do: step 2, `conv2d` and pooling with their layers; step 3, `random` with `Dropout`, normalization, `gather` with `Embedding`, and `concat`.
 8. **Several resources:** data parallelism across local resources, then remote peers ([GPU plan](desktop-gpu-acceleration.md#phase-4-remote-resource-with-distributed-training), Phase 4). Needs the graph serialization from milestone 3.
 9. **Precision optimization:** designed in its own plan; builds on milestone 4.
 

@@ -7,6 +7,7 @@
 // are memory-bound and kept simple. Narrow dtypes are read into the type they are calculated
 // in, summed there, and rounded once at the end, as on the host.
 
+import { getDType } from "../../core/dtype.js";
 import { normalizeAxes, sizeOf } from "../../core/graph/shape.js";
 import { transposeAxes } from "../../ops/definitions/shape.js";
 import { stridesOf } from "../../ops/reference/util.js";
@@ -86,6 +87,20 @@ export function matmulShader(node, target) {
  * long ones take a workgroup per result, whose invocations add every 256th element and then
  * combine their partial sums in workgroup memory.
  */
+// The smallest value of a dtype, as a WGSL expression of its compute type: where reduceMax
+// starts for an axis of size 0, as on the host. WGSL refuses an infinite constant, so
+// -Infinity is made from bits and a value the shader computes (o & 0u is 0).
+function smallestOf(dtype, type) {
+    const { kind, bits, signed } = getDType(dtype);
+    if (kind === "float") {
+        return "bitcast<f32>(0xff800000u | (o & 0u))";
+    }
+    if (kind === "int" && signed) {
+        return bits === 32 ? "bitcast<i32>(0x80000000u)" : `${-(2 ** (bits - 1))}i`;
+    }
+    return ZERO[type];
+}
+
 export function reduceShader(node, target) {
     const shader = new Shader(target);
     const [x] = node.inputs;
@@ -101,6 +116,10 @@ export function reduceShader(node, target) {
     const base = offsetExpression("o", keptShape, keptAxes.map((axis) => strides[axis]));
     const offset = offsetExpression("r", reducedShape, reducedAxes.map((axis) => strides[axis]));
     const type = shader.computeOf(dtype);
+    // reduceMax keeps the largest value so far, starting from the first element of the row
+    // (taking it twice changes nothing), so that it needs no smallest value to start from.
+    const max = node.op === "reduceMax";
+    const combine = max ? (a, b) => shader.max(a, b, type) : (a, b) => `${a} + ${b}`;
     let finish = (sum) => sum;
     if (node.op === "reduceMean") {
         // A mean of nothing is 0 / 0, which is NaN, as on the host. WGSL refuses a NaN constant,
@@ -109,9 +128,14 @@ export function reduceShader(node, target) {
     }
     const result = (sum) => shader.store(shader.round(finish(sum), dtype), dtype);
     const element = () => shader.widen("x", x.dtype, type);
+    const first = () => [`let firstValue = ${shader.load("input0[base]", x.dtype)};`, `sum = ${shader.widen("firstValue", x.dtype, type)};`];
     const lines = shader.buffers([x.dtype], [dtype]);
     if (count <= WORKGROUP) {
         const grid = gridFor(results, WORKGROUP, shader.maxWorkgroups);
+        let start = [`var sum = ${ZERO[type]};`];
+        if (max) {
+            start = count === 0 ? [`var sum = ${smallestOf(dtype, type)};`] : [`var sum = ${ZERO[type]};`, ...first()];
+        }
         lines.push(
             "",
             `@compute @workgroup_size(${WORKGROUP})`,
@@ -121,10 +145,10 @@ export function reduceShader(node, target) {
             "        return;",
             "    }",
             `    let base = ${base};`,
-            `    var sum = ${ZERO[type]};`,
-            `    for (var r = 0u; r < ${count}u; r++) {`,
+            ...start.map((line) => `    ${line}`),
+            `    for (var r = ${max ? 1 : 0}u; r < ${count}u; r++) {`,
             `        let x = ${shader.load(`input0[base + ${offset}]`, x.dtype)};`,
-            `        sum += ${element()};`,
+            `        sum = ${combine("sum", element())};`,
             "    }",
             `    output0[o] = ${result("sum")};`,
             "}"
@@ -144,16 +168,17 @@ export function reduceShader(node, target) {
         `    var sum = ${ZERO[type]};`,
         "    if (valid) {",
         `        let base = ${base};`,
+        ...(max ? first().map((line) => `        ${line}`) : []),
         `        for (var r = local.x; r < ${count}u; r += ${WORKGROUP}u) {`,
         `            let x = ${shader.load(`input0[base + ${offset}]`, x.dtype)};`,
-        `            sum += ${element()};`,
+        `            sum = ${combine("sum", element())};`,
         "        }",
         "    }",
         "    partial[local.x] = sum;",
         "    workgroupBarrier();",
         `    for (var width = ${WORKGROUP / 2}u; width > 0u; width = width / 2u) {`,
         "        if (local.x < width) {",
-        "            partial[local.x] = partial[local.x] + partial[local.x + width];",
+        `            partial[local.x] = ${combine("partial[local.x]", "partial[local.x + width]")};`,
         "        }",
         "        workgroupBarrier();",
         "    }",

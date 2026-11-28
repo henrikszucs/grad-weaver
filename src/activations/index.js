@@ -34,3 +34,6 @@ export function resolve(activation) {
 
 define("linear", (x) => x);
 define("relu", (x, ops) => ops.relu(x));
+define("sigmoid", (x, ops) => ops.sigmoid(x));
+// Along the last axis: the outputs of a sample become probabilities that add up to 1.
+define("softmax", (x, ops) => ops.softmax(x));

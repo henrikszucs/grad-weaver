@@ -45,3 +45,22 @@ defineOp({
         ops.div(expandReduced(ops, g, x, nodeAttrs), reducedCount(ops, x, nodeAttrs.axes, g.dtype))
     ]
 });
+
+// The largest element, as Math.max finds it: NaN if there is one, and +0 rather than -0. The
+// largest of nothing (an axis of size 0) is the smallest value: -Infinity, or an integer
+// dtype's smallest number, or false. The result keeps the dtype: the largest of bools is "or".
+defineOp({
+    "name": "reduceMax",
+    "inputs": ["x"],
+    attrs,
+    "args": ["axes", "keepDims"],
+    "shape": reducedShape,
+    "dtype": ([x]) => x,
+    // The gradient goes to the elements that are the largest; elements that tie share it.
+    "grad": (ops, [x], [y], [g], nodeAttrs) => {
+        const expand = (value, keepDims) => expandReduced(ops, value, x, { "axes": nodeAttrs.axes, keepDims });
+        const largest = ops.sub(1, ops.cast(ops.greater(expand(y, nodeAttrs.keepDims), x), g.dtype));
+        const ties = ops.reduceSum(largest, nodeAttrs.axes, true);
+        return [ops.div(ops.mul(expand(g, nodeAttrs.keepDims), largest), expand(ties, true))];
+    }
+});

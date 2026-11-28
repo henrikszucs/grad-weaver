@@ -214,7 +214,8 @@ function everyOp() {
     const chosen = ops.select(ops.greater(bent, 0), bent, ops.stopGradient(mixed));
     const moved = ops.broadcastTo(ops.transpose(chosen, [1, 0]), [4, 2, BATCH]);
     const size = ops.cast(ops.dim(x, 0), "float32");
-    const total = ops.mul(ops.reduceSum(moved, [0, 1], true), ops.reduceMean(ops.cast(moved, "fp8_e4m3"), null));
+    const reduced = ops.add(ops.reduceSum(moved, [0, 1], true), ops.reduceMax(moved, [0, 1], true));
+    const total = ops.mul(reduced, ops.reduceMean(ops.cast(moved, "fp8_e4m3"), null));
     const special = ops.constant(new Float64Array([NaN, -0, Infinity]), [3], "float64");
     const counter = graph.addVariable("counter", [], { "dtype": "int32" });
     ops.assign(counter, ops.add(ops.read(counter), 1));

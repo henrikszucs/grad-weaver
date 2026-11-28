@@ -119,6 +119,26 @@ const WRAP_TO_U32 = [
     "}"
 ].join("\n");
 
+// The larger of two floats as Math.max finds it: NaN if either is NaN, and +0 rather than -0
+// (the AND of the bits of two zeros). NaN is tested on the bits, because WGSL may assume that
+// there is none, and its own max() returns the other operand.
+const MAX_F32 = [
+    "fn maxF32(a: f32, b: f32) -> f32 {",
+    "    let aBits = bitcast<u32>(a);",
+    "    let bBits = bitcast<u32>(b);",
+    "    if ((aBits & 0x7fffffffu) > 0x7f800000u) {",
+    "        return a;",
+    "    }",
+    "    if ((bBits & 0x7fffffffu) > 0x7f800000u) {",
+    "        return b;",
+    "    }",
+    "    if (a == b) {",
+    "        return bitcast<f32>(aBits & bBits);",
+    "    }",
+    "    return select(a, b, b > a);",
+    "}"
+].join("\n");
+
 /**
  * Builds one compute shader for a device. It knows how the device holds each dtype (see
  * dtypes.js), declares the buffers, and collects the helper functions that rounding to narrow
@@ -192,6 +212,11 @@ export class Shader {
                 return `${this.#helpers.get(dtype).name}(${expression})`;
             }
         }
+    }
+
+    // The larger of two values of a compute type; for f32, as Math.max finds it.
+    max(a, b, type) {
+        return type === "f32" ? `${this.#helper("maxF32", "maxF32", MAX_F32)}(${a}, ${b})` : `max(${a}, ${b})`;
     }
 
     // Adds a helper function to the shader once.

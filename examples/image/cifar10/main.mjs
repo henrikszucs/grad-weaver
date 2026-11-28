@@ -84,37 +84,6 @@ function makeDataset(part, count, options) {
     return dataset;
 }
 
-// --- A loss and a metric for classes ----------------------------------------------------------
-
-// Softmax cross-entropy: -log(the probability of the true class), written so that it never
-// takes the log of 0. See classification/spirals/main.mjs for how it works.
-class SoftmaxCrossEntropy extends gw.losses.Loss {
-    call(yTrue, yPred, ops) {
-        const trueScore = ops.reduceSum(ops.mul(yTrue, yPred), [1], true);
-        return ops.log(ops.reduceSum(ops.exp(ops.sub(yPred, trueScore)), [1]));
-    }
-}
-
-// The share of images whose true class has the highest score.
-class Accuracy extends gw.metrics.Metric {
-    build() {
-        this.right = this.addVariable("right", []);
-        this.seen = this.addVariable("seen", []);
-    }
-
-    update(yTrue, yPred, ops) {
-        const trueScore = ops.reduceSum(ops.mul(yTrue, yPred), [1], true);
-        const higher = ops.reduceSum(ops.cast(ops.greater(yPred, trueScore), "float32"), [1]);
-        const right = ops.reduceSum(ops.cast(ops.greater(0.5, higher), "float64"));
-        ops.assign(this.right, ops.add(ops.read(this.right), right));
-        ops.assign(this.seen, ops.add(ops.read(this.seen), ops.cast(ops.dim(yPred, 0), "float64")));
-    }
-
-    result(ops) {
-        return ops.div(ops.read(this.right), ops.read(this.seen));
-    }
-}
-
 // --- The network ------------------------------------------------------------------------------
 
 // Two hidden layers of Dense units. The first one alone has 3072 x 512 weights, one for every
@@ -128,8 +97,8 @@ const scores = new gw.layers.Dense({ "units": CLASSES.length }).connect(second);
 const model = await gw.model.create({
     "inputs": [input],
     "outputs": [scores],
-    "losses": [new SoftmaxCrossEntropy()],
-    "metrics": [new Accuracy()],
+    "losses": [new gw.losses.SoftmaxCrossEntropy()],
+    "metrics": [new gw.metrics.CategoricalAccuracy()],
     "optimizer": new gw.optimizers.Adam({ "learningRate": 0.0005 }),
     "resources": [resource]
 });
