@@ -12,7 +12,7 @@
 //
 // The plays come from the repository's datasets/ folder, which npm install fills (see
 // datasets/README.md); if they are missing, loadTinyShakespeare() downloads them (1.1 MB). On a
-// GPU it trains in about 8 seconds. The CPU is much slower, so there it reads fewer windows of
+// GPU it trains in about 7 seconds. The CPU is much slower, so there it reads fewer windows of
 // the text, and writes less well.
 
 import gw from "gradweaver";

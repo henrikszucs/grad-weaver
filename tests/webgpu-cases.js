@@ -1392,9 +1392,12 @@ add("a group with more inputs than a kernel can bind is split", async ({ device 
 });
 
 add("the device reports invalid work, and allocations it cannot make", async ({ device }) => {
-    // A kernel with a bug in its source is reported when its work is sent, not ignored.
-    device.pipeline("@compute @workgroup_size(1) fn main() { let x: u32 = 1.5; }");
+    // A kernel with a bug in its source is reported when its work is sent, not ignored, and its
+    // pipeline, which does not compile, where it is used.
+    const broken = device.pipeline("@compute @workgroup_size(1) fn main() { let x: u32 = 1.5; }");
     await rejects(device.submit(), (error) => /WebGPU reported an error on resource "test-gpu"/.test(error.message), "invalid shader");
+    await device.compiled();
+    throws(() => device.dispatch(broken, null, [1, 1, 1]), (error) => /WebGPU reported an error on resource "test-gpu"/.test(error.message), "a pipeline that did not compile");
     throws(() => device.allocate(2 ** 50), (error) => error instanceof gw.errors.OutOfMemoryError && error.resource === "test-gpu", "huge allocation");
     // The device still works.
     const { graph, ops } = newGraph();

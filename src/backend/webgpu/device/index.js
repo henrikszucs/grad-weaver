@@ -9,6 +9,7 @@ import { layoutOf, NATIVE, storageDTypeOf } from "../dtypes/index.js";
 import { bytesToWrite, finishRead, MAP_MODE_READ, paddedSize, USAGE_COPY_DST, USAGE_COPY_SRC, USAGE_MAP_READ, USAGE_STORAGE } from "./buffers.js";
 import { Commands } from "./commands.js";
 import { ErrorScopes } from "./error-scopes.js";
+import { Pipelines } from "./pipelines.js";
 
 // Staging buffers of one size that the device keeps for reads, at most: enough for the reads of
 // two steps in flight.
@@ -38,8 +39,8 @@ export class WebGpuDevice {
     #scopes;
     // Reads queued since the last submit: { staging, dtype, count, resolve, reject }.
     #reads = [];
-    // Compiled pipelines by their source.
-    #pipelines = new Map();
+    // The compute pipelines, by their source (pipelines.js).
+    #pipelines;
     // Size -> staging buffers for reads, mapped and unmapped again, kept for the next reads.
     #staging = new Map();
 
@@ -59,6 +60,7 @@ export class WebGpuDevice {
         });
         this.#commands = new Commands(gpu);
         this.#scopes = new ErrorScopes(gpu, resource);
+        this.#pipelines = new Pipelines(gpu, this.#scopes, resource);
     }
 
     // False once the resource was removed or the device was lost.
@@ -142,29 +144,29 @@ export class WebGpuDevice {
         this.#commands.encoder().copyBufferToBuffer(source, 0, target, 0, paddedSize(byteLength));
     }
 
-    // The compute pipeline of a WGSL source, compiled once per device.
+    // The compute pipeline of a WGSL source, compiled once per device, in the background: a
+    // handle, usable once compiled() has resolved (see pipelines.js).
     pipeline(source) {
-        let pipeline = this.#pipelines.get(source);
-        if (!pipeline) {
-            this.#requireAlive();
-            this.#scopes.open();
-            const module = this.#gpu.createShaderModule({ "code": source });
-            pipeline = this.#gpu.createComputePipeline({ "layout": "auto", "compute": { module, "entryPoint": "main" } });
-            this.#pipelines.set(source, pipeline);
-        }
-        return pipeline;
+        this.#requireAlive();
+        return this.#pipelines.get(source);
     }
 
-    bindGroup(pipeline, buffers) {
+    // Resolves once the pipelines asked for so far have compiled (or failed to).
+    compiled() {
+        return this.#pipelines.compiled();
+    }
+
+    bindGroup(handle, buffers) {
         return this.#gpu.createBindGroup({
-            "layout": pipeline.getBindGroupLayout(0),
+            "layout": this.#pipelines.of(handle).getBindGroupLayout(0),
             "entries": buffers.map((buffer, binding) => ({ binding, "resource": { buffer } }))
         });
     }
 
-    // Queues a run of a pipeline over a grid of workgroups.
-    dispatch(pipeline, bindGroup, [x, y, z]) {
+    // Queues a run of a pipeline (a handle from pipeline()) over a grid of workgroups.
+    dispatch(handle, bindGroup, [x, y, z]) {
         this.#requireAlive();
+        const pipeline = this.#pipelines.of(handle);
         this.#scopes.open();
         const pass = this.#commands.pass();
         pass.setPipeline(pipeline);

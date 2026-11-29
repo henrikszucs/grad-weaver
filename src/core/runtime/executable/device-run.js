@@ -97,6 +97,8 @@ export async function runDevicePlan(plan, program, fed, variables, device, relea
     let early = null;
     let tail = null;
     try {
+        // The device compiles the kernels of a new plan side by side (see the webgpu device).
+        await device.compiled?.();
         for (const [index, data] of fed) {
             host[index].data = data;
         }
