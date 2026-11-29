@@ -1,6 +1,7 @@
 // The `layers` namespace: the base class that custom layers extend, with what wires layers into
 // a graph and what `call` receives; then the built-in layers and their options (input, flatten
-// and dense; convolution and pooling; dropout and normalization; embedding and concatenation).
+// and dense; convolution and pooling; dropout and normalization; embedding and concatenation;
+// and for sequences, adding, positions, attention and its padding mask).
 // It stays one block in one file, as every namespace does (see src/index.d.ts), hence its length.
 
 import { activations } from "./activations.js";
@@ -300,6 +301,17 @@ export namespace layers {
          * not see what comes next (Keras's use_causal_mask). Default false.
          */
         causal?: boolean;
+        /**
+         * true: the last connected input, after the sequences, is a mask that says which
+         * positions of the value (and key) each step of the query may look at:
+         * [batch, positions], the same for every step (a PaddingMask of the tokens, so that no
+         * step looks at padding), or [batch, steps, positions], for each pair. It holds bools, or
+         * numbers where any value but 0 means "may look". With `causal` too, a step looks only
+         * where both allow it. A step that may look at no position at all weighs every position
+         * alike (the softmax of equal scores): its result is finite but means nothing, and such
+         * steps are usually padding, whose results the loss ignores. Default false.
+         */
+        mask?: boolean;
         /** The share of attention weights set to zero while the model trains. Default 0. */
         dropout?: number;
         /** The seed of that dropout. Default 0. */
@@ -320,9 +332,26 @@ export namespace layers {
      * `valueDim`, weighs the values of all positions by softmax(query . key / sqrt(keyDim)), and
      * the heads' results, joined, are projected to [batch, steps, outputDim]. Its kernels are
      * matrices: query, key and value [features, heads * size], output [heads * valueDim,
-     * outputDim]. Masks other than `causal` are not supported yet.
+     * outputDim]. With `mask`, connect a mask after the sequences, such as a PaddingMask.
      */
     export class MultiHeadAttention extends Layer {
         constructor(options: MultiHeadAttentionOptions);
+    }
+
+    export interface PaddingMaskOptions extends LayerOptions {
+        /** The value that marks padding, a finite number. Default 0. */
+        padding?: number;
+    }
+
+    /**
+     * Which positions of a sequence hold real values: an input [batch, ...] of any dtype
+     * (usually token numbers, int32) gives bools of the same shape, true where the value differs
+     * from `padding` and false where it equals it, compared exactly (a NaN counts as padding).
+     * Connect it to the tokens, and connect it to a MultiHeadAttention with `mask: true` as its
+     * last input, so that no step looks at the padding:
+     * `new MultiHeadAttention({ heads, keyDim, mask: true }).connect(embedded, new PaddingMask().connect(tokens))`.
+     */
+    export class PaddingMask extends Layer {
+        constructor(options?: PaddingMaskOptions);
     }
 }

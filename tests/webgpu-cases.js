@@ -728,6 +728,52 @@ add("gathering and joining: gather, scatterAdd, concat and slice, over dtypes an
     check(kernelsOf(device, graph, { "fetches": [ops.concat(many, 1)] }).nodes.some((node) => node.kernel === "webgpu.concat.copy"), "the concat runs on the GPU");
 });
 
+add("class numbers as targets, with padding, train on the GPU as on the CPU", async () => {
+    const random = new Random(21, "class numbers");
+    // Five positions per sample; the class of a position is that of its largest input, and the
+    // last positions of some samples are padding (-1).
+    const samples = Array.from({ "length": 64 }, () => {
+        const x = Array.from({ "length": 20 }, () => random.normal());
+        const length = 2 + random.below(4);
+        const y = Array.from({ "length": 5 }, (_, position) => {
+            const row = x.slice(position * 4, position * 4 + 4);
+            return position < length ? row.indexOf(Math.max(...row)) : -1;
+        });
+        return { x, y };
+    });
+    const train = async (resource) => {
+        const steps = new gw.layers.Input({ "shape": [5, 4] });
+        const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(steps);
+        const scores = new gw.layers.Dense({ "units": 4, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(hidden);
+        const model = await gw.model.create({
+            "inputs": [steps],
+            "outputs": [scores],
+            "losses": [new gw.losses.SparseSoftmaxCrossEntropy({ "ignoreClass": -1 })],
+            "metrics": [new gw.metrics.SparseCategoricalAccuracy({ "ignoreClass": -1 })],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.02 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async (sample) => ({ "x": new Tensor(sample.x, [5, 4]), "y": new Tensor(sample.y, [5], { "dtype": "int32" }) }), { "batch": 16 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 5 });
+        return { model, history };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `loss of epoch ${index}`);
+        // Within a few answers: float32 on the GPU may tip a score that is close to another.
+        agree(epoch.metrics.train, reference.history[index].metrics.train, "float64", 0.03, `accuracy of epoch ${index}`);
+    });
+    check(trained.history.at(-1).metrics.train[0] > trained.history[0].metrics.train[0], "the accuracy rises");
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
 add("random numbers on the GPU are bit for bit the host's, for any step, seed and stream", async ({ device }) => {
     for (const [step, seed, stream] of [[0, 0, ""], [1, 7, "drop"], [2 ** 32 - 1, 2 ** 32 - 1, "/layer#12:random3"]]) {
         const { graph, ops } = newGraph();
@@ -788,14 +834,22 @@ add("dropout, normalization, an embedding and a concatenation train on the GPU a
     await gw.backend.removeResource(gpu);
 });
 
-add("a small Transformer trains on the GPU as on the CPU", async () => {
+// A small Transformer, its attention causal and with dropout, trains on the GPU as on the CPU.
+// With `mask`, its attention takes a PaddingMask of the tokens too, which are padded with 0 in
+// front: steps that may look at no position (padding, and every step of a sequence of padding
+// alone) included.
+const smallTransformer = (mask) => async () => {
     const random = new Random(13, "sequences");
-    const samples = Array.from({ "length": 48 }, () => Array.from({ "length": 6 }, () => random.below(5)));
+    const samples = Array.from({ "length": 48 }, () => {
+        const padding = mask ? 6 - random.below(7) : 0;
+        return Array.from({ "length": 6 }, (_, step) => (step < padding ? 0 : (mask ? 1 + random.below(4) : random.below(5))));
+    });
     const train = async (resource) => {
         const seeded = (seed) => new gw.initializers.GlorotUniform({ seed });
         const tokens = new gw.layers.Input({ "shape": [6], "dtype": "int32" });
         const embedded = new gw.layers.PositionEmbedding().connect(new gw.layers.Embedding({ "inputDim": 5, "outputDim": 8 }).connect(tokens));
-        const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, "dropout": 0.2, "kernelInitializer": seeded(1) }).connect(embedded);
+        const sources = mask ? [embedded, new gw.layers.PaddingMask().connect(tokens)] : [embedded];
+        const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, mask, "dropout": 0.2, "kernelInitializer": seeded(1) }).connect(...sources);
         const block = new gw.layers.LayerNormalization().connect(new gw.layers.Add().connect(embedded, attended));
         const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu", "kernelInitializer": seeded(2) }).connect(block);
         const scores = new gw.layers.Dense({ "units": 5, "kernelInitializer": seeded(3) }).connect(new gw.layers.Add().connect(block, new gw.layers.Dense({ "units": 8 }).connect(hidden)));
@@ -806,7 +860,7 @@ add("a small Transformer trains on the GPU as on the CPU", async () => {
             "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.01 }),
             "resources": [resource]
         });
-        // Token t is to be predicted from token t - 2.
+        // Token t is to be predicted from token t - 2 (class 0 where that is padding).
         const dataset = new gw.data.Dataset(async (sequence) => ({
             "x": new Tensor(sequence, [6], { "dtype": "int32" }),
             "y": new Tensor(Array.from({ "length": 30 }, (_, index) => (index % 5 === (Math.floor(index / 5) < 2 ? 0 : sequence[Math.floor(index / 5) - 2]) ? 1 : 0)), [6, 5])
@@ -824,15 +878,26 @@ add("a small Transformer trains on the GPU as on the CPU", async () => {
     });
     // The batched products of attention, its Dense projections as one kernel each, its softmax
     // and its dropout all run on the GPU.
-    const kernels = trained.model.plan().nodes.map((node) => node.kernel);
+    const nodes = trained.model.plan().nodes;
+    const kernels = nodes.map((node) => node.kernel);
     for (const prefix of ["webgpu.matmul.", "webgpu.dense.", "webgpu.softmax.", "webgpu.randomUniform."]) {
         check(kernels.some((kernel) => kernel.startsWith(prefix)), `${prefix}* runs on the GPU: ${[...new Set(kernels)].join(", ")}`);
+    }
+    // So do the masks: the padding mask's "or" (maximum) and its "and" with the causal mask.
+    if (mask) {
+        const generated = nodes.filter((node) => node.kernel === "webgpu.generated").map((node) => node.op);
+        for (const op of ["maximum", "minimum"]) {
+            check(generated.some((group) => group.includes(op)), `${op} runs on the GPU: ${generated.join(", ")}`);
+        }
     }
     await reference.model.dispose();
     await trained.model.dispose();
     await gw.backend.removeResource(cpu);
     await gw.backend.removeResource(gpu);
-});
+};
+
+add("a small Transformer trains on the GPU as on the CPU", smallTransformer(false));
+add("a small Transformer with a padding mask trains on the GPU as on the CPU", smallTransformer(true));
 
 add("composite ops agree with their decompositions on the GPU, and are lowered for dtypes their kernels do not take", async ({ device, plain }) => {
     const random = new Random(15, "composite");

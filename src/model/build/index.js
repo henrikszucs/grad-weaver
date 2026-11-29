@@ -12,7 +12,7 @@ import { layerState } from "../../layers/layer.js";
 import { finishModel } from "./finish.js";
 import { emitPass } from "./forward.js";
 import { checkLayers, orderLayers, randomStreamNames, requireUnowned } from "./layers.js";
-import { emitLosses, emitMetrics } from "./losses-metrics.js";
+import { emitLosses, emitMetrics, targetFormats } from "./losses-metrics.js";
 import { checkOptions } from "./options.js";
 import { assignsOf, withMasterReads } from "./scope.js";
 
@@ -108,9 +108,10 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
     const hasMasters = [...graph.variables.values()].some((variable) => variable.masterDType !== variable.dtype);
     const masterPass = hasMasters ? withMasterReads(graph, () => forward(false)) : null;
 
-    // One graph input per model output, for the values the output should have.
+    // One graph input per model output, for the values the output should have, in the format
+    // that its loss asks for (by default the output's own shape and dtype).
     const targetNames = outputs.map((_, index) => `target:${index}`);
-    const targets = trainingPass.result.values.map((value, index) => ops.input(targetNames[index], [...value.shape], value.dtype));
+    const targets = targetFormats(trainingPass.result.values, losses, metrics).map((format, index) => ops.input(targetNames[index], format.shape, format.dtype));
 
     const passes = { "training": trainingPass.result.values, "inference": inferencePass.values, "master": masterPass?.values ?? null };
     const parts = {

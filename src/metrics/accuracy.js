@@ -1,7 +1,12 @@
 // The accuracy metrics: the share of right answers, for picking one class out of several
-// (CategoricalAccuracy) and for yes-or-no answers (BinaryAccuracy).
+// (CategoricalAccuracy, and SparseCategoricalAccuracy for class numbers as targets) and for
+// yes-or-no answers (BinaryAccuracy).
 
+import { classNumbersOf, differs, ignoreClassOf, otherClasses } from "../losses/classes.js";
 import { Metric, valuesIn } from "./metric.js";
+
+// 1 where a score is the largest of its position (along the last axis), 0 elsewhere.
+const largest = (ops, values) => ops.sub(1, ops.cast(ops.greater(ops.reduceMax(values, [-1], true), values), "float32"));
 
 /**
  * The share of samples whose highest score is that of the true class, the class with the
@@ -21,11 +26,54 @@ export class CategoricalAccuracy extends Metric {
         if (yPred.shape.length < 2) {
             throw new RangeError(`Metric "${this.name}" needs an output with an axis of classes, such as [batch, classes]; this output has only the batch axis.`);
         }
-        // 1 where a value is the largest along the class axis, 0 elsewhere.
-        const largest = (values) => ops.sub(1, ops.cast(ops.greater(ops.reduceMax(values, [-1], true), values), "float32"));
-        const right = ops.reduceMax(ops.mul(largest(yPred), largest(yTrue)), [-1]);
+        const right = ops.reduceMax(ops.mul(largest(ops, yPred), largest(ops, yTrue)), [-1]);
         ops.assign(this.right, ops.add(ops.read(this.right), ops.cast(ops.reduceSum(right), "float64")));
         ops.assign(this.count, ops.add(ops.read(this.count), valuesIn(ops, yPred, 1)));
+    }
+
+    result(ops) {
+        return ops.div(ops.read(this.right), ops.read(this.count));
+    }
+}
+
+/**
+ * CategoricalAccuracy with the true class given as its number, for SparseSoftmaxCrossEntropy:
+ * targets [batch, ...] of int32 for scores [batch, ..., classes]. Right where the named class's
+ * score is the highest (a tie counts as right); a class number outside 0 to classes - 1 is never
+ * right. With `ignoreClass`, the positions of that class are not counted at all.
+ */
+export class SparseCategoricalAccuracy extends Metric {
+    static typeName = "sparseCategoricalAccuracy";
+
+    /**
+     * @param options the metric options, and
+     * - ignoreClass: a class number whose positions are not counted (padding). Default: none.
+     */
+    constructor(options = {}) {
+        super(options);
+        this.ignoreClass = ignoreClassOf(options, `Metric "${this.name}"`);
+    }
+
+    targetOf(output) {
+        return classNumbersOf(output, `Metric "${this.name}"`);
+    }
+
+    build() {
+        this.right = this.addVariable("right", []);
+        this.count = this.addVariable("count", []);
+    }
+
+    update(yTrue, yPred, ops) {
+        // 1 where the named class's score is among the largest of its position.
+        let right = ops.reduceMax(ops.select(otherClasses(ops, yTrue, yPred.shape.at(-1)), 0, largest(ops, yPred)), [-1]);
+        let count = valuesIn(ops, yPred, 1);
+        if (this.ignoreClass !== null) {
+            const counted = differs(ops, yTrue, this.ignoreClass);
+            right = ops.select(counted, right, 0);
+            count = ops.cast(ops.reduceSum(ops.cast(counted, "int32")), "float64");
+        }
+        ops.assign(this.right, ops.add(ops.read(this.right), ops.cast(ops.reduceSum(right), "float64")));
+        ops.assign(this.count, ops.add(ops.read(this.count), count));
     }
 
     result(ops) {

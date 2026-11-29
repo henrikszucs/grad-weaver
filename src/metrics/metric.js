@@ -47,6 +47,12 @@ export class Metric {
         throw new Error(`Metric "${this.name}" does not implement result(ops).`);
     }
 
+    // The targets this metric takes for an output, as Loss.targetOf() describes them: by default
+    // the output's own shape and dtype. They must be those of the output's loss.
+    targetOf(output) {
+        return { "shape": [...output.shape], "dtype": output.dtype };
+    }
+
     // Declares an accumulator. Only inside build(). Accumulators start at zero by default,
     // are never trained, and default to float64 so that long sums stay accurate.
     addVariable(name, shape, options = {}) {

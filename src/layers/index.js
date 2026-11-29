@@ -9,5 +9,6 @@ export { Dense, Flatten, Input } from "./core.js";
 export { Dropout } from "./dropout.js";
 export { Embedding, PositionEmbedding } from "./embedding.js";
 export { Layer } from "./layer.js";
+export { PaddingMask } from "./mask.js";
 export { BatchNormalization, LayerNormalization } from "./normalization.js";
 export { AveragePooling2D, GlobalAveragePooling2D, GlobalMaxPooling2D, MaxPooling2D } from "./pooling.js";

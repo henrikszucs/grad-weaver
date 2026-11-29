@@ -354,16 +354,12 @@ async function trainShakespeare(resources) {
     const characters = [...new Set(text)].sort();
     const numberOf = new Map(characters.map((character, index) => [character, index]));
     const context = 32;
-    const windowAt = (start) => {
-        const answers = new Float32Array(context * characters.length);
-        for (let position = 0; position < context; position++) {
-            answers[position * characters.length + numberOf.get(text[start + position + 1])] = 1;
-        }
-        return {
-            "x": new gw.data.Tensor(Array.from(text.slice(start, start + context), (character) => numberOf.get(character)), [context], { "dtype": "int32" }),
-            "y": new gw.data.Tensor(answers, [context, characters.length])
-        };
-    };
+    // The answers are the class numbers of the next characters.
+    const numbers = (from) => Array.from(text.slice(from, from + context), (character) => numberOf.get(character));
+    const windowAt = (start) => ({
+        "x": new gw.data.Tensor(numbers(start), [context], { "dtype": "int32" }),
+        "y": new gw.data.Tensor(numbers(start + 1), [context], { "dtype": "int32" })
+    });
     const split = Math.floor(text.length * 0.9);
     const training = new gw.data.Dataset(async (start) => windowAt(start), { "batch": 32, "shuffle": true, "seed": 1 });
     const later = new gw.data.Dataset(async (start) => windowAt(start), { "batch": 100 });
@@ -382,7 +378,7 @@ async function trainShakespeare(resources) {
     const model = await gw.model.create({
         "inputs": [input],
         "outputs": [scores],
-        "losses": [new gw.losses.SoftmaxCrossEntropy()],
+        "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
         "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.01 }),
         resources
     });

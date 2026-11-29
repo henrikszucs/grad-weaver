@@ -4,8 +4,9 @@
 // here attention lets every position look back at all the earlier ones and take from them what
 // it needs, wherever it is. Shows characters as an Embedding plus a PositionEmbedding,
 // MultiHeadAttention with a causal mask, residual connections (Add) with LayerNormalization,
-// Dense layers on every position at once, a loss at every position, AdamW with a warm-up of the
-// learning rate, and writing new text with the trained network.
+// Dense layers on every position at once, a loss at every position with class numbers as
+// targets, AdamW with a warm-up of the learning rate, and writing new text with the trained
+// network.
 //
 // Run it:  npm run build && node examples/nlp/shakespeare/main.mjs
 //
@@ -62,16 +63,14 @@ const encoded = Int32Array.from(text, (character) => numberOf[character]);
 const split = Math.floor(text.length * 0.9);
 
 // A sample is a window of CONTEXT characters, and its answers are the same window moved on by one
-// character: at every position, the character that comes next, one-hot. So one window teaches
-// CONTEXT guesses at once, each from the characters up to it.
+// character: at every position, the number of the character that comes next. So one window
+// teaches CONTEXT guesses at once, each from the characters up to it. As one-hot rows (a 1 at the
+// right character and 0 at the 64 others) the answers would take 65 times the memory; with a
+// vocabulary of words, thousands of times.
 function windowAt(start) {
-    const answers = new Float32Array(CONTEXT * characters.length);
-    for (let position = 0; position < CONTEXT; position++) {
-        answers[position * characters.length + encoded[start + position + 1]] = 1;
-    }
     return {
         "x": new gw.data.Tensor(encoded.slice(start, start + CONTEXT), [CONTEXT], { "dtype": "int32" }),
-        "y": new gw.data.Tensor(answers, [CONTEXT, characters.length])
+        "y": new gw.data.Tensor(encoded.slice(start + 1, start + CONTEXT + 1), [CONTEXT], { "dtype": "int32" })
     };
 }
 
@@ -111,15 +110,16 @@ for (let block = 0; block < 2; block++) {
 // A score for every character at every position: [batch, CONTEXT, characters].
 const scores = new gw.layers.Dense({ "units": characters.length }).connect(new gw.layers.LayerNormalization().connect(x));
 
-// The loss is softmax cross-entropy at every position, averaged. AdamW is Adam that also pulls
-// every weight a little towards zero in each step (weight decay), which keeps them from growing
-// without need. Transformers learn better when the learning rate starts small: here it rises
-// over the first 100 steps (a warm-up), then stays.
+// The loss is softmax cross-entropy at every position, averaged; the Sparse kinds of it and of the
+// accuracy take the answers as class numbers. AdamW is Adam that also pulls every weight a little
+// towards zero in each step (weight decay), which keeps them from growing without need.
+// Transformers learn better when the learning rate starts small: here it rises over the first 100
+// steps (a warm-up), then stays.
 const model = await gw.model.create({
     "inputs": [input],
     "outputs": [scores],
-    "losses": [new gw.losses.SoftmaxCrossEntropy()],
-    "metrics": [new gw.metrics.CategoricalAccuracy()],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+    "metrics": [new gw.metrics.SparseCategoricalAccuracy()],
     "optimizer": new gw.optimizers.AdamW({ "learningRate": (step) => 0.003 * Math.min(1, (step + 1) / 100) }),
     "resources": [resource]
 });

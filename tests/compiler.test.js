@@ -609,6 +609,42 @@ test("a classifier with softmax cross-entropy and the class metrics trains exact
     executable.dispose();
 });
 
+test("class numbers as targets, with an ignored class, train exactly like the interpreter", () => {
+    const steps = new gw.layers.Input({ "shape": [5, 6] });
+    const scores = new gw.layers.Dense({ "units": 4 }).connect(new gw.layers.Dense({ "units": 8, "activation": "relu" }).connect(steps));
+    const built = buildModel({
+        "inputs": [steps],
+        "outputs": [scores],
+        "losses": [new gw.losses.SparseSoftmaxCrossEntropy({ "ignoreClass": -1 })],
+        "metrics": [new gw.metrics.SparseCategoricalAccuracy({ "ignoreClass": -1 })],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+    });
+    const { graph, train } = built;
+    assert.deepEqual(graph.inputs.get(built.targetNames[0]).shape, [BATCH, 5]);
+    assert.equal(graph.inputs.get(built.targetNames[0]).dtype, "int32");
+    const random = new Random(19, "class numbers");
+    const reference = new VariableStore(graph);
+    const compiled = new VariableStore(graph);
+    const executable = new Executable(graph, train, options());
+    for (let step = 0; step < 12; step++) {
+        const batch = step % 3 === 2 ? 3 : 6;
+        const feeds = {
+            [built.inputNames[0]]: new Tensor(Array.from({ "length": batch * 30 }, () => random.normal()), [batch, 5, 6]),
+            // Classes 0 to 3, padding (-1), and now and then a number that names no class (4).
+            [built.targetNames[0]]: new Tensor(Array.from({ "length": batch * 5 }, () => random.below(6) - 1), [batch, 5], { "dtype": "int32" }),
+            [LEARNING_RATE]: new Tensor([0.01], [], { "dtype": "float64" })
+        };
+        const expected = run(graph, { feeds, "fetches": train.fetches, "variables": reference, "assign": train.assigns });
+        const actual = executable.run({ feeds, "variables": compiled });
+        actual.forEach((tensor, index) => assert.deepEqual(tensor[VALUES], expected[index][VALUES], `fetch ${index} at step ${step}`));
+        [...expected, ...actual, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
+    }
+    for (const name of graph.variables.keys()) {
+        assert.deepEqual(compiled.get(name).data, reference.get(name).data, name);
+    }
+    executable.dispose();
+});
+
 test("model.plan() shows units, layers, kernels and memory", async () => {
     const input = new gw.layers.Input({ "shape": [4], "name": "plan_input" });
     const hidden = new gw.layers.Dense({ "units": 8, "activation": "relu", "name": "plan_hidden" }).connect(input);
@@ -1383,10 +1419,15 @@ test("a model of Dense layers on sequences trains exactly like the interpreter",
     executable.dispose();
 });
 
-test("a Transformer block with attention dropout trains exactly like the interpreter", () => {
+// A Transformer block (embedding, positions, causal attention with dropout, a residual connection,
+// layer normalization and Dense layers) trains bit for bit like the interpreter. With `mask`, its
+// attention takes a PaddingMask of the tokens too, which are padded with 0 in front: steps that
+// may look at no position (padding, and every step of a sequence of padding alone) included.
+function transformerBlockTrainsExactly(mask) {
     const tokens = new gw.layers.Input({ "shape": [6], "dtype": "int32" });
     const embedded = new gw.layers.PositionEmbedding().connect(new gw.layers.Embedding({ "inputDim": 7, "outputDim": 8 }).connect(tokens));
-    const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, "dropout": 0.25, "seed": 3 }).connect(embedded);
+    const sources = mask ? [embedded, new gw.layers.PaddingMask().connect(tokens)] : [embedded];
+    const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, mask, "dropout": 0.25, "seed": 3 }).connect(...sources);
     const block = new gw.layers.LayerNormalization().connect(new gw.layers.Add().connect(embedded, attended));
     const scores = new gw.layers.Dense({ "units": 5 }).connect(new gw.layers.Dense({ "units": 12, "activation": "relu" }).connect(block));
     const built = buildModel({
@@ -1397,13 +1438,19 @@ test("a Transformer block with attention dropout trains exactly like the interpr
     });
     const { graph, train } = built;
     const random = new Random(37, "transformer");
+    // 0 to 6 tokens from 1 to 6, after padding.
+    const padded = () => {
+        const padding = 6 - random.below(7);
+        return Array.from({ "length": 6 }, (_, step) => (step < padding ? 0 : 1 + random.below(6)));
+    };
     const reference = new VariableStore(graph);
     const compiled = new VariableStore(graph);
     const executable = new Executable(graph, train, options());
     for (let step = 0; step < 6; step++) {
         const batch = step % 3 === 2 ? 2 : 4;
+        const sequences = mask ? Array.from({ "length": batch }, padded).flat() : Array.from({ "length": batch * 6 }, () => random.below(7));
         const feeds = {
-            [built.inputNames[0]]: new Tensor(Array.from({ "length": batch * 6 }, () => random.below(7)), [batch, 6], { "dtype": "int32" }),
+            [built.inputNames[0]]: new Tensor(sequences, [batch, 6], { "dtype": "int32" }),
             [built.targetNames[0]]: new Tensor(Array.from({ "length": batch * 30 }, (_, index) => (index % 5 === (step + Math.floor(index / 5)) % 5 ? 1 : 0)), [batch, 6, 5]),
             [LEARNING_RATE]: new Tensor([0.01], [], { "dtype": "float64" }),
             [RANDOM_STEP]: new Tensor([step], [], { "dtype": "uint32" })
@@ -1417,6 +1464,14 @@ test("a Transformer block with attention dropout trains exactly like the interpr
         assert.deepEqual(compiled.get(name).data, reference.get(name).data, name);
     }
     executable.dispose();
+}
+
+test("a Transformer block with attention dropout trains exactly like the interpreter", () => {
+    transformerBlockTrainsExactly(false);
+});
+
+test("a Transformer block with a padding mask and the causal mask trains exactly like the interpreter", () => {
+    transformerBlockTrainsExactly(true);
 });
 
 test("rewrite rules are checked when they are registered, and when they match", () => {

@@ -5,7 +5,7 @@
 import { createBuilder } from "../../core/graph/builder.js";
 import { deserializeGraph, pruneGraphData, serializeGraph } from "../../core/graph/serialize.js";
 import { finishModel } from "./finish.js";
-import { emitLosses, emitMetrics } from "./losses-metrics.js";
+import { checkTargets, emitLosses, emitMetrics, targetFormats } from "./losses-metrics.js";
 
 // The passes through the layers that a model's parts are given for (see index.js).
 const PASSES = ["training", "inference", "master"];
@@ -105,12 +105,14 @@ export function rebuildModel({ graph: data, model }, { losses, lossWeights, metr
     const { inputNames, targetNames, outputs, savedLosses, savedMetrics } = checkDescription(data, model);
 
     // Only the nodes that are used: replaced losses and metrics are left out, together with
-    // their variables, so that the new ones can take their names.
+    // their variables, so that the new ones can take their names. The targets stay unless both
+    // are replaced: then the new losses say what the targets are.
+    const keepTargets = losses === undefined || metrics === undefined;
     const roots = [
         ...PASSES.flatMap((pass) => outputs[pass] ?? []).map(([index]) => index),
         ...model.extraLosses.map(([index]) => index),
         ...model.trainingAssigns,
-        ...[...inputNames, ...targetNames].map((name) => {
+        ...[...inputNames, ...(keepTargets ? targetNames : [])].map((name) => {
             const index = Array.isArray(data.nodes) ? data.nodes.findIndex((node) => node?.op === "input" && node.attrs?.name === name) : -1;
             if (index < 0) {
                 throw damaged(`it has no graph input "${name}"`);
@@ -143,7 +145,19 @@ export function rebuildModel({ graph: data, model }, { losses, lossWeights, metr
     };
 
     const passes = Object.fromEntries(PASSES.map((pass) => [pass, outputs[pass]?.map(value) ?? null]));
-    const targets = targetNames.map((name) => graph.inputs.get(name));
+    let targets;
+    if (keepTargets) {
+        // Losses or metrics that replace the saved ones must take the targets the model keeps.
+        targets = targetNames.map((name) => graph.inputs.get(name));
+        if (losses !== undefined) {
+            checkTargets(targets, passes.training, losses.map((owner, index) => ({ "kind": "Loss", owner, index })), "metrics");
+        }
+        if (metrics !== undefined) {
+            checkTargets(targets, passes.training, metrics.map((owner) => ({ "kind": "Metric", owner, "index": owner.output })), "losses");
+        }
+    } else {
+        targets = targetFormats(passes.training, losses, metrics).map((format, index) => ops.input(targetNames[index], format.shape, format.dtype));
+    }
     const parts = {
         inputNames,
         targetNames,

@@ -77,7 +77,13 @@ async function exercise(gw) {
             new gw.layers.BatchNormalization().name,
             new gw.layers.LayerNormalization().name,
             new gw.layers.Embedding({ "inputDim": 2, "outputDim": 2 }).name,
-            new gw.layers.Concatenate().name
+            new gw.layers.Concatenate().name,
+            new gw.layers.Add().name,
+            new gw.layers.PositionEmbedding().name,
+            new gw.layers.MultiHeadAttention({ "heads": 1, "keyDim": 1 }).name,
+            new gw.layers.PaddingMask().name,
+            new gw.losses.SparseSoftmaxCrossEntropy().name,
+            new gw.metrics.SparseCategoricalAccuracy().name
         ],
         "errorName": new gw.errors.ResourceLostError("gpu0").name,
         "dtypeName": new gw.dtypes.Float({ "exponentBits": 3, "mantissaBits": 2 }).name
@@ -96,7 +102,8 @@ function check(result) {
     assert.match(result.names[3], /^psnr_\d+$/);
     const typeNames = ["softmaxCrossEntropy", "binaryCrossEntropy", "categoricalAccuracy", "binaryAccuracy", "meanAbsoluteError",
         "conv2d", "maxPooling2d", "averagePooling2d", "globalAveragePooling2d", "globalMaxPooling2d",
-        "dropout", "batchNormalization", "layerNormalization", "embedding", "concatenate"];
+        "dropout", "batchNormalization", "layerNormalization", "embedding", "concatenate",
+        "add", "positionEmbedding", "multiHeadAttention", "paddingMask", "sparseSoftmaxCrossEntropy", "sparseCategoricalAccuracy"];
     typeNames.forEach((name, index) => assert.match(result.classNames[index], new RegExp(`^${name}_\\d+$`)));
     assert.equal(result.errorName, "ResourceLostError");
     assert.equal(result.dtypeName, "float6_e3m2");

@@ -1,12 +1,64 @@
 // The losses and metrics of a model, emitted for each pass through the layers (training,
 // inference, and master where there are master weights): a new model's, or those that
-// replace a loaded model's.
+// replace a loaded model's. And the targets they compare the outputs with, in the format that
+// the losses ask for (Loss.targetOf()).
 
+import { getDType, hasDType, sameDType } from "../../core/dtype/index.js";
 import { BATCH } from "../../core/graph/batch.js";
 import { SymbolicTensor } from "../../core/graph/graph.js";
-import { sameShape } from "../../core/graph/shape.js";
+import { formatShape, sameShape } from "../../core/graph/shape.js";
 import { metricState } from "../../metrics/index.js";
 import { assignsOf, withScope } from "./scope.js";
+
+// What targetOf() of a loss or metric gives for an output, checked: { shape, dtype }, the shape
+// with the batch dimension itself first, then sizes.
+function targetFormat(owner, who, output) {
+    const format = owner.targetOf(output);
+    const shape = format?.shape;
+    if (!Array.isArray(shape) || shape[0] !== BATCH || !shape.slice(1).every((size) => Number.isInteger(size) && size >= 0)) {
+        throw new TypeError(`${who}: targetOf() must give { shape, dtype }, the shape with the batch dimension first and sizes after it.`);
+    }
+    if (!hasDType(format.dtype)) {
+        throw new TypeError(`${who}: targetOf() gave the dtype ${String(format.dtype)}, which is not one.`);
+    }
+    return { "shape": [...shape], "dtype": getDType(format.dtype).name };
+}
+
+const describe = ({ shape, dtype }) => `${formatShape(shape)} of ${dtype}`;
+const sameFormat = (a, b) => sameShape(a.shape, b.shape) && sameDType(a.dtype, b.dtype);
+
+/**
+ * The format of the targets of each model output (the outputs of the training pass): what its
+ * loss asks for, which its metrics must take too.
+ */
+export function targetFormats(outputs, losses, metrics) {
+    return outputs.map((output, index) => {
+        const loss = losses[index];
+        const format = targetFormat(loss, `Loss "${loss.name}"`, output);
+        for (const metric of metrics.filter((each) => each.output === index)) {
+            const wanted = targetFormat(metric, `Metric "${metric.name}"`, output);
+            if (!sameFormat(wanted, format)) {
+                throw new TypeError(`Metric "${metric.name}" takes targets of ${describe(wanted)} for output ${index}, but loss "${loss.name}" takes ${describe(format)}. A metric must take the targets of its output's loss: for class numbers, SparseCategoricalAccuracy.`);
+            }
+        }
+        return format;
+    });
+}
+
+/**
+ * Checks that the losses or metrics that replace a loaded model's take the targets it keeps
+ * (graph inputs, one per output). `replacing` is [{ kind: "Loss" or "Metric", owner, index }],
+ * and `kept` names what the kept targets were made for: "losses" or "metrics".
+ */
+export function checkTargets(targets, outputs, replacing, kept) {
+    for (const { kind, owner, index } of replacing) {
+        const wanted = targetFormat(owner, `${kind} "${owner.name}"`, outputs[index]);
+        const target = { "shape": targets[index].shape, "dtype": targets[index].dtype };
+        if (!sameFormat(wanted, target)) {
+            throw new TypeError(`${kind} "${owner.name}" takes targets of ${describe(wanted)} for output ${index}, but the loaded model's ${kept} take ${describe(target)}. Give "${kept}" too, so that the targets can change.`);
+        }
+    }
+}
 
 // The loss of every sample (shape [batch]) for each loss and each pass that exists:
 // [{ name, training, inference, master }].

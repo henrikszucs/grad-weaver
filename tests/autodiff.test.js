@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gradients } from "../src/core/compiler/autodiff.js";
 import { BATCH } from "../src/core/graph/batch.js";
-import { BinaryCrossEntropy, SoftmaxCrossEntropy } from "../src/losses/index.js";
+import { BinaryCrossEntropy, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy } from "../src/losses/index.js";
 import { defineOp, getOp, listOps } from "../src/ops/registry.js";
 import { assertClose, evaluate, newGraph } from "./helpers.js";
 
@@ -147,6 +147,16 @@ test("matmul of a matrix applied to the last axis, and of batches of matrices", 
     await checkGradients([[sequence, [2, 2, 3], [BATCH, 2, 3]], [numbers(12, 4), [2, 3, 2], [BATCH, 3, 2]]], product);
     await checkGradients([[sequence, [2, 2, 3], [2, BATCH, 3]], [numbers(12, 5), [2, 3, 2]]], product);
     await checkGradients([[sequence, [2, 2, 3], [2, 2, BATCH]], [numbers(18, 6), [2, 3, 3], [2, BATCH, 3]]], product);
+});
+
+test("sparse softmax cross-entropy: class numbers, an ignored class, and one that names no class", async () => {
+    // Two samples of three positions of four classes; class 2 is ignored, 7 names no class.
+    const targets = Int32Array.from([1, 2, 0, 3, 7, 1]);
+    const scores = Array.from({ "length": 24 }, (_, index) => Math.sin(index * 1.3) * 2);
+    await checkGradients([[scores, [2, 3, 4]]], (ops, x) => {
+        const loss = new SparseSoftmaxCrossEntropy({ "ignoreClass": 2 });
+        return ops.reduceSum(loss.call(ops.constant(targets, [2, 3], "int32"), x, ops));
+    });
 });
 
 test("reduceSum and reduceMean over chosen axes", async () => {

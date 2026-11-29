@@ -1,6 +1,7 @@
 // Public gw.losses. A loss is written in ops, like a layer, so it runs on every backend.
 
 import { nextName, typeNameOf } from "../core/naming.js";
+import { classNumbersOf, differs, ignoreClassOf, otherClasses } from "./classes.js";
 
 export class Loss {
     constructor(options = {}) {
@@ -10,10 +11,17 @@ export class Loss {
         this.name = options.name ?? nextName(typeNameOf(this));
     }
 
-    // Custom losses: return one value per sample (shape [batch]).
-    // `yTrue` and `yPred` have the shape of the model output, with the batch dimension.
+    // Custom losses: return one value per sample (shape [batch]). `yPred` is the model output,
+    // with the batch dimension, and `yTrue` its targets, as targetOf() describes them.
     call(yTrue, yPred, ops) {
         throw new Error(`Loss "${this.name}" does not implement call(yTrue, yPred, ops).`);
+    }
+
+    // The targets this loss compares an output with: { shape, dtype }, the shape with the batch
+    // dimension first. By default the output's own: one target value per output value. A loss
+    // with targets of another kind (class numbers) overrides it.
+    targetOf(output) {
+        return { "shape": [...output.shape], "dtype": output.dtype };
     }
 }
 
@@ -49,6 +57,41 @@ export class SoftmaxCrossEntropy extends Loss {
             throw new RangeError(`Loss "${this.name}" needs an output with an axis of classes, such as [batch, classes]; this output has only the batch axis.`);
         }
         return perSample(ops.neg(ops.reduceSum(ops.mul(yTrue, ops.logSoftmax(yPred, -1)), [-1])), ops);
+    }
+}
+
+/**
+ * Cross-entropy for picking one class out of several, as SoftmaxCrossEntropy, with the true class
+ * given as its number: an output of scores [batch, ..., classes] has targets [batch, ...] of
+ * int32, which take far less memory than one-hot ones for many classes (a word of a large
+ * vocabulary). A class number outside 0 to classes - 1 counts as a loss of 0. With
+ * `ignoreClass`, the positions of that class count as 0 too, as in Keras: padding, say. The mean
+ * of a sample is over all its positions, those included. For one-hot targets of the same
+ * classes, the loss is SoftmaxCrossEntropy's, bit for bit.
+ */
+export class SparseSoftmaxCrossEntropy extends Loss {
+    static typeName = "sparseSoftmaxCrossEntropy";
+
+    /**
+     * @param options the loss options, and
+     * - ignoreClass: a class number whose positions do not count (padding). Default: none.
+     */
+    constructor(options = {}) {
+        super(options);
+        this.ignoreClass = ignoreClassOf(options, `Loss "${this.name}"`);
+    }
+
+    targetOf(output) {
+        return classNumbersOf(output, `Loss "${this.name}"`);
+    }
+
+    call(yTrue, yPred, ops) {
+        // -log p of the named class: its log-probability, with every other class's set to 0, added up.
+        const logProbabilities = ops.logSoftmax(yPred, -1);
+        const named = ops.reduceSum(ops.select(otherClasses(ops, yTrue, yPred.shape.at(-1)), 0, logProbabilities), [-1]);
+        const losses = ops.neg(named);
+        const counted = this.ignoreClass === null ? losses : ops.select(differs(ops, yTrue, this.ignoreClass), losses, 0);
+        return perSample(counted, ops);
     }
 }
 
