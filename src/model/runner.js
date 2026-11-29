@@ -7,6 +7,7 @@ import { DeviceVariableStore, VariableStore } from "../core/runtime/variables/in
 import { Tensor, VALUES } from "../core/tensor.js";
 import { BATCHES } from "../data/dataset.js";
 import { ResourceLostError } from "../errors.js";
+import { batchesOf } from "./batches.js";
 import { LEARNING_RATE, RANDOM_STEP } from "./build/index.js";
 import { compileSteps } from "./compile.js";
 import { batchFeeds, describeFeedError } from "./feeds.js";
@@ -133,12 +134,13 @@ export class Runner {
         let samples = 0;
         let index = 0;
         // The epoch number continues over calls of fit(), so that a shuffled dataset comes in
-        // a new order every epoch, not in the same orders for every call.
-        const batches = dataset[BATCHES](training ? this.#epoch : 0);
+        // a new order every epoch, not in the same orders for every call. On a GPU, the next
+        // batch is loaded while a step runs (batches.js).
+        const batches = batchesOf(dataset[BATCHES](training ? this.#epoch : 0), this.#device.hostMemory === false);
         try {
             for (;;) {
-                const { "value": batch, done } = await batches.next();
-                if (done) {
+                const batch = await batches.next();
+                if (batch === null) {
                     break;
                 }
                 // Checked before every step, also the first: a signal that is aborted already
@@ -155,7 +157,9 @@ export class Runner {
                         learningRate = new Tensor([optimizer.learningRateAt(this.#step)], [], { "dtype": "float64" });
                         feeds[LEARNING_RATE] = learningRate;
                     }
-                    losses = valuesOf(await this.#run(step, { feeds, variables }));
+                    const running = this.#run(step, { feeds, variables });
+                    batches.ahead();
+                    losses = valuesOf(await running);
                 } catch (error) {
                     throw describeFeedError(error);
                 } finally {
@@ -191,7 +195,7 @@ export class Runner {
         } finally {
             // The pass's own accumulators: device memory on a GPU.
             variables.dispose();
-            await batches.return();
+            await batches.close();
         }
     }
 

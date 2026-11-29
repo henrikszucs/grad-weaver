@@ -1691,6 +1691,68 @@ add("a model trained on the GPU saves, resumes exactly from a checkpoint, and lo
     await gw.backend.removeResource(cpu);
 });
 
+add("on the GPU the next batch loads while a step runs, and a pass that ends early frees it", async () => {
+    const before = gw.memory();
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const random = new Random(41, "ahead");
+    const samples = Array.from({ "length": 40 }, () => Array.from({ "length": 8 }, () => random.uniform()));
+    // A model, and a dataset of 5 batches of 8 whose loader counts its calls and fails for the
+    // sample `failing`.
+    const setup = async (resource, failing = -1) => {
+        const input = new gw.layers.Input({ "shape": [8] });
+        const output = new gw.layers.Dense({ "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
+        const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam(), "resources": [resource] });
+        const counter = { "loaded": 0 };
+        const dataset = new gw.data.Dataset(async (index) => {
+            counter.loaded++;
+            if (index === failing) {
+                throw new Error("no such sample");
+            }
+            return { "x": new Tensor(samples[index], [8]), "y": new Tensor([0, 1], [2]) };
+        }, { "batch": 8 });
+        dataset.add(...samples.map((_, index) => index));
+        return { model, dataset, counter };
+    };
+    try {
+        // When batch i ends, the GPU has had loading of batch i + 1 started; "js", whose steps run
+        // on the thread that loads, loads it when it is due.
+        for (const [resource, early] of [[gpu, true], [cpu, false]]) {
+            const { model, dataset, counter } = await setup(resource);
+            const extra = [];
+            await model.fit(dataset, { "epochs": 1, "callbacks": { "onBatchEnd": (batch) => extra.push(counter.loaded - (batch + 1) * 8) } });
+            const expected = early ? extra.slice(0, -1).every((count) => count > 0) && extra.at(-1) === 0 : extra.every((count) => count === 0);
+            check(expected, `${resource}: samples loaded beyond the batches that ended: ${extra.join(", ")}`);
+            await model.dispose();
+        }
+        // A loader that fails while a step runs: fit() fails with its error when its batch is due.
+        {
+            const { model, dataset } = await setup(gpu, 20);
+            let ended = 0;
+            await rejects(model.fit(dataset, { "epochs": 1, "callbacks": { "onBatchEnd": () => ended++ } }), (error) => error.message.includes("no such sample"), "fit with a failing loader");
+            check(ended === 2, `${ended} batches ended before the one that failed`);
+            await model.dispose();
+        }
+        // A fit stopped from a callback, and one whose resource goes: the batch loaded ahead is freed.
+        {
+            const { model, dataset } = await setup(gpu);
+            await model.fit(dataset, { "epochs": 1, "callbacks": { "onBatchEnd": () => model.dispose() } });
+        }
+        {
+            const doomed = await gw.backend.addResource({ "backend": "webgpu" });
+            const { model, dataset } = await setup(doomed);
+            await rejects(model.fit(dataset, { "epochs": 1, "callbacks": { "onBatchEnd": () => gw.backend.removeResource(doomed) } }),
+                (error) => error instanceof gw.errors.ResourceLostError, "fit on a removed resource");
+            await model.dispose();
+        }
+    } finally {
+        await gw.backend.removeResource(gpu);
+        await gw.backend.removeResource(cpu);
+    }
+    const after = gw.memory();
+    check(after.tensors === before.tensors && after.bytes.host === before.bytes.host, `${after.tensors - before.tensors} tensors left behind`);
+});
+
 add("removing the GPU resource during fit() stops it with ResourceLostError", async () => {
     const gpu = await gw.backend.addResource({ "backend": "webgpu" });
     let removed = false;
