@@ -3,7 +3,7 @@
 // the helper functions (rounding.js, functions.js) that these need.
 
 import { layoutOf } from "../dtypes/index.js";
-import { MAX_F32, QUANTIZE_F32, SIGMOID_F32, WRAP_TO_U32 } from "./functions.js";
+import { MAX_F32, MIN_F32, QUANTIZE_F32, SIGMOID_F32, TANH_F32, WRAP_TO_U32 } from "./functions.js";
 import { floatRounding, tableRounding } from "./rounding.js";
 
 // The zero of each type that values are calculated in.
@@ -97,9 +97,19 @@ export class Shader {
         return `${this.#helper("sigmoidF32", "sigmoidF32", SIGMOID_F32)}(${expression})`;
     }
 
+    // The tanh of an f32 value (see TANH_F32).
+    tanh(expression) {
+        return `${this.#helper("tanhF32", "tanhF32", TANH_F32)}(${expression})`;
+    }
+
     // The larger of two values of a compute type; for f32, as Math.max finds it.
     max(a, b, type) {
         return type === "f32" ? `${this.#helper("maxF32", "maxF32", MAX_F32)}(${a}, ${b})` : `max(${a}, ${b})`;
+    }
+
+    // The smaller of two values of a compute type; for f32, as Math.min finds it.
+    min(a, b, type) {
+        return type === "f32" ? `${this.#helper("minF32", "minF32", MIN_F32)}(${a}, ${b})` : `min(${a}, ${b})`;
     }
 
     // Adds a helper function to the shader once.

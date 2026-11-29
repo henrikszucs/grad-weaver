@@ -81,6 +81,9 @@ defineOp({
     "name": "quantizedMatmul",
     "inputs": ["a", "aScale", "b", "bScale"],
     "shape": ([a, aScale, b, bScale]) => {
+        if (a.length !== 2 || b.length !== 2) {
+            throw new RangeError(`quantizedMatmul takes two matrices, but got shapes ${formatShape(a)} and ${formatShape(b)}.`);
+        }
         const product = getOp("matmul").shape([a, b], {});
         requireScale("quantizedMatmul", aScale, [product[0], 1], "the scale of a");
         requireScale("quantizedMatmul", bScale, [1, product[1]], "the scale of b");

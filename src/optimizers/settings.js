@@ -3,9 +3,10 @@
 // and export" in docs/plans/core-architecture.md.
 
 import { Adam } from "./adam.js";
+import { AdamW } from "./adamw.js";
 
 // The built-in optimizers, by the name a saved model gives them.
-const BUILT_IN = new Map([[Adam.typeName, Adam]]);
+const BUILT_IN = new Map([Adam, AdamW].map((type) => [type.typeName, type]));
 
 /**
  * What a saved model records about its optimizer, so that loading creates it again: the type

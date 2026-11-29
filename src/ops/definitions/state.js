@@ -2,11 +2,13 @@
 // The interpreter handles these itself; they have no kernels.
 
 import { castValues, getDType, sameDType } from "../../core/dtype/index.js";
-import { BATCH } from "../../core/graph/batch.js";
+import { hasBatch } from "../../core/graph/batch.js";
 import { formatShape, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 
-// A value fed in from outside when the graph runs.
+// A value fed in from outside when the graph runs. Lowering (core/compiler/program/lower.js) also
+// builds decompositions on inputs that stand for values of a program, whose shapes may hold a
+// multiple of the batch dimension; such an input cannot be fed (core/runtime/step.js).
 defineOp({
     "name": "input",
     "attrs": {
@@ -30,7 +32,7 @@ defineOp({
         "dtype": { "type": "dtype" }
     },
     "shape": (inputs, { value, shape, dtype }) => {
-        if (shape.includes(BATCH)) {
+        if (hasBatch(shape)) {
             throw new RangeError(`A constant cannot have a batch dimension, but its shape is ${formatShape(shape)}.`);
         }
         const resolved = getDType(dtype);

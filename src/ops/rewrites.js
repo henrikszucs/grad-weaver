@@ -28,7 +28,8 @@ function layerPattern(product, activation) {
         }
         for (const [productInput, biasInput] of [[0, 1], [1, 0]]) {
             const made = view.producer(add.inputs[productInput]);
-            if (made?.op !== product) {
+            // dense takes one matrix as its kernel, not a batch of them.
+            if (made?.op !== product || (product === "matmul" && view.values[made.inputs[1]].shape.length !== 2)) {
                 continue;
             }
             const bias = view.values[add.inputs[biasInput]].shape;

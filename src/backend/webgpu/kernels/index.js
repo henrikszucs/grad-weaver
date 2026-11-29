@@ -20,7 +20,7 @@ registerGenerator("webgpu", {
 });
 
 // Every element-wise op the emitter knows also has a kernel of its own: a group of one.
-for (const op of ["add", "sub", "mul", "div", "greater", "neg", "abs", "relu", "sqrt", "exp", "log", "select", "cast", "sigmoid", "quantize"]) {
+for (const op of ["add", "sub", "mul", "div", "greater", "maximum", "minimum", "neg", "abs", "relu", "sqrt", "exp", "log", "tanh", "select", "cast", "sigmoid", "quantize"]) {
     registerKernel({
         "name": `webgpu.${op}.generated`,
         ...shaderKernel(op, (node, target) => {

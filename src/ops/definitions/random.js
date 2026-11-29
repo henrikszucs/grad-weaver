@@ -2,7 +2,7 @@
 // a pure function of its seed, stream, step and position, so every backend computes the same
 // ones, and a model that is saved and resumed draws what it would have drawn.
 
-import { BATCH } from "../../core/graph/batch.js";
+import { batchCount } from "../../core/graph/batch.js";
 import { formatShape } from "../../core/graph/shape.js";
 import { requireSeed } from "../../core/random.js";
 import { defineOp } from "../registry.js";
@@ -30,7 +30,7 @@ defineOp({
             throw new RangeError(`randomUniform takes the step as a scalar, but got shape ${formatShape(step)}.`);
         }
         requireSeed(seed, "The seed of randomUniform");
-        if (shape.filter((dimension) => dimension === BATCH).length > 1) {
+        if (batchCount(shape) > 1) {
             throw new RangeError(`randomUniform: shape ${formatShape(shape)} has more than one batch dimension.`);
         }
         return shape;

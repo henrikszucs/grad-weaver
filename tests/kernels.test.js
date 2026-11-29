@@ -116,6 +116,61 @@ test("NaN and infinity follow IEEE rules", async () => {
     assert.deepEqual((await compute([x], (ops, v) => ops.div(1, v))).values, [-1, Infinity, NaN]);
 });
 
+test("tanh: from -1 to 1, odd, with signed zeros, NaN and infinities, and integers as floats", async () => {
+    const x = [-Infinity, -20, -1, -0.5, -0, 0, 1e-8, 0.5, 1, 20, Infinity, NaN];
+    const doubles = await compute([[x, [x.length], "float64"]], (ops, v) => ops.tanh(v));
+    assert.equal(doubles.dtype, "float64");
+    assert.deepEqual(doubles.values, x.map(Math.tanh));
+    assert.ok(Object.is(doubles.values[4], -0) && Object.is(doubles.values[5], 0));
+    // float32 rounds tanh's double result, as every float32 kernel does.
+    assert.deepEqual((await compute([[x, [x.length]]], (ops, v) => ops.tanh(v))).values, x.map((value) => Math.fround(Math.tanh(Math.fround(value)))));
+    assert.deepEqual((await compute([[[0.5, -2], [2], "float16"]], (ops, v) => ops.tanh(v))).values, [Math.f16round(Math.tanh(0.5)), Math.f16round(Math.tanh(-2))]);
+    const ints = await compute([[[-3, 0, 2], [3], "int8"]], (ops, v) => ops.tanh(v));
+    assert.equal(ints.dtype, "float32");
+    assert.deepEqual(ints.values, [-3, 0, 2].map((value) => Math.fround(Math.tanh(value))));
+    // A packed float: rounded to its values (tanh(1) = 0.76 is 0.75 in fp8_e4m3).
+    const narrow = await compute([[[1, -1, 10], [3], "fp8_e4m3"]], (ops, v) => ops.tanh(v));
+    assert.equal(narrow.dtype, "fp8_e4m3");
+    assert.deepEqual(narrow.values, [0.75, -0.75, 1]);
+});
+
+test("maximum and minimum: Math.max and Math.min, with NaN, signed zeros, broadcasting and every dtype", async () => {
+    const a = [[1, -2, NaN, 3, 0, -0, -0, Infinity, -Infinity], [9]];
+    const b = [[2, -3, 4, NaN, -0, 0, -0, 5, 5], [9]];
+    const larger = await compute([a, b], (ops, x, y) => ops.maximum(x, y));
+    const smaller = await compute([a, b], (ops, x, y) => ops.minimum(x, y));
+    assert.deepEqual(larger.values, a[0].map((value, index) => Math.max(value, b[0][index])));
+    assert.deepEqual(smaller.values, a[0].map((value, index) => Math.min(value, b[0][index])));
+    // NaN wins; of +0 and -0, +0 is the larger and -0 the smaller, in either order.
+    assert.ok(Number.isNaN(larger.values[2]) && Number.isNaN(larger.values[3]) && Number.isNaN(smaller.values[3]));
+    assert.deepEqual([4, 5, 6].map((index) => Object.is(larger.values[index], -0)), [false, false, true]);
+    assert.deepEqual([4, 5, 6].map((index) => Object.is(smaller.values[index], -0)), [true, true, true]);
+
+    // A row, a column and a scalar broadcast.
+    const matrix = [[1, 5, 3, 4, 2, 6], [2, 3]];
+    assert.deepEqual((await compute([matrix, [[2, 4, 6], [3]]], (ops, x, y) => ops.maximum(x, y))).values, [2, 5, 6, 4, 4, 6]);
+    assert.deepEqual((await compute([matrix, [[3, 4], [2, 1]]], (ops, x, y) => ops.minimum(x, y))).values, [1, 3, 3, 4, 2, 4]);
+    assert.deepEqual((await compute([matrix], (ops, x) => ops.minimum(ops.maximum(x, 2), 5))).values, [2, 5, 3, 4, 2, 5]);
+
+    // Integers exactly, also mixed: int8 with uint8 is int16, and 32-bit integers keep every bit.
+    const mixed = await compute([[[-100, 100], [2], "int8"], [[200, 50], [2], "uint8"]], (ops, x, y) => ops.maximum(x, y));
+    assert.equal(mixed.dtype, "int16");
+    assert.deepEqual(mixed.values, [200, 100]);
+    assert.deepEqual((await compute([[[2 ** 31 - 1, -(2 ** 31)], [2], "int32"], [[2 ** 31 - 2, 7], [2], "int32"]], (ops, x, y) => ops.minimum(x, y))).values, [2 ** 31 - 2, -(2 ** 31)]);
+    assert.deepEqual((await compute([[[4000000000, 1], [2], "uint32"], [[3, 4000000001], [2], "uint32"]], (ops, x, y) => ops.maximum(x, y))).values, [4000000000, 4000000001]);
+    // Two bools stay bool: the larger is "or", the smaller "and".
+    const p = [[0, 0, 1, 1], [4], "bool"];
+    const q = [[0, 1, 0, 1], [4], "bool"];
+    assert.deepEqual(await compute([p, q], (ops, x, y) => ops.maximum(x, y)), { "shape": [4], "dtype": "bool", "values": [0, 1, 1, 1] });
+    assert.deepEqual(await compute([p, q], (ops, x, y) => ops.minimum(x, y)), { "shape": [4], "dtype": "bool", "values": [0, 0, 0, 1] });
+    // Narrow dtypes give one of their own values; floats of two widths give the wider one.
+    const narrow =await compute([[[0.3, -2.7], [2], "fp8_e4m3"], [[0.25, 1], [2], "fp8_e4m3"]], (ops, x, y) => ops.maximum(x, y));
+    assert.deepEqual(narrow, { "shape": [2], "dtype": "fp8_e4m3", "values": [0.3125, 1] });
+    assert.deepEqual((await compute([[[7, -9], [2], "int4"], [[5, -20], [2], "int4"]], (ops, x, y) => ops.minimum(x, y))).values, [5, -8]);
+    assert.deepEqual((await compute([[[0.1], [1], "float64"], [[0.1], [1]]], (ops, x, y) => ops.maximum(x, y))).values, [Math.fround(0.1)]);
+    assert.deepEqual((await compute([[[2049, 1], [2], "float32"], [[1, 2], [2], "float16"]], (ops, x, y) => ops.maximum(x, y))).values, [2049, 2]);
+});
+
 test("greater and select", async () => {
     const a = [[1, 5, 3], [3]];
     const b = [[4, 2, 3], [3]];
@@ -183,6 +238,21 @@ test("matmul", async () => {
     const result = await compute([a, b], (ops, x, y) => ops.matmul(x, y));
     assert.deepEqual(result.shape, [2, 2]);
     assert.deepEqual(result.values, [58, 64, 139, 154]);
+});
+
+test("matmul of a matrix applied to the last axis, and of batches of matrices", async () => {
+    const a = [[1, 2, 3, 4, 5, 6, -1, 0, 1, 2, -2, 0], [2, 2, 3]];
+    // Each of the four rows of a times one matrix.
+    const applied = await compute([a, [[7, 8, 9, 10, 11, 12], [3, 2]]], (ops, x, y) => ops.matmul(x, y));
+    assert.deepEqual(applied.shape, [2, 2, 2]);
+    assert.deepEqual(applied.values, [58, 64, 139, 154, 4, 4, -4, -4]);
+    // Each matrix of a times its own.
+    const batched = await compute([a, [[7, 8, 9, 10, 11, 12, 1, 0, 0, 1, 1, 1], [2, 3, 2]]], (ops, x, y) => ops.matmul(x, y));
+    assert.deepEqual(batched.shape, [2, 2, 2]);
+    assert.deepEqual(batched.values, [58, 64, 139, 154, 0, 1, 2, -2]);
+    // int32 products wrap in every product of the batch: 3 * 2^30 is -2^30 in 32 bits.
+    const wrapped = await compute([[[3, 2 ** 30], [2, 1, 1], "int32"], [[2 ** 30, 3], [2, 1, 1], "int32"]], (ops, x, y) => ops.matmul(x, y));
+    assert.deepEqual(wrapped.values, [-(2 ** 30), -(2 ** 30)]);
 });
 
 test("reduceSum and reduceMean over chosen axes", async () => {

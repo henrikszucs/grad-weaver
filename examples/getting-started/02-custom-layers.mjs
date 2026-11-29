@@ -6,11 +6,12 @@
 
 import gw from "gradweaver";
 
-// A custom activation, registered under a name.
-gw.activations.define("leakyRelu", (x, ops) => ops.select(ops.greater(x, 0), x, ops.mul(x, 0.01)));
+// A custom activation, registered under a name: x clipped to the range from -1 to 1.
+gw.activations.define("hardTanh", (x, ops) => ops.minimum(ops.maximum(x, -1), 1));
 
-// A layer without weights and with two inputs.
-class Add extends gw.layers.Layer {
+// A layer without weights and with two inputs. (gw.layers.Add is the built-in one; this shows how
+// a layer is written.)
+class Sum extends gw.layers.Layer {
     call([a, b], ops) {
         return ops.add(a, b);
     }
@@ -49,10 +50,10 @@ class MeanAbsoluteError extends gw.losses.Loss {
 //   input -> first -> second -> scaled -> sum -> classes
 //              \_______________________/    \-> quality
 const input = new gw.layers.Input({ "shape": [64] });
-const first = new gw.layers.Dense({ "units": 64, "activation": "leakyRelu" }).connect(input);
-const second = new gw.layers.Dense({ "units": 64, "activation": "leakyRelu" }).connect(first);
+const first = new gw.layers.Dense({ "units": 64, "activation": "hardTanh" }).connect(input);
+const second = new gw.layers.Dense({ "units": 64, "activation": "hardTanh" }).connect(first);
 const scaled = new Scale({ "decay": 0.0001 }).connect(second);
-const sum = new Add().connect(first, scaled);
+const sum = new Sum().connect(first, scaled);
 const classes = new gw.layers.Dense({ "units": 10, "name": "classes" }).connect(sum);
 const quality = new gw.layers.Dense({ "units": 1, "name": "quality" }).connect(sum);
 

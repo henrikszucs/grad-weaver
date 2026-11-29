@@ -5,7 +5,7 @@
 // and adds nothing. A GPU cannot report a bad index, so every backend treats it this way.
 
 import { getDType } from "../../core/dtype/index.js";
-import { BATCH } from "../../core/graph/batch.js";
+import { hasBatch } from "../../core/graph/batch.js";
 import { formatShape, sameShape } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { arithmetic } from "./rules.js";
@@ -28,7 +28,7 @@ defineOp({
         if (x.length === 0) {
             throw new RangeError("gather takes rows of a tensor, but got a scalar.");
         }
-        if (x.includes(BATCH)) {
+        if (hasBatch(x)) {
             throw new RangeError(`gather takes rows of a tensor without the batch dimension, but got ${formatShape(x)}.`);
         }
         return [...indices, ...x.slice(1)];
@@ -59,7 +59,7 @@ defineOp({
             throw new RangeError(`scatterAdd needs values whose shape begins with the shape of the indices, ${formatShape(indices)}, but got ${formatShape(values)}.`);
         }
         const row = values.slice(indices.length);
-        if (row.includes(BATCH)) {
+        if (hasBatch(row)) {
             throw new RangeError(`scatterAdd: the rows of ${formatShape(values)} have the batch dimension, which a result without it cannot hold.`);
         }
         return [rows, ...row];

@@ -5,12 +5,23 @@ import { initializers } from "./initializers.js";
 import { DType, DTypeLike, Shape, TypedArray } from "./shared.js";
 
 export namespace ops {
-    /** Stands for the batch dimension in a symbolic shape. */
+    /**
+     * Stands for the batch dimension in a symbolic shape. `reshape` can merge it with the
+     * dimensions behind it ([batch, 4, 3] into [batch * 4, 3]), which gives a multiple of the
+     * batch dimension: another symbol, shown as "batch*4" in messages, that `reshape` can split
+     * again. Each sample keeps its elements together in it.
+     */
     export const BATCH: unique symbol;
+
+    /**
+     * A dimension of a symbolic shape: a size, BATCH, or a multiple of BATCH (a symbol too; equal
+     * multiples are the same symbol, so `===` compares dimensions).
+     */
+    export type Dimension = number | symbol;
 
     /** A value in the graph. It has a shape and a dtype, but no data. */
     export interface SymbolicTensor {
-        readonly shape: (number | typeof BATCH)[];
+        readonly shape: Dimension[];
         readonly dtype: DType;
     }
 
@@ -81,13 +92,25 @@ export namespace ops {
         /** Converts to another dtype. Casting to a narrow dtype quantizes. */
         cast(x: SymbolicTensor, dtype: DTypeLike): SymbolicTensor;
         /**
-         * Same elements in the same order. The batch dimension stays a dimension of its own:
-         * the dimensions in front of it may be regrouped among themselves, and so may those
-         * behind it.
+         * Same elements in the same order. One dimension may be -1, worked out from the others
+         * as in NumPy. Each sample keeps its elements together: the dimensions in front of the
+         * batch dimension keep their number of elements, and the batch dimension may take in
+         * dimensions behind it, or give them back. Where x has a batch dimension and `shape`
+         * names none, the -1 becomes it: [batch, 4, 3] to [-1, 3] gives [batch * 4, 3], and that
+         * to [-1, 4, 3] gives [batch, 4, 3] again.
          */
-        reshape(x: SymbolicTensor, shape: (number | typeof BATCH)[]): SymbolicTensor;
+        reshape(x: SymbolicTensor, shape: Dimension[]): SymbolicTensor;
         transpose(x: SymbolicTensor, axes?: number[]): SymbolicTensor;
-        broadcastTo(x: SymbolicTensor, shape: (number | typeof BATCH)[]): SymbolicTensor;
+        broadcastTo(x: SymbolicTensor, shape: Dimension[]): SymbolicTensor;
+        /**
+         * The matrix product, in one of three forms: two matrices, [rows, inner] times
+         * [inner, columns]; a matrix applied to the last axis, [..., rows, inner] times
+         * [inner, columns] (the leading dimensions are more rows, as for a Dense layer on a
+         * sequence); or a batch of products, [..., rows, inner] times [..., inner, columns] with
+         * the same leading dimensions on both (a product per sample and head, as in attention).
+         * The batch dimension may be any dimension of a, and a leading dimension or the rows of
+         * b, but not b's columns.
+         */
         matmul(a: SymbolicTensor, b: SymbolicTensor): SymbolicTensor;
         add(a: Operand, b: Operand): SymbolicTensor;
         sub(a: Operand, b: Operand): SymbolicTensor;
@@ -98,8 +121,25 @@ export namespace ops {
         sqrt(x: SymbolicTensor): SymbolicTensor;
         exp(x: SymbolicTensor): SymbolicTensor;
         log(x: SymbolicTensor): SymbolicTensor;
+        /**
+         * The hyperbolic tangent, from -1 to 1. A float keeps its dtype; integers and bools give
+         * "float32", as for exp. The gradient is calculated from the result: 1 - tanh(x)^2.
+         */
+        tanh(x: SymbolicTensor): SymbolicTensor;
         relu(x: SymbolicTensor): SymbolicTensor;
         greater(a: Operand, b: Operand): SymbolicTensor;
+        /**
+         * The larger of two values, element by element, as `Math.max` finds it: NaN if either is
+         * NaN, and +0 rather than -0. The dtype is the one the two promote to (for bools it is
+         * "or"). The gradient goes to the larger value; where the two tie, each gets half.
+         */
+        maximum(a: Operand, b: Operand): SymbolicTensor;
+        /**
+         * The smaller of two values, element by element, as `Math.min` finds it: NaN if either is
+         * NaN, and -0 rather than +0. The dtype is the one the two promote to (for bools it is
+         * "and"). The gradient goes to the smaller value; where the two tie, each gets half.
+         */
+        minimum(a: Operand, b: Operand): SymbolicTensor;
         select(condition: SymbolicTensor, a: Operand, b: Operand): SymbolicTensor;
         reduceSum(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
         reduceMean(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
@@ -162,7 +202,7 @@ export namespace ops {
          * every backend draws the same numbers. `step` is a uint32 scalar. A layer draws with
          * `context.randomUniform()`, which supplies the step and a stream of its own.
          */
-        randomUniform(step: SymbolicTensor, shape: (number | typeof BATCH)[], seed?: number, stream?: string): SymbolicTensor;
+        randomUniform(step: SymbolicTensor, shape: Dimension[], seed?: number, stream?: string): SymbolicTensor;
         /**
          * Probabilities along an axis (default: the last), which add up to 1: exp(x) divided by
          * the sum of exp(x). Composite; it subtracts the largest value first, so exp() cannot

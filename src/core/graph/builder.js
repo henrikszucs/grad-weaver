@@ -5,7 +5,7 @@ import "../../ops/definitions/index.js";
 import { getDType, inferDType, isTypedArray, requireNumbers, valuesFrom } from "../dtype/index.js";
 import { listOps } from "../../ops/registry.js";
 import { SymbolicTensor, Variable } from "./graph.js";
-import { formatShape, sizeOf, validateShape } from "./shape.js";
+import { formatShape, inferShape, sizeOf, validateShape } from "./shape.js";
 
 export function createBuilder(graph) {
     const builder = {};
@@ -33,6 +33,9 @@ export function createBuilder(graph) {
     builder.assign = (variable, value) => {
         graph.addNode("assign", [value], { "variable": variableName(variable) });
     };
+    // A -1 in the new shape is worked out from x's (see inferShape()); the node holds the result.
+    const reshape = builder.reshape;
+    builder.reshape = (x, shape, ...rest) => reshape(x, x instanceof SymbolicTensor && Array.isArray(shape) ? inferShape(x.shape, shape) : shape, ...rest);
 
     return Object.freeze(builder);
 }

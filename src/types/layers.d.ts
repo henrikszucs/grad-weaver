@@ -49,7 +49,7 @@ export namespace layers {
          * the same numbers on every backend. `evaluate()` and `predict()` draw the numbers of
          * the next training step.
          */
-        randomUniform(shape: (number | typeof ops.BATCH)[], options?: { seed?: number }): ops.SymbolicTensor;
+        randomUniform(shape: ops.Dimension[], options?: { seed?: number }): ops.SymbolicTensor;
     }
 
     /**
@@ -101,6 +101,12 @@ export namespace layers {
         useBias?: boolean;
     }
 
+    /**
+     * A fully connected layer, activation(x * kernel + bias), on the last axis of its input:
+     * [batch, features] gives [batch, units], and [batch, steps, features] gives
+     * [batch, steps, units], with the same weights for every step. Its kernel is
+     * [features, units].
+     */
     export class Dense extends Layer {
         constructor(options: DenseOptions);
     }
@@ -254,5 +260,69 @@ export namespace layers {
      */
     export class Concatenate extends Layer {
         constructor(options?: ConcatenateOptions);
+    }
+
+    /**
+     * Adds up its inputs (two or more), element by element: x + layer(x) for a residual
+     * connection, as a Transformer block has around its attention and its feed-forward layers.
+     * The inputs broadcast against each other as `ops.add` does, and their dtypes promote.
+     */
+    export class Add extends Layer {
+        constructor(options?: LayerOptions);
+    }
+
+    export interface PositionEmbeddingOptions extends LayerOptions {
+        /** Default: RandomUniform (from -0.05 to 0.05). */
+        embeddingsInitializer?: initializers.Initializer;
+    }
+
+    /**
+     * Adds to each position of a sequence a trained vector of its own, as GPT-2 learns where its
+     * tokens are: an input [batch, steps, features] keeps its shape, and step i gets row i of a
+     * table [steps, features] added. Put it after an Embedding, so that the layers after it can
+     * tell the positions apart (attention by itself cannot).
+     */
+    export class PositionEmbedding extends Layer {
+        constructor(options?: PositionEmbeddingOptions);
+    }
+
+    export interface MultiHeadAttentionOptions extends LayerOptions {
+        /** The number of heads. */
+        heads: number;
+        /** The size of each head's queries and keys. */
+        keyDim: number;
+        /** The size of each head's values. Default: keyDim. */
+        valueDim?: number;
+        /** The size of the result's last axis. Default: the query's. */
+        outputDim?: number;
+        /**
+         * true: step t sees positions 0 to t only, so that a model that writes a sequence does
+         * not see what comes next (Keras's use_causal_mask). Default false.
+         */
+        causal?: boolean;
+        /** The share of attention weights set to zero while the model trains. Default 0. */
+        dropout?: number;
+        /** The seed of that dropout. Default 0. */
+        seed?: number;
+        /** Default: true. */
+        useBias?: boolean;
+        /** Default: GlorotUniform. */
+        kernelInitializer?: initializers.Initializer;
+        /** Default: Zeros. */
+        biasInitializer?: initializers.Initializer;
+    }
+
+    /**
+     * Multi-head attention (Vaswani et al. 2017), as Keras's MultiHeadAttention. Connect it to a
+     * query sequence [batch, steps, features] for self-attention, or to a query and a value
+     * sequence [batch, positions, features] (and a key sequence, which defaults to the value).
+     * Each head projects them to queries and keys of `keyDim` numbers and to values of
+     * `valueDim`, weighs the values of all positions by softmax(query . key / sqrt(keyDim)), and
+     * the heads' results, joined, are projected to [batch, steps, outputDim]. Its kernels are
+     * matrices: query, key and value [features, heads * size], output [heads * valueDim,
+     * outputDim]. Masks other than `causal` are not supported yet.
+     */
+    export class MultiHeadAttention extends Layer {
+        constructor(options: MultiHeadAttentionOptions);
     }
 }

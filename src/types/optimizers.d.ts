@@ -1,5 +1,5 @@
-// The `optimizers` namespace: the base class of optimizers, which custom optimizers extend, and
-// Adam.
+// The `optimizers` namespace: the base class of optimizers, which custom optimizers extend,
+// Adam, and AdamW.
 
 import { ops } from "./ops.js";
 
@@ -52,5 +52,25 @@ export namespace optimizers {
 
     export class Adam extends Optimizer {
         constructor(options?: AdamOptions);
+    }
+
+    export interface AdamWOptions extends AdamOptions {
+        /**
+         * Decoupled weight decay: in every step, each trained variable first loses this share
+         * of its value per unit of the learning rate (`w -= learningRate * weightDecay * w`,
+         * with the learning rate of that step), and then gets Adam's update. A variable with
+         * master weights decays its master. A non-negative number; 0 gives Adam's results.
+         * Default: 0.004.
+         */
+        weightDecay?: number;
+    }
+
+    /**
+     * AdamW (Loshchilov & Hutter 2019), as in Keras: Adam with decoupled weight decay. The
+     * decay does not pass through Adam's averages, so it pulls every weight towards zero by the
+     * same share of its value, however large its gradients are.
+     */
+    export class AdamW extends Adam {
+        constructor(options?: AdamWOptions);
     }
 }

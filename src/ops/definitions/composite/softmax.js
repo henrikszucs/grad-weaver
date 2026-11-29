@@ -59,7 +59,11 @@ defineOp({
     "decompose": (ops, [x]) => {
         const small = ops.exp(ops.neg(ops.abs(x)));
         const sum = ops.add(small, 1);
-        return ops.select(ops.greater(x, 0), ops.div(1, sum), ops.div(small, sum));
+        const result = ops.select(ops.greater(x, 0), ops.div(1, sum), ops.div(small, sum));
+        // Next to a packed float the 1s are float32 (see the op builder), and so is the result,
+        // which is then rounded to the op's dtype once.
+        const dtype = real(x.dtype);
+        return result.dtype === dtype ? result : ops.cast(result, dtype);
     },
     // y (1 - y)
     "grad": (ops, [x], [y], [g]) => [ops.mul(g, ops.mul(y, ops.sub(1, y)))]

@@ -9,7 +9,7 @@ import { emitElementwise } from "../src/backend/js/emit.js";
 import { getGenerator, registerKernel, selectKernel } from "../src/backend/kernels.js";
 import { fuse } from "../src/core/compiler/fusion.js";
 import { buildProgram } from "../src/core/compiler/program/index.js";
-import { BATCH } from "../src/core/graph/batch.js";
+import { BATCH, batchTimes } from "../src/core/graph/batch.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
@@ -293,4 +293,42 @@ test("no more than four prepared plans hold memory, also while the plan of a fif
     assert.equal(most, 4 * perPlan);
     executable.dispose();
     assert.equal(live, 0);
+});
+
+test("a composite op on a multiple of the batch dimension is lowered where no kernel runs it", async () => {
+    // "js" has no kernels of softmax, sigmoid or logSoftmax for float16, fp8 or bfloat16, so these
+    // are lowered, on placeholders whose shapes hold the multiple (once a compile error). sigmoid's
+    // decomposition also gave float32 for a packed float, the 1s it adds being float32: lowering
+    // refused it, and the interpreter gave a float32 value where the op said fp8.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4, 3]);
+    const fetches = [
+        ops.softmax(ops.reshape(ops.cast(x, "float16"), [-1, 3])),
+        ops.sigmoid(ops.reshape(ops.cast(x, "fp8_e4m3"), [-1, 3])),
+        ops.logSoftmax(ops.reshape(ops.cast(x, "bfloat16"), [-1, 3]))
+    ];
+    const values = Array.from({ "length": 24 }, (_, index) => Math.sin(index) * 3);
+    runEveryWay(graph, fetches, { "x": [values, [2, 4, 3], "float32"] });
+    // The same in a layer of the user's own, which model.create() compiles.
+    class Merged extends gw.layers.Layer {
+        call([input], builder) {
+            const rows = builder.softmax(builder.reshape(builder.cast(input, "float16"), [-1, 3]));
+            return builder.cast(builder.reshape(rows, [-1, 4, 3]), "float32");
+        }
+    }
+    const input = new gw.layers.Input({ "shape": [4, 3] });
+    const model = await gw.model.create({ "inputs": [input], "outputs": [new Merged().connect(input)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() });
+    const probe = new gw.data.Tensor(values, [2, 4, 3]);
+    const output = await model.predict(probe);
+    assert.deepEqual(output.shape, [2, 4, 3]);
+    [probe, output].forEach((tensor) => tensor.dispose());
+    await model.dispose();
+});
+
+test("a graph input with a multiple of the batch dimension can be built, but not fed", () => {
+    const { graph, ops } = newGraph();
+    const merged = ops.input("merged", [batchTimes(2), 3]);
+    const tensor = new Tensor(new Float32Array(12), [4, 3]);
+    assert.throws(() => run(graph, { "feeds": { "merged": tensor }, "fetches": [ops.neg(merged)] }), /multiple of the batch dimension, \[batch\*2, 3\], which cannot be fed/);
+    tensor.dispose();
 });

@@ -42,7 +42,18 @@ export namespace initializers {
 
     export class Zeros extends Initializer {}
     export class Ones extends Initializer {}
+    /**
+     * Normal with standard deviation sqrt(2 / fanIn) (He et al. 2015), for layers with relu.
+     * fanIn is the number of inputs of one output: every dimension of the kernel but the last.
+     */
     export class HeNormal extends Initializer {}
+    /**
+     * Uniform between -limit and limit, limit = sqrt(6 / (fanIn + fanOut)) (Glorot & Bengio
+     * 2010), for layers without relu: the default of MultiHeadAttention's projections, and of a
+     * Dense layer in Keras. A kernel [inputs, outputs] has those fans; a convolution kernel
+     * [height, width, in, out] has them times height * width.
+     */
+    export class GlorotUniform extends Initializer {}
 
     export interface RandomUniformOptions extends InitializerOptions {
         /** Default -0.05. */

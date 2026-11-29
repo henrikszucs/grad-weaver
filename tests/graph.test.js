@@ -86,6 +86,33 @@ test("the batch dimension is carried through shape rules", () => {
     assert.deepEqual(ops.broadcastTo(ops.read(bias), [BATCH, 2]).shape, [BATCH, 2]);
 });
 
+test("matmul applies a matrix to the last axis, or multiplies batches of matrices", () => {
+    const { ops } = newGraph();
+    const sequence = ops.input("sequence", [BATCH, 5, 4]);
+    const weights = ops.input("weights", [4, 3]);
+    // A matrix applied to the last axis: the leading dimensions are more rows.
+    assert.deepEqual(ops.matmul(sequence, weights).shape, [BATCH, 5, 3]);
+    assert.deepEqual(ops.matmul(ops.input("middle", [2, BATCH, 4]), weights).shape, [2, BATCH, 3]);
+    // A batch of products, per sample and head, as attention needs.
+    const queries = ops.input("queries", [BATCH, 2, 5, 4]);
+    const keys = ops.input("keys", [BATCH, 2, 4, 6]);
+    assert.deepEqual(ops.matmul(queries, keys).shape, [BATCH, 2, 5, 6]);
+    assert.deepEqual(ops.matmul(ops.input("c", [3, 5, 4]), ops.input("d", [3, 4, 2])).shape, [3, 5, 2]);
+    // The batch dimension may be the inner one there too.
+    assert.deepEqual(ops.matmul(ops.input("e", [3, 5, BATCH]), ops.input("f", [3, BATCH, 2])).shape, [3, 5, 2]);
+
+    assert.throws(() => ops.matmul(queries, ops.input("g", [BATCH, 3, 4, 6])), /same leading dimensions on both/);
+    assert.throws(() => ops.matmul(weights, keys), /same leading dimensions on both/);
+    assert.throws(() => ops.matmul(ops.input("vector", [4]), weights), /takes matrices, of two dimensions or more/);
+    assert.throws(() => ops.matmul(sequence, ops.input("h", [5, 3])), /do not match: 4 columns against 5 rows/);
+    assert.throws(() => ops.matmul(ops.input("i", [3, 5, 4]), ops.input("j", [3, 4, BATCH])), /batch dimension as the columns/);
+    // quantizedMatmul stays a product of two matrices, and dense's kernel is one matrix.
+    const codes = ops.input("codes", [BATCH, 5, 4], "int8");
+    assert.throws(() => ops.quantizedMatmul(codes, ops.constant(1, []), ops.input("w8", [4, 3], "int8"), ops.constant(1, [])), /takes two matrices/);
+    assert.deepEqual(ops.dense(sequence, weights, ops.input("bias", [3])).shape, [BATCH, 5, 3]);
+    assert.throws(() => ops.dense(queries, keys, ops.input("bias6", [6])), /kernel of two dimensions/);
+});
+
 test("shape rules reject what cannot work", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 4]);
@@ -210,6 +237,40 @@ test("variables are declared once and assigned at most once", () => {
     const weights = graph.addVariable("weights", [2]);
     assert.throws(() => ops.assign(weights, ops.constant([1, 2, 3])), /has shape \[2\], but the assigned value has shape \[3\]/);
     assert.throws(() => ops.assign(weights, ops.constant(new Int32Array([1, 2]))), /has dtype float32/);
+});
+
+test("tanh is real like exp; maximum and minimum broadcast and promote, keeping bools", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const row = ops.input("row", [4]);
+    assert.deepEqual(ops.tanh(x).shape, [BATCH, 4]);
+    assert.equal(ops.tanh(x).dtype, "float32");
+    assert.equal(ops.tanh(ops.input("half", [2], "float16")).dtype, "float16");
+    assert.equal(ops.tanh(ops.input("double", [2], "float64")).dtype, "float64");
+    assert.equal(ops.tanh(ops.input("narrow", [2], "fp8_e4m3")).dtype, "fp8_e4m3");
+    assert.equal(ops.tanh(ops.input("ints", [2], "int32")).dtype, "float32");
+    assert.equal(ops.tanh(ops.input("flags", [2], "bool")).dtype, "float32");
+    assert.equal(getOp("tanh").elementwise, true);
+
+    const flags = ops.input("moreFlags", [BATCH, 1], "bool");
+    const small = ops.input("small", [4], "int8");
+    const bytes = ops.input("bytes", [4], "uint8");
+    for (const name of ["maximum", "minimum"]) {
+        assert.deepEqual(ops[name](x, row).shape, [BATCH, 4], name);
+        assert.deepEqual(ops[name](flags, row).shape, [BATCH, 4], name);
+        assert.deepEqual(ops[name](x, 0).shape, [BATCH, 4], name);
+        // The dtypes promote as for add, except that two bools stay bool: "or" and "and".
+        assert.equal(ops[name](flags, flags).dtype, "bool", name);
+        assert.equal(ops[name](flags, small).dtype, "int8", name);
+        assert.equal(ops[name](small, bytes).dtype, "int16", name);
+        assert.equal(ops[name](small, x).dtype, "float32", name);
+        assert.equal(ops[name](ops.input(`${name}Narrow`, [4], "fp8_e4m3"), ops.input(`${name}Narrow2`, [4], "float8_e4m3_nan")).dtype, "fp8_e4m3", name);
+        // A plain number takes the tensor's dtype where it fits.
+        assert.equal(ops[name](bytes, 3).dtype, "uint8", name);
+        assert.equal(ops[name](bytes, -1).dtype, "float32", name);
+        assert.equal(getOp(name).elementwise, true, name);
+        assert.throws(() => ops[name](x, ops.input(`${name}Wrong`, [3])), /cannot be broadcast/, name);
+    }
 });
 
 test("reduceMax keeps the dtype, and softmax, logSoftmax and sigmoid keep the shape", () => {

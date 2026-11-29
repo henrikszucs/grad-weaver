@@ -460,8 +460,8 @@ test("model.create() explains what is wrong with the layers", async () => {
     const twinB = new Dense({ "units": 1, "name": "same_name" }).connect(twinA);
     await assert.rejects(gw.model.create(options({ "inputs": [in1], "outputs": [twinB] })), /Two layers are named "same_name"/);
 
-    const image = new Input({ "shape": [2, 2] });
-    await assert.rejects(gw.model.create(options({ "inputs": [image], "outputs": [new Dense({ "units": 1, "name": "needs_flat" }).connect(image)] })), /"needs_flat" needs a flat input.*Put a Flatten layer in front/);
+    const scalar = new Input({ "shape": [] });
+    await assert.rejects(gw.model.create(options({ "inputs": [scalar], "outputs": [new Dense({ "units": 1, "name": "needs_axis" }).connect(scalar)] })), /"needs_axis" needs an input with at least one dimension besides the batch/);
 
     class Silent extends Layer {}
     const in2 = input();
@@ -602,6 +602,16 @@ test("options of losses, metrics and optimizers are validated", () => {
     assert.throws(() => new gw.optimizers.Adam({ "epsilon": 0 }), /"epsilon"/);
     assert.throws(() => new gw.optimizers.Adam({ "clipNorm": 0 }), /"clipNorm"/);
     assert.throws(() => new gw.optimizers.Adam({ "learningRate": () => NaN }).learningRateAt(3), /learning rate for step 3 is NaN/);
+    for (const weightDecay of [-0.1, NaN, Infinity, "0.1", null, [0.1]]) {
+        assert.throws(() => new gw.optimizers.AdamW({ weightDecay }), /"weightDecay" must be a non-negative finite number/);
+    }
+    assert.equal(new gw.optimizers.AdamW().weightDecay, 0.004);
+    assert.equal(new gw.optimizers.AdamW({ "weightDecay": 0 }).weightDecay, 0);
+    // AdamW is Adam with a decay: Adam's options are checked as Adam checks them.
+    assert.ok(new gw.optimizers.AdamW() instanceof gw.optimizers.Adam);
+    assert.throws(() => new gw.optimizers.AdamW({ "beta2": 1 }), /"beta2"/);
+    assert.throws(() => new gw.optimizers.AdamW({ "clipNorm": -1 }), /"clipNorm"/);
+    assert.throws(() => new gw.optimizers.AdamW(null), /Optimizer options must be an object/);
     assert.throws(() => new gw.metrics.PSNR({ "output": -1 }), /"output"/);
     assert.throws(() => new gw.metrics.PSNR({ "maxValue": 0 }), /"maxValue"/);
     assert.match(new gw.losses.MeanSquaredError().name, /^meanSquaredError_\d+$/);

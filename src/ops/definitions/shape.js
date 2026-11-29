@@ -1,19 +1,16 @@
 // Ops that rearrange or measure a tensor without calculating on its values.
 
 import { promote, sameDType } from "../../core/dtype/index.js";
-import { BATCH } from "../../core/graph/batch.js";
-import { broadcastShapes, formatShape, normalizeAxis, sameShape, sizeOf } from "../../core/graph/shape.js";
+import { isBatch } from "../../core/graph/batch.js";
+import { broadcastShapes, formatShape, normalizeAxis, reshapeProblem, sameShape } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { unbroadcast } from "./rules.js";
 
-const withoutBatch = (shape) => shape.filter((dimension) => dimension !== BATCH);
-const batchCount = (shape) => shape.length - withoutBatch(shape).length;
-
-// Same elements in the same order, with new dimensions. The batch dimension cannot be merged
-// with others (shape rules cannot calculate with it), so it stays a dimension of its own, and
-// each sample keeps its elements: the dimensions in front of the batch may be regrouped among
-// themselves, and so may those behind it. [batch, 2, 3] can become [batch, 6] or
-// [1, batch, 3, 2], but not [2, batch, 3].
+// Same elements in the same order, with new dimensions. Each sample keeps its elements together:
+// the dimensions in front of the batch dimension keep their number of elements, and the batch
+// dimension may take in dimensions behind it, or give them back (a multiple of the batch
+// dimension; see core/graph/batch.js). [batch, 2, 3] can become [batch, 6], [1, batch, 3, 2] or
+// [batch * 2, 3], but not [2, batch, 3]. The op builder works out a -1 (inferShape()).
 defineOp({
     "name": "reshape",
     "inputs": ["x"],
@@ -21,14 +18,9 @@ defineOp({
     "args": ["shape"],
     "passthrough": true,
     "shape": ([x], { shape }) => {
-        if (batchCount(x) !== batchCount(shape) || batchCount(x) > 1) {
-            throw new RangeError(`Cannot reshape ${formatShape(x)} to ${formatShape(shape)}: the batch dimension must stay a dimension of its own.`);
-        }
-        if (sizeOf(withoutBatch(x)) !== sizeOf(withoutBatch(shape))) {
-            throw new RangeError(`Cannot reshape ${formatShape(x)} to ${formatShape(shape)}: the number of elements differs.`);
-        }
-        if (batchCount(x) === 1 && sizeOf(x.slice(0, x.indexOf(BATCH))) !== sizeOf(shape.slice(0, shape.indexOf(BATCH)))) {
-            throw new RangeError(`Cannot reshape ${formatShape(x)} to ${formatShape(shape)}: the batch dimension must stay between the same elements (the dimensions in front of it must keep their number of elements, and so must those behind it).`);
+        const problem = reshapeProblem(x, shape);
+        if (problem) {
+            throw new RangeError(`Cannot reshape ${formatShape(x)} to ${formatShape(shape)}: ${problem}.`);
         }
         return shape;
     },
@@ -114,7 +106,7 @@ defineOp({
             if (!fits) {
                 throw new RangeError(`concat needs shapes that agree except along axis ${axis}, but got ${shapes.map(formatShape).join(", ")}.`);
             }
-            if (shape[along] === BATCH) {
+            if (isBatch(shape[along])) {
                 throw new RangeError(`concat cannot join along the batch dimension (axis ${axis} of ${formatShape(shape)}).`);
             }
             total += shape[along];
@@ -149,7 +141,7 @@ defineOp({
     "args": ["axis", "start", "size"],
     "shape": ([x], { axis, start, size }) => {
         const along = normalizeAxis(axis, x.length);
-        if (x[along] === BATCH) {
+        if (isBatch(x[along])) {
             throw new RangeError(`slice cannot cut the batch dimension (axis ${axis} of ${formatShape(x)}).`);
         }
         if (start < 0 || size < 0 || start + size > x[along]) {

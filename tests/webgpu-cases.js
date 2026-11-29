@@ -233,7 +233,8 @@ add("every element-wise op agrees with the reference, for every dtype the GPU ca
             const condition = ops.greater(a, b);
             const fetches = [
                 ops.add(a, b), ops.sub(a, b), ops.mul(a, b), ops.div(a, ops.add(ops.abs(b), 1)), condition,
-                ops.neg(a), ops.abs(a), ops.relu(a), ops.sqrt(positive), ops.exp(small), ops.log(positive),
+                ops.maximum(a, b), ops.minimum(a, b),
+                ops.neg(a), ops.abs(a), ops.relu(a), ops.sqrt(positive), ops.exp(small), ops.log(positive), ops.tanh(a),
                 ops.select(condition, a, b), ops.select(condition, 1, b),
                 ...dtypes.map((dtype) => ops.cast(a, dtype)),
                 // Chains, which become one kernel. Float chains agree within float32 precision
@@ -275,6 +276,45 @@ add("casts convert as typed arrays do, and integer arithmetic wraps exactly", as
     same(results[3], [Math.imul(70000, 70000), 0, 0, 25], "products");
 });
 
+add("maximum and minimum are Math.max and Math.min bit for bit: NaN, signed zeros, every dtype the GPU holds", async ({ device, plain }) => {
+    // NaN wins; of +0 and -0, +0 is the larger and -0 the smaller, in either order.
+    const left = [NaN, 1, NaN, -0, 0, -0, Infinity, -Infinity, 3.5, -2, 65504, 1e-3, 7, -7, 0.1, 300];
+    const right = [1, NaN, NaN, 0, -0, -0, -Infinity, 5, 3.5, 2, -65504, 2e-3, -8, 8, -0.1, 299];
+    const feeds = { "a": [[...left, ...right], [2, 16]], "b": [[...right, ...left], [2, 16]] };
+    for (const target of [device, plain]) {
+        const { graph, ops } = newGraph();
+        // With the batch dimension, so that the work runs on the GPU.
+        const a = ops.input("a", [BATCH, 16]);
+        const b = ops.input("b", [BATCH, 16]);
+        const fetches = [];
+        for (const dtype of ["float32", "float16", "fp8_e4m3", "bfloat16", "int32", "uint32", "int8", "uint16", "int4", "bool"]) {
+            fetches.push(ops.maximum(ops.cast(a, dtype), ops.cast(b, dtype)), ops.minimum(ops.cast(a, dtype), ops.cast(b, dtype)));
+        }
+        // Mixed: an integer and a float, a signed and an unsigned integer, a bool and a float.
+        fetches.push(ops.maximum(ops.cast(a, "int32"), b), ops.minimum(ops.cast(a, "int8"), ops.cast(b, "uint8")), ops.minimum(ops.cast(a, "bool"), b));
+        await compare(target, graph, { fetches }, feeds, { "exact": true });
+        await compare(target, graph, { fetches }, feeds, { "exact": true, "fusion": false });
+        const placed = kernelsOf(target, graph, { fetches }).nodes.filter((node) => /maximum|minimum/.test(node.op));
+        check(placed.length > 0 && placed.every((node) => node.kernel.startsWith("webgpu.")), `on the GPU: ${placed.map((node) => node.kernel).join(", ")}`);
+    }
+});
+
+add("tanh: 1 or -1 for large values, x itself for tiny ones, NaN kept, the rest within float32 precision", async ({ device, plain }) => {
+    // Exactly the host's: beyond 15, NaN, and below 2^-12 (where float32's tanh is x, -0 too).
+    const guarded = [Infinity, -Infinity, 1e30, -1e30, 89, -89, 50, -50, 15.5, -15.5, NaN, -0, 0, 1e-9, -1e-6, 2 ** -13];
+    // A polynomial below 0.625, exp() above (where from about 9.01 on float32's tanh is 1 or -1).
+    const middle = [9.5, -9.5, 14.9, -12, 5, -3, 1, -0.5, 0.25, 1e-3, -2e-4, 0.1, 0.624, -0.626, 0.75, -1];
+    for (const target of [device, plain]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 16]);
+        const exact = await compare(target, graph, { "fetches": [ops.tanh(x)] }, { "x": [guarded, [1, 16]] }, { "exact": true });
+        same(exact[0].slice(0, 10), [1, -1, 1, -1, 1, -1, 1, -1, 1, -1], "large values");
+        const tolerance = (dtype) => (dtype === "float16" ? stepOf(dtype) : 1e-6);
+        await compare(target, graph, { "fetches": [ops.tanh(x), ops.tanh(ops.cast(x, "float16")), ops.tanh(ops.mul(x, 3))] }, { "x": [middle, [1, 16]] }, { tolerance });
+        check(kernelsOf(target, graph, { "fetches": [ops.tanh(x)] }).nodes.every((node) => node.kernel.startsWith("webgpu.")), "tanh runs on the GPU");
+    }
+});
+
 add("rounding to a narrow dtype on the GPU is exactly the host's", async ({ device, plain }) => {
     const levels = [
         new Codebook({ "levels": [-1, -0.25, 0, 0.5, 2] }).name,
@@ -304,6 +344,7 @@ add("arithmetic on narrow dtypes agrees with the reference within a step of the 
             const condition = ops.greater(a, b);
             const fetches = [
                 ops.add(a, b), ops.sub(a, b), ops.mul(a, b), ops.div(a, ops.add(ops.abs(b), 1)), condition,
+                ops.maximum(a, b), ops.minimum(a, b), ops.tanh(a),
                 ops.neg(a), ops.abs(a), ops.relu(a), ops.sqrt(ops.abs(a)), ops.select(condition, a, b),
                 ops.cast(a, "float32"), ops.cast(ops.cast(a, "float32"), dtype),
                 ops.matmul(a, w), ops.reduceSum(a, [1]), ops.reduceSum(a), ops.reduceMean(a, [0]), ops.transpose(a)
@@ -399,6 +440,48 @@ add("matmul: shapes that are not multiples of the tile, the batch dimension, and
         "b": [Array.from({ "length": 20 * 3 }, () => random.below(2 ** 20)), [20, 3], "int32"],
         "weights": [Array.from({ "length": 5 * 2 }, () => random.normal() * 1e-9), [5, 2]]
     }, { "tolerance": 1e-4 });
+});
+
+add("matmul: a matrix applied to the last axis, batches of products, and a Dense layer on a sequence", async ({ device }) => {
+    const random = new Random(31, "batched matmul");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const count = (shape) => shape.reduce((product, size) => product * size, 1);
+    // More products than a grid dimension allows (65535) makes the grid loop over them.
+    for (const [aShape, bShape] of [[[2, 17, 33], [33, 5]], [[3, 2, 17, 9], [3, 2, 9, 20]], [[70000, 1, 2], [70000, 2, 1]]]) {
+        const { graph, ops } = newGraph();
+        await compare(device, graph, { "fetches": [ops.matmul(ops.input("a", aShape), ops.input("b", bShape))] }, {
+            "a": [numbers(count(aShape)), aShape],
+            "b": [numbers(count(bShape)), bShape]
+        }, { "tolerance": 1e-4 });
+    }
+    // With the batch dimension, and int32 products, which wrap exactly in every product.
+    {
+        const { graph, ops } = newGraph();
+        const steps = ops.input("steps", [BATCH, 5, 7]);
+        const queries = ops.input("queries", [BATCH, 4, 5, 7]);
+        const keys = ops.input("keys", [BATCH, 4, 7, 6]);
+        const ints = ops.input("ints", [BATCH, 3, 20], "int32");
+        const fetches = [
+            ops.matmul(steps, ops.input("matrix", [7, 3])),
+            ops.matmul(queries, keys),
+            ops.matmul(ints, ops.input("own", [BATCH, 20, 2], "int32"))
+        ];
+        await compare(device, graph, { fetches }, {
+            "steps": [numbers(70), [2, 5, 7]],
+            "matrix": [numbers(21), [7, 3]],
+            "queries": [numbers(280), [2, 4, 5, 7]],
+            "keys": [numbers(336), [2, 4, 7, 6]],
+            "ints": [Array.from({ "length": 120 }, () => random.below(2 ** 30) - 2 ** 29), [2, 3, 20], "int32"],
+            "own": [Array.from({ "length": 80 }, () => random.below(2 ** 20)), [2, 20, 2], "int32"]
+        }, { "tolerance": 1e-4 });
+    }
+    // A Dense layer on a sequence: one kernel that adds the bias and applies relu.
+    const { graph, ops } = newGraph();
+    const x = ops.mul(ops.input("x", [BATCH, 3, 20]), 1.5);
+    const fetches = [ops.relu(ops.add(ops.matmul(x, ops.input("kernel", [20, 5])), ops.input("bias", [5])))];
+    await compare(device, graph, { fetches }, { "x": [numbers(120), [2, 3, 20]], "kernel": [numbers(100), [20, 5]], "bias": [numbers(5), [5]] }, { "tolerance": 1e-5 });
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+    check(kernels.includes("webgpu.dense.tiled"), `a Dense layer on a sequence is one kernel: ${kernels.join(", ")}`);
 });
 
 add("reductions: any axes, kept dimensions, short and long sums", async ({ device }) => {
@@ -705,6 +788,52 @@ add("dropout, normalization, an embedding and a concatenation train on the GPU a
     await gw.backend.removeResource(gpu);
 });
 
+add("a small Transformer trains on the GPU as on the CPU", async () => {
+    const random = new Random(13, "sequences");
+    const samples = Array.from({ "length": 48 }, () => Array.from({ "length": 6 }, () => random.below(5)));
+    const train = async (resource) => {
+        const seeded = (seed) => new gw.initializers.GlorotUniform({ seed });
+        const tokens = new gw.layers.Input({ "shape": [6], "dtype": "int32" });
+        const embedded = new gw.layers.PositionEmbedding().connect(new gw.layers.Embedding({ "inputDim": 5, "outputDim": 8 }).connect(tokens));
+        const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, "dropout": 0.2, "kernelInitializer": seeded(1) }).connect(embedded);
+        const block = new gw.layers.LayerNormalization().connect(new gw.layers.Add().connect(embedded, attended));
+        const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu", "kernelInitializer": seeded(2) }).connect(block);
+        const scores = new gw.layers.Dense({ "units": 5, "kernelInitializer": seeded(3) }).connect(new gw.layers.Add().connect(block, new gw.layers.Dense({ "units": 8 }).connect(hidden)));
+        const model = await gw.model.create({
+            "inputs": [tokens],
+            "outputs": [scores],
+            "losses": [new gw.losses.SoftmaxCrossEntropy()],
+            "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        // Token t is to be predicted from token t - 2.
+        const dataset = new gw.data.Dataset(async (sequence) => ({
+            "x": new Tensor(sequence, [6], { "dtype": "int32" }),
+            "y": new Tensor(Array.from({ "length": 30 }, (_, index) => (index % 5 === (Math.floor(index / 5) < 2 ? 0 : sequence[Math.floor(index / 5) - 2]) ? 1 : 0)), [6, 5])
+        }), { "batch": 16 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 4 });
+        return { model, history };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `loss of epoch ${index}`);
+    });
+    // The batched products of attention, its Dense projections as one kernel each, its softmax
+    // and its dropout all run on the GPU.
+    const kernels = trained.model.plan().nodes.map((node) => node.kernel);
+    for (const prefix of ["webgpu.matmul.", "webgpu.dense.", "webgpu.softmax.", "webgpu.randomUniform."]) {
+        check(kernels.some((kernel) => kernel.startsWith(prefix)), `${prefix}* runs on the GPU: ${[...new Set(kernels)].join(", ")}`);
+    }
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
 add("composite ops agree with their decompositions on the GPU, and are lowered for dtypes their kernels do not take", async ({ device, plain }) => {
     const random = new Random(15, "composite");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 3);
@@ -956,8 +1085,8 @@ add("transpose and broadcastTo", async ({ device }) => {
 
 add("random element-wise graphs: the GPU agrees with the interpreter", async ({ device }) => {
     const random = new Random(11, "fuzz");
-    const unary = ["neg", "abs", "relu"];
-    const binary = ["add", "sub", "mul"];
+    const unary = ["neg", "abs", "relu", "tanh"];
+    const binary = ["add", "sub", "mul", "maximum", "minimum"];
     for (let trial = 0; trial < 30; trial++) {
         const { graph, ops } = newGraph();
         const pool = [ops.input("a", [BATCH, 4]), ops.input("b", [4]), ops.input("c", [BATCH, 1], "int32")];

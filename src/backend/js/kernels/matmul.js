@@ -4,6 +4,7 @@
 // reference, so the results are bit for bit those of the reference kernel and decompositions.
 
 import "../../../ops/definitions/index.js";
+import { productLayout } from "../../../ops/definitions/linalg.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
 import { compositeKernel } from "./composite.js";
@@ -12,7 +13,8 @@ import { compositeKernel } from "./composite.js";
  * Matrix product, one result row at a time. For each row of `a`, the rows of `b` are scaled and
  * added up into a row of doubles, which is then stored. Memory is walked in order, which makes
  * this several times faster than the reference kernel. The additions happen in the same order
- * and precision as in the reference, so the result is bit-for-bit the same.
+ * and precision as in the reference, so the result is bit-for-bit the same. A batch of products
+ * (see productLayout()) is one product after another.
  */
 registerKernel({
     "op": "matmul",
@@ -24,30 +26,33 @@ registerKernel({
         let sums = new Float64Array(0);
         return {
             "run": ([a, b], output) => {
-                const [rows, inner] = a.shape;
-                const columns = b.shape[1];
+                const { count, rows, inner, columns, batched } = productLayout(a.shape, b.shape);
                 if (sums.length !== columns) {
                     sums = new Float64Array(columns);
                 }
                 const left = a.data;
                 const right = b.data;
                 const result = output.data;
-                for (let i = 0; i < rows; i++) {
-                    sums.fill(0);
-                    for (let k = 0; k < inner; k++) {
-                        const scale = left[i * inner + k];
-                        const offset = k * columns;
-                        if (wrapped) {
-                            for (let j = 0; j < columns; j++) {
-                                sums[j] = (sums[j] + Math.imul(scale, right[offset + j])) | 0;
-                            }
-                        } else {
-                            for (let j = 0; j < columns; j++) {
-                                sums[j] += scale * right[offset + j];
+                for (let p = 0; p < count; p++) {
+                    const leftStart = p * rows * inner;
+                    const rightStart = batched ? p * inner * columns : 0;
+                    for (let i = 0; i < rows; i++) {
+                        sums.fill(0);
+                        for (let k = 0; k < inner; k++) {
+                            const scale = left[leftStart + i * inner + k];
+                            const offset = rightStart + k * columns;
+                            if (wrapped) {
+                                for (let j = 0; j < columns; j++) {
+                                    sums[j] = (sums[j] + Math.imul(scale, right[offset + j])) | 0;
+                                }
+                            } else {
+                                for (let j = 0; j < columns; j++) {
+                                    sums[j] += scale * right[offset + j];
+                                }
                             }
                         }
+                        result.set(sums, (p * rows + i) * columns);
                     }
-                    result.set(sums, i * columns);
                 }
                 return result;
             }
@@ -57,10 +62,10 @@ registerKernel({
 
 // activation(x * kernel + bias), a row of the result at a time: the matrix product as
 // js.matmul.rows adds it (in doubles, in the same order), rounded as matmul stores it, then the
-// bias added and rounded as add stores it, then relu.
+// bias added and rounded as add stores it, then relu. The kernel is a matrix, so x's leading
+// dimensions are all rows.
 compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, { activation }, round) => {
-    const [rows, inner] = x.shape;
-    const columns = kernel.shape[1];
+    const { rows, inner, columns } = productLayout(x.shape, kernel.shape);
     const sums = new Float64Array(columns);
     const result = output.data;
     const relu = activation === "relu";

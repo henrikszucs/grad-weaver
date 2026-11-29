@@ -276,13 +276,15 @@ test("generated kernels match the reference bit for bit, for every op and dtype"
             const condition = ops.greater(a, b);
             const fetches = [
                 ops.add(a, b), ops.sub(a, b), ops.mul(a, b), ops.div(a, b), condition,
-                ops.neg(a), ops.abs(a), ops.relu(a), ops.sqrt(a), ops.exp(a), ops.log(a),
+                ops.maximum(a, b), ops.minimum(a, b),
+                ops.neg(a), ops.abs(a), ops.relu(a), ops.sqrt(a), ops.exp(a), ops.log(a), ops.tanh(a),
                 ops.select(condition, a, b), ops.select(condition, 1, b),
                 ...dtypes.map((dtype) => ops.cast(a, dtype)),
                 // Chains, so that intermediate values are rounded as the reference rounds them.
                 ops.mul(ops.add(ops.mul(a, b), a), 0.1),
                 ops.cast(ops.div(ops.sub(a, b), 3), left),
-                ops.neg(ops.abs(ops.sub(ops.cast(a, "int8"), ops.cast(b, "uint8"))))
+                ops.neg(ops.abs(ops.sub(ops.cast(a, "int8"), ops.cast(b, "uint8")))),
+                ops.tanh(ops.mul(ops.maximum(a, ops.minimum(b, 2)), 0.3))
             ];
             const reversed = [...samples].reverse();
             runBoth(graph, { fetches }, { "a": [samples, [samples.length], left], "b": [reversed, [samples.length], right] });
@@ -311,10 +313,24 @@ test("generated kernels broadcast: scalars, rows, columns and the batch dimensio
     runBoth(graph, { "fetches": [result] }, feedsFor(5));
 });
 
+test("tanh, maximum and minimum join generated code, bit for bit as the reference", { "skip": !canGenerate() }, () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const row = ops.input("row", [4], "float16");
+    const result = ops.tanh(ops.minimum(ops.maximum(ops.mul(x, 2), row), 1.5));
+    const executable = new Executable(graph, { "fetches": [result] }, options());
+    assert.deepEqual(executable.plan(2).nodes.map((node) => `${node.op}:${node.kernel}`), ["fused(mul, maximum, minimum, tanh):js.generated"]);
+    executable.dispose();
+    runBoth(graph, { "fetches": [result] }, {
+        "x": [[-0, 0.3, NaN, 2, -Infinity, 0.5, -3, 1e-9], [2, 4]],
+        "row": [[0, -0, 1, -2], [4], "float16"]
+    });
+});
+
 test("random element-wise graphs: compiled equals interpreted", () => {
     const random = new Random(11, "fuzz");
-    const unary = ["neg", "abs", "relu", "sqrt", "exp", "log"];
-    const binary = ["add", "sub", "mul", "div"];
+    const unary = ["neg", "abs", "relu", "sqrt", "exp", "log", "tanh"];
+    const binary = ["add", "sub", "mul", "div", "maximum", "minimum"];
     for (let trial = 0; trial < 40; trial++) {
         const { graph, ops } = newGraph();
         const pool = [ops.input("a", [BATCH, 4]), ops.input("b", [4]), ops.input("c", [BATCH, 1], "int32")];
@@ -450,6 +466,28 @@ test("the fast matmul kernel matches the reference bit for bit", () => {
                 "b": [numbers(inner * columns), [inner, columns], dtype]
             });
         }
+    }
+});
+
+test("the fast matmul kernel matches the reference for a matrix applied to the last axis and for batches of products", () => {
+    const random = new Random(4, "batched matmul");
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(20) === 0 ? NaN : random.normal() * 50));
+    const count = (shape) => shape.reduce((product, size) => product * size, 1);
+    for (const dtype of ["float32", "float64", "int32", "fp8_e4m3"]) {
+        for (const [aShape, bShape] of [[[2, 3, 4], [4, 5]], [[2, 2, 3, 4], [2, 2, 4, 3]], [[3, 1, 4], [3, 4, 2]], [[2, 0, 3], [3, 2]], [[2, 3, 4], [2, 4, 0]]]) {
+            const { graph, ops } = newGraph();
+            const product = ops.matmul(ops.input("a", aShape, dtype), ops.input("b", bShape, dtype));
+            runBoth(graph, { "fetches": [product] }, { "a": [numbers(count(aShape)), aShape, dtype], "b": [numbers(count(bShape)), bShape, dtype] });
+        }
+        // With the batch dimension: steps of a sequence times a matrix, and a product per sample.
+        const { graph, ops } = newGraph();
+        const sequence = ops.input("sequence", [BATCH, 3, 4], dtype);
+        const fetches = [ops.matmul(sequence, ops.input("matrix", [4, 2], dtype)), ops.matmul(sequence, ops.input("own", [BATCH, 4, 5], dtype))];
+        runBoth(graph, { fetches }, {
+            "sequence": [numbers(24), [2, 3, 4], dtype],
+            "matrix": [numbers(8), [4, 2], dtype],
+            "own": [numbers(40), [2, 4, 5], dtype]
+        });
     }
 });
 
@@ -1290,6 +1328,95 @@ test("rewrite rules leave a pattern alone where a value inside it is used, or th
     const forced = layerGraph("float32");
     assert.ok(opsOf(forced.graph, forced.fetches, { "kernels": { "matmul": "js.matmul.reference" } }).includes("matmul:js.matmul.reference"));
     assert.ok(opsOf(forced.graph, forced.fetches, { "rewrites": false }).some((entry) => entry.startsWith("matmul:")));
+});
+
+test("a Dense layer on a sequence becomes one dense op; a batch of products plus a bias stays as it is", () => {
+    for (const relu of [false, true]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 3, 6]);
+        const sum = ops.add(ops.matmul(x, ops.input("kernel", [6, 4])), ops.input("bias", [4]));
+        const fetches = [relu ? ops.relu(sum) : sum];
+        const random = new Random(23, "sequence layer");
+        const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 2);
+        runBoth(graph, { fetches }, { "x": [numbers(36), [2, 3, 6]], "kernel": [numbers(24), [6, 4]], "bias": [numbers(4), [4]] });
+        assert.deepEqual(opsOf(graph, fetches), ["dense:js.dense.rows"]);
+    }
+    const { graph, ops } = newGraph();
+    const fetches = [ops.relu(ops.add(ops.matmul(ops.input("a", [BATCH, 3, 6]), ops.input("b", [BATCH, 6, 4])), ops.input("bias", [4])))];
+    assert.ok(opsOf(graph, fetches).some((entry) => entry === "matmul:js.matmul.rows"));
+});
+
+test("a model of Dense layers on sequences trains exactly like the interpreter", () => {
+    const steps = new gw.layers.Input({ "shape": [4, 3] });
+    const hidden = new gw.layers.Dense({ "units": 5, "activation": "relu" }).connect(steps);
+    const scores = new gw.layers.Dense({ "units": 2 }).connect(hidden);
+    const built = buildModel({
+        "inputs": [steps],
+        "outputs": [scores],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+    });
+    const { graph, train } = built;
+    assert.deepEqual(graph.inputs.get(built.targetNames[0]).shape, [BATCH, 4, 2]);
+    const random = new Random(29, "sequences");
+    const reference = new VariableStore(graph);
+    const compiled = new VariableStore(graph);
+    const executable = new Executable(graph, train, options());
+    // The training step runs both layers as dense ops, also in the backward pass's products.
+    const kernels = executable.plan(3).nodes.map((node) => node.kernel);
+    assert.equal(kernels.filter((kernel) => kernel === "js.dense.rows").length, 2);
+    for (let step = 0; step < 8; step++) {
+        const batch = step % 3 === 2 ? 2 : 3;
+        const feeds = {
+            [built.inputNames[0]]: new Tensor(Array.from({ "length": batch * 12 }, () => random.normal()), [batch, 4, 3]),
+            [built.targetNames[0]]: new Tensor(Array.from({ "length": batch * 8 }, () => random.normal()), [batch, 4, 2]),
+            [LEARNING_RATE]: new Tensor([0.01], [], { "dtype": "float64" })
+        };
+        const expected = run(graph, { feeds, "fetches": train.fetches, "variables": reference, "assign": train.assigns });
+        const actual = executable.run({ feeds, "variables": compiled });
+        actual.forEach((tensor, index) => assert.deepEqual(tensor[VALUES], expected[index][VALUES], `fetch ${index} at step ${step}`));
+        [...expected, ...actual, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
+    }
+    for (const name of graph.variables.keys()) {
+        assert.deepEqual(compiled.get(name).data, reference.get(name).data, name);
+    }
+    executable.dispose();
+});
+
+test("a Transformer block with attention dropout trains exactly like the interpreter", () => {
+    const tokens = new gw.layers.Input({ "shape": [6], "dtype": "int32" });
+    const embedded = new gw.layers.PositionEmbedding().connect(new gw.layers.Embedding({ "inputDim": 7, "outputDim": 8 }).connect(tokens));
+    const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, "dropout": 0.25, "seed": 3 }).connect(embedded);
+    const block = new gw.layers.LayerNormalization().connect(new gw.layers.Add().connect(embedded, attended));
+    const scores = new gw.layers.Dense({ "units": 5 }).connect(new gw.layers.Dense({ "units": 12, "activation": "relu" }).connect(block));
+    const built = buildModel({
+        "inputs": [tokens],
+        "outputs": [scores],
+        "losses": [new gw.losses.SoftmaxCrossEntropy()],
+        "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.01 })
+    });
+    const { graph, train } = built;
+    const random = new Random(37, "transformer");
+    const reference = new VariableStore(graph);
+    const compiled = new VariableStore(graph);
+    const executable = new Executable(graph, train, options());
+    for (let step = 0; step < 6; step++) {
+        const batch = step % 3 === 2 ? 2 : 4;
+        const feeds = {
+            [built.inputNames[0]]: new Tensor(Array.from({ "length": batch * 6 }, () => random.below(7)), [batch, 6], { "dtype": "int32" }),
+            [built.targetNames[0]]: new Tensor(Array.from({ "length": batch * 30 }, (_, index) => (index % 5 === (step + Math.floor(index / 5)) % 5 ? 1 : 0)), [batch, 6, 5]),
+            [LEARNING_RATE]: new Tensor([0.01], [], { "dtype": "float64" }),
+            [RANDOM_STEP]: new Tensor([step], [], { "dtype": "uint32" })
+        };
+        const expected = run(graph, { feeds, "fetches": train.fetches, "variables": reference, "assign": train.assigns });
+        const actual = executable.run({ feeds, "variables": compiled });
+        actual.forEach((tensor, index) => assert.deepEqual(tensor[VALUES], expected[index][VALUES], `fetch ${index} at step ${step}`));
+        [...expected, ...actual, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
+    }
+    for (const name of graph.variables.keys()) {
+        assert.deepEqual(compiled.get(name).data, reference.get(name).data, name);
+    }
+    executable.dispose();
 });
 
 test("rewrite rules are checked when they are registered, and when they match", () => {

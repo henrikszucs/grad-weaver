@@ -6,7 +6,7 @@ import { buildProgram } from "../../compiler/program/index.js";
 import { rewriteProgram } from "../../compiler/rewrite.js";
 // The built-in rewrite rules, which register themselves as they load.
 import "../../../ops/rewrites.js";
-import { BATCH } from "../../graph/batch.js";
+import { hasBatch } from "../../graph/batch.js";
 import { SymbolicTensor } from "../../graph/graph.js";
 import { assignNodes, batchSize } from "../step.js";
 import { checkCoverage } from "./coverage.js";
@@ -93,8 +93,8 @@ export class Executable {
         }
         this.#program = sides.fuseProgram(program);
         // True if any shape of the step depends on the batch size.
-        const hasBatch = this.#program.values.some((value) => value.shape.includes(BATCH));
-        this.#plans = new PreparedPlans(hasBatch, (batch) => this.#build(batch), (plan) => this.#free(plan));
+        const batched = this.#program.values.some((value) => hasBatch(value.shape));
+        this.#plans = new PreparedPlans(batched, (batch) => this.#build(batch), (plan) => this.#free(plan));
         checkCoverage(this.#program, sides, { "overrides": kernels, fallback, resource });
         this.#notes = findNotes(this.#program, sides, kernels);
     }

@@ -35,6 +35,9 @@ const EXPRESSION = {
     "mul": ([a, b], dtype, shader) => `${operand(shader, a, dtype)} * ${operand(shader, b, dtype)}`,
     "div": ([a, b], dtype, shader) => `${operand(shader, a, dtype)} / ${operand(shader, b, dtype)}`,
     "greater": ([a, b], dtype, shader) => `select(0u, 1u, ${compare(shader, a, b)})`,
+    // As Math.max and Math.min, also for NaN and signed zeros (see Shader.max()); exact.
+    "maximum": ([a, b], dtype, shader) => shader.max(operand(shader, a, dtype), operand(shader, b, dtype), shader.computeOf(dtype)),
+    "minimum": ([a, b], dtype, shader) => shader.min(operand(shader, a, dtype), operand(shader, b, dtype), shader.computeOf(dtype)),
     "neg": ([a], dtype, shader) => {
         const type = shader.computeOf(dtype);
         return type === "f32" ? `-${operand(shader, a, dtype)}` : `(${ZERO[type]} - ${operand(shader, a, dtype)})`;
@@ -55,6 +58,8 @@ const EXPRESSION = {
     "sqrt": ([a], dtype, shader) => `sqrt(${operand(shader, a, dtype)})`,
     "exp": ([a], dtype, shader) => `exp(${operand(shader, a, dtype)})`,
     "log": ([a], dtype, shader) => `log(${operand(shader, a, dtype)})`,
+    // Not WGSL's tanh, which is inaccurate on some GPUs and gives NaN on others (see TANH_F32).
+    "tanh": ([a], dtype, shader) => shader.tanh(operand(shader, a, dtype)),
     "select": ([condition, a, b], dtype, shader) => `select(${operand(shader, b, dtype)}, ${operand(shader, a, dtype)}, ${condition.name} != 0u)`,
     // Rounds by itself (see Shader.convert()).
     "cast": ([a], dtype, shader) => shader.convert(a.name, a.dtype, dtype),

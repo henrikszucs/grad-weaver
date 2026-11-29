@@ -3,7 +3,7 @@
 // docs/plans/core-architecture.md.
 
 import { getDType, hasDType, isTypedArray } from "../core/dtype/index.js";
-import { BATCH } from "../core/graph/batch.js";
+import { isBatch } from "../core/graph/batch.js";
 
 const isInteger = Number.isInteger;
 
@@ -16,7 +16,7 @@ export const ATTRIBUTE_TYPES = {
     "string": (value) => typeof value === "string",
     "dtype": (value) => hasDType(value),
     "ints": (value) => Array.isArray(value) && value.every(isInteger),
-    "shape": (value) => Array.isArray(value) && value.every((d) => d === BATCH || (isInteger(d) && d >= 0)),
+    "shape": (value) => Array.isArray(value) && value.every((d) => isBatch(d) || (isInteger(d) && d >= 0)),
     "values": isTypedArray
 };
 

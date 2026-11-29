@@ -38,10 +38,19 @@ export class Dropout extends Layer {
         if (getDType(x.dtype).kind !== "float") {
             throw new TypeError(`Layer "${this.name}" drops float values, but its input is ${x.dtype}.`);
         }
-        // A value is dropped where its draw, uniform in [0, 1), is below the rate.
-        const draws = context.randomUniform(x.shape, { "seed": this.seed });
-        const dropped = ops.select(ops.greater(this.rate, draws), 0, ops.mul(x, 1 / (1 - this.rate)));
-        // A packed float is scaled in float32; the result keeps the input's dtype.
-        return dropped.dtype === x.dtype ? dropped : ops.cast(dropped, x.dtype);
+        return dropValues(ops, context, x, this.rate, this.seed);
     }
+}
+
+/**
+ * x with a share `rate` of its values set to zero and the rest scaled up by 1 / (1 - rate), with
+ * one draw of the layer's random numbers (context.randomUniform). For layers that drop values in
+ * their training pass: Dropout, and the attention weights of MultiHeadAttention.
+ */
+export function dropValues(ops, context, x, rate, seed) {
+    // A value is dropped where its draw, uniform in [0, 1), is below the rate.
+    const draws = context.randomUniform(x.shape, { seed });
+    const dropped = ops.select(ops.greater(rate, draws), 0, ops.mul(x, 1 / (1 - rate)));
+    // A packed float is scaled in float32; the result keeps the input's dtype.
+    return dropped.dtype === x.dtype ? dropped : ops.cast(dropped, x.dtype);
 }

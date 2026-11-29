@@ -1,8 +1,8 @@
 // The basic layers: Input (a model input), Flatten (each sample becomes one row of values)
-// and Dense (a fully connected layer).
+// and Dense (a fully connected layer, on the last axis).
 
 import { resolve as resolveActivation } from "../activations/index.js";
-import { BATCH } from "../core/graph/batch.js";
+import { isBatch } from "../core/graph/batch.js";
 import { formatShape, sizeOf } from "../core/graph/shape.js";
 import { HeNormal, Zeros } from "../initializers/index.js";
 import { Layer, requireInitializer } from "./layer.js";
@@ -30,11 +30,16 @@ export class Flatten extends Layer {
     static inputCount = 1;
 
     call([x], ops) {
-        return ops.reshape(x, [BATCH, sizeOf(x.shape.slice(1))]);
+        if (!isBatch(x.shape[0])) {
+            throw new RangeError(`Layer "${this.name}" needs the batch dimension first, but got ${formatShape(x.shape)}.`);
+        }
+        return ops.reshape(x, [x.shape[0], sizeOf(x.shape.slice(1))]);
     }
 }
 
-// A fully connected layer: activation(x * kernel + bias).
+// A fully connected layer: activation(x * kernel + bias), on the last axis of its input:
+// [batch, features] gives [batch, units], and [batch, steps, features] gives [batch, steps, units]
+// (the same weights for every step).
 export class Dense extends Layer {
     static typeName = "dense";
     static inputCount = 1;
@@ -64,10 +69,10 @@ export class Dense extends Layer {
     }
 
     build([inputShape]) {
-        if (inputShape.length !== 1) {
-            throw new RangeError(`Layer "${this.name}" needs a flat input (one dimension besides the batch), but got ${formatShape(inputShape)}. Put a Flatten layer in front.`);
+        if (inputShape.length === 0) {
+            throw new RangeError(`Layer "${this.name}" needs an input with at least one dimension besides the batch, but got ${formatShape(inputShape)}.`);
         }
-        this.kernel = this.addVariable("kernel", [inputShape[0], this.units], { "initializer": this.kernelInitializer });
+        this.kernel = this.addVariable("kernel", [inputShape.at(-1), this.units], { "initializer": this.kernelInitializer });
         this.bias = this.useBias ? this.addVariable("bias", [this.units], { "initializer": this.biasInitializer }) : null;
     }
 

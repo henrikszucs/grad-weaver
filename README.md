@@ -132,7 +132,7 @@ Tutorials in [examples/](examples/), grouped by category, one folder per task; [
 - [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends and distributed training (planned API), the same model on every platform
 - [Image](examples/image/): handwritten digits (MNIST), photos (CIFAR-10), drawn shapes, removing noise
 - [Video](examples/video/): the direction of a movement, making up frames for slow motion
-- [NLP](examples/nlp/): whether a review is positive, writing new text
+- [NLP](examples/nlp/): whether a review is positive, writing new text, a small Transformer that writes like Shakespeare
 - [Classification](examples/classification/): flowers (Iris), penguins (Palmer penguins), spirals, and the image, video and NLP tasks that pick a class
 - [Regression](examples/regression/): house prices, and the image and video tasks that calculate pixels
 

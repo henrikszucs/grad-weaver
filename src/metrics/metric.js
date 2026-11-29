@@ -5,7 +5,7 @@
 // variables, and result() computes the value from them. The accumulators are reset at the
 // start of every epoch, so the value covers the whole epoch, not the last batch.
 
-import { BATCH } from "../core/graph/batch.js";
+import { isBatch } from "../core/graph/batch.js";
 import { nextName, typeNameOf } from "../core/naming.js";
 
 const STATE = Symbol("gradweaver.metric.state");
@@ -65,6 +65,6 @@ export class Metric {
 // How many values a batch has along all axes but the last `skip`: the batch size times the
 // sizes of the other axes, as a float64 that an accumulator can add.
 export function valuesIn(ops, tensor, skip = 0) {
-    const sizes = tensor.shape.slice(0, tensor.shape.length - skip).filter((dimension) => dimension !== BATCH);
+    const sizes = tensor.shape.slice(0, tensor.shape.length - skip).filter((dimension) => !isBatch(dimension));
     return ops.mul(ops.cast(ops.dim(tensor, 0), "float64"), sizes.reduce((a, b) => a * b, 1));
 }

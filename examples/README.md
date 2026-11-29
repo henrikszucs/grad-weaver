@@ -32,6 +32,7 @@ The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, t
 | [video/motion/](video/motion/) | Video, Classification | clips as input, why one frame is not enough |
 | [video/slow-motion/](video/slow-motion/) | Video, Regression | making up the frame between two frames, two simple methods to beat |
 | [nlp/sentiment/](nlp/sentiment/) | NLP, Classification | text to numbers, a bag of words with word pairs, binary cross-entropy |
+| [nlp/shakespeare/](nlp/shakespeare/) | NLP | a small Transformer: attention with a causal mask, positions, residual connections, a loss at every position, AdamW |
 | [nlp/text-generation/](nlp/text-generation/) | NLP | characters as input, an Embedding layer, writing with a trained network, temperature |
 | [classification/iris/](classification/iris/) | Classification | the classic first dataset: a CSV file, a fair test set, scaling, a confusion matrix |
 | [classification/penguins/](classification/penguins/) | Classification | preparing real data: incomplete rows, one-hot encoding, different units |

@@ -6,7 +6,7 @@ import gw from "../src/index.js";
 import { gradients } from "../src/core/compiler/autodiff.js";
 import { buildProgram } from "../src/core/compiler/program/index.js";
 import { getDType } from "../src/core/dtype/index.js";
-import { BATCH } from "../src/core/graph/batch.js";
+import { BATCH, batchTimes } from "../src/core/graph/batch.js";
 import { deserializeGraph, hashGraph, serializeGraph } from "../src/core/graph/serialize.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
@@ -38,7 +38,91 @@ test("reshape may regroup dimensions on either side of the batch, but not across
     assert.deepEqual(ops.reshape(x, [1, BATCH, 6]).shape, [1, BATCH, 6]);
     assert.deepEqual(ops.reshape(ops.reshape(x, [1, BATCH, 3, 2]), [BATCH, 6]).shape, [BATCH, 6]);
     assert.throws(() => ops.reshape(x, [2, BATCH, 3]), /batch dimension must stay between the same elements/);
-    assert.throws(() => ops.reshape(x, [6]), /must stay a dimension of its own/);
+    assert.throws(() => ops.reshape(x, [6]), /the batch dimension must stay, as one dimension/);
+});
+
+test("reshape merges the batch dimension with the dimensions behind it, and splits it again", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2, 3]);
+    const rows = ops.reshape(x, [-1, 3]);
+    assert.deepEqual(rows.shape, [batchTimes(2), 3]);
+    assert.equal(rows.shape[0], batchTimes(2), "a multiple is one symbol, so === compares it");
+    assert.deepEqual(ops.reshape(x, [-1]).shape, [batchTimes(6)]);
+    assert.deepEqual(ops.reshape(rows, [-1, 2, 3]).shape, [BATCH, 2, 3]);
+    assert.deepEqual(ops.reshape(rows, [BATCH, -1]).shape, [BATCH, 6]);
+    assert.deepEqual(ops.reshape(ops.reshape(x, [1, BATCH, 6]), [1, -1, 3]).shape, [1, batchTimes(2), 3]);
+    // Explicit multiples are checked as -1 is worked out: the samples must stay whole.
+    assert.deepEqual(ops.reshape(x, [batchTimes(2), 3]).shape, [batchTimes(2), 3]);
+    assert.throws(() => ops.reshape(x, [batchTimes(4), 3]), /the number of elements differs/);
+    assert.throws(() => ops.reshape(x, [2, -1]), /batch dimension must stay between the same elements/);
+    assert.throws(() => ops.reshape(x, [-1, 4]), /no whole number of elements fits the -1/);
+    assert.throws(() => ops.reshape(x, [-1, -1]), /only one dimension can be -1/);
+    assert.throws(() => ops.reshape(ops.constant(new Float32Array(6), [2, 3]), [-1, 4]), /no whole number/);
+    assert.deepEqual(ops.reshape(ops.constant(new Float32Array(6), [2, 3]), [3, -1]).shape, [3, 2]);
+    // A multiple cannot be broadcast against the batch dimension (feeding one: runtime-edge-cases).
+    assert.throws(() => ops.add(rows, ops.input("y", [BATCH, 3])), /cannot be broadcast/);
+    // With a dimension of 0 in front of the batch dimension, neither shape has elements.
+    assert.deepEqual(ops.reshape(ops.input("empty", [0, BATCH]), [0, batchTimes(5)]).shape, [0, batchTimes(5)]);
+});
+
+test("the gradient of a matrix applied to the last axis, with dimensions of 0", async () => {
+    const count = (shape) => shape.reduce((product, size) => product * size, 1);
+    // [a, b, the a fed]: no columns of a; no rows next to the batch dimension; no columns of b.
+    for (const [aShape, bShape, fed] of [[[BATCH, 3, 0], [0, 4], [2, 3, 0]], [[BATCH, 0, 3], [3, 4], [2, 0, 3]], [[2, BATCH, 3], [3, 0], [2, 2, 3]]]) {
+        const { graph, ops } = newGraph();
+        const a = ops.input("a", aShape, "float64");
+        const b = ops.input("b", bShape, "float64");
+        const [da, db] = gradients(graph, ops, ops.reduceSum(ops.mul(ops.matmul(a, b), 2)), [a, b]);
+        const feeds = { "a": [new Array(count(fed)).fill(1), fed, "float64"], "b": [new Array(count(bShape)).fill(1), bShape, "float64"] };
+        const [ofA, ofB] = await evaluate(graph, [da, db], { feeds });
+        assert.deepEqual(ofA.shape, fed);
+        assert.deepEqual(ofB.shape, bShape);
+        assert.ok([...ofA.values, ...ofB.values].every((value) => value === 0), `a of ${fed} and b of ${bShape}: nothing adds to the gradients`);
+    }
+});
+
+test("a multiple of the batch dimension resolves to the batch size times its factor", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2, 3], "float64");
+    const merged = ops.reshape(x, [-1, 3]);
+    const count = ops.dim(merged, 0);
+    const sums = ops.reduceSum(merged, [0]);
+    const mean = ops.reduceMean(merged, [0]);
+    const back = ops.reshape(ops.mul(merged, 2), [-1, 2, 3]);
+    const values = Array.from({ "length": 12 }, (_, index) => index);
+    const [counted, summed, averaged, restored] = await evaluate(graph, [count, sums, mean, back], { "feeds": { "x": [values, [2, 2, 3], "float64"] } });
+    assert.deepEqual(counted.values, [4]);
+    assert.deepEqual(summed.values, [18, 22, 26]);
+    assert.deepEqual(averaged.values, [4.5, 5.5, 6.5]);
+    assert.deepEqual(restored.shape, [2, 2, 3]);
+    assert.deepEqual(restored.values, values.map((value) => value * 2));
+    // Its gradient is reshaped back, and a reduction over it divides by the real count.
+    const [gradient] = gradients(graph, ops, ops.reduceSum(mean), [x]);
+    assert.deepEqual(gradient.shape, [BATCH, 2, 3]);
+    const [result] = await evaluate(graph, [gradient], { "feeds": { "x": [values, [2, 2, 3], "float64"] } });
+    assert.deepEqual(result.values, values.map(() => 0.25));
+});
+
+test("a saved graph keeps multiples of the batch dimension, and format 3 still loads", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2, 3]);
+    ops.reshape(ops.reshape(x, [-1, 3]), [-1, 2, 3]);
+    const data = serializeGraph(graph);
+    assert.equal(data.format, 4);
+    assert.deepEqual(data.nodes[1].attrs.shape, ["batch*2", 3]);
+    const loaded = deserializeGraph(JSON.parse(JSON.stringify(data)));
+    assert.equal(loaded.nodes[1].outputs[0].shape[0], batchTimes(2));
+    assert.equal(hashGraph(loaded), hashGraph(graph));
+    // Format 3 had no multiples: the same data reads as before.
+    const plain = newGraph();
+    plain.ops.reshape(plain.ops.input("x", [BATCH, 6]), [BATCH, 2, 3]);
+    assert.ok(deserializeGraph({ ...serializeGraph(plain.graph), "format": 3 }));
+    assert.throws(() => deserializeGraph({ ...data, "format": 5 }), /Unknown graph format 5; this version reads formats 3 and 4/);
+    for (const broken of ["batch*0", "batch*x", "batch*-2", "batch*1.5"]) {
+        const bad = JSON.parse(JSON.stringify(data));
+        bad.nodes[1].attrs.shape = [broken, 3];
+        assert.throws(() => deserializeGraph(bad), /shape|attribute/i, broken);
+    }
 });
 
 test("the gradient of a matmul whose inner dimension is the batch (a Gram matrix)", async () => {
@@ -211,7 +295,8 @@ function everyOp() {
     const product = ops.matmul(flat, ops.read(weights));
     const mixed = ops.div(ops.sub(ops.add(product, 1), ops.mul(product, 2)), 3);
     const bent = ops.log(ops.exp(ops.sqrt(ops.abs(ops.neg(ops.relu(mixed))))));
-    const chosen = ops.select(ops.greater(bent, 0), bent, ops.stopGradient(mixed));
+    const clipped = ops.tanh(ops.minimum(ops.maximum(bent, -1), 2));
+    const chosen = ops.select(ops.greater(bent, 0), clipped, ops.stopGradient(mixed));
     const moved = ops.broadcastTo(ops.transpose(chosen, [1, 0]), [4, 2, BATCH]);
     const size = ops.cast(ops.dim(x, 0), "float32");
     const reduced = ops.add(ops.reduceSum(moved, [0, 1], true), ops.reduceMax(moved, [0, 1], true));

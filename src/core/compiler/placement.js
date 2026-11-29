@@ -23,7 +23,7 @@
 // on the host and a large one on the device. A wrong guess costs a transfer, never a wrong
 // result: the variable store moves values where they are asked for.
 
-import { BATCH } from "../graph/batch.js";
+import { hasBatch } from "../graph/batch.js";
 import { sizeOf } from "../graph/shape.js";
 
 // Results up to this many elements, without a batch dimension, count as small.
@@ -32,7 +32,7 @@ const SMALL = 16;
 export const HOST = "host";
 export const DEVICE = "device";
 
-const isSmall = (value) => !value.shape.includes(BATCH) && sizeOf(value.shape) <= SMALL;
+const isSmall = (value) => !hasBatch(value.shape) && sizeOf(value.shape) <= SMALL;
 
 /**
  * Returns an array with the location of each instruction of the program, HOST or DEVICE.

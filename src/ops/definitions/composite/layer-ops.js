@@ -19,6 +19,10 @@ function layerOp(name, product, attrNames) {
             if (!ACTIVATIONS.includes(attrs.activation)) {
                 throw new TypeError(`${name}: the activation must be "linear" or "relu", not "${attrs.activation}".`);
             }
+            // A Dense layer's kernel is one matrix, applied to the last axis of x.
+            if (product === "matmul" && kernel.length !== 2) {
+                throw new RangeError(`${name} takes a kernel of two dimensions, [inputs, units], but got ${formatShape(kernel)}.`);
+            }
             const shape = getOp(product).shape([x, kernel], productAttrs(attrs));
             if (bias.length !== 1 || bias[0] !== shape.at(-1)) {
                 throw new RangeError(`${name} takes a bias of one value per unit, [${shape.at(-1)}], but got ${formatShape(bias)}.`);

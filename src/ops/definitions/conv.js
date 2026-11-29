@@ -5,7 +5,7 @@
 // kernel conv2dKernelGradient. Each of the three is linear in each of its inputs, and the
 // gradients of each are the other two, so every gradient of any order is made of these three.
 
-import { BATCH } from "../../core/graph/batch.js";
+import { isBatch } from "../../core/graph/batch.js";
 import { formatShape } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { arithmetic } from "./rules.js";
@@ -52,13 +52,13 @@ function checkSettings(op, { strides, padding }) {
 // An image [batch, height, width, channels]: the batch may be the batch dimension, the rest are
 // sizes.
 function checkImage(op, shape, what) {
-    if (shape.length !== 4 || shape.slice(1).some((dimension) => dimension === BATCH)) {
+    if (shape.length !== 4 || shape.slice(1).some(isBatch)) {
         throw new RangeError(`"${op}" needs ${what} of shape [batch, height, width, channels], but got ${formatShape(shape)}.`);
     }
 }
 
 function checkKernel(op, shape) {
-    if (shape.length !== 4 || shape.some((dimension) => dimension === BATCH || dimension < 1)) {
+    if (shape.length !== 4 || shape.some((dimension) => isBatch(dimension) || dimension < 1)) {
         throw new RangeError(`"${op}" needs a kernel of shape [height, width, input channels, output channels], but got ${formatShape(shape)}.`);
     }
 }

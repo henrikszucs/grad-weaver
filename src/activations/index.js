@@ -1,6 +1,8 @@
 // Public gw.activations: activation functions by name.
 // An activation is a function (x, ops) => value that emits ops, like everything else a layer does.
 
+import { getDType } from "../core/dtype/index.js";
+
 const registry = new Map();
 
 // Registers an activation under a name, so layers can refer to it as a string.
@@ -32,8 +34,34 @@ export function resolve(activation) {
     return found;
 }
 
+// An activation made of several ops, which calculates on floats. An integer or bool input becomes
+// float32 first, as it does for sigmoid and tanh. A float input keeps its dtype: where a constant
+// promotes the result (a packed float times a plain number is float32), it is cast back, as
+// Dropout does.
+function onFloats(calculate) {
+    return (x, ops) => {
+        const input = getDType(x.dtype).kind === "float" ? x : ops.cast(x, "float32");
+        const result = calculate(input, ops);
+        return result.dtype === input.dtype ? result : ops.cast(result, input.dtype);
+    };
+}
+
 define("linear", (x) => x);
 define("relu", (x, ops) => ops.relu(x));
 define("sigmoid", (x, ops) => ops.sigmoid(x));
 // Along the last axis: the outputs of a sample become probabilities that add up to 1.
 define("softmax", (x, ops) => ops.softmax(x));
+define("tanh", (x, ops) => ops.tanh(x));
+// GELU as GPT-2 and BERT's original code calculate it, the tanh approximation
+// 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))) (PyTorch's gelu with approximate="tanh"),
+// not the exact x Phi(x) with the normal distribution's Phi.
+define("gelu", onFloats((x, ops) => {
+    const inner = ops.mul(ops.add(x, ops.mul(ops.mul(ops.mul(x, x), x), 0.044715)), Math.sqrt(2 / Math.PI));
+    return ops.mul(ops.mul(x, 0.5), ops.add(ops.tanh(inner), 1));
+}));
+// SiLU, also called swish: x times its sigmoid.
+define("silu", onFloats((x, ops) => ops.mul(x, ops.sigmoid(x))));
+// x where it is above 0, and 0.2 x elsewhere: the default slope of keras.activations.leaky_relu
+// and tf.nn.leaky_relu (PyTorch's is 0.01). A select, so that the gradient is the incoming one or
+// 0.2 times it.
+define("leakyRelu", onFloats((x, ops) => ops.select(ops.greater(x, 0), x, ops.mul(x, 0.2))));

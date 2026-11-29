@@ -4,7 +4,7 @@
 
 import { getReferenceKernel, hasReferenceKernel } from "../../../ops/reference/index.js";
 import { getDType } from "../../dtype/index.js";
-import { BATCH } from "../../graph/batch.js";
+import { hasBatch } from "../../graph/batch.js";
 import { sizeOf } from "../../graph/shape.js";
 
 // Constants up to this many elements are computed while compiling.
@@ -14,7 +14,7 @@ const FOLD_LIMIT = 4096;
 export function foldable(program, inputs, output) {
     return inputs.length > 0
         && inputs.every((index) => program.isConstant(index))
-        && !output.shape.includes(BATCH)
+        && !hasBatch(output.shape)
         && sizeOf(output.shape) <= FOLD_LIMIT;
 }
 

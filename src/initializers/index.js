@@ -84,3 +84,24 @@ export class HeNormal extends Initializer {
         return values;
     }
 }
+
+/**
+ * Uniform between -limit and limit, with limit = sqrt(6 / (fanIn + fanOut)) (Glorot & Bengio
+ * 2010): keeps the size of activations and gradients steady through layers without relu. The
+ * default of MultiHeadAttention's projections, and of a Dense layer in Keras. As in Keras, a
+ * kernel [inputs, outputs] has those fans, and a convolution kernel [height, width, in, out] has
+ * them times height * width.
+ */
+export class GlorotUniform extends Initializer {
+    initialize(shape, random) {
+        const field = shape.length > 2 ? sizeOf(shape.slice(0, -2)) : 1;
+        const fanIn = shape.length > 1 ? field * shape.at(-2) : (shape[0] ?? 1);
+        const fanOut = shape.length > 1 ? field * shape.at(-1) : (shape[0] ?? 1);
+        const limit = Math.sqrt(6 / Math.max(1, fanIn + fanOut));
+        const values = new Float64Array(sizeOf(shape));
+        for (let i = 0; i < values.length; i++) {
+            values[i] = (random.uniform() * 2 - 1) * limit;
+        }
+        return values;
+    }
+}

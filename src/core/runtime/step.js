@@ -3,7 +3,7 @@
 // its batch size, and the checks of a fed tensor and of the variable store.
 
 import { sameDType } from "../dtype/index.js";
-import { BATCH } from "../graph/batch.js";
+import { BATCH, isBatch } from "../graph/batch.js";
 import { formatShape } from "../graph/shape.js";
 import { Tensor, VALUES } from "../tensor.js";
 
@@ -76,6 +76,12 @@ export function feedValue(node, tensor) {
     const { name, shape, dtype } = node.attrs;
     if (!(tensor instanceof Tensor)) {
         throw feedError(TypeError, `Input "${name}" needs a Tensor.`, { name, "what": "tensor" });
+    }
+    // Only the batch dimension itself takes the size of what is fed; a multiple of it exists only
+    // inside a graph (an input that lowering builds for a decomposition).
+    if (shape.some((dimension) => isBatch(dimension) && dimension !== BATCH)) {
+        throw feedError(RangeError, `Input "${name}" has a multiple of the batch dimension, ${formatShape(shape)}, which cannot be fed; a graph input takes the batch dimension itself.`,
+            { name, "what": "shape", "expected": formatShape(shape), "actual": formatShape(tensor.shape) });
     }
     const fits = tensor.shape.length === shape.length
         && shape.every((dimension, axis) => dimension === BATCH || dimension === tensor.shape[axis]);

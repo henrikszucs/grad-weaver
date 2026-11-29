@@ -80,6 +80,31 @@ test("neg, abs, relu, sqrt, exp, log", async () => {
     await checkGradients([POSITIVE], (ops, a) => ops.reduceSum(ops.log(a)));
 });
 
+test("tanh, maximum and minimum", async () => {
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(ops.tanh(a), b)));
+    // Away from ties, the larger (or smaller) input takes the whole gradient; also broadcast.
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(ops.maximum(a, b), ops.add(a, 2))));
+    await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(ops.minimum(a, b), ops.add(b, 2))));
+    await checkGradients([A, ROW], (ops, a, row) => ops.reduceSum(ops.mul(ops.maximum(a, row), a)));
+    await checkGradients([COLUMN, A], (ops, column, a) => ops.reduceSum(ops.mul(ops.minimum(column, a), a)));
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.minimum(ops.maximum(a, -1), 1), a)));
+});
+
+test("where maximum and minimum tie, or meet NaN, each input gets half the gradient", async () => {
+    const { graph, ops } = newGraph();
+    const a = ops.input("a", [5], "float64");
+    const b = ops.input("b", [5], "float64");
+    const weights = ops.constant([1, 2, 3, 4, 5], [5], "float64");
+    const loss = (op) => ops.reduceSum(ops.mul(ops[op](a, b), weights));
+    const feeds = { "a": [[1, 3, 2, NaN, -0], [5], "float64"], "b": [[2, 3, 1, 1, 0], [5], "float64"] };
+    for (const [op, toA, toB] of [["maximum", [0, 1, 3, 2, 2.5], [1, 1, 0, 2, 2.5]], ["minimum", [1, 1, 0, 2, 2.5], [0, 1, 3, 2, 2.5]]]) {
+        const [gradientA, gradientB] = gradients(graph, ops, loss(op), [a, b]);
+        const [resultA, resultB] = await evaluate(graph, [gradientA, gradientB], { feeds });
+        assert.deepEqual(resultA.values, toA, op);
+        assert.deepEqual(resultB.values, toB, op);
+    }
+});
+
 test("select and greater", async () => {
     await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.select(ops.greater(a, b), ops.mul(a, a), ops.mul(b, 3))));
     // A leaky relu, with a scalar branch.
@@ -103,6 +128,25 @@ test("matmul", async () => {
         const product = ops.matmul(a, b);
         return ops.reduceSum(ops.mul(product, product));
     });
+});
+
+test("matmul of a matrix applied to the last axis, and of batches of matrices", async () => {
+    const numbers = (count, seed) => Array.from({ "length": count }, (_, index) => Math.round(Math.sin(seed + index * 1.7) * 200) / 100);
+    const squared = (ops, value) => ops.reduceSum(ops.mul(value, value));
+    const product = (ops, a, b) => squared(ops, ops.matmul(a, b));
+    const sequence = numbers(12, 1);
+    const matrix = numbers(6, 2);
+    // A matrix applied to the last axis: constant leading dimensions, the batch dimension first,
+    // and the batch dimension in the middle (moved to the front for the gradient of the matrix).
+    await checkGradients([[sequence, [2, 2, 3]], [matrix, [3, 2]]], product);
+    await checkGradients([[sequence, [2, 2, 3], [BATCH, 2, 3]], [matrix, [3, 2]]], product);
+    await checkGradients([[sequence, [2, 2, 3], [2, BATCH, 3]], [matrix, [3, 2]]], product);
+    // The batch dimension as the inner one: [2, 3, batch] times [batch, 2].
+    await checkGradients([[sequence, [2, 3, 2], [2, 3, BATCH]], [numbers(4, 3), [2, 2], [BATCH, 2]]], product);
+    // Batches of products: with the batch dimension first, as rows, and as the inner one.
+    await checkGradients([[sequence, [2, 2, 3], [BATCH, 2, 3]], [numbers(12, 4), [2, 3, 2], [BATCH, 3, 2]]], product);
+    await checkGradients([[sequence, [2, 2, 3], [2, BATCH, 3]], [numbers(12, 5), [2, 3, 2]]], product);
+    await checkGradients([[sequence, [2, 2, 3], [2, 2, BATCH]], [numbers(18, 6), [2, 3, 3], [2, BATCH, 3]]], product);
 });
 
 test("reduceSum and reduceMean over chosen axes", async () => {

@@ -3,7 +3,7 @@
 // randomUniform()). The first pass also builds each layer, when its input shapes are known.
 
 import { getDType } from "../../core/dtype/index.js";
-import { BATCH } from "../../core/graph/batch.js";
+import { isBatch } from "../../core/graph/batch.js";
 import { SymbolicTensor } from "../../core/graph/graph.js";
 import { validateShape } from "../../core/graph/shape.js";
 import { requireSeed } from "../../core/random.js";
@@ -95,7 +95,7 @@ export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, 
             originalState.built = true;
             taken.push(originalState);
             try {
-                state.original.build(layerInputs.map((input) => input.shape.filter((dimension) => dimension !== BATCH)));
+                state.original.build(layerInputs.map((input) => input.shape.filter((dimension) => !isBatch(dimension))));
             } finally {
                 originalState.building = null;
             }

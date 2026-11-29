@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
+import { optimizerFromSettings, optimizerSettings } from "../src/optimizers/index.js";
 import { assertClose } from "./helpers.js";
 
 const { Tensor, Dataset } = gw.data;
@@ -65,7 +66,7 @@ function makeDataset() {
     return dataset;
 }
 
-function makeModel({ learningRate = 0.01, dtype = "float32", metrics = [new gw.metrics.PSNR()] } = {}) {
+function makeModel({ learningRate = 0.01, dtype = "float32", metrics = [new gw.metrics.PSNR()], optimizer = new gw.optimizers.Adam({ learningRate }) } = {}) {
     const input = new Input({ "shape": [4], "name": "in" });
     const hidden = new Dense({ "units": 6, "activation": "relu", "name": "hidden", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 3 }) }).connect(input);
     const narrow = new NarrowDense({ "name": "narrow", dtype }).connect(hidden);
@@ -74,7 +75,7 @@ function makeModel({ learningRate = 0.01, dtype = "float32", metrics = [new gw.m
         "outputs": [narrow],
         "losses": [new gw.losses.MeanSquaredError()],
         metrics,
-        "optimizer": new gw.optimizers.Adam({ learningRate })
+        optimizer
     });
 }
 
@@ -162,6 +163,59 @@ test("a checkpoint resumes training exactly where it stopped", async () => {
         // The shuffled order, Adam's state and the step count all continue.
         assert.deepEqual(await resumed.fit(dataset, { "epochs": 2 }), history.slice(2));
         assert.deepEqual(await predictValues(resumed, PROBE), await predictValues(whole, PROBE));
+        await whole.dispose();
+        await resumed.dispose();
+    }
+});
+
+test("AdamW is saved as its settings, weight decay included, and created again from them", () => {
+    const options = { "learningRate": 0.02, "clipNorm": 2, "beta1": 0.8, "beta2": 0.99, "epsilon": 1e-6, "weightDecay": 0.1 };
+    const settings = optimizerSettings(new gw.optimizers.AdamW(options));
+    assert.deepEqual(settings, { "type": "adamw", ...options });
+    assert.deepEqual(optimizerSettings(new gw.optimizers.AdamW()), { "type": "adamw", "learningRate": 0.001, "beta1": 0.9, "beta2": 0.999, "epsilon": 1e-7, "weightDecay": 0.004 });
+    // As a file holds them: JSON.
+    const again = optimizerFromSettings(JSON.parse(JSON.stringify(settings)));
+    assert.ok(again instanceof gw.optimizers.AdamW);
+    assert.deepEqual(optimizerSettings(again), settings);
+    // Settings from a file are checked as the options are.
+    assert.throws(() => optimizerFromSettings({ ...settings, "weightDecay": -1 }), /"weightDecay" must be a non-negative finite number/);
+    // A subclass of the user's own is not built in, even of AdamW: it is not saved.
+    class Mine extends gw.optimizers.AdamW {}
+    assert.equal(optimizerSettings(new Mine(options)), null);
+});
+
+test("an AdamW checkpoint resumes training exactly where it stopped, with its weight decay", async () => {
+    const dataset = makeDataset();
+    for (const schedule of [false, true]) {
+        const learningRate = schedule ? (step) => 0.02 / (1 + step / 10) : 0.01;
+        // float16 weights: the decay applies to their float32 masters, which the checkpoint holds.
+        const whole = await makeModel({ "dtype": "float16", "optimizer": new gw.optimizers.AdamW({ learningRate, "weightDecay": 0.05 }) });
+        let checkpoint = null;
+        const history = await whole.fit(dataset, {
+            "epochs": 4,
+            "callbacks": {
+                "onEpochEnd": async (epoch) => {
+                    if (epoch === 1) {
+                        checkpoint = await exportBytes(whole, { "optimizer": true });
+                    }
+                }
+            }
+        });
+        const { header } = splitFile(checkpoint);
+        assert.ok(header.variables.some((entry) => entry.role === "master" && entry.name === "narrow/weights"));
+        let resumed;
+        if (schedule) {
+            // A learning rate given as a function cannot be saved: the optimizer is given again.
+            assert.equal(header.optimizer, null);
+            resumed = await gw.model.load(checkpoint, { "optimizer": new gw.optimizers.AdamW({ learningRate, "weightDecay": 0.05 }) });
+        } else {
+            // Loading creates the AdamW the file describes.
+            assert.deepEqual(header.optimizer, { "type": "adamw", "learningRate": 0.01, "beta1": 0.9, "beta2": 0.999, "epsilon": 1e-7, "weightDecay": 0.05 });
+            resumed = await gw.model.load(checkpoint);
+        }
+        assert.deepEqual(await resumed.fit(dataset, { "epochs": 2 }), history.slice(2));
+        assert.deepEqual(await predictValues(resumed, PROBE), await predictValues(whole, PROBE));
+        assert.deepEqual(await predictValues(resumed, PROBE, { "weights": "master" }), await predictValues(whole, PROBE, { "weights": "master" }));
         await whole.dispose();
         await resumed.dispose();
     }

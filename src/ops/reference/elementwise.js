@@ -36,12 +36,16 @@ const multiplyWrapped = binary((a, b) => Math.imul(a, b));
 defineReferenceKernel("mul", (inputs, attrs, output) => (wrapsAt32Bits(output.dtype) ? multiplyWrapped : multiply)(inputs, attrs, output));
 defineReferenceKernel("div", binary((a, b) => a / b));
 defineReferenceKernel("greater", binary((a, b) => (a > b ? 1 : 0)));
+// NaN wins, and of two zeros +0 is the larger: what Math.max and Math.min do.
+defineReferenceKernel("maximum", binary(Math.max));
+defineReferenceKernel("minimum", binary(Math.min));
 
 defineReferenceKernel("neg", unary((x) => -x));
 defineReferenceKernel("abs", unary(Math.abs));
 defineReferenceKernel("sqrt", unary(Math.sqrt));
 defineReferenceKernel("exp", unary(Math.exp));
 defineReferenceKernel("log", unary(Math.log));
+defineReferenceKernel("tanh", unary(Math.tanh));
 
 // Written so that NaN stays NaN.
 defineReferenceKernel("relu", unary((x) => (x < 0 ? 0 : x)));

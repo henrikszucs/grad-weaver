@@ -5,6 +5,7 @@
 // gradient per input, or null where no gradient flows. It may use the op's inputs and outputs,
 // but nothing from inside the op.
 
+import { promote } from "../../core/dtype/index.js";
 import { broadcastShapes } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { arithmetic, real, unbroadcast } from "./rules.js";
@@ -73,6 +74,41 @@ defineOp({
     "grad": () => [null, null]
 });
 
+// The gradient of maximum and minimum: the input that was chosen gets all of it. Where neither
+// is chosen (the two tie, or one is NaN), each gets half, as elements that tie for reduceMax's
+// largest share its gradient.
+function chosenGradients(ops, a, b, g, aChosen, bChosen) {
+    const half = ops.mul(g, 0.5);
+    return [
+        unbroadcast(ops, ops.select(aChosen, g, ops.select(bChosen, 0, half)), a.shape),
+        unbroadcast(ops, ops.select(bChosen, g, ops.select(aChosen, 0, half)), b.shape)
+    ];
+}
+
+// The larger of two values, as Math.max finds it: NaN if either is NaN, and +0 rather than -0.
+// The result has the dtype the two promote to, so the larger of two bools is their "or".
+defineOp({
+    "name": "maximum",
+    "inputs": ["a", "b"],
+    "scalars": true,
+    "elementwise": true,
+    "shape": broadcast,
+    "dtype": ([a, b]) => promote(a, b),
+    "grad": (ops, [a, b], outputs, [g]) => chosenGradients(ops, a, b, g, ops.greater(a, b), ops.greater(b, a))
+});
+
+// The smaller of two values, as Math.min finds it: NaN if either is NaN, and -0 rather than +0.
+// The smaller of two bools is their "and".
+defineOp({
+    "name": "minimum",
+    "inputs": ["a", "b"],
+    "scalars": true,
+    "elementwise": true,
+    "shape": broadcast,
+    "dtype": ([a, b]) => promote(a, b),
+    "grad": (ops, [a, b], outputs, [g]) => chosenGradients(ops, a, b, g, ops.greater(b, a), ops.greater(a, b))
+});
+
 // --- One input --------------------------------------------------------------------------------
 
 // The dtype of the input, except that arithmetic on booleans counts them and gives int32.
@@ -136,6 +172,17 @@ defineOp({
     "shape": sameShape,
     "dtype": ([x]) => real(x),
     "grad": (ops, [x], outputs, [g]) => [ops.div(g, x)]
+});
+
+defineOp({
+    "name": "tanh",
+    "inputs": ["x"],
+    "elementwise": true,
+    "shape": sameShape,
+    "dtype": ([x]) => real(x),
+    // From the result: 1 - y^2, as (1 - y)(1 + y), which loses no digits where y is near 1 or -1
+    // and rounds no square to a narrow dtype.
+    "grad": (ops, inputs, [y], [g]) => [ops.mul(g, ops.mul(ops.sub(1, y), ops.add(1, y)))]
 });
 
 // Converts to another dtype. The gradient passes straight through. For a cast to a narrow

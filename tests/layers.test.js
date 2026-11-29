@@ -319,6 +319,21 @@ test("the new initializers: Ones, and RandomUniform within its range", () => {
     assert.throws(() => new gw.initializers.RandomUniform({ "max": Infinity }), /finite numbers/);
 });
 
+test("GlorotUniform: uniform within sqrt(6 / (fanIn + fanOut)), with the fans of dense and convolution kernels", () => {
+    const random = new Random(2, "glorot");
+    const glorot = new gw.initializers.GlorotUniform();
+    for (const [shape, fanIn, fanOut] of [[[30, 20], 30, 20], [[3, 3, 4, 8], 36, 72], [[10], 10, 10], [[], 1, 1]]) {
+        const values = Array.from(glorot.initialize(shape, random));
+        const limit = Math.sqrt(6 / (fanIn + fanOut));
+        assert.equal(values.length, shape.reduce((a, b) => a * b, 1));
+        assert.ok(values.every((value) => Math.abs(value) <= limit), `[${shape}] within ${limit}`);
+        if (values.length >= 100) {
+            assert.ok(Math.max(...values.map(Math.abs)) > limit * 0.9, `[${shape}] fills its range`);
+            assert.ok(Math.abs(values.reduce((a, b) => a + b) / values.length) < limit * 0.1, `[${shape}] centred on 0`);
+        }
+    }
+});
+
 test("the new layers name themselves after their type", () => {
     assert.match(new gw.layers.Dropout({ "rate": 0.5 }).name, /^dropout_\d+$/);
     assert.match(new gw.layers.BatchNormalization().name, /^batchNormalization_\d+$/);

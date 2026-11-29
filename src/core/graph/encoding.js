@@ -1,10 +1,27 @@
 // How a serialized graph (serialize.js) stores what JSON cannot hold exactly: raw bytes as
 // base64 text, which keeps NaN and -0; the values of a constant as its dtype stores them; and
-// BATCH as "batch".
+// the batch dimension as "batch", a multiple of it as "batch*4".
 
 import { getDType } from "../dtype/index.js";
-import { BATCH } from "./batch.js";
+import { BATCH, batchFactor, batchTimes, isBatch } from "./batch.js";
 import { sizeOf } from "./shape.js";
+
+// A dimension of a shape attribute as JSON holds it: the batch dimension and its multiples as text.
+function encodeDimension(item) {
+    if (!isBatch(item)) {
+        return item;
+    }
+    return item === BATCH ? "batch" : `batch*${batchFactor(item)}`;
+}
+
+// Anything but "batch" and "batch*<factor>" stays as it is, for the attribute's check to reject.
+function decodeDimension(item) {
+    if (item === "batch") {
+        return BATCH;
+    }
+    const factor = typeof item === "string" ? /^batch\*([1-9][0-9]*)$/.exec(item)?.[1] : undefined;
+    return factor === undefined ? item : batchTimes(Number(factor));
+}
 
 // Raw bytes <-> text, for constants and codebook levels. Exact for every value, including NaN
 // and -0, which JSON numbers cannot hold.
@@ -38,7 +55,7 @@ export function encodeAttribute(value, attrs) {
         return { "bytes": bytesToText(packed ? packed.encode(value) : arrayBytes(value)) };
     }
     if (Array.isArray(value)) {
-        return value.map((item) => (item === BATCH ? "batch" : item));
+        return value.map(encodeDimension);
     }
     return value;
 }
@@ -65,7 +82,7 @@ export function decodeAttribute(value, spec, attrs) {
         return new array(bytes.buffer, 0, bytes.length / array.BYTES_PER_ELEMENT);
     }
     if (Array.isArray(value)) {
-        return value.map((item) => (item === "batch" ? BATCH : item));
+        return value.map(decodeDimension);
     }
     return value;
 }

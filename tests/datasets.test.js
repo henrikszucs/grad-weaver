@@ -344,3 +344,65 @@ test("a network learns MNIST on the CPU and, where there is one, on the GPU, wit
         assert.ok(Math.abs(onGpu - cpu) <= 0.02, `accuracy on the CPU ${cpu}, on the GPU ${onGpu}`);
     }
 });
+
+// A Transformer block on Tiny Shakespeare, briefly: 1,200 windows of 32 characters for one epoch
+// (38 steps). Guessing gives a loss of log(65) = 4.17, knowing how common each character is
+// 3.31, and knowing which character follows which 2.45; the block reaches about 2.86 on later
+// scenes, so it learned more than how common characters are. Returns that loss.
+async function trainShakespeare(resources) {
+    const { text } = await load("tiny-shakespeare", { "download": false });
+    const characters = [...new Set(text)].sort();
+    const numberOf = new Map(characters.map((character, index) => [character, index]));
+    const context = 32;
+    const windowAt = (start) => {
+        const answers = new Float32Array(context * characters.length);
+        for (let position = 0; position < context; position++) {
+            answers[position * characters.length + numberOf.get(text[start + position + 1])] = 1;
+        }
+        return {
+            "x": new gw.data.Tensor(Array.from(text.slice(start, start + context), (character) => numberOf.get(character)), [context], { "dtype": "int32" }),
+            "y": new gw.data.Tensor(answers, [context, characters.length])
+        };
+    };
+    const split = Math.floor(text.length * 0.9);
+    const training = new gw.data.Dataset(async (start) => windowAt(start), { "batch": 32, "shuffle": true, "seed": 1 });
+    const later = new gw.data.Dataset(async (start) => windowAt(start), { "batch": 100 });
+    for (let i = 0; i < 1200; i++) {
+        training.add((i * 7919 * 113) % (split - context - 1));
+    }
+    for (let i = 0; i < 200; i++) {
+        later.add(split + (i * 7919) % (text.length - split - context - 1));
+    }
+    const input = new gw.layers.Input({ "shape": [context], "dtype": "int32" });
+    const embedded = new gw.layers.PositionEmbedding().connect(new gw.layers.Embedding({ "inputDim": characters.length, "outputDim": 32 }).connect(input));
+    const attended = new gw.layers.MultiHeadAttention({ "heads": 4, "keyDim": 8, "causal": true }).connect(new gw.layers.LayerNormalization().connect(embedded));
+    const block = new gw.layers.Add().connect(embedded, attended);
+    const hidden = new gw.layers.Dense({ "units": 128, "activation": "relu" }).connect(new gw.layers.LayerNormalization().connect(block));
+    const scores = new gw.layers.Dense({ "units": characters.length }).connect(new gw.layers.Add().connect(block, new gw.layers.Dense({ "units": 32 }).connect(hidden)));
+    const model = await gw.model.create({
+        "inputs": [input],
+        "outputs": [scores],
+        "losses": [new gw.losses.SoftmaxCrossEntropy()],
+        "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.01 }),
+        resources
+    });
+    await model.fit(training, { "epochs": 1 });
+    const { losses } = await model.evaluate(later);
+    await model.dispose();
+    return losses[0];
+}
+
+test("a Transformer block learns Tiny Shakespeare on the CPU and, where there is one, on the GPU, alike", { "skip": await skipUnless("tiny-shakespeare") }, async () => {
+    const cpu = await trainShakespeare(undefined);
+    assert.ok(cpu < 3.1, `loss on the CPU ${cpu}`);
+    // A resource of its own: this test can start after the one the other tests share is removed.
+    if (await gw.backend.isAvailable("webgpu")) {
+        const resource = await gw.backend.addResource({ "backend": "webgpu" });
+        try {
+            const onGpu = await trainShakespeare([resource]);
+            assert.ok(Math.abs(onGpu - cpu) <= 0.05, `loss on the CPU ${cpu}, on the GPU ${onGpu}`);
+        } finally {
+            await gw.backend.removeResource(resource);
+        }
+    }
+});

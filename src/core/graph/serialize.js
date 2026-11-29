@@ -13,7 +13,10 @@ import { Graph } from "./graph.js";
 // Raise when the meaning of the data changes. Format 2: constants of packed dtypes are stored
 // as their packed codes, and codebook levels as float32 bytes. Format 3: a variable has a
 // `masterDType`, what it is kept in (master weights), next to `dtype`, what it is used in.
-export const GRAPH_FORMAT = 3;
+// Format 4: a shape may hold a multiple of the batch dimension, "batch*4". Format 3 is format 4
+// without those, so both are read.
+export const GRAPH_FORMAT = 4;
+const READABLE_FORMATS = [3, 4];
 
 /**
  * The graph as plain data:
@@ -85,8 +88,8 @@ export function pruneGraphData(data, roots) {
  * Variables come back without initial values; their values are loaded separately.
  */
 export function deserializeGraph(data) {
-    if (data === null || typeof data !== "object" || data.format !== GRAPH_FORMAT) {
-        throw new Error(`Unknown graph format ${String(data?.format)}; this version reads format ${GRAPH_FORMAT}.`);
+    if (data === null || typeof data !== "object" || !READABLE_FORMATS.includes(data.format)) {
+        throw new Error(`Unknown graph format ${String(data?.format)}; this version reads formats ${READABLE_FORMATS.join(" and ")}.`);
     }
     defineCodebooks(data.dtypes ?? []);
     const graph = new Graph();

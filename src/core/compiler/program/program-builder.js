@@ -4,7 +4,7 @@
 // two instructions with the same op, version, attributes and inputs are one instruction.
 
 import { getOp } from "../../../ops/registry.js";
-import { BATCH } from "../../graph/batch.js";
+import { batchFactor, isBatch } from "../../graph/batch.js";
 import { sameShape } from "../../graph/shape.js";
 
 const formatNumber = (value) => (Object.is(value, -0) ? "-0" : String(value));
@@ -13,7 +13,7 @@ const formatNumber = (value) => (Object.is(value, -0) ? "-0" : String(value));
 function attributeKey(attrs) {
     return Object.keys(attrs).sort().map((name) => {
         const value = attrs[name];
-        const text = Array.isArray(value) ? `[${value.map((item) => (item === BATCH ? "B" : item)).join(",")}]` : String(value);
+        const text = Array.isArray(value) ? `[${value.map((item) => (isBatch(item) ? `B${batchFactor(item)}` : item)).join(",")}]` : String(value);
         return `${name}=${text}`;
     }).join(";");
 }

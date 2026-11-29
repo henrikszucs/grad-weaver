@@ -1,7 +1,7 @@
 // Dtype rules and gradient helpers shared by op definitions.
 
 import { getDType, promote } from "../../core/dtype/index.js";
-import { BATCH } from "../../core/graph/batch.js";
+import { isBatch } from "../../core/graph/batch.js";
 import { normalizeAxes, sameShape } from "../../core/graph/shape.js";
 
 // Result of arithmetic on two dtypes. Arithmetic on booleans counts them, so it gives int32.
@@ -64,7 +64,7 @@ export function reducedCount(ops, x, axes, dtype) {
     let count = 1;
     let batchAxis = -1;
     for (const axis of normalizeAxes(axes, x.shape.length)) {
-        if (x.shape[axis] === BATCH) {
+        if (isBatch(x.shape[axis])) {
             batchAxis = axis;
         } else {
             count *= x.shape[axis];

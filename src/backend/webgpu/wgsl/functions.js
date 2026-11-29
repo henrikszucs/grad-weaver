@@ -1,6 +1,6 @@
 // Fixed helper functions in WGSL, which a Shader adds once where it uses them: a float converted
-// to a 32-bit integer as a typed array does it, max as Math.max finds it, sigmoid, and the
-// rounding of quantize's codes.
+// to a 32-bit integer as a typed array does it, max and min as Math.max and Math.min find them,
+// sigmoid, tanh, and the rounding of quantize's codes.
 
 // A float32 converted to a 32-bit integer as a typed array does it (ToUint32 in JavaScript):
 // rounded toward zero and wrapped modulo 2^32, with NaN and infinities as 0. Below 2^31 WGSL
@@ -39,6 +39,25 @@ export const MAX_F32 = [
     "}"
 ].join("\n");
 
+// The smaller of two floats as Math.min finds it: NaN if either is NaN, and -0 rather than +0
+// (the OR of the bits of two zeros). NaN is tested on the bits, as in maxF32.
+export const MIN_F32 = [
+    "fn minF32(a: f32, b: f32) -> f32 {",
+    "    let aBits = bitcast<u32>(a);",
+    "    let bBits = bitcast<u32>(b);",
+    "    if ((aBits & 0x7fffffffu) > 0x7f800000u) {",
+    "        return a;",
+    "    }",
+    "    if ((bBits & 0x7fffffffu) > 0x7f800000u) {",
+    "        return b;",
+    "    }",
+    "    if (a == b) {",
+    "        return bitcast<f32>(aBits | bBits);",
+    "    }",
+    "    return select(a, b, b < a);",
+    "}"
+].join("\n");
+
 // 1 / (1 + exp(-x)) as the decomposition of sigmoid writes it (ops/definitions/composite/softmax.js):
 // with exp(-|x|), which is at most 1, so that neither branch overflows.
 export const SIGMOID_F32 = [
@@ -46,6 +65,35 @@ export const SIGMOID_F32 = [
     "    let small = exp(-abs(x));",
     "    let sum = small + 1.0;",
     "    return select(small / sum, 1.0 / sum, x > 0.0);",
+    "}"
+].join("\n");
+
+// tanh(x) to within a unit or two in the last place, as Cephes' tanhf (S. L. Moshier) calculates
+// it: an odd polynomial below |x| = 0.625, 1 - 2 / (exp(2|x|) + 1) above. WGSL's own tanh is not
+// used: on some GPUs it is off by a hundred units in the last place, and some calculate it
+// through exp(), which overflows for large |x| and gives NaN. Beyond |x| = 15 (the bits
+// 0x41700000) float32's tanh is 1 or -1 (from about 9.01 on), which takes the sign of x; below
+// 2^-12 (0x39800000) it is x itself, -0 included. NaN stays NaN, tested on the bits, because
+// WGSL may assume that there is none.
+export const TANH_F32 = [
+    "fn tanhF32(x: f32) -> f32 {",
+    "    let bits = bitcast<u32>(x);",
+    "    let magnitude = bits & 0x7fffffffu;",
+    "    if (magnitude > 0x7f800000u || magnitude < 0x39800000u) {",
+    "        return x;",
+    "    }",
+    "    if (magnitude > 0x41700000u) {",
+    "        return bitcast<f32>((bits & 0x80000000u) | 0x3f800000u);",
+    "    }",
+    "    let a = bitcast<f32>(magnitude);",
+    "    var t: f32;",
+    "    if (a < 0.625) {",
+    "        let z = a * a;",
+    "        t = ((((-5.70498872745e-3 * z + 2.06390887954e-2) * z - 5.37397155531e-2) * z + 1.33314422036e-1) * z - 3.33332819422e-1) * z * a + a;",
+    "    } else {",
+    "        t = 1.0 - 2.0 / (exp(a + a) + 1.0);",
+    "    }",
+    "    return bitcast<f32>((bits & 0x80000000u) | bitcast<u32>(t));",
     "}"
 ].join("\n");
 

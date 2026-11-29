@@ -75,8 +75,16 @@ export class Adam extends Optimizer {
             // a read gives what is kept: for a narrow variable with master weights, its float32
             // master, so that small updates add up instead of being rounded away.
             const current = ops.read(variable);
-            const updated = ops.sub(current.dtype === state ? current : ops.cast(current, state), change);
+            const weight = current.dtype === state ? current : ops.cast(current, state);
+            const updated = ops.sub(this.decayed(ops, weight, learningRate), change);
             ops.assign(variable, updated.dtype === current.dtype ? updated : ops.cast(updated, current.dtype));
         }
+    }
+
+    // The weight that the change is subtracted from. `weight` is in the dtype the update is
+    // calculated in, and `learningRate` is the step's float64 scalar. Adam emits no op here;
+    // AdamW decays the weight.
+    decayed(ops, weight, learningRate) {
+        return weight;
     }
 }
