@@ -8,7 +8,7 @@
 //
 // The dataset comes from the repository's datasets/ folder, which npm install fills (see
 // datasets/README.md); if it is missing, loadCifar10() downloads it (163 MB, a few minutes). On
-// a GPU it trains in about a minute. The CPU is much slower, so there it trains on fewer
+// a GPU it trains in about 20 seconds. The CPU is much slower, so there it trains on fewer
 // images, for fewer epochs.
 
 import gw from "gradweaver";

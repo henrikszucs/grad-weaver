@@ -158,8 +158,8 @@ async function compare(device, graph, step, feeds = {}, { tolerance = 1e-6, exac
 }
 
 // The kernels a step chose, by unit.
-function kernelsOf(device, graph, step, batch = 2) {
-    const executable = new Executable(graph, step, { "backend": "webgpu", device });
+function kernelsOf(device, graph, step, batch = 2, kernels = {}) {
+    const executable = new Executable(graph, step, { "backend": "webgpu", device, kernels });
     try {
         return executable.plan(batch);
     } finally {
@@ -560,9 +560,13 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides, 
     const geometries = [
         // height, width, kernel height and width, channels in and out, strides, padding
         [7, 7, 3, 3, 2, 4, [1, 1], "valid"], [7, 7, 3, 3, 2, 4, [1, 1], "same"], [8, 9, 3, 2, 3, 2, [2, 2], "same"],
-        [9, 8, 5, 5, 1, 3, [2, 3], "valid"], [6, 6, 2, 2, 4, 4, [2, 2], "valid"], [5, 6, 4, 4, 2, 1, [1, 2], "same"]
+        [9, 8, 5, 5, 1, 3, [2, 3], "valid"], [6, 6, 2, 2, 4, 4, [2, 2], "valid"], [5, 6, 4, 4, 2, 1, [1, 2], "same"],
+        // The kernel gradient's sum over 3 x 24 x 20 positions: three chunks of the tiled kernel.
+        [24, 20, 3, 3, 3, 5, [1, 1], "same"]
     ];
-    for (const target of [device, plain]) {
+    // The kernels that kernel selection prefers, and every other: forced.
+    const others = { "conv2d": "webgpu.conv2d.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.direct", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.direct" };
+    for (const [target, kernels] of [[device, {}], [plain, {}], [device, others]]) {
         for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of geometries) {
             const { graph, ops } = newGraph();
             const x = ops.input("x", [BATCH, height, width, inChannels]);
@@ -587,7 +591,7 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides, 
                 "gradient": [Array.from({ "length": resultSize }, () => random.normal()), [batch, ...result.shape.slice(1)]],
                 "ints": [Array.from({ "length": batch * height * width * inChannels }, () => random.below(2 ** 32) - 2 ** 31), [batch, height, width, inChannels], "int32"],
                 "intKernel": [Array.from({ "length": kernelHeight * kernelWidth * inChannels * outChannels }, () => random.below(2001) - 1000), [kernelHeight, kernelWidth, inChannels, outChannels], "int32"]
-            }, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4) });
+            }, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4), kernels });
         }
     }
 });
@@ -632,7 +636,7 @@ add("a convolutional network with pooling trains on the GPU as on the CPU", asyn
         agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `loss of epoch ${index}`);
     });
     const kernels = new Set(trained.model.plan().nodes.map((node) => node.kernel));
-    for (const name of ["webgpu.conv2dBias.direct", "webgpu.conv2dTranspose.direct", "webgpu.conv2dKernelGradient.direct", "webgpu.reduceMax.generated"]) {
+    for (const name of ["webgpu.conv2dBias.direct", "webgpu.conv2dTranspose.tiled", "webgpu.conv2dKernelGradient.tiled", "webgpu.reduceMax.generated"]) {
         check(kernels.has(name), `${name} runs on the GPU`);
     }
     await reference.model.dispose();
@@ -995,8 +999,10 @@ add("forcing a kernel that does not exist names the kernels of the GPU and of it
 add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they replace", async ({ device }) => {
     const random = new Random(18, "layers");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal());
-    for (const conv of [false, true]) {
+    // A Conv2D layer's op runs with the kernel that kernel selection prefers, and with the other.
+    for (const [conv, forced] of [[false, null], [true, null], [true, "webgpu.conv2dBias.tiled"]]) {
         for (const relu of [false, true]) {
+            const kernels = forced ? { "conv2dBias": forced } : {};
             const { graph, ops } = newGraph();
             // Computed on the GPU, as in a model.
             const x = ops.mul(ops.input("x", conv ? [BATCH, 6, 6, 3] : [BATCH, 20]), 1.5);
@@ -1008,10 +1014,10 @@ add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they
                 "x": conv ? [numbers(216), [2, 6, 6, 3]] : [numbers(40), [2, 20]],
                 "kernel": conv ? [numbers(135), [3, 3, 3, 5]] : [numbers(100), [20, 5]],
                 "bias": [numbers(5), [5]]
-            }, { "tolerance": 1e-5 });
-            const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
-            const fused = conv ? "webgpu.conv2dBias.direct" : "webgpu.dense.tiled";
-            check(kernels.includes(fused) && !kernels.some((name) => name.startsWith("webgpu.add")), `${fused}: ${kernels.join(", ")}`);
+            }, { "tolerance": 1e-5, kernels });
+            const chosen = kernelsOf(device, graph, { fetches }, 2, kernels).nodes.map((node) => node.kernel);
+            const fused = forced ?? (conv ? "webgpu.conv2dBias.direct" : "webgpu.dense.tiled");
+            check(chosen.includes(fused) && !chosen.some((name) => name.startsWith("webgpu.add")), `${fused}: ${chosen.join(", ")}`);
         }
     }
 });

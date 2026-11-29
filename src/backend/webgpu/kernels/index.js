@@ -7,7 +7,7 @@ import { normalizeAxis } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf, supports } from "../dtypes/index.js";
-import { broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, gatherRowsShader, matmulShader, normalizeGradShader, normalizeShader, randomUniformShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
+import { broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTiledShader, conv2dTransposeShader, conv2dTransposeTiledShader, gatherRowsShader, matmulShader, normalizeGradShader, normalizeShader, randomUniformShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
 import { canEmit, elementwiseShader } from "../wgsl/index.js";
 import { bindingOf, emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 
@@ -36,6 +36,17 @@ registerKernel({ "name": "webgpu.matmul.tiled", ...shaderKernel("matmul", matmul
 registerKernel({ "name": "webgpu.reduceSum.generated", ...shaderKernel("reduceSum", reduceShader) });
 registerKernel({ "name": "webgpu.reduceMean.generated", ...shaderKernel("reduceMean", reduceShader) });
 registerKernel({ "name": "webgpu.reduceMax.generated", ...shaderKernel("reduceMax", reduceShader) });
+// The convolutions as tiled products (shaders/conv-tiled.js) or directly (shaders/conv.js), the
+// faster preferred by cost (tests/bench/kernels.mjs measures them): the gradients as products,
+// many times faster; the forward convolution directly, whose invocations of one position share
+// every load of the image, which a tile of 16 x 16 does not beat yet. Both stay, to compare with
+// (compile.kernels) and for the tests.
+registerKernel({ "name": "webgpu.conv2d.tiled", ...shaderKernel("conv2d", conv2dTiledShader), "cost": () => 2 });
+registerKernel({ "name": "webgpu.conv2dTranspose.tiled", ...shaderKernel("conv2dTranspose", conv2dTransposeTiledShader), "cost": () => 0.5 });
+registerKernel({
+    "name": "webgpu.conv2dKernelGradient.tiled",
+    ...passesKernel("conv2dKernelGradient", conv2dKernelGradientTiledShader, { "dtypes": (dtype) => supports("conv2dKernelGradient", dtype), "cost": () => 0.5 })
+});
 registerKernel({ "name": "webgpu.conv2d.direct", ...shaderKernel("conv2d", conv2dShader) });
 registerKernel({ "name": "webgpu.conv2dTranspose.direct", ...shaderKernel("conv2dTranspose", conv2dTransposeShader) });
 registerKernel({ "name": "webgpu.conv2dKernelGradient.direct", ...shaderKernel("conv2dKernelGradient", conv2dKernelGradientShader) });
@@ -94,6 +105,7 @@ for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
 // A Dense or Conv2D layer as one op (ops/rewrites.js): the product with the bias and the
 // activation applied as each result is stored. float32 only; elsewhere no rewrite happens.
 registerKernel({ "name": "webgpu.dense.tiled", ...shaderKernel("dense", matmulShader), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.conv2dBias.tiled", ...shaderKernel("conv2dBias", conv2dTiledShader), "dtypes": ["float32"], "cost": () => 2 });
 registerKernel({ "name": "webgpu.conv2dBias.direct", ...shaderKernel("conv2dBias", conv2dShader), "dtypes": ["float32"] });
 
 // The product of two quantized matrices: the tiled matmul on int32 sums of the codes, rescaled.
