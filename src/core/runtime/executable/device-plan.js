@@ -8,7 +8,7 @@ import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { HOST } from "../../compiler/placement.js";
 import { getDType } from "../../dtype/index.js";
 import { resolveShape, sizeOf } from "../../graph/shape.js";
-import { finishPhases, planPhases, planTransfers } from "./device-phases.js";
+import { finishPhases, planPhases, planTransfers, turnEndOf } from "./device-phases.js";
 import { BufferPool, lastUses } from "./memory.js";
 import { describe, generatedStep, hostStep, kernelNode, outputsOf } from "./steps.js";
 
@@ -17,11 +17,11 @@ import { describe, generatedStep, hostStep, kernelNode, outputsOf } from "./step
  * - sides:     where each unit runs (sides.js)
  * - overrides: op -> kernel name, forced
  * - buffers:   collects the buffers that the plan allocates on the device
- * Returns { host, device, phases, assignPhase, variablesOnHost, variablesOnDevice,
+ * Returns { host, device, phases, assignPhase, endsTurn, variablesOnHost, variablesOnDevice,
  * deviceAssigns, hostAssigns, buffers, bytes, description }: a record per value on each side,
- * the phases with their steps and transfers, the phase of the assignments on the device, the
- * variables read on each side, the assignments on each side, the plan's device memory and its
- * size, and a line per unit for plan().
+ * the phases with their steps and transfers, the phase of the assignments on the device, where a
+ * run may end its turn early (turnEndOf()), the variables read on each side, the assignments on
+ * each side, the plan's device memory and its size, and a line per unit for plan().
  */
 export function buildDevicePlan(program, batch, sides, overrides, buffers) {
     const { values, instructions, fetches, assigns } = program;
@@ -165,5 +165,6 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
     });
 
     const assignPhase = finishPhases(phases, deviceAssigns);
-    return { host, "device": onDevice, phases, assignPhase, variablesOnHost, variablesOnDevice, deviceAssigns, hostAssigns, buffers, bytes, description };
+    const endsTurn = turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, "hostOnly": (index) => !device.canStore(values[index].dtype) });
+    return { host, "device": onDevice, phases, assignPhase, endsTurn, variablesOnHost, variablesOnDevice, deviceAssigns, hostAssigns, buffers, bytes, description };
 }

@@ -154,25 +154,22 @@ async function run(benchmark, samples, resource, steps) {
         "resources": [resource]
     });
     try {
-        const dataset = new gw.data.Dataset(async ({ x, y }) => ({
+        // The first steps compile kernels and plan memory, so they are a fit() of their own,
+        // which is not timed. Neither fit() has a callback after every batch, which would make
+        // each step wait for its loss before the next one starts (on a GPU, steps follow each
+        // other without waiting, as in a fit() without one).
+        const warmup = WARMUP * benchmark.batch;
+        const datasets = [0, 1].map(() => new gw.data.Dataset(async ({ x, y }) => ({
             "x": new gw.data.Tensor(x, samples.shape),
             "y": new gw.data.Tensor(y, [samples.outputs])
-        }), { "batch": benchmark.batch, "shuffle": true });
-        for (const sample of samples.train(steps * benchmark.batch)) {
-            dataset.add(sample);
-        }
-        // The time at the end of each step. Each step waits for the device to finish (its loss
-        // is read back), so the time between two steps is the whole step.
-        const times = [];
-        await model.fit(dataset, {
-            "epochs": 1,
-            "callbacks": {
-                "onBatchEnd": () => {
-                    times.push(performance.now());
-                }
-            }
+        }), { "batch": benchmark.batch, "shuffle": true }));
+        samples.train(steps * benchmark.batch).forEach((sample, index) => {
+            datasets[index < warmup ? 0 : 1].add(sample);
         });
-        const msPerStep = (times[times.length - 1] - times[WARMUP - 1]) / (times.length - WARMUP);
+        await model.fit(datasets[0], { "epochs": 1 });
+        const start = performance.now();
+        await model.fit(datasets[1], { "epochs": 1 });
+        const msPerStep = (performance.now() - start) / (steps - WARMUP);
         const peakMemory = model.plan().peakMemory;
 
         // How well it does on the test samples.

@@ -1,23 +1,17 @@
 // Runs a model's steps. A Runner holds the compiled steps (compile.js), the variables they read
 // and update, and the training counters, and runs a step, a prediction, or a pass over a
-// dataset: an epoch of training, or an evaluation. The Model (model.js) decides what runs when.
+// dataset (pass.js): an epoch of training, or an evaluation. The Model (model.js) decides what
+// runs when.
 
 import { getResource } from "../backend/registry.js";
 import { DeviceVariableStore, VariableStore } from "../core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../core/tensor.js";
 import { BATCHES } from "../data/dataset.js";
 import { ResourceLostError } from "../errors.js";
-import { batchesOf } from "./batches.js";
 import { LEARNING_RATE, RANDOM_STEP } from "./build/index.js";
 import { compileSteps } from "./compile.js";
 import { batchFeeds, describeFeedError } from "./feeds.js";
-
-// Gives timers and rendering a chance to run. Training steps are synchronous on the "js"
-// backend, so without this a long fit() would block the thread it runs on from start to end.
-// (On a GPU, each step waits for the device anyway.)
-const pause = typeof setImmediate === "function"
-    ? () => new Promise((resolve) => setImmediate(resolve))
-    : () => new Promise((resolve) => setTimeout(resolve, 0));
+import { runPass } from "./pass.js";
 
 export class Runner {
     #built;
@@ -34,7 +28,6 @@ export class Runner {
     #step = 0;
     // Training epochs so far, over all calls of fit(): what a shuffled dataset orders by.
     #epoch = 0;
-    #lastPause = 0;
 
     // Starts the variables from `built.initial` and the counters from `built.training`, if the
     // model was loaded (see the Model's constructor), and compiles the steps on `resource`.
@@ -118,85 +111,70 @@ export class Runner {
      *               made from it run at once (see CallQueue.callback())
      */
     async pass(dataset, { training = false, evaluation = this.#steps.evaluate, stopped, onBatchEnd, callback }) {
-        const { optimizer, inputNames, targetNames, metricVariables } = this.#built;
         const step = training ? this.#steps.train : evaluation;
-        const lossCount = (training ? this.#built.train : this.#built.evaluate).fetches.length;
         if (stopped()) {
             return null;
         }
-
         // Metrics describe one pass, so every pass counts them in accumulators of its own,
         // which start from zero. Passes can overlap: an evaluation started from a callback of
         // fit() and not awaited goes on while training does.
-        const variables = this.#variables.withOwn(metricVariables);
-
-        const sums = new Array(lossCount).fill(0);
-        let samples = 0;
-        let index = 0;
-        // The epoch number continues over calls of fit(), so that a shuffled dataset comes in
-        // a new order every epoch, not in the same orders for every call. On a GPU, the next
-        // batch is loaded while a step runs (batches.js).
-        const batches = batchesOf(dataset[BATCHES](training ? this.#epoch : 0), this.#device.hostMemory === false);
+        const variables = this.#variables.withOwn(this.#built.metricVariables);
         try {
-            for (;;) {
-                const batch = await batches.next();
-                if (batch === null) {
-                    break;
-                }
-                // Checked before every step, also the first: a signal that is aborted already
-                // must not train. A pass whose steps have all run is complete.
-                if (stopped()) {
-                    batch.dispose();
-                    return null;
-                }
-                let learningRate = null;
-                let losses;
-                try {
-                    const feeds = batchFeeds(batch, inputNames, targetNames);
-                    if (training) {
-                        learningRate = new Tensor([optimizer.learningRateAt(this.#step)], [], { "dtype": "float64" });
-                        feeds[LEARNING_RATE] = learningRate;
-                    }
-                    const running = this.#run(step, { feeds, variables });
-                    batches.ahead();
-                    losses = valuesOf(await running);
-                } catch (error) {
-                    throw describeFeedError(error);
-                } finally {
-                    learningRate?.dispose();
-                    batch.dispose();
-                }
-                if (training) {
-                    this.#step++;
-                    this.#lastBatch = batch.size;
-                }
-                losses.forEach((sum, position) => {
-                    sums[position] += sum;
-                });
-                samples += batch.size;
-
-                if (onBatchEnd) {
-                    await callback(onBatchEnd, index, {
-                        "losses": losses.map((sum) => sum / batch.size),
-                        "metrics": await this.#metrics(variables)
-                    });
-                }
-                index++;
-                // Give control back to the event loop now and then.
-                if (Date.now() - this.#lastPause > 16) {
-                    await pause();
-                    this.#lastPause = Date.now();
-                }
-            }
-            if (samples === 0) {
-                throw new Error("The dataset produced no batches. Add data definitions with dataset.add(), and check \"dropRemainder\".");
-            }
-            return { "losses": sums.map((sum) => sum / samples), "metrics": await this.#metrics(variables) };
+            // The epoch number continues over calls of fit(), so that a shuffled dataset comes
+            // in a new order every epoch, not in the same orders for every call.
+            return await runPass(dataset[BATCHES](training ? this.#epoch : 0), {
+                "lossCount": (training ? this.#built.train : this.#built.evaluate).fetches.length,
+                "device": this.#device.hostMemory === false,
+                "start": (batch) => this.#start(step, batch, variables, training),
+                "metrics": () => this.#metrics(variables),
+                stopped,
+                onBatchEnd,
+                callback
+            });
         } finally {
             // The pass's own accumulators: device memory on a GPU.
             variables.dispose();
-            await batches.close();
         }
+    }
+
+    // Starts a step on a batch, and takes the batch: { losses, size, failed } for runPass(), the
+    // batch freed once the step has run. A training step is counted when it starts, so that the
+    // next one, which may start before its losses are read, has the next learning rate and
+    // random numbers; a step that fails gives its count back.
+    #start(step, batch, variables, training) {
+        let learningRate = null;
+        const free = () => {
+            learningRate?.dispose();
+            batch.dispose();
+        };
+        let running;
+        try {
+            const feeds = batchFeeds(batch, this.#built.inputNames, this.#built.targetNames);
+            if (training) {
+                learningRate = new Tensor([this.#built.optimizer.learningRateAt(this.#step)], [], { "dtype": "float64" });
+                feeds[LEARNING_RATE] = learningRate;
+            }
+            running = this.#run(step, { feeds, variables });
+        } catch (error) {
+            free();
+            throw describeFeedError(error);
+        }
+        if (training) {
+            this.#step++;
+            this.#lastBatch = batch.size;
+        }
+        const started = { "size": batch.size, "failed": false };
+        started.losses = running.then(valuesOf).catch((error) => {
+            started.failed = true;
+            if (training) {
+                this.#step--;
+            }
+            throw describeFeedError(error);
+        }).finally(free);
+        // Handled here as well, so that a step failing while the next one starts is no unhandled
+        // rejection: the pass throws its error where it reads its losses.
+        started.losses.catch(() => {});
+        return started;
     }
 
     // Frees the compiled steps and the variables. The runner cannot be used afterwards.

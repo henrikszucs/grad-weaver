@@ -111,3 +111,55 @@ export function finishPhases(phases, deviceAssigns) {
     });
     return assignPhase;
 }
+
+/**
+ * Where a run of the plan may end its turn on the device early (see inTurn() in device-run.js):
+ * at the submit of the plan's one phase that sends work, if the host work after it reads only
+ * values read back at that submit, values that host work computes, constants, and variables
+ * that only the host holds and only that host work reads (a metric's float64 sums), which the
+ * run then reads after the submit. A variable that host work after the submit gives a new value
+ * must be such a variable. The next step may then run up to its own submit, which changes
+ * inputs, the other variables and the values computed before it, while this one waits for its
+ * results; the host work after the submits of the two runs in their order.
+ * - variablesOnDevice: the variables read on the device
+ * - hostOnly(index):   true for a value that only the host can hold
+ * Returns null, or { phase, later, deferred }: the phase, the values whose host records the run
+ * sets after the submit, and the variables among them, which it reads then.
+ */
+export function turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, hostOnly }) {
+    const sending = phases.flatMap((phase, number) => (phase.sends ? [number] : []));
+    if (sending.length !== 1) {
+        return null;
+    }
+    const [phase] = sending;
+    // The values read up to the submit, on either side.
+    const early = new Set(variablesOnDevice);
+    for (const unit of units) {
+        if (phaseOf.get(unit) <= phase) {
+            unit.inputs.forEach((input) => early.add(input));
+        }
+    }
+    const later = new Set(phases[phase].downloads);
+    const deferred = new Set();
+    for (const unit of units) {
+        if (phaseOf.get(unit) <= phase) {
+            continue;
+        }
+        for (const input of unit.inputs) {
+            if (later.has(input) || origin[input] === "constant") {
+                continue;
+            }
+            if (origin[input] !== "variable" || early.has(input) || !hostOnly(input)) {
+                return null;
+            }
+            deferred.add(input);
+            later.add(input);
+        }
+        outputsOf(unit).forEach((output) => later.add(output));
+    }
+    const readEarly = (name) => values.some((value, index) => value.kind === "variable" && value.name === name && early.has(index));
+    if (hostAssigns.some(({ variable, index }) => later.has(index) && readEarly(variable))) {
+        return null;
+    }
+    return { phase, later, deferred };
+}

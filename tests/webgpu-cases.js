@@ -1753,6 +1753,78 @@ add("on the GPU the next batch loads while a step runs, and a pass that ends ear
     check(after.tensors === before.tensors && after.bytes.host === before.bytes.host, `${after.tensors - before.tensors} tensors left behind`);
 });
 
+add("without a callback after every batch, steps follow each other on the GPU, with the same results", async () => {
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    // Counts the steps in flight: sent to the device, their results not read back yet.
+    const device = getResource(gpu).device;
+    const submit = device.submit.bind(device);
+    let inFlight = 0;
+    let most = 0;
+    device.submit = async () => {
+        inFlight++;
+        most = Math.max(most, inFlight);
+        try {
+            return await submit();
+        } finally {
+            inFlight--;
+        }
+    };
+    const random = new Random(42, "overlap");
+    const samples = Array.from({ "length": 64 }, () => Array.from({ "length": 16 }, () => random.uniform()));
+    // A model trained on the first `batches` batches of `samples`; batch `bad` has data that does
+    // not fit the model. Resolves to { history, error, inFlight, predicted }.
+    const train = async ({ callbacks = {}, narrow = null, batches = 8, epochs = 2, bad = -1 } = {}) => {
+        const input = new gw.layers.Input({ "shape": [16] });
+        let last = new gw.layers.Dense({ "units": 32, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
+        if (narrow) {
+            last = new NarrowDense({ "name": "narrow", "dtype": narrow }).connect(last);
+        }
+        const output = new gw.layers.Dense({ "units": 4, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(last);
+        // A metric sums each batch into a float64 variable on the host, after the step's turn.
+        const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "metrics": [new gw.metrics.MeanAbsoluteError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }), "resources": [gpu] });
+        const dataset = new gw.data.Dataset(async (index) => ({
+            "x": new Tensor(Math.floor(index / 8) === bad ? [...samples[index], 0] : samples[index], [Math.floor(index / 8) === bad ? 17 : 16]),
+            "y": new Tensor(samples[index].slice(0, 4), [4])
+        }), { "batch": 8 });
+        dataset.add(...samples.slice(0, batches * 8).map((_, index) => index));
+        most = 0;
+        let history = null;
+        let error = null;
+        try {
+            history = await model.fit(dataset, { epochs, callbacks });
+        } catch (failure) {
+            error = failure;
+        }
+        const steps = most;
+        const probe = new Tensor(samples.slice(0, 4).flat(), [4, 16]);
+        const predicted = await model.predict(probe);
+        const values = Array.from(await predicted.data());
+        predicted.dispose();
+        probe.dispose();
+        await model.dispose();
+        return { history, error, "inFlight": steps, "predicted": values };
+    };
+    try {
+        // Two steps in flight without a callback, one with: the same losses, metrics and weights.
+        const following = await train();
+        const waiting = await train({ "callbacks": { "onBatchEnd": () => {} } });
+        check(following.inFlight === 2 && waiting.inFlight === 1, `steps in flight: ${following.inFlight} and ${waiting.inFlight}`);
+        same(following.history, waiting.history, "losses");
+        same(following.predicted, waiting.predicted, "predictions");
+        // A step that sends work to the device twice (a float64 layer between two of the GPU)
+        // keeps its turn until its results are read back.
+        const twice = await train({ "narrow": "float64" });
+        check(twice.inFlight === 1, `steps in flight with a float64 layer: ${twice.inFlight}`);
+        // A batch whose data does not fit stops fit() there, before a later batch trains: the
+        // weights are those of the batches before it.
+        const stopped = await train({ "bad": 3 });
+        check(stopped.error?.message.includes("Model input"), `the fit's error: ${stopped.error?.message}`);
+        same(stopped.predicted, (await train({ "batches": 3, "epochs": 1 })).predicted, "predictions after the batches before the bad one");
+    } finally {
+        await gw.backend.removeResource(gpu);
+    }
+});
+
 add("removing the GPU resource during fit() stops it with ResourceLostError", async () => {
     const gpu = await gw.backend.addResource({ "backend": "webgpu" });
     let removed = false;

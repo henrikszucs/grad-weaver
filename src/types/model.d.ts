@@ -101,7 +101,10 @@ export namespace model {
          * except while `fit` waits for a callback: then they run at once, so a callback can
          * `evaluate`, `predict` or `dispose` (which stops the training like the signal).
          *
-         * `onBatchEnd` gets the losses of that batch, and the metrics of the epoch so far.
+         * `onBatchEnd` gets the losses of that batch, and the metrics of the epoch so far,
+         * and sees the model as that batch left it. On a GPU it therefore makes every step wait
+         * for its results before the next one starts; without it, a step's work reaches the GPU
+         * while the losses of the step before are read back, which trains faster.
          */
         callbacks?: {
             onEpochEnd?: (epoch: number, logs: Logs) => void | Promise<void>;

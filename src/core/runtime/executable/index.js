@@ -114,7 +114,7 @@ export class Executable {
      */
     run({ feeds = {}, variables = null } = {}) {
         if (!this.#sides.hostMemory) {
-            return inTurn(this.#device, () => this.#runOnDevice(feeds, variables));
+            return inTurn(this.#device, (release) => this.#runOnDevice(feeds, variables, release));
         }
         this.#requireLive();
         this.#requireInputs(feeds);
@@ -138,13 +138,14 @@ export class Executable {
         this.#disposed = true;
     }
 
-    // On a device with memory of its own, once the step's turn has come (see inTurn()).
-    #runOnDevice(feeds, variables) {
+    // On a device with memory of its own, once the step's turn has come (see inTurn()), which
+    // the run may end early with release().
+    #runOnDevice(feeds, variables, release) {
         this.#requireLive();
         this.#requireInputs(feeds);
         const fed = deviceFeeds(this.#program, feeds, variables);
         const plan = this.#plans.prepare(batchSize(this.#graph, feeds));
-        return runDevicePlan(plan, this.#program, fed, variables, this.#device);
+        return runDevicePlan(plan, this.#program, fed, variables, this.#device, release);
     }
 
     #requireLive() {
