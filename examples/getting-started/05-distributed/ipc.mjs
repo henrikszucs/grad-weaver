@@ -1,4 +1,5 @@
-// Mock-up: this shows the planned API. The library is not implemented yet, so it does not run.
+// Mock-up: this shows planned API. Channels, offerResources() and the "remote" backend are not
+// implemented yet, so it does not run.
 //
 // A Channel over a custom transport: Node's IPC between a parent and a child process.
 // The same file runs as both. The child owns the GPU; the parent trains on it.

@@ -1,4 +1,5 @@
-// Mock-up: this shows the planned API. The library is not implemented yet, so it does not run.
+// Mock-up: this shows planned API. Channels, offerResources() and the "remote" backend are not
+// implemented yet, so it does not run.
 //
 // Run this on the machine that trains, in Node or in a browser. It uses its own GPU together
 // with the GPU that gpu-machine.mjs offers.

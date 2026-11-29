@@ -1,6 +1,6 @@
 # Plan: Desktop GPU acceleration (CUDA / ROCm)
 
-**Status:** Proposed, nothing implemented yet
+**Status:** Phase 0 done; Phase 1 met in Chromium (Firefox and Safari not tested); Phase 2 works in Node on Windows with an NVIDIA GPU (AMD, Linux and the `device` option are open); Phases 1b, 3 and 4 are proposed. Each phase below has its own status.
 **Date:** 2026-11-27
 
 ## Goal
@@ -14,7 +14,7 @@ await gw.backend.addResource({ "id": "gpu0", "backend": "webgpu" });
 ## Constraints
 
 - Browsers cannot reach CUDA or ROCm. Native GPU APIs exist only in a desktop runtime (Node.js, Deno), so every native backend must be optional and must never end up in the browser bundle.
-- No backend exists yet, not even `"js"`. This plan therefore also defines what the core must provide before any GPU backend can be added ([Phase 0](#phase-0-core-prerequisites)).
+- When this plan was written, no backend existed, not even `"js"`, so it also defines what the core must provide before any GPU backend can be added ([Phase 0](#phase-0-core-prerequisites)). That core now exists.
 - The extension point already exists: `backend.addResource({id, backend})` registers a resource, and `model.create({resources})` binds a model to resources by id.
 
 ## Options considered

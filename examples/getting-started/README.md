@@ -1,6 +1,6 @@
 # Getting started
 
-The general usage of GradWeaver, one topic per file, in reading order. 01 to 03 and the platform examples run today: `npm run build`, then for example `node examples/getting-started/01-first-model.mjs`. 04 and 05 show API that is planned but not implemented yet, and say so in their first line.
+The general usage of GradWeaver, one topic per file, in reading order. 01 to 03 and the platform examples run today: `npm run build`, then for example `node examples/getting-started/01-first-model.mjs`. 04 and 05 show API that is planned but not implemented yet (several resources, the native GPU backends, remote peers), and their first lines say which parts.
 
 - [01-first-model.mjs](01-first-model.mjs): train, evaluate, predict
 - [02-custom-layers.mjs](02-custom-layers.mjs): custom activation, layers and loss; several inputs and outputs

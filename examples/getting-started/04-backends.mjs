@@ -1,4 +1,6 @@
-// Mock-up: this shows the planned API. The library is not implemented yet, so it does not run.
+// Mock-up: everything up to the last part works today, but the last part (two GPUs, the "cuda"
+// backend and its "device" option) is not implemented yet, and the dataset holds no samples, so
+// the file does not run as it is.
 //
 // Use the fastest backend that is available, train on two GPUs, look at what the compiler
 // chose, stop training early, and handle device errors.

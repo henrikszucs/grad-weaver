@@ -1,6 +1,6 @@
 # Plan: Core architecture (operations, backends, hardware-specific optimization)
 
-**Status:** Milestones 1 and 2 implemented; milestone 3 implemented for the `"js"` backend (the WebGPU parts are open); milestones 4 and later are proposed
+**Status:** Milestones 1, 2 and 7 implemented; milestone 3 implemented for the `"js"` backend, with the WebGPU backend working and a few parts open; milestone 4 implemented but for kernel dtype declarations; milestone 5 implemented for the native format (export to PyTorch is open); milestones 6, 8 and 9 are proposed. See [Milestones](#milestones).
 **Date:** 2026-11-27
 **Related:** [desktop-gpu-acceleration.md](desktop-gpu-acceleration.md). That plan's Phase 0 is designed in detail here; where the two differ, this plan takes precedence.
 

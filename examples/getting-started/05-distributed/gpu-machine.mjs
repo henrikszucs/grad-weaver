@@ -1,4 +1,5 @@
-// Mock-up: this shows the planned API. The library is not implemented yet, so it does not run.
+// Mock-up: this shows planned API. Channels, offerResources() and the "remote" backend are not
+// implemented yet, so it does not run.
 //
 // Run this in Node on the machine that has the GPU. It offers the GPU to whoever connects.
 // GradWeaver does no networking itself: this application opens the connection (here with the
