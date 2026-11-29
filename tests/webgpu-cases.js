@@ -485,6 +485,79 @@ add("matmul: a matrix applied to the last axis, batches of products, and a Dense
     check(kernels.includes("webgpu.dense.tiled"), `a Dense layer on a sequence is one kernel: ${kernels.join(", ")}`);
 });
 
+add("products with long sums split into chunks: matmul, dense and quantizedMatmul, as the interpreter", async ({ device }) => {
+    const random = new Random(35, "split");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const integers = (count, bits) => Array.from({ "length": count }, () => random.below(2 ** bits) - 2 ** (bits - 1));
+    const count = (shape) => shape.reduce((product, size) => product * size, 1);
+    const split = { "matmul": "webgpu.matmul.split", "dense": "webgpu.dense.split", "quantizedMatmul": "webgpu.quantizedMatmul.split" };
+    // Chunks of 80 terms and a shorter last one, with partial tiles on both sides; a batch of
+    // products; one chunk, which stores its results itself; an empty sum.
+    for (const [aShape, bShape] of [[[17, 300], [300, 5]], [[70, 1000], [1000, 40]], [[3, 33, 200], [3, 200, 40]], [[3, 5], [5, 2]], [[4, 0], [0, 3]]]) {
+        const { graph, ops } = newGraph();
+        await compare(device, graph, { "fetches": [ops.matmul(ops.input("a", aShape), ops.input("b", bShape))] }, {
+            "a": [numbers(count(aShape)), aShape],
+            "b": [numbers(count(bShape)), bShape]
+        }, { "tolerance": 1e-4, "kernels": split });
+    }
+    // int32 products, which wrap exactly in any order, and float16, summed in float32 and rounded once.
+    {
+        const { graph, ops } = newGraph();
+        const x = ops.mul(ops.input("x", [BATCH, 300]), 1.5);
+        const fetches = [
+            ops.matmul(ops.input("ints", [BATCH, 300], "int32"), ops.input("intKernel", [300, 3], "int32")),
+            ops.matmul(ops.cast(x, "float16"), ops.cast(ops.input("half", [300, 6]), "float16"))
+        ];
+        await compare(device, graph, { fetches }, {
+            "x": [numbers(5 * 300), [5, 300]],
+            "ints": [integers(5 * 300, 32), [5, 300], "int32"],
+            "intKernel": [integers(300 * 3, 32), [300, 3], "int32"],
+            "half": [numbers(300 * 6), [300, 6]]
+        }, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4), "kernels": split });
+    }
+    // A Dense layer (matmul is not forced, which would keep it out of the rewrite to dense), and
+    // products of codes.
+    {
+        const { graph, ops } = newGraph();
+        const x = ops.mul(ops.input("x", [BATCH, 300]), 1.5);
+        const fetches = [
+            ops.relu(ops.add(ops.matmul(x, ops.input("kernel", [300, 40])), ops.input("bias", [40]))),
+            ops.quantizedMatmul(ops.input("codes", [BATCH, 300], "int8"), ops.input("rows", [BATCH, 1]), ops.input("kernelCodes", [300, 19], "int4"), ops.input("columns", [19]))
+        ];
+        const kernels = { "dense": split.dense, "quantizedMatmul": split.quantizedMatmul };
+        await compare(device, graph, { fetches }, {
+            "x": [numbers(5 * 300), [5, 300]],
+            "kernel": [numbers(300 * 40), [300, 40]],
+            "bias": [numbers(40), [40]],
+            "codes": [integers(5 * 300, 8), [5, 300], "int8"],
+            "rows": [numbers(5), [5, 1]],
+            "kernelCodes": [integers(300 * 19, 4), [300, 19], "int4"],
+            "columns": [numbers(19), [19]]
+        }, { "tolerance": 1e-4, kernels });
+        const chosen = kernelsOf(device, graph, { fetches }, 5, kernels).nodes.map((node) => node.kernel);
+        check(Object.values(kernels).every((name) => chosen.includes(name)), `the split kernels: ${chosen.join(", ")}`);
+    }
+
+    // Kernel selection splits a long sum of few tiles, and keeps a short one in one pass.
+    for (const [inner, expected] of [[1024, "webgpu.matmul.split"], [128, "webgpu.matmul.tiled"]]) {
+        const { graph: product, ops: build } = newGraph();
+        const result = build.matmul(build.input("a", [64, inner]), build.input("b", [inner, 64]));
+        const kernels = kernelsOf(device, product, { "fetches": [result] }).nodes.map((node) => node.kernel);
+        check(kernels.includes(expected), `a sum of ${inner}: ${kernels.join(", ")}`);
+    }
+
+    // The partial sums of a split product take 8 MB at most, however wide the layer: here the
+    // kernel gradient of 128 channels to 128, on images of 16 x 16 at batch 128 (once 36 MB).
+    {
+        const { graph: wide, ops: build } = newGraph();
+        const images = [BATCH, 16, 16, 128];
+        const fetches = [build.conv2dKernelGradient(build.mul(build.input("x", images), 1), build.mul(build.input("g", images), 1), [3, 3], [1, 1], "same")];
+        const { peakMemory } = kernelsOf(device, wide, { fetches }, 128);
+        const values = 4 * (2 * 128 * 16 * 16 * 128 + 3 * 3 * 128 * 128);
+        check(peakMemory - values <= 2 ** 23, `${(peakMemory - values) / 2 ** 20} MB of partial sums`);
+    }
+});
+
 add("reductions: any axes, kept dimensions, short and long sums", async ({ device }) => {
     const random = new Random(4, "reduce");
     const { graph, ops } = newGraph();
@@ -562,7 +635,7 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides, 
         // height, width, kernel height and width, channels in and out, strides, padding
         [7, 7, 3, 3, 2, 4, [1, 1], "valid"], [7, 7, 3, 3, 2, 4, [1, 1], "same"], [8, 9, 3, 2, 3, 2, [2, 2], "same"],
         [9, 8, 5, 5, 1, 3, [2, 3], "valid"], [6, 6, 2, 2, 4, 4, [2, 2], "valid"], [5, 6, 4, 4, 2, 1, [1, 2], "same"],
-        // The kernel gradient's sum over 3 x 24 x 20 positions: three chunks of the tiled kernel.
+        // The kernel gradient's sum over 3 x 24 x 20 positions: two chunks of the tiled kernel.
         [24, 20, 3, 3, 3, 5, [1, 1], "same"]
     ];
     // Every kernel, forced, and those that kernel selection prefers (with 32-bit storage).

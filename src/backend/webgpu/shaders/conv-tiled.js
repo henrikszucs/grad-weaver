@@ -5,28 +5,21 @@
 // - conv2d (and conv2dBias): [positions, kernel elements of a patch] x [kernel elements, out]
 // - conv2dTranspose:         [positions of the image, (kernel row, column, out)] x [.., in]
 // - conv2dKernelGradient:    [(kernel row, column, in), positions] x [positions, out], whose
-//                            sum over the batch and every position is long: it is cut into
-//                            chunks that run side by side, and a second pass adds them up
+//                            sum over the batch and every position is long: a split product
+//                            (split-product.js), its chunks added up in a second pass
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
-import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { Shader, ZERO } from "../wgsl/index.js";
+import { splitProduct, splitting } from "./split-product.js";
 import { stored } from "./stored.js";
-import { blockingOf, TILE, tileCount, tiledProduct } from "./tiled.js";
+import { tiledProduct } from "./tiled.js";
 
-// The kernel gradient's sum over positions is cut into chunks of at least this many, and into
-// no more chunks than make this many workgroups in all: enough to fill a GPU, and a bound on the
-// scratch memory of the chunks' sums (one tile of results per workgroup, 1 KB in float32), however
-// large the images and the batch.
+// The kernel gradient's chunks each add up at least SHORTEST_CHUNK terms, whose loads unfold the
+// image, and make up to WORKGROUP_FACTOR times the device's parallelWorkgroups: its sums over the
+// batch and every position are long, and more chunks of them measure faster
+// (tests/bench/kernels.mjs).
 const SHORTEST_CHUNK = 512;
-const WORKGROUPS = 4096;
-
-// The chunks of a sum of K terms for a product of `tiles` tiles: { chunks, chunk }, the chunk a
-// multiple of TILE. The product takes the largest blocks, and gets its workgroups from chunks.
-function chunking(K, tiles) {
-    const wanted = Math.max(1, Math.min(Math.ceil(K / SHORTEST_CHUNK), Math.ceil(WORKGROUPS / tiles)));
-    const chunk = Math.max(TILE, Math.ceil(K / wanted / TILE) * TILE);
-    return { "chunks": Math.max(1, Math.ceil(K / chunk)), chunk };
-}
+const WORKGROUP_FACTOR = 4;
 
 // Strides and the padding before the first row and column of an image [height, width].
 function geometry(node, height, width, kernelSize) {
@@ -136,8 +129,7 @@ export function conv2dTransposeTiledShader(node, target) {
     return { "source": shader.source([...shader.buffers([x.dtype, kernel.dtype], [dtype]), "", ...lines]), workgroups, "count": M * channels };
 }
 
-// conv2dKernelGradient: the gradient of conv2d with respect to its kernel, in two passes: the
-// chunks of the sum into scratch memory, then the chunks of each element added up.
+// conv2dKernelGradient: the gradient of conv2d with respect to its kernel, a split product.
 export function conv2dKernelGradientTiledShader(node, target) {
     const shader = new Shader(target);
     const [x, gradient] = node.inputs;
@@ -150,16 +142,7 @@ export function conv2dKernelGradientTiledShader(node, target) {
     const M = kernelHeight * kernelWidth * inChannels;
     const N = outChannels;
     const K = batch * outHeight * outWidth;
-    const blocks = blockingOf(M, N, 1, 1);
-    const { chunks, chunk } = chunking(K, tileCount(M, N, blocks));
-    const declarations = [
-        `@group(0) @binding(0) var<storage, read> input0: array<${shader.layout(x.dtype).storage}>;`,
-        `@group(0) @binding(1) var<storage, read> input1: array<${shader.layout(gradient.dtype).storage}>;`,
-        `@group(0) @binding(2) var<storage, read_write> scratch: array<${type}>;`,
-        `@group(0) @binding(3) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`
-    ];
-    const uses = ["_ = arrayLength(&input0);", "_ = arrayLength(&input1);", "_ = arrayLength(&scratch);", "_ = arrayLength(&output0);"];
-    const product = tiledProduct({
+    const product = {
         M,
         N,
         K,
@@ -179,41 +162,7 @@ export function conv2dKernelGradientTiledShader(node, target) {
         "aAlongK": false,
         "loadB": [`let value = ${shader.load(`input1[k * ${N}u + n]`, gradient.dtype)};`, `return ${shader.widen("value", gradient.dtype, type)};`],
         "bAlongN": true,
-        chunks,
-        chunk,
-        blocks,
-        "store": [`scratch[(part * ${M}u + m) * ${N}u + n] = sum;`],
-        "maxWorkgroups": shader.maxWorkgroups
-    });
-    // The arrays are used in both passes, so that both have the same bindings.
-    const partial = [...declarations, "", ...product.lines];
-    const main = partial.findIndex((line) => line.startsWith("fn main("));
-    partial.splice(main + 1, 0, ...uses.map((line) => `    ${line}`));
-    const count = M * N;
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
-    const combined = [
-        ...declarations,
-        "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        ...uses.map((line) => `    ${line}`),
-        `    let index = id.x + id.y * ${grid.stride}u;`,
-        `    if (index >= ${count}u) {`,
-        "        return;",
-        "    }",
-        `    var sum = ${ZERO[type]};`,
-        `    for (var part = 0u; part < ${chunks}u; part++) {`,
-        `        sum += scratch[part * ${count}u + index];`,
-        "    }",
-        `    output0[index] = ${shader.store(shader.round("sum", dtype), dtype)};`,
-        "}"
-    ];
-    return {
-        "passes": [
-            { "source": shader.source(partial), "workgroups": product.workgroups, "count": count * chunks },
-            { "source": shader.source(combined), "workgroups": grid.workgroups, count }
-        ],
-        "scratch": 4 * Math.max(count * chunks, 1)
+        ...splitting(M, N, K, 1, { "workgroups": WORKGROUP_FACTOR * shader.parallelWorkgroups, "shortest": SHORTEST_CHUNK })
     };
+    return splitProduct(shader, [x.dtype, gradient.dtype], dtype, product, [`output0[m * ${N}u + n] = ${shader.store(shader.round("sum", dtype), dtype)};`]);
 }
-

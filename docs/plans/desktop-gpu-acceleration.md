@@ -108,7 +108,7 @@ One operation-level test suite, using `node:test`, runs against every available 
 ## Phase 1: WebGPU backend in the browser
 
 - Build the kernel generator first (kernel IR, element-wise fusion) with a WGSL emitter. It supplies the kernels for element-wise ops, reductions and fused chains. See [core-architecture.md](core-architecture.md#generated-and-hand-tuned-kernels).
-- Hand-tune WGSL kernels for the heavy ops: `matmul` first, convolution when the op catalog adds it. (Done for `matmul` and the convolutions, as tiled products with several results per invocation; see "GPU speed" in milestone 3 of the core plan.)
+- Hand-tune WGSL kernels for the heavy ops: `matmul` first, convolution when the op catalog adds it. (Done for `matmul` and the convolutions, as tiled products with several results per invocation, whose long sums are split into chunks; see "GPU speed" in milestone 3 of the core plan.)
 - Backward passes are made of the same ops, so they need no kernels of their own.
 - Use optional WebGPU features when the adapter offers them, such as `shader-f16` and subgroups.
 

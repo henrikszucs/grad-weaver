@@ -7,8 +7,8 @@ import { ZERO } from "../wgsl/index.js";
 // A workgroup is TILE x TILE invocations, and steps along the sum TILE at a time.
 export const TILE = 16;
 
-// How many results of a dimension one invocation computes (register blocking): 4 for long
-// dimensions, fewer for short ones.
+// How many results of a dimension one invocation computes at most (register blocking): 4 for
+// long dimensions, fewer for short ones.
 function blocking(size) {
     if (size >= 64) {
         return 4;
@@ -21,23 +21,25 @@ export function tileCount(M, N, { rows, columns }) {
     return Math.ceil(M / (TILE * rows)) * Math.ceil(N / (TILE * columns));
 }
 
+// The blocks an M x N product can take, { rows, columns }, largest first: each halves the larger
+// side of the one before, down to single results.
+export function blockSizes(M, N) {
+    const sizes = [{ "rows": blocking(M), "columns": blocking(N) }];
+    for (let last = sizes[0]; last.rows > 1 || last.columns > 1; last = sizes.at(-1)) {
+        sizes.push(last.rows >= last.columns && last.rows > 1 ? { ...last, "rows": last.rows / 2 } : { ...last, "columns": last.columns / 2 });
+    }
+    return sizes;
+}
+
 /**
- * The block of results each invocation of an M x N product computes, { rows, columns }: as large
- * as the sizes allow, then halved until the product, of `layers` layers (a batch of products, or
- * chunks of a sum), makes `workgroups` workgroups (the device's parallelWorkgroups), or the
- * blocks are single results. Larger blocks use every loaded value more often; more workgroups
- * keep more of a GPU busy, which wins for a small product with a long sum.
+ * The block of results each invocation of an M x N product computes, { rows, columns }: the
+ * largest that makes `workgroups` workgroups (the device's parallelWorkgroups) of a product of
+ * `layers` layers (a batch of products), or single results. Larger blocks use every loaded value
+ * more often; more workgroups keep more of a GPU busy, which wins for a small product.
  */
 export function blockingOf(M, N, layers, workgroups) {
-    const blocks = { "rows": blocking(M), "columns": blocking(N) };
-    while (tileCount(M, N, blocks) * layers < workgroups && (blocks.rows > 1 || blocks.columns > 1)) {
-        if (blocks.rows >= blocks.columns && blocks.rows > 1) {
-            blocks.rows /= 2;
-        } else {
-            blocks.columns /= 2;
-        }
-    }
-    return blocks;
+    const sizes = blockSizes(M, N);
+    return sizes.find((blocks) => tileCount(M, N, blocks) * layers >= workgroups) ?? sizes.at(-1);
 }
 
 /**

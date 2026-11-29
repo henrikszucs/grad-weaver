@@ -1,5 +1,6 @@
 // Times single kernels on the GPU: the work of a training step taken one op at a time, at the
-// shapes of the cifar10-cnn benchmark (train.mjs), so that a faster kernel shows what it gains.
+// shapes of the cifar10-cnn benchmark (train.mjs) and the largest product of the cifar10 one, so
+// that a faster kernel shows what it gains.
 // Operands are variables kept on the device and only a sum is read back, so the time is the
 // kernel's (and the sum's, which is measured on its own and taken off).
 //
@@ -36,7 +37,9 @@ const CASES = [
     // The pooling of the first layer: windows of 2 x 2 as a reshape and a largest value.
     ["maxPooling 1", (ops, v) => ops.reduceMax(ops.reshape(v("x", [BATCH, 32, 32, 32]), [BATCH, 16, 2, 16, 2, 32]), [2, 4])],
     ["matmul [128, 1024] x [1024, 64]", (ops, v) => ops.matmul(v("a", [BATCH, 1024]), v("b", [1024, 64]))],
-    ["matmul [1024, 128] x [128, 64]", (ops, v) => ops.matmul(v("a", [1024, BATCH]), v("b", [BATCH, 64]))]
+    ["matmul [1024, 128] x [128, 64]", (ops, v) => ops.matmul(v("a", [1024, BATCH]), v("b", [BATCH, 64]))],
+    // The first layer of the cifar10 benchmark, a network of Dense layers.
+    ["matmul [128, 3072] x [3072, 512]", (ops, v) => ops.matmul(v("a", [BATCH, 3072]), v("b", [3072, 512]))]
 ];
 
 function parseOptions(args) {

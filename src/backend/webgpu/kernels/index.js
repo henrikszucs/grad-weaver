@@ -7,7 +7,7 @@ import { normalizeAxis } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf, supports } from "../dtypes/index.js";
-import { broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTiledShader, conv2dTransposeShader, conv2dTransposeTiledShader, gatherRowsShader, matmulShader, normalizeGradShader, normalizeShader, randomUniformShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
+import { broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTiledShader, conv2dTransposeShader, conv2dTransposeTiledShader, gatherRowsShader, matmulShader, matmulSplitShader, normalizeGradShader, normalizeShader, productSplitPays, randomUniformShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
 import { canEmit, elementwiseShader } from "../wgsl/index.js";
 import { bindingOf, emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 
@@ -115,3 +115,10 @@ registerKernel({ "name": "webgpu.conv2dBias.direct", ...shaderKernel("conv2dBias
 
 // The product of two quantized matrices: the tiled matmul on int32 sums of the codes, rescaled.
 registerKernel({ "name": "webgpu.quantizedMatmul.tiled", ...shaderKernel("quantizedMatmul", matmulShader), "dtypes": ["float32"] });
+
+// Products of few tiles with long sums, split into chunks that run side by side (shaders/
+// split-product.js): chosen over the tiled kernels by cost where that pays.
+const splitCost = (node, device) => (productSplitPays(node, device.target) ? 0.5 : 2);
+registerKernel({ "name": "webgpu.matmul.split", ...passesKernel("matmul", matmulSplitShader, { "dtypes": (dtype) => supports("matmul", dtype), "cost": splitCost }) });
+registerKernel({ "name": "webgpu.dense.split", ...passesKernel("dense", matmulSplitShader, { "cost": splitCost }) });
+registerKernel({ "name": "webgpu.quantizedMatmul.split", ...passesKernel("quantizedMatmul", matmulSplitShader, { "cost": splitCost }) });
