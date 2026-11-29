@@ -598,6 +598,28 @@ add("a matmul of transposes reads them as they are on the GPU, with either kerne
     }
 });
 
+add("reduceMaxGrad on the GPU: ties share, NaN and signed zeros count, small and large groups", async ({ device }) => {
+    const random = new Random(37, "max gradient");
+    const { graph, ops } = newGraph();
+    const x = ops.mul(ops.input("x", [BATCH, 8, 6]), 1);
+    const long = ops.mul(ops.input("long", [BATCH, 1000]), 1);
+    const cases = [[ops.reshape(x, [BATCH, 4, 2, 3, 2]), [2, 4], false], [x, [2], true], [x, [1, 2], false], [long, [1], false]];
+    const feeds = {};
+    const fetches = cases.map(([value, axes, keepDims], index) => {
+        const y = ops.reduceMax(value, axes, keepDims);
+        const shape = y.shape.map((size) => (size === BATCH ? 2 : size));
+        feeds[`g${index}`] = [Array.from({ "length": shape.reduce((a, b) => a * b, 1) }, () => random.normal()), shape];
+        return ops.reduceMaxGrad(value, y, ops.input(`g${index}`, y.shape), axes, keepDims);
+    });
+    // Values from a few, so that many tie, with NaN and both zeros among them.
+    const few = [0, -0, 1, 2, 2, NaN, -1, 3];
+    feeds.x = [Array.from({ "length": 96 }, () => few[random.below(few.length)]), [2, 8, 6]];
+    feeds.long = [Array.from({ "length": 2000 }, () => (random.below(50) === 0 ? 9 : random.normal())), [2, 1000]];
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-6 });
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op === "reduceMaxGrad").map((node) => node.kernel);
+    same(kernels, new Array(4).fill("webgpu.reduceMaxGrad.groups"), "the kernels");
+});
+
 add("reductions: any axes, kept dimensions, short and long sums", async ({ device }) => {
     const random = new Random(4, "reduce");
     const { graph, ops } = newGraph();

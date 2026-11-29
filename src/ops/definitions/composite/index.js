@@ -9,3 +9,4 @@ import "./softmax.js";
 import "./normalize.js";
 import "./layer-ops.js";
 import "./matmul-transposed.js";
+import "./max-grad.js";

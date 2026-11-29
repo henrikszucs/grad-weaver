@@ -477,6 +477,17 @@ test("matmulTransposed: the shape and dtype of a product of transposes", () => {
     assert.throws(() => ops.matmulTransposed(x, g, null, null), /matmul|inner|6|4/);
 });
 
+test("reduceMaxGrad: the gradient of reduceMax has x's shape and the gradient's dtype", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4, 6]);
+    const y = ops.reduceMax(x, [2]);
+    assert.deepEqual(ops.reduceMaxGrad(x, y, y, [2]).shape, [BATCH, 4, 6]);
+    const kept = ops.reduceMax(x, [1, 2], true);
+    assert.deepEqual(ops.reduceMaxGrad(x, kept, kept, [1, 2], true).shape, [BATCH, 4, 6]);
+    assert.equal(ops.reduceMaxGrad(x, y, ops.cast(y, "float64"), [2]).dtype, "float64");
+    assert.throws(() => ops.reduceMaxGrad(x, y, kept, [2]), /g must have the shape of x reduced, \[batch, 4\], but has \[batch, 1, 1\]/);
+});
+
 test("dense and conv2dBias: the shapes and dtypes of the layers they stand for", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 6]);

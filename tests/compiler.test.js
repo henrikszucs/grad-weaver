@@ -281,6 +281,24 @@ test("a matmul of transposes reads them as they are (matmulTransposed), exactly 
     runBoth(graph, { fetches }, feeds, { "kernels": { "matmul": "js.matmul.reference" } });
 });
 
+test("reduceMaxGrad, the gradient of reduceMax, is one kernel with the decomposition's values", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4, 6]);
+    // Max pooling's windows of 2 x 2, the last axis kept, and everything.
+    const cases = [[ops.reshape(x, [BATCH, 2, 2, 3, 2]), [2, 4], false], [x, [2], true], [x, null, false]];
+    const fetches = cases.map(([value, axes, keepDims]) => {
+        const y = ops.reduceMax(value, axes, keepDims);
+        return ops.reduceMaxGrad(value, y, ops.add(ops.mul(y, 0.5), 1), axes, keepDims);
+    });
+    const executable = new Executable(graph, { fetches }, options());
+    const kernels = executable.plan(2).nodes.filter((node) => node.op === "reduceMaxGrad").map((node) => node.kernel);
+    assert.deepEqual(kernels, new Array(3).fill("js.reduceMaxGrad.groups"));
+    executable.dispose();
+    // Ties share the gradient, NaN counts among the largest, and signed zeros tie.
+    const values = [3, 3, 1, -0, 0, 2, NaN, 1, 5, 5, 5, -1, 2, 7, 7, 0, -0, 0, 4, 4, 4, 4, 1, 2];
+    runBoth(graph, { fetches }, { "x": [[...values, ...values.map((value) => -value)], [2, 4, 6]] });
+});
+
 // True if every unit comes after the units that make its inputs.
 function assertValidOrder(program) {
     const made = new Set(program.values.map((value, index) => (value.kind === "computed" ? null : index)).filter((index) => index !== null));

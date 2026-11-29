@@ -324,7 +324,8 @@ function everyOp() {
     const layer = ops.dense(flat, ops.constant(new Float32Array(12).fill(0.5), [6, 2]), ops.constant([1, -1], [2]), "relu");
     const convolved2 = ops.conv2dBias(image, kernel, ops.constant([0.5, -0.5], [2]), [1, 1], "same", "relu");
     const transposedProduct = ops.matmulTransposed(flat, ops.constant(new Float32Array(12).fill(0.25), [2, 6]), null, [1, 0]);
-    const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward, layer, convolved2, transposedProduct]
+    const maxGradient = ops.reduceMaxGrad(flat, ops.reduceMax(flat, [1]), ops.reduceSum(flat, [1]), [1]);
+    const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward, layer, convolved2, transposedProduct, maxGradient]
         .map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
     // Quantization.
     const quarter = ops.constant(0.25, []);

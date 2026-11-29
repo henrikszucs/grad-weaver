@@ -10,6 +10,7 @@ export { conv2dKernelGradientTiledShader, conv2dTiledShader, conv2dTransposeTile
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";
 export { gatherRowsShader, scatterAddShader } from "./gather.js";
 export { matmulShader, matmulSplitShader, productSplitPays } from "./matmul.js";
+export { reduceMaxGradShader } from "./max-grad.js";
 export { normalizeGradShader, normalizeShader, varianceShader } from "./normalize.js";
 export { randomUniformShader } from "./random.js";
 export { reduceSplitShader, splitPays } from "./reduce-split.js";

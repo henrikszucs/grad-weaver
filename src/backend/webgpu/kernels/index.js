@@ -7,7 +7,7 @@ import { normalizeAxis } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf, supports } from "../dtypes/index.js";
-import { broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTiledShader, conv2dTransposeShader, conv2dTransposeTiledShader, gatherRowsShader, matmulShader, matmulSplitShader, normalizeGradShader, normalizeShader, productSplitPays, randomUniformShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
+import { broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTiledShader, conv2dTransposeShader, conv2dTransposeTiledShader, gatherRowsShader, matmulShader, matmulSplitShader, normalizeGradShader, reduceMaxGradShader, normalizeShader, productSplitPays, randomUniformShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
 import { canEmit, elementwiseShader } from "../wgsl/index.js";
 import { bindingOf, emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 
@@ -97,6 +97,7 @@ registerKernel({ "name": "webgpu.logSoftmax.rows", ...shaderKernel("logSoftmax",
 registerKernel({ "name": "webgpu.variance.groups", ...passesKernel("variance", varianceShader) });
 registerKernel({ "name": "webgpu.normalize.groups", ...passesKernel("normalize", normalizeShader) });
 registerKernel({ "name": "webgpu.normalizeGrad.groups", ...passesKernel("normalizeGrad", normalizeGradShader) });
+registerKernel({ "name": "webgpu.reduceMaxGrad.groups", ...shaderKernel("reduceMaxGrad", reduceMaxGradShader), "dtypes": ["float32"] });
 
 // Reductions with few results of long sums: split into chunks (see shaders/reduce-split.js).
 // Chosen over the generated reductions by cost where that pays.
