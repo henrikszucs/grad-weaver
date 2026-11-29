@@ -197,6 +197,54 @@ test("fusion never makes two groups wait for each other", () => {
     runBoth(graph, { "fetches": [f, c, e] }, { "x": [[0.5, -1, 2], [3]] });
 });
 
+test("chains that start apart and meet become one unit, unless that makes a cycle", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3]);
+    const y = ops.input("y", [BATCH, 3]);
+    // As an optimizer's update: one chain from a gradient, one from a variable, which meet.
+    const merged = ops.add(ops.mul(ops.exp(x), 0.5), ops.mul(ops.neg(y), 0.25));
+    const program = fuse(buildProgram(graph, { "fetches": [merged] }), () => true);
+    assert.equal(program.instructions.length, 1);
+    assert.deepEqual(program.instructions[0].members.map((member) => member.op), ["exp", "mul", "neg", "mul", "add"]);
+    // Here the second chain reads a sum of the first, which is not element-wise: one group
+    // would need the sum, and the sum the group.
+    const a = ops.exp(x);
+    const apart = ops.add(a, ops.mul(ops.reduceSum(a, [1], true), y));
+    const separate = fuse(buildProgram(graph, { "fetches": [apart] }), () => true);
+    assertValidOrder(separate);
+    assert.equal(separate.instructions.length, 3);
+    runBoth(graph, { "fetches": [merged, apart] }, { "x": [[0.5, -1, 2, NaN, -0, 3], [2, 3]], "y": [[1, -0, 4, 2, NaN, -2], [2, 3]] });
+});
+
+test("an element-wise op takes a broadcast input as it was, where its result keeps its shape", () => {
+    const { graph, ops } = newGraph();
+    const column = ops.input("column", [BATCH, 1]);
+    const row = ops.input("row", [3]);
+    const y = ops.input("y", [BATCH, 3]);
+    const small = ops.input("small", [BATCH, 1], "int4");
+    const values = ops.input("values", [BATCH, 3], "int4");
+    // The broadcasts go, and with them a copy of the full size each.
+    const fetches = [
+        ops.mul(ops.broadcastTo(column, [BATCH, 3]), y),
+        ops.add(y, ops.broadcastTo(row, [BATCH, 3])),
+        ops.add(ops.broadcastTo(small, [BATCH, 3]), values)
+    ];
+    const program = buildProgram(graph, { fetches });
+    assert.ok(program.instructions.every((instruction) => instruction.op !== "broadcastTo"), program.instructions.map((instruction) => instruction.op).join(", "));
+    // A broadcast that gives the result its shape stays.
+    const shaped = ops.div(ops.broadcastTo(column, [BATCH, 3]), 2);
+    assert.ok(buildProgram(graph, { "fetches": [shaped] }).instructions.some((instruction) => instruction.op === "broadcastTo"));
+    const feeds = {
+        "column": [[NaN, -0], [2, 1]],
+        "row": [[1, -0, 2.5], [3]],
+        "y": [[-0, 3, NaN, 2, -1, 0], [2, 3]],
+        "small": [[7, -8], [2, 1], "int4"],
+        "values": [[1, -1, 7, -8, 0, 3], [2, 3], "int4"]
+    };
+    runBoth(graph, { "fetches": [...fetches, shaped] }, feeds);
+    runBoth(graph, { "fetches": [...fetches, shaped] }, feeds, { "fusion": false });
+});
+
 // True if every unit comes after the units that make its inputs.
 function assertValidOrder(program) {
     const made = new Set(program.values.map((value, index) => (value.kind === "computed" ? null : index)).filter((index) => index !== null));

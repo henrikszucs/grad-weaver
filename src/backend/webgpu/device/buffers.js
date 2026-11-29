@@ -37,7 +37,6 @@ export function finishRead(read, target) {
     const layout = layoutOf(read.dtype, target);
     const stored = new layout.array(read.staging.getMappedRange().slice(0, read.count * layout.bytes));
     read.staging.unmap();
-    read.staging.destroy();
     // Into the dtype's own typed array: a bool comes back as a u32 of 0 or 1, an int8 as
     // an i32, an fp8 as an f16. The values fit exactly.
     const { array } = getDType(read.dtype);

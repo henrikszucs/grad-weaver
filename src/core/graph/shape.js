@@ -39,7 +39,15 @@ export function sizeOf(shape) {
 }
 
 export function sameShape(a, b) {
-    return a.length === b.length && a.every((dimension, index) => dimension === b[index]);
+    if (a.length !== b.length) {
+        return false;
+    }
+    for (let index = 0; index < a.length; index++) {
+        if (a[index] !== b[index]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // NumPy broadcasting: shapes are aligned at the end; a dimension of 1 stretches to the other.

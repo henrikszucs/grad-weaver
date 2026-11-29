@@ -3,7 +3,10 @@
 // See "Generated and hand-tuned kernels" in docs/plans/core-architecture.md.
 //
 // A group is a set of element-wise instructions with the same result shape. Values that are
-// also needed outside the group become outputs of the group; the rest never leave it.
+// also needed outside the group become outputs of the group; the rest never leave it. An
+// instruction joins the groups of its inputs, and merges them where that makes no cycle: chains
+// that start apart and meet (the updates of an optimizer, from a gradient and from variables)
+// become one group.
 
 import { sameShape } from "../graph/shape.js";
 
@@ -24,6 +27,30 @@ function dependsOn(group, target, seen = new Set()) {
     return false;
 }
 
+// True if the groups `joined`, made one group with an instruction that reads from the groups
+// `inputGroups`, would need a result of their own through a group outside them.
+function makesCycle(joined, inputGroups) {
+    const outside = new Set([...joined.flatMap((group) => [...group.sources]), ...inputGroups]);
+    joined.forEach((group) => outside.delete(group));
+    return [...outside].some((source) => joined.some((group) => dependsOn(source, group)));
+}
+
+// Merges group `from` into group `into`: its members, in the program's order, its sources, and
+// the groups that read from it.
+function merge(into, from, { groups, groupOf, position }) {
+    into.members = [...into.members, ...from.members].sort((a, b) => position.get(a) - position.get(b));
+    from.sources.forEach((source) => into.sources.add(source));
+    into.sources.delete(into);
+    into.sources.delete(from);
+    from.members.forEach((member) => groupOf.set(member.output, into));
+    for (const group of groups) {
+        if (group !== into && group.sources.delete(from)) {
+            group.sources.add(into);
+        }
+    }
+    groups.splice(groups.indexOf(from), 1);
+}
+
 /**
  * Returns the program with its instruction list replaced by *units* in a valid order. A unit
  * is either an instruction as it was, or a fused group:
@@ -41,21 +68,33 @@ export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Inf
     // Value -> the group that computes it. Values that come from outside have none.
     const groupOf = new Map();
     const groups = [];
+    // Where each instruction is in the program: the order of the members of merged groups.
+    const position = new Map(instructions.map((instruction, index) => [instruction, index]));
+    const groupsOf = (instruction) => [...new Set(instruction.inputs.map((input) => groupOf.get(input)).filter(Boolean))];
 
     for (const instruction of instructions) {
         const fusable = instruction.elementwise && canFuse(instruction, program);
         const key = keyOf(instruction);
-        const inputGroups = instruction.inputs.map((input) => groupOf.get(input)).filter(Boolean);
         let group = null;
         if (fusable) {
-            // Join the group of an input, if that group is fusable, has the same key and result
-            // shape, and joining cannot create a cycle. A group runs as one unit, so it would be
-            // a cycle if the group came to need a result of a group that needs the group.
-            group = inputGroups.find((candidate) => candidate.fusable
-                && candidate.key === key
-                && sameShape(candidate.shape, values[instruction.output].shape)
-                && inputGroups.every((other) => other === candidate || !dependsOn(other, candidate))) ?? null;
+            // Join the groups of the inputs that are fusable, have the same key and result shape,
+            // as one group, as long as that cannot create a cycle. A group runs as one unit, so it
+            // would be a cycle if it came to need a result of a group that needs it.
+            for (const candidate of groupsOf(instruction)) {
+                if (!candidate.fusable || candidate.key !== key || !sameShape(candidate.shape, values[instruction.output].shape)) {
+                    continue;
+                }
+                // The input groups as they are now: merging changes them.
+                if (!makesCycle(group === null ? [candidate] : [group, candidate], groupsOf(instruction))) {
+                    if (group === null) {
+                        group = candidate;
+                    } else {
+                        merge(group, candidate, { groups, groupOf, position });
+                    }
+                }
+            }
         }
+        const inputGroups = groupsOf(instruction);
         if (group === null) {
             group = { fusable, key, "shape": values[instruction.output].shape, "members": [], "sources": new Set() };
             groups.push(group);

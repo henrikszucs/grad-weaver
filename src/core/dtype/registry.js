@@ -8,8 +8,10 @@ import { definitionFromName } from "./names.js";
 // name -> dtype, in the order they were defined.
 const registry = new Map();
 
-// Typed arrays whose dtype is implied when a Tensor is created without a "dtype" option.
+// Typed arrays whose dtype is implied when a Tensor is created without a "dtype" option: by
+// the name of the array's type, and by its prototype, which is found faster.
 const inferable = new Map();
+const inferableByPrototype = new Map();
 
 /**
  * Registers a dtype and returns it.
@@ -39,6 +41,7 @@ export function defineDType(definition) {
         // By the array's type name, so that arrays from another realm (an iframe, a worker)
         // and subclasses such as Node's Buffer are recognised too.
         inferable.set(dtype.array.name, dtype);
+        inferableByPrototype.set(dtype.array.prototype, dtype);
     }
     return dtype;
 }
@@ -87,5 +90,6 @@ export function listDTypes() {
 // The dtype a typed array implies, or undefined if there is none (e.g. BigInt64Array).
 // A Uint8Array means "uint8"; for booleans, pass the dtype.
 export function inferDType(values) {
-    return inferable.get(Object.prototype.toString.call(values).slice(8, -1));
+    const prototype = values !== null && typeof values === "object" ? Object.getPrototypeOf(values) : null;
+    return inferableByPrototype.get(prototype) ?? inferable.get(Object.prototype.toString.call(values).slice(8, -1));
 }

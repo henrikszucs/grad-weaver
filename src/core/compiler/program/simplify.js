@@ -4,7 +4,9 @@
 // including the packed ones, which saturate.
 
 import { transposeAxes } from "../../../ops/definitions/shape.js";
+import { getOp } from "../../../ops/registry.js";
 import { getDType } from "../../dtype/index.js";
+import { sameShape } from "../../graph/shape.js";
 
 /**
  * The simplest form of the work { op, attrs, inputs } whose result is `output` ({ shape,
@@ -26,10 +28,33 @@ export function simplify(program, work, output) {
     }
 }
 
+// An element-wise op broadcasts its inputs itself, so an input that broadcastTo made larger can
+// be given as it was, where the op's result keeps its shape: the op reads the same values. The
+// broadcastTo then goes, if nothing else uses it, and with it a full-size copy.
+function withoutBroadcast(program, op, attrs, inputs, output) {
+    for (let position = 0; position < inputs.length; position++) {
+        const producer = program.producerOf(inputs[position]);
+        if (producer?.op !== "broadcastTo") {
+            continue;
+        }
+        const smaller = inputs.with(position, producer.inputs[0]);
+        if (sameShape(getOp(op).shape(smaller.map((index) => program.values[index].shape), attrs), output.shape)) {
+            return { op, attrs, "inputs": smaller };
+        }
+    }
+    return null;
+}
+
 // The rules. Each returns the index of an existing value if the op does nothing, a replacement
 // { op, attrs, inputs } if it can be said more simply, or null.
 function simplifyOnce(program, op, attrs, inputs, output) {
     const [a, b] = inputs;
+    if (getOp(op).elementwise) {
+        const simpler = withoutBroadcast(program, op, attrs, inputs, output);
+        if (simpler !== null) {
+            return simpler;
+        }
+    }
     switch (op) {
         case "mul":
             if (program.isScalar(b, 1) && program.sameAs(output, a)) {

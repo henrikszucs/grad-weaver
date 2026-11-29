@@ -13,7 +13,7 @@ function stack(samples, part, index) {
     samples.forEach((sample, position) => {
         const tensor = sample[part][index];
         // Two names of one layout are one dtype; the batch takes the name of the first sample.
-        if (!tensor || !sameShape(tensor.shape, first.shape) || !sameDType(tensor.dtype, first.dtype)) {
+        if (!tensor || !sameShape(tensor.shape, first.shape) || (tensor.dtype !== first.dtype && !sameDType(tensor.dtype, first.dtype))) {
             throw new RangeError(`Samples of one dataset must have the same shapes and dtypes, but "${part}" has ${formatShape(first.shape)} ${first.dtype} and ${tensor ? `${formatShape(tensor.shape)} ${tensor.dtype}` : "nothing"}.`);
         }
         values.set(position === 0 ? firstValues : tensor[VALUES], position * size);
