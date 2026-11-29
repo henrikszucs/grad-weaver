@@ -533,7 +533,10 @@ test("what is not implemented yet says so", async () => {
         "losses": [new gw.losses.MeanSquaredError()],
         "optimizer": new gw.optimizers.Adam()
     });
-    await assert.rejects(model.export(() => {}, { "format": "pytorch" }), /Exporting to PyTorch is not implemented yet/);
+    // Export to PyTorch is implemented: two files.
+    const files = new Set();
+    await model.export((chunk, file) => files.add(file), { "format": "pytorch" });
+    assert.deepEqual([...files], ["model.py", "model.safetensors"]);
     assert.throws(() => gw.backend.createChannel({}), /not implemented yet/);
     assert.throws(() => new gw.backend.Channel({}), /not implemented yet/);
     await model.dispose();

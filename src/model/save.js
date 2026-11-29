@@ -1,10 +1,10 @@
-// Saving a model (Model.export()): the options of export(), and the entries and header of the
-// model's file, which file/ writes. Every weight is saved in its own dtype; a checkpoint adds
-// the masters, the optimizer's state and the training counters; quantizing (quantize.js) saves
-// matrices and kernels as integer codes with scales.
+// Saving a model (Model.export()): the options of export(), what a saved model holds (the part
+// of the graph that a file keeps, and the entries of its variables), and the header of the
+// native file, which file/ writes; pytorch/ writes the same as a PyTorch module. Every weight is
+// saved in its own dtype; a checkpoint adds the masters, the optimizer's state and the training
+// counters; quantizing (quantize.js) saves matrices and kernels as integer codes with scales.
 
 import { castValues } from "../core/dtype/index.js";
-import { notImplemented as notYet } from "../errors.js";
 import { optimizerSettings } from "../optimizers/index.js";
 import { VERSION } from "../version.js";
 import { saveParts } from "./build/index.js";
@@ -12,14 +12,14 @@ import { requireObject } from "./checks.js";
 import { writeModelFile } from "./file/index.js";
 import { quantizableWeights, QUANTIZED_DTYPES, quantizedNames, quantizeGraph, quantizeValues } from "./quantize.js";
 
-// The options of export(), checked: { optimizer, quantize }.
+// The options of export(), checked: { format, optimizer, quantize }.
 export function checkExportOptions(options) {
     const { format = "gradweaver", optimizer = false, quantize = null } = requireObject(options, "The options of export()");
-    if (format === "pytorch") {
-        throw notYet("Exporting to PyTorch");
-    }
-    if (format !== "gradweaver") {
+    if (format !== "gradweaver" && format !== "pytorch") {
         throw new TypeError("export(): \"format\" must be \"gradweaver\" or \"pytorch\".");
+    }
+    if (format === "pytorch" && optimizer) {
+        throw new TypeError("export(): a checkpoint (optimizer: true) is a GradWeaver file; PyTorch gets the model and its weights.");
     }
     if (typeof optimizer !== "boolean") {
         throw new TypeError("export(): \"optimizer\" must be true or false.");
@@ -30,18 +30,19 @@ export function checkExportOptions(options) {
     if (quantize !== null && optimizer) {
         throw new TypeError("export(): a checkpoint (optimizer: true) cannot be quantized: training resumes from the exact weights.");
     }
-    return { optimizer, quantize };
+    return { format, optimizer, quantize };
 }
 
 /**
- * The chunks of a model's file (see Model.export()), an async generator:
+ * What a saved model holds: { graph, model, entries }, the part of the graph that a file keeps
+ * and what its nodes are (saveParts()), and the variables, [{ name, role, dtype, shape, values }]
+ * where values() resolves to the values in the typed array of `dtype`.
  * - built:      what model/build made of the model
  * - store:      the store of its variables
- * - counters:   its training counters, { step, epoch }
- * - checkpoint: true to save the masters, the optimizer's state and the counters too
+ * - checkpoint: true to save the masters and the optimizer's state too
  * - quantize:   null, or the dtype that matrices and kernels are quantized to
  */
-export function writeModel(built, store, counters, checkpoint, quantize) {
+export function savedModel(built, store, checkpoint, quantize) {
     let { graph, model } = saveParts(built);
     const quantized = quantize === null ? new Set() : quantizableWeights(graph);
     const current = (name) => (typeof store.hostData === "function" ? store.hostData(name) : store.get(name).data);
@@ -82,6 +83,15 @@ export function writeModel(built, store, counters, checkpoint, quantize) {
     if (quantized.size > 0) {
         ({ graph, model } = quantizeGraph({ graph, model }, quantized, quantize));
     }
+    return { graph, model, entries };
+}
+
+/**
+ * The chunks of a model's native file (see Model.export()), an async generator, from the model
+ * (see savedModel()), its training counters { step, epoch } and the options.
+ */
+export function writeModel(built, store, counters, checkpoint, quantize) {
+    const { graph, model, entries } = savedModel(built, store, checkpoint, quantize);
     const header = {
         "library": "gradweaver",
         "version": VERSION,

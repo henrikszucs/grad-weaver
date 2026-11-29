@@ -1,0 +1,352 @@
+// Export to PyTorch: the safetensors file read back, the module's names and refusals, and (where
+// a Python with torch and safetensors is found) models of every kind run in PyTorch against
+// predict(). The Python is GRADWEAVER_PYTHON, or "python"; without torch those tests are skipped.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import gw from "../src/index.js";
+import { writeSafetensors } from "../src/model/pytorch/safetensors.js";
+import { Names } from "../src/model/pytorch/names.js";
+import { Random } from "../src/core/random.js";
+
+const { Input, Dense } = gw.layers;
+
+// The files of a PyTorch export: { "model.py": text, "model.safetensors": bytes }.
+async function exported(model, options = {}) {
+    const chunks = {};
+    await model.export((chunk, file) => {
+        (chunks[file] ??= []).push(chunk);
+    }, { "format": "pytorch", ...options });
+    const join = (parts) => {
+        const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+        let offset = 0;
+        for (const part of parts) {
+            bytes.set(part, offset);
+            offset += part.length;
+        }
+        return bytes;
+    };
+    return { "model.py": new TextDecoder().decode(join(chunks["model.py"])), "model.safetensors": join(chunks["model.safetensors"]) };
+}
+
+// The header and the bytes of each tensor of a safetensors file.
+function readSafetensors(bytes) {
+    const length = Number(new DataView(bytes.buffer, bytes.byteOffset).getBigUint64(0, true));
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + length)));
+    const data = bytes.subarray(8 + length);
+    const tensors = Object.fromEntries(Object.entries(header).filter(([key]) => key !== "__metadata__")
+        .map(([key, { dtype, shape, "data_offsets": [begin, end] }]) => [key, { dtype, shape, "bytes": data.slice(begin, end) }]));
+    return { length, "metadata": header.__metadata__, tensors };
+}
+
+const create = (inputs, outputs, extra = {}) => gw.model.create({
+    inputs,
+    outputs,
+    "losses": outputs.map(() => new gw.losses.MeanSquaredError()),
+    "optimizer": new gw.optimizers.Adam(),
+    ...extra
+});
+
+// --- Without Python ---------------------------------------------------------------------------
+
+test("a safetensors file: its header, padded to 8 bytes, and each tensor's bytes in order", async () => {
+    const tensors = [
+        { "key": "a.kernel", "dtype": "float32", "shape": [2, 2], "values": async () => Float32Array.of(1, -2, 0.5, -0) },
+        { "key": "a.flags", "dtype": "bool", "shape": [3], "values": async () => Uint8Array.of(1, 0, 1) },
+        { "key": "b.codes", "dtype": "int8", "shape": [2], "values": async () => Int8Array.of(-128, 127) },
+        { "key": "b.half", "dtype": "float16", "shape": [1], "values": async () => Float16Array.of(1.5) },
+        { "key": "b.brain", "dtype": "bfloat16", "shape": [2], "values": async () => Float32Array.of(1, -0.5) },
+        { "key": "empty", "dtype": "float32", "shape": [0, 3], "values": async () => new Float32Array(0) }
+    ];
+    const chunks = [];
+    for await (const chunk of writeSafetensors(tensors, { "format": "pt" })) {
+        chunks.push(chunk);
+    }
+    const bytes = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+    chunks.reduce((offset, chunk) => (bytes.set(chunk, offset), offset + chunk.length), 0);
+    const file = readSafetensors(bytes);
+    assert.equal(file.length % 8, 0);
+    assert.deepEqual(file.metadata, { "format": "pt" });
+    assert.deepEqual(Object.keys(file.tensors), ["a.kernel", "a.flags", "b.codes", "b.half", "b.brain", "empty"]);
+    assert.deepEqual(file.tensors["a.kernel"].dtype, "F32");
+    assert.deepEqual(Array.from(new Float32Array(file.tensors["a.kernel"].bytes.buffer)), [1, -2, 0.5, -0]);
+    assert.deepEqual(file.tensors["a.flags"], { "dtype": "BOOL", "shape": [3], "bytes": Uint8Array.of(1, 0, 1) });
+    assert.deepEqual(Array.from(new Int8Array(file.tensors["b.codes"].bytes.buffer)), [-128, 127]);
+    assert.deepEqual(Array.from(new Float16Array(file.tensors["b.half"].bytes.buffer)), [1.5]);
+    // bfloat16: the upper half of each float32.
+    assert.deepEqual(Array.from(new Uint16Array(file.tensors["b.brain"].bytes.buffer)), [0x3f80, 0xbf00]);
+    assert.deepEqual(file.tensors.empty, { "dtype": "F32", "shape": [0, 3], "bytes": new Uint8Array(0) });
+});
+
+test("Python names: identifiers, unique, and never one of Python's or nn.Module's own", () => {
+    const names = new Names(["constants"]);
+    assert.deepEqual(["dense_1", "my layer!", "2d", "_hidden", "eval", "class", "dense_1", "constants", ""].map((name) => names.take(name)),
+        ["dense_1", "my_layer_", "x2d", "x_hidden", "eval_", "class_", "dense_1_2", "constants_2", "x"]);
+});
+
+test("export to PyTorch: model.py and model.safetensors, with one submodule per layer", async () => {
+    const input = new Input({ "shape": [4], "name": "numbers" });
+    const hidden = new Dense({ "units": 3, "activation": "relu", "name": "hidden" }).connect(input);
+    const normal = new gw.layers.BatchNormalization({ "name": "normal" }).connect(hidden);
+    const model = await create([input], [new Dense({ "units": 2, "name": "eval" }).connect(normal)]);
+    const files = await exported(model);
+    const source = files["model.py"];
+    for (const line of ["class Model(nn.Module):", "    def forward(self, numbers):", "self.hidden.kernel = nn.Parameter(torch.empty((4, 3), dtype=torch.float32))",
+        "self.normal.register_buffer(\"movingMean\", torch.empty((3,), dtype=torch.float32))", "self.eval_.kernel = nn.Parameter(", "def load(path=\"model.safetensors\"):"]) {
+        assert.ok(source.includes(line), `model.py has: ${line}`);
+    }
+    // The keys of the weights are the module's: every weight of the inference pass, nothing else.
+    const { tensors, metadata } = readSafetensors(files["model.safetensors"]);
+    assert.deepEqual(Object.keys(tensors).sort(), ["eval_.bias", "eval_.kernel", "hidden.bias", "hidden.kernel", "normal.beta", "normal.gamma", "normal.movingMean", "normal.movingVariance"]);
+    assert.equal(metadata.format, "pt");
+    await assert.rejects(model.export(() => {}, { "format": "pytorch", "optimizer": true }), /a checkpoint \(optimizer: true\) is a GradWeaver file/);
+    await assert.rejects(model.export(() => {}, { "format": "onnx" }), /"format" must be "gradweaver" or "pytorch"/);
+    await model.dispose();
+});
+
+test("export to PyTorch refuses what PyTorch has no dtype for", async () => {
+    const input = new Input({ "shape": [4] });
+    class Rounded extends gw.layers.Layer {
+        call([x], ops) {
+            return ops.cast(ops.cast(x, "float6_e3m2"), "float32");
+        }
+    }
+    const model = await create([input], [new Rounded({ "name": "rounded" }).connect(new Dense({ "units": 2 }).connect(input))]);
+    await assert.rejects(exported(model), /Exporting to PyTorch: PyTorch has no dtype float6_e3m2, which op "cast" gives \(layer "rounded"\)/);
+    await model.dispose();
+});
+
+// --- In PyTorch -------------------------------------------------------------------------------
+
+const PYTHON = process.env.GRADWEAVER_PYTHON ?? "python";
+const probe = spawnSync(PYTHON, ["-c", "import torch, safetensors"], { "encoding": "utf8", "timeout": 120000 });
+const skip = probe.status === 0 ? false : `no Python with torch and safetensors (set GRADWEAVER_PYTHON to one): ${PYTHON}`;
+
+// Runs the exported module on `inputs` ([values, shape, dtype]) in PyTorch, and checks that a
+// backward pass reaches its parameters. Resolves to its outputs, flat, as numbers.
+const RUN = `import json, sys
+import torch
+folder = sys.argv[1]
+sys.path.insert(0, folder)
+from model import load
+model = load(folder + "/model.safetensors")
+case = json.load(open(folder + "/case.json"))
+inputs = [torch.tensor(values, dtype=getattr(torch, dtype)).reshape(shape) for values, shape, dtype in case["inputs"]]
+outputs = model(*inputs)
+outputs = outputs if isinstance(outputs, tuple) else (outputs,)
+trained = [parameter for parameter in model.parameters()]
+if trained and outputs[0].dtype.is_floating_point:
+    sum(output.float().sum() for output in outputs if output.dtype.is_floating_point).backward()
+    assert all(parameter.grad is not None for parameter in trained if parameter.requires_grad), "a parameter got no gradient"
+print(json.dumps([output.detach().to(torch.float64).flatten().tolist() for output in outputs]))
+`;
+
+async function inPyTorch(model, inputs, options = {}) {
+    const folder = mkdtempSync(join(tmpdir(), "gradweaver-pytorch-"));
+    try {
+        const files = await exported(model, options);
+        writeFileSync(join(folder, "model.py"), files["model.py"]);
+        writeFileSync(join(folder, "model.safetensors"), files["model.safetensors"]);
+        writeFileSync(join(folder, "case.json"), JSON.stringify({ "inputs": inputs.map(([values, shape, dtype = "float32"]) => [Array.from(values), shape, dtype]) }));
+        writeFileSync(join(folder, "run.py"), RUN);
+        const run = spawnSync(PYTHON, [join(folder, "run.py"), folder], { "encoding": "utf8", "timeout": 120000 });
+        assert.equal(run.status, 0, `PyTorch failed:\n${run.stderr}\n${files["model.py"]}`);
+        return JSON.parse(run.stdout);
+    } finally {
+        rmSync(folder, { "recursive": true, "force": true });
+    }
+}
+
+// predict() of GradWeaver, flat, one array per output.
+async function predicted(model, inputs) {
+    const tensors = inputs.map(([values, shape, dtype = "float32"]) => new gw.data.Tensor(values, shape, { dtype }));
+    const outputs = await model.predict(tensors);
+    const result = [];
+    for (const output of outputs) {
+        result.push(Array.from(await output.data()));
+        output.dispose();
+    }
+    tensors.forEach((tensor) => tensor.dispose());
+    return result;
+}
+
+async function agrees(model, inputs, { tolerance = 1e-5, options } = {}) {
+    const [expected, actual] = [await predicted(model, inputs), await inPyTorch(model, inputs, options)];
+    assert.equal(actual.length, expected.length);
+    expected.forEach((values, output) => values.forEach((value, index) => {
+        const difference = Math.abs(actual[output][index] - value);
+        assert.ok(difference <= tolerance * Math.max(1, Math.abs(value)), `output ${output}[${index}]: PyTorch ${actual[output][index]}, GradWeaver ${value}`);
+    }));
+}
+
+const numbers = (count, seed) => {
+    const random = new Random(seed, "inputs");
+    return Array.from({ "length": count }, () => random.normal());
+};
+
+// Trains a few steps on made-up data, so that weights and running averages are not their
+// starting values.
+async function trainBriefly(model, xShapes, yShapes, xDTypes = [], yDTypes = []) {
+    const random = new Random(1, "brief");
+    const dataset = new gw.data.Dataset(async () => ({
+        "x": xShapes.map((shape, index) => new gw.data.Tensor(Array.from({ "length": shape.reduce((a, b) => a * b, 1) }, () => (xDTypes[index] === "int32" ? random.below(5) : random.normal())), shape, { "dtype": xDTypes[index] ?? "float32" })),
+        "y": yShapes.map((shape, index) => new gw.data.Tensor(Array.from({ "length": shape.reduce((a, b) => a * b, 1) }, () => random.normal()), shape, { "dtype": yDTypes[index] ?? "float32" }))
+    }), { "batch": 4 });
+    dataset.add(0, 1, 2, 3, 4, 5, 6, 7);
+    await model.fit(dataset, { "epochs": 2 });
+}
+
+test("in PyTorch: Dense layers with every built-in activation", { skip }, async () => {
+    const input = new Input({ "shape": [6] });
+    let last = input;
+    for (const activation of ["relu", "tanh", "gelu", "silu", "leakyRelu", "sigmoid", "linear"]) {
+        last = new Dense({ "units": 5, activation }).connect(last);
+    }
+    const model = await create([input], [new Dense({ "units": 3, "activation": "softmax" }).connect(last)]);
+    await trainBriefly(model, [[6]], [[3]]);
+    await agrees(model, [[numbers(18, 1), [3, 6]]]);
+    await model.dispose();
+});
+
+test("in PyTorch: convolution, pooling, batch normalization and dropout, channels last", { skip }, async () => {
+    const image = new Input({ "shape": [9, 8, 3] });
+    let x = new gw.layers.Conv2D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": "same", "activation": "relu" }).connect(image);
+    x = new gw.layers.BatchNormalization().connect(x);
+    x = new gw.layers.Conv2D({ "filters": 5, "kernelSize": [2, 3], "padding": "valid" }).connect(x);
+    // [9, 8] -> [8, 8] (valid, 2 x 1), then pooled in windows of 2 x 2.
+    const eight = new gw.layers.Conv2D({ "filters": 3, "kernelSize": [2, 1] }).connect(new gw.layers.Conv2D({ "filters": 3, "kernelSize": 3, "padding": "same" }).connect(image));
+    const pooled = new gw.layers.MaxPooling2D().connect(new gw.layers.Conv2D({ "filters": 2, "kernelSize": 1 }).connect(eight));
+    const averaged = new gw.layers.GlobalAveragePooling2D().connect(x);
+    const flat = new gw.layers.Flatten().connect(new gw.layers.Dropout({ "rate": 0.5 }).connect(pooled));
+    const joined = new gw.layers.Concatenate().connect(averaged, new Dense({ "units": 3 }).connect(flat));
+    const model = await create([image], [new Dense({ "units": 2 }).connect(joined)]);
+    await trainBriefly(model, [[9, 8, 3]], [[2]]);
+    await agrees(model, [[numbers(2 * 9 * 8 * 3, 2), [2, 9, 8, 3]]], { "tolerance": 1e-4 });
+    await model.dispose();
+});
+
+test("in PyTorch: a Transformer block with token inputs, causal and padding masks", { skip }, async () => {
+    const tokens = new Input({ "shape": [6], "dtype": "int32" });
+    const embedded = new gw.layers.PositionEmbedding().connect(new gw.layers.Embedding({ "inputDim": 7, "outputDim": 8 }).connect(tokens));
+    const mask = new gw.layers.PaddingMask().connect(tokens);
+    const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, "mask": true, "dropout": 0.1 }).connect(new gw.layers.LayerNormalization().connect(embedded), mask);
+    const block = new gw.layers.Add().connect(embedded, attended);
+    const scores = new Dense({ "units": 7 }).connect(new Dense({ "units": 16, "activation": "gelu" }).connect(new gw.layers.LayerNormalization().connect(block)));
+    const model = await create([tokens], [scores]);
+    await trainBriefly(model, [[6]], [[6, 7]], ["int32"]);
+    // Token 0 is padding; 9 names no row of the embedding, which gives zeros in both.
+    await agrees(model, [[[3, 1, 4, 1, 5, 0, 0, 0, 2, 6, 9, 0], [2, 6], "int32"]], { "tolerance": 1e-4 });
+    await model.dispose();
+});
+
+test("in PyTorch: two inputs and two outputs, and ops from a layer of the user's own", { skip }, async () => {
+    class Mixed extends gw.layers.Layer {
+        call([sequence, numbers], ops) {
+            // [batch, 3, 4]: rows merged with the batch dimension, a clipped product, the largest
+            // of each row, a slice, a transposition, and the batch size as a value.
+            const rows = ops.reshape(sequence, [-1, 4]);
+            const clipped = ops.minimum(ops.maximum(ops.mul(rows, 2), -1), 1);
+            const back = ops.reshape(clipped, [-1, 3, 4]);
+            const largest = ops.reduceMax(back, [2]);
+            const turned = ops.transpose(ops.slice(back, 2, 1, 2), [0, 2, 1]);
+            const count = ops.cast(ops.dim(sequence, 0), "float32");
+            const sum = ops.add(ops.reduceSum(turned, [1, 2]), ops.mul(ops.reduceMean(numbers, [1]), count));
+            return [ops.add(largest, ops.reshape(sum, [-1, 1])), ops.select(ops.greater(numbers, 0), numbers, ops.exp(numbers))];
+        }
+    }
+    const sequence = new Input({ "shape": [3, 4] });
+    const values = new Input({ "shape": [5] });
+    const mixed = new Mixed().connect(sequence, values);
+    const model = await create([sequence, values], [mixed.output(0), mixed.output(1)]);
+    await agrees(model, [[numbers(24, 3), [2, 3, 4]], [numbers(10, 4), [2, 5]]]);
+    await model.dispose();
+});
+
+test("in PyTorch: quantized weights (int8 and int4), as codes and scales", { skip }, async () => {
+    const input = new Input({ "shape": [8] });
+    const model = await create([input], [new Dense({ "units": 3 }).connect(new Dense({ "units": 16, "activation": "relu" }).connect(input))]);
+    await trainBriefly(model, [[8]], [[3]]);
+    for (const quantize of ["int8", "int4"]) {
+        // The quantized model in GradWeaver: saved and loaded again.
+        const chunks = [];
+        await model.export((chunk) => chunks.push(chunk), { quantize });
+        const loaded = await gw.model.load((async function* source() {
+            yield* chunks;
+        })());
+        await agrees(loaded, [[numbers(16, 5), [2, 8]]], { "options": { quantize } });
+        await loaded.dispose();
+    }
+    await model.dispose();
+});
+
+// A Dense layer whose kernel has a dtype of its own (a narrow one keeps a float32 master).
+class TypedDense extends gw.layers.Layer {
+    constructor(options) {
+        super(options);
+        this.weightDType = options.weightDType;
+    }
+
+    build([shape]) {
+        this.kernel = this.addVariable("kernel", [shape.at(-1), 4], { "dtype": this.weightDType, "initializer": new gw.initializers.HeNormal() });
+    }
+
+    call([x], ops) {
+        return ops.tanh(ops.matmul(x, ops.read(this.kernel)));
+    }
+}
+
+test("in PyTorch: narrow weights (float16, bfloat16, fp8) and float64", { skip }, async () => {
+    for (const [dtype, tolerance] of [["float16", 1e-3], ["bfloat16", 1e-3], ["fp8_e4m3", 1e-3], ["float64", 1e-12]]) {
+        const inputDType = dtype === "float64" ? "float64" : "float32";
+        const input = new Input({ "shape": [6], "dtype": inputDType });
+        const model = await create([input], [new TypedDense({ "weightDType": dtype }).connect(input)]);
+        await trainBriefly(model, [[6]], [[4]], [inputDType], [inputDType]);
+        await agrees(model, [[numbers(12, 6), [2, 6], inputDType]], { tolerance });
+        await model.dispose();
+    }
+});
+
+test("in PyTorch: the transposed convolution of a decoder", { skip }, async () => {
+    // Images [4, 4, 3] made larger: the transposes of convolutions of [size] with 3 x 3 kernels
+    // and strides 2. "valid" [10, 9]: the convolution never reached the last row of [10], so the
+    // transposed one gives it zeros.
+    class Upsample extends gw.layers.Layer {
+        constructor(options) {
+            super(options);
+            this.size = options.size;
+            this.padding = options.padding;
+        }
+
+        build([shape]) {
+            this.kernel = this.addVariable("kernel", [3, 3, 2, shape[2]], { "initializer": new gw.initializers.HeNormal() });
+        }
+
+        call([x], ops) {
+            return ops.conv2dTranspose(x, ops.read(this.kernel), this.size, [2, 2], this.padding);
+        }
+    }
+    for (const [size, padding] of [[[7, 8], "same"], [[8, 7], "same"], [[9, 9], "valid"], [[10, 9], "valid"]]) {
+        const image = new Input({ "shape": [4, 4, 3] });
+        const model = await create([image], [new Upsample({ size, padding }).connect(image)]);
+        await agrees(model, [[numbers(2 * 4 * 4 * 3, 7), [2, 4, 4, 3]]], { "tolerance": 1e-5 });
+        await model.dispose();
+    }
+});
+
+test("in PyTorch: a shared layer reads one set of weights", { skip }, async () => {
+    const input = new Input({ "shape": [5] });
+    const shared = new Dense({ "units": 5, "activation": "tanh", "name": "shared" });
+    const once = shared.connect(input);
+    const twice = shared.share({ "name": "again" }).connect(once);
+    const model = await create([input], [twice]);
+    await trainBriefly(model, [[5]], [[5]]);
+    const source = (await exported(model))["model.py"];
+    assert.equal(source.match(/self\.shared = nn\.Module\(\)/g).length, 1);
+    assert.equal(source.match(/torch\.matmul\([^,]+, self\.shared\.kernel\)/g).length, 2);
+    await agrees(model, [[numbers(10, 8), [2, 5]]]);
+    await model.dispose();
+});

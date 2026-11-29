@@ -111,8 +111,14 @@ export namespace model {
 
     export interface ExportOptions {
         /**
-         * Default: "gradweaver", one file "model.gw". "pytorch" is to write a Python module
-         * and a safetensors file (not implemented yet).
+         * Default: "gradweaver", one file "model.gw". "pytorch" writes two files: "model.py", a
+         * PyTorch module (a class Model(nn.Module) with one submodule per layer, and a
+         * `load(path)` that makes one with the weights), and "model.safetensors", its weights.
+         * Its forward() is the model's inference pass, what `predict()` computes, with images
+         * channels last; trained weights are parameters, so it can be trained on in PyTorch.
+         * Every dtype that PyTorch has can be exported (int4 codes of a quantized model are
+         * kept in int8); a model that calculates in a dtype PyTorch lacks, or that uses an op
+         * of training steps only, is refused. Not with `optimizer: true`.
          */
         format?: "gradweaver" | "pytorch";
         /**

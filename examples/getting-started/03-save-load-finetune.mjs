@@ -1,10 +1,9 @@
-// Save a model, checkpoint during training, load it again, and reuse its weights in a new
-// model (fine-tuning). Runs in Node.
+// Save a model, checkpoint during training, load it again, reuse its weights in a new model
+// (fine-tuning), and export it to PyTorch. Runs in Node.
 //
 // Run it:  npm run build && node examples/getting-started/03-save-load-finetune.mjs
 //
-// The files go to a new folder in the system's temporary folder. Exporting to PyTorch is
-// planned, not implemented yet.
+// The files go to a new folder in the system's temporary folder.
 
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, mkdtemp } from "node:fs/promises";
@@ -90,9 +89,16 @@ const saved = await fileWriter(join(folder, "saved"));
 await model.export(saved.write);
 await saved.close();
 
-// Export to PyTorch (a Python module plus a safetensors file) is planned:
-//     await model.export(writer.write, { "format": "pytorch" });
-// rejects with "not implemented yet" for now.
+// --- Export it to PyTorch ---------------------------------------------------------------------
+
+// Two files: model.py, a PyTorch module whose forward() computes what predict() does, and
+// model.safetensors, its weights. In Python (with torch and safetensors installed):
+//     from model import load
+//     model = load("model.safetensors")
+const pytorch = await fileWriter(join(folder, "pytorch"));
+await model.export(pytorch.write, { "format": "pytorch" });
+await pytorch.close();
+console.log(`PyTorch module and weights in ${join(folder, "pytorch")}`);
 
 const before = await model.evaluate(dataset);
 await model.dispose();

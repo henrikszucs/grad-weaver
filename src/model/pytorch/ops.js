@@ -1,0 +1,146 @@
+// The Python expression of each op that PyTorch has a counterpart for, from the node and the
+// generator's context (forward.js): ctx.ref(value) is a value as it is, ctx.as(value, dtype) the
+// value in a dtype (a cast or a literal), ctx.tensor(value, dtype) the same but always a tensor,
+// ctx.dims(shape) a shape with the batch dimension, and ctx.helper(name) a helper function
+// (helpers.js). Operands are taken in the result's dtype before PyTorch calculates, as GradWeaver
+// does, so that every result has GradWeaver's dtype rather than the one PyTorch would promote to.
+// A composite op without an entry is written as its decomposition; NOT_EXPORTED lists the ops
+// that only the training step has (gradients, random numbers, assignments).
+
+import { getDType, promote, sameDType } from "../../core/dtype/index.js";
+import { normalizeAxes, normalizeAxis } from "../../core/graph/shape.js";
+import { convolved } from "../../ops/definitions/conv.js";
+import { transposeAxes } from "../../ops/definitions/shape.js";
+import { literal } from "./names.js";
+import { torchDType } from "./dtypes.js";
+
+const tuple = (items) => (items.length === 1 ? `(${items[0]},)` : `(${items.join(", ")})`);
+const result = (node) => node.outputs[0].dtype;
+
+// a <symbol> b in the result's dtype. Two literals would make a Python number: the first
+// becomes a tensor.
+const operator = (symbol) => (node, ctx) => {
+    const [a, b] = node.inputs;
+    const left = ctx.isLiteral(a) && ctx.isLiteral(b) ? ctx.tensor(a, result(node)) : ctx.as(a, result(node));
+    return `${left} ${symbol} ${ctx.as(b, result(node))}`;
+};
+const call = (name) => (node, ctx) => `${name}(${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")})`;
+
+// The axes of a reduction, and whether there is anything to reduce: dim=() means "all" to some
+// PyTorch functions, so no axes is no op.
+function reduction(node) {
+    const x = node.inputs[0];
+    const axes = normalizeAxes(node.attrs.axes, x.shape.length);
+    return { axes, "args": `dim=${tuple(axes)}, keepdim=${node.attrs.keepDims ? "True" : "False"}` };
+}
+
+// pads = (top, bottom, left, right) of a convolution of an image [batch, height, width, channels].
+function convolutionPads(image, kernel, { strides, padding }) {
+    const pads = [1, 2].map((axis, index) => {
+        const size = image.shape[axis];
+        const { out, before } = convolved(size, kernel.shape[index], strides[index], padding);
+        const total = padding === "same" ? Math.max((out - 1) * strides[index] + kernel.shape[index] - size, 0) : 0;
+        return [before, total - before];
+    });
+    return pads.flat();
+}
+
+export const OPS = {
+    "add": operator("+"),
+    "sub": operator("-"),
+    "mul": operator("*"),
+    "div": operator("/"),
+    // Compared as numbers: two dtypes are compared as float64, which holds every value of both.
+    "greater": (node, ctx) => {
+        const [a, b] = node.inputs;
+        const common = sameDType(a.dtype, b.dtype) ? a.dtype : "float64";
+        const left = ctx.isLiteral(a) && ctx.isLiteral(b) ? ctx.tensor(a, common) : ctx.as(a, common);
+        return `${left} > ${ctx.as(b, common)}`;
+    },
+    "maximum": call("torch.maximum"),
+    "minimum": call("torch.minimum"),
+    "neg": call("torch.neg"),
+    "abs": call("torch.abs"),
+    "relu": call("torch.relu"),
+    "sqrt": call("torch.sqrt"),
+    "exp": call("torch.exp"),
+    "log": call("torch.log"),
+    "tanh": call("torch.tanh"),
+    "sigmoid": call("torch.sigmoid"),
+    "cast": (node, ctx) => ctx.tensor(node.inputs[0], result(node)),
+    "select": (node, ctx) => {
+        const [condition, a, b] = node.inputs;
+        return `torch.where(${ctx.tensor(condition, "bool")}, ${ctx.tensor(a, result(node))}, ${ctx.tensor(b, result(node))})`;
+    },
+    "stopGradient": (node, ctx) => `${ctx.tensor(node.inputs[0], result(node))}.detach()`,
+    "reduceSum": (node, ctx) => {
+        const { axes, args } = reduction(node);
+        return axes.length === 0 ? ctx.tensor(node.inputs[0], result(node)) : `${ctx.ref(node.inputs[0])}.sum(${args}, dtype=${torchDType(result(node))})`;
+    },
+    "reduceMean": (node, ctx) => {
+        const { axes, args } = reduction(node);
+        const x = ctx.tensor(node.inputs[0], result(node));
+        return axes.length === 0 ? x : `${x}.mean(${args})`;
+    },
+    // The largest of bools is "any".
+    "reduceMax": (node, ctx) => {
+        const { axes, args } = reduction(node);
+        const x = ctx.ref(node.inputs[0]);
+        if (axes.length === 0) {
+            return x;
+        }
+        return result(node) === "bool" ? `${x}.any(${args})` : `${x}.amax(${args})`;
+    },
+    "variance": (node, ctx) => {
+        const { axes, args } = reduction(node);
+        const x = ctx.tensor(node.inputs[0], result(node));
+        return axes.length === 0 ? `torch.zeros_like(${x})` : `${x}.var(${args}, correction=0)`;
+    },
+    "reshape": (node, ctx) => `${ctx.ref(node.inputs[0])}.reshape(${ctx.dims(node.attrs.shape)})`,
+    "transpose": (node, ctx) => `${ctx.ref(node.inputs[0])}.permute(${tuple(transposeAxes(node.attrs.axes, node.inputs[0].shape.length))})`,
+    "broadcastTo": (node, ctx) => `${ctx.ref(node.inputs[0])}.expand(${ctx.dims(node.attrs.shape)})`,
+    "dim": (node, ctx) => `torch.tensor(${ctx.ref(node.inputs[0])}.shape[${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)}], dtype=torch.int32, device=${ctx.device()})`,
+    "matmul": call("torch.matmul"),
+    "conv2d": (node, ctx) => {
+        const [x, kernel] = node.inputs;
+        const pads = convolutionPads(x, kernel, node.attrs);
+        return `${ctx.helper("_conv2d")}(${ctx.tensor(x, result(node))}, ${ctx.tensor(kernel, result(node))}, ${tuple(node.attrs.strides)}, ${tuple(pads)})`;
+    },
+    // The full transposed convolution, then cut to the size of the convolution's input (or
+    // padded with zeros where the convolution did not reach its last rows).
+    "conv2dTranspose": (node, ctx) => {
+        const [x, kernel] = node.inputs;
+        const pads = [1, 2].map((axis, index) => {
+            const size = node.attrs.size[index];
+            const { before } = convolved(size, kernel.shape[index], node.attrs.strides[index], node.attrs.padding);
+            const full = (x.shape[axis] - 1) * node.attrs.strides[index] + kernel.shape[index];
+            return [-before, size - (full - before)];
+        }).flat();
+        return `${ctx.helper("_conv2d_transpose")}(${ctx.tensor(x, result(node))}, ${ctx.tensor(kernel, result(node))}, ${tuple(node.attrs.strides)}, ${tuple(pads)})`;
+    },
+    "gather": (node, ctx) => `${ctx.helper("_gather")}(${ctx.ref(node.inputs[0])}, ${ctx.ref(node.inputs[1])})`,
+    "concat": (node, ctx) => `torch.cat([${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")}], dim=${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)})`,
+    "slice": (node, ctx) => `${ctx.ref(node.inputs[0])}.narrow(${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)}, ${node.attrs.start}, ${node.attrs.size})`,
+    "softmax": (node, ctx) => `torch.softmax(${ctx.tensor(node.inputs[0], result(node))}, dim=${node.attrs.axis})`,
+    "logSoftmax": (node, ctx) => `torch.log_softmax(${ctx.tensor(node.inputs[0], result(node))}, dim=${node.attrs.axis})`,
+    "normalize": (node, ctx) => {
+        const [x, scale, offset] = node.inputs;
+        const axes = normalizeAxes(node.attrs.axes, x.shape.length);
+        const [a, b, c] = [x, scale, offset].map((value) => ctx.tensor(value, result(node)));
+        return `${ctx.helper("_normalize")}(${a}, ${b}, ${c}, ${tuple(axes)}, ${literal(node.attrs.epsilon, "float")})`;
+    },
+    // In the dtype that GradWeaver divides in: the operands' promoted float, float32 for packed ones.
+    "quantize": (node, ctx) => {
+        const [x, scale] = node.inputs;
+        const promoted = promote(x.dtype, scale.dtype);
+        const calculated = getDType(promoted).packed ? "float32" : promoted;
+        const { bits, signed } = getDType(result(node));
+        const [smallest, largest] = signed ? [-(2 ** (bits - 1)), 2 ** (bits - 1) - 1] : [0, 2 ** bits - 1];
+        return `${ctx.helper("_quantize")}(${ctx.tensor(x, calculated)}, ${ctx.tensor(scale, calculated)}, ${smallest}, ${largest}, ${torchDType(result(node))})`;
+    },
+    // Composite, and simpler as one product than as its decomposition.
+    "dequantize": (node, ctx) => `${ctx.tensor(node.inputs[0], result(node))} * ${ctx.as(node.inputs[1], result(node))}`
+};
+
+// Ops that only a training step has, which the inference pass of a model does not hold.
+export const NOT_EXPORTED = new Set(["assign", "randomUniform", "conv2dKernelGradient", "scatterAdd", "normalizeGrad"]);

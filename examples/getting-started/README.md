@@ -4,7 +4,7 @@ The general usage of GradWeaver, one topic per file, in reading order. 01 to 03 
 
 - [01-first-model.mjs](01-first-model.mjs): train, evaluate, predict
 - [02-custom-layers.mjs](02-custom-layers.mjs): custom activation, layers and loss; several inputs and outputs
-- [03-save-load-finetune.mjs](03-save-load-finetune.mjs): save, checkpoint, load, fine-tuning (PyTorch export is planned)
+- [03-save-load-finetune.mjs](03-save-load-finetune.mjs): save, checkpoint, load, fine-tuning, export to PyTorch
 - [04-backends.mjs](04-backends.mjs): choosing a backend, several GPUs, stopping early, device errors
 - [05-distributed/](05-distributed/): training together with a GPU on another machine (WebSocket) or in another process (IPC)
 - [06-platforms/](06-platforms/): the same model in Node.js (ES modules and CommonJS), Bun, Deno, the browser (WebGPU, WebGL only, a Web Worker) and Electron

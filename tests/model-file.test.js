@@ -360,7 +360,7 @@ test("export() waits for its callback, and checks its options", async () => {
     assert.ok(order.length >= 2);
     await assert.rejects(model.export(), /export\(\) needs a callback/);
     await assert.rejects(model.export(() => {}, { "format": "onnx" }), /"format" must be "gradweaver" or "pytorch"/);
-    await assert.rejects(model.export(() => {}, { "format": "pytorch" }), /Exporting to PyTorch is not implemented yet/);
+    await assert.rejects(model.export(() => {}, { "format": "pytorch", "optimizer": true }), /a checkpoint \(optimizer: true\) is a GradWeaver file/);
     await assert.rejects(model.export(() => {}, { "optimizer": "yes" }), /"optimizer" must be true or false/);
     // A callback that fails stops the export.
     await assert.rejects(model.export(() => {

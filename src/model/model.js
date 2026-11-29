@@ -9,7 +9,8 @@ import { MODEL_FILE } from "./file/index.js";
 import { loadWeights } from "./load.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
-import { checkExportOptions, writeModel } from "./save.js";
+import { writePyTorch } from "./pytorch/index.js";
+import { checkExportOptions, savedModel, writeModel } from "./save.js";
 
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
 
@@ -151,14 +152,23 @@ export class Model {
      *   channel of the last axis: a file about 4 or 8 times smaller, whose model calculates with
      *   the values the codes stand for. Biases, normalization parameters and narrow weights are
      *   saved as they are. Not with optimizer: true.
-     * - options.format: "gradweaver" (the default); "pytorch" is not implemented yet.
+     * - options.format: "gradweaver" (the default), or "pytorch": two files, "model.py", a
+     *   PyTorch module whose forward() is the model's inference pass (what predict() computes),
+     *   and "model.safetensors", its weights (with quantize, as codes and scales). Not with
+     *   optimizer: true.
      */
     export(callback, options = {}) {
         return this.#queue.enqueue(async () => {
             if (typeof callback !== "function") {
                 throw new TypeError("export() needs a callback, which is given each chunk and the name of its file.");
             }
-            const { optimizer, quantize } = checkExportOptions(options);
+            const { format, optimizer, quantize } = checkExportOptions(options);
+            if (format === "pytorch") {
+                for await (const { file, chunk } of writePyTorch(savedModel(this.#built, this.#runner.variables, false, quantize))) {
+                    await callback(chunk, file);
+                }
+                return;
+            }
             for await (const chunk of writeModel(this.#built, this.#runner.variables, this.#runner.counters, optimizer, quantize)) {
                 await callback(chunk, MODEL_FILE);
             }
