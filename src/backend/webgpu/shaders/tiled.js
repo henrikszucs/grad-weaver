@@ -1,88 +1,174 @@
-// A tiled matrix product whose operands are read through index functions, for products whose
-// matrices exist only as a way of reading other tensors: the convolutions, written as products
-// of an image unfolded into rows (implicit GEMM). See conv-tiled.js.
+// A tiled matrix product whose operands are read through index functions: matmul (matmul.js),
+// with dense and quantizedMatmul, and the convolutions written as products of an image unfolded
+// into rows (implicit GEMM, conv-tiled.js).
 
 import { ZERO } from "../wgsl/index.js";
 
-// The product works in square tiles of this size, one result element per invocation.
+// A workgroup is TILE x TILE invocations, and steps along the sum TILE at a time.
 export const TILE = 16;
+
+// How many results of a dimension one invocation computes (register blocking): 4 for long
+// dimensions, fewer for short ones.
+function blocking(size) {
+    if (size >= 64) {
+        return 4;
+    }
+    return size >= 32 ? 2 : 1;
+}
+
+// The tiles of an M x N product with blocks of rows x columns.
+export function tileCount(M, N, { rows, columns }) {
+    return Math.ceil(M / (TILE * rows)) * Math.ceil(N / (TILE * columns));
+}
+
+/**
+ * The block of results each invocation of an M x N product computes, { rows, columns }: as large
+ * as the sizes allow, then halved until the product, of `layers` layers (a batch of products, or
+ * chunks of a sum), makes `workgroups` workgroups (the device's parallelWorkgroups), or the
+ * blocks are single results. Larger blocks use every loaded value more often; more workgroups
+ * keep more of a GPU busy, which wins for a small product with a long sum.
+ */
+export function blockingOf(M, N, layers, workgroups) {
+    const blocks = { "rows": blocking(M), "columns": blocking(N) };
+    while (tileCount(M, N, blocks) * layers < workgroups && (blocks.rows > 1 || blocks.columns > 1)) {
+        if (blocks.rows >= blocks.columns && blocks.rows > 1) {
+            blocks.rows /= 2;
+        } else {
+            blocks.columns /= 2;
+        }
+    }
+    return blocks;
+}
 
 /**
  * The WGSL of a tiled product C[m, n] = sum over k of A[m, k] * B[k, n], after the buffers that
- * the caller declares. Each workgroup computes a tile of C: for each step along k, its
- * invocations load a tile of A and of B into workgroup memory, so that a value is read from its
- * buffer once per workgroup rather than once per result element. The loads are arranged so that
- * neighbouring invocations read neighbouring memory.
+ * the caller declares. Each workgroup computes a tile of C of (TILE * rows) x (TILE * columns),
+ * each invocation rows x columns of its elements, which it keeps in registers: for each step of
+ * TILE along k, the workgroup loads a tile of A and of B into workgroup memory, and every value
+ * read from there is used `rows` or `columns` times. Loads are arranged so that neighbouring
+ * invocations read neighbouring memory.
  * - M, N, K:          the sizes
  * - type:             the WGSL type the product is calculated in
- * - loadA, loadB:     the body of `fn loadA(m: u32, k: u32) -> type` and of
- *                     `fn loadB(k: u32, n: u32) -> type` (lines), called only inside the matrices
+ * - loadA, loadB:     the body of `fn loadA(p: u32, m: u32, k: u32) -> type` and of
+ *                     `fn loadB(p: u32, k: u32, n: u32) -> type` (lines), called only inside the
+ *                     matrices; `p` is the product, of `products`
  * - aAlongK, bAlongN: whether consecutive k of A (consecutive n of B) are next to each other in
  *                     memory; otherwise consecutive m of A (k of B) are, and are loaded so
- * - chunks:           k is cut into this many chunks of `chunk` (a multiple of TILE), one per
- *                     layer of the grid; the store then writes each chunk's part
- * - store(chunk):     the lines that store `sum`, the element (m, n) of a chunk's product
- * - maxWorkgroups:    the device's limit per grid dimension
+ * - products:         several products of the same sizes (a batch of matrices); default 1
+ * - chunks, chunk:    k is cut into this many chunks of `chunk` (a multiple of TILE), which run
+ *                     side by side; the store then writes each chunk's part (`part`)
+ * - blocks:           { rows, columns } of each invocation; default blockingOf()
+ * - store:            the lines that store `sum`, element (m, n) of product `p` (and `part`)
+ * - maxWorkgroups, parallelWorkgroups: the device's (see Shader)
  * Returns { lines, workgroups }.
  */
-export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, chunks = 1, chunk = K, store, maxWorkgroups }) {
+export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups) }) {
     const zero = ZERO[type];
-    const mTiles = Math.ceil(M / TILE);
-    const nTiles = Math.ceil(N / TILE);
-    const grid = [nTiles, mTiles, chunks].map((count) => Math.max(1, Math.min(count, maxWorkgroups)));
-    // [m][k] and [k][n], one longer than a tile so that a column is not read from one memory bank.
-    const [aRow, aColumn] = aAlongK ? ["local.y", "local.x"] : ["local.x", "local.y"];
-    const [bRow, bColumn] = bAlongN ? ["local.y", "local.x"] : ["local.x", "local.y"];
-    const lines = [
-        `fn loadA(m: u32, k: u32) -> ${type} {`,
-        ...loadA.map((line) => `    ${line}`),
-        "}",
-        "",
-        `fn loadB(k: u32, n: u32) -> ${type} {`,
-        ...loadB.map((line) => `    ${line}`),
-        "}",
-        "",
-        `var<workgroup> tileA: array<array<${type}, ${TILE + 1}>, ${TILE}>;`,
-        `var<workgroup> tileB: array<array<${type}, ${TILE + 1}>, ${TILE}>;`,
-        "",
-        `@compute @workgroup_size(${TILE}, ${TILE})`,
-        "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {",
-        `    for (var part = group.z; part < ${chunks}u; part += ${grid[2]}u) {`,
-        `        let kBegin = part * ${chunk}u;`,
-        `        let kEnd = min(kBegin + ${chunk}u, ${K}u);`,
-        `        for (var mTile = group.y; mTile < ${mTiles}u; mTile += ${grid[1]}u) {`,
-        `            for (var nTile = group.x; nTile < ${nTiles}u; nTile += ${grid[0]}u) {`,
-        `                var sum = ${zero};`,
-        `                for (var start = kBegin; start < kEnd; start += ${TILE}u) {`,
-        `                    let am = mTile * ${TILE}u + ${aRow};`,
-        `                    let ak = start + ${aColumn};`,
-        `                    var a = ${zero};`,
-        `                    if (am < ${M}u && ak < kEnd) {`,
-        "                        a = loadA(am, ak);",
-        "                    }",
-        `                    tileA[${aRow}][${aColumn}] = a;`,
-        `                    let bk = start + ${bRow};`,
-        `                    let bn = nTile * ${TILE}u + ${bColumn};`,
-        `                    var b = ${zero};`,
-        `                    if (bk < kEnd && bn < ${N}u) {`,
-        "                        b = loadB(bk, bn);",
-        "                    }",
-        `                    tileB[${bRow}][${bColumn}] = b;`,
-        "                    workgroupBarrier();",
-        `                    for (var k = 0u; k < ${TILE}u; k++) {`,
-        "                        sum += tileA[local.y][k] * tileB[k][local.x];",
-        "                    }",
-        "                    workgroupBarrier();",
-        "                }",
-        `                let m = mTile * ${TILE}u + local.y;`,
-        `                let n = nTile * ${TILE}u + local.x;`,
-        `                if (m < ${M}u && n < ${N}u) {`,
-        ...store.map((line) => `                    ${line}`),
-        "                }",
-        "            }",
-        "        }",
+    const { rows, columns } = blocks;
+    const [tileM, tileN] = [TILE * rows, TILE * columns];
+    const mTiles = Math.ceil(M / tileM);
+    const nTiles = Math.ceil(N / tileN);
+    const layers = products * chunks;
+    const grid = [nTiles, mTiles, layers].map((count) => Math.max(1, Math.min(count, maxWorkgroups)));
+    const indices = (count) => Array.from({ "length": count }, (_, index) => index);
+
+    // Each step loads tileM x TILE values of A and TILE x tileN of B: `rows` and `columns` per
+    // invocation. Element e of a tile is (m, k) or (k, n), with the dimension that is contiguous
+    // in memory varying fastest. Workgroup memory holds [k][m] and [k][n], one longer than a tile
+    // row so that a column is not read from one memory bank.
+    const loads = [
+        ...indices(rows).flatMap((r) => {
+            const e = `invocation + ${r * TILE * TILE}u`;
+            const [m, k] = aAlongK ? [`(${e}) / ${TILE}u`, `(${e}) % ${TILE}u`] : [`(${e}) % ${tileM}u`, `(${e}) / ${tileM}u`];
+            return [
+                "{",
+                `    let mLocal = ${m};`,
+                `    let kLocal = ${k};`,
+                `    let m = mTile * ${tileM}u + mLocal;`,
+                "    let k = start + kLocal;",
+                `    var value = ${zero};`,
+                `    if (m < ${M}u && k < kEnd) {`,
+                "        value = loadA(p, m, k);",
+                "    }",
+                "    tileA[kLocal][mLocal] = value;",
+                "}"
+            ];
+        }),
+        ...indices(columns).flatMap((c) => {
+            const e = `invocation + ${c * TILE * TILE}u`;
+            const [k, n] = bAlongN ? [`(${e}) / ${tileN}u`, `(${e}) % ${tileN}u`] : [`(${e}) % ${TILE}u`, `(${e}) / ${TILE}u`];
+            return [
+                "{",
+                `    let kLocal = ${k};`,
+                `    let nLocal = ${n};`,
+                "    let k = start + kLocal;",
+                `    let n = nTile * ${tileN}u + nLocal;`,
+                `    var value = ${zero};`,
+                `    if (k < kEnd && n < ${N}u) {`,
+                "        value = loadB(p, k, n);",
+                "    }",
+                "    tileB[kLocal][nLocal] = value;",
+                "}"
+            ];
+        })
+    ];
+    // The invocation's results: rows local.y + TILE * i, columns local.x + TILE * j, so that
+    // neighbouring invocations read neighbouring values of B and store neighbouring results.
+    const cells = indices(rows).flatMap((i) => indices(columns).map((j) => [i, j]));
+    const multiply = [
+        ...indices(rows).map((i) => `let a${i} = tileA[kk][local.y + ${i * TILE}u];`),
+        ...indices(columns).map((j) => `let b${j} = tileB[kk][local.x + ${j * TILE}u];`),
+        ...cells.map(([i, j]) => `sum${i}_${j} += a${i} * b${j};`)
+    ];
+    const stores = cells.flatMap(([i, j]) => [
+        "{",
+        `    let m = mTile * ${tileM}u + local.y + ${i * TILE}u;`,
+        `    let n = nTile * ${tileN}u + local.x + ${j * TILE}u;`,
+        `    if (m < ${M}u && n < ${N}u) {`,
+        `        let sum = sum${i}_${j};`,
+        ...store.map((line) => `        ${line}`),
         "    }",
         "}"
-    ];
-    return { lines, "workgroups": grid };
+    ]);
+    const indent = (lines, depth) => lines.map((line) => `${"    ".repeat(depth)}${line}`);
+    return {
+        "lines": [
+            `fn loadA(p: u32, m: u32, k: u32) -> ${type} {`,
+            ...indent(loadA, 1),
+            "}",
+            "",
+            `fn loadB(p: u32, k: u32, n: u32) -> ${type} {`,
+            ...indent(loadB, 1),
+            "}",
+            "",
+            `var<workgroup> tileA: array<array<${type}, ${tileM + 1}>, ${TILE}>;`,
+            `var<workgroup> tileB: array<array<${type}, ${tileN + 1}>, ${TILE}>;`,
+            "",
+            `@compute @workgroup_size(${TILE}, ${TILE})`,
+            "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {",
+            `    let invocation = local.y * ${TILE}u + local.x;`,
+            `    for (var layer = group.z; layer < ${layers}u; layer += ${grid[2]}u) {`,
+            `        let p = layer / ${chunks}u;`,
+            `        let part = layer % ${chunks}u;`,
+            `        let kBegin = part * ${chunk}u;`,
+            `        let kEnd = min(kBegin + ${chunk}u, ${K}u);`,
+            `        for (var mTile = group.y; mTile < ${mTiles}u; mTile += ${grid[1]}u) {`,
+            `            for (var nTile = group.x; nTile < ${nTiles}u; nTile += ${grid[0]}u) {`,
+            ...indent(cells.map(([i, j]) => `var sum${i}_${j} = ${zero};`), 4),
+            `                for (var start = kBegin; start < kEnd; start += ${TILE}u) {`,
+            ...indent(loads, 5),
+            "                    workgroupBarrier();",
+            `                    for (var kk = 0u; kk < ${TILE}u; kk++) {`,
+            ...indent(multiply, 6),
+            "                    }",
+            "                    workgroupBarrier();",
+            "                }",
+            ...indent(stores, 4),
+            "            }",
+            "        }",
+            "    }",
+            "}"
+        ],
+        "workgroups": grid
+    };
 }

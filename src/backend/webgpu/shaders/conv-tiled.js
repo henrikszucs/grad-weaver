@@ -11,7 +11,7 @@
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
 import { stored } from "./stored.js";
-import { TILE, tiledProduct } from "./tiled.js";
+import { blockingOf, TILE, tileCount, tiledProduct } from "./tiled.js";
 
 // The kernel gradient's sum over positions is cut into chunks of at least this many, and into
 // no more chunks than make this many workgroups in all: enough to fill a GPU, and a bound on the
@@ -21,7 +21,7 @@ const SHORTEST_CHUNK = 512;
 const WORKGROUPS = 4096;
 
 // The chunks of a sum of K terms for a product of `tiles` tiles: { chunks, chunk }, the chunk a
-// multiple of TILE.
+// multiple of TILE. The product takes the largest blocks, and gets its workgroups from chunks.
 function chunking(K, tiles) {
     const wanted = Math.max(1, Math.min(Math.ceil(K / SHORTEST_CHUNK), Math.ceil(WORKGROUPS / tiles)));
     const chunk = Math.max(TILE, Math.ceil(K / wanted / TILE) * TILE);
@@ -78,7 +78,8 @@ export function conv2dTiledShader(node, target) {
         "loadB": [`let value = ${shader.load(`input1[k * ${outChannels}u + n]`, kernel.dtype)};`, `return ${shader.widen("value", kernel.dtype, type)};`],
         "bAlongN": true,
         "store": [`output0[m * ${outChannels}u + n] = ${stored(shader, node, "sum", "n")};`],
-        "maxWorkgroups": shader.maxWorkgroups
+        "maxWorkgroups": shader.maxWorkgroups,
+        "parallelWorkgroups": shader.parallelWorkgroups
     });
     return { "source": shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [dtype]), "", ...lines]), workgroups, "count": M * outChannels };
 }
@@ -129,7 +130,8 @@ export function conv2dTransposeTiledShader(node, target) {
         ],
         "bAlongN": false,
         "store": [`output0[m * ${channels}u + n] = ${shader.store(shader.round("sum", dtype), dtype)};`],
-        "maxWorkgroups": shader.maxWorkgroups
+        "maxWorkgroups": shader.maxWorkgroups,
+        "parallelWorkgroups": shader.parallelWorkgroups
     });
     return { "source": shader.source([...shader.buffers([x.dtype, kernel.dtype], [dtype]), "", ...lines]), workgroups, "count": M * channels };
 }
@@ -148,7 +150,8 @@ export function conv2dKernelGradientTiledShader(node, target) {
     const M = kernelHeight * kernelWidth * inChannels;
     const N = outChannels;
     const K = batch * outHeight * outWidth;
-    const { chunks, chunk } = chunking(K, Math.ceil(M / TILE) * Math.ceil(N / TILE));
+    const blocks = blockingOf(M, N, 1, 1);
+    const { chunks, chunk } = chunking(K, tileCount(M, N, blocks));
     const declarations = [
         `@group(0) @binding(0) var<storage, read> input0: array<${shader.layout(x.dtype).storage}>;`,
         `@group(0) @binding(1) var<storage, read> input1: array<${shader.layout(gradient.dtype).storage}>;`,
@@ -178,6 +181,7 @@ export function conv2dKernelGradientTiledShader(node, target) {
         "bAlongN": true,
         chunks,
         chunk,
+        blocks,
         "store": [`scratch[(part * ${M}u + m) * ${N}u + n] = sum;`],
         "maxWorkgroups": shader.maxWorkgroups
     });

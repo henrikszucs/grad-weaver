@@ -14,6 +14,7 @@
 import gw from "../src/index.js";
 import webgpu from "../src/backend/webgpu/index.js";
 import { layoutOf } from "../src/backend/webgpu/dtypes/index.js";
+import { blockingOf } from "../src/backend/webgpu/shaders/tiled.js";
 import { registerKernel } from "../src/backend/kernels.js";
 import { getResource } from "../src/backend/registry.js";
 import { summarize } from "../src/core/compiler/diagnostics.js";
@@ -564,9 +565,10 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides, 
         // The kernel gradient's sum over 3 x 24 x 20 positions: three chunks of the tiled kernel.
         [24, 20, 3, 3, 3, 5, [1, 1], "same"]
     ];
-    // The kernels that kernel selection prefers, and every other: forced.
-    const others = { "conv2d": "webgpu.conv2d.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.direct", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.direct" };
-    for (const [target, kernels] of [[device, {}], [plain, {}], [device, others]]) {
+    // Every kernel, forced, and those that kernel selection prefers (with 32-bit storage).
+    const tiled = { "conv2d": "webgpu.conv2d.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
+    const direct = { "conv2d": "webgpu.conv2d.direct", "conv2dTranspose": "webgpu.conv2dTranspose.direct", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.direct" };
+    for (const [target, kernels] of [[device, tiled], [device, direct], [plain, {}]]) {
         for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of geometries) {
             const { graph, ops } = newGraph();
             const x = ops.input("x", [BATCH, height, width, inChannels]);
@@ -593,6 +595,85 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides, 
                 "intKernel": [Array.from({ "length": kernelHeight * kernelWidth * inChannels * outChannels }, () => random.below(2001) - 1000), [kernelHeight, kernelWidth, inChannels, outChannels], "int32"]
             }, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4), kernels });
         }
+    }
+});
+
+add("tiled products with blocks of several results per invocation: matmul, dense, quantizedMatmul, the convolutions", async ({ device }) => {
+    // These products are too small for blocks on a real device, which keeps a small product in
+    // single results, so that it makes enough workgroups. A device that asks for one workgroup
+    // gives each product the largest blocks its sizes allow: 4 from 64 on, 2 from 32 on.
+    same(blockingOf(100, 70, 1, device.target.parallelWorkgroups), { "rows": 1, "columns": 1 }, "blocks of 100 x 70 on the device");
+    same(blockingOf(100, 70, 1, 1), { "rows": 4, "columns": 4 }, "blocks of 100 x 70");
+    same(blockingOf(33, 40, 1, 1), { "rows": 2, "columns": 2 }, "blocks of 33 x 40");
+    const blocky = await webgpu.createDevice({ "resource": "test-gpu-blocks" });
+    blocky.target = Object.freeze({ ...blocky.target, "parallelWorkgroups": 1 });
+    const random = new Random(34, "blocks");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const integers = (count, bits) => Array.from({ "length": count }, () => random.below(2 ** bits) - 2 ** (bits - 1));
+    const count = (shape) => shape.reduce((product, size) => product * size, 1);
+    try {
+        // Partial tiles along both dimensions and the sum, and a batch of products.
+        for (const [aShape, bShape] of [[[100, 50], [50, 70]], [[33, 17], [17, 40]], [[2, 300], [300, 40]], [[130, 20], [20, 3]], [[3, 70, 9], [3, 9, 40]]]) {
+            const { graph, ops } = newGraph();
+            await compare(blocky, graph, { "fetches": [ops.matmul(ops.input("a", aShape), ops.input("b", bShape))] }, {
+                "a": [numbers(count(aShape)), aShape],
+                "b": [numbers(count(bShape)), bShape]
+            }, { "tolerance": 1e-4 });
+        }
+        // A Dense layer (the bias and relu applied as each result is stored), int32 products,
+        // which wrap exactly, and products of codes, rescaled by row and column.
+        {
+            const { graph, ops } = newGraph();
+            const x = ops.mul(ops.input("x", [BATCH, 20]), 1.5);
+            const fetches = [
+                ops.relu(ops.add(ops.matmul(x, ops.input("kernel", [20, 70])), ops.input("bias", [70]))),
+                ops.matmul(ops.input("ints", [BATCH, 20], "int32"), ops.input("intKernel", [20, 33], "int32")),
+                ops.quantizedMatmul(ops.input("codes", [BATCH, 20], "int8"), ops.input("rows", [BATCH, 1]), ops.input("kernelCodes", [20, 40], "int4"), ops.input("columns", [40]))
+            ];
+            await compare(blocky, graph, { fetches }, {
+                "x": [numbers(70 * 20), [70, 20]],
+                "kernel": [numbers(20 * 70), [20, 70]],
+                "bias": [numbers(70), [70]],
+                "ints": [integers(70 * 20, 32), [70, 20], "int32"],
+                "intKernel": [integers(20 * 33, 32), [20, 33], "int32"],
+                "codes": [integers(70 * 20, 8), [70, 20], "int8"],
+                "rows": [numbers(70), [70, 1]],
+                "kernelCodes": [integers(20 * 40, 4), [20, 40], "int4"],
+                "columns": [numbers(40), [40]]
+            }, { "tolerance": 1e-5 });
+            const kernels = kernelsOf(blocky, graph, { fetches }, 70).nodes.map((node) => node.kernel);
+            for (const name of ["webgpu.dense.tiled", "webgpu.matmul.tiled", "webgpu.quantizedMatmul.tiled"]) {
+                check(kernels.includes(name), `${name}: ${kernels.join(", ")}`);
+            }
+        }
+        // The convolutions, each with blocks of rows and of columns somewhere: the image read
+        // along k (conv2d, its transpose) and along m (the kernel gradient), the kernel along n
+        // (conv2d) and along k (the transpose). conv2d is tiled by preference: forced, it would stay
+        // out of the rewrite to conv2dBias.
+        const tiled = { "conv2dBias": "webgpu.conv2dBias.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
+        for (const [height, width, size, inChannels, outChannels, strides, padding] of [[7, 7, 3, 4, 40, [1, 1], "same"], [6, 6, 3, 33, 5, [2, 2], "same"], [5, 5, 3, 8, 64, [1, 1], "valid"]]) {
+            const { graph, ops } = newGraph();
+            const x = ops.mul(ops.input("x", [BATCH, height, width, inChannels]), 1);
+            const kernel = ops.input("kernel", [size, size, inChannels, outChannels]);
+            const result = ops.conv2d(x, kernel, strides, padding);
+            const gradient = ops.input("gradient", result.shape);
+            const fetches = [
+                result,
+                ops.relu(ops.add(ops.conv2d(ops.mul(x, 0.5), kernel, strides, padding), ops.input("bias", [outChannels]))),
+                ops.conv2dTranspose(gradient, kernel, [height, width], strides, padding),
+                ops.conv2dKernelGradient(x, gradient, [size, size], strides, padding)
+            ];
+            await compare(blocky, graph, { fetches }, {
+                "x": [numbers(3 * height * width * inChannels), [3, height, width, inChannels]],
+                "kernel": [numbers(size * size * inChannels * outChannels), [size, size, inChannels, outChannels]],
+                "bias": [numbers(outChannels), [outChannels]],
+                "gradient": [numbers(3 * count(result.shape.slice(1))), [3, ...result.shape.slice(1)]]
+            }, { "tolerance": 1e-4, "kernels": tiled });
+            const kernels = kernelsOf(blocky, graph, { fetches }, 3, tiled).nodes.map((node) => node.kernel);
+            check(["webgpu.conv2d.tiled", ...Object.values(tiled)].every((name) => kernels.includes(name)), `the tiled convolutions: ${kernels.join(", ")}`);
+        }
+    } finally {
+        blocky.destroy();
     }
 });
 
@@ -635,8 +716,9 @@ add("a convolutional network with pooling trains on the GPU as on the CPU", asyn
     trained.history.forEach((epoch, index) => {
         agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `loss of epoch ${index}`);
     });
+    // The second layer's image has 4 channels: its gradient is computed directly.
     const kernels = new Set(trained.model.plan().nodes.map((node) => node.kernel));
-    for (const name of ["webgpu.conv2dBias.direct", "webgpu.conv2dTranspose.tiled", "webgpu.conv2dKernelGradient.tiled", "webgpu.reduceMax.generated"]) {
+    for (const name of ["webgpu.conv2dBias.tiled", "webgpu.conv2dTranspose.direct", "webgpu.conv2dKernelGradient.tiled", "webgpu.reduceMax.generated"]) {
         check(kernels.has(name), `${name} runs on the GPU`);
     }
     await reference.model.dispose();
@@ -1000,7 +1082,7 @@ add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they
     const random = new Random(18, "layers");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal());
     // A Conv2D layer's op runs with the kernel that kernel selection prefers, and with the other.
-    for (const [conv, forced] of [[false, null], [true, null], [true, "webgpu.conv2dBias.tiled"]]) {
+    for (const [conv, forced] of [[false, null], [true, null], [true, "webgpu.conv2dBias.direct"]]) {
         for (const relu of [false, true]) {
             const kernels = forced ? { "conv2dBias": forced } : {};
             const { graph, ops } = newGraph();
@@ -1016,7 +1098,7 @@ add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they
                 "bias": [numbers(5), [5]]
             }, { "tolerance": 1e-5, kernels });
             const chosen = kernelsOf(device, graph, { fetches }, 2, kernels).nodes.map((node) => node.kernel);
-            const fused = forced ?? (conv ? "webgpu.conv2dBias.direct" : "webgpu.dense.tiled");
+            const fused = forced ?? (conv ? "webgpu.conv2dBias.tiled" : "webgpu.dense.tiled");
             check(chosen.includes(fused) && !chosen.some((name) => name.startsWith("webgpu.add")), `${fused}: ${chosen.join(", ")}`);
         }
     }

@@ -1,10 +1,10 @@
 // Compute shaders of the "webgpu" backend for the ops that are not element-wise. Each function
 // builds the WGSL source for one node with concrete shapes, and the grid of workgroups to run it
-// with; `target` is { f16, maxWorkgroups } of the device. `matmul` and the convolutions (as
-// products, conv-tiled.js) work in tiles in workgroup memory; the others are memory-bound and
-// kept simple, and conv.js keeps the convolutions' first, direct shaders. Narrow dtypes are
-// read into the type they are calculated in, summed there, and rounded once at the end, as on
-// the host.
+// with; `target` is { f16, maxWorkgroups, parallelWorkgroups } of the device. `matmul` and the
+// convolutions (as products, conv-tiled.js) work in tiles in workgroup memory; the others are
+// memory-bound and kept simple, and conv.js keeps the convolutions' first, direct shaders. Narrow
+// dtypes are read into the type they are calculated in, summed there, and rounded once at the
+// end, as on the host.
 
 export { conv2dKernelGradientTiledShader, conv2dTiledShader, conv2dTransposeTiledShader } from "./conv-tiled.js";
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";

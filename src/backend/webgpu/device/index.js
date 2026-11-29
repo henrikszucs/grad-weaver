@@ -10,13 +10,18 @@ import { bytesToWrite, finishRead, MAP_MODE_READ, paddedSize, USAGE_COPY_DST, US
 import { Commands } from "./commands.js";
 import { ErrorScopes } from "./error-scopes.js";
 
+// Products are spread over at least this many workgroups where their sizes allow (shaders/
+// tiled.js): enough to keep a large GPU busy, since WebGPU does not tell how many a GPU runs at
+// once.
+const PARALLEL_WORKGROUPS = 256;
+
 export class WebGpuDevice {
     // Buffers are GPU memory, not ArrayBuffers: the executable moves values in and out.
     hostMemory = false;
     // The dtypes the device calculates in; others are widened to them (see dtypes/).
     dtypes = NATIVE;
     features;
-    // What shaders are built for: { f16, maxWorkgroups }.
+    // What shaders are built for: { f16, maxWorkgroups, parallelWorkgroups }.
     target;
     #resource;
     #gpu;
@@ -38,7 +43,8 @@ export class WebGpuDevice {
         this.features = new Set(features);
         this.target = Object.freeze({
             "f16": this.features.has("shader-f16") && typeof Float16Array === "function",
-            "maxWorkgroups": gpu.limits.maxComputeWorkgroupsPerDimension
+            "maxWorkgroups": gpu.limits.maxComputeWorkgroupsPerDimension,
+            "parallelWorkgroups": PARALLEL_WORKGROUPS
         });
         gpu.lost.then((info) => {
             if (!this.#destroyed) {

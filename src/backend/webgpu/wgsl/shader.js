@@ -15,7 +15,7 @@ export const WORKGROUP = 256;
 /**
  * Builds one compute shader for a device. It knows how the device holds each dtype (see
  * dtypes/), declares the buffers, and collects the helper functions that rounding to narrow
- * dtypes needs. `target` is { f16, maxWorkgroups } of the device.
+ * dtypes needs. `target` is { f16, maxWorkgroups, parallelWorkgroups } of the device.
  */
 export class Shader {
     #target;
@@ -28,6 +28,11 @@ export class Shader {
 
     get maxWorkgroups() {
         return this.#target.maxWorkgroups;
+    }
+
+    // The workgroups that keep the GPU busy: work is spread over at least this many where it can be.
+    get parallelWorkgroups() {
+        return this.#target.parallelWorkgroups;
     }
 
     layout(dtype) {
