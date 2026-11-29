@@ -461,6 +461,22 @@ test("quantize, dequantize and quantizedMatmul: their shapes and dtypes, and wha
     assert.throws(() => ops.quantizedMatmul(a, ops.constant(1, []), ops.input("short", [4, 3], "int8"), scale), /matmul/);
 });
 
+test("matmulTransposed: the shape and dtype of a product of transposes", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 6]);
+    const g = ops.input("g", [BATCH, 4]);
+    // x^T g, and g W^T: the gradients of a Dense layer.
+    assert.deepEqual(ops.matmulTransposed(x, g, [1, 0], null).shape, [6, 4]);
+    assert.deepEqual(ops.matmulTransposed(g, ops.input("w", [6, 4]), null, [1, 0]).shape, [BATCH, 6]);
+    // Attention's scores, from [batch, steps, heads, size].
+    const q = ops.input("q", [BATCH, 5, 2, 3]);
+    const k = ops.input("k", [BATCH, 7, 2, 3]);
+    assert.deepEqual(ops.matmulTransposed(q, k, [0, 2, 1, 3], [0, 2, 3, 1]).shape, [BATCH, 2, 5, 7]);
+    assert.equal(ops.matmulTransposed(ops.input("i", [3, 2], "int32"), ops.input("j", [3, 4], "int32"), [1, 0]).dtype, "int32");
+    assert.throws(() => ops.matmulTransposed(x, g, [0, 0], null), /each of the 2 dimensions once/);
+    assert.throws(() => ops.matmulTransposed(x, g, null, null), /matmul|inner|6|4/);
+});
+
 test("dense and conv2dBias: the shapes and dtypes of the layers they stand for", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 6]);

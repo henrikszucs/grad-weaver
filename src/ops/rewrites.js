@@ -1,7 +1,9 @@
 // The built-in rewrite rules (see core/compiler/rewrite.js): the ops of a Dense or a Conv2D
 // layer as one op, `dense` or `conv2dBias` (ops/definitions/composite/layer-ops.js), where a
 // backend has a kernel for it. The kernel adds the bias and applies the activation as it stores
-// the product, which saves a pass over the result and the memory of the values in between.
+// the product, which saves a pass over the result and the memory of the values in between. And
+// a matrix product of transposes as one op, `matmulTransposed`, whose kernel reads them as they
+// are, without the copies that transpose makes.
 //
 // In a training step this needs relu's gradient to use its result, not its input (see relu in
 // ops/definitions/elementwise.js): otherwise the backward pass would use the value before the
@@ -9,6 +11,7 @@
 
 import { registerRewrite } from "../core/compiler/rewrite.js";
 import "./definitions/index.js";
+import { transposeAxes } from "./definitions/shape.js";
 
 /**
  * A layer's ops, read backwards from `instruction`: [relu <-] add <- product (matmul or conv2d),
@@ -52,3 +55,29 @@ registerRewrite({ "name": "dense-relu", "replacement": "dense", "priority": 1, "
 registerRewrite({ "name": "dense", "replacement": "dense", "match": layerPattern("matmul", "linear") });
 registerRewrite({ "name": "conv2d-bias-relu", "replacement": "conv2dBias", "priority": 1, "match": layerPattern("conv2d", "relu") });
 registerRewrite({ "name": "conv2d-bias", "replacement": "conv2dBias", "match": layerPattern("conv2d", "linear") });
+
+// matmul <- transpose of either input, or both (the gradients of a Dense layer, attention's heads).
+// Only the matmul is replaced: it reads the transposes' inputs, and a transpose that nothing else
+// reads then goes (see rewriteProgram()), also one that two products read.
+registerRewrite({
+    "name": "matmul-transposed",
+    "replacement": "matmulTransposed",
+    "match": (instruction, view) => {
+        if (instruction.op !== "matmul") {
+            return null;
+        }
+        const transposes = instruction.inputs.map((input) => {
+            const made = view.producer(input);
+            return made?.op === "transpose" ? made : null;
+        });
+        if (transposes.every((made) => made === null)) {
+            return null;
+        }
+        const axesOf = (made) => (made === null ? null : transposeAxes(made.attrs.axes, view.values[made.inputs[0]].shape.length));
+        return {
+            "nodes": [instruction],
+            "inputs": instruction.inputs.map((input, position) => transposes[position]?.inputs[0] ?? input),
+            "attrs": { "axesA": axesOf(transposes[0]), "axesB": axesOf(transposes[1]) }
+        };
+    }
+});

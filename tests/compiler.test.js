@@ -245,6 +245,42 @@ test("an element-wise op takes a broadcast input as it was, where its result kee
     runBoth(graph, { "fetches": [...fetches, shaped] }, feeds, { "fusion": false });
 });
 
+test("a matmul of transposes reads them as they are (matmulTransposed), exactly as the interpreter", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 5]);
+    const g = ops.input("g", [BATCH, 3]);
+    const w = ops.input("w", [4, 5]);
+    const q = ops.input("q", [BATCH, 4, 2, 3]);
+    const k = ops.input("k", [BATCH, 6, 2, 3]);
+    const ints = ops.input("ints", [BATCH, 5], "int32");
+    const fetches = [
+        ops.matmul(ops.transpose(x), g),                                            // a weight's gradient
+        ops.matmul(x, ops.transpose(w)),                                            // an input's gradient
+        ops.matmul(ops.transpose(q, [0, 2, 1, 3]), ops.transpose(k, [0, 2, 3, 1])),  // attention's scores
+        ops.matmul(ops.transpose(ints), ints)                                       // int32 products wrap
+    ];
+    const random = new Random(9, "transposed");
+    const numbers = (count) => Array.from({ "length": count }, (_, index) => (index % 7 === 3 ? -0 : random.normal()));
+    const feeds = {
+        "x": [[NaN, ...numbers(14)], [3, 5]],
+        "g": [numbers(9), [3, 3]],
+        "w": [numbers(20), [4, 5]],
+        "q": [numbers(72), [3, 4, 2, 3]],
+        "k": [numbers(108), [3, 6, 2, 3]],
+        "ints": [Array.from({ "length": 15 }, () => random.below(2 ** 32) - 2 ** 31), [3, 5], "int32"]
+    };
+    const executable = new Executable(graph, { fetches }, options());
+    const nodes = executable.plan(3).nodes;
+    assert.deepEqual(nodes.map((node) => `${node.op}:${node.kernel}`), new Array(4).fill("matmulTransposed:js.matmulTransposed.rows"));
+    executable.dispose();
+    runBoth(graph, { fetches }, feeds);
+    // A kernel forced for matmul keeps the transposes and the products apart.
+    const forced = new Executable(graph, { fetches }, options({ "kernels": { "matmul": "js.matmul.reference" } }));
+    assert.ok(forced.plan(3).nodes.some((node) => node.op === "transpose"));
+    forced.dispose();
+    runBoth(graph, { fetches }, feeds, { "kernels": { "matmul": "js.matmul.reference" } });
+});
+
 // True if every unit comes after the units that make its inputs.
 function assertValidOrder(program) {
     const made = new Set(program.values.map((value, index) => (value.kind === "computed" ? null : index)).filter((index) => index !== null));
@@ -708,13 +744,14 @@ test("model.plan() shows units, layers, kernels and memory", async () => {
     assert.ok(plan.peakMemory > 0);
     // Each layer is one op (its product, bias and activation; see ops/rewrites.js), and the
     // backward pass has the products for the gradients with respect to the weights and to the
-    // hidden layer.
+    // hidden layer, each with a transposed operand, which it reads as it is (matmulTransposed).
     const layers = plan.nodes.filter((node) => node.op === "dense");
     assert.deepEqual(layers.map((node) => node.layer), ["plan_hidden", "plan_output"]);
     assert.ok(layers.every((node) => node.kernel === "js.dense.rows" && node.dtype === "float32"));
-    const matmuls = plan.nodes.filter((node) => node.op === "matmul");
-    assert.equal(matmuls.length, 3);
-    assert.ok(matmuls.every((node) => node.kernel === "js.matmul.rows" && node.dtype === "float32" && node.computeDType === "float32"));
+    const products = plan.nodes.filter((node) => node.op === "matmulTransposed");
+    assert.equal(products.length, 3);
+    assert.ok(products.every((node) => node.kernel === "js.matmulTransposed.rows" && node.dtype === "float32" && node.computeDType === "float32"));
+    assert.ok(!plan.nodes.some((node) => node.op === "transpose" || node.op === "matmul"));
     assert.ok(plan.nodes.some((node) => node.kernel === "js.generated" && node.op.startsWith("fused(")));
     assert.ok(plan.nodes.some((node) => node.layer === "plan_hidden"));
     assert.ok(plan.nodes.some((node) => node.layer.includes("optimizer")));
@@ -764,7 +801,7 @@ test("compile options force a kernel or turn fusion off, without changing result
 
     assert.deepEqual(reference.losses, normal.losses);
     assert.deepEqual(unfused.losses, normal.losses);
-    assert.ok(normal.kernels.includes("js.matmul.rows") && normal.kernels.includes("js.generated"));
+    assert.ok(normal.kernels.includes("js.matmulTransposed.rows") && normal.kernels.includes("js.generated"));
     assert.ok(reference.kernels.includes("js.matmul.reference") && !reference.kernels.includes("js.matmul.rows"));
     assert.ok(!unfused.kernels.includes("js.generated") && unfused.kernels.includes("js.add.reference"));
 

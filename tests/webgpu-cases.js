@@ -375,8 +375,9 @@ add("narrow dtypes run widened on the GPU; float64 and packed-integer sums on th
     const plan = kernelsOf(device, graph, { fetches }, 32);
     const kernel = (op, dtype) => plan.nodes.filter((node) => node.op === op && node.dtype === dtype).map((node) => node.kernel);
     same(kernel("fused(add, mul)", "fp8_e4m3"), ["webgpu.generated"], "fp8 arithmetic");
-    same(kernel("matmul", "fp8_e4m3"), ["webgpu.matmul.tiled"], "fp8 matmul");
-    check(plan.nodes.find((node) => node.op === "matmul").computeDType === "float32", "fp8 matmul calculates in float32");
+    // The product reads the transpose as it is (matmulTransposed).
+    same(kernel("matmulTransposed", "fp8_e4m3"), ["webgpu.matmulTransposed.tiled"], "fp8 matmul");
+    check(plan.nodes.find((node) => node.op === "matmulTransposed").computeDType === "float32", "fp8 matmul calculates in float32");
     same(kernel("fused(add)", "int4"), ["webgpu.generated"], "int4 sum of two");
     same(kernel("reduceSum", "int4"), ["js.reduceSum.reference"], "int4 sum of many");
     same(kernel("reduceSum", "float64"), ["js.reduceSum.reference"], "float64");
@@ -555,6 +556,45 @@ add("products with long sums split into chunks: matmul, dense and quantizedMatmu
         const { peakMemory } = kernelsOf(device, wide, { fetches }, 128);
         const values = 4 * (2 * 128 * 16 * 16 * 128 + 3 * 3 * 128 * 128);
         check(peakMemory - values <= 2 ** 23, `${(peakMemory - values) / 2 ** 20} MB of partial sums`);
+    }
+});
+
+add("a matmul of transposes reads them as they are on the GPU, with either kernel, as the interpreter", async ({ device }) => {
+    const random = new Random(36, "transposed");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const { graph, ops } = newGraph();
+    // Computed on the GPU, as in a model.
+    const x = ops.mul(ops.input("x", [BATCH, 300]), 1);
+    const g = ops.mul(ops.input("g", [BATCH, 33]), 1);
+    const w = ops.mul(ops.input("w", [40, 300]), 1);
+    const sequence = ops.mul(ops.input("sequence", [BATCH, 5, 300]), 1);
+    const q = ops.mul(ops.input("q", [BATCH, 9, 2, 16]), 1);
+    const k = ops.mul(ops.input("k", [BATCH, 11, 2, 16]), 1);
+    const ints = ops.add(ops.input("ints", [BATCH, 300], "int32"), 0);
+    const fetches = [
+        ops.matmul(ops.transpose(x), g),                                            // a weight's gradient
+        ops.matmul(x, ops.transpose(w)),                                            // an input's gradient
+        ops.matmul(sequence, ops.transpose(w)),                                     // the same on a sequence
+        ops.matmul(ops.transpose(q, [0, 2, 1, 3]), ops.transpose(k, [0, 2, 3, 1])),  // attention's scores
+        ops.matmul(ops.transpose(ints), ints),                                      // int32 products wrap
+        ops.matmul(ops.transpose(ops.cast(x, "float16")), ops.cast(g, "float16"))
+    ];
+    const feeds = {
+        "x": [numbers(900), [3, 300]],
+        "g": [numbers(99), [3, 33]],
+        "w": [numbers(12000), [40, 300]],
+        "sequence": [numbers(4500), [3, 5, 300]],
+        "q": [numbers(864), [3, 9, 2, 16]],
+        "k": [numbers(1056), [3, 11, 2, 16]],
+        "ints": [Array.from({ "length": 900 }, () => random.below(2 ** 32) - 2 ** 31), [3, 300], "int32"]
+    };
+    // The kernel that kernel selection prefers, and each one forced; the split one in several
+    // chunks where the sum has 300 terms.
+    for (const kernels of [{}, { "matmulTransposed": "webgpu.matmulTransposed.tiled" }, { "matmulTransposed": "webgpu.matmulTransposed.split" }]) {
+        await compare(device, graph, { fetches }, feeds, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4), kernels });
+        const nodes = kernelsOf(device, graph, { fetches }, 3, kernels).nodes;
+        check(!nodes.some((node) => node.op === "transpose"), `no transposes: ${nodes.map((node) => node.op).join(", ")}`);
+        check(nodes.filter((node) => node.op === "matmulTransposed" && node.kernel.startsWith("webgpu.")).length === fetches.length, `the products: ${nodes.map((node) => node.kernel).join(", ")}`);
     }
 });
 
@@ -1039,7 +1079,8 @@ const smallTransformer = (mask) => async () => {
     // and its dropout all run on the GPU.
     const nodes = trained.model.plan().nodes;
     const kernels = nodes.map((node) => node.kernel);
-    for (const prefix of ["webgpu.matmul.", "webgpu.dense.", "webgpu.softmax.", "webgpu.randomUniform."]) {
+    // (Attention's products read its heads' transposes as they are: webgpu.matmulTransposed.)
+    for (const prefix of ["webgpu.matmul", "webgpu.dense.", "webgpu.softmax.", "webgpu.randomUniform."]) {
         check(kernels.some((kernel) => kernel.startsWith(prefix)), `${prefix}* runs on the GPU: ${[...new Set(kernels)].join(", ")}`);
     }
     // So do the masks: the padding mask's "or" (maximum) and its "and" with the causal mask.
@@ -1486,7 +1527,9 @@ add("the README model trains on the GPU as on the CPU, waiting for the GPU once 
     agree(trained.evaluation.metrics, reference.evaluation.metrics, "float64", 1e-5, "evaluated PSNR");
     agree(trained.prediction, reference.prediction, "float32", 1e-4, "prediction");
     check(gw.memory().bytes[gpu] > 0, "the model holds GPU memory");
-    check(trained.model.plan().nodes.some((node) => node.kernel === "webgpu.matmul.tiled"), "matmul on the GPU");
+    // The layers' products, and those of their gradients, which read transposes as they are.
+    const products = trained.model.plan().nodes.map((node) => node.kernel);
+    check(products.includes("webgpu.dense.tiled") && products.includes("webgpu.matmulTransposed.tiled"), `products on the GPU: ${products.join(", ")}`);
 
     await reference.model.dispose();
     await trained.model.dispose();

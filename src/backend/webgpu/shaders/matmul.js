@@ -1,9 +1,12 @@
 // The matrix product shaders: a tiled product (tiled.js), and one whose sums are split into chunks
 // (split-product.js) for few products with long sums. Both also compute dense (with stored() of
-// stored.js) and quantizedMatmul.
+// stored.js), quantizedMatmul, and matmulTransposed, whose operands they read through the
+// transposes, without copies.
 
 import { productLayout } from "../../../ops/definitions/linalg.js";
-import { Shader } from "../wgsl/index.js";
+import { transposeAxes } from "../../../ops/definitions/shape.js";
+import { stridesOf } from "../../../ops/reference/util.js";
+import { offsetExpression, Shader } from "../wgsl/index.js";
 import { splitProduct, splitting } from "./split-product.js";
 import { stored } from "./stored.js";
 import { tiledProduct } from "./tiled.js";
@@ -29,13 +32,37 @@ function rescaled(shader, node, sum, row, column) {
     return shader.store(value, dtype);
 }
 
-// The matrices of a matmul, dense or quantizedMatmul node (quantizedMatmul takes [a, aScale, b,
-// bScale]), and its sizes: `products` products of [M, K] and [K, N] (see productLayout()).
+// An operand as the product reads it: its shape, and for a transpose of an input (matmulTransposed)
+// the steps in the input that each of its dimensions moves (see offsetExpression()).
+function operandOf(input, axes) {
+    if (axes === undefined || axes === null) {
+        return { "shape": input.shape, "steps": null };
+    }
+    const order = transposeAxes(axes, input.shape.length);
+    const strides = stridesOf(input.shape);
+    return { "shape": order.map((axis) => input.shape[axis]), "steps": order.map((axis) => strides[axis]) };
+}
+
+// The matrices of a matmul, dense, quantizedMatmul or matmulTransposed node (quantizedMatmul takes
+// [a, aScale, b, bScale]), as the product reads them, and its sizes: `products` products of
+// [M, K] and [K, N] (see productLayout()).
 function sizesOf(node) {
     const quantized = node.op === "quantizedMatmul";
     const [a, b] = quantized ? [node.inputs[0], node.inputs[2]] : node.inputs;
-    const { count, rows, inner, columns, batched } = productLayout(a.shape, b.shape);
-    return { quantized, a, b, batched, "M": rows, "N": columns, "K": inner, "products": count };
+    const [readA, readB] = [operandOf(a, node.attrs.axesA), operandOf(b, node.attrs.axesB)];
+    const { count, rows, inner, columns, batched } = productLayout(readA.shape, readB.shape);
+    return { quantized, a, b, readA, readB, batched, "M": rows, "N": columns, "K": inner, "products": count };
+}
+
+// The lines that load element `flat` of an operand (in the order of the shape it is read in) from
+// `array`, in the type of the product, and whether consecutive elements of its last dimension
+// are next to each other in memory.
+function loadOf(shader, array, input, read, flat, plain, type) {
+    const at = read.steps === null ? plain : offsetExpression(`(${flat})`, read.shape, read.steps);
+    return {
+        "lines": [`let value = ${shader.load(`${array}[${at}]`, input.dtype)};`, `return ${shader.widen("value", input.dtype, type)};`],
+        "contiguous": read.steps === null || read.steps.at(-1) === 1
+    };
 }
 
 /**
@@ -45,19 +72,24 @@ function sizesOf(node) {
  * sums its codes in int32.
  */
 function productOf(shader, node) {
-    const { quantized, a, b, batched, M: rows, N: columns, K: inner, products } = sizesOf(node);
+    const { quantized, a, b, readA, readB, batched, M: rows, N: columns, K: inner, products } = sizesOf(node);
     const bInput = quantized ? "input2" : "input1";
     const type = quantized ? "i32" : shader.computeOf(node.output.dtype);
+    // Element (m, k) of product p is element (p * M + m) * K + k of a as it is read; b's matrix
+    // is one for all products unless the product is batched.
+    const loadA = loadOf(shader, "input0", a, readA, `(p * ${rows}u + m) * ${inner}u + k`, `p * ${rows * inner}u + m * ${inner}u + k`, type);
+    const flatB = batched ? `(p * ${inner}u + k) * ${columns}u + n` : `k * ${columns}u + n`;
+    const loadB = loadOf(shader, bInput, b, readB, flatB, flatB, type);
     return {
         "product": {
             "M": rows,
             "N": columns,
             "K": inner,
             type,
-            "loadA": [`let value = ${shader.load(`input0[p * ${rows * inner}u + m * ${inner}u + k]`, a.dtype)};`, `return ${shader.widen("value", a.dtype, type)};`],
-            "aAlongK": true,
-            "loadB": [`let value = ${shader.load(`${bInput}[${batched ? `p * ${inner * columns}u + ` : ""}k * ${columns}u + n]`, b.dtype)};`, `return ${shader.widen("value", b.dtype, type)};`],
-            "bAlongN": true,
+            "loadA": loadA.lines,
+            "aAlongK": loadA.contiguous,
+            "loadB": loadB.lines,
+            "bAlongN": loadB.contiguous,
             products
         },
         "store": [`output0[p * ${rows * columns}u + m * ${columns}u + n] = ${quantized ? rescaled(shader, node, "sum", "m", "n") : stored(shader, node, "sum", "n")};`]

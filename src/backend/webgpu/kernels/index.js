@@ -122,3 +122,9 @@ const splitCost = (node, device) => (productSplitPays(node, device.target) ? 0.5
 registerKernel({ "name": "webgpu.matmul.split", ...passesKernel("matmul", matmulSplitShader, { "dtypes": (dtype) => supports("matmul", dtype), "cost": splitCost }) });
 registerKernel({ "name": "webgpu.dense.split", ...passesKernel("dense", matmulSplitShader, { "cost": splitCost }) });
 registerKernel({ "name": "webgpu.quantizedMatmul.split", ...passesKernel("quantizedMatmul", matmulSplitShader, { "cost": splitCost }) });
+
+// A product of transposes, read as they are (matmulTransposed, which ops/rewrites.js puts where a
+// transpose feeds a matmul): in the dtypes that matmul runs in on the device.
+const matmulDTypes = (dtype) => supports("matmul", dtype);
+registerKernel({ "name": "webgpu.matmulTransposed.tiled", ...shaderKernel("matmulTransposed", matmulShader), "dtypes": matmulDTypes });
+registerKernel({ "name": "webgpu.matmulTransposed.split", ...passesKernel("matmulTransposed", matmulSplitShader, { "dtypes": matmulDTypes, "cost": splitCost }) });
