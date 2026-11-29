@@ -9,6 +9,7 @@ import { HOST } from "../../compiler/placement.js";
 import { getDType } from "../../dtype/index.js";
 import { resolveShape, sizeOf } from "../../graph/shape.js";
 import { finishPhases, planPhases, planTransfers, turnEndOf } from "./device-phases.js";
+import { aliasesOf, inPlaceAssigns } from "./in-place.js";
 import { BufferPool, lastUses } from "./memory.js";
 import { describe, generatedStep, hostStep, kernelNode, outputsOf } from "./steps.js";
 
@@ -17,11 +18,12 @@ import { describe, generatedStep, hostStep, kernelNode, outputsOf } from "./step
  * - sides:     where each unit runs (sides.js)
  * - overrides: op -> kernel name, forced
  * - buffers:   collects the buffers that the plan allocates on the device
- * Returns { host, device, phases, assignPhase, endsTurn, variablesOnHost, variablesOnDevice,
- * deviceAssigns, hostAssigns, buffers, bytes, description }: a record per value on each side,
- * the phases with their steps and transfers, the phase of the assignments on the device, where a
- * run may end its turn early (turnEndOf()), the variables read on each side, the assignments on
- * each side, the plan's device memory and its size, and a line per unit for plan().
+ * Returns { host, device, phases, assignPhase, endsTurn, inPlace, variablesOnHost,
+ * variablesOnDevice, deviceAssigns, hostAssigns, buffers, bytes, description }: a record per
+ * value on each side, the phases with their steps and transfers, the phase of the assignments on
+ * the device, where a run may end its turn early (turnEndOf()), the assignments made in place
+ * (in-place.js), the variables read on each side, the assignments on each side, the plan's
+ * device memory and its size, and a line per unit for plan().
  */
 export function buildDevicePlan(program, batch, sides, overrides, buffers) {
     const { values, instructions, fetches, assigns } = program;
@@ -104,6 +106,9 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
             assign.staging = dedicated(assign.index);
         }
     }
+    // Values assigned in place have the variable's buffer, which the run gives them.
+    const inPlace = inPlaceAssigns(program, order, sides, deviceAssigns, rootOf);
+    const assignedInPlace = new Set(inPlace.map(({ index }) => index));
     const devicePool = new BufferPool(onDevice, lastUse, {
         "keyOf": (index) => device.byteLength(values[index].dtype, sizeOf(shapeOf(index))),
         "allocate": dedicated
@@ -133,9 +138,10 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
             });
             description.push(describe(unit, layer, "(shares memory)", values[output].dtype));
         } else if (unit.fused) {
-            unit.outputs.forEach((output) => pool.take(output));
-            const kernel = generator.emit(unit, values, host.map((record) => record.shape), device);
-            steps.push(generatedStep(kernel, unit.inputs.map((input) => records[input]), unit.outputs.map((output) => records[output].data)));
+            unit.outputs.filter((output) => !assignedInPlace.has(output)).forEach((output) => pool.take(output));
+            const aliases = location === HOST ? new Map() : aliasesOf(unit, inPlace);
+            const kernel = generator.emit(aliases.size > 0 ? { ...unit, aliases } : unit, values, host.map((record) => record.shape), device);
+            steps.push(generatedStep(kernel, unit.inputs.map((input) => records[input]), unit.outputs.map((output) => records[output])));
             const dtype = values[unit.members.at(-1).output].dtype;
             description.push(describe(unit, layer, `${backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
         } else {
@@ -166,5 +172,5 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
 
     const assignPhase = finishPhases(phases, deviceAssigns);
     const endsTurn = turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, "hostOnly": (index) => !device.canStore(values[index].dtype) });
-    return { host, "device": onDevice, phases, assignPhase, endsTurn, variablesOnHost, variablesOnDevice, deviceAssigns, hostAssigns, buffers, bytes, description };
+    return { host, "device": onDevice, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice, deviceAssigns, hostAssigns, buffers, bytes, description };
 }

@@ -70,7 +70,7 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
             unit.outputs.forEach((output) => pool.take(output));
             unit.members.forEach((member) => shapeOf(member.output));
             const kernel = generator.emit(unit, values, data.map((record) => record.shape));
-            steps.push(generatedStep(kernel, unit.inputs.map((input) => data[input]), unit.outputs.map((output) => data[output].data)));
+            steps.push(generatedStep(kernel, unit.inputs.map((input) => data[input]), unit.outputs.map((output) => data[output])));
             const dtype = values[unit.members.at(-1).output].dtype;
             description.push(describe(unit, layer, `${backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
         } else {

@@ -120,7 +120,11 @@ export function elementwiseShader(group, values, shapes, target) {
     const resultShape = shapes[group.members[0].output];
     const count = sizeOf(resultShape);
     const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
-    const lines = shader.buffers(group.inputs.map((input) => values[input].dtype), group.outputs.map((output) => values[output].dtype));
+    // An input that is also an output's buffer (an assignment in place, group.aliases) has no
+    // binding of its own: it is read from the output's, before anything is written.
+    const aliases = group.aliases ?? new Map();
+    const bound = group.inputs.filter((input) => !aliases.has(input));
+    const lines = shader.buffers(bound.map((input) => values[input].dtype), group.outputs.map((output) => values[output].dtype));
     lines.push(
         "",
         `@compute @workgroup_size(${WORKGROUP})`,
@@ -141,7 +145,8 @@ export function elementwiseShader(group, values, shapes, target) {
             index = "0u";
         }
         const dtype = values[input].dtype;
-        lines.push(`    let r${position} = ${shader.load(`input${position}[${index}]`, dtype)};`);
+        const array = aliases.has(input) ? `output${group.outputs.indexOf(aliases.get(input))}` : `input${bound.indexOf(input)}`;
+        lines.push(`    let r${position} = ${shader.load(`${array}[${index}]`, dtype)};`);
         operands.set(input, { "name": `r${position}`, dtype });
     });
     group.members.forEach((member, position) => {

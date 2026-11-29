@@ -42,15 +42,19 @@ export function hostStep(run, inputs, output) {
 }
 
 // The step of a generated kernel, which computes a fused group. It takes the data of its inputs'
-// records when it runs: values from outside the step, and passthrough results, have theirs only
-// while the step runs.
+// and outputs' records when it runs: values from outside the step, passthrough results and
+// values assigned in place (in-place.js) have theirs only while the step runs.
 export function generatedStep(kernel, inputs, outputs) {
     const arrays = new Array(inputs.length);
+    const results = new Array(outputs.length);
     return () => {
         for (let i = 0; i < inputs.length; i++) {
             arrays[i] = inputs[i].data;
         }
-        kernel.run(arrays, outputs);
+        for (let i = 0; i < outputs.length; i++) {
+            results[i] = outputs[i].data;
+        }
+        kernel.run(arrays, results);
     };
 }
 

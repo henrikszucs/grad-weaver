@@ -86,17 +86,19 @@ export function passesKernel(op, build, { dtypes = ["float32"], cost } = {}) {
     };
 }
 
-// The kernel generator: one shader for each fused group of element-wise instructions.
+// The kernel generator: one shader for each fused group of element-wise instructions. An input
+// that the group reads from an output's buffer (group.aliases) is not bound on its own.
 export function emitElementwise(group, values, shapes, device) {
     const { source, workgroups, count } = elementwiseShader(group, values, shapes, device.target);
     const pipeline = device.pipeline(source);
     const bind = bindingOf(device, pipeline);
+    const bound = group.inputs.flatMap((input, position) => (group.aliases?.has(input) ? [] : [position]));
     return {
         "run": (inputs, outputs) => {
             if (count === 0) {
                 return;
             }
-            device.dispatch(pipeline, bind([...inputs, ...outputs]), workgroups);
+            device.dispatch(pipeline, bind([...bound.map((position) => inputs[position]), ...outputs]), workgroups);
         },
         source
     };

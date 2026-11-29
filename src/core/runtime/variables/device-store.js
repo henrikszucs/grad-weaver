@@ -87,12 +87,15 @@ export class DeviceVariableStore {
         entry.version++;
     }
 
-    // Replaces a variable's values with those of a device buffer (copied on the device's queue).
-    // The buffer must not be the variable's own.
+    // Replaces a variable's values with those of a device buffer, copied on the device's queue,
+    // or with what the variable's own buffer holds now, where a step wrote it in place.
     setDevice(name, buffer) {
         const entry = this.#entry(name);
         const own = this.#bufferOf(entry);
-        this.#device.copy(buffer, own, this.#device.byteLength(entry.variable.masterDType, sizeOf(entry.variable.shape)));
+        // A value computed in place is in the variable's buffer already (executable/in-place.js).
+        if (buffer !== own) {
+            this.#device.copy(buffer, own, this.#device.byteLength(entry.variable.masterDType, sizeOf(entry.variable.shape)));
+        }
         entry.host = null;
         entry.onDevice = true;
         entry.version++;

@@ -103,6 +103,9 @@ export async function runDevicePlan(plan, program, fed, variables, device, relea
         for (const index of plan.variablesOnDevice) {
             onDevice[index].data = variables.deviceData(values[index].name);
         }
+        for (const { variable, index } of plan.inPlace) {
+            onDevice[index].data = variables.deviceData(variable);
+        }
         for (const index of plan.variablesOnHost) {
             if (!later.has(index)) {
                 host[index].data = await variables.hostData(values[index].name);

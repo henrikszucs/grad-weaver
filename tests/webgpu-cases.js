@@ -1390,6 +1390,43 @@ add("variables on the GPU: reads see the start of the step, and swaps work", asy
     await compare(device, graph, { "fetches": [ops.read(a), ops.read(b), ops.read(small), ops.read(counter), ops.read(narrow)], assigns });
 });
 
+add("assignments are made in place where nothing reads the old value after them, as the interpreter", async ({ device }) => {
+    const values = (length, scale) => Array.from({ "length": length }, (_, index) => (index - length / 2) * scale);
+    {
+        const { graph, ops } = newGraph();
+        const w = graph.addVariable("w", [64], { "initialValue": values(64, 0.5) });
+        const m = graph.addVariable("m", [64], { "initialValue": values(64, -0.25) });
+        const fresh = graph.addVariable("fresh", [64]);
+        const late = graph.addVariable("late", [64], { "initialValue": values(64, 2) });
+        const viewed = graph.addVariable("viewed", [8, 8], { "initialValue": values(64, 1) });
+        const g = ops.input("g", [64]);
+        // An optimizer's update: reads the variables it assigns, element by element (in place,
+        // reading the old values through the bindings it writes).
+        const moment = ops.add(ops.mul(ops.read(m), 0.9), ops.mul(g, 0.1));
+        ops.assign(m, moment);
+        ops.assign(w, ops.sub(ops.read(w), ops.mul(moment, 0.5)));
+        // A new value that does not read the variable.
+        ops.assign(fresh, ops.add(g, 1));
+        // Read after its update (not in place: the read sees the value at the start of the step).
+        ops.assign(late, ops.mul(ops.read(late), 3));
+        const later = ops.reduceSum(ops.read(late));
+        // Read through a view after its update.
+        ops.assign(viewed, ops.add(ops.read(viewed), 1));
+        const view = ops.mul(ops.reshape(ops.read(viewed), [64]), g);
+        const assigns = graph.nodes.filter((node) => node.op === "assign");
+        await compare(device, graph, { "fetches": [later, view], assigns }, { "g": [values(64, 0.125), [64]] });
+    }
+    // The new value of a variable of 1 MB takes no memory of the plan.
+    {
+        const { graph, ops } = newGraph();
+        const big = graph.addVariable("big", [262144]);
+        ops.assign(big, ops.add(ops.mul(ops.read(big), 0.5), 1));
+        const assigns = graph.nodes.filter((node) => node.op === "assign");
+        const { peakMemory } = kernelsOf(device, graph, { assigns });
+        check(peakMemory < 262144 * 4, `the plan holds ${peakMemory} bytes`);
+    }
+});
+
 // The README model with fixed seeds and made-up data, trained on a resource.
 async function trainReadme(resource, { epochs = 3, onBatchEnd } = {}) {
     const input = new gw.layers.Flatten({ "shape": [128] });
