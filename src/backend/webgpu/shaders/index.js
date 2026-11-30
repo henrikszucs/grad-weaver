@@ -7,6 +7,8 @@
 // end, as on the host.
 
 export { conv2dKernelGradientTiledShader, convSplitPays, convSplitShader, convTiledShader } from "./conv-tiled.js";
+export { attentionShader } from "./attention.js";
+export { attentionGradShader } from "./attention-grad.js";
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";
 export { gatherRowsShader, scatterAddShader } from "./gather.js";
 export { matmulShader, matmulSplitShader, productSplitPays } from "./matmul.js";

@@ -11,3 +11,4 @@ import "./conv.js";
 import "./softmax.js";
 import "./normalize.js";
 import "./max-grad.js";
+import "./attention.js";

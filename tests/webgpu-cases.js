@@ -620,6 +620,59 @@ add("reduceMaxGrad on the GPU: ties share, NaN and signed zeros count, small and
     same(kernels, new Array(4).fill("webgpu.reduceMaxGrad.groups"), "the kernels");
 });
 
+// Attention and its gradients on sequences of [steps, positions, heads, keyDim, valueDim], with a mask of `mask`'s shape (or none) and the causal mask or not, into a new
+// graph's fetches and feeds; `random` makes the values.
+function attentionGraph(random, cases) {
+    const { graph, ops } = newGraph();
+    const feeds = {};
+    const fetches = [];
+    const numbers = (count, scale) => Array.from({ "length": count }, () => random.normal() * scale);
+    for (const [[steps, positions, heads, keyDim, valueDim], mask, causal] of cases) {
+        const name = String(fetches.length);
+        const input = (prefix, shape, dtype = "float32") => {
+            const size = 2 * shape.slice(1).reduce((a, b) => a * b, 1);
+            // Every position of the second sample hidden by a mask per position; else a third.
+            feeds[prefix + name] = [dtype === "bool"
+                ? Array.from({ "length": size }, (_, index) => (index >= size / 2 && shape[2] === 1 ? 0 : (random.below(3) === 0 ? 0 : 1)))
+                : numbers(size, prefix === "g" ? 1 : 0.6), [2, ...shape.slice(1)], dtype];
+            return ops.input(prefix + name, shape, dtype);
+        };
+        const q = input("q", [BATCH, steps, heads, keyDim]);
+        const k = input("k", [BATCH, positions, heads, keyDim]);
+        const v = input("v", [BATCH, positions, heads, valueDim]);
+        const g = input("g", [BATCH, steps, heads, valueDim]);
+        const allowed = mask === null ? ops.constant(1, [], "bool") : input("mask", mask, "bool");
+        const output = ops.attention(q, k, v, allowed, causal);
+        fetches.push(output, ops.attentionGrad(q, k, v, allowed, output, g, causal));
+    }
+    return { graph, fetches, feeds };
+}
+
+const ATTENTION_KERNELS = { "attention": "webgpu.attention.rows", "attentionGrad": "webgpu.attentionGrad.rows" };
+
+add("attention and its gradient on the GPU: masks, the causal mask, steps that see nothing, long sequences and wide heads", async ({ device }) => {
+    const random = new Random(43, "attention");
+    // More steps and positions than a workgroup's rows; sizes that are not multiples of 4; a mask
+    // per position that hides everything from the second sample; a mask per step and position
+    // with the causal mask, which leaves some steps nothing; a mask per head; fewer and more
+    // positions than steps under the causal mask.
+    const { graph, fetches, feeds } = attentionGraph(random, [
+        [[70, 70, 2, 16, 16], null, true],
+        [[5, 7, 3, 6, 5], [BATCH, 1, 1, 7], false],
+        [[9, 9, 2, 3, 2], [BATCH, 1, 9, 9], true],
+        [[4, 6, 3, 4, 4], [BATCH, 3, 4, 6], false],
+        [[4, 70, 1, 8, 8], null, true],
+        [[70, 5, 1, 8, 8], [BATCH, 1, 1, 5], true]
+    ]);
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4 });
+    const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel));
+    same([...kernels].sort(), Object.values(ATTENTION_KERNELS).sort(), "the kernels");
+    // Heads of 64, whose tiles hold fewer rows than a workgroup has, and a mask per position;
+    // attention fuses them only on long sequences (fusesWell()), so their kernels are forced.
+    const wide = attentionGraph(random, [[[80, 75, 1, 64, 60], [BATCH, 1, 1, 75], true]]);
+    await compare(device, wide.graph, { "fetches": wide.fetches }, wide.feeds, { "tolerance": 1e-4, "kernels": ATTENTION_KERNELS });
+});
+
 add("reductions: any axes, kept dimensions, short and long sums", async ({ device }) => {
     const random = new Random(4, "reduce");
     const { graph, ops } = newGraph();
@@ -1061,8 +1114,8 @@ add("dropout, normalization, an embedding and a concatenation train on the GPU a
 // A small Transformer, its attention causal and with dropout, trains on the GPU as on the CPU.
 // With `mask`, its attention takes a PaddingMask of the tokens too, which are padded with 0 in
 // front: steps that may look at no position (padding, and every step of a sequence of padding
-// alone) included.
-const smallTransformer = (mask) => async () => {
+// alone) included. Without dropout, its attention is one op, also in training.
+const smallTransformer = (mask, dropout = 0.2) => async () => {
     const random = new Random(13, "sequences");
     const samples = Array.from({ "length": 48 }, () => {
         const padding = mask ? 6 - random.below(7) : 0;
@@ -1073,7 +1126,7 @@ const smallTransformer = (mask) => async () => {
         const tokens = new gw.layers.Input({ "shape": [6], "dtype": "int32" });
         const embedded = new gw.layers.PositionEmbedding().connect(new gw.layers.Embedding({ "inputDim": 5, "outputDim": 8 }).connect(tokens));
         const sources = mask ? [embedded, new gw.layers.PaddingMask().connect(tokens)] : [embedded];
-        const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, mask, "dropout": 0.2, "kernelInitializer": seeded(1) }).connect(...sources);
+        const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, mask, dropout, "kernelInitializer": seeded(1) }).connect(...sources);
         const block = new gw.layers.LayerNormalization().connect(new gw.layers.Add().connect(embedded, attended));
         const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu", "kernelInitializer": seeded(2) }).connect(block);
         const scores = new gw.layers.Dense({ "units": 5, "kernelInitializer": seeded(3) }).connect(new gw.layers.Add().connect(block, new gw.layers.Dense({ "units": 8 }).connect(hidden)));
@@ -1105,13 +1158,18 @@ const smallTransformer = (mask) => async () => {
     const nodes = trained.model.plan().nodes;
     const kernels = nodes.map((node) => node.kernel);
     // (Attention's products read its heads' transposes as they are: webgpu.matmulTransposed.)
-    for (const prefix of ["webgpu.matmul", "webgpu.dense.", "webgpu.softmax.", "webgpu.randomUniform."]) {
+    // Without dropout, attention and its gradient are kernels of their own.
+    const expected = dropout > 0
+        ? ["webgpu.matmul", "webgpu.dense.", "webgpu.softmax.", "webgpu.randomUniform."]
+        : ["webgpu.dense.", "webgpu.attention.", "webgpu.attentionGrad."];
+    for (const prefix of expected) {
         check(kernels.some((kernel) => kernel.startsWith(prefix)), `${prefix}* runs on the GPU: ${[...new Set(kernels)].join(", ")}`);
     }
-    // So do the masks: the padding mask's "or" (maximum) and its "and" with the causal mask.
+    // So do the masks: the padding mask's "or" (maximum) and its "and" with the causal mask, which
+    // the attention op applies itself.
     if (mask) {
         const generated = nodes.filter((node) => node.kernel === "webgpu.generated").map((node) => node.op);
-        for (const op of ["maximum", "minimum"]) {
+        for (const op of dropout > 0 ? ["maximum", "minimum"] : ["maximum"]) {
             check(generated.some((group) => group.includes(op)), `${op} runs on the GPU: ${generated.join(", ")}`);
         }
     }
@@ -1123,6 +1181,8 @@ const smallTransformer = (mask) => async () => {
 
 add("a small Transformer trains on the GPU as on the CPU", smallTransformer(false));
 add("a small Transformer with a padding mask trains on the GPU as on the CPU", smallTransformer(true));
+add("a small Transformer without dropout trains on the GPU as on the CPU, its attention one op", smallTransformer(false, 0));
+add("a small Transformer with a padding mask and without dropout trains on the GPU as on the CPU", smallTransformer(true, 0));
 
 add("composite ops agree with their decompositions on the GPU, and are lowered for dtypes their kernels do not take", async ({ device, plain }) => {
     const random = new Random(15, "composite");

@@ -318,6 +318,25 @@ test("gather, scatterAdd, concat and slice", async () => {
     });
 });
 
+test("attention, through the ops of its gradient, with and without masks", async () => {
+    // Two samples of 2 steps, 3 positions and 2 heads: keys of 2 numbers, values of 3.
+    const query = [spread(16, 14), [2, 2, 2, 2], [BATCH, 2, 2, 2]];
+    const key = [spread(24, 15), [2, 3, 2, 2], [BATCH, 3, 2, 2]];
+    const value = [spread(36, 16), [2, 3, 2, 3], [BATCH, 3, 2, 3]];
+    const weighed = (ops, result) => ops.reduceSum(ops.mul(result, ops.constant(spread(12, 17), [2, 2, 3], "float64")));
+    for (const causal of [false, true]) {
+        await checkGradients([query, key, value], (ops, q, k, v) => weighed(ops, ops.attention(q, k, v, null, causal)));
+    }
+    // A mask per step and position, which leaves the second step of every head nothing to look
+    // at: that step weighs all positions alike, and its query gets no gradient.
+    const mask = (ops) => ops.constant([1, 0, 1, 0, 0, 0], [1, 1, 2, 3], "bool");
+    await checkGradients([query, key, value], (ops, q, k, v) => weighed(ops, ops.attention(q, k, v, mask(ops), true)));
+    // Keys of 33 numbers, which do not fuse well (fusesWell()): through the decomposition.
+    const wide = [spread(66, 18), [1, 2, 1, 33], [BATCH, 2, 1, 33]];
+    const narrow = [spread(2, 19), [1, 2, 1, 1], [BATCH, 2, 1, 1]];
+    await checkGradients([wide, wide, narrow], (ops, q, k, v) => ops.reduceSum(ops.mul(ops.attention(q, k, v, null, true), ops.constant([1.5, -2], [2, 1, 1], "float64"))));
+});
+
 test("random numbers pass no gradient: dropout's gradient is its mask", async () => {
     await checkGradients([A], (ops, a) => {
         const draws = ops.randomUniform(ops.constant(3, [], "uint32"), [2, 3], 1, "drop");

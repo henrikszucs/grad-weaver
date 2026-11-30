@@ -83,12 +83,14 @@ function backward(graph, ops, nodes, relevant, arrived) {
 }
 
 // The gradients of a node's inputs: from its op's gradient rule or, for a composite op without
-// one, through its decomposition, which is emitted again for the backward pass (the forward pass
-// keeps the op itself) and differentiated like the rest of the graph.
+// one (or whose rule declines, returning null), through its decomposition, which is emitted again
+// for the backward pass (the forward pass keeps the op itself) and differentiated like the rest of
+// the graph.
 function inputGradientsOf(graph, ops, node, outputGradients, relevant) {
     const op = getOp(node.op, node.version);
-    if (op.grad) {
-        return op.grad(ops, node.inputs, node.outputs, outputGradients, node.attrs);
+    const gradients = op.grad ? op.grad(ops, node.inputs, node.outputs, outputGradients, node.attrs) : null;
+    if (gradients !== null) {
+        return gradients;
     }
     if (!op.decompose) {
         throw new Error(`Op "${op.name}" has no gradient, but a gradient was requested through it.`);

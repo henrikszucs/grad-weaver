@@ -7,7 +7,7 @@ import { normalizeAxis } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf, supports } from "../dtypes/index.js";
-import { broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTransposeShader, convSplitPays, convSplitShader, convTiledShader, gatherRowsShader, matmulShader, matmulSplitShader, normalizeGradShader, reduceMaxGradShader, normalizeShader, productSplitPays, randomUniformShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
+import { attentionGradShader, attentionShader, broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTransposeShader, convSplitPays, convSplitShader, convTiledShader, gatherRowsShader, matmulShader, matmulSplitShader, normalizeGradShader, reduceMaxGradShader, normalizeShader, productSplitPays, randomUniformShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
 import { canEmit, elementwiseShader } from "../wgsl/index.js";
 import { bindingOf, emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 
@@ -132,6 +132,36 @@ const splitCost = (node, device) => (productSplitPays(node, device.target) ? 0.5
 registerKernel({ "name": "webgpu.matmul.split", ...passesKernel("matmul", matmulSplitShader, { "dtypes": (dtype) => supports("matmul", dtype), "cost": splitCost }) });
 registerKernel({ "name": "webgpu.dense.split", ...passesKernel("dense", matmulSplitShader, { "cost": splitCost }) });
 registerKernel({ "name": "webgpu.quantizedMatmul.split", ...passesKernel("quantizedMatmul", matmulSplitShader, { "cost": splitCost }) });
+
+// attention and its gradient (shaders/attention.js, attention-grad.js): float32, where the ops'
+// kernelInputs allow; elsewhere they are lowered. Each pass binds the inputs its shader reads
+// (`inputs`: not every pass reads all), the statistics in scratch memory if it reads or writes
+// them (`stats`), and the result if it writes it (`result`).
+for (const [op, build] of [["attention", attentionShader], ["attentionGrad", attentionGradShader]]) {
+    registerKernel({
+        op,
+        "backend": "webgpu",
+        "name": `webgpu.${op}.rows`,
+        "dtypes": ["float32"],
+        "create": (node, device) => {
+            const { passes, scratch } = build(node, device.target);
+            const prepared = passes.map((pass) => {
+                const pipeline = device.pipeline(pass.source);
+                return { ...pass, pipeline, "bind": bindingOf(device, pipeline) };
+            });
+            return {
+                "run": (inputs, output, own) => {
+                    for (const pass of prepared.filter((each) => each.count > 0)) {
+                        const buffers = [...pass.inputs.map((index) => inputs[index].data), ...(pass.stats ? [own] : []), ...(pass.result ? [output.data] : [])];
+                        device.dispatch(pass.pipeline, pass.bind(buffers), pass.workgroups);
+                    }
+                },
+                "source": prepared.map((pass) => pass.source).join("\n\n"),
+                scratch
+            };
+        }
+    });
+}
 
 // A product of transposes, read as they are (matmulTransposed, which ops/rewrites.js puts where a
 // transpose feeds a matmul): in the dtypes that matmul runs in on the device.

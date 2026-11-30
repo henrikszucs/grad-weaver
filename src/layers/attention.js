@@ -1,31 +1,23 @@
 // MultiHeadAttention: each position of a sequence looks at the positions of another sequence (or
-// of its own), with several heads, as in the Transformer (Vaswani et al. 2017).
+// of its own), with several heads, as in the Transformer (Vaswani et al. 2017). The attention
+// itself is one op (ops/definitions/composite/attention.js), except in the training pass of a
+// layer with dropout, which drops weights between its parts.
 
 import { getDType } from "../core/dtype/index.js";
 import { isBatch } from "../core/graph/batch.js";
 import { formatShape } from "../core/graph/shape.js";
 import { requireSeed } from "../core/random.js";
 import { GlorotUniform, Zeros } from "../initializers/index.js";
+import { allowedPairs, attentionWeights, mixedValues } from "../ops/definitions/composite/attention.js";
 import { dropValues } from "./dropout.js";
 import { Layer, requireInitializer } from "./layer.js";
 import { differsFrom } from "./mask.js";
-
-// What a masked score becomes: so far below any real score that softmax gives it a weight of 0.
-// Finite, because a GPU may assume that its arithmetic sees no infinities. A step whose every
-// score is masked gets equal scores, so equal weights: finite, where -Infinity would give NaN.
-const MASKED = -1e9;
 
 function positiveInteger(layer, option, value) {
     if (!Number.isInteger(value) || value < 1) {
         throw new TypeError(`Layer "${layer.name}": "${option}" must be a positive integer.`);
     }
     return value;
-}
-
-// Which pairs a causal mask keeps: position t of the query sees positions 0 to t, as Keras's
-// use_causal_mask, also where the sequences differ in length.
-function causalMask(steps, positions) {
-    return Array.from({ "length": steps * positions }, (_, index) => (index % positions <= Math.floor(index / positions) ? 1 : 0));
 }
 
 // Checks the shape of a mask, without the batch dimension: one value per position of the key, or
@@ -37,22 +29,12 @@ function checkMask(layer, shape, steps, positions) {
     }
 }
 
-// Which pairs of step and position may be looked at, as bools that broadcast to the scores
-// [batch, heads, steps, positions]: those that the mask input (bools, or numbers that are not 0)
-// and the causal mask both allow, or null where neither is given.
-function allowedPairs(ops, mask, causal, steps, positions) {
-    let allowed = null;
-    if (mask) {
-        const bools = mask.dtype === "bool" ? mask : differsFrom(ops, mask, 0);
-        // [batch, positions] -> [batch, 1, 1, positions]; [batch, steps, positions] -> [batch, 1, steps, positions]
-        allowed = ops.reshape(bools, [mask.shape[0], 1, mask.shape.length === 3 ? steps : 1, positions]);
-    }
-    if (causal) {
-        const pairs = ops.constant(causalMask(steps, positions), [steps, positions], "bool");
-        // The smaller of two bools is their "and".
-        allowed = allowed ? ops.minimum(allowed, pairs) : pairs;
-    }
-    return allowed;
+// The mask input as bools that broadcast to the scores [batch, heads, steps, positions]:
+// [batch, positions] -> [batch, 1, 1, positions]; [batch, steps, positions] -> [batch, 1, steps,
+// positions]. Numbers that are not 0 allow.
+function maskOf(ops, mask, steps, positions) {
+    const bools = mask.dtype === "bool" ? mask : differsFrom(ops, mask, 0);
+    return ops.reshape(bools, [mask.shape[0], 1, mask.shape.length === 3 ? steps : 1, positions]);
 }
 
 /**
@@ -161,27 +143,25 @@ export class MultiHeadAttention extends Layer {
             const product = ops.matmul(x, ops.read(kernel));
             return bias ? ops.add(product, ops.read(bias)) : product;
         };
-        // [batch, length, heads * size] -> [batch, length, heads, size], reordered by `axes`.
-        const perHead = (x, length, size, axes) => ops.transpose(ops.reshape(x, [x.shape[0], length, heads, size]), axes);
+        // [batch, length, heads * size] -> [batch, length, heads, size]: the same values in order.
+        const perHead = (x, size) => ops.reshape(x, [x.shape[0], x.shape[1], heads, size]);
 
         // The queries are scaled before the product, as in Keras.
-        const queries = perHead(ops.mul(project(query, projections.query), 1 / Math.sqrt(keyDim)), steps, keyDim, [0, 2, 1, 3]);
-        const keys = perHead(project(key, projections.key), positions, keyDim, [0, 2, 3, 1]);
-        const values = perHead(project(value, projections.value), positions, valueDim, [0, 2, 1, 3]);
+        const queries = perHead(ops.mul(project(query, projections.query), 1 / Math.sqrt(keyDim)), keyDim);
+        const keys = perHead(project(key, projections.key), keyDim);
+        const values = perHead(project(value, projections.value), valueDim);
+        const allowed = mask ? maskOf(ops, mask, steps, positions) : null;
 
-        // [batch, heads, steps, positions]: how well each query fits each key.
-        let scores = ops.matmul(queries, keys);
-        const allowed = allowedPairs(ops, mask, this.causal, steps, positions);
-        if (allowed) {
-            scores = ops.select(allowed, scores, MASKED);
-        }
-        let weights = ops.softmax(scores);
+        // [batch, steps, heads, valueDim]: each step's mix of the values, weighed by how well its
+        // query fits each position's key.
+        let mixed;
         if (context.training && this.dropout > 0) {
-            weights = dropValues(ops, context, weights, this.dropout, this.seed);
+            // The attention op's decomposition, with dropout on the weights.
+            const weights = attentionWeights(ops, queries, keys, allowedPairs(ops, allowed, this.causal, steps, positions));
+            mixed = mixedValues(ops, dropValues(ops, context, weights, this.dropout, this.seed), values, queries.dtype);
+        } else {
+            mixed = ops.attention(queries, keys, values, allowed, this.causal);
         }
-        // [batch, heads, steps, valueDim] -> [batch, steps, heads * valueDim]
-        const mixed = ops.matmul(weights, values);
-        const joined = ops.reshape(ops.transpose(mixed, [0, 2, 1, 3]), [mixed.shape[0], steps, heads * valueDim]);
-        return project(joined, projections.output);
+        return project(ops.reshape(mixed, [mixed.shape[0], steps, heads * valueDim]), projections.output);
     }
 }

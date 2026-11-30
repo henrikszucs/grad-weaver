@@ -325,7 +325,11 @@ function everyOp() {
     const convolved2 = ops.conv2dBias(image, kernel, ops.constant([0.5, -0.5], [2]), [1, 1], "same", "relu");
     const transposedProduct = ops.matmulTransposed(flat, ops.constant(new Float32Array(12).fill(0.25), [2, 6]), null, [1, 0]);
     const maxGradient = ops.reduceMaxGrad(flat, ops.reduceMax(flat, [1]), ops.reduceSum(flat, [1]), [1]);
-    const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward, layer, convolved2, transposedProduct, maxGradient]
+    // Attention over 3 steps of 1 head of 2 numbers, and its gradient.
+    const sequence = ops.reshape(flat, [BATCH, 3, 1, 2]);
+    const attended = ops.attention(sequence, sequence, sequence, null, true);
+    const attentionGradient = ops.attentionGrad(sequence, sequence, sequence, ops.constant(1, [], "bool"), attended, attended, true);
+    const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward, layer, convolved2, transposedProduct, maxGradient, attended, attentionGradient]
         .map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
     // Quantization.
     const quarter = ops.constant(0.25, []);

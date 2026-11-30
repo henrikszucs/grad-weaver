@@ -81,7 +81,7 @@ export namespace ops {
      * (faster, and keeping no values of the decomposition for the backward pass); elsewhere the
      * compiler runs the decomposition instead. Their kernels give the decomposition's results:
      * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
-     * sigmoid, variance, normalize and normalizeGrad.
+     * sigmoid, variance, normalize, normalizeGrad and attention.
      */
     export interface OpBuilder {
         constant(value: number | number[] | TypedArray, shape?: Shape, dtype?: DTypeLike): SymbolicTensor;
@@ -248,5 +248,19 @@ export namespace ops {
          * one for all), which are floats of one dtype, the result's. Composite.
          */
         quantizedMatmul(a: SymbolicTensor, aScale: SymbolicTensor, b: SymbolicTensor, bScale: SymbolicTensor): SymbolicTensor;
+        /**
+         * Attention, as in the Transformer: for every step of the query and every head, the
+         * values of all positions weighed by softmax over the positions of query . key. query
+         * is [batch, steps, heads, keyDim], key [batch, positions, heads, keyDim] and value
+         * [batch, positions, heads, valueDim] (the layout a Dense projection reshaped gives); the
+         * result is [batch, steps, heads, valueDim]. The scores are not scaled: scale the query
+         * first. `mask` (bools that broadcast to [batch, heads, steps, positions]; default: all
+         * true) hides the pairs where it is false, and `causal` lets step t see positions 0 to t
+         * only. A hidden score becomes -1e9, so a step that may see no position weighs all alike.
+         * Composite: where it pays (float32 or float64, heads of up to 32 numbers, or up to 64 on
+         * long sequences), its kernels keep no weight of every pair, also for the gradient, which
+         * computes them again; elsewhere it is its decomposition.
+         */
+        attention(query: SymbolicTensor, key: SymbolicTensor, value: SymbolicTensor, mask?: SymbolicTensor | null, causal?: boolean): SymbolicTensor;
     }
 }

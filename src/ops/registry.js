@@ -29,14 +29,17 @@ const registry = new Map();
  *   output)
  * - grad(ops, inputs, outputs, outputGradients, attrs): emits the ops for the gradient of each
  *   input (null where none flows). It may use the op's inputs and outputs, nothing from inside.
+ *   A composite op's rule may return null instead: the op is then differentiated through its
+ *   decomposition, as one without a rule is (for the shapes where its own rule does not pay).
  * - decompose(ops, inputs, attrs): for a composite op, emits the simpler ops it is made of and
  *   returns its output (an array of them for several). The decomposition is what the op
  *   computes: the interpreter runs it, and a backend without a kernel of its own for the op
  *   runs it instead (see core/compiler/program/lower.js). A kernel of its own must give
  *   what the decomposition gives: bit for bit on the "js" backend, within its precision on a
  *   GPU. A composite op without `grad` is differentiated through its decomposition.
- * - kernelInputs(inputDTypes, outputDType): for a composite op, true if its kernels take inputs
- *   of these dtypes. Default: every input has the result's dtype. Elsewhere it is lowered.
+ * - kernelInputs(inputDTypes, outputDType, inputShapes): for a composite op, true if its kernels
+ *   take inputs of these dtypes and shapes (whose batch dimension is not known yet). Default:
+ *   every input has the result's dtype. Elsewhere it is lowered.
  */
 export function defineOp(definition) {
     const {

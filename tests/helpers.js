@@ -31,6 +31,21 @@ export async function evaluate(graph, fetches, { feeds = {}, variables = null, a
     return results;
 }
 
+/**
+ * Asserts that two arrays of numbers hold the same values, bit for bit, as the compiled steps
+ * promise: -0 is not 0, and NaN is NaN whatever its bits, which JavaScript does not define (an
+ * x86 CPU makes Infinity - Infinity a NaN with its sign bit set). assert.deepEqual compares typed
+ * arrays by their bytes since Node 26, which tells such NaNs apart.
+ */
+export function assertSameValues(actual, expected, label) {
+    assert.equal(actual.length, expected.length, `${label}: ${actual.length} values, not ${expected.length}`);
+    for (let index = 0; index < expected.length; index++) {
+        if (!Object.is(actual[index], expected[index])) {
+            assert.fail(`${label}: [${index}] is ${Object.is(actual[index], -0) ? "-0" : actual[index]}, not ${Object.is(expected[index], -0) ? "-0" : expected[index]}`);
+        }
+    }
+}
+
 // Compares numbers with a tolerance that suits float32 results.
 export function assertClose(actual, expected, tolerance = 1e-5) {
     assert.equal(actual.length, expected.length, `length: ${actual.length} != ${expected.length}`);

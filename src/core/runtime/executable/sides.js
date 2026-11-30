@@ -56,7 +56,8 @@ export class Sides {
      * True if a composite op is kept as it is rather than lowered to its decomposition: where its
      * work can run, there is a kernel of its own for it, or generated code for an element-wise
      * one. A kernel of a composite op works in one dtype, so every input must have the result's,
-     * unless the op says which inputs its kernels take (`kernelInputs`: quantizedMatmul's codes).
+     * unless the op says which inputs its kernels take (`kernelInputs`: quantizedMatmul's codes,
+     * the head sizes of attention).
      * On a device with memory of its own the host must be able to run it too, because placement
      * may put it there. An op with a kernel forced by name is kept.
      * - description: { op, attrs, inputs: [{ shape, dtype }], output: { shape, dtype } }
@@ -67,7 +68,7 @@ export class Sides {
             return true;
         }
         const { kernelInputs } = getOp(op);
-        const takes = kernelInputs ? kernelInputs(inputs.map((input) => input.dtype), output.dtype) : inputs.every((input) => input.dtype === output.dtype);
+        const takes = kernelInputs ? kernelInputs(inputs.map((input) => input.dtype), output.dtype, inputs.map((input) => input.shape)) : inputs.every((input) => input.dtype === output.dtype);
         if (!takes) {
             return false;
         }

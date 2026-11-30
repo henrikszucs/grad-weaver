@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { gradients } from "../src/core/compiler/autodiff.js";
 import { BATCH } from "../src/core/graph/batch.js";
+import { fusesWell } from "../src/ops/definitions/composite/attention.js";
 import { defineOp, getOp, listOps } from "../src/ops/registry.js";
 import { hasReferenceKernel } from "../src/ops/reference/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
@@ -415,6 +417,60 @@ test("normalize and normalizeGrad refuse what they cannot use", () => {
     assert.throws(() => ops.normalize(x, scale, scale, [3]), /out of range/);
     assert.throws(() => ops.normalize(x, scale, scale, [0], NaN), /attribute "epsilon" must be of type number/);
     assert.throws(() => ops.normalizeGrad(x, scale, ops.input("short", [BATCH, 4, 2]), scale, scale, [0]), /the gradient, \[batch, 4, 2\], must have the shape of x/);
+});
+
+test("attention and its gradient: their shapes and dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const q = ops.input("q", [BATCH, 4, 2, 3]);
+    const k = ops.input("k", [BATCH, 5, 2, 3]);
+    const v = ops.input("v", [BATCH, 5, 2, 6]);
+    const mask = ops.input("mask", [BATCH, 1, 4, 5], "bool");
+    const output = ops.attention(q, k, v, mask, true);
+    assert.deepEqual(output.shape, [BATCH, 4, 2, 6]);
+    assert.equal(output.node.attrs.causal, true);
+    // Without a mask, one that allows everything: a single true.
+    const unmasked = ops.attention(q, k, v);
+    assert.deepEqual([unmasked.node.inputs[3].shape, unmasked.node.attrs.causal], [[], false]);
+    assert.equal(ops.attention(ops.cast(q, "float16"), ops.cast(k, "float16"), ops.cast(v, "float16")).dtype, "float16");
+    // The gradients of each sample's query, key and value, one after the other.
+    const all = ops.attentionGrad(q, k, v, mask, output, output, true);
+    assert.deepEqual([all.shape, all.dtype], [[BATCH, 4 * 2 * 3 + 5 * 2 * 3 + 5 * 2 * 6], "float32"]);
+    const half = (x) => ops.cast(x, "float16");
+    for (const name of ["attention", "attentionGrad"]) {
+        assert.equal(typeof getOp(name).decompose, "function", name);
+        assert.equal(hasReferenceKernel(name), false, name);
+    }
+    assert.throws(() => ops.attention(ops.input("flat", [BATCH, 4, 6]), k, v), /the query must be \[batch, length, heads, size\], but it is \[batch, 4, 6\]/);
+    assert.throws(() => ops.attention(q, ops.input("narrow", [BATCH, 5, 2, 2]), v), /do not fit together/);
+    assert.throws(() => ops.attention(q, k, ops.input("short", [BATCH, 4, 2, 6])), /do not fit together/);
+    assert.throws(() => ops.attention(q, k, v, ops.input("wrong", [BATCH, 1, 5, 4], "bool")), /the mask, \[batch, 1, 5, 4\], does not broadcast to the scores \[batch, heads, steps, positions\], \[batch, 2, 4, 5\]/);
+    assert.throws(() => ops.attention(q, k, v, ops.input("numbers", [5])), /takes a mask of bools, but it is float32/);
+    assert.throws(() => ops.attention(q, half(k), v), /a query, key and value of one float dtype, but got float32, float16 and float32/);
+    assert.throws(() => ops.attention(ops.input("ints", [BATCH, 4, 2, 3], "int32"), k, v), /one float dtype/);
+    assert.throws(() => ops.attentionGrad(q, k, v, mask, output, ops.input("few", [BATCH, 4, 2, 2])), /the gradient must be \[batch, 4, 2, 6\], but it is \[batch, 4, 2, 2\]/);
+});
+
+test("attention is one op with a gradient of its own where that pays, and its decomposition elsewhere", () => {
+    // [batch, length, heads, size] of query, key and value.
+    const sequences = (steps, positions, keyDim, valueDim = keyDim) => [[BATCH, steps, 4, keyDim], [BATCH, positions, 4, keyDim], [BATCH, positions, 4, valueDim]];
+    assert.equal(fusesWell("float32", ...sequences(64, 64, 16)), true);
+    assert.equal(fusesWell("float64", ...sequences(6, 9, 32, 8)), true);
+    assert.equal(fusesWell("float32", ...sequences(64, 64, 64)), false, "wide heads, short sequences");
+    assert.equal(fusesWell("float32", ...sequences(1024, 1024, 64)), true, "wide heads, long sequences");
+    assert.equal(fusesWell("float32", ...sequences(4096, 4096, 128)), false, "too wide");
+    assert.equal(fusesWell("float16", ...sequences(64, 64, 16)), false, "a dtype the kernels do not take");
+    // The gradient: the ops of attention's gradient, or the decomposition's.
+    const gradientOps = (keyDim) => {
+        const { graph, ops } = newGraph();
+        const [q, k, v] = sequences(8, 8, keyDim).map((shape, index) => ops.input(`x${index}`, shape));
+        const before = graph.nodes.length;
+        gradients(graph, ops, ops.reduceSum(ops.attention(q, k, v, null, true)), [q, k, v]);
+        return new Set(graph.nodes.slice(before).map((node) => node.op));
+    };
+    const fused = gradientOps(16);
+    assert.ok(fused.has("attentionGrad") && !fused.has("softmax"), [...fused].join(", "));
+    const decomposed = gradientOps(64);
+    assert.ok(!decomposed.has("attentionGrad") && decomposed.has("softmax"), [...decomposed].join(", "));
 });
 
 test("quantize, dequantize and quantizedMatmul: their shapes and dtypes, and what they refuse", () => {

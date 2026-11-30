@@ -20,7 +20,7 @@ import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
 import { buildModel, LEARNING_RATE, RANDOM_STEP } from "../src/model/build/index.js";
-import { assertClose, newGraph } from "./helpers.js";
+import { assertClose, assertSameValues, newGraph } from "./helpers.js";
 
 const { Dataset } = gw.data;
 
@@ -43,11 +43,10 @@ function runBoth(graph, step, feeds = {}, extra = {}) {
         actual.forEach((tensor, index) => {
             assert.deepEqual(tensor.shape, expected[index].shape);
             assert.equal(tensor.dtype, expected[index].dtype);
-            // deepEqual on typed arrays is strict: it tells -0 from 0 and compares NaN as equal.
-            assert.deepEqual(tensor[VALUES], expected[index][VALUES], `fetch ${index}, round ${round}`);
+            assertSameValues(tensor[VALUES], expected[index][VALUES], `fetch ${index}, round ${round}`);
         });
         for (const name of graph.variables.keys()) {
-            assert.deepEqual(compiled.get(name).data, reference.get(name).data, `variable ${name}, round ${round}`);
+            assertSameValues(compiled.get(name).data, reference.get(name).data, `variable ${name}, round ${round}`);
         }
         results.push(actual.map((tensor) => Array.from(tensor[VALUES])));
         [...actual, ...expected].forEach((tensor) => tensor.dispose());
@@ -297,6 +296,49 @@ test("reduceMaxGrad, the gradient of reduceMax, is one kernel with the decomposi
     // Ties share the gradient, NaN counts among the largest, and signed zeros tie.
     const values = [3, 3, 1, -0, 0, 2, NaN, 1, 5, 5, 5, -1, 2, 7, 7, 0, -0, 0, 4, 4, 4, 4, 1, 2];
     runBoth(graph, { fetches }, { "x": [[...values, ...values.map((value) => -value)], [2, 4, 6]] });
+});
+
+test("attention and its gradient are one kernel each, with their decompositions' values", () => {
+    const { graph, ops } = newGraph();
+    const fetches = [];
+    // Attention and its gradients, for float32 and float64 sequences.
+    const attend = (dtype, [steps, positions, heads, keyDim, valueDim], mask, causal) => {
+        const name = `${dtype}-${fetches.length}`;
+        const q = ops.input(`q${name}`, [BATCH, steps, heads, keyDim], dtype);
+        const k = ops.input(`k${name}`, [BATCH, positions, heads, keyDim], dtype);
+        const v = ops.input(`v${name}`, [BATCH, positions, heads, valueDim], dtype);
+        const g = ops.input(`g${name}`, [BATCH, steps, heads, valueDim], dtype);
+        const allowed = mask === null ? ops.constant(1, [], "bool") : ops.input(`mask${name}`, mask, "bool");
+        const output = ops.attention(q, k, v, allowed, causal);
+        fetches.push(output, ops.attentionGrad(q, k, v, allowed, output, g, causal));
+    };
+    for (const dtype of ["float32", "float64"]) {
+        // Self-attention with the causal mask; a longer sequence with a mask per position, which
+        // hides every position of the second sample; a mask per step and position and the causal
+        // mask, which leave some steps nothing; a shorter one.
+        attend(dtype, [4, 4, 2, 3, 2], null, true);
+        attend(dtype, [4, 5, 2, 3, 2], [BATCH, 1, 1, 5], false);
+        attend(dtype, [4, 5, 1, 2, 3], [BATCH, 1, 4, 5], true);
+        attend(dtype, [5, 3, 3, 2, 2], [BATCH, 3, 5, 3], false);
+    }
+    const executable = new Executable(graph, { fetches }, options());
+    const kernels = new Set(executable.plan(2).nodes.filter((node) => node.op.startsWith("attention")).map((node) => `${node.op}:${node.kernel}`));
+    assert.deepEqual([...kernels].sort(), ["attention:js.attention.heads", "attentionGrad:js.attentionGrad.heads"]);
+    executable.dispose();
+    const random = new Random(41, "attention");
+    const feeds = {};
+    for (const input of graph.nodes.filter((node) => node.op === "input")) {
+        const { shape, dtype } = input.outputs[0];
+        const size = 2 * shape.slice(1).reduce((a, b) => a * b, 1);
+        const values = dtype === "bool"
+            // Every position of the second sample hidden; otherwise a third.
+            ? Array.from({ "length": size }, (_, index) => (index >= size / 2 && shape[2] === 1 ? 0 : (random.below(3) === 0 ? 0 : 1)))
+            : Array.from({ "length": size }, (_, index) => (index % 11 === 5 ? -0 : random.normal()));
+        feeds[input.attrs.name] = [values, [2, ...shape.slice(1)], dtype];
+    }
+    // A NaN reaches a result and every gradient of its head.
+    feeds["vfloat32-2"][0][3] = NaN;
+    runBoth(graph, { fetches }, feeds);
 });
 
 // True if every unit comes after the units that make its inputs.
@@ -1526,11 +1568,12 @@ test("a model of Dense layers on sequences trains exactly like the interpreter",
 // layer normalization and Dense layers) trains bit for bit like the interpreter. With `mask`, its
 // attention takes a PaddingMask of the tokens too, which are padded with 0 in front: steps that
 // may look at no position (padding, and every step of a sequence of padding alone) included.
-function transformerBlockTrainsExactly(mask) {
+// Without dropout, attention is one op (and its gradient's), also in training.
+function transformerBlockTrainsExactly(mask, dropout = 0.25) {
     const tokens = new gw.layers.Input({ "shape": [6], "dtype": "int32" });
     const embedded = new gw.layers.PositionEmbedding().connect(new gw.layers.Embedding({ "inputDim": 7, "outputDim": 8 }).connect(tokens));
     const sources = mask ? [embedded, new gw.layers.PaddingMask().connect(tokens)] : [embedded];
-    const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, mask, "dropout": 0.25, "seed": 3 }).connect(...sources);
+    const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, mask, dropout, "seed": 3 }).connect(...sources);
     const block = new gw.layers.LayerNormalization().connect(new gw.layers.Add().connect(embedded, attended));
     const scores = new gw.layers.Dense({ "units": 5 }).connect(new gw.layers.Dense({ "units": 12, "activation": "relu" }).connect(block));
     const built = buildModel({
@@ -1549,6 +1592,8 @@ function transformerBlockTrainsExactly(mask) {
     const reference = new VariableStore(graph);
     const compiled = new VariableStore(graph);
     const executable = new Executable(graph, train, options());
+    const attentionOps = executable.plan(4).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel);
+    assert.deepEqual(new Set(attentionOps), new Set(dropout > 0 ? [] : ["js.attention.heads", "js.attentionGrad.heads"]));
     for (let step = 0; step < 6; step++) {
         const batch = step % 3 === 2 ? 2 : 4;
         const sequences = mask ? Array.from({ "length": batch }, padded).flat() : Array.from({ "length": batch * 6 }, () => random.below(7));
@@ -1556,7 +1601,8 @@ function transformerBlockTrainsExactly(mask) {
             [built.inputNames[0]]: new Tensor(sequences, [batch, 6], { "dtype": "int32" }),
             [built.targetNames[0]]: new Tensor(Array.from({ "length": batch * 30 }, (_, index) => (index % 5 === (step + Math.floor(index / 5)) % 5 ? 1 : 0)), [batch, 6, 5]),
             [LEARNING_RATE]: new Tensor([0.01], [], { "dtype": "float64" }),
-            [RANDOM_STEP]: new Tensor([step], [], { "dtype": "uint32" })
+            // Only dropout draws random numbers.
+            ...(dropout > 0 ? { [RANDOM_STEP]: new Tensor([step], [], { "dtype": "uint32" }) } : {})
         };
         const expected = run(graph, { feeds, "fetches": train.fetches, "variables": reference, "assign": train.assigns });
         const actual = executable.run({ feeds, "variables": compiled });
@@ -1575,6 +1621,11 @@ test("a Transformer block with attention dropout trains exactly like the interpr
 
 test("a Transformer block with a padding mask and the causal mask trains exactly like the interpreter", () => {
     transformerBlockTrainsExactly(true);
+});
+
+test("a Transformer block without dropout, whose attention is one op, trains exactly like the interpreter, also with a padding mask", () => {
+    transformerBlockTrainsExactly(false, 0);
+    transformerBlockTrainsExactly(true, 0);
 });
 
 test("rewrite rules are checked when they are registered, and when they match", () => {
