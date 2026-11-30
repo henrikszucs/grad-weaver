@@ -698,12 +698,15 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides, 
         [7, 7, 3, 3, 2, 4, [1, 1], "valid"], [7, 7, 3, 3, 2, 4, [1, 1], "same"], [8, 9, 3, 2, 3, 2, [2, 2], "same"],
         [9, 8, 5, 5, 1, 3, [2, 3], "valid"], [6, 6, 2, 2, 4, 4, [2, 2], "valid"], [5, 6, 4, 4, 2, 1, [1, 2], "same"],
         // The kernel gradient's sum over 3 x 24 x 20 positions: two chunks of the tiled kernel.
-        [24, 20, 3, 3, 3, 5, [1, 1], "same"]
+        [24, 20, 3, 3, 3, 5, [1, 1], "same"],
+        // Sums of 288 and of 360 terms: chunks of the split kernels, forward and transposed.
+        [6, 6, 3, 3, 32, 8, [1, 1], "same"], [5, 5, 3, 3, 8, 40, [2, 2], "same"]
     ];
     // Every kernel, forced, and those that kernel selection prefers (with 32-bit storage).
     const tiled = { "conv2d": "webgpu.conv2d.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
     const direct = { "conv2d": "webgpu.conv2d.direct", "conv2dTranspose": "webgpu.conv2dTranspose.direct", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.direct" };
-    for (const [target, kernels] of [[device, tiled], [device, direct], [plain, {}]]) {
+    const split = { "conv2d": "webgpu.conv2d.split", "conv2dTranspose": "webgpu.conv2dTranspose.split" };
+    for (const [target, kernels] of [[device, tiled], [device, direct], [device, split], [plain, {}]]) {
         for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of geometries) {
             const { graph, ops } = newGraph();
             const x = ops.input("x", [BATCH, height, width, inChannels]);
@@ -1218,7 +1221,7 @@ add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they
     const random = new Random(18, "layers");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal());
     // A Conv2D layer's op runs with the kernel that kernel selection prefers, and with the other.
-    for (const [conv, forced] of [[false, null], [true, null], [true, "webgpu.conv2dBias.direct"]]) {
+    for (const [conv, forced] of [[false, null], [true, null], [true, "webgpu.conv2dBias.direct"], [true, "webgpu.conv2dBias.split"]]) {
         for (const relu of [false, true]) {
             const kernels = forced ? { "conv2dBias": forced } : {};
             const { graph, ops } = newGraph();

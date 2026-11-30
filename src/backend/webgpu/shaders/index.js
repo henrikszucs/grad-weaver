@@ -6,7 +6,7 @@
 // dtypes are read into the type they are calculated in, summed there, and rounded once at the
 // end, as on the host.
 
-export { conv2dKernelGradientTiledShader, conv2dTiledShader, conv2dTransposeTiledShader } from "./conv-tiled.js";
+export { conv2dKernelGradientTiledShader, convSplitPays, convSplitShader, convTiledShader } from "./conv-tiled.js";
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";
 export { gatherRowsShader, scatterAddShader } from "./gather.js";
 export { matmulShader, matmulSplitShader, productSplitPays } from "./matmul.js";
