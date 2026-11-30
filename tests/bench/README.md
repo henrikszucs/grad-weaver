@@ -81,10 +81,11 @@ The CPU is slow for the larger models: single-threaded JavaScript (GradWeaver's 
 
 ## Baselines
 
-`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline:
+`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on, under Windows and in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
 
 ```sh
 npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
+npm run bench:compare -- --devices cpu --steps 30 --runs 1 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-wsl-cpu.json
 ```
 
 **The machine:**
@@ -126,3 +127,37 @@ These models are small. A step's arithmetic takes a fraction of a millisecond on
 | `shakespeare` | 1,845 | 17.0 | 54.4 | 22.3 | 54.4 | — |
 
 GradWeaver's CPU backend is single-threaded JavaScript. It is 25 to 42 times slower than PyTorch on one thread, whose kernels are vectorized native code, except on `california-housing`, the smallest model, where it is 3 times slower. It is 2.2 to 2.4 times as fast as TensorFlow.js's CPU backend, also single-threaded JavaScript.
+
+### In WSL, 2026-11-30
+
+The same machine in WSL 2 (Debian 13, Linux 6.18), where PyTorch and TensorFlow both train on CUDA (TensorFlow has no GPU on native Windows), and GradWeaver has no GPU: WSL has no Vulkan driver, which Dawn needs. GradWeaver at commit `9b21d93`, Node 26.13; PyTorch 2.14.1 (CUDA 13.0), and TensorFlow 2.22.0-rc1 with its CUDA 12 libraries and Keras 3.16, on Python 3.14, as `npm run python` installed them. TensorFlow.js was not installed.
+
+`2026-11-30-wsl-gpu.json`, from `--devices gpu --runs 5`: 100 steps, the median of 5 timed passes. Milliseconds per training step; in brackets, PyTorch's change since Windows. GradWeaver's column is from Windows (`2026-11-30-gpu.json`).
+
+| Benchmark | GradWeaver (WebGPU, Windows) | PyTorch (CUDA) | TensorFlow (CUDA) |
+| --- | ---: | ---: | ---: |
+| `mnist` | 0.59 | 1.10 (+1%) | 3.51 |
+| `mnist-cnn` | 1.01 | 1.74 (+23%) | 4.89 |
+| `fashion-mnist` | 0.56 | 1.22 (-1%) | 3.71 |
+| `cifar10` | 1.08 | 1.45 (-2%) | 5.09 |
+| `cifar10-cnn` | 1.71 | 2.40 (+25%) | 6.38 |
+| `cifar100` | 1.11 | 1.48 (+14%) | 5.15 |
+| `california-housing` | 0.38 | 1.23 (-15%) | 3.68 |
+| `shakespeare` | 2.71 | 4.21 (+4%) | 18.7 |
+
+PyTorch is within 4% of its speed on Windows on four models, 14 to 25% slower on `cifar100` and the convolutional networks, and 15% faster on `california-housing`. TensorFlow takes 2.7 to 4.4 times as long per step as PyTorch. GradWeaver on WebGPU under Windows stays the fastest on every benchmark.
+
+`2026-11-30-wsl-cpu.json`, from `--devices cpu --steps 30 --runs 1`: 30 steps, one timed pass, measured in two parts (`mnist-cnn`, `cifar10-cnn` and `shakespeare`, then the others) that the file joins. Milliseconds per training step; in brackets, GradWeaver's change since Windows.
+
+| Benchmark | GradWeaver (1 thread) | PyTorch (10 threads) | PyTorch (1 thread) | TensorFlow (20 threads) | TensorFlow (1 thread) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 28.5 (+5%) | 0.67 | 1.10 | 3.83 | 3.55 |
+| `mnist-cnn` | 1,658 (+4%) | 17.1 | 58.8 | 12.8 | 32.4 |
+| `fashion-mnist` | 27.0 (+3%) | 0.62 | 0.94 | 3.81 | 4.70 |
+| `cifar10` | 424 (+4%) | 5.80 | 12.4 | 9.84 | 15.5 |
+| `cifar10-cnn` | 3,754 (+2%) | 26.2 | 77.3 | 18.3 | 54.1 |
+| `cifar100` | 431 (+3%) | 6.19 | 12.2 | 10.4 | 15.4 |
+| `california-housing` | 1.41 (+4%) | 0.73 | 0.36 | 2.85 | 2.57 |
+| `shakespeare` | 1,898 (+3%) | 16.4 | 52.8 | 38.2 | 56.6 |
+
+GradWeaver's CPU backend is 2 to 5% slower than on Windows on every benchmark. It is 26 to 49 times slower than PyTorch on one thread, and 4 times on `california-housing`. PyTorch takes 10 threads by default here, 12 on Windows.
