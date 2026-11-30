@@ -175,3 +175,37 @@ A task can be in two categories: MNIST is under Image and under Classification.
 ## Datasets and benchmarks
 
 In this repository, `npm install` also downloads twelve well-known datasets into [datasets/](datasets/): MNIST, Fashion-MNIST, CIFAR-10, CIFAR-100, Iris, the Palmer penguins and others, about 370 MB the first time. The tests, the benchmark and the examples use them; the npm package does not include them. `npm run bench` measures how fast each backend of the machine trains a few fixed networks on them. Where there is a Python 3, `npm install` also makes Python environments with PyTorch and TensorFlow in `.venvs/` (their CUDA builds where there is an NVIDIA GPU), for the tests that run exported models in PyTorch and for `npm run bench:compare`, which trains the same networks in other frameworks; without them, those are skipped, and `npm run python` tries again. `npm run uninstall` removes the datasets and `.venvs/` again, together with `node_modules/` and every other file that git does not track; it lists them and asks first.
+
+## Building from source
+
+GradWeaver needs Node.js 24 or later. The built library in `dist/` is committed, so a fresh clone works without a build; rebuild it after changing `src/`.
+
+```sh
+git clone https://github.com/henrikszucs/grad-weaver.git
+cd grad-weaver
+npm install            # the dev tools; also downloads the datasets and makes the Python environments
+npm run build          # bundles and minifies src/ into dist/gradweaver.mjs and dist/gradweaver.cjs
+```
+
+Tests:
+
+```sh
+npm test                               # builds, then runs every test in tests/
+npm run test:wasm                      # every test again, with "wasm" as the CPU backend
+node --test tests/kernels.test.js      # one test file (nothing is built)
+node --test --test-name-pattern="matmul" tests/kernels.test.js   # the tests whose names match
+npx playwright install chromium        # once: the browser that tests/browser.test.js drives
+npm run lint                           # the code style; add -- --fix to fix what it can
+```
+
+Tests that need what a machine lacks skip themselves: the GPU tests without a WebGPU adapter, the browser tests without Chromium, the PyTorch tests without a Python that has PyTorch, the dataset tests without the downloaded datasets.
+
+Other commands:
+
+```sh
+npm run datasets       # downloads the datasets that are missing; -- --check verifies them
+npm run python         # makes .venvs/ with PyTorch and TensorFlow; -- --cpu for the CPU builds
+npm run bench          # training speed of each backend on fixed networks
+npm run bench:compare  # the same networks in GradWeaver, PyTorch, TensorFlow and TensorFlow.js
+npm run uninstall      # removes every file git does not track (node_modules, datasets, .venvs); asks first
+```
