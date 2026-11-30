@@ -1,68 +1,21 @@
 // "js" kernels of the composite ops of normalization (ops/definitions/composite/normalize.js):
 // variance, normalize and normalizeGrad. Each works on the groups of a reduction over the axes,
-// with means and variances calculated as the decompositions calculate them (see composite.js).
+// with means and variances calculated as the decompositions calculate them (see composite.js),
+// walking x a row at a time (groups.js).
 
-import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
-import { stridesOf } from "../../../ops/reference/util.js";
 import { compositeKernel } from "./composite.js";
-
-/**
- * For element i of a tensor of `shape`, in row-major order, the index into another tensor that
- * moves `steps[d]` elements along each dimension d (0 where it does not vary): the group of a
- * reduction, or the element of a broadcast operand.
- */
-function indexer(shape, steps) {
-    const strides = stridesOf(shape);
-    if (shape.every((size, dimension) => size <= 1 || steps[dimension] === strides[dimension])) {
-        return (i) => i;
-    }
-    const terms = shape.map((size, dimension) => [strides[dimension], size, steps[dimension]]).filter(([, size, step]) => step !== 0 && size > 1);
-    if (terms.length === 0) {
-        return () => 0;
-    }
-    if (terms.length === 1) {
-        const [[stride, size, step]] = terms;
-        return (i) => (Math.floor(i / stride) % size) * step;
-    }
-    return (i) => {
-        let index = 0;
-        for (const [stride, size, step] of terms) {
-            index += (Math.floor(i / stride) % size) * step;
-        }
-        return index;
-    };
-}
-
-// The steps that broadcast a tensor of shape `shape` to `resultShape`: 0 along the dimensions
-// it is repeated along.
-function broadcastSteps(shape, resultShape) {
-    const strides = stridesOf(shape);
-    const lead = resultShape.length - shape.length;
-    return resultShape.map((_, dimension) => (dimension < lead || shape[dimension - lead] === 1 ? 0 : strides[dimension - lead]));
-}
-
-// The groups of a reduction over `axes`: their number, how many elements each has, and the
-// group of each element (numbered in row-major order of the axes that are kept).
-function groupsOf(shape, axes) {
-    const reduced = new Set(normalizeAxes(axes, shape.length));
-    const keptShape = shape.filter((_, axis) => !reduced.has(axis));
-    const keptStrides = stridesOf(keptShape);
-    let kept = 0;
-    const steps = shape.map((_, axis) => (reduced.has(axis) ? 0 : keptStrides[kept++]));
-    return {
-        "count": sizeOf(keptShape),
-        "size": sizeOf(shape.filter((_, axis) => reduced.has(axis))),
-        "of": indexer(shape, steps)
-    };
-}
+import { broadcastSteps, forEachRow, groupsOf, indexer } from "./groups.js";
 
 // The mean of each group, as reduceMean stores it.
-function meansOf(x, groups, round) {
+function meansOf(x, shape, groups, round) {
     const sums = new Float64Array(groups.count);
-    for (let i = 0; i < x.length; i++) {
-        sums[groups.of(i)] += x[i];
-    }
+    const { at, step } = groups.index;
+    forEachRow(shape, (start, end) => {
+        for (let i = start, g = at(start); i < end; i++, g += step) {
+            sums[g] += x[i];
+        }
+    });
     for (let g = 0; g < sums.length; g++) {
         sums[g] = round(sums[g] / groups.size);
     }
@@ -71,12 +24,15 @@ function meansOf(x, groups, round) {
 
 // The variance of each group, as the decomposition calculates it: the mean of the rounded
 // squares of the rounded distances from the mean.
-function variancesOf(x, groups, means, round) {
+function variancesOf(x, shape, groups, means, round) {
     const sums = new Float64Array(groups.count);
-    for (let i = 0; i < x.length; i++) {
-        const deviation = round(x[i] - means[groups.of(i)]);
-        sums[groups.of(i)] += round(deviation * deviation);
-    }
+    const { at, step } = groups.index;
+    forEachRow(shape, (start, end) => {
+        for (let i = start, g = at(start); i < end; i++, g += step) {
+            const deviation = round(x[i] - means[g]);
+            sums[g] += round(deviation * deviation);
+        }
+    });
     for (let g = 0; g < sums.length; g++) {
         sums[g] = round(sums[g] / groups.size);
     }
@@ -85,7 +41,7 @@ function variancesOf(x, groups, means, round) {
 
 compositeKernel("variance", "js.variance.groups", ([x], output, { axes }, round) => {
     const groups = groupsOf(x.shape, axes);
-    const variances = variancesOf(x.data, groups, meansOf(x.data, groups, round), round);
+    const variances = variancesOf(x.data, x.shape, groups, meansOf(x.data, x.shape, groups, round), round);
     output.data.set(variances);
     return output.data;
 });
@@ -94,20 +50,22 @@ compositeKernel("variance", "js.variance.groups", ([x], output, { axes }, round)
 compositeKernel("normalize", "js.normalize.groups", ([x, scale, offset], output, { axes, epsilon }, round) => {
     const groups = groupsOf(x.shape, axes);
     const values = x.data;
-    const means = meansOf(values, groups, round);
-    const deviations = variancesOf(values, groups, means, round);
+    const means = meansOf(values, x.shape, groups, round);
+    const deviations = variancesOf(values, x.shape, groups, means, round);
     const small = round(epsilon);
     for (let g = 0; g < deviations.length; g++) {
         deviations[g] = round(Math.sqrt(round(deviations[g] + small)));
     }
-    const scaleAt = indexer(x.shape, broadcastSteps(scale.shape, x.shape));
-    const offsetAt = indexer(x.shape, broadcastSteps(offset.shape, x.shape));
+    const group = groups.index;
+    const scaleIndex = indexer(x.shape, broadcastSteps(scale.shape, x.shape));
+    const offsetIndex = indexer(x.shape, broadcastSteps(offset.shape, x.shape));
     const result = output.data;
-    for (let i = 0; i < values.length; i++) {
-        const g = groups.of(i);
-        const normalized = round(round(values[i] - means[g]) / deviations[g]);
-        result[i] = round(round(normalized * scale.data[scaleAt(i)]) + offset.data[offsetAt(i)]);
-    }
+    forEachRow(x.shape, (start, end) => {
+        for (let i = start, g = group.at(start), s = scaleIndex.at(start), o = offsetIndex.at(start); i < end; i++, g += group.step, s += scaleIndex.step, o += offsetIndex.step) {
+            const normalized = round(round(values[i] - means[g]) / deviations[g]);
+            result[i] = round(round(normalized * scale.data[s]) + offset.data[o]);
+        }
+    });
     return result;
 });
 
@@ -117,29 +75,34 @@ compositeKernel("normalizeGrad", "js.normalizeGrad.groups", ([x, scale, gradient
     const groups = groupsOf(x.shape, axes);
     const values = x.data;
     const small = round(epsilon);
-    const meanAt = indexer(x.shape, broadcastSteps(mean.shape, x.shape));
-    const varianceAt = indexer(x.shape, broadcastSteps(variance.shape, x.shape));
-    const scaleAt = indexer(x.shape, broadcastSteps(scale.shape, x.shape));
-    const reciprocalAt = (i) => round(1 / round(Math.sqrt(round(variance.data[varianceAt(i)] + small))));
-    const normalizedAt = (i) => round(round(values[i] - mean.data[meanAt(i)]) * reciprocalAt(i));
-    const scaledAt = (i) => round(gradient.data[i] * scale.data[scaleAt(i)]);
+    const group = groups.index;
+    const meanIndex = indexer(x.shape, broadcastSteps(mean.shape, x.shape));
+    const varianceIndex = indexer(x.shape, broadcastSteps(variance.shape, x.shape));
+    const scaleIndex = indexer(x.shape, broadcastSteps(scale.shape, x.shape));
+    // 1 / sqrt(variance + epsilon), once for each element of the variance.
+    const reciprocals = Float64Array.from(variance.data, (value) => round(1 / round(Math.sqrt(round(value + small)))));
     const sumsH = new Float64Array(groups.count);
     const sumsHY = new Float64Array(groups.count);
-    for (let i = 0; i < values.length; i++) {
-        const g = groups.of(i);
-        const h = scaledAt(i);
+    // Calls visit(i, g, h, y, reciprocal) for each element, in order.
+    const each = (visit) => forEachRow(x.shape, (start, end) => {
+        for (let i = start, g = group.at(start), m = meanIndex.at(start), v = varianceIndex.at(start), s = scaleIndex.at(start); i < end;
+            i++, g += group.step, m += meanIndex.step, v += varianceIndex.step, s += scaleIndex.step) {
+            const h = round(gradient.data[i] * scale.data[s]);
+            const y = round(round(values[i] - mean.data[m]) * reciprocals[v]);
+            visit(i, g, h, y, reciprocals[v]);
+        }
+    });
+    each((i, g, h, y) => {
         sumsH[g] += h;
-        sumsHY[g] += round(h * normalizedAt(i));
-    }
+        sumsHY[g] += round(h * y);
+    });
     for (let g = 0; g < sumsH.length; g++) {
         sumsH[g] = round(sumsH[g] / groups.size);
         sumsHY[g] = round(sumsHY[g] / groups.size);
     }
     const result = output.data;
-    for (let i = 0; i < values.length; i++) {
-        const g = groups.of(i);
-        const h = scaledAt(i);
-        result[i] = round(reciprocalAt(i) * round(round(h - sumsH[g]) - round(normalizedAt(i) * sumsHY[g])));
-    }
+    each((i, g, h, y, reciprocal) => {
+        result[i] = round(reciprocal * round(round(h - sumsH[g]) - round(y * sumsHY[g])));
+    });
     return result;
 });

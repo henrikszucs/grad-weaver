@@ -379,8 +379,8 @@ add("narrow dtypes run widened on the GPU; float64 and packed-integer sums on th
     same(kernel("matmulTransposed", "fp8_e4m3"), ["webgpu.matmulTransposed.tiled"], "fp8 matmul");
     check(plan.nodes.find((node) => node.op === "matmulTransposed").computeDType === "float32", "fp8 matmul calculates in float32");
     same(kernel("fused(add)", "int4"), ["webgpu.generated"], "int4 sum of two");
-    same(kernel("reduceSum", "int4"), ["js.reduceSum.reference"], "int4 sum of many");
-    same(kernel("reduceSum", "float64"), ["js.reduceSum.reference"], "float64");
+    same(kernel("reduceSum", "int4"), ["js.reduceSum.rows"], "int4 sum of many");
+    same(kernel("reduceSum", "float64"), ["js.reduceSum.rows"], "float64");
 
     // Where the GPU has "shader-f16", fp8 takes 16 bits instead of 32.
     if (device.target.f16) {

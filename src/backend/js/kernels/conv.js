@@ -1,29 +1,26 @@
-// "js" kernels of the three convolution ops, and of the composite conv2dBias, a row of channels
-// at a time: each sums a row of channels at once in a row of doubles that is then stored, with
-// memory walked in order. Each result element still gets its additions in the order and
-// precision of the reference kernel, so the results are bit-for-bit the same.
+// "js" kernels of the three convolution ops, and of the composite conv2dBias. They sum blocks of
+// 4 results by 4 channels in local variables (conv-blocks.js, kernel-gradient.js); for dtypes
+// that wrap at 32 bits, a row of channels at a time, wrapping as they go (Math.imul). Each result
+// element gets its additions in the order and precision of the reference kernel, so the results
+// are bit for bit the same.
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import "../../../ops/definitions/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
+import { convolveBlocks, transposeBlocks } from "./conv-blocks.js";
+import { kernelGradientBlocks } from "./kernel-gradient.js";
 
-// Adds scale times values[offset, offset + sums.length) into sums.
-function addScaled(sums, scale, values, offset, wrapped) {
-    if (wrapped) {
-        for (let k = 0; k < sums.length; k++) {
-            sums[k] = (sums[k] + Math.imul(scale, values[offset + k])) | 0;
-        }
-    } else {
-        for (let k = 0; k < sums.length; k++) {
-            sums[k] += scale * values[offset + k];
-        }
+// Adds scale times values[offset, offset + sums.length) into sums, wrapping at 32 bits.
+function addScaled(sums, scale, values, offset) {
+    for (let k = 0; k < sums.length; k++) {
+        sums[k] = (sums[k] + Math.imul(scale, values[offset + k])) | 0;
     }
 }
 
-// conv2d: for each result pixel, the output channels; adds in the order kernel row, kernel
-// column, input channel. `store(sums, offset)` stores the channels of a pixel.
-function convolveRows(x, kernel, output, attrs, wrapped, store) {
+// conv2d, wrapping: for each result pixel, the output channels; adds in the order kernel row,
+// kernel column, input channel.
+function convolveRows(x, kernel, output, attrs) {
     const [batch, height, width, inChannels] = x.shape;
     const [kernelHeight, kernelWidth, , outChannels] = kernel.shape;
     const [, outHeight, outWidth] = output.shape;
@@ -47,149 +44,124 @@ function convolveRows(x, kernel, output, attrs, wrapped, store) {
                         const xOffset = ((b * height + ih) * width + iw) * inChannels;
                         const kernelOffset = (i * kernelWidth + j) * inChannels * outChannels;
                         for (let c = 0; c < inChannels; c++) {
-                            addScaled(sums, x.data[xOffset + c], kernel.data, kernelOffset + c * outChannels, wrapped);
+                            addScaled(sums, x.data[xOffset + c], kernel.data, kernelOffset + c * outChannels);
                         }
                     }
                 }
-                store(sums, ((b * outHeight + oh) * outWidth + ow) * outChannels);
+                output.data.set(sums, ((b * outHeight + oh) * outWidth + ow) * outChannels);
             }
         }
     }
     return output.data;
 }
 
-registerKernel({
-    "op": "conv2d",
-    "backend": "js",
-    "name": "js.conv2d.rows",
-    "cost": () => 0.25,
-    "create": (node) => {
-        const wrapped = wrapsAt32Bits(node.output.dtype);
-        return { "run": ([x, kernel], output) => convolveRows(x, kernel, output, node.attrs, wrapped, (sums, offset) => output.data.set(sums, offset)) };
+// conv2dTranspose, wrapping: for each result pixel, the input channels; adds in the order kernel
+// row, kernel column, output channel.
+function transposeRows(x, kernel, output, attrs) {
+    const [batch, inHeight, inWidth, outChannels] = x.shape;
+    const [kernelHeight, kernelWidth, channels] = kernel.shape;
+    const [, height, width] = output.shape;
+    const [top, left] = convolutionPadding(height, width, kernel.shape, attrs);
+    const [down, across] = attrs.strides;
+    const sums = new Float64Array(channels);
+    for (let b = 0; b < batch; b++) {
+        for (let h = 0; h < height; h++) {
+            for (let w = 0; w < width; w++) {
+                sums.fill(0);
+                for (let i = 0; i < kernelHeight; i++) {
+                    const oh = (h + top - i) / down;
+                    if (h + top - i < 0 || !Number.isInteger(oh) || oh >= inHeight) {
+                        continue;
+                    }
+                    for (let j = 0; j < kernelWidth; j++) {
+                        const ow = (w + left - j) / across;
+                        if (w + left - j < 0 || !Number.isInteger(ow) || ow >= inWidth) {
+                            continue;
+                        }
+                        const xOffset = ((b * inHeight + oh) * inWidth + ow) * outChannels;
+                        const kernelOffset = (i * kernelWidth + j) * channels * outChannels;
+                        for (let o = 0; o < outChannels; o++) {
+                            const scale = x.data[xOffset + o];
+                            for (let c = 0; c < channels; c++) {
+                                sums[c] = (sums[c] + Math.imul(scale, kernel.data[kernelOffset + c * outChannels + o])) | 0;
+                            }
+                        }
+                    }
+                }
+                output.data.set(sums, ((b * height + h) * width + w) * channels);
+            }
+        }
     }
-});
+    return output.data;
+}
+
+// conv2dKernelGradient, wrapping: for each kernel position and input channel, the output
+// channels; adds in the order batch, result row, result column.
+function kernelGradientRows(x, gradient, output, attrs) {
+    const [batch, height, width, inChannels] = x.shape;
+    const [, outHeight, outWidth, outChannels] = gradient.shape;
+    const [kernelHeight, kernelWidth] = attrs.size;
+    const [top, left] = convolutionPadding(height, width, attrs.size, attrs);
+    const [down, across] = attrs.strides;
+    const sums = new Float64Array(outChannels);
+    for (let i = 0; i < kernelHeight; i++) {
+        for (let j = 0; j < kernelWidth; j++) {
+            for (let c = 0; c < inChannels; c++) {
+                sums.fill(0);
+                for (let b = 0; b < batch; b++) {
+                    for (let oh = 0; oh < outHeight; oh++) {
+                        const ih = oh * down + i - top;
+                        if (ih < 0 || ih >= height) {
+                            continue;
+                        }
+                        for (let ow = 0; ow < outWidth; ow++) {
+                            const iw = ow * across + j - left;
+                            if (iw < 0 || iw >= width) {
+                                continue;
+                            }
+                            const scale = x.data[((b * height + ih) * width + iw) * inChannels + c];
+                            addScaled(sums, scale, gradient.data, ((b * outHeight + oh) * outWidth + ow) * outChannels);
+                        }
+                    }
+                }
+                output.data.set(sums, ((i * kernelWidth + j) * inChannels + c) * outChannels);
+            }
+        }
+    }
+    return output.data;
+}
+
+// A kernel of a convolution: run(inputs, output, attrs, wrapped).
+function convolutionKernel(op, name, run, dtypes = undefined) {
+    registerKernel({
+        op,
+        "backend": "js",
+        name,
+        dtypes,
+        "cost": () => 0.25,
+        "create": (node) => {
+            const wrapped = wrapsAt32Bits(node.output.dtype);
+            return { "run": (inputs, output) => run(inputs, output, node.attrs, wrapped, node.output.dtype) };
+        }
+    });
+}
+
+convolutionKernel("conv2d", "js.conv2d.rows", ([x, kernel], output, attrs, wrapped) => (wrapped
+    ? convolveRows(x, kernel, output, attrs)
+    : convolveBlocks(x, kernel, output, attrs, null)));
 
 // conv2dBias, a composite op: conv2d as js.conv2d.rows computes it, rounded as conv2d stores it,
 // then the bias added and rounded as add stores it, then relu; bit for bit its decomposition.
-registerKernel({
-    "op": "conv2dBias",
-    "backend": "js",
-    "name": "js.conv2dBias.rows",
-    "dtypes": ["float32", "float64"],
-    "cost": () => 0.25,
-    "create": (node) => {
-        const round = node.output.dtype === "float32" ? Math.fround : (value) => value;
-        const relu = node.attrs.activation === "relu";
-        return {
-            "run": ([x, kernel, bias], output) => convolveRows(x, kernel, output, node.attrs, false, (sums, offset) => {
-                for (let c = 0; c < sums.length; c++) {
-                    const value = round(round(sums[c]) + bias.data[c]);
-                    output.data[offset + c] = relu && value < 0 ? 0 : value;
-                }
-            })
-        };
-    }
-});
+convolutionKernel("conv2dBias", "js.conv2dBias.rows", ([x, kernel, bias], output, attrs, wrapped, dtype) => convolveBlocks(x, kernel, output, attrs, {
+    "bias": bias.data,
+    "round": dtype === "float32" ? Math.fround : (value) => value,
+    "relu": attrs.activation === "relu"
+}), ["float32", "float64"]);
 
-// conv2dTranspose: for each result pixel, the input channels; adds in the order kernel row,
-// kernel column, output channel.
-registerKernel({
-    "op": "conv2dTranspose",
-    "backend": "js",
-    "name": "js.conv2dTranspose.rows",
-    "cost": () => 0.25,
-    "create": (node) => {
-        const wrapped = wrapsAt32Bits(node.output.dtype);
-        return {
-            "run": ([x, kernel], output) => {
-                const [batch, inHeight, inWidth, outChannels] = x.shape;
-                const [kernelHeight, kernelWidth, channels] = kernel.shape;
-                const [, height, width] = output.shape;
-                const [top, left] = convolutionPadding(height, width, kernel.shape, node.attrs);
-                const [down, across] = node.attrs.strides;
-                const sums = new Float64Array(channels);
-                const result = output.data;
-                for (let b = 0; b < batch; b++) {
-                    for (let h = 0; h < height; h++) {
-                        for (let w = 0; w < width; w++) {
-                            sums.fill(0);
-                            for (let i = 0; i < kernelHeight; i++) {
-                                const shiftedH = h + top - i;
-                                const oh = shiftedH / down;
-                                if (shiftedH < 0 || !Number.isInteger(oh) || oh >= inHeight) {
-                                    continue;
-                                }
-                                for (let j = 0; j < kernelWidth; j++) {
-                                    const shiftedW = w + left - j;
-                                    const ow = shiftedW / across;
-                                    if (shiftedW < 0 || !Number.isInteger(ow) || ow >= inWidth) {
-                                        continue;
-                                    }
-                                    const xOffset = ((b * inHeight + oh) * inWidth + ow) * outChannels;
-                                    const kernelOffset = (i * kernelWidth + j) * channels * outChannels;
-                                    for (let o = 0; o < outChannels; o++) {
-                                        const scale = x.data[xOffset + o];
-                                        for (let c = 0; c < channels; c++) {
-                                            const k = kernel.data[kernelOffset + c * outChannels + o];
-                                            sums[c] = wrapped ? (sums[c] + Math.imul(scale, k)) | 0 : sums[c] + scale * k;
-                                        }
-                                    }
-                                }
-                            }
-                            result.set(sums, ((b * height + h) * width + w) * channels);
-                        }
-                    }
-                }
-                return result;
-            }
-        };
-    }
-});
+convolutionKernel("conv2dTranspose", "js.conv2dTranspose.rows", ([x, kernel], output, attrs, wrapped) => (wrapped
+    ? transposeRows(x, kernel, output, attrs)
+    : transposeBlocks(x, kernel, output, attrs)));
 
-// conv2dKernelGradient: for each kernel position and input channel, the output channels; adds
-// in the order batch, result row, result column.
-registerKernel({
-    "op": "conv2dKernelGradient",
-    "backend": "js",
-    "name": "js.conv2dKernelGradient.rows",
-    "cost": () => 0.25,
-    "create": (node) => {
-        const wrapped = wrapsAt32Bits(node.output.dtype);
-        return {
-            "run": ([x, gradient], output) => {
-                const [batch, height, width, inChannels] = x.shape;
-                const [, outHeight, outWidth, outChannels] = gradient.shape;
-                const [kernelHeight, kernelWidth] = node.attrs.size;
-                const [top, left] = convolutionPadding(height, width, node.attrs.size, node.attrs);
-                const [down, across] = node.attrs.strides;
-                const sums = new Float64Array(outChannels);
-                const result = output.data;
-                for (let i = 0; i < kernelHeight; i++) {
-                    for (let j = 0; j < kernelWidth; j++) {
-                        for (let c = 0; c < inChannels; c++) {
-                            sums.fill(0);
-                            for (let b = 0; b < batch; b++) {
-                                for (let oh = 0; oh < outHeight; oh++) {
-                                    const ih = oh * down + i - top;
-                                    if (ih < 0 || ih >= height) {
-                                        continue;
-                                    }
-                                    for (let ow = 0; ow < outWidth; ow++) {
-                                        const iw = ow * across + j - left;
-                                        if (iw < 0 || iw >= width) {
-                                            continue;
-                                        }
-                                        const scale = x.data[((b * height + ih) * width + iw) * inChannels + c];
-                                        addScaled(sums, scale, gradient.data, ((b * outHeight + oh) * outWidth + ow) * outChannels, wrapped);
-                                    }
-                                }
-                            }
-                            result.set(sums, ((i * kernelWidth + j) * inChannels + c) * outChannels);
-                        }
-                    }
-                }
-                return result;
-            }
-        };
-    }
-});
+convolutionKernel("conv2dKernelGradient", "js.conv2dKernelGradient.rows", ([x, gradient], output, attrs, wrapped) => (wrapped
+    ? kernelGradientRows(x, gradient, output, attrs)
+    : kernelGradientBlocks(x, gradient, output, attrs)));

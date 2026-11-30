@@ -635,6 +635,36 @@ test("the fast matmul kernel matches the reference for a matrix applied to the l
     }
 });
 
+test("the products in blocks: full blocks, leftover rows and columns, transposes read where they are, bit for bit", () => {
+    const random = new Random(12, "blocks");
+    // An infinity first, then NaN now and then: a term added twice or not at all shows.
+    const numbers = (count) => Array.from({ "length": count }, (_, index) => (index === 0 ? Infinity : random.below(25) === 0 ? NaN : random.normal() * 50));
+    for (const dtype of ["float32", "float64", "int16", "fp8_e4m3", "int32"]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 10], dtype);
+        const g = ops.input("g", [BATCH, 7], dtype);
+        const w = ops.input("w", [6, 10], dtype);
+        const m = ops.input("m", [10, 9], dtype);
+        const bias = ops.input("bias", [9], dtype);
+        const sequence = ops.input("sequence", [BATCH, 5, 10], dtype);
+        const fetches = [
+            ops.matmul(x, ops.transpose(w)),            // [9, 6]: the right operand transposed
+            ops.matmul(ops.transpose(x), g),            // [10, 7]: the left operand transposed
+            ops.matmul(ops.transpose(g), x),            // [7, 10]
+            ops.matmul(sequence, ops.transpose(w)),     // a sequence's rows times a transposed matrix
+            ops.relu(ops.add(ops.matmul(x, m), bias))   // a Dense layer
+        ];
+        runBoth(graph, { fetches }, {
+            "x": [numbers(90), [9, 10], dtype],
+            "g": [numbers(63), [9, 7], dtype],
+            "w": [numbers(60), [6, 10], dtype],
+            "m": [numbers(90), [10, 9], dtype],
+            "bias": [numbers(9), [9], dtype],
+            "sequence": [numbers(450), [9, 5, 10], dtype]
+        });
+    }
+});
+
 test("a step that a backend cannot run fails when it is compiled", () => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 2]);
@@ -1192,6 +1222,41 @@ test("the fast convolution kernels match the reference bit for bit", () => {
                 "x": [numbers(2 * height * width * inChannels), [2, height, width, inChannels], dtype],
                 "kernel": [numbers(kernelHeight * kernelWidth * inChannels * outChannels), [kernelHeight, kernelWidth, inChannels, outChannels], dtype],
                 "gradient": [numbers(result.shape.reduce((a, b) => a * b, 1)), result.shape, dtype]
+            });
+        }
+    }
+});
+
+test("the convolutions in blocks: full blocks, borders, strides and infinities at skipped taps, bit for bit", () => {
+    const random = new Random(13, "conv blocks");
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(25) === 0 ? NaN : random.normal() * 50));
+    // Infinities at the corners of the images and of the kernel, which the border's taps skip:
+    // a skipped tap added as zero times infinity would be NaN.
+    const cornered = (count) => [Infinity, ...numbers(count - 2), -Infinity];
+    for (const dtype of ["float32", "float64", "int16", "fp8_e4m3", "int32"]) {
+        for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of [
+            [9, 10, 3, 3, 4, 8, [1, 1], "same"], [9, 10, 3, 3, 8, 4, [1, 1], "valid"], [11, 9, 3, 2, 5, 6, [2, 2], "same"],
+            [8, 9, 5, 5, 4, 5, [1, 2], "same"], [6, 13, 1, 1, 4, 8, [1, 1], "valid"]
+        ]) {
+            const { graph, ops } = newGraph();
+            const xShape = [2, height, width, inChannels];
+            const kernelShape = [kernelHeight, kernelWidth, inChannels, outChannels];
+            const x = ops.input("x", xShape, dtype);
+            const kernel = ops.input("kernel", kernelShape, dtype);
+            const result = ops.conv2d(x, kernel, strides, padding);
+            const gradient = ops.input("gradient", result.shape, dtype);
+            const fetches = [
+                result,
+                ops.relu(ops.add(ops.conv2d(x, kernel, strides, padding), ops.input("bias", [outChannels], dtype))),
+                ops.conv2dTranspose(gradient, kernel, [height, width], strides, padding),
+                ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], strides, padding)
+            ];
+            const size = (shape) => shape.reduce((a, b) => a * b, 1);
+            runBoth(graph, { fetches }, {
+                "x": [cornered(size(xShape)), xShape, dtype],
+                "kernel": [cornered(size(kernelShape)), kernelShape, dtype],
+                "bias": [numbers(outChannels), [outChannels], dtype],
+                "gradient": [cornered(size(result.shape)), result.shape, dtype]
             });
         }
     }

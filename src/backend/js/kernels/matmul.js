@@ -1,7 +1,8 @@
-// "js" kernels of matrix products, a row of the result at a time: matmul's, and those of the
-// composite ops dense, quantizedMatmul and matmulTransposed (see composite.js), which add up their
-// products as js.matmul.rows does. Each result element gets its additions in the order and precision of the
-// reference, so the results are bit for bit those of the reference kernel and decompositions.
+// "js" kernels of matrix products: matmul's, and those of the composite ops dense,
+// quantizedMatmul and matmulTransposed (see composite.js). They sum blocks of 4 x 4 results in
+// local variables (blocks.js), or a row at a time where the dtype wraps at 32 bits (Math.imul).
+// Each result element gets its additions in the order and precision of the reference, so the
+// results are bit for bit those of the reference kernel and decompositions.
 
 import "../../../ops/definitions/index.js";
 import { productLayout } from "../../../ops/definitions/linalg.js";
@@ -9,17 +10,18 @@ import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
+import { multiplyBlocks } from "./blocks.js";
 import { compositeKernel } from "./composite.js";
 
-// The product of a and b ({ data, shape }) into `result`, one result row at a time: for each row
-// of a, the rows of b are scaled and added up into `sums`, a row of doubles of the result's
-// columns, which is then stored. Memory is walked in order, which makes this several times faster
-// than the reference kernel; the additions happen in the same order and precision, so the result
-// is bit-for-bit the same. A batch of products (see productLayout()) is one after another.
-function multiplyRows(a, b, result, wrapped, sums) {
+// The product of a and b ({ data, shape }) into `result`, one result row at a time, for dtypes
+// that wrap at 32 bits: for each row of a, the rows of b are scaled and added up, wrapping as they
+// go, into a row of sums of the result's columns, which is then stored. A batch of products (see
+// productLayout()) is one after another.
+function multiplyRows(a, b, result) {
     const { count, rows, inner, columns, batched } = productLayout(a.shape, b.shape);
     const left = a.data;
     const right = b.data;
+    const sums = new Float64Array(columns);
     for (let p = 0; p < count; p++) {
         const leftStart = p * rows * inner;
         const rightStart = batched ? p * inner * columns : 0;
@@ -28,14 +30,8 @@ function multiplyRows(a, b, result, wrapped, sums) {
             for (let k = 0; k < inner; k++) {
                 const scale = left[leftStart + i * inner + k];
                 const offset = rightStart + k * columns;
-                if (wrapped) {
-                    for (let j = 0; j < columns; j++) {
-                        sums[j] = (sums[j] + Math.imul(scale, right[offset + j])) | 0;
-                    }
-                } else {
-                    for (let j = 0; j < columns; j++) {
-                        sums[j] += scale * right[offset + j];
-                    }
+                for (let j = 0; j < columns; j++) {
+                    sums[j] = (sums[j] + Math.imul(scale, right[offset + j])) | 0;
                 }
             }
             result.set(sums, (p * rows + i) * columns);
@@ -44,8 +40,21 @@ function multiplyRows(a, b, result, wrapped, sums) {
     return result;
 }
 
-// A kernel that multiplies rows (see multiplyRows()) of the operands that `operands(inputs)` gives.
-function rowsKernel(op, name, operands) {
+// The product of a and b ({ data, shape }) into `result`: in blocks, a batch of products (see
+// productLayout()) one after another; a row at a time where the dtype wraps at 32 bits.
+function multiply(a, b, result, wrapped) {
+    if (wrapped) {
+        return multiplyRows(a, b, result);
+    }
+    const { count, rows, inner, columns, batched } = productLayout(a.shape, b.shape);
+    for (let p = 0; p < count; p++) {
+        multiplyBlocks(a.data, p * rows * inner, inner, 1, b.data, batched ? p * inner * columns : 0, columns, 1, result, p * rows * columns, rows, inner, columns);
+    }
+    return result;
+}
+
+// A kernel of a product: run(inputs, attrs, result, wrapped) multiplies into result.
+function productKernel(op, name, run) {
     registerKernel({
         op,
         "backend": "js",
@@ -53,21 +62,12 @@ function rowsKernel(op, name, operands) {
         "cost": () => 0.25,
         "create": (node) => {
             const wrapped = wrapsAt32Bits(node.output.dtype);
-            let sums = new Float64Array(0);
-            return {
-                "run": (inputs, output) => {
-                    const [a, b] = operands(inputs, node.attrs);
-                    if (sums.length !== b.shape.at(-1)) {
-                        sums = new Float64Array(b.shape.at(-1));
-                    }
-                    return multiplyRows(a, b, output.data, wrapped, sums);
-                }
-            };
+            return { "run": (inputs, output) => run(inputs, node.attrs, output.data, wrapped) };
         }
     });
 }
 
-rowsKernel("matmul", "js.matmul.rows", (inputs) => inputs);
+productKernel("matmul", "js.matmul.rows", ([a, b], attrs, result, wrapped) => multiply(a, b, result, wrapped));
 
 // A transpose of an input of matmulTransposed, made as the reference transpose makes it.
 function transposed(input, axes) {
@@ -78,33 +78,37 @@ function transposed(input, axes) {
     return { "data": getReferenceKernel("transpose")([input], { axes }, { shape, "dtype": input.dtype }), shape };
 }
 
-// matmulTransposed: its decomposition, the transposes, then the product as js.matmul.rows adds it.
-rowsKernel("matmulTransposed", "js.matmulTransposed.rows", ([a, b], { axesA, axesB }) => [transposed(a, axesA), transposed(b, axesB)]);
+// An operand of matmulTransposed as the product reads it: a matrix whose two axes swap is read
+// where it is ({ swapped: true }); any other transpose is made first.
+function operand(input, axes) {
+    if (axes !== null && input.shape.length === 2 && axes[0] === 1 && axes[1] === 0) {
+        return { "data": input.data, "shape": [input.shape[1], input.shape[0]], "swapped": true };
+    }
+    return { ...transposed(input, axes), "swapped": false };
+}
 
-// activation(x * kernel + bias), a row of the result at a time: the matrix product as
-// js.matmul.rows adds it (in doubles, in the same order), rounded as matmul stores it, then the
-// bias added and rounded as add stores it, then relu. The kernel is a matrix, so x's leading
-// dimensions are all rows.
+// matmulTransposed: its decomposition, the transposes, then the product, with the transposes of
+// matrices read where they are, without copies. A batch of products, or a dtype that wraps at 32
+// bits, has its transposes made first.
+productKernel("matmulTransposed", "js.matmulTransposed.rows", ([a, b], { axesA, axesB }, result, wrapped) => {
+    const left = operand(a, axesA);
+    const right = operand(b, axesB);
+    if (wrapped || right.shape.length !== 2) {
+        return multiply(transposed(a, axesA), transposed(b, axesB), result, wrapped);
+    }
+    const { rows, inner, columns } = productLayout(left.shape, right.shape);
+    const [ais, aks] = left.swapped ? [1, rows] : [inner, 1];
+    const [bks, bjs] = right.swapped ? [1, inner] : [columns, 1];
+    return multiplyBlocks(left.data, 0, ais, aks, right.data, 0, bks, bjs, result, 0, rows, inner, columns);
+});
+
+// activation(x * kernel + bias): the matrix product in blocks, each element rounded as matmul
+// stores it, then the bias added and rounded as add stores it, then relu. The kernel is a
+// matrix, so x's leading dimensions are all rows.
 compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, { activation }, round) => {
     const { rows, inner, columns } = productLayout(x.shape, kernel.shape);
-    const sums = new Float64Array(columns);
-    const result = output.data;
-    const relu = activation === "relu";
-    for (let i = 0; i < rows; i++) {
-        sums.fill(0);
-        for (let k = 0; k < inner; k++) {
-            const scale = x.data[i * inner + k];
-            const offset = k * columns;
-            for (let j = 0; j < columns; j++) {
-                sums[j] += scale * kernel.data[offset + j];
-            }
-        }
-        for (let j = 0; j < columns; j++) {
-            const value = round(round(sums[j]) + bias.data[j]);
-            result[i * columns + j] = relu && value < 0 ? 0 : value;
-        }
-    }
-    return result;
+    const epilogue = { "bias": bias.data, round, "relu": activation === "relu" };
+    return multiplyBlocks(x.data, 0, inner, 1, kernel.data, 0, columns, 1, output.data, 0, rows, inner, columns, epilogue);
 });
 
 // quantizedMatmul, a row at a time: the codes' products added up as int32, as js.matmul.rows adds
