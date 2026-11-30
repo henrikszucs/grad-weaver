@@ -35,7 +35,7 @@ Define how GradWeaver represents computation so that:
 
 - **Op:** a hardware-neutral operation definition, such as `matmul` or `relu`: its inputs, attributes, output shape rule, gradient, and optionally how to express it with simpler ops. Ops say *what* is computed.
 - **Kernel:** one backend's implementation of one op, such as a WGSL `matmul` for WebGPU. Kernels say *how*. One op can have several kernels, even on the same backend.
-- **Backend:** one way of running computation, chosen by name with the `backend` option (`"js"`, `"webgpu"`, `"webgl"`, `"cuda"`, `"rocm"`, `"remote"`): device management, memory and kernels. `"remote"` is the backend for distributed computing.
+- **Backend:** one way of running computation, chosen by name with the `backend` option (`"js"`, `"wasm"`, `"webgpu"`, `"webgl"`, `"cuda"`, `"rocm"`, `"directx"`, `"vulkan"`, `"metal"`, `"remote"`): device management, memory and kernels. `"remote"` is the backend for distributed computing. Which are implemented and which are planned is in the README's [Backends and platforms](../../README.md#backends-and-platforms).
 - **Resource:** a configured device registered with `backend.addResource`, such as "the first CUDA GPU".
 - **Graph:** the model as a network of op nodes; this is the IR (intermediate representation).
 - **Variable:** a named tensor that persists between steps: a weight, an optimizer slot, or other layer state.
@@ -390,7 +390,7 @@ export default {
 //   maxBindings                 the most buffers one kernel can bind (fused groups are split to fit)
 ```
 
-- **Choosing a backend:** `addResource({ "backend": name })` selects the module by name. `"backend": "auto"` asks each local backend's `isAvailable()` in order of speed and takes the first that answers yes: `"cuda"` or `"rocm"` if their packages are installed, then `"webgpu"`, `"webgl"`, `"js"`. It never picks `"remote"`. `listResources()` shows which backend was picked. A named backend is the only one asked, because asking a GPU backend loads its runtime.
+- **Choosing a backend:** `addResource({ "backend": name })` selects the module by name. `"backend": "auto"` asks each local backend's `isAvailable()` in order of speed and takes the first that answers yes: `"cuda"` or `"rocm"` if their packages are installed, then `"webgpu"`, `"webgl"`, `"wasm"`, `"js"`. (The place of `"directx"`, `"vulkan"` and `"metal"` in that order is decided with their design.) It never picks `"remote"`. `listResources()` shows which backend was picked. A named backend is the only one asked, because asking a GPU backend loads its runtime.
 - **Values in, values out:** `write` and `read` take a dtype's host values, not bytes, so that the device chooses how to store each dtype (WebGPU stores a bool in a 32-bit word, because WGSL cannot address single bytes). The dtype registry still gives the values their meaning, so the interface does not change when dtypes are added.
 - **One submission per step:** a kernel's `run(inputs, outputs)` is synchronous and only queues work (for WebGPU, commands in a shared encoder). The executable calls `submit()` once per step. Only `read` and `submit` wait for the device.
 - **Transfers between devices** go through host memory at first: `read` on one device, `write` on the other. Direct transfers can be added later for pairs that support them.

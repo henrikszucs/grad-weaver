@@ -293,8 +293,9 @@ Made on 2026-11-27:
 9. **The library has no networking.** Sending and receiving is the application's job; GradWeaver works over a channel it is given. A WebSocket server is only a test dependency. `createChannel` wraps a connection the application opened; it opens nothing itself.
 13. **The option that selects a backend is named `backend`**, not `protocol`, and `"auto"` picks the fastest local backend available. `"remote"` is the backend for distributed computing.
 10. **WebGL is a backend**, the fast fallback where WebGPU is missing. See [Phase 1b](#phase-1b-webgl-fallback-backend).
-11. **CPU:** `"js"` is the default backend. A WebAssembly backend can be added later as another backend; it is not in focus now.
+11. **CPU:** `"js"` is the default backend. A WebAssembly backend can be added later as another backend; it is not in focus now. (2026-11-30: planned, see [WebAssembly backend](webassembly-backend.md).)
 12. **Kernels are hybrid:** the heavy ops (`matmul`, convolution, later attention) are hand-tuned per backend; everything else, including fused element-wise chains, comes from one kernel generator with an emitter per backend (WGSL, GLSL, PTX, HIP C++). The generator is built before Phase 1. See [Generated and hand-tuned kernels](core-architecture.md#generated-and-hand-tuned-kernels).
+14. **Native graphics APIs too** (2026-11-30): besides CUDA and ROCm, backends on DirectX 12 (`"directx"`, Windows), Vulkan (`"vulkan"`: Linux, Windows, Android) and Metal (`"metal"`: macOS, iOS, iPadOS) are planned. WebGPU already runs on these APIs through Dawn, so what they add is to be shown before they are built: JavaScript apps without a browser (Android and iOS apps, which have no WebGPU of their own), and hardware that WebGPU does not expose yet (such as matrix units). They are not designed yet; the README's [Backends and platforms](../../README.md#backends-and-platforms) lists them.
 
 ## Open questions
 

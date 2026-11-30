@@ -2,10 +2,10 @@
 
 Platform-independent neural network library for training and inference.
 
-> **Status:** early development. Training works on the CPU and, through WebGPU, on a GPU: the example below runs, with data of your own in place of the fetched files. Models are saved and loaded with their weights, checkpoints resume training exactly, and a trained model exports to PyTorch (a Python module and a safetensors file). Steps are compiled for the device (merged work, fused element-wise kernels, reused memory). For WebGPU in Node, install the `webgpu` package (`npm install webgpu`); browsers and Deno have WebGPU built in. Not implemented yet: the other GPU backends (WebGL, CUDA, ROCm), and distributed training. The built library is in the repository (`dist/`), so you can try `node examples/getting-started/01-first-model.mjs`, or a tutorial from [examples/](examples/), right after cloning; after changing `src/`, run `npm run build`.
+> **Status:** early development. Training works on the CPU and, through WebGPU, on a GPU: the example below runs, with data of your own in place of the fetched files. Models are saved and loaded with their weights, checkpoints resume training exactly, and a trained model exports to PyTorch (a Python module and a safetensors file). Steps are compiled for the device (merged work, fused element-wise kernels, reused memory). For WebGPU in Node, install the `webgpu` package (`npm install webgpu`); browsers and Deno have WebGPU built in. Not implemented yet: the other backends (see [Backends and platforms](#backends-and-platforms)), and distributed training. The built library is in the repository (`dist/`), so you can try `node examples/getting-started/01-first-model.mjs`, or a tutorial from [examples/](examples/), right after cloning; after changing `src/`, run `npm run build`.
 
 ## Features
-- 🚀 Hardware independent: CPU and WebGPU today; WebGL, CUDA and ROCm planned
+- 🚀 Hardware independent: CPU and WebGPU today; WebAssembly, WebGL, CUDA, ROCm, DirectX, Vulkan and Metal planned
 - 🌐 Distributed training across multiple devices (planned)
 - 🎯 Keras-like API
 - 🧩 Custom layer support
@@ -124,6 +124,35 @@ await myModel.export((chunk, file) => {
 // Free the model's memory
 await myModel.dispose();
 ```
+
+## Backends and platforms
+
+A model trains and runs on a *resource*: a device of one backend, added by name with `gw.backend.addResource({ "backend": "webgpu" })`, or with `"backend": "auto"`, which picks the fastest one available (today `"webgpu"` where WebGPU is, and `"js"` otherwise). The model code is the same on every backend; the backend only decides where it runs, and how fast.
+
+| Backend | Hardware | Technology | Runs in | State |
+|---|---|---|---|---|
+| `"js"` | CPU | JavaScript, one thread | Everywhere | **Implemented.** The default, and the reference: its results are bit for bit those of the interpreter |
+| `"webgpu"` | GPU | WebGPU, WGSL shaders | Browsers with WebGPU; Node.js with the `webgpu` package (Dawn, on Direct3D 12, Vulkan or Metal); Deno | **Implemented.** Training and inference |
+| `"wasm"` | CPU | WebAssembly SIMD, optional worker threads | Everywhere | Planned ([plan](docs/plans/webassembly-backend.md)) |
+| `"webgl"` | GPU | WebGL 2 | Browsers without WebGPU | Planned |
+| `"cuda"` | NVIDIA GPUs | CUDA, with kernels of our own | Node.js, Deno | Planned ([plan](docs/plans/desktop-gpu-acceleration.md)) |
+| `"rocm"` | AMD GPUs | ROCm (HIP), with kernels of our own | Node.js, Deno | Planned ([plan](docs/plans/desktop-gpu-acceleration.md)) |
+| `"directx"` | GPUs | DirectX 12 compute shaders | Windows | Planned, not designed yet |
+| `"vulkan"` | GPUs | Vulkan compute | Linux, Windows, Android | Planned, not designed yet |
+| `"metal"` | Apple GPUs | Metal | macOS, iOS, iPadOS | Planned, not designed yet |
+| `"remote"` | Another GradWeaver instance | The application's connection (WebSocket, worker, ...) | Anywhere | Planned, with distributed training |
+
+What each platform has today, and what is planned for it:
+
+| Platform | Today | Planned |
+|---|---|---|
+| Windows | `"js"`; `"webgpu"` in Node.js (on Direct3D 12) and in browsers | `"wasm"`, `"cuda"`, `"rocm"`, `"directx"`, `"vulkan"` |
+| Linux | `"js"`; `"webgpu"` in Node.js (on Vulkan) and in browsers that have WebGPU | `"wasm"`, `"cuda"`, `"rocm"`, `"vulkan"` |
+| macOS | `"js"`; `"webgpu"` in Node.js (on Metal), Safari 26, Chrome and Edge | `"wasm"`, `"metal"` |
+| Android | `"js"`; `"webgpu"` in Chrome on Android 12 and later | `"wasm"`; `"vulkan"` for apps without a browser |
+| iOS, iPadOS | `"js"`; `"webgpu"` in Safari 26 | `"wasm"`; `"metal"` for apps without a browser |
+
+On phones and Macs, browsers already give GradWeaver a GPU: Chrome on Android and Safari 26 on iOS, iPadOS and macOS have WebGPU, which `"webgpu"` uses as it is. Apps that run JavaScript without a browser (React Native and the like) have no WebGPU of their own; for them the plan is each system's native GPU API, Vulkan on Android and Metal on Apple's systems, and `"wasm"` for the CPU everywhere (WebAssembly SIMD runs on ARM as on x86).
 
 ## More examples
 

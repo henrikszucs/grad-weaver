@@ -5,17 +5,20 @@ import { DType } from "./shared.js";
 
 export namespace backend {
     /**
-     * Name of a backend. "js" is the CPU backend and always available. "remote" is a resource
-     * of another GradWeaver instance (distributed computing).
+     * Name of a backend. "js" is the CPU backend and always available; "wasm" is the CPU in
+     * WebAssembly. "webgpu", "webgl", "cuda", "rocm", "directx", "vulkan" and "metal" run on a
+     * GPU through the API of that name. "remote" is a resource of another GradWeaver instance
+     * (distributed computing).
      */
-    export type BackendName = "js" | "webgpu" | "webgl" | "cuda" | "rocm" | "remote" | (string & {});
+    export type BackendName = "js" | "wasm" | "webgpu" | "webgl" | "cuda" | "rocm" | "directx" | "vulkan" | "metal" | "remote" | (string & {});
 
     export interface ResourceOptions {
         /** Generated if not provided. */
         id?: string;
         /**
          * Which backend runs the resource. "auto" picks the fastest local backend that is
-         * available: "cuda" or "rocm" if installed, then "webgpu", "webgl", "js".
+         * available: "cuda" or "rocm" if installed, then "webgpu", "webgl", "wasm", "js". (Where
+         * "directx", "vulkan" and "metal" come in that order is decided with their design.)
          */
         backend: BackendName | "auto";
         /** GPU index or adapter name. */
