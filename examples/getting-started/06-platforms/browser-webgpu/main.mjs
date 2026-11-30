@@ -22,7 +22,7 @@ log(`WebGPU in this browser: ${adapter ? "yes" : "no"}`);
 // the backend and GradWeaver has it. { "backend": "auto" } makes the same choice; this spells
 // it out.
 let backend = "js";
-for (const candidate of ["webgpu", "webgl2", "webgl"]) {
+for (const candidate of ["webgpu", "webgl2", "webgl", "wasm"]) {
     if (await gw.backend.isAvailable(candidate)) {
         backend = candidate;
         break;

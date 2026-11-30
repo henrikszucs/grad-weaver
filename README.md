@@ -128,12 +128,12 @@ await myModel.dispose();
 
 ## Backends and platforms
 
-A model trains and runs on a *resource*: a device of one backend, added by name with `gw.backend.addResource({ "backend": "webgpu" })`, or with `"backend": "auto"`, which picks the fastest one available (today `"webgpu"` where WebGPU is, and `"js"` otherwise). The model code is the same on every backend; the backend only decides where it runs, and how fast.
+A model trains and runs on a *resource*: a device of one backend, added by name with `gw.backend.addResource({ "backend": "webgpu" })`, or with `"backend": "auto"`, which picks the fastest one available (today `"webgpu"` where WebGPU is, and `"wasm"` otherwise). The model code is the same on every backend; the backend only decides where it runs, and how fast.
 
 | Backend | Speed | Hardware | Technology | Runs in | State |
 | --- | --- | --- | --- | --- | --- |
 | `"js"` | ★ (1 thread), ★★ (8 threads) | CPU | JavaScript, on one thread or several (`"options": { "threads": n }`) | Everywhere (several threads: Node.js, Deno, Bun, and cross-origin isolated pages) | **Implemented.** The default, and the reference: its results are bit for bit those of the interpreter, for any number of threads |
-| `"wasm"` | ★ (today), ★★★ (expected) | CPU | WebAssembly SIMD, on one thread or several (`"options": { "threads": n }`) | Everywhere with WebAssembly SIMD | **Started** ([plan](docs/plans/webassembly-backend.md)): keeps everything in a WebAssembly memory and runs every op, with the results of `"js"`, but on the `"js"` kernels, so it is no faster yet; `"auto"` does not pick it until it is |
+| `"wasm"` | ★–★★ (today), ★★★ (expected) | CPU | WebAssembly SIMD, on one thread or several (`"options": { "threads": n }`) | Everywhere with WebAssembly SIMD | **Started** ([plan](docs/plans/webassembly-backend.md)): the matrix products in WebAssembly SIMD, so Dense networks train twice as fast as on `"js"`; every other op on the `"js"` kernels. Its results are those of `"js"`, bit for bit. `"auto"` picks it where there is no GPU |
 | `"webgl"` | ★★ (expected) | GPU | WebGL 1 | Browsers without WebGPU or WebGL 2 (older devices) | Planned ([plan](docs/plans/desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends)) |
 | `"webgl2"` | ★★★ (expected) | GPU | WebGL 2 | Browsers without WebGPU | Planned ([plan](docs/plans/desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends)) |
 | `"webgpu"` | ★★★★ | GPU | WebGPU, WGSL shaders | Browsers with WebGPU; Node.js with the `webgpu` package (Dawn, on Direct3D 12, Vulkan or Metal); Deno | **Implemented.** Training and inference |
@@ -144,18 +144,18 @@ A model trains and runs on a *resource*: a device of one backend, added by name 
 | `"rocm"` | ★★★★★ (expected) | AMD GPUs | ROCm (HIP), with kernels of our own | Node.js, Deno | Planned ([plan](docs/plans/desktop-gpu-acceleration.md)) |
 | `"remote"` | That of the other instance's resource | Another GradWeaver instance | The application's connection (WebSocket, worker, ...) | Anywhere | Planned, with distributed training |
 
-Speed goes from ★ (slowest) to ★★★★★ (fastest), for training on the same machine. It is measured for the implemented backends ([tests/bench/README.md](tests/bench/README.md): on a desktop with an RTX 3090, `"webgpu"` trains the benchmarks' models in 0.4 to 2.7 ms per step, `"js"` in 0.7 to 1,345 ms on one thread and 0.8 to 484 ms on eight) and expected for the planned ones, from what their technology reaches: the native GPU APIs can use matrix units (tensor cores), which WebGPU does not expose yet; WebGL computes in drawing shaders, without shared memory, and WebGL 1 often cannot even render float results; WebAssembly adds vector instructions to the CPU.
+Speed goes from ★ (slowest) to ★★★★★ (fastest), for training on the same machine. It is measured for the implemented backends ([tests/bench/README.md](tests/bench/README.md): on a desktop with an RTX 3090, `"webgpu"` trains the benchmarks' models in 0.4 to 2.7 ms per step, `"js"` in 0.7 to 1,345 ms on one thread and 0.8 to 484 ms on eight; in WSL on the same machine, `"wasm"` trains the Dense networks in 0.41 to 97 ms on one thread, twice as fast as `"js"`) and expected for the planned ones, from what their technology reaches: the native GPU APIs can use matrix units (tensor cores), which WebGPU does not expose yet; WebGL computes in drawing shaders, without shared memory, and WebGL 1 often cannot even render float results; WebAssembly adds vector instructions to the CPU.
 
-What each platform has today, and what is planned for it, with each backend's speed from the table above (`"js"`: ★ on one thread, ★★ on several, where a platform allows threads):
+What each platform has today, and what is planned for it, with each backend's speed from the table above (`"js"`: ★ on one thread, ★★ on several, where a platform allows threads; `"wasm"` today: ★ to ★★, by how much of a network is matrix products):
 
 | Platform | Today | Planned |
 |---|---|---|
-| Windows | `"js"` ★–★★; `"webgpu"` ★★★★ in Node.js (on Direct3D 12) and in browsers | `"wasm"` ★★★, `"cuda"` ★★★★★, `"rocm"` ★★★★★, `"directx"` ★★★★★, `"vulkan"` ★★★★★ |
-| Linux | `"js"` ★–★★; `"webgpu"` ★★★★ in Node.js (on Vulkan) and in browsers that have WebGPU | `"wasm"` ★★★, `"cuda"` ★★★★★, `"rocm"` ★★★★★, `"vulkan"` ★★★★★ |
-| macOS | `"js"` ★–★★; `"webgpu"` ★★★★ in Node.js (on Metal), Safari 26, Chrome and Edge | `"wasm"` ★★★, `"metal"` ★★★★★ |
-| Android | `"js"` ★–★★; `"webgpu"` ★★★★ in Chrome on Android 12 and later | `"wasm"` ★★★; `"vulkan"` ★★★★★ for apps without a browser |
-| iOS, iPadOS | `"js"` ★–★★; `"webgpu"` ★★★★ in Safari 26 | `"wasm"` ★★★; `"metal"` ★★★★★ for apps without a browser |
-| Browsers, on any system | `"js"` ★–★★; `"webgpu"` ★★★★ where the browser has WebGPU | `"wasm"` ★★★; `"webgl2"` ★★★ and `"webgl"` ★★ where it has no WebGPU |
+| Windows | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ in Node.js (on Direct3D 12) and in browsers | `"wasm"` ★★★ (finished), `"cuda"` ★★★★★, `"rocm"` ★★★★★, `"directx"` ★★★★★, `"vulkan"` ★★★★★ |
+| Linux | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ in Node.js (on Vulkan) and in browsers that have WebGPU | `"wasm"` ★★★ (finished), `"cuda"` ★★★★★, `"rocm"` ★★★★★, `"vulkan"` ★★★★★ |
+| macOS | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ in Node.js (on Metal), Safari 26, Chrome and Edge | `"wasm"` ★★★ (finished), `"metal"` ★★★★★ |
+| Android | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ in Chrome on Android 12 and later | `"wasm"` ★★★ (finished); `"vulkan"` ★★★★★ for apps without a browser |
+| iOS, iPadOS | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ in Safari 26 | `"wasm"` ★★★ (finished); `"metal"` ★★★★★ for apps without a browser |
+| Browsers, on any system | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ where the browser has WebGPU | `"wasm"` ★★★ (finished); `"webgl2"` ★★★ and `"webgl"` ★★ where it has no WebGPU |
 
 On phones and Macs, browsers already give GradWeaver a GPU: Chrome on Android and Safari 26 on iOS, iPadOS and macOS have WebGPU, which `"webgpu"` uses as it is. Apps that run JavaScript without a browser (React Native and the like) have no WebGPU of their own; for them the plan is each system's native GPU API, Vulkan on Android and Metal on Apple's systems, and `"wasm"` for the CPU everywhere (WebAssembly SIMD runs on ARM as on x86).
 

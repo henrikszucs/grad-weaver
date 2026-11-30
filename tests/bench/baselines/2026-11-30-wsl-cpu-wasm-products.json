@@ -1,0 +1,223 @@
+{
+    "environment": {
+        "date": "2026-11-30T13:58:22.620Z",
+        "node": "v26.13.0",
+        "platform": "linux x64",
+        "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF (20 threads)",
+        "gpu": null
+    },
+    "steps": 30,
+    "warmup": 10,
+    "runs": 1,
+    "skipped": {},
+    "results": [
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "wasm",
+            "threads": 1,
+            "msPerStep": 5.5417685500000005,
+            "samplesPerSecond": 23097.319717547565,
+            "result": {
+                "accuracy": 0.7895
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 11.412764299999997,
+            "samplesPerSecond": 11215.512441626437,
+            "result": {
+                "accuracy": 0.7895
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "wasm",
+            "threads": 1,
+            "msPerStep": 699.8966027499999,
+            "samplesPerSecond": 182.88415674125088,
+            "result": {
+                "accuracy": 0.8845
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 706.1489118499998,
+            "samplesPerSecond": 181.26488315992728,
+            "result": {
+                "accuracy": 0.8845
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "wasm",
+            "threads": 1,
+            "msPerStep": 5.89471999999987,
+            "samplesPerSecond": 21714.34775527978,
+            "result": {
+                "accuracy": 0.7235
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 11.150188449999769,
+            "samplesPerSecond": 11479.626606669832,
+            "result": {
+                "accuracy": 0.7235
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "wasm",
+            "threads": 1,
+            "msPerStep": 95.21707979999992,
+            "samplesPerSecond": 1344.2966353185734,
+            "result": {
+                "accuracy": 0.2235
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 193.31870039999995,
+            "samplesPerSecond": 662.1190797121665,
+            "result": {
+                "accuracy": 0.2235
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "wasm",
+            "threads": 1,
+            "msPerStep": 1223.4996205500006,
+            "samplesPerSecond": 104.61793191440475,
+            "result": {
+                "accuracy": 0.276
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 1230.6666876500008,
+            "samplesPerSecond": 104.00866561556182,
+            "result": {
+                "accuracy": 0.276
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "wasm",
+            "threads": 1,
+            "msPerStep": 93.4097359499996,
+            "samplesPerSecond": 1370.3068389842776,
+            "result": {
+                "accuracy": 0.0325
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 194.21956094999913,
+            "samplesPerSecond": 659.0479320100665,
+            "result": {
+                "accuracy": 0.0325
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "wasm",
+            "threads": 1,
+            "msPerStep": 0.6326026000009733,
+            "samplesPerSecond": 101169.35972109747,
+            "result": {
+                "meanAbsoluteError": 137092.10015411954
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 0.6750937000004342,
+            "samplesPerSecond": 94801.65494057912,
+            "result": {
+                "meanAbsoluteError": 137092.10015411954
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "wasm",
+            "threads": 1,
+            "msPerStep": 609.694363899999,
+            "samplesPerSecond": 104.97062756266051,
+            "result": {
+                "accuracy": 0.1859375
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 858.9717011999994,
+            "samplesPerSecond": 74.50769322271131,
+            "result": {
+                "accuracy": 0.1859375
+            }
+        }
+    ]
+}

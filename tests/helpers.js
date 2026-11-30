@@ -12,6 +12,10 @@ import { Tensor } from "../src/core/tensor.js";
 // (tests/on-wasm.js). { name, module }: create a device with CPU.module.createDevice().
 export const CPU = getDefaultBackend();
 
+// The kernel that runs a product of float32 or float64 values (matmul, dense, and matmulTransposed
+// where it reads its transposes in place) on the tests' CPU backend.
+export const productKernel = (op) => (CPU.name === "wasm" ? `wasm.${op}.simd` : `js.${op}.rows`);
+
 // A new graph with its op builder.
 export function newGraph() {
     const graph = new Graph();

@@ -397,8 +397,10 @@ test("device memory stays bounded over many batch sizes, and all of it comes bac
     }
     // The largest batch needs two buffers of 100 rows of 4 float32 values (the product and
     // the sum with the bias), and the plans of 4 batch sizes are kept. Without a limit, the
-    // 100 batch sizes together would hold 50 times as much.
-    assert.ok(most <= 4 * 2 * 100 * 4 * 4, `${most} bytes`);
+    // 100 batch sizes together would hold 50 times as much. On "wasm", each plan also holds a
+    // copy of its input batch (100 rows of 16 values), in the memory its kernels read.
+    const inputCopy = CPU.name === "wasm" ? 100 * 16 * 4 : 0;
+    assert.ok(most <= 4 * (2 * 100 * 4 * 4 + inputCopy), `${most} bytes`);
     await model.dispose();
     assert.deepEqual(gw.memory(), before);
 });

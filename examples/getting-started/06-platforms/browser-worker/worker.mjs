@@ -11,7 +11,7 @@ const report = (text) => postMessage({ "type": "log", text });
 
 try {
     // Workers have WebGPU too. "auto" picks the fastest backend the worker can use: WebGPU if
-    // the browser offers it there, the CPU ("js") otherwise.
+    // the browser offers it there, the CPU ("wasm", in WebAssembly) otherwise.
     const adapter = await navigator.gpu?.requestAdapter();
     report(`WebGPU in this worker: ${adapter ? "yes" : "no"}`);
     const resource = await gw.backend.addResource({ "backend": "auto" });

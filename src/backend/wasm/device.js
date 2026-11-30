@@ -17,6 +17,9 @@ export class WasmDevice {
     pool;
     #resource;
     #memory;
+    // The instances of the WebAssembly modules that its kernels run, over its memory: module ->
+    // the instance's exports.
+    #instances = new Map();
 
     constructor(resource, pool = null) {
         this.#resource = resource;
@@ -37,6 +40,29 @@ export class WasmDevice {
     // The WebAssembly.Memory, which modules of the device import.
     get memory() {
         return this.#requireMemory().memory;
+    }
+
+    // True if the memory is shared with worker threads: modules must import it as shared.
+    get shared() {
+        return this.pool !== null;
+    }
+
+    // True if a typed array is over the device's memory, as its kernels need their operands (see
+    // core/runtime/executable/host-memory.js).
+    contains(array) {
+        return array.buffer === this.#requireMemory().memory.buffer;
+    }
+
+    // The exports of a module's instance over the device's memory, made once per module. The
+    // module imports the memory as "env" "memory", shared where the device's is.
+    instantiate(module) {
+        const memory = this.#requireMemory().memory;
+        let exports = this.#instances.get(module);
+        if (exports === undefined) {
+            exports = new WebAssembly.Instance(module, { "env": { memory } }).exports;
+            this.#instances.set(module, exports);
+        }
+        return exports;
     }
 
     // Raised whenever the memory grows, which makes every typed array over it stale: whoever holds
@@ -80,6 +106,7 @@ export class WasmDevice {
             untrackBytes(this.#resource, this.#memory.allocatedBytes);
         }
         this.#memory = null;
+        this.#instances.clear();
         this.pool?.destroy();
         this.pool = null;
     }

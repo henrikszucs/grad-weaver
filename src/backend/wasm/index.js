@@ -2,13 +2,16 @@
 // docs/plans/webassembly-backend.md). This module is the backend (see "Backend interface" in
 // docs/plans/core-architecture.md): its device (device.js) is a WebAssembly memory, on which every
 // "js" kernel and the "js" kernel generator run as they are, so it runs every op and dtype, with
-// the interpreter's results bit for bit. Kernels of its own come in the plan's next phases.
+// the interpreter's results bit for bit. Its own kernels (kernels/), written as WebAssembly text
+// and assembled when first used (assembler/), take the heaviest ops: the matrix products so far.
 
 import { inheritKernels } from "../kernels.js";
 // The "js" kernels and generator, which this backend runs too, register themselves as they load.
 import "../js/index.js";
 import { poolFromOptions } from "../js/threads/pool.js";
 import { WasmDevice } from "./device.js";
+// Its own kernels register themselves as they load.
+import "./kernels/index.js";
 
 // A module whose one function returns a 128-bit SIMD constant: where it compiles, the runtime
 // has WebAssembly SIMD, and allows compiling WebAssembly (a Content Security Policy without
@@ -28,8 +31,6 @@ let available = null;
 export default {
     "name": "wasm",
     "interfaceVersion": 1,
-    // Not picked by "auto" yet: until its kernels of its own come, it is no faster than "js".
-    "auto": false,
     async isAvailable() {
         if (available === null) {
             try {
@@ -55,6 +56,6 @@ export default {
     }
 };
 
-// Every op runs on the "js" kernels, and fused element-wise groups on the "js" generator, until
-// the backend has faster kernels of its own.
+// Every op without a kernel of its own runs on the "js" kernels, and fused element-wise groups on
+// the "js" generator.
 inheritKernels("wasm", "js");

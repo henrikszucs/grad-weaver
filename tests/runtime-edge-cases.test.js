@@ -19,6 +19,19 @@ const RESOURCE = "runtime-edge-cases";
 const device = await CPU.module.createDevice({ "resource": RESOURCE });
 const allocated = () => gw.memory().bytes[RESOURCE] ?? 0;
 
+// The test device with some of its methods replaced: everything else is the device's own.
+function wrapped(overrides) {
+    return new Proxy(device, {
+        "get": (target, key) => {
+            if (Object.hasOwn(overrides, key)) {
+                return overrides[key];
+            }
+            const value = Reflect.get(target, key);
+            return typeof value === "function" ? value.bind(target) : value;
+        }
+    });
+}
+
 // Runs a step with the interpreter and with every way of compiling it, and checks that all
 // results are the same values. Returns them as plain arrays.
 function runEveryWay(graph, fetches, feeds) {
@@ -141,21 +154,15 @@ test("asking for a plan allocates nothing that stays", () => {
 test("a step that cannot be prepared leaves no memory behind", () => {
     // A device that runs out of memory at its third allocation.
     let allocations = 0;
-    const small = {
-        "features": device.features,
+    const small = wrapped({
         "allocate": (bytes) => {
             allocations++;
             if (allocations === 3) {
                 throw new gw.errors.OutOfMemoryError(RESOURCE, bytes);
             }
             return device.allocate(bytes);
-        },
-        "free": (buffer) => device.free(buffer),
-        "arrayOf": (...args) => device.arrayOf(...args),
-        get "generation"() {
-            return device.generation;
         }
-    };
+    });
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 4]);
     const fetches = [ops.reduceSum(ops.transpose(ops.matmul(ops.transpose(x), x)), [0])];
@@ -221,7 +228,7 @@ test("a forced kernel that cannot do the job is refused with a reason", () => {
     const compile = (kernels) => new Executable(graph, step, { "backend": CPU.name, device, kernels });
 
     assert.throws(() => compile({ "reshape": "js.reshape.reference" }), /Op "reshape" has no kernels to choose from: its result shares the memory of its input/);
-    assert.throws(() => compile({ "matmul": "nope" }), new RegExp(`Kernel "nope" cannot run op "matmul" on backend "${CPU.name}". Kernels that can: js.matmul.reference, js.matmul.rows`));
+    assert.throws(() => compile({ "matmul": "nope" }), new RegExp(`Kernel "nope" cannot run op "matmul" on backend "${CPU.name}". Kernels that can: (wasm.matmul.simd, )?js.matmul.reference, js.matmul.rows`));
 
     const create = () => ({ "run": () => new Float32Array(16) });
     registerKernel({ "op": "matmul", "backend": "js", "name": "test.matmul.ints", "dtypes": ["int32"], create });
@@ -262,12 +269,10 @@ test("equal fused groups of different programs share one generated function", ()
 });
 
 test("no more than four prepared plans hold memory, also while the plan of a fifth batch size is prepared", () => {
-    // The "js" device, counting the buffers it holds.
+    // The CPU device, counting the buffers it holds.
     let live = 0;
     let most = 0;
-    const counting = {
-        "hostMemory": true,
-        "features": device.features,
+    const counting = wrapped({
         "allocate": (bytes) => {
             live++;
             most = Math.max(most, live);
@@ -276,12 +281,8 @@ test("no more than four prepared plans hold memory, also while the plan of a fif
         "free": (buffer) => {
             live--;
             device.free(buffer);
-        },
-        "arrayOf": (...args) => device.arrayOf(...args),
-        get "generation"() {
-            return device.generation;
         }
-    };
+    });
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 4]);
     const result = ops.reduceSum(ops.matmul(ops.relu(x), ops.constant(new Float32Array(12).fill(0.5), [4, 3])), [1]);

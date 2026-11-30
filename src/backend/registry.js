@@ -12,8 +12,7 @@ import webgpu from "./webgpu/index.js";
 // docs/plans/core-architecture.md).
 const INTERFACE_VERSION = 1;
 
-// The backend modules that exist in this version, by name, fastest first. "auto" passes over a
-// backend that says `auto: false` (one that is not faster yet than one after it).
+// The backend modules that exist in this version, by name, fastest first.
 const BACKENDS = new Map([[webgpu.name, webgpu], [wasm.name, wasm], [js.name, js]]);
 for (const backend of BACKENDS.values()) {
     if (backend.interfaceVersion !== INTERFACE_VERSION) {
@@ -58,7 +57,7 @@ export async function addResource(options = {}) {
     // Only the backend that was asked for is tried: trying a GPU backend loads its runtime.
     let chosen = backend;
     if (backend === "auto") {
-        chosen = (await availableBackends()).find((name) => BACKENDS.get(name).auto !== false);
+        chosen = (await availableBackends())[0];
     } else if (!(await isAvailable(backend))) {
         chosen = undefined;
     }

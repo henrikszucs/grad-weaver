@@ -20,7 +20,7 @@ const mnist = await loadMnist();
 console.log(`${mnist.train.count} training images, ${mnist.test.count} test images`);
 
 // "auto" picks the fastest backend this machine has: WebGPU if there is a GPU (in Node, with
-// the "webgpu" package installed), the CPU ("js") otherwise.
+// the "webgpu" package installed), the CPU otherwise ("wasm", in WebAssembly).
 const resource = await gw.backend.addResource({ "backend": "auto" });
 const backend = gw.backend.listResources().find((info) => info.id === resource)?.backend;
 console.log(`Training on "${backend}"`);
@@ -30,7 +30,7 @@ console.log(`Training on "${backend}"`);
 // trains in smaller batches there: each batch is one step of training, so smaller batches make
 // more steps out of the same images. A GPU works on all the images of a batch at once, so there
 // larger batches are faster.
-const onCpu = backend === "js";
+const onCpu = backend === "wasm" || backend === "js";
 const trainCount = onCpu ? 6000 : mnist.train.count;
 const testCount = onCpu ? 2000 : mnist.test.count;
 const epochs = onCpu ? 1 : 3;

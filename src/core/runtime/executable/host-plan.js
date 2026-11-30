@@ -4,13 +4,16 @@
 //
 // The device allocates the plan's buffers and makes the typed arrays over them (arrayOf()). A
 // device whose memory grows ("wasm") has a `generation`, raised whenever the arrays over its
-// memory went stale; a run makes the plan's arrays again when it has changed.
+// memory went stale; a run makes the plan's arrays again when it has changed. Where the device's
+// kernels need their operands in its memory, constants, inputs and variables are copied in
+// (host-memory.js).
 
 import { computeDType, selectKernel } from "../../../backend/kernels.js";
 import { getDType } from "../../dtype/index.js";
 import { resolveShape, sizeOf } from "../../graph/shape.js";
 import { Tensor } from "../../tensor.js";
 import { feedValue, requireVariables } from "../step.js";
+import { needsOperandsInMemory, stageOperands, takeExternal } from "./host-memory.js";
 import { BufferPool, lastUses } from "./memory.js";
 import { describe, generatedStep, hostStep, kernelNode } from "./steps.js";
 
@@ -19,10 +22,11 @@ import { describe, generatedStep, hostStep, kernelNode } from "./steps.js";
  * - side:      { backend, device, generator }, which runs every unit (see sides.js)
  * - overrides: op -> kernel name, forced
  * - buffers:   collects the buffers that the plan allocates on the device
- * Returns { data, steps, external, buffers, arrays, generation, bytes, description }: a record
- * per value, the steps that run the units, the values that come from outside the step, the
- * plan's memory, the typed arrays over it, the device generation they were made in, the plan's
- * memory size, and a line per unit for plan().
+ * Returns { data, steps, external, buffers, arrays, generation, staging, bytes, description }: a
+ * record per value, the steps that run the units, the values that come from outside the step, the
+ * plan's memory, the typed arrays over it, the device generation they were made in, the regions
+ * that values from outside are copied into (null where nothing is), the plan's memory size, and a
+ * line per unit for plan().
  */
 export function buildHostPlan(program, batch, { backend, device, generator }, overrides, buffers) {
     const { values, instructions, fetches, assigns } = program;
@@ -51,19 +55,18 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
     // type, length }] (an array over a detached buffer has lost its length). The records of the
     // values that share a buffer share its array.
     const arrays = [];
+    const newArray = (type, length) => {
+        const buffer = device.allocate(length * type.BYTES_PER_ELEMENT);
+        buffers.push(buffer);
+        bytes += length * type.BYTES_PER_ELEMENT;
+        const entry = { "array": device.arrayOf(buffer, type, length), buffer, type, length };
+        arrays.push(entry);
+        return entry;
+    };
+    const staging = needsOperandsInMemory(device) ? stageOperands(values, data, used, external, newArray) : null;
     const pool = new BufferPool(data, lastUses(instructions, results).lastUse, {
         "keyOf": (index) => `${getDType(values[index].dtype).array.name}:${sizeOf(shapeOf(index))}`,
-        "allocate": (index) => {
-            const { array } = getDType(values[index].dtype);
-            const length = sizeOf(shapeOf(index));
-            const byteLength = length * array.BYTES_PER_ELEMENT;
-            const buffer = device.allocate(byteLength);
-            buffers.push(buffer);
-            bytes += byteLength;
-            const made = device.arrayOf(buffer, array, length);
-            arrays.push({ "array": made, buffer, "type": array, length });
-            return made;
-        }
+        "allocate": (index) => newArray(getDType(values[index].dtype).array, sizeOf(shapeOf(index))).array
     });
 
     const steps = [];
@@ -101,23 +104,7 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
 
     // The arrays are made again at the first run: the plan's own allocations may have grown the
     // device's memory after some of them were made.
-    return { data, steps, external, buffers, arrays, "generation": null, bytes, description };
-}
-
-// Makes the plan's typed arrays again if the device's memory has grown since they were made.
-function refreshArrays(plan, device) {
-    const { generation } = device;
-    if (plan.generation === generation) {
-        return;
-    }
-    const fresh = new Map(plan.arrays.map(({ array, buffer, type, length }) => [array, device.arrayOf(buffer, type, length)]));
-    for (const record of plan.data) {
-        if (record.owned) {
-            record.data = fresh.get(record.data);
-        }
-    }
-    plan.arrays = plan.arrays.map((entry) => ({ ...entry, "array": fresh.get(entry.array) }));
-    plan.generation = generation;
+    return { data, steps, external, buffers, arrays, "generation": null, staging, bytes, description };
 }
 
 // The data of the values that come from outside the step (inputs and variables), by value, as
@@ -144,16 +131,7 @@ export function outsideValues(program, feeds, variables) {
 // Runs a prepared plan on `device` with the data from outside the step (see outsideValues()).
 // Returns one new Tensor per fetch, and gives the assigned variables their new values.
 export function runHostPlan(plan, program, outside, variables, device) {
-    // A variable store that allocates a variable's memory when it is first read may grow the
-    // device's memory, which makes the arrays taken before stale: then they are taken again.
-    let generation;
-    do {
-        generation = device.generation;
-        for (const index of plan.external) {
-            plan.data[index].data = outside.get(index)();
-        }
-    } while (generation !== device.generation);
-    refreshArrays(plan, device);
+    takeExternal(plan, outside, device);
     let results;
     let updates;
     try {

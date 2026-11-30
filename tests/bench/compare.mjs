@@ -3,7 +3,8 @@
 // its settings, float32), trained on the same samples with the same batch size for the same
 // steps, and timed the same way: the first steps, which compile, not timed, then the median of
 // `--runs` timed passes over the other steps. A GPU is compared with GPUs and the CPU with CPUs;
-// "×" is a framework's speed against GradWeaver's on the same kind of device.
+// "×" is a framework's speed against GradWeaver's on the same kind of device (on the CPU, its
+// fastest CPU backend, "wasm").
 //
 //   npm run bench:compare                          every benchmark, framework and device found
 //   npm run bench:compare -- mnist shakespeare     only these benchmarks
@@ -11,7 +12,7 @@
 //   npm run bench:compare -- --frameworks gradweaver,pytorch
 //                                                  only these (gradweaver, pytorch, tensorflow, tfjs)
 //   npm run bench:compare -- --steps 200 --runs 5  steps per benchmark (default 100), timed passes (3)
-//   npm run bench:compare -- --threads 8           threads of GradWeaver's "js" backend (default 1)
+//   npm run bench:compare -- --threads 8           threads of GradWeaver's CPU backends (default 1)
 //   npm run bench:compare -- --json results.json   also writes the results as JSON
 //   npm run bench:compare -- --baseline old.json   shows each result's change since that file
 //
@@ -62,8 +63,10 @@ function parseOptions(args) {
     return options;
 }
 
-// A result's kind of device: "gpu", or "cpu" (GradWeaver's "js" backend among them).
-const kindOf = (result) => (["cpu", "js"].includes(result.device) ? "cpu" : "gpu");
+// GradWeaver's CPU backends, fastest first.
+const CPU = ["wasm", "js"];
+// A result's kind of device: "gpu", or "cpu" (GradWeaver's CPU backends among them).
+const kindOf = (result) => (["cpu", ...CPU].includes(result.device) ? "cpu" : "gpu");
 
 // What a result's device reads as: the device, its name, or its threads.
 function deviceOf(result) {
@@ -91,7 +94,7 @@ const names = options.names.length > 0 ? options.names : Object.keys(BENCHMARKS)
 const others = findFrameworks(options.frameworks.filter((framework) => framework !== "gradweaver"));
 const wants = (framework) => options.frameworks.includes(framework) && (framework === "gradweaver" || framework in others.found);
 const backends = [];
-for (const [backend, kind] of [["webgpu", "gpu"], ["js", "cpu"]]) {
+for (const [backend, kind] of [["webgpu", "gpu"], ...CPU.map((name) => [name, "cpu"])]) {
     if (wants("gradweaver") && options.devices.includes(kind) && await gw.backend.isAvailable(backend)) {
         backends.push(backend);
     }
@@ -130,10 +133,10 @@ try {
         const samples = await samplesOf(benchmark);
         const measured = [];
         for (const backend of backends) {
-            const resource = await gw.backend.addResource({ backend, ...(backend === "js" ? { "options": { "threads": options.threads } } : {}) });
+            const resource = await gw.backend.addResource({ backend, ...(CPU.includes(backend) ? { "options": { "threads": options.threads } } : {}) });
             try {
                 const { msPerStep, samplesPerSecond, result } = await measure(gw, benchmark, samples, resource, options);
-                const device = backend === "js" ? { "threads": options.threads } : { "name": environment.gpu?.name };
+                const device = CPU.includes(backend) ? { "threads": options.threads } : { "name": environment.gpu?.name };
                 measured.push({ "framework": "GradWeaver", "version": gw.version, "device": backend, ...device, msPerStep, samplesPerSecond, result });
             } finally {
                 await gw.backend.removeResource(resource);

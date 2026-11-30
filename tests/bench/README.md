@@ -87,6 +87,7 @@ The CPU is slow for the larger models: single-threaded JavaScript (GradWeaver's 
 ```sh
 npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
 npm run bench:compare -- --devices cpu --steps 30 --runs 1 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-wsl-cpu-blocks.json
+npm run bench:compare -- --devices cpu --steps 30 --runs 1 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-wsl-cpu-wasm-products.json
 npm run bench:compare -- --devices cpu --steps 30 --runs 1 --frameworks gradweaver --threads 8 --baseline tests/bench/baselines/2026-11-30-wsl-cpu-8-threads.json
 ```
 
@@ -214,3 +215,20 @@ Every benchmark reaches the same result as on one thread. The threads share the 
 | `shakespeare` | 861 | 484 | 246 | 2.0× | 3.5× |
 
 Every benchmark reaches the same result as before. `shakespeare` gains most (attention's gradient went from 157 to 27 ms of its step, attention from 71 to 14, `normalizeGrad` from 44 to 16), then the convolutional networks (max pooling's gradient from 69 to 7.5 ms, its forward from 31 to 4.6). The Dense networks have no work above the threads' threshold in these kernels; `mnist` and `california-housing` measured alone, 3 runs each, take 3.8 to 4.1 and 0.69 to 0.74 ms before and after this change alike, so their numbers here are the noise of a single run. What is left on the CPU is the products and convolutions themselves.
+
+### In WSL, the "wasm" backend's products, 2026-11-30
+
+`2026-11-30-wsl-cpu-wasm-products.json`, from `--devices cpu --steps 30 --runs 1 --frameworks gradweaver`: GradWeaver alone, on both CPU backends, one thread each (`compare.mjs` runs every CPU backend, and its "×" is against `"wasm"`, the faster). `"wasm"` has its matrix products in WebAssembly SIMD (phase 2 of [its plan](../../docs/plans/webassembly-backend.md)) and runs every other op on the `"js"` kernels. The same machine and settings as the baselines above; PyTorch's column is from `2026-11-30-wsl-cpu.json`. Milliseconds per training step.
+
+| Benchmark | `"js"` | `"wasm"` | Speed | PyTorch (1 thread) |
+| --- | ---: | ---: | ---: | ---: |
+| `mnist` | 11.4 | 5.54 | 2.1× | 1.10 |
+| `mnist-cnn` | 706 | 700 | 1.0× | 58.8 |
+| `fashion-mnist` | 11.2 | 5.89 | 1.9× | 0.94 |
+| `cifar10` | 193 | 95.2 | 2.0× | 12.4 |
+| `cifar10-cnn` | 1,231 | 1,224 | 1.0× | 77.3 |
+| `cifar100` | 194 | 93.4 | 2.1× | 12.2 |
+| `california-housing` | 0.68 | 0.63 | 1.1× | 0.36 |
+| `shakespeare` | 859 | 610 | 1.4× | 52.8 |
+
+Both backends reach the same result on every benchmark: `"wasm"` gives the interpreter's results bit for bit, as `"js"` does. The Dense networks train twice as fast; the convolutional networks do not change until the convolutions come to WebAssembly (phase 3), and `shakespeare` gains from its projections only. On one thread, `"wasm"` is 5 to 8 times slower than PyTorch on the Dense networks.

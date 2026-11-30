@@ -23,11 +23,11 @@ const characters = [...new Set(text)].sort();
 console.log(`${text.length} characters of plays, ${characters.length} different ones`);
 
 // "auto" picks the fastest backend this machine has: WebGPU if there is a GPU (in Node, with
-// the "webgpu" package installed), the CPU ("js") otherwise.
+// the "webgpu" package installed), the CPU otherwise ("wasm", in WebAssembly).
 const resource = await gw.backend.addResource({ "backend": "auto" });
 const backend = gw.backend.listResources().find((info) => info.id === resource)?.backend;
 console.log(`Training on "${backend}"`);
-const onCpu = backend === "js";
+const onCpu = backend === "wasm" || backend === "js";
 
 // The network reads this many characters at once, and guesses after each of them the next one.
 const CONTEXT = 64;

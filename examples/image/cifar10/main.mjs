@@ -24,7 +24,7 @@ const CLASSES = cifar.classes;
 console.log(`${cifar.train.count} training images, ${cifar.test.count} test images, of ${CLASSES.join(", ")}`);
 
 // "auto" picks the fastest backend this machine has: WebGPU if there is a GPU (in Node, with
-// the "webgpu" package installed), the CPU ("js") otherwise.
+// the "webgpu" package installed), the CPU otherwise ("wasm", in WebAssembly).
 const resource = await gw.backend.addResource({ "backend": "auto" });
 const backend = gw.backend.listResources().find((info) => info.id === resource)?.backend;
 console.log(`Training on "${backend}"`);
@@ -34,7 +34,7 @@ console.log(`Training on "${backend}"`);
 // few minutes and gives a much lower accuracy. It also trains in smaller batches there: each
 // batch is one step of training, so smaller batches make more steps out of the same images. A
 // GPU works on all the images of a batch at once, so there larger batches are faster.
-const onCpu = backend === "js";
+const onCpu = backend === "wasm" || backend === "js";
 const trainCount = onCpu ? 2000 : cifar.train.count;
 const testCount = onCpu ? 1000 : cifar.test.count;
 const epochs = onCpu ? 3 : 4;

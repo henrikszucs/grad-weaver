@@ -569,12 +569,12 @@ test("backend resources", async () => {
     // Depends on the machine: a GPU, and in Node the "webgpu" package.
     const gpu = await gw.backend.isAvailable("webgpu");
 
-    // "auto" takes the fastest backend available.
+    // "auto" takes the fastest backend available: a GPU, or the CPU in WebAssembly.
     const chosen = await gw.backend.addResource({ "backend": "auto" });
     const named = await gw.backend.addResource({ "id": "mine", "backend": "js" });
     assert.equal(named, "mine");
     const listed = gw.backend.listResources();
-    assert.deepEqual(listed.find((resource) => resource.id === chosen).backend, gpu ? "webgpu" : "js");
+    assert.deepEqual(listed.find((resource) => resource.id === chosen).backend, gpu ? "webgpu" : "wasm");
     assert.ok(listed.find((resource) => resource.id === "mine").dtypes.includes("float32"));
 
     await assert.rejects(gw.backend.addResource({ "id": "mine", "backend": "js" }), /already exists/);

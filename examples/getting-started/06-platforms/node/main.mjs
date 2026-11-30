@@ -9,8 +9,8 @@ import gw from "gradweaver";
 import { mapAsText, trainCircle } from "../shared/demo.mjs";
 
 // "auto" picks the fastest backend this machine has. In Node that is WebGPU if the "webgpu"
-// package is installed (npm install webgpu) and the machine has a GPU, and otherwise the CPU
-// ("js"), which is always there. The native GPU backends ("cuda", "rocm") will come first once
+// package is installed (npm install webgpu) and the machine has a GPU, and otherwise the CPU, in
+// WebAssembly ("wasm"; "js", in plain JavaScript, is always there). The native GPU backends ("cuda", "rocm") will come first once
 // they exist.
 const resource = await gw.backend.addResource({ "backend": "auto" });
 const backend = gw.backend.listResources().find((info) => info.id === resource)?.backend;

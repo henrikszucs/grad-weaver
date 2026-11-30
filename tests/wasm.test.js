@@ -162,10 +162,11 @@ test("the variable store copies values in and out, and gives each pass accumulat
 
 test("\"wasm\" runs the \"js\" kernels, also those registered after it, under their own names", async () => {
     const { graph, ops } = newGraph();
-    const x = ops.input("x", [BATCH, 8]);
-    const output = ops.exp(ops.matmul(x, ops.constant(new Float32Array(64).fill(0.5), [8, 8])));
+    const x = ops.input("x", [BATCH, 8], "int32");
+    const output = ops.exp(ops.matmul(x, ops.constant(new Int32Array(64).fill(3), [8, 8], "int32")));
     const device = await wasm.createDevice({ "resource": "wasm-kernels" });
     const executable = new Executable(graph, { "fetches": [output] }, { "backend": "wasm", device });
+    // Its own kernels take float32 and float64 products; integer ones run on the "js" kernel.
     assert.deepEqual(executable.plan(2).nodes.map((node) => `${node.op}:${node.kernel}`), ["matmul:js.matmul.rows", "fused(exp):js.generated"]);
     registerKernel({ "op": "neg", "backend": "js", "name": "test.wasm.neg", "cost": () => 0, "create": () => ({ "run": () => null }) });
     assert.ok(listKernels("wasm", "neg").some((kernel) => kernel.name === "test.wasm.neg"));
@@ -174,7 +175,7 @@ test("\"wasm\" runs the \"js\" kernels, also those registered after it, under th
     device.destroy();
 });
 
-test("the backend is offered by name, with threads, but not picked by \"auto\" yet", async () => {
+test("the backend is offered by name, with threads, and picked by \"auto\" where there is no GPU", async () => {
     assert.equal(await gw.backend.isAvailable("wasm"), true);
     const id = await gw.backend.addResource({ "backend": "wasm", "options": { "threads": 2 } });
     assert.deepEqual(gw.backend.listResources().find((info) => info.id === id), { id, "backend": "wasm", "features": [], "dtypes": gw.backend.listResources().find((info) => info.id === id).dtypes, "threads": 2 });
@@ -183,6 +184,7 @@ test("the backend is offered by name, with threads, but not picked by \"auto\" y
         await assert.rejects(gw.backend.addResource({ "backend": "wasm", "options": { threads } }), /"threads" option of the "wasm" backend must be a whole number of at least 1/);
     }
     const chosen = await gw.backend.addResource({ "backend": "auto" });
-    assert.notEqual(gw.backend.listResources().find((info) => info.id === chosen).backend, "wasm");
+    const gpu = await gw.backend.isAvailable("webgpu");
+    assert.equal(gw.backend.listResources().find((info) => info.id === chosen).backend, gpu ? "webgpu" : "wasm");
     await gw.backend.removeResource(chosen);
 });
