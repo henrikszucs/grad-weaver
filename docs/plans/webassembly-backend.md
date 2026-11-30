@@ -28,7 +28,7 @@ On a CPU, a training step spends 70 to 90% of its time in the innermost loops of
 - `"js"` stays plain JavaScript, on one thread or, with the `threads` option, several. It is optimized only within that boundary (see [Meanwhile: the current backends](#meanwhile-the-current-backends)), because it is what every other backend is checked against, and what runs where nothing else does.
 - `"wasm"` takes no op away from `"js"`. It adds kernels for the ops that dominate training, and runs every other op with the `"js"` kernels and the JavaScript emitter, on the same memory, without copies: both are host memory. So `"wasm"` covers every op and dtype from its first day, and gets faster one kernel at a time.
 - `"webgpu"` is unaffected. Later, the work that placement puts on the host (float64, small work) could run on `"wasm"` kernels instead of `"js"` ones; that is not part of this plan.
-- `"auto"` asks `"cuda"` or `"rocm"`, then `"webgpu"`, `"webgl"`, `"wasm"`, `"js"`. `"wasm"` is available where WebAssembly SIMD is (`WebAssembly.validate` of a small SIMD module).
+- `"auto"` asks `"cuda"` or `"rocm"`, then `"webgpu"`, `"webgl2"`, `"webgl"`, `"wasm"`, `"js"`. `"wasm"` is available where WebAssembly SIMD is (`WebAssembly.validate` of a small SIMD module).
 
 ## What the experiments showed
 

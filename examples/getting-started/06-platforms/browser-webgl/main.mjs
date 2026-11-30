@@ -3,8 +3,9 @@
 // Run it:  npm run build && node examples/getting-started/06-platforms/serve.mjs
 //          then open http://localhost:8080/examples/getting-started/06-platforms/browser-webgl/
 //
-// GradWeaver's WebGL backend is not implemented yet, so for now this page trains on the CPU
-// ("js"). It will use WebGL without any change once the backend exists.
+// GradWeaver's WebGL backends ("webgl2" on WebGL 2, "webgl" on WebGL 1) are not implemented yet,
+// so for now this page trains on the CPU ("js"). It will use WebGL without any change once they
+// exist.
 
 import gw from "gradweaver";
 import { trainCircle } from "../shared/demo.mjs";
@@ -12,16 +13,28 @@ import { drawMap, log, showErrors } from "../shared/page.mjs";
 
 showErrors();
 
-// GradWeaver's WebGL backend needs WebGL 2 and float textures (EXT_color_buffer_float), which
-// nearly every browser has. This asks the browser directly, to show what it offers.
-const gl = document.createElement("canvas").getContext("webgl2");
-const floatTextures = Boolean(gl?.getExtension("EXT_color_buffer_float"));
-log(`WebGL 2 in this browser: ${gl ? "yes" : "no"}, with float textures: ${floatTextures ? "yes" : "no"}`);
-// A browser has only a few WebGL contexts; give this one back.
-gl?.getExtension("WEBGL_lose_context")?.loseContext();
+// "webgl2" needs WebGL 2 and float textures it can render to (EXT_color_buffer_float), which
+// nearly every browser has; "webgl" needs WebGL 1 with float textures (OES_texture_float), which
+// older devices have. This asks the browser directly, to show what it offers.
+const gl2 = document.createElement("canvas").getContext("webgl2");
+const gl1 = document.createElement("canvas").getContext("webgl");
+const floats2 = Boolean(gl2?.getExtension("EXT_color_buffer_float"));
+const floats1 = Boolean(gl1?.getExtension("OES_texture_float"));
+log(`WebGL 2 in this browser: ${gl2 ? "yes" : "no"}, with float textures: ${floats2 ? "yes" : "no"}`);
+log(`WebGL 1 in this browser: ${gl1 ? "yes" : "no"}, with float textures: ${floats1 ? "yes" : "no"}`);
+// A browser has only a few WebGL contexts; give these back.
+for (const gl of [gl2, gl1]) {
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+}
 
-// isAvailable("webgl") checks the same, and that GradWeaver has the backend.
-const backend = await gw.backend.isAvailable("webgl") ? "webgl" : "js";
+// isAvailable() checks the same, and that GradWeaver has the backend: WebGL 2 first.
+let backend = "js";
+for (const candidate of ["webgl2", "webgl"]) {
+    if (await gw.backend.isAvailable(candidate)) {
+        backend = candidate;
+        break;
+    }
+}
 const resource = await gw.backend.addResource({ backend });
 log(`Training on "${backend}"`);
 

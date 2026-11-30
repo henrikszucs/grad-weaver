@@ -34,7 +34,7 @@ Precedent: `@tensorflow/tfjs-node-gpu` took approach B with TensorFlow's C libra
 Work in phases:
 
 1. Build the kernel generator and one WebGPU backend, and use the backend in both the browser and the desktop (option A).
-2. Add a WebGL backend as the fallback for browsers without WebGPU.
+2. Add WebGL backends as the fallback for browsers without WebGPU: `"webgl2"` on WebGL 2, and `"webgl"` on WebGL 1 for devices without WebGL 2.
 3. Add our own native CUDA/ROCm backend (option D) once profiling shows WebGPU is the bottleneck for target workloads.
 4. Add the remote resource (E) together with distributed training.
 
@@ -80,7 +80,7 @@ Extend `ResourceOptions` and add a way to remove a resource:
 ```ts
 export interface ResourceOptions {
     id?: string;
-    backend: string;                    // "auto" | "js" | "webgpu" | "webgl" | "cuda" | "rocm" | "remote"
+    backend: string;                    // "auto" | "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "rocm" | "directx" | "vulkan" | "metal" | "remote"
     device?: number | string;           // GPU index or adapter name
     options?: Record<string, unknown>;  // backend-specific settings
 }
@@ -97,7 +97,7 @@ A resource does not choose a precision. It reports which dtypes it supports, and
 
 - Give the browser and Node separate entry points using conditions in the `package.json` `exports` field. Browser bundlers then never see `import("webgpu")` or the native packages.
 - In `src/build.js`, pass `external` to `rollup()` for `webgpu` and `@gradweaver/backend-*`, so they stay runtime imports instead of being bundled.
-- The built-in backends (`"js"`, `"webgpu"`, `"webgl"`, `"remote"`) are part of the single-file bundle. Only their set-up is lazy, so the build keeps producing one file per module format.
+- The built-in backends (`"js"`, `"wasm"`, `"webgpu"`, `"webgl2"`, `"webgl"`, `"remote"`) are part of the single-file bundle. Only their set-up is lazy, so the build keeps producing one file per module format.
 
 ### Conformance tests
 
@@ -116,16 +116,18 @@ One operation-level test suite, using `node:test`, runs against every available 
 
 **Status (2026-11-28):** the condition is met in Chromium. The backend, its WGSL emitter and the hand-written kernels exist (see milestone 3 in [core-architecture.md](core-architecture.md#milestones)). The README example trains with `"backend": "webgpu"`, and the conformance cases (`tests/webgpu-cases.js`) pass in Chromium, driven by Playwright rather than Puppeteer, on the GPU and on SwiftShader. They also pass in Node through Dawn. `shader-f16` is used to store float16 and FP8 in 16 bits, but not yet to calculate in float16; subgroups are not used. Firefox and Safari are not tested.
 
-## Phase 1b: WebGL fallback backend
+## Phase 1b: WebGL fallback backends
 
-WebGL is a backend of its own (`"backend": "webgl"`): the fast fallback for browsers and devices without WebGPU. Like every backend, it supports training.
+WebGL is two backends of their own: the fast fallbacks for browsers and devices without WebGPU. Like every backend, they support training.
 
-- **Target:** WebGL 2 with the `EXT_color_buffer_float` extension (rendering to float textures). `isAvailable()` is false without it, and the application then falls back to `"js"`.
-- **Kernels** are GLSL ES 3.00 fragment shaders: a tensor is a texture, and a kernel draws its output texture, computing one output element per pixel. Most come from the kernel generator through a GLSL emitter; `matmul` and convolution are hand-tuned.
-- **Dtypes:** computes in `float32`; integer and bool tensors use integer textures. Narrow dtypes are storage-only, as the [conversion rules](core-architecture.md#data-types) allow.
+- **`"webgl2"` targets WebGL 2** with the `EXT_color_buffer_float` extension (rendering to float textures). `isAvailable()` is false without it, and `"auto"` then tries `"webgl"`.
+- **`"webgl"` targets WebGL 1**, for the older devices (phones above all) that have no WebGL 2: float textures (`OES_texture_float`), rendered to where `WEBGL_color_buffer_float` allows it; where it does not, results are packed into the bytes of ordinary textures, which is slower. GLSL ES 1.00 has no integer textures and no loops of a length known only when it runs, so kernels are generated for each shape. `isAvailable()` is false without float textures, and `"auto"` then takes `"wasm"` or `"js"`.
+- **Shared code:** both backends live in one folder and share most of it: the texture layout, the GLSL emitter (with a dialect for each version) and the hand-tuned kernels.
+- **Kernels** are fragment shaders (GLSL ES 3.00 for `"webgl2"`, 1.00 for `"webgl"`): a tensor is a texture, and a kernel draws its output texture, computing one output element per pixel. Most come from the kernel generator through a GLSL emitter; `matmul` and convolution are hand-tuned.
+- **Dtypes:** computes in `float32`; integer and bool tensors use integer textures on `"webgl2"`, and are held as floats on `"webgl"`, which has none (exact up to 2^24; wider integers run on the host). Narrow dtypes are storage-only, as the [conversion rules](core-architecture.md#data-types) allow.
 - **Limits to design around:** no compute shaders and no shared memory, so tiled kernels do not apply; texture size limits, so large tensors are folded into 2D; reading results back is slow, so it happens only where the user asks for data.
 
-**Done when:** the README example trains with `"backend": "webgl"` in a browser with WebGPU disabled, and the conformance suite passes there.
+**Done when:** the README example trains with `"backend": "webgl2"` in a browser with WebGPU disabled, and with `"backend": "webgl"` in one with WebGL 2 disabled too, and the conformance suite passes on both.
 
 ## Phase 2: WebGPU on the desktop
 
@@ -292,7 +294,7 @@ Made on 2026-11-27:
 8. **Remote resources are other GradWeaver instances.** No other kind of server is supported, so compatibility is checked by comparing versions, ops and dtypes in a handshake. See [Phase 4](#phase-4-remote-resource-with-distributed-training).
 9. **The library has no networking.** Sending and receiving is the application's job; GradWeaver works over a channel it is given. A WebSocket server is only a test dependency. `createChannel` wraps a connection the application opened; it opens nothing itself.
 13. **The option that selects a backend is named `backend`**, not `protocol`, and `"auto"` picks the fastest local backend available. `"remote"` is the backend for distributed computing.
-10. **WebGL is a backend**, the fast fallback where WebGPU is missing. See [Phase 1b](#phase-1b-webgl-fallback-backend).
+10. **WebGL is a backend**, the fast fallback where WebGPU is missing. See [Phase 1b](#phase-1b-webgl-fallback-backends). (2026-11-30: two backends, `"webgl2"` on WebGL 2 and `"webgl"` on WebGL 1.)
 11. **CPU:** `"js"` is the default backend. A WebAssembly backend can be added later as another backend; it is not in focus now. (2026-11-30: planned, see [WebAssembly backend](webassembly-backend.md).)
 12. **Kernels are hybrid:** the heavy ops (`matmul`, convolution, later attention) are hand-tuned per backend; everything else, including fused element-wise chains, comes from one kernel generator with an emitter per backend (WGSL, GLSL, PTX, HIP C++). The generator is built before Phase 1. See [Generated and hand-tuned kernels](core-architecture.md#generated-and-hand-tuned-kernels).
 14. **Native graphics APIs too** (2026-11-30): besides CUDA and ROCm, backends on DirectX 12 (`"directx"`, Windows), Vulkan (`"vulkan"`: Linux, Windows, Android) and Metal (`"metal"`: macOS, iOS, iPadOS) are planned. WebGPU already runs on these APIs through Dawn, so what they add is to be shown before they are built: JavaScript apps without a browser (Android and iOS apps, which have no WebGPU of their own), and hardware that WebGPU does not expose yet (such as matrix units). They are not designed yet; the README's [Backends and platforms](../../README.md#backends-and-platforms) lists them.

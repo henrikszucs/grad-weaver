@@ -1,11 +1,12 @@
-// The browser, with WebGPU: the fastest backend a browser can offer. Falls back to WebGL,
-// then to the CPU.
+// The browser, with WebGPU: the fastest backend a browser can offer. Falls back to WebGL 2, then
+// WebGL 1, then the CPU.
 //
 // Run it:  npm run build && node examples/getting-started/06-platforms/serve.mjs
 //          then open http://localhost:8080/examples/getting-started/06-platforms/browser-webgpu/
 //
-// GradWeaver's WebGL backend is not implemented yet, so for now a browser without WebGPU trains
-// on the CPU ("js"). This page will use WebGL without any change once it exists.
+// GradWeaver's WebGL backends ("webgl2", "webgl") are not implemented yet, so for now a browser
+// without WebGPU trains on the CPU ("js"). This page will use WebGL without any change once they
+// exist.
 
 import gw from "gradweaver";
 import { trainCircle } from "../shared/demo.mjs";
@@ -21,7 +22,7 @@ log(`WebGPU in this browser: ${adapter ? "yes" : "no"}`);
 // the backend and GradWeaver has it. { "backend": "auto" } makes the same choice; this spells
 // it out.
 let backend = "js";
-for (const candidate of ["webgpu", "webgl"]) {
+for (const candidate of ["webgpu", "webgl2", "webgl"]) {
     if (await gw.backend.isAvailable(candidate)) {
         backend = candidate;
         break;

@@ -14,8 +14,8 @@ showErrors();
 const adapter = await navigator.gpu?.requestAdapter();
 log(`WebGPU in this window: ${adapter ? "yes" : "no"}`);
 
-// "auto" picks the fastest backend the window can use: WebGPU, then WebGL (not implemented
-// yet), then the CPU ("js").
+// "auto" picks the fastest backend the window can use: WebGPU, then WebGL 2 or WebGL 1 (not
+// implemented yet), then the CPU ("js").
 const resource = await gw.backend.addResource({ "backend": "auto" });
 const backend = gw.backend.listResources().find((info) => info.id === resource)?.backend;
 log(`Training on "${backend}"`);
