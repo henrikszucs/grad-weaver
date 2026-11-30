@@ -1,0 +1,119 @@
+{
+    "environment": {
+        "date": "2026-11-30T11:55:49.058Z",
+        "node": "v26.13.0",
+        "platform": "linux x64",
+        "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF (20 threads)",
+        "gpu": null
+    },
+    "steps": 30,
+    "warmup": 10,
+    "runs": 1,
+    "skipped": {},
+    "results": [
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 11.2297606,
+            "samplesPerSecond": 11398.28394916985,
+            "result": {
+                "accuracy": 0.7895
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 766.2315397499999,
+            "samplesPerSecond": 167.05133286703762,
+            "result": {
+                "accuracy": 0.8845
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 11.495695699999851,
+            "samplesPerSecond": 11134.602319022906,
+            "result": {
+                "accuracy": 0.7235
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 201.63276050000005,
+            "samplesPerSecond": 634.8174755064168,
+            "result": {
+                "accuracy": 0.2235
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 1345.32374355,
+            "samplesPerSecond": 95.1443848469049,
+            "result": {
+                "accuracy": 0.276
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 199.19586800000033,
+            "samplesPerSecond": 642.5836102182591,
+            "result": {
+                "accuracy": 0.0325
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 0.67983555000028,
+            "samplesPerSecond": 94140.41381033052,
+            "result": {
+                "meanAbsoluteError": 137092.10015411954
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 861.4444646000004,
+            "samplesPerSecond": 74.2938200081389,
+            "result": {
+                "accuracy": 0.1859375
+            }
+        }
+    ]
+}

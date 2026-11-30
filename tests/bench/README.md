@@ -85,7 +85,7 @@ The CPU is slow for the larger models: single-threaded JavaScript (GradWeaver's 
 
 ```sh
 npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
-npm run bench:compare -- --devices cpu --steps 30 --runs 1 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-wsl-cpu.json
+npm run bench:compare -- --devices cpu --steps 30 --runs 1 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-wsl-cpu-blocks.json
 ```
 
 **The machine:**
@@ -161,3 +161,20 @@ PyTorch is within 4% of its speed on Windows on four models, 14 to 25% slower on
 | `shakespeare` | 1,898 (+3%) | 16.4 | 52.8 | 38.2 | 56.6 |
 
 GradWeaver's CPU backend is 2 to 5% slower than on Windows on every benchmark. It is 26 to 49 times slower than PyTorch on one thread, and 4 times on `california-housing`. PyTorch takes 10 threads by default here, 12 on Windows.
+
+### In WSL, after the register blocks, 2026-11-30
+
+`2026-11-30-wsl-cpu-blocks.json`, from `--devices cpu --frameworks gradweaver --steps 30 --runs 1`: GradWeaver alone, at commit `3fccc5b`, whose `"js"` kernels sum blocks of 4 by 4 results in local variables (still single-threaded JavaScript, still the interpreter's results bit for bit). The same machine and settings as `2026-11-30-wsl-cpu.json`, whose PyTorch column is repeated here. Milliseconds per training step.
+
+| Benchmark | GradWeaver before | GradWeaver after | Speed | PyTorch (1 thread) |
+| --- | ---: | ---: | ---: | ---: |
+| `mnist` | 28.5 | 11.2 | 2.5× | 1.10 |
+| `mnist-cnn` | 1,658 | 766 | 2.2× | 58.8 |
+| `fashion-mnist` | 27.0 | 11.5 | 2.3× | 0.94 |
+| `cifar10` | 424 | 202 | 2.1× | 12.4 |
+| `cifar10-cnn` | 3,754 | 1,345 | 2.8× | 77.3 |
+| `cifar100` | 431 | 199 | 2.2× | 12.2 |
+| `california-housing` | 1.41 | 0.68 | 2.1× | 0.36 |
+| `shakespeare` | 1,898 | 861 | 2.2× | 52.8 |
+
+Every benchmark reaches the same accuracy (or error) as before. GradWeaver's products and convolutions now run at 5.2 to 5.7 GFLOP/s, about what scalar JavaScript reaches; it is 10 to 17 times slower than PyTorch on one thread, and 2 times on `california-housing`. Faster CPU training needs vector instructions and threads, which the planned `"wasm"` backend brings ([its plan](../../docs/plans/webassembly-backend.md)).
