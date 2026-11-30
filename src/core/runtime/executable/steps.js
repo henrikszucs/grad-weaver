@@ -27,11 +27,11 @@ export function describe(unit, layer, kernel, dtype, computeDType = dtype) {
 }
 
 // The step of a kernel that runs on the host: it calculates with ordinary numbers, and a result
-// of a narrow dtype is rounded afterwards.
-export function hostStep(run, inputs, output) {
+// of a narrow dtype is rounded afterwards. `scratch` is the record of its scratch memory, or null.
+export function hostStep(run, inputs, output, scratch = null) {
     const { packed } = getDType(output.dtype);
     return () => {
-        const result = run(inputs, output);
+        const result = run(inputs, output, scratch?.data);
         if (result !== output.data) {
             output.data.set(result);
         }

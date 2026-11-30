@@ -232,3 +232,20 @@ Every benchmark reaches the same result as before. `shakespeare` gains most (att
 | `shakespeare` | 859 | 610 | 1.4× | 52.8 |
 
 Both backends reach the same result on every benchmark: `"wasm"` gives the interpreter's results bit for bit, as `"js"` does. The Dense networks train twice as fast; the convolutional networks do not change until the convolutions come to WebAssembly (phase 3), and `shakespeare` gains from its projections only. On one thread, `"wasm"` is 5 to 8 times slower than PyTorch on the Dense networks.
+
+### In WSL, the "wasm" backend's convolutions, 2026-11-30
+
+`2026-11-30-wsl-cpu-wasm-conv.json`, from the same command as the baseline above: `"wasm"` now also has its convolutions in WebAssembly SIMD (phase 3 of [its plan](../../docs/plans/webassembly-backend.md)). Milliseconds per training step.
+
+| Benchmark | `"js"` | `"wasm"`, products | `"wasm"`, and convolutions | Against `"js"` | PyTorch (1 thread) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 11.0 | 5.54 | 5.45 | 2.0× | 1.10 |
+| `mnist-cnn` | 703 | 700 | 329 | 2.1× | 58.8 |
+| `fashion-mnist` | 10.9 | 5.89 | 5.37 | 2.0× | 0.94 |
+| `cifar10` | 192 | 95.2 | 92.4 | 2.1× | 12.4 |
+| `cifar10-cnn` | 1,231 | 1,224 | 604 | 2.0× | 77.3 |
+| `cifar100` | 196 | 93.4 | 94.1 | 2.1× | 12.2 |
+| `california-housing` | 0.67 | 0.63 | 0.63 | 1.1× | 0.36 |
+| `shakespeare` | 877 | 610 | 621 | 1.4× | 52.8 |
+
+Both backends reach the same result on every benchmark. On one thread, `"wasm"` now trains every network but `shakespeare` and `california-housing` about twice as fast as `"js"`; it is 5 to 8 times slower than PyTorch on one thread on them. What `shakespeare` spends most of its step on (attention, normalization) runs on the `"js"` kernels still (phase 5).

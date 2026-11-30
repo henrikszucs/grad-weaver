@@ -78,7 +78,7 @@ function refreshArrays(plan, device) {
         return;
     }
     const fresh = new Map(plan.arrays.map(({ array, buffer, type, length }) => [array, device.arrayOf(buffer, type, length)]));
-    for (const record of plan.data) {
+    for (const record of [...plan.data, ...plan.scratch]) {
         if (record.owned) {
             record.data = fresh.get(record.data);
         }

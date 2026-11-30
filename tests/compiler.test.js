@@ -20,7 +20,7 @@ import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
 import { buildModel, LEARNING_RATE, RANDOM_STEP } from "../src/model/build/index.js";
-import { assertClose, assertSameValues, CPU, newGraph, productKernel } from "./helpers.js";
+import { assertClose, assertSameValues, CPU, newGraph, blockKernel } from "./helpers.js";
 
 const { Dataset } = gw.data;
 
@@ -272,7 +272,7 @@ test("a matmul of transposes reads them as they are (matmulTransposed), exactly 
     const nodes = executable.plan(3).nodes;
     // The float32 products of matrices read their transposes in place on every CPU backend; the
     // others are made first, by the "js" kernel.
-    const inPlace = productKernel("matmulTransposed");
+    const inPlace = blockKernel("matmulTransposed");
     assert.deepEqual(nodes.map((node) => `${node.op}:${node.kernel}`), [inPlace, inPlace, "js.matmulTransposed.rows", "js.matmulTransposed.rows"].map((kernel) => `matmulTransposed:${kernel}`));
     executable.dispose();
     runBoth(graph, { fetches }, feeds);
@@ -840,10 +840,10 @@ test("model.plan() shows units, layers, kernels and memory", async () => {
     // hidden layer, each with a transposed operand, which it reads as it is (matmulTransposed).
     const layers = plan.nodes.filter((node) => node.op === "dense");
     assert.deepEqual(layers.map((node) => node.layer), ["plan_hidden", "plan_output"]);
-    assert.ok(layers.every((node) => node.kernel === productKernel("dense") && node.dtype === "float32"));
+    assert.ok(layers.every((node) => node.kernel === blockKernel("dense") && node.dtype === "float32"));
     const products = plan.nodes.filter((node) => node.op === "matmulTransposed");
     assert.equal(products.length, 3);
-    assert.ok(products.every((node) => node.kernel === productKernel("matmulTransposed") && node.dtype === "float32" && node.computeDType === "float32"));
+    assert.ok(products.every((node) => node.kernel === blockKernel("matmulTransposed") && node.dtype === "float32" && node.computeDType === "float32"));
     assert.ok(!plan.nodes.some((node) => node.op === "transpose" || node.op === "matmul"));
     assert.ok(plan.nodes.some((node) => node.kernel === "js.generated" && node.op.startsWith("fused(")));
     assert.ok(plan.nodes.some((node) => node.layer === "plan_hidden"));
@@ -894,7 +894,7 @@ test("compile options force a kernel or turn fusion off, without changing result
 
     assert.deepEqual(reference.losses, normal.losses);
     assert.deepEqual(unfused.losses, normal.losses);
-    assert.ok(normal.kernels.includes(productKernel("matmulTransposed")) && normal.kernels.includes("js.generated"));
+    assert.ok(normal.kernels.includes(blockKernel("matmulTransposed")) && normal.kernels.includes("js.generated"));
     assert.ok(reference.kernels.includes("js.matmul.reference") && !reference.kernels.includes("js.matmul.rows"));
     assert.ok(!unfused.kernels.includes("js.generated") && unfused.kernels.includes("js.add.reference"));
 
@@ -1303,7 +1303,7 @@ test("a convolutional network trains exactly like the interpreter", () => {
     // The fast kernels did the work.
     const kernels = new Set(executable.plan(5).nodes.map((node) => node.kernel));
     executable.dispose();
-    for (const name of ["js.conv2dBias.rows", "js.conv2dTranspose.rows", "js.conv2dKernelGradient.rows"]) {
+    for (const name of ["conv2dBias", "conv2dTranspose", "conv2dKernelGradient"].map(blockKernel)) {
         assert.ok(kernels.has(name), name);
     }
 });
@@ -1557,7 +1557,7 @@ test("rewrite rules make a layer's ops one op, bit for bit as the ops it replace
             for (const relu of [false, true]) {
                 const { graph, fetches } = layerGraph(dtype, { conv, relu });
                 runBoth(graph, { fetches }, layerFeeds(dtype, conv));
-                const name = conv ? "conv2dBias:js.conv2dBias.rows" : `dense:${productKernel("dense")}`;
+                const name = conv ? `conv2dBias:${blockKernel("conv2dBias")}` : `dense:${blockKernel("dense")}`;
                 assert.deepEqual(opsOf(graph, fetches), [name], `${dtype}, ${conv ? "conv2d" : "matmul"}, ${relu ? "relu" : "linear"}`);
             }
         }
@@ -1569,7 +1569,7 @@ test("rewrite rules leave a pattern alone where a value inside it is used, or th
     // only the product and the bias become one op, whose result is that sum, and relu stays.
     const inside = layerGraph("float32", { "fetchInside": true });
     runBoth(inside.graph, { "fetches": inside.fetches }, layerFeeds("float32", false));
-    assert.deepEqual(opsOf(inside.graph, inside.fetches), [`dense:${productKernel("dense")}`, "fused(relu):js.generated"]);
+    assert.deepEqual(opsOf(inside.graph, inside.fetches), [`dense:${blockKernel("dense")}`, "fused(relu):js.generated"]);
     // float16 has no kernel of dense on "js": the ops stay.
     const half = layerGraph("float16");
     assert.ok(opsOf(half.graph, half.fetches).some((entry) => entry.startsWith("matmul:")));
@@ -1588,11 +1588,11 @@ test("a Dense layer on a sequence becomes one dense op; a batch of products plus
         const random = new Random(23, "sequence layer");
         const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 2);
         runBoth(graph, { fetches }, { "x": [numbers(36), [2, 3, 6]], "kernel": [numbers(24), [6, 4]], "bias": [numbers(4), [4]] });
-        assert.deepEqual(opsOf(graph, fetches), [`dense:${productKernel("dense")}`]);
+        assert.deepEqual(opsOf(graph, fetches), [`dense:${blockKernel("dense")}`]);
     }
     const { graph, ops } = newGraph();
     const fetches = [ops.relu(ops.add(ops.matmul(ops.input("a", [BATCH, 3, 6]), ops.input("b", [BATCH, 6, 4])), ops.input("bias", [4])))];
-    assert.ok(opsOf(graph, fetches).some((entry) => entry === `matmul:${productKernel("matmul")}`));
+    assert.ok(opsOf(graph, fetches).some((entry) => entry === `matmul:${blockKernel("matmul")}`));
 });
 
 test("a model of Dense layers on sequences trains exactly like the interpreter", () => {
@@ -1613,7 +1613,7 @@ test("a model of Dense layers on sequences trains exactly like the interpreter",
     const executable = new Executable(graph, train, options());
     // The training step runs both layers as dense ops, also in the backward pass's products.
     const kernels = executable.plan(3).nodes.map((node) => node.kernel);
-    assert.equal(kernels.filter((kernel) => kernel === productKernel("dense")).length, 2);
+    assert.equal(kernels.filter((kernel) => kernel === blockKernel("dense")).length, 2);
     for (let step = 0; step < 8; step++) {
         const batch = step % 3 === 2 ? 2 : 3;
         const feeds = {

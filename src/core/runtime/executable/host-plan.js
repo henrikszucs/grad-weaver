@@ -22,11 +22,13 @@ import { describe, generatedStep, hostStep, kernelNode } from "./steps.js";
  * - side:      { backend, device, generator }, which runs every unit (see sides.js)
  * - overrides: op -> kernel name, forced
  * - buffers:   collects the buffers that the plan allocates on the device
- * Returns { data, steps, external, buffers, arrays, generation, staging, bytes, description }: a
- * record per value, the steps that run the units, the values that come from outside the step, the
- * plan's memory, the typed arrays over it, the device generation they were made in, the regions
- * that values from outside are copied into (null where nothing is), the plan's memory size, and a
- * line per unit for plan().
+ * A kernel may ask for scratch memory: create() returns `scratch` (bytes) next to run(), which the
+ * plan allocates and run(inputs, output, scratch) is given, as a Uint8Array.
+ * Returns { data, scratch, steps, external, buffers, arrays, generation, staging, bytes,
+ * description }: a record per value, and one per kernel's scratch memory, the steps that run the
+ * units, the values that come from outside the step, the plan's memory, the typed arrays over it,
+ * the device generation they were made in, the regions that values from outside are copied into
+ * (null where nothing is), the plan's memory size, and a line per unit for plan().
  */
 export function buildHostPlan(program, batch, { backend, device, generator }, overrides, buffers) {
     const { values, instructions, fetches, assigns } = program;
@@ -71,6 +73,8 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
 
     const steps = [];
     const description = [];
+    // Records of the kernels' scratch memory: { data, owned }.
+    const scratch = [];
     instructions.forEach((unit, position) => {
         const layer = unit.scopes.join(", ");
         if (unit.passthrough) {
@@ -93,8 +97,12 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
             pool.take(unit.output);
             const node = kernelNode(unit, values, shapeOf);
             const kernel = selectKernel(node, backend, device, overrides);
-            const { run } = kernel.create(node, device);
-            steps.push(hostStep(run, unit.inputs.map((input) => data[input]), data[unit.output]));
+            const { run, scratch: size = 0 } = kernel.create(node, device);
+            const own = size > 0 ? { "data": newArray(Uint8Array, size).array, "owned": true } : null;
+            if (own !== null) {
+                scratch.push(own);
+            }
+            steps.push(hostStep(run, unit.inputs.map((input) => data[input]), data[unit.output], own));
             description.push(describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)));
         }
         // Outputs are taken before inputs are given back, so a unit never writes into a
@@ -104,7 +112,7 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
 
     // The arrays are made again at the first run: the plan's own allocations may have grown the
     // device's memory after some of them were made.
-    return { data, steps, external, buffers, arrays, "generation": null, staging, bytes, description };
+    return { data, scratch, steps, external, buffers, arrays, "generation": null, staging, bytes, description };
 }
 
 // The data of the values that come from outside the step (inputs and variables), by value, as
