@@ -3,3 +3,4 @@
 
 import "./products.js";
 import "./conv.js";
+import "./attention.js";

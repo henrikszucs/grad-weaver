@@ -85,6 +85,17 @@ function multiplyRows(exports, job, p, count, first, last) {
 }
 
 /**
+ * One product with a thread's functions of the products' module (`exports`, see productModuleText()
+ * for the variant: b's columns next to each other, no epilogue): c[i][j] = sum over k < inner of
+ * a[i][k] * b[k][j], for i < rows and j < columns, at byte addresses and strides as a job's (bjs,
+ * b's column stride, is the element size). For kernels made of products (attention).
+ */
+export function multiply(exports, { a, ais, aks, b, bks, bjs, c, cs }, rows, inner, columns) {
+    const job = { a, ais, aks, b, bks, bjs, c, cs, "bias": 0, inner, "aStep": 0, "bStep": 0, "cStep": 0, "columnRanges": rangesOf(columns, COLUMNS) };
+    multiplyRows(exports, job, 0, 1, 0, rows);
+}
+
+/**
  * A product job: { key, a, b, c, bias, ais, aks, bks, bjs, cs, aStep, bStep, cStep, inner, count,
  * rows, columnRanges }, byte addresses and strides of the products of readingOf(), and the key of
  * the module's instances. Its units are the rows of all its products, product after product; a

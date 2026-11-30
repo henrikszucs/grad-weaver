@@ -85,7 +85,7 @@ export class WasmDevice {
             const exports = this.instantiate(module);
             key = `wasm${this.#serial}/${this.#keys.size}`;
             this.#keys.set(module, key);
-            addInstance(key, exports);
+            addInstance(key, exports, this.memory);
             this.pool?.share(key, { module, "memory": this.memory });
         }
         return key;

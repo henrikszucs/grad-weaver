@@ -266,3 +266,20 @@ Both backends reach the same result on every benchmark. On one thread, `"wasm"` 
 | `shakespeare` | 621 | 236 | 211 | 1.1× | 52.8 | 16.4 |
 
 Both backends reach the same result on every benchmark, as on one thread. On 8 threads, `"wasm"` trains the convolutional networks 4.9 and 5.2 times as fast as on one, `mnist-cnn` in 66.9 ms against PyTorch's 58.8 on one thread. It is 3.9 to 6.2 times slower than PyTorch on its 10 threads on the Dense and convolutional networks, and 13 times on `shakespeare`, whose attention and normalization run on the `"js"` kernels (phase 5); on `california-housing`, where PyTorch's threads cost more than they gain, it is faster.
+
+### In WSL, the "wasm" backend's attention, and element-wise code on the threads, 2026-11-30
+
+`2026-11-30-wsl-cpu-wasm-attention-8-threads.json` and `2026-11-30-wsl-cpu-wasm-attention.json`, from the commands of the two baselines above: attention in WebAssembly, and fused element-wise code shared among the threads (two steps of phase 5 of [the plan](../../docs/plans/webassembly-backend.md)). The machine was busier than for the baselines above: on one thread, `"js"`, whose code did not change, measured up to 27% slower than in them (`mnist` 14.0 ms per step against 11.0), so compare the backends within a file rather than across files. Milliseconds per training step on 8 threads.
+
+| Benchmark | `"js"`, 8 threads | `"wasm"`, before | `"wasm"`, after | Against `"js"` | PyTorch (10 threads) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 3.83 | 2.97 | 2.61 | 1.5× | 0.67 |
+| `mnist-cnn` | 125 | 66.9 | 63.0 | 2.0× | 17.1 |
+| `fashion-mnist` | 4.19 | 3.00 | 2.54 | 1.6× | 0.62 |
+| `cifar10` | 54.2 | 35.9 | 22.0 | 2.5× | 5.80 |
+| `cifar10-cnn` | 240 | 115 | 113 | 2.1× | 26.2 |
+| `cifar100` | 53.6 | 37.0 | 23.8 | 2.3× | 6.19 |
+| `california-housing` | 0.68 | 0.54 | 0.57 | 1.2× | 0.73 |
+| `shakespeare` | 175 | 211 | 110 | 1.6× | 16.4 |
+
+Both backends reach the same result on every benchmark. On one thread, `shakespeare` trains in 488 ms per step on `"wasm"` (618 before; 912 on `"js"`). The threads now share the optimizer's update and the other fused element-wise work, which `cifar10` and `cifar100` gain most from (their first layer's weights are 3072 by 512) and `"js"`'s `shakespeare` too (236 to 175 ms). On 8 threads, `"wasm"` is 3.7 to 4.3 times slower than PyTorch on 10 threads on the Dense and convolutional networks, and 6.7 times on `shakespeare`.

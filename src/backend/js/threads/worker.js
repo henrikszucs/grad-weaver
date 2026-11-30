@@ -5,9 +5,10 @@
 // worker's name.
 
 import { JOBS, SHARED } from "./jobs.js";
-// The kernels, which define the kinds of job they share (defineJob()): those of "js", and those of
-// "wasm", which runs on the same pool.
+// The kernels, which define the kinds of job they share (defineJob()): those of "js", its emitter
+// (generated element-wise code), and those of "wasm", which runs on the same pool.
 import "../kernels/index.js";
+import "../emit.js";
 import "../../wasm/kernels/index.js";
 
 export const NODE_MARK = "GRADWEAVER_JS_THREAD";
@@ -19,6 +20,26 @@ export const NEXT = 0;
 export const DONE = 1;
 export const FAILED = 2;
 export const WORKED = 3;
+export const CONTROL_SLOTS = 4;
+// After them, the message of the first worker that failed: its length in bytes, then its UTF-8.
+export const MESSAGE_BYTES = 2048;
+
+/** The message of the failure a worker wrote into a control block (see serve()). */
+export function failureOf(control) {
+    const length = new Int32Array(control.buffer, CONTROL_SLOTS * 4, 1)[0];
+    // A copy: TextDecoder does not read shared memory.
+    return new TextDecoder().decode(new Uint8Array(control.buffer, CONTROL_SLOTS * 4 + 4, length).slice());
+}
+
+// Writes the message of a failure into a control block, if no other worker has failed first.
+function writeFailure(control, error) {
+    if (Atomics.compareExchange(control, FAILED, 0, 1) !== 0) {
+        return;
+    }
+    const bytes = new TextEncoder().encode(String(error?.stack ?? error)).subarray(0, MESSAGE_BYTES - 4);
+    new Uint8Array(control.buffer, CONTROL_SLOTS * 4 + 4, bytes.length).set(bytes);
+    new Int32Array(control.buffer, CONTROL_SLOTS * 4, 1)[0] = bytes.length;
+}
 
 // Node.js and Bun, which have worker_threads (Deno, which may have `process` too, uses web workers).
 export const isNode = typeof process === "object" && typeof process.versions?.node === "string" && typeof Deno === "undefined";
@@ -30,14 +51,15 @@ export const workerModule = () => ["node:worker", "threads"].join("_");
 /**
  * Computes chunks of a job, taking the next from the control block's counter, until none are
  * left. The message is { kind, job, chunk, units }: chunk n holds units [n * chunk, (n + 1) *
- * chunk). Every thread of a pool, the calling one too, runs this. Returns how many chunks it
- * computed.
+ * chunk). Every thread of a pool, the calling one too, runs this, as thread `thread` (the calling
+ * one is 0), which a job's run() is told, for memory of its own (scratch memory per thread).
+ * Returns how many chunks it computed.
  */
-export function work(control, { kind, job, chunk, units }) {
+export function work(control, { kind, job, chunk, units }, thread) {
     const { run } = JOBS[kind];
     let chunks = 0;
     for (let next = Atomics.add(control, NEXT, 1); next * chunk < units; next = Atomics.add(control, NEXT, 1)) {
-        run(job, next * chunk, Math.min(units, (next + 1) * chunk));
+        run(job, next * chunk, Math.min(units, (next + 1) * chunk), thread);
         chunks++;
     }
     return chunks;
@@ -48,9 +70,11 @@ export function work(control, { kind, job, chunk, units }) {
 // done (and says if it failed).
 function serve(listen, reply) {
     let control = null;
+    let thread = 0;
     listen((message) => {
         if (message.control) {
-            control = new Int32Array(message.control);
+            control = new Int32Array(message.control, 0, CONTROL_SLOTS);
+            thread = message.index;
             reply("ready");
             return;
         }
@@ -59,9 +83,9 @@ function serve(listen, reply) {
             return;
         }
         try {
-            Atomics.add(control, WORKED, work(control, message));
-        } catch {
-            Atomics.store(control, FAILED, 1);
+            Atomics.add(control, WORKED, work(control, message, thread));
+        } catch (error) {
+            writeFailure(control, error);
         } finally {
             Atomics.add(control, DONE, 1);
             Atomics.notify(control, DONE);

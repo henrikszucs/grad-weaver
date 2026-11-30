@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
 import js from "../src/backend/js/index.js";
+import { defineJob } from "../src/backend/js/threads/jobs.js";
 import { THREAD_WORK } from "../src/backend/js/threads/run.js";
 import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
@@ -214,4 +215,34 @@ test("attention and its gradient on several threads are bit for bit the interpre
             });
         }
     }
+});
+
+test("fused element-wise work on several threads is bit for bit the interpreter's: broadcasts, scalars, two results", () => {
+    // [1024, 256] elements by 8 ops: more than THREAD_WORK, in one group with a broadcast bias (an
+    // index map), a scalar, tanh and exp (the engine's own, on every thread) and two results. The
+    // group reads what the step computed (a transpose, a sum), which is on shared memory on every
+    // CPU backend: "js" keeps what it is fed elsewhere, which its threads would have to copy.
+    const { graph, ops } = newGraph();
+    const x = ops.transpose(ops.input("x", [256, 1024]));
+    const bias = ops.reduceSum(ops.input("biases", [2, 256]), [0]);
+    const scale = ops.input("scale", []);
+    const shifted = ops.add(ops.mul(x, scale), bias);
+    const activated = ops.tanh(shifted);
+    const fetches = [activated, ops.select(ops.greater(shifted, 0), ops.exp(ops.neg(activated)), ops.mul(activated, 0.5))];
+    assert.ok(256 * 1024 * 8 >= THREAD_WORK);
+    runBoth(graph, fetches, {
+        "x": [numbers(256 * 1024), [256, 1024], "float32"],
+        "biases": [numbers(512), [2, 256], "float32"],
+        "scale": [[0.75], [], "float32"]
+    });
+    const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device });
+    assert.ok(executable.plan().nodes.some((node) => node.kernel === "js.generated" && node.op.includes("tanh")));
+    executable.dispose();
+});
+
+test("a worker's failure reaches the calling thread with its message", () => {
+    // A kind of job that only this thread knows: every worker fails as it looks it up.
+    defineJob("test.callingThreadOnly", { "units": () => 64, "work": () => 1, "run": () => {} });
+    assert.throws(() => device.pool.run("test.callingThreadOnly", {}, new Float32Array(1)),
+        (error) => error.message.startsWith(`A thread of the "${CPU.name}" backend failed in a test.callingThreadOnly job: TypeError`));
 });

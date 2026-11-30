@@ -67,7 +67,10 @@ export const JOBS = {
     }
 };
 
-/** Adds a kind of job: { units(job), work(job), run(job, start, end), grain }. */
+/**
+ * Adds a kind of job: { units(job), work(job), run(job, start, end, thread), grain }. `thread` is
+ * the index of the thread that runs the units, 0 for the calling one, for scratch memory of its own.
+ */
 export function defineJob(kind, { units, work, run, grain = 1 }) {
     if (Object.hasOwn(JOBS, kind)) {
         throw new Error(`There is already a kind of job "${kind}".`);

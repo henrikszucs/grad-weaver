@@ -16,7 +16,7 @@ export function runJob(device, kind, job, output) {
     if (pool !== null && (output instanceof Float32Array || output instanceof Float64Array) && JOBS[kind].work(job) >= THREAD_WORK) {
         pool.run(kind, job, output);
     } else {
-        JOBS[kind].run(job, 0, JOBS[kind].units(job));
+        JOBS[kind].run(job, 0, JOBS[kind].units(job), 0);
     }
     return output;
 }

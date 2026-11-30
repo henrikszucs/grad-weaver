@@ -6,7 +6,7 @@
 // Deno, Bun, workers) and spins on a browser page's main thread, which may not.
 
 import { JOBS } from "./jobs.js";
-import { DONE, FAILED, isNode, NEXT, NODE_MARK, WEB_NAME, work, WORKED, workerModule } from "./worker.js";
+import { CONTROL_SLOTS, DONE, FAILED, failureOf, isNode, MESSAGE_BYTES, NEXT, NODE_MARK, WEB_NAME, work, WORKED, workerModule } from "./worker.js";
 
 // True if this thread may block in Atomics.wait. (A mismatched value returns at once where waiting
 // is allowed; a browser's main thread throws.)
@@ -43,8 +43,8 @@ export function whyNoThreads() {
 }
 
 // Starts a worker on this module (or the bundle it is in) and resolves once it serves
-// `control`: { post(message), end() }.
-async function spawn(control) {
+// `control`, as thread `index` (the calling thread is 0): { post(message), end() }.
+async function spawn(control, index) {
     const url = new URL(import.meta.url);
     if (isNode) {
         const { Worker } = await import(/* webpackIgnore: true */ /* @vite-ignore */ workerModule());
@@ -54,7 +54,7 @@ async function spawn(control) {
         await new Promise((resolve, reject) => {
             worker.once("message", resolve);
             worker.once("error", reject);
-            worker.postMessage({ control });
+            worker.postMessage({ control, index });
         });
         // An idle worker does not keep the process alive.
         worker.unref();
@@ -64,7 +64,7 @@ async function spawn(control) {
     await new Promise((resolve, reject) => {
         worker.addEventListener("message", resolve, { "once": true });
         worker.addEventListener("error", (event) => reject(new Error(`A thread of the CPU backend did not start: ${event.message}`)), { "once": true });
-        worker.postMessage({ control });
+        worker.postMessage({ control, index });
     });
     return { "post": (message) => worker.postMessage(message), "end": () => worker.terminate() };
 }
@@ -72,6 +72,8 @@ async function spawn(control) {
 export class ThreadPool {
     // The device's backend, for errors.
     #backend;
+    // The keys of the values shared with the workers (share()).
+    #shared = new Set();
     #workers;
     #control;
     #blocking = canBlock();
@@ -91,9 +93,9 @@ export class ThreadPool {
         if (reason !== null) {
             throw new Error(`More than one thread of the "${backend}" backend needs ${reason}.`);
         }
-        const control = new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT);
-        const workers = await Promise.all(Array.from({ "length": count }, () => spawn(control)));
-        return new ThreadPool(workers, new Int32Array(control), backend);
+        const control = new SharedArrayBuffer(CONTROL_SLOTS * Int32Array.BYTES_PER_ELEMENT + MESSAGE_BYTES);
+        const workers = await Promise.all(Array.from({ "length": count }, (_, index) => spawn(control, index + 1)));
+        return new ThreadPool(workers, new Int32Array(control, 0, CONTROL_SLOTS), backend);
     }
 
     constructor(workers, control, backend = "js") {
@@ -141,7 +143,7 @@ export class ThreadPool {
         }
         let failure = null;
         try {
-            work(control, message);
+            work(control, message, 0);
         } catch (error) {
             failure = error;
         }
@@ -153,7 +155,7 @@ export class ThreadPool {
         }
         this.#workerChunks += Atomics.load(control, WORKED);
         if (failure === null && Atomics.load(control, FAILED) !== 0) {
-            failure = new Error(`A thread of the "${this.#backend}" backend failed in a ${kind} job.`);
+            failure = new Error(`A thread of the "${this.#backend}" backend failed in a ${kind} job: ${failureOf(control)}`);
         }
         if (failure === null && copies.has(output)) {
             output.set(copies.get(output));
@@ -166,10 +168,15 @@ export class ThreadPool {
 
     /**
      * Gives every worker a value to keep under `key` (SHARED in jobs.js), for jobs that need it,
-     * rather than posting it with each of them: the "wasm" device's memory and modules. Messages
-     * to a worker arrive in order, so the jobs posted afterwards find it.
+     * rather than posting it with each of them: the "wasm" device's memory and modules, generated
+     * code (emit.js). A key is shared once. Messages to a worker arrive in order, so the jobs
+     * posted afterwards find it.
      */
     share(key, value) {
+        if (this.#shared.has(key)) {
+            return;
+        }
+        this.#shared.add(key);
         for (const worker of this.#workers) {
             worker.post({ "share": [key, value] });
         }
