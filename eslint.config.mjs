@@ -3,8 +3,8 @@ import stylistic from "@stylistic/eslint-plugin";
 
 export default [
     {
-        // Build output.
-        "ignores": ["dist/"]
+        // Build output, and the Python environments of the optional tests (PyTorch has .js files).
+        "ignores": ["dist/", ".venvs/"]
     },
     {
         "files": ["**/*.js", "**/*.mjs", "**/*.cjs"],

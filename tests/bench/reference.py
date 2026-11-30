@@ -63,8 +63,8 @@ def main():
         name = FRAMEWORKS[framework]
         try:
             module = importlib.import_module(f"reference_{framework}")
-        except ImportError as error:
-            emit({"framework": name, "error": f"not installed ({error})"})
+        except Exception as error:  # Not installed, or installed but broken (missing CUDA libraries).
+            emit({"framework": name, "error": f"not installed or not working ({type(error).__name__}: {error})"})
             continue
         module.configure(options.threads)
         found = module.devices(devices, options.threads)

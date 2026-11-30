@@ -1,6 +1,8 @@
 // Export to PyTorch: the safetensors file read back, the module's names and refusals, and (where
 // a Python with torch and safetensors is found) models of every kind run in PyTorch against
-// predict(). The Python is GRADWEAVER_PYTHON, or "python"; without torch those tests are skipped.
+// predict(). PyTorch is optional: the Python is .venvs/pytorch/'s, which npm install and npm run
+// python make, or GRADWEAVER_PYTHON (see python.js), and where none has torch and safetensors
+// those tests are skipped.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -12,6 +14,7 @@ import gw from "../src/index.js";
 import { writeSafetensors } from "../src/model/pytorch/safetensors.js";
 import { Names } from "../src/model/pytorch/names.js";
 import { Random } from "../src/core/random.js";
+import { findPython } from "./python.js";
 
 const { Input, Dense } = gw.layers;
 
@@ -122,9 +125,8 @@ test("export to PyTorch refuses what PyTorch has no dtype for", async () => {
 
 // --- In PyTorch -------------------------------------------------------------------------------
 
-const PYTHON = process.env.GRADWEAVER_PYTHON ?? "python";
-const probe = spawnSync(PYTHON, ["-c", "import torch, safetensors"], { "encoding": "utf8", "timeout": 120000 });
-const skip = probe.status === 0 ? false : `no Python with torch and safetensors (set GRADWEAVER_PYTHON to one): ${PYTHON}`;
+const { "python": PYTHON, problem } = findPython(["torch", "safetensors"], "pytorch");
+const skip = problem ?? false;
 
 // Runs the exported module on `inputs` ([values, shape, dtype]) in PyTorch, and checks that a
 // backward pass reaches its parameters. Resolves to its outputs, flat, as numbers.

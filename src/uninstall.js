@@ -1,13 +1,14 @@
 // Removes every file that is not committed to git, so that the repository is as a fresh clone
-// left it: node_modules/, package-lock.json, the downloaded datasets, and files of your own
-// that git does not track yet. Committed files stay, also when they have changes.
+// left it: node_modules/, package-lock.json, the downloaded datasets, the Python environments
+// (.venvs/), and files of your own that git does not track yet. Committed files stay, also when
+// they have changes.
 //
 //   npm run uninstall                  lists what it would remove, then asks
 //   npm run uninstall -- --yes         removes it without asking
 //   npm run uninstall -- --dry-run     only lists it
 //
 // It works only in this repository's git checkout, since only git knows what is committed.
-// `npm install` brings the tools and the datasets back. It uses nothing from node_modules/,
+// `npm install` brings the tools, the datasets and the Python environments back. It uses nothing from node_modules/,
 // which it removes.
 
 import { execFileSync } from "node:child_process";

@@ -7,8 +7,41 @@
 import { spawn } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { findPython } from "../python.js";
 
 const HERE = import.meta.dirname;
+const NAMES = { "pytorch": "PyTorch", "tensorflow": "TensorFlow", "tfjs": "TensorFlow.js" };
+// What each framework needs: the modules of its Python, or the packages of its Node.
+const PYTHON_MODULES = { "pytorch": ["numpy", "torch"], "tensorflow": ["numpy", "tensorflow", "keras"] };
+
+/**
+ * Which of `frameworks` ("pytorch", "tensorflow", "tfjs") can run here; none is a dependency, so
+ * compare.mjs measures those it finds and skips the others. Returns `{ found, missing }`:
+ * `found` maps each framework found to the Python it runs in (null for TensorFlow.js), and
+ * `missing` holds `[name, reason]` for the others.
+ */
+export function findFrameworks(frameworks) {
+    const found = {};
+    const missing = [];
+    for (const framework of frameworks) {
+        if (framework === "tfjs") {
+            try {
+                import.meta.resolve("@tensorflow/tfjs");
+                found.tfjs = null;
+            } catch {
+                missing.push([NAMES.tfjs, "@tensorflow/tfjs is not installed (npm install --no-save @tensorflow/tfjs @tensorflow/tfjs-backend-webgpu)"]);
+            }
+            continue;
+        }
+        const { python, problem } = findPython(PYTHON_MODULES[framework], framework);
+        if (python) {
+            found[framework] = python;
+        } else {
+            missing.push([NAMES[framework], problem]);
+        }
+    }
+    return { found, missing };
+}
 
 // The samples of a part (the training or test samples) as two arrays: x, and y as GradWeaver
 // trains on it: one-hot rows (float32) for classes, values (float32) for a regression, and the next
@@ -66,21 +99,23 @@ function linesOf(command, args) {
 }
 
 /**
- * Measures a benchmark written into `folder` in PyTorch and TensorFlow, with the Python of
- * GRADWEAVER_PYTHON (default "python"). `frameworks` ("pytorch", "tensorflow") and `devices`
- * ("cpu", "gpu") choose. Each framework runs in a process of its own, and TensorFlow on one CPU
- * thread in one more: its threads cannot change once it has started. Resolves to the result lines.
+ * Measures a benchmark written into `folder` in PyTorch and TensorFlow, each with the Python that
+ * `pythons` names for it (`findFrameworks()`'s `found`: { pytorch, tensorflow }, either left out);
+ * `devices` ("cpu", "gpu") choose. Each framework runs in a process of its own, and TensorFlow on
+ * one CPU thread in one more: its threads cannot change once it has started. Resolves to the
+ * result lines.
  */
-export async function measurePython(folder, frameworks, devices) {
-    const python = process.env.GRADWEAVER_PYTHON ?? "python";
+export async function measurePython(folder, pythons, devices) {
+    const frameworks = ["pytorch", "tensorflow"].filter((framework) => pythons[framework]);
     const runs = frameworks.map((framework) => [framework, devices, []]);
     if (frameworks.includes("tensorflow") && devices.includes("cpu")) {
         runs.push(["tensorflow", ["cpu"], ["--threads", "1"]]);
     }
     const results = [];
     for (const [framework, wanted, extra] of runs) {
+        const python = pythons[framework];
         const { lines, problem } = await linesOf(python, [path.join(HERE, "reference.py"), folder, "--frameworks", framework, "--devices", wanted.join(","), ...extra]);
-        results.push(...(problem === null ? lines : [{ "framework": { "pytorch": "PyTorch", "tensorflow": "TensorFlow" }[framework], "error": `could not run ${python}: ${problem}` }]));
+        results.push(...(problem === null ? lines : [{ "framework": NAMES[framework], "error": `could not run ${python}: ${problem}` }]));
     }
     return results;
 }

@@ -14,10 +14,12 @@
 //   npm run bench:compare -- --json results.json   also writes the results as JSON
 //   npm run bench:compare -- --baseline old.json   shows each result's change since that file
 //
-// PyTorch and TensorFlow run in the Python of GRADWEAVER_PYTHON (default "python"), where torch and
-// tensorflow are installed (see reference.py); TensorFlow.js where @tensorflow/tfjs (and, for the
-// GPU, @tensorflow/tfjs-backend-webgpu) is installed (see tfjs.mjs). A framework that is missing
-// is reported, not measured. GradWeaver runs from dist/, as users get it (npm run builds first).
+// The other frameworks are optional: none is a dependency, and each is measured only where it is
+// found, the others skipped with a line that says what is missing. PyTorch and TensorFlow run in
+// Pythons of .venvs/, which npm install and npm run python make, or of GRADWEAVER_PYTHON (see
+// ../python.js and reference.py); TensorFlow.js where @tensorflow/tfjs (and, for the GPU,
+// @tensorflow/tfjs-backend-webgpu) is installed (see tfjs.mjs). GradWeaver runs from dist/, as
+// users get it (npm run builds first).
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -25,7 +27,7 @@ import path from "node:path";
 import gw from "gradweaver";
 import { isDownloaded } from "../../datasets/index.mjs";
 import { measure } from "./gradweaver.mjs";
-import { measurePython, measureTfjs, writeBenchmark } from "./references.mjs";
+import { findFrameworks, measurePython, measureTfjs, writeBenchmark } from "./references.mjs";
 import { BENCHMARKS, describeResult, samplesOf, WARMUP } from "./workloads.mjs";
 
 const FRAMEWORKS = ["gradweaver", "pytorch", "tensorflow", "tfjs"];
@@ -85,7 +87,8 @@ async function gpuOf() {
 
 const options = parseOptions(process.argv.slice(2));
 const names = options.names.length > 0 ? options.names : Object.keys(BENCHMARKS);
-const wants = (framework) => options.frameworks.includes(framework);
+const others = findFrameworks(options.frameworks.filter((framework) => framework !== "gradweaver"));
+const wants = (framework) => options.frameworks.includes(framework) && (framework === "gradweaver" || framework in others.found);
 const backends = [];
 for (const [backend, kind] of [["webgpu", "gpu"], ["js", "cpu"]]) {
     if (wants("gradweaver") && options.devices.includes(kind) && await gw.backend.isAvailable(backend)) {
@@ -104,6 +107,9 @@ const environment = {
 console.log(`${environment.platform}, ${environment.cpu}, ${environment.gpu ? `${environment.gpu.name} (${environment.gpu.driver})` : "no GPU through WebGPU"}, Node ${environment.node}`);
 console.log(`${options.steps} steps per benchmark, the first ${WARMUP} not timed, the median of ${options.runs} timed passes; float32`);
 console.log("×: speed against GradWeaver's on the same kind of device (above 1: faster than GradWeaver)");
+for (const [name, reason] of others.missing) {
+    console.log(`${name} skipped: ${reason}`);
+}
 if (baseline) {
     console.log(`Changes since ${options.baseline} (${baseline.environment.date.slice(0, 10)}) in brackets`);
 }
@@ -140,7 +146,7 @@ try {
             await mkdir(where);
             await writeBenchmark(where, { name, benchmark, samples, "train": samples.train(options.steps * benchmark.batch), "steps": options.steps, "warmup": WARMUP, "runs": options.runs });
             if (python.length > 0) {
-                measured.push(...await measurePython(where, python, options.devices));
+                measured.push(...await measurePython(where, Object.fromEntries(python.map((framework) => [framework, others.found[framework]])), options.devices));
             }
             if (wants("tfjs")) {
                 measured.push(...(await measureTfjs(where, options.devices)).map(named));
@@ -173,6 +179,6 @@ try {
     await rm(folder, { "recursive": true, "force": true });
 }
 if (options.json) {
-    await writeFile(options.json, `${JSON.stringify({ environment, "steps": options.steps, "warmup": WARMUP, "runs": options.runs, results }, null, 4)}\n`);
+    await writeFile(options.json, `${JSON.stringify({ environment, "steps": options.steps, "warmup": WARMUP, "runs": options.runs, "skipped": Object.fromEntries(others.missing), results }, null, 4)}\n`);
     console.log(`\nThe results are in ${options.json}.`);
 }

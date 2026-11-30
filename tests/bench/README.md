@@ -53,17 +53,11 @@ Not measured:
 
 ## Setting up the other frameworks
 
-They are not dependencies of GradWeaver. A framework that is missing is reported, not measured.
+They are not dependencies of GradWeaver, and all are optional: `compare.mjs` looks for each at its start, measures those it finds, and skips the others with a line that says what is missing.
 
-**PyTorch and TensorFlow** run in the Python that `GRADWEAVER_PYTHON` names (default `python`). For a GPU, PyTorch needs its CUDA build. TensorFlow has no GPU on native Windows since version 2.11 (on Linux, `tensorflow[and-cuda]` has one). On Windows:
+**PyTorch and TensorFlow** run in Python, each in an environment of its own in `.venvs/` (in the repository, ignored by git), since their CUDA builds bring CUDA libraries of different versions at the same paths. Where there is a Python 3, `npm install` makes them, and `npm run python` installs what is still missing. Where `nvidia-smi` finds an NVIDIA GPU, they get the CUDA builds: PyTorch's (replacing a CPU build), and TensorFlow's CUDA libraries on Linux and WSL (TensorFlow has no GPU on native Windows since version 2.11). That is about 6.5 GB to download; `npm run python -- --cpu` installs the CPU builds instead (about 900 MB).
 
-```sh
-python -m venv <folder>
-<folder>/Scripts/pip install --index-url https://download.pytorch.org/whl/cu130 torch
-<folder>/Scripts/pip install tensorflow
-```
-
-Then set `GRADWEAVER_PYTHON` to `<folder>/Scripts/python.exe` (elsewhere, `bin/` instead of `Scripts/`).
+Where a framework has no build for the Python yet, pip says so and installs the other; `npm run python -- tensorflow --python <path>` makes its environment again with another Python (for example `python3.12`). `npm run python -- --check` shows what the environments have. The comparison uses them, or else the first of `python3` and `python` that has the framework and NumPy; to use a Python of your own, set `GRADWEAVER_PYTHON` to it.
 
 **TensorFlow.js** is installed next to GradWeaver's own packages, without changing `package.json`. Its WebGPU backend runs in Node through the `webgpu` package, as GradWeaver's does. Its Layers API has no MultiHeadAttention, so it does not run `shakespeare`.
 
