@@ -1,20 +1,31 @@
 // The device of a "js" resource: this process's memory, whose buffers are counted per resource
-// for gw.memory(). See "Backend interface" in docs/plans/core-architecture.md.
+// for gw.memory(). With more than one thread, its buffers are shared memory, which its pool of
+// worker threads (threads/pool.js) computes on too. See "Backend interface" in
+// docs/plans/core-architecture.md.
 
 import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../errors.js";
 
-// A "js" device is this process's memory. Buffers are ArrayBuffers.
+// A "js" device is this process's memory. Buffers are ArrayBuffers, or SharedArrayBuffers where
+// the device has threads.
 export class JsDevice {
     // Kernels read and write host memory directly (see core/runtime/executable/host-plan.js).
     hostMemory = true;
     features = new Set();
+    // The worker threads that share the heaviest kernels' work with the calling thread, or null.
+    pool;
     #resource;
     #buffers = new Set();
     #destroyed = false;
 
-    constructor(resource) {
+    constructor(resource, pool = null) {
         this.#resource = resource;
+        this.pool = pool;
+    }
+
+    // The threads that compute the device's steps, the calling one included.
+    get threads() {
+        return this.pool?.threads ?? 1;
     }
 
     // False once the resource was removed.
@@ -28,7 +39,7 @@ export class JsDevice {
         }
         let buffer;
         try {
-            buffer = new ArrayBuffer(byteLength);
+            buffer = this.pool === null ? new ArrayBuffer(byteLength) : new SharedArrayBuffer(byteLength);
         } catch (error) {
             // The engine reports memory it cannot provide as a RangeError.
             throw new OutOfMemoryError(this.#resource, byteLength, { "cause": error });
@@ -52,5 +63,7 @@ export class JsDevice {
         for (const buffer of [...this.#buffers]) {
             this.free(buffer);
         }
+        this.pool?.destroy();
+        this.pool = null;
     }
 }

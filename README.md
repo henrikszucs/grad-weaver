@@ -31,6 +31,7 @@ import gw from "gradweaver";
 await gw.backend.addResource({
     "id": "cpu",         // optional, generated if not provided
     "backend": "js"
+    // "options": { "threads": 8 } would share the work with more CPU threads (default 1)
 });
 
 // Create Layers
@@ -131,7 +132,7 @@ A model trains and runs on a *resource*: a device of one backend, added by name 
 
 | Backend | Hardware | Technology | Runs in | State |
 |---|---|---|---|---|
-| `"js"` | CPU | JavaScript, one thread | Everywhere | **Implemented.** The default, and the reference: its results are bit for bit those of the interpreter |
+| `"js"` | CPU | JavaScript, on one thread or several (`"options": { "threads": n }`) | Everywhere (several threads: Node.js, Deno, Bun, and cross-origin isolated pages) | **Implemented.** The default, and the reference: its results are bit for bit those of the interpreter, for any number of threads |
 | `"webgpu"` | GPU | WebGPU, WGSL shaders | Browsers with WebGPU; Node.js with the `webgpu` package (Dawn, on Direct3D 12, Vulkan or Metal); Deno | **Implemented.** Training and inference |
 | `"wasm"` | CPU | WebAssembly SIMD, optional worker threads | Everywhere | Planned ([plan](docs/plans/webassembly-backend.md)) |
 | `"webgl"` | GPU | WebGL 2 | Browsers without WebGPU | Planned |

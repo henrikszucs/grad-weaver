@@ -15,8 +15,8 @@ const DTYPES = ["float32", "float64"];
 // What storing a value of the dtype does to a number.
 const roundingOf = (dtype) => (dtype === "float32" ? Math.fround : (value) => value);
 
-// Registers the kernel `name` of the composite op `op`: run(inputs, output, attrs, round) writes
-// the result into output.data and returns it, with `round` doing what storing a value does.
+// Registers the kernel `name` of the composite op `op`: run(inputs, output, attrs, round, device)
+// writes the result into output.data and returns it, with `round` doing what storing a value does.
 export function compositeKernel(op, name, run) {
     registerKernel({
         op,
@@ -24,9 +24,9 @@ export function compositeKernel(op, name, run) {
         name,
         "dtypes": DTYPES,
         "cost": () => 0.25,
-        "create": (node) => {
+        "create": (node, device) => {
             const round = roundingOf(node.output.dtype);
-            return { "run": (inputs, output) => run(inputs, output, node.attrs, round) };
+            return { "run": (inputs, output) => run(inputs, output, node.attrs, round, device) };
         }
     });
 }

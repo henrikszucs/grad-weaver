@@ -10,6 +10,7 @@
 //   npm run bench -- --backend webgpu       only these backends (comma-separated)
 //   npm run bench -- --steps 300            steps per benchmark (default 100)
 //   npm run bench -- --runs 3               timed passes over the steps; their median counts
+//   npm run bench -- --threads 8            threads of the "js" backend (default 1)
 //   npm run bench -- --json results.json    also writes the results as JSON
 //
 // It runs the built library (dist/), as users get it. The datasets come from datasets/, which
@@ -25,13 +26,13 @@ import { BENCHMARKS, describeResult, samplesOf, WARMUP } from "./workloads.mjs";
 const BACKENDS = ["js", "webgpu"];
 
 function parseOptions(args) {
-    /** @type {{ names: string[], backends: string[] | null, steps: number, runs: number, json: string | null }} */
-    const options = { "names": [], "backends": null, "steps": 100, "runs": 1, "json": null };
+    /** @type {{ names: string[], backends: string[] | null, steps: number, runs: number, threads: number, json: string | null }} */
+    const options = { "names": [], "backends": null, "steps": 100, "runs": 1, "threads": 1, "json": null };
     for (let index = 0; index < args.length; index++) {
         const arg = args[index];
         if (arg === "--backend") {
             options.backends = (args[++index] ?? "").split(",").filter((name) => name !== "");
-        } else if (arg === "--steps" || arg === "--runs") {
+        } else if (arg === "--steps" || arg === "--runs" || arg === "--threads") {
             options[arg.slice(2)] = Number(args[++index]);
         } else if (arg === "--json") {
             options.json = args[++index];
@@ -91,13 +92,14 @@ for (const name of names) {
     }
     const samples = await samplesOf(benchmark);
     for (const backend of backends) {
-        const resource = await gw.backend.addResource({ backend });
+        const resource = await gw.backend.addResource({ backend, ...(backend === "js" ? { "options": { "threads": options.threads } } : {}) });
         try {
             const measured = await measure(gw, benchmark, samples, resource, options);
-            results.push({ "benchmark": name, backend, "steps": options.steps, ...measured });
+            const threads = backend === "js" ? { "threads": options.threads } : {};
+            results.push({ "benchmark": name, backend, ...threads, "steps": options.steps, ...measured });
             console.log(line([
                 name,
-                backend,
+                backend === "js" && options.threads > 1 ? `js (${options.threads} threads)` : backend,
                 measured.msPerStep.toFixed(2),
                 Math.round(measured.samplesPerSecond).toLocaleString("en"),
                 `${(measured.peakMemory / 1048576).toFixed(1)} MB`,

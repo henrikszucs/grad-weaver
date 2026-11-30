@@ -1,15 +1,14 @@
 // "js" kernels of the three convolution ops, and of the composite conv2dBias. They sum blocks of
-// 4 results by 4 channels in local variables (conv-blocks.js, kernel-gradient.js); for dtypes
-// that wrap at 32 bits, a row of channels at a time, wrapping as they go (Math.imul). Each result
-// element gets its additions in the order and precision of the reference kernel, so the results
-// are bit for bit the same.
+// 4 results by 4 channels in local variables (conv-blocks.js, kernel-gradient.js), on the
+// device's threads where it has several (threads/); for dtypes that wrap at 32 bits, a row of
+// channels at a time, wrapping as they go (Math.imul). Each result element gets its additions in
+// the order and precision of the reference kernel, so the results are bit for bit the same.
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import "../../../ops/definitions/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
-import { convolveBlocks, transposeBlocks } from "./conv-blocks.js";
-import { kernelGradientBlocks } from "./kernel-gradient.js";
+import { runJob } from "../threads/run.js";
 
 // Adds scale times values[offset, offset + sums.length) into sums, wrapping at 32 bits.
 function addScaled(sums, scale, values, offset) {
@@ -131,7 +130,7 @@ function kernelGradientRows(x, gradient, output, attrs) {
     return output.data;
 }
 
-// A kernel of a convolution: run(inputs, output, attrs, wrapped).
+// A kernel of a convolution: run(inputs, output, attrs, wrapped, device).
 function convolutionKernel(op, name, run, dtypes = undefined) {
     registerKernel({
         op,
@@ -139,29 +138,34 @@ function convolutionKernel(op, name, run, dtypes = undefined) {
         name,
         dtypes,
         "cost": () => 0.25,
-        "create": (node) => {
+        "create": (node, device) => {
             const wrapped = wrapsAt32Bits(node.output.dtype);
-            return { "run": (inputs, output) => run(inputs, output, node.attrs, wrapped, node.output.dtype) };
+            return { "run": (inputs, output) => run(inputs, output, node.attrs, wrapped, device) };
         }
     });
 }
 
-convolutionKernel("conv2d", "js.conv2d.rows", ([x, kernel], output, attrs, wrapped) => (wrapped
+// An operand of a convolution job (threads/jobs.js): its data and shape.
+const plain = ({ data, shape }) => ({ data, shape });
+
+convolutionKernel("conv2d", "js.conv2d.rows", ([x, kernel], output, attrs, wrapped, device) => (wrapped
     ? convolveRows(x, kernel, output, attrs)
-    : convolveBlocks(x, kernel, output, attrs, null)));
+    : runJob(device, "convolve", { "x": plain(x), "kernel": plain(kernel), "output": plain(output), attrs, "epilogue": null }, output.data)));
 
 // conv2dBias, a composite op: conv2d as js.conv2d.rows computes it, rounded as conv2d stores it,
 // then the bias added and rounded as add stores it, then relu; bit for bit its decomposition.
-convolutionKernel("conv2dBias", "js.conv2dBias.rows", ([x, kernel, bias], output, attrs, wrapped, dtype) => convolveBlocks(x, kernel, output, attrs, {
-    "bias": bias.data,
-    "round": dtype === "float32" ? Math.fround : (value) => value,
-    "relu": attrs.activation === "relu"
-}), ["float32", "float64"]);
+convolutionKernel("conv2dBias", "js.conv2dBias.rows", ([x, kernel, bias], output, attrs, wrapped, device) => runJob(device, "convolve", {
+    "x": plain(x),
+    "kernel": plain(kernel),
+    "output": plain(output),
+    attrs,
+    "epilogue": { "bias": bias.data, "dtype": output.dtype, "relu": attrs.activation === "relu" }
+}, output.data), ["float32", "float64"]);
 
-convolutionKernel("conv2dTranspose", "js.conv2dTranspose.rows", ([x, kernel], output, attrs, wrapped) => (wrapped
+convolutionKernel("conv2dTranspose", "js.conv2dTranspose.rows", ([x, kernel], output, attrs, wrapped, device) => (wrapped
     ? transposeRows(x, kernel, output, attrs)
-    : transposeBlocks(x, kernel, output, attrs)));
+    : runJob(device, "transpose", { "x": plain(x), "kernel": plain(kernel), "output": plain(output), attrs }, output.data)));
 
-convolutionKernel("conv2dKernelGradient", "js.conv2dKernelGradient.rows", ([x, gradient], output, attrs, wrapped) => (wrapped
+convolutionKernel("conv2dKernelGradient", "js.conv2dKernelGradient.rows", ([x, gradient], output, attrs, wrapped, device) => (wrapped
     ? kernelGradientRows(x, gradient, output, attrs)
-    : kernelGradientBlocks(x, gradient, output, attrs)));
+    : runJob(device, "kernelGradient", { "x": plain(x), "gradient": plain(gradient), "output": plain(output), attrs }, output.data)));

@@ -1,0 +1,152 @@
+// The "js" backend on several threads: the option that sets their number, and results bit for bit
+// those of the interpreter (every result element is computed by one thread, in the reference's
+// order) for the products and convolutions that the threads share, and in training.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import gw from "../src/index.js";
+import js from "../src/backend/js/index.js";
+import { THREAD_WORK } from "../src/backend/js/threads/run.js";
+import { Random } from "../src/core/random.js";
+import { Executable } from "../src/core/runtime/executable/index.js";
+import { run } from "../src/core/runtime/interpreter.js";
+import { Tensor, VALUES } from "../src/core/tensor.js";
+import { assertSameValues, newGraph } from "./helpers.js";
+
+const { Dataset } = gw.data;
+const { Input, Conv2D, Flatten, Dense } = gw.layers;
+const { HeNormal } = gw.initializers;
+
+// Three threads: an odd number, so that the units do not split evenly.
+const device = await js.createDevice({ "resource": "threads-test", "options": { "threads": 3 } });
+
+// Runs the fetches with the interpreter and on the device, and checks every result bit for bit,
+// and that the device's workers computed some of them.
+function runBoth(graph, fetches, feeds) {
+    const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, { dtype })]));
+    const expected = run(graph, { "feeds": tensors, fetches });
+    const executable = new Executable(graph, { fetches }, { "backend": "js", device });
+    const { jobs, workerChunks } = device.pool;
+    const actual = executable.run({ "feeds": tensors });
+    assert.ok(device.pool.jobs > jobs, "the threads ran");
+    assert.ok(device.pool.workerChunks > workerChunks, "the workers computed some of it");
+    actual.forEach((tensor, index) => assertSameValues(tensor[VALUES], expected[index][VALUES], `fetch ${index}`));
+    [...actual, ...expected, ...Object.values(tensors)].forEach((tensor) => tensor.dispose());
+    executable.dispose();
+}
+
+const random = new Random(15, "threads");
+// NaN now and then, and infinities at the ends, which skipped taps must not reach.
+const numbers = (count) => Array.from({ "length": count }, (_, index) => {
+    if (index === 0 || index === count - 1) {
+        return index === 0 ? Infinity : -Infinity;
+    }
+    return random.below(25) === 0 ? NaN : random.normal() * 10;
+});
+const sizeOf = (shape) => shape.reduce((product, size) => product * size, 1);
+
+test("the threads option: a whole number of at least 1, which listResources() shows", async () => {
+    const id = await gw.backend.addResource({ "backend": "js", "options": { "threads": 2 } });
+    assert.equal(gw.backend.listResources().find((resource) => resource.id === id).threads, 2);
+    await gw.backend.removeResource(id);
+    const single = await gw.backend.addResource({ "backend": "js" });
+    assert.equal(gw.backend.listResources().find((resource) => resource.id === single).threads, 1);
+    await gw.backend.removeResource(single);
+    for (const threads of [0, -2, 1.5, "4", Infinity]) {
+        await assert.rejects(gw.backend.addResource({ "backend": "js", "options": { threads } }), /"threads" option of the "js" backend must be a whole number of at least 1/);
+    }
+});
+
+test("products on several threads are bit for bit the interpreter's", () => {
+    // Each product is above the work that threads take; rows and columns leave blocks over.
+    assert.ok(66 * 130 * 125 >= THREAD_WORK && 4 * 33 * 64 * 125 >= THREAD_WORK);
+    for (const dtype of ["float32", "float64"]) {
+        const { graph, ops } = newGraph();
+        const a = ops.input("a", [66, 130], dtype);
+        const b = ops.input("b", [130, 125], dtype);
+        const w = ops.input("w", [125, 130], dtype);
+        const g = ops.input("g", [66, 125], dtype);
+        const bias = ops.input("bias", [125], dtype);
+        const p = ops.input("p", [4, 33, 64], dtype);
+        const q = ops.input("q", [4, 64, 125], dtype);
+        const sequence = ops.input("sequence", [3, 22, 130], dtype);
+        const fetches = [
+            ops.matmul(a, b),
+            ops.matmul(a, ops.transpose(w)),            // the right operand transposed
+            ops.matmul(ops.transpose(a), g),            // the left operand transposed
+            ops.relu(ops.add(ops.matmul(a, b), bias)),  // a Dense layer
+            ops.matmul(p, q),                           // a batch of products
+            ops.matmul(sequence, ops.transpose(w))      // a sequence's rows
+        ];
+        const feeds = { a, b, w, g, bias, p, q, sequence };
+        runBoth(graph, fetches, Object.fromEntries(Object.entries(feeds).map(([name, value]) => [name, [numbers(sizeOf(value.shape)), value.shape, dtype]])));
+    }
+});
+
+test("convolutions on several threads are bit for bit the interpreter's: borders, strides, both paddings", () => {
+    for (const dtype of ["float32", "float64"]) {
+        for (const [batch, height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of [
+            [4, 16, 17, 3, 3, 8, 16, [1, 1], "same"], [16, 16, 15, 3, 2, 12, 16, [2, 2], "same"], [6, 17, 16, 5, 5, 8, 12, [1, 2], "valid"]
+        ]) {
+            const { graph, ops } = newGraph();
+            const xShape = [batch, height, width, inChannels];
+            const kernelShape = [kernelHeight, kernelWidth, inChannels, outChannels];
+            const x = ops.input("x", xShape, dtype);
+            const kernel = ops.input("kernel", kernelShape, dtype);
+            const result = ops.conv2d(x, kernel, strides, padding);
+            // Every op below has more work than threads take.
+            assert.ok(sizeOf(result.shape) * kernelHeight * kernelWidth * inChannels >= THREAD_WORK);
+            const gradient = ops.input("gradient", result.shape, dtype);
+            const fetches = [
+                result,
+                ops.relu(ops.add(ops.conv2d(x, kernel, strides, padding), ops.input("bias", [outChannels], dtype))),
+                ops.conv2dTranspose(gradient, kernel, [height, width], strides, padding),
+                ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], strides, padding)
+            ];
+            runBoth(graph, fetches, {
+                "x": [numbers(sizeOf(xShape)), xShape, dtype],
+                "kernel": [numbers(sizeOf(kernelShape)), kernelShape, dtype],
+                "bias": [numbers(outChannels), [outChannels], dtype],
+                "gradient": [numbers(sizeOf(result.shape)), result.shape, dtype]
+            });
+        }
+    }
+});
+
+test("a model trains the same on one thread and on four", async () => {
+    const samples = Array.from({ "length": 64 }, () => ({
+        "x": Array.from({ "length": 16 * 16 * 3 }, () => random.normal()),
+        "y": random.below(10)
+    }));
+    const train = async (threads) => {
+        const resource = await gw.backend.addResource({ "backend": "js", "options": { threads } });
+        const input = new Input({ "shape": [16, 16, 3] });
+        const conv = new Conv2D({ "filters": 16, "kernelSize": 3, "padding": "same", "activation": "relu", "kernelInitializer": new HeNormal({ "seed": 1 }) }).connect(input);
+        const hidden = new Dense({ "units": 32, "activation": "relu", "kernelInitializer": new HeNormal({ "seed": 2 }) }).connect(new Flatten().connect(conv));
+        const output = new Dense({ "units": 10, "kernelInitializer": new HeNormal({ "seed": 3 }) }).connect(hidden);
+        const model = await gw.model.create({
+            "inputs": [input],
+            "outputs": [output],
+            "losses": [new gw.losses.SoftmaxCrossEntropy()],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new Dataset(async ({ x, y }) => ({
+            "x": new Tensor(x, [16, 16, 3]),
+            "y": new Tensor(Array.from({ "length": 10 }, (_, k) => (k === y ? 1 : 0)), [10])
+        }), { "batch": 32 });
+        dataset.add(...samples);
+        const logs = await model.fit(dataset, { "epochs": 2 });
+        using probe = new Tensor(samples.slice(0, 8).flatMap((sample) => sample.x), [8, 16, 16, 3]);
+        const prediction = await model.predict(probe);
+        const values = await prediction.data();
+        prediction.dispose();
+        model.dispose();
+        await gw.backend.removeResource(resource);
+        return { "losses": logs.map((log) => log.losses.train), values };
+    };
+    const one = await train(1);
+    const four = await train(4);
+    assert.deepEqual(four.losses, one.losses);
+    assertSameValues(four.values, one.values, "predictions");
+});

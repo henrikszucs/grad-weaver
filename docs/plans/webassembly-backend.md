@@ -21,11 +21,11 @@ On a CPU, a training step spends 70 to 90% of its time in the innermost loops of
 |---|---|---|---|
 | Role | The reference's twin and the portable fallback: every op, every dtype | Fast CPU training and inference | GPU training and inference |
 | Code | JavaScript, with generated element-wise loops | WebAssembly SIMD for the heavy ops; the `"js"` kernels for everything else | WGSL |
-| Threads | One: the caller's | One, or a pool of workers on shared memory (optional) | The GPU's |
+| Threads | One, or a pool of workers on shared memory (the `threads` option) | The same pool | The GPU's |
 | Results | Bit for bit the interpreter's | Bit for bit the interpreter's, for any number of threads | Within float32 precision |
 | Runs where | Everywhere | Everywhere with WebAssembly SIMD (every current browser, Node.js 16.4 and later, Deno, Bun); threads only where shared memory is allowed | Where WebGPU is |
 
-- `"js"` stays plain single-threaded JavaScript. It is optimized only within that boundary (see [Meanwhile: the current backends](#meanwhile-the-current-backends)), because it is what every other backend is checked against, and what runs where nothing else does.
+- `"js"` stays plain JavaScript, on one thread or, with the `threads` option, several. It is optimized only within that boundary (see [Meanwhile: the current backends](#meanwhile-the-current-backends)), because it is what every other backend is checked against, and what runs where nothing else does.
 - `"wasm"` takes no op away from `"js"`. It adds kernels for the ops that dominate training, and runs every other op with the `"js"` kernels and the JavaScript emitter, on the same memory, without copies: both are host memory. So `"wasm"` covers every op and dtype from its first day, and gets faster one kernel at a time.
 - `"webgpu"` is unaffected. Later, the work that placement puts on the host (float64, small work) could run on `"wasm"` kernels instead of `"js"` ones; that is not part of this plan.
 - `"auto"` asks `"cuda"` or `"rocm"`, then `"webgpu"`, `"webgl"`, `"wasm"`, `"js"`. `"wasm"` is available where WebAssembly SIMD is (`WebAssembly.validate` of a small SIMD module).
@@ -84,12 +84,14 @@ Measured on 2026-11-30 in WSL on an Intel Core i7-12700KF (8 performance and 4 e
 
 ### Threads
 
+`"js"` has had this pool since 2026-11-30 (`src/backend/js/threads/`, the `threads` option); `"wasm"` uses the same pool, with jobs that run WebAssembly.
+
 - **A pool of workers** per resource (`worker_threads` in Node.js, `Worker` elsewhere), sharing the resource's memory. A kernel splits its work into units (rows of a product, rows of pixels, a kernel gradient's taps and channel blocks), which the workers take from an atomic counter, so that slower cores take fewer.
 - **Bit for bit for any number of threads:** each result element is computed by one thread, in the reference's order.
-- **Waiting:** the calling thread blocks with `Atomics.wait` until the workers are done, which keeps steps synchronous. Node.js, Deno, Bun and browser workers allow it; a browser page's main thread does not. There, `"wasm"` runs on one thread. (A later option: a device that queues kernels and hands the queue to the pool at `submit()`, so that steps return Promises as on a GPU and the page's thread never blocks.)
-- **Shared memory** needs cross-origin isolation in browsers (`Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers). Without it, `"wasm"` runs on one thread.
-- **Small work stays on one thread:** a kernel's cost function decides by its number of multiply-adds, with a threshold measured by benchmarks. The experiments only bracket it: `california-housing`'s products (at most 0.3 million multiply-adds) lost with threads, and `mnist`'s (13 million) were 6 times faster.
-- **The number of threads** is a resource option, for example `addResource({ "backend": "wasm", "options": { "threads": 8 } })`, with a default of the performance cores where the runtime tells (`navigator.hardwareConcurrency` and `os.availableParallelism()` count all logical cores). This changes the declared API (`src/types/backend.d.ts`), so its shape is decided in phase 4.
+- **Waiting:** the calling thread sleeps in `Atomics.wait` until the workers are done, which keeps steps synchronous. Node.js, Deno, Bun and browser workers allow it; a browser page's main thread does not, so there it spins while the workers compute, which keeps that core busy for the step as computing on it would. (A later option: a device that queues kernels and hands the queue to the pool at `submit()`, so that steps return Promises as on a GPU and the page's thread is free meanwhile.)
+- **Shared memory** needs cross-origin isolation in browsers (`Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers). Without it, a resource with more than one thread is refused.
+- **Small work stays on one thread:** below 2^20 multiply-adds (`THREAD_WORK` in `threads/run.js`), a kernel computes alone. The experiments bracket it: `california-housing`'s products (at most 0.3 million multiply-adds) lost with threads, and `mnist`'s (13 million) were 6 times faster.
+- **The number of threads** is the resource option `threads` (a whole number, default 1): `addResource({ "backend": "js", "options": { "threads": 8 } })`, and the same for `"wasm"`.
 
 ### Selection, plans and diagnostics
 
@@ -98,7 +100,7 @@ Measured on 2026-11-30 in WSL on an Intel Core i7-12700KF (8 performance and 4 e
 
 ## Meanwhile: the current backends
 
-Until this backend exists, `"js"` gets faster within its boundary, in plain single-threaded JavaScript, with the same bit-for-bit results. Done on 2026-11-30:
+Until this backend exists, `"js"` gets faster within its boundary, in plain JavaScript, with the same bit-for-bit results. Done on 2026-11-30:
 
 - **Register blocks** in the matrix products (`matmul`, `matmulTransposed`, `dense`) and the convolutions (`conv2d`, `conv2dBias`, `conv2dTranspose`, `conv2dKernelGradient`): 4 by 4 sums kept in local variables, so that every value read from memory feeds four multiply-adds. Products went from 2.2 to 5.2 GFLOP/s; convolutions, which ran at 1.0 to 2.4 GFLOP/s, now run at 5.2 to 5.7: about what scalar JavaScript reaches.
 - **Transposes read in place:** `matmulTransposed` reads a transposed matrix where it is, instead of copying it first.
@@ -107,6 +109,8 @@ Until this backend exists, `"js"` gets faster within its boundary, in plain sing
 
 End to end, on the same machine as the experiments, every benchmark trains 2.1 to 2.8× faster than the WSL baseline (`tests/bench/baselines/2026-11-30-wsl-cpu.json`) and reaches the same accuracy: `mnist` 28.5 to 11.2 ms per step, `cifar10` 424 to 202, `cifar10-cnn` 3,754 to 1,345, `shakespeare` 1,898 to 861. What remains for `"js"`: the attention kernels sum one row at a time (about 240 ms of `shakespeare`'s step), and the first convolution of an image with 1 or 3 channels has inner loops too short for blocks.
 
+**Threads** (the `threads` option, later the same day): the products and convolutions share their units with worker threads on shared memory, each result element computed by one thread in the reference's order. With 8 threads, the benchmarks train 1.8 to 4.1× faster than on one, with the same accuracy: `mnist` 11.2 to 3.9 ms per step, `cifar10` 202 to 51.5, `cifar10-cnn` 1,345 to 330, `shakespeare` 861 to 484 (its attention and normalization kernels are not threaded yet); `california-housing`'s products are too small for threads.
+
 `"webgpu"` is out of reach of these measurements (WSL has no WebGPU adapter); its next steps are measured on a machine with one, with `tests/bench/kernels.mjs`.
 
 ## Phases
@@ -114,7 +118,7 @@ End to end, on the same machine as the experiments, every benchmark trains 2.1 t
 1. **Device and memory:** the `"wasm"` backend with its memory, the host plan's typed arrays over regions, variables in the memory, and the `"js"` kernels registered for it. Every test that runs on `"js"` runs on `"wasm"` and passes; no kernel is faster yet.
 2. **Products:** WebAssembly SIMD kernels for `matmul`, `matmulTransposed` and `dense`, one thread. Decide how modules are written.
 3. **Convolutions:** `conv2d`, `conv2dBias`, `conv2dTranspose`, `conv2dKernelGradient`, one thread.
-4. **Threads:** the worker pool, the resource option, the cost threshold, units taken from an atomic counter.
+4. **Threads:** the pool of `"js"`, with jobs that run the WebAssembly kernels.
 5. **The next bottlenecks:** pooling, normalization, attention, reductions, and the optimizer's update (generated code over ranges of elements).
 6. **Optional:** steps that return Promises, so that a page's main thread can use threads.
 
@@ -138,10 +142,10 @@ Each phase ends with `npm run bench:compare` on the CPU, its results added to `t
 
 - **2026-11-30:** WebAssembly is a backend of its own, `"wasm"`, not kernels inside `"js"`. `"js"` stays plain JavaScript: the reference's twin and the portable fallback.
 - **2026-11-30:** `"wasm"` keeps the interpreter's results bit for bit, as `"js"` does: sums in doubles, in the reference's order.
+- **2026-11-30, later:** threads come to `"js"` first, not with `"wasm"`: a pool of worker threads on shared memory, set with the resource option `threads` (default 1). `"js"` stays plain JavaScript; `"wasm"` will use the same pool.
 
 ## Open questions
 
-1. The shape and default of the threads option.
-2. Writing the modules: a binary emitter in `src/`, or modules assembled at build time.
-3. Whether the work that `"webgpu"` places on the host should use `"wasm"` kernels.
-4. Whether steps that return Promises (phase 6) are worth it, or whether applications should run GradWeaver in a worker.
+1. Writing the modules: a binary emitter in `src/`, or modules assembled at build time.
+2. Whether the work that `"webgpu"` places on the host should use `"wasm"` kernels.
+3. Whether steps that return Promises (phase 6) are worth it, or whether applications should run GradWeaver in a worker.

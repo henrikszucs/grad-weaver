@@ -84,18 +84,19 @@ function block(xs, ks, taps, inputs, weights, offset, count, kStep, wStep, pixel
     }
 }
 
-// Every block of a result [batch, height, width, channels] in turn. For each 4 results of a row
-// (fewer at its end), `locate(b, h, w, pixels)` finds the taps they see and returns their number;
-// `run(taps, pixels, c, channels, index)` then computes each block of their channels.
-function eachBlock([batch, height, width, channels], locate, run) {
-    for (let b = 0; b < batch; b++) {
-        for (let h = 0; h < height; h++) {
-            for (let w = 0; w < width; w += 4) {
-                const pixels = Math.min(4, width - w);
-                const taps = locate(b, h, w, pixels);
-                for (let c = 0; c < channels; c += 4) {
-                    run(taps, pixels, c, Math.min(4, channels - c), ((b * height + h) * width + w) * channels + c);
-                }
+// Every block of the rows [rowStart, rowEnd) of a result [batch, height, width, channels], a row
+// being b * height + h. For each 4 results of a row (fewer at its end), `locate(b, h, w, pixels)`
+// finds the taps they see and returns their number; `run(taps, pixels, c, channels, index)` then
+// computes each block of their channels.
+function eachBlock([, height, width, channels], locate, run, rowStart, rowEnd) {
+    for (let row = rowStart; row < rowEnd; row++) {
+        const b = Math.floor(row / height);
+        const h = row % height;
+        for (let w = 0; w < width; w += 4) {
+            const pixels = Math.min(4, width - w);
+            const taps = locate(b, h, w, pixels);
+            for (let c = 0; c < channels; c += 4) {
+                run(taps, pixels, c, Math.min(4, channels - c), (row * width + w) * channels + c);
             }
         }
     }
@@ -103,9 +104,10 @@ function eachBlock([batch, height, width, channels], locate, run) {
 
 /**
  * conv2d of x [batch, height, width, in] with kernel [kh, kw, in, out] into output.data, whose
- * shape is output.shape. `epilogue` is null, or { bias, round, relu } for conv2dBias.
+ * shape is output.shape. `epilogue` is null, or { bias, round, relu } for conv2dBias. Only the
+ * result rows [rowStart, rowEnd) are computed, a row being b * outHeight + oh.
  */
-export function convolveBlocks(x, kernel, output, attrs, epilogue) {
+export function convolveBlocks(x, kernel, output, attrs, epilogue, rowStart = 0, rowEnd = output.shape[0] * output.shape[1]) {
     const [, height, width, inChannels] = x.shape;
     const [kernelHeight, kernelWidth, , outChannels] = kernel.shape;
     const [top, left] = convolutionPadding(height, width, kernel.shape, attrs);
@@ -137,7 +139,7 @@ export function convolveBlocks(x, kernel, output, attrs, epilogue) {
     };
     eachBlock(output.shape, locate, (taps, pixels, o, channels, index) => {
         block(x.data, kernel.data, taps, inputs, weights, o, inChannels, outChannels, 1, pixels, channels, output.data, index, outChannels, epilogue, o);
-    });
+    }, rowStart, rowEnd);
     return output.data;
 }
 
@@ -145,9 +147,10 @@ export function convolveBlocks(x, kernel, output, attrs, epilogue) {
  * conv2dTranspose of x [batch, inHeight, inWidth, out] with kernel [kh, kw, channels, out] into
  * output.data [batch, height, width, channels]: result (h, w, c) sums, over the taps (i, j) whose
  * input ((h + top - i) / down, (w + left - j) / across) is a whole position inside x, and the
- * out channels o, x times kernel[i, j, c, o].
+ * out channels o, x times kernel[i, j, c, o]. Only the result rows [rowStart, rowEnd) are
+ * computed, a row being b * height + h.
  */
-export function transposeBlocks(x, kernel, output, attrs) {
+export function transposeBlocks(x, kernel, output, attrs, rowStart = 0, rowEnd = output.shape[0] * output.shape[1]) {
     const [, inHeight, inWidth, outChannels] = x.shape;
     const [kernelHeight, kernelWidth, channels] = kernel.shape;
     const [, height, width] = output.shape;
@@ -180,6 +183,6 @@ export function transposeBlocks(x, kernel, output, attrs) {
     };
     eachBlock(output.shape, locate, (taps, pixels, c, count, index) => {
         block(x.data, kernel.data, taps, inputs, weights, c * outChannels, outChannels, 1, outChannels, pixels, count, output.data, index, channels, null, c);
-    });
+    }, rowStart, rowEnd);
     return output.data;
 }

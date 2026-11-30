@@ -1,0 +1,22 @@
+// How a "js" kernel runs a job (jobs.js): on the device's threads (pool.js) when it has several
+// and the job is large enough to gain from them, otherwise on the calling thread. Both compute
+// the same units with the same code, so the results are the same.
+
+import { JOBS } from "./jobs.js";
+
+// Below this many multiply-adds, waking the threads costs about what they save.
+export const THREAD_WORK = 2 ** 20;
+
+/**
+ * Runs a job of `kind` for a kernel of `device`, writing into `output`, and returns `output`.
+ * Threads take float32 and float64 results, the dtypes of training.
+ */
+export function runJob(device, kind, job, output) {
+    const pool = device?.pool ?? null;
+    if (pool !== null && (output instanceof Float32Array || output instanceof Float64Array) && JOBS[kind].work(job) >= THREAD_WORK) {
+        pool.run(kind, job, output);
+    } else {
+        JOBS[kind].run(job, 0, JOBS[kind].units(job));
+    }
+    return output;
+}

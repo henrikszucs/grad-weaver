@@ -1,0 +1,185 @@
+// The worker threads of a "js" device (device.js), which share its heaviest kernels' work: workers
+// on shared memory (SharedArrayBuffer), synchronized with Atomics, so that steps stay synchronous.
+// A job (jobs.js) is posted to every worker; then the calling thread and the workers take chunks
+// of its units from a shared counter, so that slower cores take fewer, until none are left, and
+// the calling thread waits for the workers. It sleeps in Atomics.wait where it may (Node.js,
+// Deno, Bun, workers) and spins on a browser page's main thread, which may not.
+
+import { JOBS } from "./jobs.js";
+import { DONE, FAILED, isNode, NEXT, NODE_MARK, WEB_NAME, work, WORKED, workerModule } from "./worker.js";
+
+// True if this thread may block in Atomics.wait. (A mismatched value returns at once where waiting
+// is allowed; a browser's main thread throws.)
+function canBlock() {
+    try {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 1, 0);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** Why this runtime cannot run a "js" device on several threads, or null if it can. */
+export function whyNoThreads() {
+    if (typeof SharedArrayBuffer !== "function" || globalThis.crossOriginIsolated === false) {
+        return "SharedArrayBuffer, which a browser gives only to pages that are cross-origin isolated (by the Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers)";
+    }
+    if (!isNode && typeof Worker !== "function") {
+        return "workers, which this runtime does not have";
+    }
+    return null;
+}
+
+// Starts a worker on this module (or the bundle it is in) and resolves once it serves
+// `control`: { post(message), end() }.
+async function spawn(control) {
+    const url = new URL(import.meta.url);
+    if (isNode) {
+        const { Worker } = await import(/* webpackIgnore: true */ /* @vite-ignore */ workerModule());
+        // No command-line options: those of the main thread (--input-type with -e, say) can keep
+        // a worker from starting, and a worker loads only plain JavaScript.
+        const worker = new Worker(url, { "env": { ...process.env, [NODE_MARK]: "1" }, "execArgv": [] });
+        await new Promise((resolve, reject) => {
+            worker.once("message", resolve);
+            worker.once("error", reject);
+            worker.postMessage({ control });
+        });
+        // An idle worker does not keep the process alive.
+        worker.unref();
+        return { "post": (message) => worker.postMessage(message), "end": () => worker.terminate() };
+    }
+    const worker = new Worker(url, { "type": "module", "name": WEB_NAME });
+    await new Promise((resolve, reject) => {
+        worker.addEventListener("message", resolve, { "once": true });
+        worker.addEventListener("error", (event) => reject(new Error(`A thread of the "js" backend did not start: ${event.message}`)), { "once": true });
+        worker.postMessage({ control });
+    });
+    return { "post": (message) => worker.postMessage(message), "end": () => worker.terminate() };
+}
+
+export class ThreadPool {
+    #workers;
+    #control;
+    #blocking = canBlock();
+    // Scratch shared memory for the arrays of a job that are not on shared memory.
+    #scratch = null;
+    #used = 0;
+    // The jobs run so far, and the chunks of them that workers computed, which tests check.
+    #jobs = 0;
+    #workerChunks = 0;
+
+    /** A pool of `count` workers: with the calling thread, count + 1 threads. */
+    static async create(count) {
+        const reason = whyNoThreads();
+        if (reason !== null) {
+            throw new Error(`More than one thread of the "js" backend needs ${reason}.`);
+        }
+        const control = new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT);
+        const workers = await Promise.all(Array.from({ "length": count }, () => spawn(control)));
+        return new ThreadPool(workers, new Int32Array(control));
+    }
+
+    constructor(workers, control) {
+        this.#workers = workers;
+        this.#control = control;
+    }
+
+    /** The threads that compute a job: the workers and the calling thread. */
+    get threads() {
+        return this.#workers.length + 1;
+    }
+
+    /** How many jobs the pool has run. */
+    get jobs() {
+        return this.#jobs;
+    }
+
+    /** How many chunks of those jobs the workers computed (the calling thread computes the rest). */
+    get workerChunks() {
+        return this.#workerChunks;
+    }
+
+    /**
+     * Runs a job of `kind` (see jobs.js) on every thread and returns once it is done. Typed arrays
+     * of the job that are not on shared memory are copied there first; `output`, the array it
+     * writes, is copied back if it was not.
+     */
+    run(kind, job, output) {
+        const copies = new Map();
+        const posted = this.#share(job, copies);
+        const { grain, units: unitsOf } = JOBS[kind];
+        const units = unitsOf(posted);
+        // About four chunks per thread, of whole grains: threads that finish early take more.
+        const chunk = Math.max(grain, Math.ceil(units / (this.threads * 4 * grain)) * grain);
+        const control = this.#control;
+        Atomics.store(control, NEXT, 0);
+        Atomics.store(control, DONE, 0);
+        Atomics.store(control, FAILED, 0);
+        Atomics.store(control, WORKED, 0);
+        const message = { kind, "job": posted, chunk, units };
+        this.#jobs++;
+        for (const worker of this.#workers) {
+            worker.post(message);
+        }
+        let failure = null;
+        try {
+            work(control, message);
+        } catch (error) {
+            failure = error;
+        }
+        // The workers write into the job's arrays: they are waited for in any case.
+        for (let done = Atomics.load(control, DONE); done < this.#workers.length; done = Atomics.load(control, DONE)) {
+            if (this.#blocking) {
+                Atomics.wait(control, DONE, done);
+            }
+        }
+        this.#workerChunks += Atomics.load(control, WORKED);
+        if (failure === null && Atomics.load(control, FAILED) !== 0) {
+            failure = new Error(`A thread of the "js" backend failed in a ${kind} job.`);
+        }
+        if (failure === null && copies.has(output)) {
+            output.set(copies.get(output));
+        }
+        this.#used = 0;
+        if (failure !== null) {
+            throw failure;
+        }
+    }
+
+    /** Ends the workers. */
+    destroy() {
+        this.#workers.forEach((worker) => worker.end());
+        this.#workers = [];
+    }
+
+    // The job with each typed array that is not on shared memory replaced by a copy that is.
+    #share(value, copies) {
+        if (ArrayBuffer.isView(value)) {
+            if (value.buffer instanceof SharedArrayBuffer) {
+                return value;
+            }
+            if (!copies.has(value)) {
+                copies.set(value, this.#copy(value));
+            }
+            return copies.get(value);
+        }
+        if (value === null || typeof value !== "object" || Array.isArray(value)) {
+            return value;
+        }
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, this.#share(item, copies)]));
+    }
+
+    // A copy of `array` in the scratch memory, which grows when it is too small (arrays already in
+    // the old one keep it alive until the job ends).
+    #copy(array) {
+        let offset = Math.ceil(this.#used / 8) * 8;
+        if (this.#scratch === null || offset + array.byteLength > this.#scratch.byteLength) {
+            this.#scratch = new SharedArrayBuffer(Math.max(array.byteLength, 2 * (this.#scratch?.byteLength ?? 0), 1 << 20));
+            offset = 0;
+        }
+        const copy = new array.constructor(this.#scratch, offset, array.length);
+        copy.set(array);
+        this.#used = offset + array.byteLength;
+        return copy;
+    }
+}

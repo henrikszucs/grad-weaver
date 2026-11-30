@@ -73,6 +73,7 @@ npm run bench:compare -- mnist shakespeare                # only these benchmark
 npm run bench:compare -- --devices gpu                    # only GPUs (gpu, cpu)
 npm run bench:compare -- --frameworks gradweaver,pytorch  # only these (gradweaver, pytorch, tensorflow, tfjs)
 npm run bench:compare -- --steps 200 --runs 5             # more steps, more timed passes
+npm run bench:compare -- --threads 8                      # GradWeaver's "js" backend on 8 threads (default 1)
 npm run bench:compare -- --json results.json              # also writes the results
 npm run bench:compare -- --baseline baselines/<file>      # shows each result's change since that file
 ```

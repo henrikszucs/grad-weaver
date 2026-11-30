@@ -45,11 +45,12 @@ function block(a, aRow, ais, aks, b, bColumn, bks, bjs, inner, result, index, co
  * result[start + i * columns + j] for rows i < rows and columns j < columns: the sum over k of
  * a[aStart + i * ais + k * aks] * b[bStart + k * bks + j * bjs]. The strides read an operand as
  * it is, or transposed where it is. `epilogue` is null, or { bias, round, relu } for dense.
+ * Only the rows [rowStart, rowEnd) are computed, so that threads can share the rows.
  */
-export function multiplyBlocks(a, aStart, ais, aks, b, bStart, bks, bjs, result, start, rows, inner, columns, epilogue = null) {
-    const rowsEnd = rows - (rows % 4);
+export function multiplyBlocks(a, aStart, ais, aks, b, bStart, bks, bjs, result, start, rows, inner, columns, epilogue = null, rowStart = 0, rowEnd = rows) {
+    const rowsEnd = rowEnd - ((rowEnd - rowStart) % 4);
     const columnsEnd = columns - (columns % 4);
-    for (let i = 0; i < rowsEnd; i += 4) {
+    for (let i = rowStart; i < rowsEnd; i += 4) {
         const aRow = aStart + i * ais;
         const index = start + i * columns;
         for (let j = 0; j < columnsEnd; j += 4) {
@@ -70,7 +71,7 @@ export function multiplyBlocks(a, aStart, ais, aks, b, bStart, bks, bjs, result,
         }
     }
     // Rows left over: one row by four columns, then one element at a time.
-    for (let i = rowsEnd; i < rows; i++) {
+    for (let i = rowsEnd; i < rowEnd; i++) {
         const aRow = aStart + i * ais;
         const index = start + i * columns;
         for (let j = 0; j < columnsEnd; j += 4) {

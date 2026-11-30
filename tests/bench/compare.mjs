@@ -11,6 +11,7 @@
 //   npm run bench:compare -- --frameworks gradweaver,pytorch
 //                                                  only these (gradweaver, pytorch, tensorflow, tfjs)
 //   npm run bench:compare -- --steps 200 --runs 5  steps per benchmark (default 100), timed passes (3)
+//   npm run bench:compare -- --threads 8           threads of GradWeaver's "js" backend (default 1)
 //   npm run bench:compare -- --json results.json   also writes the results as JSON
 //   npm run bench:compare -- --baseline old.json   shows each result's change since that file
 //
@@ -33,12 +34,12 @@ import { BENCHMARKS, describeResult, samplesOf, WARMUP } from "./workloads.mjs";
 const FRAMEWORKS = ["gradweaver", "pytorch", "tensorflow", "tfjs"];
 
 function parseOptions(args) {
-    const options = { "names": [], "devices": ["gpu", "cpu"], "frameworks": FRAMEWORKS, "steps": 100, "runs": 3, "json": null, "baseline": null };
+    const options = { "names": [], "devices": ["gpu", "cpu"], "frameworks": FRAMEWORKS, "steps": 100, "runs": 3, "threads": 1, "json": null, "baseline": null };
     for (let index = 0; index < args.length; index++) {
         const arg = args[index];
         if (arg === "--devices" || arg === "--frameworks") {
             options[arg.slice(2)] = (args[++index] ?? "").split(",").filter((name) => name !== "");
-        } else if (arg === "--steps" || arg === "--runs") {
+        } else if (arg === "--steps" || arg === "--runs" || arg === "--threads") {
             options[arg.slice(2)] = Number(args[++index]);
         } else if (arg === "--json" || arg === "--baseline") {
             options[arg.slice(2)] = args[++index];
@@ -129,10 +130,10 @@ try {
         const samples = await samplesOf(benchmark);
         const measured = [];
         for (const backend of backends) {
-            const resource = await gw.backend.addResource({ backend });
+            const resource = await gw.backend.addResource({ backend, ...(backend === "js" ? { "options": { "threads": options.threads } } : {}) });
             try {
                 const { msPerStep, samplesPerSecond, result } = await measure(gw, benchmark, samples, resource, options);
-                const device = backend === "js" ? { "threads": 1 } : { "name": environment.gpu?.name };
+                const device = backend === "js" ? { "threads": options.threads } : { "name": environment.gpu?.name };
                 measured.push({ "framework": "GradWeaver", "version": gw.version, "device": backend, ...device, msPerStep, samplesPerSecond, result });
             } finally {
                 await gw.backend.removeResource(resource);

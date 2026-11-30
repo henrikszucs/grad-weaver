@@ -102,7 +102,8 @@ export function listResources() {
         id,
         backend,
         "features": [...device.features],
-        "dtypes": device.dtypes ? [...device.dtypes] : listDTypes()
+        "dtypes": device.dtypes ? [...device.dtypes] : listDTypes(),
+        ...(device.threads === undefined ? {} : { "threads": device.threads })
     }));
 }
 

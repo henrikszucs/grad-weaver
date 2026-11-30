@@ -26,7 +26,13 @@ export namespace backend {
         /**
          * Backend-specific settings. For "remote": `{ channel, resource }`. For "webgpu":
          * `{ features }`, the optional WebGPU features to use (default: each one the adapter
-         * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU).
+         * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU). For "js":
+         * `{ threads }`, how many threads compute the resource's steps (a whole number, default
+         * 1): the products and convolutions share their work with `threads - 1` workers, and
+         * the results are the same for any number. More than 1 needs SharedArrayBuffer, which
+         * Node.js, Deno and Bun have, and a browser only on a page that is cross-origin isolated
+         * (Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers); without it,
+         * addResource() rejects.
          */
         options?: Record<string, unknown>;
     }
@@ -43,6 +49,8 @@ export namespace backend {
          * (float64 on a GPU) runs on the host.
          */
         dtypes: DType[];
+        /** For a "js" resource: how many threads compute its steps. */
+        threads?: number;
     }
 
     export interface ChannelOptions {
