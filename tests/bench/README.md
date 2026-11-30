@@ -197,3 +197,20 @@ Every benchmark reaches the same accuracy (or error) as before. GradWeaver's pro
 | `shakespeare` | 861 | 484 | 1.8× | 52.8 | 16.4 |
 
 Every benchmark reaches the same result as on one thread. The threads share the products and convolutions; the rest of a step (attention, normalization, pooling, the optimizer's update) is not shared yet, which is why `shakespeare` gains least, and `california-housing`'s products are below the 2^20 multiply-adds that threads take. On 8 threads GradWeaver is 3.5 to 4.3 times slower than PyTorch on one thread on the Dense and convolutional networks (9 times on `shakespeare`), and 6 to 13 times slower than PyTorch on its 10 threads.
+
+### In WSL, on 8 threads, every kernel shared, 2026-11-30
+
+`2026-11-30-wsl-cpu-8-threads-all.json`, from the same command as the baseline above: the reductions, max pooling's gradient and normalization now share the slices of their first axis among the threads (a reduction of leading axes only, its columns), and attention and its gradient their heads. Milliseconds per training step.
+
+| Benchmark | GradWeaver, 1 thread | 8 threads, products and convolutions | 8 threads, every kernel | Speed | Against 1 thread |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 11.2 | 3.90 | 4.39 | 0.9× | 2.6× |
+| `mnist-cnn` | 766 | 204 | 130 | 1.6× | 5.9× |
+| `fashion-mnist` | 11.5 | 4.12 | 4.14 | 1.0× | 2.8× |
+| `cifar10` | 202 | 51.5 | 51.6 | 1.0× | 3.9× |
+| `cifar10-cnn` | 1,345 | 330 | 221 | 1.5× | 6.1× |
+| `cifar100` | 199 | 52.3 | 52.4 | 1.0× | 3.8× |
+| `california-housing` | 0.68 | 0.76 | 0.95 | 0.8× | 0.7× |
+| `shakespeare` | 861 | 484 | 246 | 2.0× | 3.5× |
+
+Every benchmark reaches the same result as before. `shakespeare` gains most (attention's gradient went from 157 to 27 ms of its step, attention from 71 to 14, `normalizeGrad` from 44 to 16), then the convolutional networks (max pooling's gradient from 69 to 7.5 ms, its forward from 31 to 4.6). The Dense networks have no work above the threads' threshold in these kernels; `mnist` and `california-housing` measured alone, 3 runs each, take 3.8 to 4.1 and 0.69 to 0.74 ms before and after this change alike, so their numbers here are the noise of a single run. What is left on the CPU is the products and convolutions themselves.

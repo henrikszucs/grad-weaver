@@ -150,3 +150,62 @@ test("a model trains the same on one thread and on four", async () => {
     assert.deepEqual(four.losses, one.losses);
     assertSameValues(four.values, one.values, "predictions");
 });
+
+test("reductions, max pooling and normalization on several threads are bit for bit the interpreter's", () => {
+    // Values that tie often, with NaN and signed zeros among them, for the largest of each window.
+    const ties = (count) => Array.from({ "length": count }, () => [3, 3, 1, -0, 0, 2, NaN, 5][random.below(8)]);
+    for (const dtype of ["float32", "float64"]) {
+        const { graph, ops } = newGraph();
+        // 2^18 elements: enough work for the threads in every kernel below.
+        const x = ops.input("x", [64, 64, 64], dtype);
+        const g = ops.input("g", [64, 64, 64], dtype);
+        const scale = ops.input("scale", [64], dtype);
+        const offset = ops.input("offset", [64, 64], dtype);
+        const windows = ops.input("windows", [64, 8, 2, 8, 2, 16], dtype);
+        const counts = ops.input("counts", [64, 64, 64], "int32");
+        const pooled = ops.reduceMax(windows, [2, 4]);
+        const statistics = [ops.reduceMean(x, [2], true), ops.variance(x, [2], true)];
+        const fetches = [
+            ops.reduceSum(x, [0, 1]),                              // the leading axes: columns
+            ops.reduceSum(x, [0]),
+            ops.reduceMean(x, [2]),                                // later axes: slices
+            ops.reduceMax(x, [1]),
+            ops.reduceSum(counts, [0, 1]),                         // int32, which wraps
+            ops.reduceSum(counts, [2]),
+            pooled,                                                // max pooling's windows
+            ops.reduceMaxGrad(windows, pooled, ops.mul(pooled, 0.5), [2, 4]),
+            ...statistics,                                         // layer normalization
+            ops.normalize(x, scale, offset, [2], 1e-5),
+            ops.normalizeGrad(x, scale, g, ...statistics, [2], 1e-3),
+            ops.variance(x, [0])                                   // over the first axis: one thread
+        ];
+        runBoth(graph, fetches, {
+            "x": [numbers(2 ** 18), [64, 64, 64], dtype],
+            "g": [numbers(2 ** 18), [64, 64, 64], dtype],
+            "scale": [numbers(64), [64], dtype],
+            "offset": [numbers(4096), [64, 64], dtype],
+            "windows": [ties(2 ** 18), [64, 8, 2, 8, 2, 16], dtype],
+            "counts": [Array.from({ "length": 2 ** 18 }, () => random.below(2 ** 32) - 2 ** 31), [64, 64, 64], "int32"]
+        });
+    }
+});
+
+test("attention and its gradient on several threads are bit for bit the interpreter's", () => {
+    for (const dtype of ["float32", "float64"]) {
+        for (const causal of [false, true]) {
+            const { graph, ops } = newGraph();
+            // 8 samples of 4 heads, 32 steps and positions, 16 numbers a head: 2^20 multiply-adds.
+            const shape = [8, 32, 4, 16];
+            const [q, k, v, g] = ["q", "k", "v", "g"].map((name) => ops.input(name, shape, dtype));
+            // A padding mask that hides the last positions of some samples.
+            const allowed = ops.input("mask", [8, 1, 1, 32], "bool");
+            const output = ops.attention(q, k, v, allowed, causal);
+            const fetches = [output, ops.attentionGrad(q, k, v, allowed, output, g, causal)];
+            const mask = Array.from({ "length": 8 * 32 }, (_, index) => (index % 32 < 32 - (Math.floor(index / 32) % 3) * 5 ? 1 : 0));
+            runBoth(graph, fetches, {
+                ...Object.fromEntries(["q", "k", "v", "g"].map((name) => [name, [Array.from({ "length": 8 * 32 * 4 * 16 }, () => random.normal()), shape, dtype]])),
+                "mask": [mask, [8, 1, 1, 32], "bool"]
+            });
+        }
+    }
+});

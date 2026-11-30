@@ -26,11 +26,11 @@ export function indexer(shape, steps) {
     return { at, "step": last >= 0 && shape[last] > 1 ? steps[last] : 0 };
 }
 
-// Calls visit(start, end) for each row of the last dimension of a tensor of `shape`.
-export function forEachRow(shape, visit) {
+// Calls visit(start, end) for each row of the last dimension of a tensor of `shape`, of the
+// elements [from, to) (whole rows).
+export function forEachRow(shape, visit, from = 0, to = sizeOf(shape)) {
     const length = shape.length === 0 ? 1 : shape[shape.length - 1];
-    const total = sizeOf(shape);
-    for (let start = 0; start < total; start += length) {
+    for (let start = from; start < to; start += length) {
         visit(start, start + length);
     }
 }
@@ -56,4 +56,21 @@ export function groupsOf(shape, axes) {
         "size": sizeOf(shape.filter((_, axis) => reduced.has(axis))),
         "index": indexer(shape, steps)
     };
+}
+
+/**
+ * How threads can share a reduction over `axes` without changing the order in which any group's
+ * elements are combined: "slices" where the first axis is kept (a slice along it holds whole
+ * groups, which are a block of the groups), "columns" where only leading axes are reduced (each
+ * group is a column of the rows, summed row by row), or null.
+ */
+export function splitOf(shape, axes) {
+    const reduced = new Set(normalizeAxes(axes, shape.length));
+    if (reduced.size === 0 || reduced.size === shape.length) {
+        return null;
+    }
+    if (shape.length >= 2 && !reduced.has(0)) {
+        return "slices";
+    }
+    return shape.every((_, axis) => reduced.has(axis) === axis < reduced.size) ? "columns" : null;
 }

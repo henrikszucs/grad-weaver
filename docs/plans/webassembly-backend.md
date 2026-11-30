@@ -59,7 +59,7 @@ Measured on 2026-11-30 in WSL on an Intel Core i7-12700KF (8 performance and 4 e
 
 - **Copies** of operands into a WebAssembly memory and of results out cost 0.3 ms per 8 MB: small, but a backend should not need them.
 - **Small work loses with threads:** synchronizing costs more than `california-housing`'s products.
-- **What is left** after these kernels: max pooling's forward and gradient (half of `cifar10-cnn`'s step with 8 threads), and normalization, attention and reductions (most of `shakespeare`'s).
+- **What was left** after these kernels: max pooling's forward and gradient (half of `cifar10-cnn`'s step with 8 threads), and normalization, attention and reductions (most of `shakespeare`'s). They have threads now too (see below).
 
 ## Design
 
@@ -109,7 +109,7 @@ Until this backend exists, `"js"` gets faster within its boundary, in plain Java
 
 End to end, on the same machine as the experiments, every benchmark trains 2.1 to 2.8× faster than the WSL baseline (`tests/bench/baselines/2026-11-30-wsl-cpu.json`) and reaches the same accuracy: `mnist` 28.5 to 11.2 ms per step, `cifar10` 424 to 202, `cifar10-cnn` 3,754 to 1,345, `shakespeare` 1,898 to 861. What remains for `"js"`: the attention kernels sum one row at a time (about 240 ms of `shakespeare`'s step), and the first convolution of an image with 1 or 3 channels has inner loops too short for blocks.
 
-**Threads** (the `threads` option, later the same day): the products and convolutions share their units with worker threads on shared memory, each result element computed by one thread in the reference's order. With 8 threads, the benchmarks train 1.8 to 4.1× faster than on one, with the same accuracy: `mnist` 11.2 to 3.9 ms per step, `cifar10` 202 to 51.5, `cifar10-cnn` 1,345 to 330, `shakespeare` 861 to 484 (its attention and normalization kernels are not threaded yet); `california-housing`'s products are too small for threads.
+**Threads** (the `threads` option, later the same day): the products and convolutions share their units with worker threads on shared memory, each result element computed by one thread in the reference's order. With 8 threads, the benchmarks train 1.8 to 4.1× faster than on one, with the same accuracy: `mnist` 11.2 to 3.9 ms per step, `cifar10` 202 to 51.5, `cifar10-cnn` 1,345 to 330, `shakespeare` 861 to 484; `california-housing`'s products are too small for threads. Then the rest of the kernels that took time: the reductions, max pooling's gradient and normalization share the slices of their first axis (or a reduction's columns), and attention and its gradient their heads. With 8 threads, `shakespeare` went from 484 to 246 ms per step (attention's gradient 157 to 27 ms, attention 71 to 14, `normalizeGrad` 44 to 16), `cifar10-cnn` from 330 to 221 (max pooling's gradient 69 to 7.5 ms, its forward 31 to 4.6) and `mnist-cnn` from 204 to 130, each with the same results; the others did not change (`tests/bench/baselines/2026-11-30-wsl-cpu-8-threads-all.json`). What is left on the CPU is the products and convolutions themselves.
 
 `"webgpu"` is out of reach of these measurements (WSL has no WebGPU adapter); its next steps are measured on a machine with one, with `tests/bench/kernels.mjs`.
 
@@ -119,7 +119,7 @@ End to end, on the same machine as the experiments, every benchmark trains 2.1 t
 2. **Products:** WebAssembly SIMD kernels for `matmul`, `matmulTransposed` and `dense`, one thread. Decide how modules are written.
 3. **Convolutions:** `conv2d`, `conv2dBias`, `conv2dTranspose`, `conv2dKernelGradient`, one thread.
 4. **Threads:** the pool of `"js"`, with jobs that run the WebAssembly kernels.
-5. **The next bottlenecks:** pooling, normalization, attention, reductions, and the optimizer's update (generated code over ranges of elements).
+5. **The next bottlenecks:** pooling, normalization, attention and reductions in WebAssembly (they have threads on `"js"` already), and the optimizer's update (generated code over ranges of elements).
 6. **Optional:** steps that return Promises, so that a page's main thread can use threads.
 
 Each phase ends with `npm run bench:compare` on the CPU, its results added to `tests/bench/README.md`.

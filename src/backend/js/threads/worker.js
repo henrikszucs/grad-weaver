@@ -5,6 +5,8 @@
 // worker's name.
 
 import { JOBS } from "./jobs.js";
+// The kernels, which define the kinds of job they share (defineJob()).
+import "../kernels/index.js";
 
 export const NODE_MARK = "GRADWEAVER_JS_THREAD";
 export const WEB_NAME = "gradweaver-js-thread";

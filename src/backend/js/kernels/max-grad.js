@@ -3,30 +3,54 @@
 // largest (1, else 0); the gradient of the group times that, rounded, divided by how many there
 // are, rounded. The counts are whole numbers, exact in any order. x is walked a row at a time
 // (groups.js): once to count each group's largest elements, once to share out its gradient.
+// Where the first axis is kept (max pooling), its slices hold whole groups, and the device's
+// threads share them.
 
 import "../../../ops/definitions/index.js";
+import { normalizeAxes } from "../../../core/graph/shape.js";
+import { defineJob, roundingOf } from "../threads/jobs.js";
+import { runJob } from "../threads/run.js";
 import { compositeKernel } from "./composite.js";
-import { forEachRow, groupsOf } from "./groups.js";
+import { forEachRow, groupsOf, splitOf } from "./groups.js";
 
-compositeKernel("reduceMaxGrad", "js.reduceMaxGrad.groups", ([x, y, g], output, { axes }, round) => {
-    const groups = groupsOf(x.shape, axes);
+// The gradient of x's elements [from, to), whose groups are [first, first + count).
+function shareGradient(x, y, g, result, shape, groups, round, first, count, from, to) {
     const { at, step } = groups.index;
-    const values = x.data;
-    const largest = y.data;
-    const counts = new Float64Array(groups.count);
-    forEachRow(x.shape, (start, end) => {
-        for (let i = start, group = at(start); i < end; i++, group += step) {
-            counts[group] += largest[group] > values[i] ? 0 : 1;
+    const counts = new Float64Array(count);
+    forEachRow(shape, (start, end) => {
+        for (let i = start, group = at(start) - first; i < end; i++, group += step) {
+            counts[group] += y[first + group] > x[i] ? 0 : 1;
         }
-    });
-    for (let group = 0; group < groups.count; group++) {
+    }, from, to);
+    for (let group = 0; group < count; group++) {
         counts[group] = round(counts[group]);
     }
-    const result = output.data;
-    forEachRow(x.shape, (start, end) => {
-        for (let i = start, group = at(start); i < end; i++, group += step) {
-            result[i] = round(round(g.data[group] * (largest[group] > values[i] ? 0 : 1)) / counts[group]);
+    forEachRow(shape, (start, end) => {
+        for (let i = start, group = at(start) - first; i < end; i++, group += step) {
+            result[i] = round(round(g[first + group] * (y[first + group] > x[i] ? 0 : 1)) / counts[group]);
         }
-    });
-    return result;
+    }, from, to);
+}
+
+// Slices [start, end) of x along its first axis: { x, y, g, output, axes, dtype }.
+defineJob("maxGrad", {
+    "units": (job) => job.x.shape[0],
+    "work": (job) => 16 * job.x.data.length,
+    "run": (job, start, end) => {
+        const { x } = job;
+        const groups = groupsOf(x.shape, job.axes);
+        const [perSlice, slice] = [groups.count / x.shape[0], x.data.length / x.shape[0]];
+        shareGradient(x.data, job.y, job.g, job.output, x.shape, groups, roundingOf(job.dtype), start * perSlice, (end - start) * perSlice, start * slice, end * slice);
+    }
+});
+
+compositeKernel("reduceMaxGrad", "js.reduceMaxGrad.groups", ([x, y, g], output, { axes }, round, device) => {
+    const normalized = normalizeAxes(axes, x.shape.length);
+    if (splitOf(x.shape, normalized) === "slices") {
+        const job = { "x": { "data": x.data, "shape": x.shape }, "y": y.data, "g": g.data, "output": output.data, "axes": normalized, "dtype": output.dtype };
+        return runJob(device, "maxGrad", job, output.data);
+    }
+    const groups = groupsOf(x.shape, normalized);
+    shareGradient(x.data, y.data, g.data, output.data, x.shape, groups, round, 0, groups.count, 0, x.data.length);
+    return output.data;
 });

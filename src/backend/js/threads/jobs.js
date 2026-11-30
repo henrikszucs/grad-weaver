@@ -20,8 +20,9 @@ function epilogueOf({ epilogue }) {
 
 const sizeOf = (shape) => shape.reduce((product, size) => product * size, 1);
 
-// For each kind: units(job), work(job) in multiply-adds, run(job, start, end), and `grain`, the
-// units that belong together (a block of 4 rows).
+// For each kind: units(job), work(job) in multiply-adds (or what costs about as much), run(job,
+// start, end), and `grain`, the units that belong together (a block of 4 rows). Kernel modules
+// add kinds of their own with defineJob().
 export const JOBS = {
     // `count` products of rows x inner times inner x columns (see multiplyBlocks()); product p
     // starts at aStart + p * aStep, bStart + p * bStep and start + p * resultStep. A unit is a row.
@@ -64,3 +65,14 @@ export const JOBS = {
         "run": (job, start, end) => kernelGradientBlocks(job.x, job.gradient, job.output, job.attrs, start, end)
     }
 };
+
+/** Adds a kind of job: { units(job), work(job), run(job, start, end), grain }. */
+export function defineJob(kind, { units, work, run, grain = 1 }) {
+    if (Object.hasOwn(JOBS, kind)) {
+        throw new Error(`There is already a kind of job "${kind}".`);
+    }
+    JOBS[kind] = { units, work, run, grain };
+}
+
+// What storing a value of a float dtype does, for kernels that round as their decompositions store.
+export const roundingOf = (dtype) => (dtype === "float32" ? Math.fround : (value) => value);
