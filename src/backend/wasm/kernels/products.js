@@ -5,23 +5,23 @@
 // the "js" kernels, which "wasm" inherits.
 //
 // Every operand is in the device's memory (core/runtime/executable/host-memory.js copies in what
-// is not), so a kernel passes the byte addresses of its operands to the module's functions.
+// is not), so a kernel passes the byte addresses of its operands to the module's functions. A
+// product is a job (backend/js/threads/jobs.js) whose units are the rows of its products, which
+// the device's threads share where it has several: each computes whole rows, on its own instance
+// of the module over the shared memory (../threads.js).
 
 import "../../../ops/definitions/index.js";
 import { productLayout } from "../../../ops/definitions/linalg.js";
-import { THREAD_WORK } from "../../js/threads/run.js";
+import { defineJob } from "../../js/threads/jobs.js";
+import { runJob } from "../../js/threads/run.js";
 import { registerKernel } from "../../kernels.js";
 import { compileModule } from "../assembler/index.js";
-import { BLOCKS, productModuleText } from "./product-text.js";
+import { exportsOf } from "../threads.js";
+import { COLUMNS, rangesOf } from "./block-text.js";
+import { productModuleText } from "./product-text.js";
 
 const DTYPES = ["float32", "float64"];
 const SIZES = { "float32": 4, "float64": 8 };
-
-// The module's functions for a variant, on a device (see productModuleText()).
-function functionsOf(device, dtype, contiguous, epilogue) {
-    const exports = device.instantiate(compileModule(productModuleText({ dtype, contiguous, epilogue, "shared": device.shared })));
-    return Object.fromEntries(BLOCKS.map(([R, C]) => [`${R}x${C}`, exports[`block${R}x${C}`]]));
-}
 
 // True if these kernels read a matmulTransposed's operands where they are: each one as it is, or a
 // matrix whose two axes swap, with b a matrix. (Its other forms make their transposes first.)
@@ -64,44 +64,76 @@ function supports(node) {
     return DTYPES.includes(dtype) && node.inputs.every((input) => input.dtype === dtype) && inPlace(node);
 }
 
-// Cheaper than the "js" kernels (0.25), except where those share the work of a large product
-// with the device's threads, which these kernels do not do yet.
-function cost(node, device) {
-    const { count, rows, inner, columns } = readingOf(node);
-    return device.threads > 1 && count * rows * inner * columns >= THREAD_WORK ? 0.3 : 0.1;
+// Cheaper than the "js" kernels (0.25), on one thread or several.
+const cost = () => 0.1;
+
+// Rows [first, last) of `count` products from product p, the first of them at a, b and c: blocks
+// of 4 rows, then the rows left over, each in blocks of 8, 2 and 1 columns. A block never spans
+// two products, whose rows are not next to each other in a or c.
+function multiplyRows(exports, job, p, count, first, last) {
+    const fours = first + Math.floor((last - first) / 4) * 4;
+    const a = job.a + p * job.aStep;
+    const b = job.b + p * job.bStep;
+    const c = job.c + p * job.cStep;
+    for (const [R, rowStart, rowEnd] of [[4, first, fours], [1, fours, last]]) {
+        if (rowStart < rowEnd) {
+            for (const [C, colStart, colEnd] of job.columnRanges) {
+                exports[`block${R}x${C}`](a, job.ais, job.aks, b, job.bks, job.bjs, c, job.cs, job.bias, job.inner, rowStart, rowEnd, colStart, colEnd, count, job.aStep, job.bStep, job.cStep);
+            }
+        }
+    }
 }
 
-// The kernel of a node: run(inputs, output) computes the product into output.data, in whole
-// blocks of 4 x 8, then the columns and rows left over.
+/**
+ * A product job: { key, a, b, c, bias, ais, aks, bks, bjs, cs, aStep, bStep, cStep, inner, count,
+ * rows, columnRanges }, byte addresses and strides of the products of readingOf(), and the key of
+ * the module's instances. Its units are the rows of all its products, product after product; a
+ * range of them is computed as whole products where it holds some, the others row by row.
+ */
+defineJob("wasm.product", {
+    "grain": 4,
+    "units": (job) => job.count * job.rows,
+    "work": (job) => job.count * job.rows * job.inner * job.columns,
+    "run": (job, start, end) => {
+        const exports = exportsOf(job.key);
+        for (let unit = start; unit < end;) {
+            const p = Math.floor(unit / job.rows);
+            const first = unit - p * job.rows;
+            const whole = first === 0 ? Math.floor((end - unit) / job.rows) : 0;
+            if (whole > 0) {
+                multiplyRows(exports, job, p, whole, 0, job.rows);
+                unit += whole * job.rows;
+            } else {
+                const last = Math.min(job.rows, first + end - unit);
+                multiplyRows(exports, job, p, 1, first, last);
+                unit += last - first;
+            }
+        }
+    }
+});
+
+// The kernel of a node: run(inputs, output) computes the product into output.data, as a job.
 function create(node, device) {
     const { dtype } = node.output;
     const size = SIZES[dtype];
     const reading = readingOf(node);
     const { count, rows, inner, columns } = reading;
     const epilogue = node.op !== "dense" ? null : (node.attrs.activation === "relu" ? "relu" : "bias");
-    const blocks = functionsOf(device, dtype, reading.bjs === 1, epilogue);
+    const key = device.instanceKey(compileModule(productModuleText({ dtype, "contiguous": reading.bjs === 1, epilogue, "shared": device.shared })));
     const [ais, aks, bks, bjs] = [reading.ais, reading.aks, reading.bks, reading.bjs].map((stride) => stride * size);
     const [aStep, bStep, cs, cStep] = [reading.aStep, reading.bStep, columns, rows * columns].map((stride) => stride * size);
-    const rowsMain = rows - (rows % 4);
-    const columnRanges = [[0, columns - (columns % 8)], [columns - (columns % 8), columns - (columns % 2)], [columns - (columns % 2), columns]];
-    const calls = [];
-    for (const [R, start, end] of [[4, 0, rowsMain], [1, rowsMain, rows]]) {
-        BLOCKS.filter(([blockRows]) => blockRows === R).forEach(([, C], index) => {
-            const [colStart, colEnd] = columnRanges[index];
-            if (start < end && colStart < colEnd && count > 0) {
-                calls.push([blocks[`${R}x${C}`], start, end, colStart, colEnd]);
-            }
-        });
-    }
+    const job = {
+        key, "a": 0, "b": 0, "c": 0, "bias": 0, ais, aks, bks, bjs, cs, aStep, bStep, cStep,
+        inner, count, rows, columns, "columnRanges": rangesOf(columns, COLUMNS)
+    };
     return {
         "run": (inputs, output) => {
             const [a, b, bias] = inputs.map((input) => input.data);
-            const c = output.data;
-            const biasAt = bias === undefined ? 0 : bias.byteOffset;
-            for (const [block, rowStart, rowEnd, colStart, colEnd] of calls) {
-                block(a.byteOffset, ais, aks, b.byteOffset, bks, bjs, c.byteOffset, cs, biasAt, inner, rowStart, rowEnd, colStart, colEnd, count, aStep, bStep, cStep);
-            }
-            return c;
+            job.a = a.byteOffset;
+            job.b = b.byteOffset;
+            job.c = output.data.byteOffset;
+            job.bias = bias === undefined ? 0 : bias.byteOffset;
+            return runJob(device, "wasm.product", job, output.data);
         }
     };
 }

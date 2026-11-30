@@ -155,14 +155,3 @@ test("a model trains on \"wasm\" exactly as on \"js\"", async () => {
     assert.deepEqual(onWasm.losses, js.losses);
     assert.ok(onWasm.kernels.includes("wasm.dense.simd") && onWasm.kernels.includes("wasm.matmulTransposed.simd"), onWasm.kernels.join(", "));
 });
-
-test("on several threads, large products stay on the \"js\" kernels, which share them", async () => {
-    const threaded = await wasm.createDevice({ "resource": "wasm-products-threads", "options": { "threads": 2 } });
-    const { graph, ops } = newGraph();
-    const small = ops.matmul(ops.input("a", [8, 8]), ops.input("b", [8, 8]));
-    const large = ops.matmul(ops.input("c", [128, 128]), ops.input("d", [128, 128]));
-    const executable = new Executable(graph, { "fetches": [small, large] }, { "backend": "wasm", "device": threaded });
-    assert.deepEqual(executable.plan().nodes.map((node) => node.kernel), ["wasm.matmul.simd", "js.matmul.rows"]);
-    executable.dispose();
-    threaded.destroy();
-});

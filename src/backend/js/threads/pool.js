@@ -164,6 +164,17 @@ export class ThreadPool {
         }
     }
 
+    /**
+     * Gives every worker a value to keep under `key` (SHARED in jobs.js), for jobs that need it,
+     * rather than posting it with each of them: the "wasm" device's memory and modules. Messages
+     * to a worker arrive in order, so the jobs posted afterwards find it.
+     */
+    share(key, value) {
+        for (const worker of this.#workers) {
+            worker.post({ "share": [key, value] });
+        }
+    }
+
     /** Ends the workers. */
     destroy() {
         this.#workers.forEach((worker) => worker.end());

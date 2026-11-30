@@ -249,3 +249,20 @@ Both backends reach the same result on every benchmark: `"wasm"` gives the inter
 | `shakespeare` | 877 | 610 | 621 | 1.4× | 52.8 |
 
 Both backends reach the same result on every benchmark. On one thread, `"wasm"` now trains every network but `shakespeare` and `california-housing` about twice as fast as `"js"`; it is 5 to 8 times slower than PyTorch on one thread on them. What `shakespeare` spends most of its step on (attention, normalization) runs on the `"js"` kernels still (phase 5).
+
+### In WSL, the "wasm" backend on 8 threads, 2026-11-30
+
+`2026-11-30-wsl-cpu-wasm-8-threads.json`, from `--devices cpu --steps 30 --runs 1 --frameworks gradweaver --threads 8`: GradWeaver alone, both CPU backends on 8 threads. `"wasm"`'s products and convolutions are jobs that the threads share now (phase 4 of [its plan](../../docs/plans/webassembly-backend.md)); its other ops run on the `"js"` kernels, which share theirs. The 1-thread column is `2026-11-30-wsl-cpu-wasm-conv.json`; PyTorch's are from `2026-11-30-wsl-cpu.json`. Milliseconds per training step.
+
+| Benchmark | `"wasm"`, 1 thread | `"js"`, 8 threads | `"wasm"`, 8 threads | Against `"js"` | PyTorch (1 thread) | PyTorch (10 threads) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 5.45 | 3.82 | 2.97 | 1.3× | 1.10 | 0.67 |
+| `mnist-cnn` | 329 | 121 | 66.9 | 1.8× | 58.8 | 17.1 |
+| `fashion-mnist` | 5.37 | 3.88 | 3.00 | 1.3× | 0.94 | 0.62 |
+| `cifar10` | 92.4 | 50.4 | 35.9 | 1.4× | 12.4 | 5.80 |
+| `cifar10-cnn` | 604 | 218 | 115 | 1.9× | 77.3 | 26.2 |
+| `cifar100` | 94.1 | 51.6 | 37.0 | 1.4× | 12.2 | 6.19 |
+| `california-housing` | 0.63 | 0.69 | 0.54 | 1.3× | 0.36 | 0.73 |
+| `shakespeare` | 621 | 236 | 211 | 1.1× | 52.8 | 16.4 |
+
+Both backends reach the same result on every benchmark, as on one thread. On 8 threads, `"wasm"` trains the convolutional networks 4.9 and 5.2 times as fast as on one, `mnist-cnn` in 66.9 ms against PyTorch's 58.8 on one thread. It is 3.9 to 6.2 times slower than PyTorch on its 10 threads on the Dense and convolutional networks, and 13 times on `shakespeare`, whose attention and normalization run on the `"js"` kernels (phase 5); on `california-housing`, where PyTorch's threads cost more than they gain, it is faster.

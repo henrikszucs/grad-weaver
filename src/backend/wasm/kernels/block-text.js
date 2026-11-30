@@ -14,6 +14,27 @@ export const range = (n) => Array.from({ "length": n }, (_, index) => index);
 // rows left over.
 export const BLOCKS = [[4, 8], [4, 2], [4, 1], [1, 8], [1, 2], [1, 1]];
 
+// The block sizes along a block's rows (pixels, input channels) and its columns.
+export const ROWS = [4, 1];
+export const COLUMNS = [8, 2, 1];
+
+/**
+ * The ranges of whole blocks that cover an axis of `count`: [size, start, end] for each of
+ * `sizes` (largest first, the last 1) that has some.
+ */
+export function rangesOf(count, sizes) {
+    const ranges = [];
+    let start = 0;
+    for (const size of sizes) {
+        const end = size === 1 ? count : start + Math.floor((count - start) / size) * size;
+        if (end > start) {
+            ranges.push([size, start, end]);
+        }
+        start = end;
+    }
+    return ranges;
+}
+
 // What a dtype's values are loaded, widened and stored with.
 export function numbers(dtype) {
     const f32 = dtype === "float32";

@@ -21,17 +21,23 @@ const { HeNormal } = gw.initializers;
 const device = await CPU.module.createDevice({ "resource": "threads-test", "options": { "threads": 3 } });
 
 // Runs the fetches with the interpreter and on the device, and checks every result bit for bit,
-// and that the device's workers computed some of them.
+// and that the device's workers computed some of them. Whether a worker takes a chunk before the
+// calling thread has taken them all depends on how busy the machine is (the test runner runs files
+// side by side, and the "wasm" kernels are quick), so the step runs again, up to 50 times, until
+// one has.
 function runBoth(graph, fetches, feeds) {
     const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, { dtype })]));
     const expected = run(graph, { "feeds": tensors, fetches });
     const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device });
     const { jobs, workerChunks } = device.pool;
-    const actual = executable.run({ "feeds": tensors });
+    for (let round = 0; round < 50 && device.pool.workerChunks === workerChunks; round++) {
+        const actual = executable.run({ "feeds": tensors });
+        actual.forEach((tensor, index) => assertSameValues(tensor[VALUES], expected[index][VALUES], `fetch ${index}, run ${round}`));
+        actual.forEach((tensor) => tensor.dispose());
+    }
     assert.ok(device.pool.jobs > jobs, "the threads ran");
     assert.ok(device.pool.workerChunks > workerChunks, "the workers computed some of it");
-    actual.forEach((tensor, index) => assertSameValues(tensor[VALUES], expected[index][VALUES], `fetch ${index}`));
-    [...actual, ...expected, ...Object.values(tensors)].forEach((tensor) => tensor.dispose());
+    [...expected, ...Object.values(tensors)].forEach((tensor) => tensor.dispose());
     executable.dispose();
 }
 

@@ -1,9 +1,10 @@
-// The work that the threads of a "js" device share: the block loops of the products and the
+// The work that the threads of a CPU device share: the block loops of the products and the
 // convolutions (kernels/blocks.js, conv-blocks.js, kernel-gradient.js), over a range of their
 // units. A job is plain data (typed arrays, shapes, attributes), so that it can be posted to a
 // thread; each kind says how many units a job has, how much work it is, and computes a range of
 // units. Every result element belongs to one unit, which one thread computes in the reference's
-// order: the results do not depend on how the units are shared.
+// order: the results do not depend on how the units are shared. Kernel modules add kinds of their
+// own (defineJob()), the "wasm" kernels among them, whose jobs call WebAssembly functions.
 
 import { multiplyBlocks } from "../kernels/blocks.js";
 import { convolveBlocks, transposeBlocks } from "../kernels/conv-blocks.js";
@@ -73,6 +74,12 @@ export function defineJob(kind, { units, work, run, grain = 1 }) {
     }
     JOBS[kind] = { units, work, run, grain };
 }
+
+/**
+ * What a pool has shared with its threads once, rather than with every job (pool.js share()), by
+ * key: on a worker, the values the calling thread sent (the "wasm" device's memory and modules).
+ */
+export const SHARED = new Map();
 
 // What storing a value of a float dtype does, for kernels that round as their decompositions store.
 export const roundingOf = (dtype) => (dtype === "float32" ? Math.fround : (value) => value);

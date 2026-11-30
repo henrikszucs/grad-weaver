@@ -1,11 +1,17 @@
 // The device of a "wasm" resource: one WebAssembly memory (memory.js), which holds the buffers of
 // its plans and its variables, counted per resource for gw.memory(). Its memory is host memory,
 // so the "js" kernels run on it as they are; with more than one thread it is shared memory, which
-// the pool of worker threads (backend/js/threads/pool.js) computes on too.
+// the pool of worker threads (backend/js/threads/pool.js) computes on too: the device shares its
+// memory and its kernels' modules with the pool's workers (instanceKey()), whose jobs then call the
+// modules' functions on their own instances (threads.js).
 
 import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../errors.js";
 import { WasmMemory } from "./memory.js";
+import { addInstance, removeInstances } from "./threads.js";
+
+// Devices made so far, which makes the keys of their modules unique on every thread.
+let devices = 0;
 
 export class WasmDevice {
     // Kernels read and write host memory directly (see core/runtime/executable/host-plan.js).
@@ -20,6 +26,9 @@ export class WasmDevice {
     // The instances of the WebAssembly modules that its kernels run, over its memory: module ->
     // the instance's exports.
     #instances = new Map();
+    // The keys of its modules' instances on every thread (threads.js): module -> key.
+    #keys = new Map();
+    #serial = ++devices;
 
     constructor(resource, pool = null) {
         this.#resource = resource;
@@ -65,6 +74,23 @@ export class WasmDevice {
         return exports;
     }
 
+    /**
+     * The key under which every thread that computes the device's jobs finds its instance of a
+     * module (threads.js exportsOf()): the calling thread the device's own, the workers of its pool
+     * theirs, with which the first call for a module shares it, and the device's memory.
+     */
+    instanceKey(module) {
+        let key = this.#keys.get(module);
+        if (key === undefined) {
+            const exports = this.instantiate(module);
+            key = `wasm${this.#serial}/${this.#keys.size}`;
+            this.#keys.set(module, key);
+            addInstance(key, exports);
+            this.pool?.share(key, { module, "memory": this.memory });
+        }
+        return key;
+    }
+
     // Raised whenever the memory grows, which makes every typed array over it stale: whoever holds
     // one makes it again with arrayOf() when this has changed since.
     get generation() {
@@ -107,6 +133,8 @@ export class WasmDevice {
         }
         this.#memory = null;
         this.#instances.clear();
+        removeInstances(this.#keys.values());
+        this.#keys.clear();
         this.pool?.destroy();
         this.pool = null;
     }

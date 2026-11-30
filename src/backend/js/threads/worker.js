@@ -1,12 +1,14 @@
-// A thread of a "js" device's pool (pool.js): it computes the jobs it is sent. The pool starts its
+// A thread of a CPU device's pool (pool.js): it computes the jobs it is sent. The pool starts its
 // workers on the module that holds this code (pool.js, which imports it, or the library's bundle),
 // and the check at the end, which runs whenever the module is loaded, tells such a worker from
 // any other place the library runs in: a mark in a Node.js worker's environment, or a web
 // worker's name.
 
-import { JOBS } from "./jobs.js";
-// The kernels, which define the kinds of job they share (defineJob()).
+import { JOBS, SHARED } from "./jobs.js";
+// The kernels, which define the kinds of job they share (defineJob()): those of "js", and those of
+// "wasm", which runs on the same pool.
 import "../kernels/index.js";
+import "../../wasm/kernels/index.js";
 
 export const NODE_MARK = "GRADWEAVER_JS_THREAD";
 export const WEB_NAME = "gradweaver-js-thread";
@@ -41,14 +43,19 @@ export function work(control, { kind, job, chunk, units }) {
     return chunks;
 }
 
-// Serves the pool: the first message is its control block, then each message is a job, after
-// which the thread counts itself done (and says if it failed).
+// Serves the pool: the first message is its control block, then each message is a value to keep
+// ({ share: [key, value] }, see SHARED in jobs.js) or a job, after which the thread counts itself
+// done (and says if it failed).
 function serve(listen, reply) {
     let control = null;
     listen((message) => {
         if (message.control) {
             control = new Int32Array(message.control);
             reply("ready");
+            return;
+        }
+        if (message.share) {
+            SHARED.set(...message.share);
             return;
         }
         try {
