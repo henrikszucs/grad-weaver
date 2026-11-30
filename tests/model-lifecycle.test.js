@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
-import { assertClose } from "./helpers.js";
+import { assertClose, CPU } from "./helpers.js";
 
 const { Tensor, Dataset } = gw.data;
 const { Input, Dense, Layer } = gw.layers;
@@ -157,7 +157,7 @@ test("two names of one dtype layout can be fed and stacked as each other", async
 
 test("two calls of model.create() at the same time share the default resource", async () => {
     const [first, second] = await Promise.all([lineModel(), lineModel()]);
-    assert.equal(gw.backend.listResources().filter((resource) => resource.id === "js").length, 1);
+    assert.equal(gw.backend.listResources().filter((resource) => resource.id === CPU.name).length, 1);
     await first.model.dispose();
     await second.model.dispose();
 
@@ -383,15 +383,17 @@ test("device memory stays bounded over many batch sizes, and all of it comes bac
         "losses": [new gw.losses.MeanSquaredError()],
         "optimizer": new gw.optimizers.Adam()
     });
-    // Looking at the plan allocates nothing.
+    // Looking at the plan allocates nothing. (On "wasm", the variables are in the device's
+    // memory from the start.)
+    const created = gw.memory();
     assert.ok(model.plan().peakMemory > 0);
-    assert.deepEqual(gw.memory(), before);
+    assert.deepEqual(gw.memory(), created);
 
     let most = 0;
     for (let batch = 1; batch <= 100; batch++) {
         using x = new Tensor(new Float32Array(batch * 16), [batch, 16]);
         (await model.predict(x)).dispose();
-        most = Math.max(most, (gw.memory().bytes.js ?? 0) - (before.bytes.js ?? 0));
+        most = Math.max(most, (gw.memory().bytes[CPU.name] ?? 0) - (created.bytes[CPU.name] ?? 0));
     }
     // The largest batch needs two buffers of 100 rows of 4 float32 values (the product and
     // the sum with the bias), and the plans of 4 batch sizes are kept. Without a limit, the

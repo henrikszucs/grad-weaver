@@ -7,7 +7,7 @@ import { registerGenerator } from "../kernels.js";
 import { JsDevice } from "./device.js";
 import { canEmit, canGenerate, emitElementwise } from "./emit.js";
 import "./kernels/index.js";
-import { ThreadPool } from "./threads/pool.js";
+import { poolFromOptions } from "./threads/pool.js";
 
 export default {
     "name": "js",
@@ -19,12 +19,8 @@ export default {
      * - options: { threads }: how many threads compute the device's steps (default 1). The
      *   heaviest kernels share their work with threads - 1 workers, on shared memory.
      */
-    async createDevice({ resource, options = {} }) {
-        const threads = options?.threads ?? 1;
-        if (!Number.isInteger(threads) || threads < 1) {
-            throw new TypeError(`The "threads" option of the "js" backend must be a whole number of at least 1, not ${JSON.stringify(threads)}.`);
-        }
-        return new JsDevice(resource, threads > 1 ? await ThreadPool.create(threads - 1) : null);
+    async createDevice({ resource, options }) {
+        return new JsDevice(resource, await poolFromOptions(options, "js"));
     }
 };
 

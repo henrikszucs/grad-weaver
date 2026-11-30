@@ -20,12 +20,12 @@ import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
 import { buildModel, LEARNING_RATE, RANDOM_STEP } from "../src/model/build/index.js";
-import { assertClose, assertSameValues, newGraph } from "./helpers.js";
+import { assertClose, assertSameValues, CPU, newGraph } from "./helpers.js";
 
 const { Dataset } = gw.data;
 
-const device = await js.createDevice({ "resource": "test-device" });
-const options = (extra = {}) => ({ "backend": "js", device, ...extra });
+const device = await CPU.module.createDevice({ "resource": "test-device" });
+const options = (extra = {}) => ({ "backend": CPU.name, device, ...extra });
 
 // Runs a step both ways and checks that every result is identical, bit for bit.
 // Returns the results of the compiled run as plain arrays.
@@ -898,7 +898,7 @@ test("compile options force a kernel or turn fusion off, without changing result
     const input = new gw.layers.Input({ "shape": [1] });
     const base = { "inputs": [input], "outputs": [new gw.layers.Dense({ "units": 1 }).connect(input)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() };
     // A wrong kernel name fails in model.create(), not at the first training step.
-    await assert.rejects(gw.model.create({ ...base, "compile": { "kernels": { "matmul": "js.nope" } } }), /Kernel "js.nope" cannot run op "matmul" on backend "js". Kernels that can: js.matmul.reference, js.matmul.rows/);
+    await assert.rejects(gw.model.create({ ...base, "compile": { "kernels": { "matmul": "js.nope" } } }), new RegExp(`Kernel "js.nope" cannot run op "matmul" on backend "${CPU.name}". Kernels that can: js.matmul.reference, js.matmul.rows`));
 });
 
 // --- Diagnostics ------------------------------------------------------------------------------
@@ -918,7 +918,7 @@ test("diagnostics: a packed dtype is calculated in a wider one, and the model sa
     const narrow = new Fp8Dense({ "name": "fp8_layer" }).connect(input);
     const options = { "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() };
     const model = await gw.model.create({ "inputs": [input], "outputs": [narrow], ...options });
-    const resource = gw.backend.listResources().find((info) => info.backend === "js").id;
+    const resource = gw.backend.listResources().find((info) => info.backend === CPU.name).id;
     const [widened, masters] = model.diagnostics();
     assert.deepEqual(widened, {
         "level": "warning",

@@ -4,7 +4,7 @@
 // runs when.
 
 import { getResource } from "../backend/registry.js";
-import { DeviceVariableStore, VariableStore } from "../core/runtime/variables/index.js";
+import { DeviceVariableStore, MemoryVariableStore, VariableStore } from "../core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../core/tensor.js";
 import { BATCHES } from "../data/dataset.js";
 import { ResourceLostError } from "../errors.js";
@@ -37,8 +37,13 @@ export class Runner {
         // Planning happens here, so a step that cannot be compiled fails in model.create().
         const { backend, device } = getResource(resource);
         this.#device = device;
-        // On a GPU, weights and optimizer state stay in the device's memory between steps.
-        this.#variables = device.hostMemory === false ? new DeviceVariableStore(built.graph, device) : new VariableStore(built.graph);
+        // On a GPU, weights and optimizer state stay in the device's memory between steps; on
+        // "wasm", in its WebAssembly memory.
+        if (device.hostMemory === false) {
+            this.#variables = new DeviceVariableStore(built.graph, device);
+        } else {
+            this.#variables = device.holdsVariables ? new MemoryVariableStore(built.graph, device) : new VariableStore(built.graph);
+        }
         for (const [name, data] of built.initial ?? []) {
             this.#variables.set(name, data);
         }

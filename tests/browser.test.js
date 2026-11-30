@@ -4,8 +4,8 @@
 // - GPU:         Chromium's new headless mode, which uses the machine's GPU. Skipped without one.
 // - SwiftShader: Chromium's software GPU. It needs no GPU, so it also runs on CI, and it has no
 //                "shader-f16", so it also covers the path that stores everything in 32 bits.
-// And the "js" backend on several threads in a page (browser/threads.js), which needs the page
-// to be cross-origin isolated: the server sends the two headers that make it so.
+// And the CPU backends, "js" and "wasm", on one thread and several in a page (browser/threads.js),
+// which needs the page to be cross-origin isolated: the server sends the two headers that make it so.
 // Needs Playwright's Chromium (npx playwright install chromium); skipped without it.
 
 import { readFile } from "node:fs/promises";
@@ -95,7 +95,7 @@ for (const [label, options] of CONFIGURATIONS) {
     });
 }
 
-test("the \"js\" backend on several threads in Chromium trains as on one", { "timeout": 5 * 60 * 1000 }, async (context) => {
+test("the CPU backends, \"js\" and \"wasm\", on one thread and several in Chromium train alike", { "timeout": 5 * 60 * 1000 }, async (context) => {
     if (!chromium) {
         context.skip("Playwright is not installed");
         return;
@@ -119,9 +119,9 @@ test("the \"js\" backend on several threads in Chromium trains as on one", { "ti
             context.skip(outcome.skipped);
             return;
         }
-        context.diagnostic(`training losses: 1 thread ${outcome.losses.one.join(", ")}; 3 threads ${outcome.losses.three.join(", ")}`);
+        context.diagnostic(`training losses: ${Object.entries(outcome.losses).map(([name, losses]) => `${name}: ${losses.join(", ")}`).join("; ")}`);
         if (!outcome.ok) {
-            throw new Error("Three threads trained differently from one.");
+            throw new Error("The backends or numbers of threads trained differently.");
         }
     } finally {
         await browser.close();

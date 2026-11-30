@@ -55,6 +55,12 @@ export class JsDevice {
         }
     }
 
+    // A typed array over an allocated buffer. (A device whose memory can grow, "wasm", also has a
+    // `generation`, after which such arrays are made again.)
+    arrayOf(buffer, ArrayType, length) {
+        return new ArrayType(buffer, 0, length);
+    }
+
     // Kernels run at once on this backend, so there is nothing to send.
     async submit() {}
 

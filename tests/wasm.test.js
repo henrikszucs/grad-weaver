@@ -1,0 +1,188 @@
+// The "wasm" backend's own parts: its memory (an arena in a WebAssembly memory that grows), its
+// device, plans and variables that stay right when the memory grows under them, the store that
+// keeps variables in the memory, and how the backend is offered. Everything else of it is the
+// "js" kernels, which the whole suite tests on "wasm" with `npm run test:wasm`.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import gw from "../src/index.js";
+import { listKernels, registerKernel } from "../src/backend/kernels.js";
+import wasm from "../src/backend/wasm/index.js";
+import { WasmMemory } from "../src/backend/wasm/memory.js";
+import { BATCH } from "../src/core/graph/batch.js";
+import { Executable } from "../src/core/runtime/executable/index.js";
+import { run } from "../src/core/runtime/interpreter.js";
+import { MemoryVariableStore, VariableStore } from "../src/core/runtime/variables/index.js";
+import { Tensor, VALUES } from "../src/core/tensor.js";
+import { assertSameValues, newGraph } from "./helpers.js";
+
+const PAGE = 65536;
+
+test("the memory hands out aligned regions that do not overlap, and reuses what is freed", () => {
+    const memory = new WasmMemory();
+    const sizes = [1, 3, 16, 17, 100, 0, 4096];
+    const regions = sizes.map((size) => memory.allocate(size));
+    const ends = regions.map((region) => [region.offset, region.offset + Math.max(region.byteLength, 1)]).sort((a, b) => a[0] - b[0]);
+    for (let i = 0; i < ends.length; i++) {
+        assert.equal(ends[i][0] % 16, 0);
+        assert.ok(i === 0 || ends[i - 1][1] <= ends[i][0], "regions overlap");
+    }
+    assert.equal(memory.allocatedBytes, sizes.reduce((sum, size) => sum + size, 0));
+    // Freed neighbours merge (16 bytes each), so a region as large as all three fits where they were.
+    const [first, second, third] = regions;
+    [second, first, third].forEach((region) => assert.equal(memory.free(region), true));
+    assert.equal(memory.free(first), false, "a region is freed once");
+    const merged = memory.allocate(40);
+    assert.equal(merged.offset, first.offset);
+    assert.equal(memory.byteLength, PAGE);
+    assert.equal(memory.generation, 0);
+});
+
+test("the memory grows when nothing free fits, keeps its contents, and says so by its generation", () => {
+    const memory = new WasmMemory();
+    const small = memory.allocate(8);
+    memory.arrayOf(small, Float64Array).set([Math.PI]);
+    const stale = memory.arrayOf(small, Float64Array);
+    const large = memory.allocate(3 * PAGE);
+    assert.ok(memory.byteLength >= 4 * PAGE);
+    assert.equal(memory.generation, 1);
+    // Growing detaches an unshared memory's buffer: the old array is empty, a new one is right.
+    assert.equal(stale.length, 0);
+    assert.equal(memory.arrayOf(small, Float64Array)[0], Math.PI);
+    assert.equal(memory.arrayOf(large, Uint8Array).length, 3 * PAGE);
+    // Growing again only where the free tail is too small: by at least a quarter of the size.
+    memory.free(large);
+    memory.allocate(3 * PAGE);
+    assert.equal(memory.generation, 1);
+    assert.throws(() => memory.allocate(2 ** 33), RangeError);
+});
+
+test("a shared memory grows without making older arrays stale", () => {
+    const memory = new WasmMemory({ "shared": true });
+    const region = memory.allocate(4);
+    const array = memory.arrayOf(region, Int32Array);
+    memory.allocate(2 * PAGE);
+    array[0] = 7;
+    assert.equal(memory.generation, 1);
+    assert.equal(memory.arrayOf(region, Int32Array)[0], 7);
+    assert.ok(memory.memory.buffer instanceof SharedArrayBuffer);
+});
+
+test("a device counts its memory, reports failures as the public errors, and frees all when removed", async () => {
+    const device = await wasm.createDevice({ "resource": "wasm-device" });
+    const region = device.allocate(1000);
+    assert.equal(gw.memory().bytes["wasm-device"], 1000);
+    device.free(region);
+    device.free(region);
+    assert.equal(gw.memory().bytes["wasm-device"], undefined);
+    assert.throws(() => device.allocate(2 ** 33), (error) => error instanceof gw.errors.OutOfMemoryError && error.bytes === 2 ** 33);
+    device.allocate(64);
+    device.destroy();
+    assert.equal(device.alive, false);
+    assert.equal(gw.memory().bytes["wasm-device"], undefined);
+    assert.throws(() => device.allocate(8), gw.errors.ResourceLostError);
+    // Freeing after the removal does nothing.
+    device.free(region);
+});
+
+// A step with variables that it reads and assigns (a swap among them), a product and fused
+// element-wise work, fed a batch.
+function training() {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 64]);
+    const weights = graph.addVariable("weights", [64, 32], { "initialValue": Array.from({ "length": 64 * 32 }, (_, i) => Math.sin(i) / 8) });
+    const a = graph.addVariable("a", [32], { "initialValue": Array.from({ "length": 32 }, (_, i) => i) });
+    const b = graph.addVariable("b", [32]);
+    const hidden = ops.tanh(ops.add(ops.matmul(x, ops.read(weights)), ops.read(a)));
+    const loss = ops.reduceMean(ops.mul(hidden, hidden));
+    ops.assign(a, ops.read(b));
+    ops.assign(b, ops.add(ops.read(a), ops.reduceSum(hidden, [0])));
+    ops.assign(weights, ops.mul(ops.read(weights), 0.99));
+    const assigns = graph.nodes.filter((node) => node.op === "assign");
+    return { graph, "fetches": [loss, hidden], assigns, "names": ["weights", "a", "b"] };
+}
+
+const batchOf = (rows, seed) => new Tensor(Float32Array.from({ "length": rows * 64 }, (_, i) => Math.cos(i * seed)), [rows, 64]);
+
+test("steps give the interpreter's results bit for bit while the memory grows under their plans and variables", async () => {
+    const device = await wasm.createDevice({ "resource": "wasm-growth" });
+    const { graph, fetches, assigns, names } = training();
+    const executable = new Executable(graph, { fetches, assigns }, { "backend": "wasm", device });
+    const expectedStore = new VariableStore(graph);
+    const store = new MemoryVariableStore(graph, device);
+    // Batch sizes that need new plans, between which the memory grows: by the plans themselves,
+    // and by regions taken from outside (a detached array would hold no values at all).
+    const outside = [];
+    for (const [step, rows] of [1, 2, 300, 1, 2, 300, 7].entries()) {
+        if (step % 2 === 1) {
+            outside.push(device.allocate(PAGE * (step + 1)));
+        }
+        using x = batchOf(rows, step + 1);
+        const expected = run(graph, { "feeds": { x }, fetches, "variables": expectedStore });
+        const actual = executable.run({ "feeds": { x }, "variables": store });
+        expected.forEach((tensor, index) => assertSameValues(actual[index][VALUES], tensor[VALUES], `step ${step}, fetch ${index}`));
+        [...expected, ...actual].forEach((tensor) => tensor.dispose());
+        for (const name of names) {
+            assertSameValues(store.get(name).data, expectedStore.get(name).data, `step ${step}, ${name}`);
+        }
+    }
+    assert.ok(device.generation >= 3);
+    // The variables are in the device's memory.
+    assert.equal(store.get("weights").data.buffer, device.memory.buffer);
+    executable.dispose();
+    store.dispose();
+    outside.forEach((region) => device.free(region));
+    assert.equal(gw.memory().bytes["wasm-growth"], undefined);
+    device.destroy();
+});
+
+test("the variable store copies values in and out, and gives each pass accumulators of its own", async () => {
+    const device = await wasm.createDevice({ "resource": "wasm-store" });
+    const { graph } = training();
+    const store = new MemoryVariableStore(graph, device);
+    const saved = store.hostData("a");
+    store.set("a", new Float32Array(32).fill(5));
+    assert.equal(saved[3], 3, "hostData() is a copy");
+    assert.equal(store.get("a").data[3], 5);
+    assert.throws(() => store.set("a", new Float64Array(32)), /does not fit variable "a"/);
+    const own = store.withOwn(["b"]);
+    own.set("b", new Float32Array(32).fill(1));
+    assert.equal(store.get("b").data[0], 0);
+    own.set("a", new Float32Array(32).fill(2));
+    assert.equal(store.get("a").data[0], 2, "the others are shared");
+    own.dispose();
+    store.reset("a");
+    assert.equal(store.tensor("a")[VALUES][31], 31);
+    const bytes = (64 * 32 + 32 + 32) * 4;
+    assert.equal(gw.memory().bytes["wasm-store"], bytes);
+    store.dispose();
+    assert.equal(gw.memory().bytes["wasm-store"], undefined);
+    device.destroy();
+});
+
+test("\"wasm\" runs the \"js\" kernels, also those registered after it, under their own names", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 8]);
+    const output = ops.exp(ops.matmul(x, ops.constant(new Float32Array(64).fill(0.5), [8, 8])));
+    const device = await wasm.createDevice({ "resource": "wasm-kernels" });
+    const executable = new Executable(graph, { "fetches": [output] }, { "backend": "wasm", device });
+    assert.deepEqual(executable.plan(2).nodes.map((node) => `${node.op}:${node.kernel}`), ["matmul:js.matmul.rows", "fused(exp):js.generated"]);
+    registerKernel({ "op": "neg", "backend": "js", "name": "test.wasm.neg", "cost": () => 0, "create": () => ({ "run": () => null }) });
+    assert.ok(listKernels("wasm", "neg").some((kernel) => kernel.name === "test.wasm.neg"));
+    assert.equal(listKernels("js", "neg").length, listKernels("wasm", "neg").length);
+    executable.dispose();
+    device.destroy();
+});
+
+test("the backend is offered by name, with threads, but not picked by \"auto\" yet", async () => {
+    assert.equal(await gw.backend.isAvailable("wasm"), true);
+    const id = await gw.backend.addResource({ "backend": "wasm", "options": { "threads": 2 } });
+    assert.deepEqual(gw.backend.listResources().find((info) => info.id === id), { id, "backend": "wasm", "features": [], "dtypes": gw.backend.listResources().find((info) => info.id === id).dtypes, "threads": 2 });
+    await gw.backend.removeResource(id);
+    for (const threads of [0, 1.5, "2"]) {
+        await assert.rejects(gw.backend.addResource({ "backend": "wasm", "options": { threads } }), /"threads" option of the "wasm" backend must be a whole number of at least 1/);
+    }
+    const chosen = await gw.backend.addResource({ "backend": "auto" });
+    assert.notEqual(gw.backend.listResources().find((info) => info.id === chosen).backend, "wasm");
+    await gw.backend.removeResource(chosen);
+});

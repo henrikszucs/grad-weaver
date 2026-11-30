@@ -13,10 +13,10 @@ import { BATCH, batchTimes } from "../src/core/graph/batch.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
-import { newGraph } from "./helpers.js";
+import { CPU, newGraph } from "./helpers.js";
 
 const RESOURCE = "runtime-edge-cases";
-const device = await js.createDevice({ "resource": RESOURCE });
+const device = await CPU.module.createDevice({ "resource": RESOURCE });
 const allocated = () => gw.memory().bytes[RESOURCE] ?? 0;
 
 // Runs a step with the interpreter and with every way of compiling it, and checks that all
@@ -26,7 +26,7 @@ function runEveryWay(graph, fetches, feeds) {
     const expected = run(graph, { "feeds": tensors, fetches });
     for (const fusion of [true, false]) {
         for (const matmul of ["js.matmul.rows", "js.matmul.reference"]) {
-            const executable = new Executable(graph, { fetches }, { "backend": "js", device, fusion, "kernels": { matmul } });
+            const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device, fusion, "kernels": { matmul } });
             const actual = executable.run({ "feeds": tensors });
             actual.forEach((tensor, index) => {
                 assert.equal(tensor.dtype, expected[index].dtype);
@@ -96,7 +96,7 @@ function batchStep() {
 
 test("memory does not grow with the number of batch sizes a step has seen", () => {
     const { graph, fetches } = batchStep();
-    const executable = new Executable(graph, { fetches }, { "backend": "js", device });
+    const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device });
     const sizes = [];
     for (let batch = 1; batch <= 60; batch++) {
         using x = new Tensor(new Float32Array(batch * 64), [batch, 64]);
@@ -118,7 +118,7 @@ test("memory does not grow with the number of batch sizes a step has seen", () =
 
 test("asking for a plan allocates nothing that stays", () => {
     const { graph, fetches } = batchStep();
-    const executable = new Executable(graph, { fetches }, { "backend": "js", device });
+    const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device });
     assert.ok(executable.plan().peakMemory > 0);
     assert.ok(executable.plan(7).peakMemory > executable.plan(1).peakMemory);
     assert.equal(allocated(), 0);
@@ -126,7 +126,7 @@ test("asking for a plan allocates nothing that stays", () => {
     // A step without a batch dimension has one plan, whatever batch size is asked for.
     const { graph: fixed, ops } = newGraph();
     const sum = ops.add(ops.transpose(ops.input("m", [2, 3])), 1);
-    const plain = new Executable(fixed, { "fetches": [sum] }, { "backend": "js", device });
+    const plain = new Executable(fixed, { "fetches": [sum] }, { "backend": CPU.name, device });
     using m = new Tensor(new Float32Array(6), [2, 3]);
     plain.run({ "feeds": { m } }).forEach((tensor) => tensor.dispose());
     const held = allocated();
@@ -150,12 +150,16 @@ test("a step that cannot be prepared leaves no memory behind", () => {
             }
             return device.allocate(bytes);
         },
-        "free": (buffer) => device.free(buffer)
+        "free": (buffer) => device.free(buffer),
+        "arrayOf": (...args) => device.arrayOf(...args),
+        get "generation"() {
+            return device.generation;
+        }
     };
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 4]);
     const fetches = [ops.reduceSum(ops.transpose(ops.matmul(ops.transpose(x), x)), [0])];
-    const executable = new Executable(graph, { fetches }, { "backend": "js", "device": small, "fusion": false });
+    const executable = new Executable(graph, { fetches }, { "backend": CPU.name, "device": small, "fusion": false });
     using fed = new Tensor(new Float32Array(8), [2, 4]);
     assert.throws(() => executable.run({ "feeds": { "x": fed } }), gw.errors.OutOfMemoryError);
     assert.equal(allocated(), 0);
@@ -166,7 +170,7 @@ test("a step that cannot be prepared leaves no memory behind", () => {
 });
 
 test("a device reports failed allocations and its own removal as the public errors", async () => {
-    const lost = await js.createDevice({ "resource": "short-lived" });
+    const lost = await CPU.module.createDevice({ "resource": "short-lived" });
     assert.throws(() => lost.allocate(2 ** 52), (error) => error instanceof gw.errors.OutOfMemoryError
         && error.resource === "short-lived" && error.bytes === 2 ** 52);
     assert.equal(lost.alive, true);
@@ -178,7 +182,7 @@ test("a device reports failed allocations and its own removal as the public erro
 
 test("an executable cannot be used after it was disposed", () => {
     const { graph, ops } = newGraph();
-    const executable = new Executable(graph, { "fetches": [ops.neg(ops.input("x", [2]))] }, { "backend": "js", device });
+    const executable = new Executable(graph, { "fetches": [ops.neg(ops.input("x", [2]))] }, { "backend": CPU.name, device });
     executable.dispose();
     executable.dispose();
     using x = new Tensor([1, 2], [2]);
@@ -194,7 +198,7 @@ test("a forced kernel is used even where the op would have been fused", () => {
     const x = ops.input("x", [3]);
     const fetches = [ops.add(ops.exp(x), 1)];
     const kernelsOf = (kernels) => {
-        const executable = new Executable(graph, { fetches }, { "backend": "js", device, kernels });
+        const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device, kernels });
         const names = executable.plan().nodes.map((node) => `${node.op} -> ${node.kernel}`);
         using fed = new Tensor([0, 1, 2], [3]);
         const [result] = executable.run({ "feeds": { "x": fed } });
@@ -214,10 +218,10 @@ test("a forced kernel that cannot do the job is refused with a reason", () => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [2, 2]);
     const step = { "fetches": [ops.matmul(ops.reshape(x, [4, 1]), ops.reshape(x, [1, 4]))] };
-    const compile = (kernels) => new Executable(graph, step, { "backend": "js", device, kernels });
+    const compile = (kernels) => new Executable(graph, step, { "backend": CPU.name, device, kernels });
 
     assert.throws(() => compile({ "reshape": "js.reshape.reference" }), /Op "reshape" has no kernels to choose from: its result shares the memory of its input/);
-    assert.throws(() => compile({ "matmul": "nope" }), /Kernel "nope" cannot run op "matmul" on backend "js". Kernels that can: js.matmul.reference, js.matmul.rows/);
+    assert.throws(() => compile({ "matmul": "nope" }), new RegExp(`Kernel "nope" cannot run op "matmul" on backend "${CPU.name}". Kernels that can: js.matmul.reference, js.matmul.rows`));
 
     const create = () => ({ "run": () => new Float32Array(16) });
     registerKernel({ "op": "matmul", "backend": "js", "name": "test.matmul.ints", "dtypes": ["int32"], create });
@@ -272,12 +276,16 @@ test("no more than four prepared plans hold memory, also while the plan of a fif
         "free": (buffer) => {
             live--;
             device.free(buffer);
+        },
+        "arrayOf": (...args) => device.arrayOf(...args),
+        get "generation"() {
+            return device.generation;
         }
     };
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 4]);
     const result = ops.reduceSum(ops.matmul(ops.relu(x), ops.constant(new Float32Array(12).fill(0.5), [4, 3])), [1]);
-    const executable = new Executable(graph, { "fetches": [result] }, { "backend": "js", "device": counting });
+    const executable = new Executable(graph, { "fetches": [result] }, { "backend": CPU.name, "device": counting });
     const runWith = (batch) => {
         const fed = new Tensor(new Float32Array(batch * 4).fill(1), [batch, 4]);
         executable.run({ "feeds": { "x": fed } }).forEach((tensor) => tensor.dispose());

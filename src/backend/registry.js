@@ -1,18 +1,20 @@
 // Public gw.backend: the compute resources that models run on.
-// Backends so far: "js", the CPU, and "webgpu". The others and remote resources come with later
-// milestones (see docs/plans/).
+// Backends so far: "js" and "wasm", the CPU, and "webgpu". The others and remote resources come
+// with later milestones (see docs/plans/).
 
 import { listDTypes } from "../core/dtype/index.js";
 import { notImplemented as notYet } from "../errors.js";
 import js from "./js/index.js";
+import wasm from "./wasm/index.js";
 import webgpu from "./webgpu/index.js";
 
 // The version of the backend interface this library speaks (see "Backend interface" in
 // docs/plans/core-architecture.md).
 const INTERFACE_VERSION = 1;
 
-// The backend modules that exist in this version, by name, fastest first.
-const BACKENDS = new Map([[webgpu.name, webgpu], [js.name, js]]);
+// The backend modules that exist in this version, by name, fastest first. "auto" passes over a
+// backend that says `auto: false` (one that is not faster yet than one after it).
+const BACKENDS = new Map([[webgpu.name, webgpu], [wasm.name, wasm], [js.name, js]]);
 for (const backend of BACKENDS.values()) {
     if (backend.interfaceVersion !== INTERFACE_VERSION) {
         throw new Error(`Backend "${backend.name}" implements backend interface ${backend.interfaceVersion}, but this version of GradWeaver needs ${INTERFACE_VERSION}.`);
@@ -21,6 +23,8 @@ for (const backend of BACKENDS.values()) {
 
 // id -> { id, backend, device }. `device` is null while the device is being created.
 const resources = new Map();
+// The backend of the resource that a model gets when it names none (see defaultResource()).
+let defaultBackend = "js";
 let generated = 0;
 // The pending call of defaultResource(), so that calls made at the same time share it.
 let pendingDefault = null;
@@ -44,7 +48,7 @@ async function availableBackends() {
 /**
  * Registers a compute resource and resolves to its id.
  * - id:      generated if not provided
- * - backend: "js", "webgpu", or "auto" for the fastest backend available
+ * - backend: "js", "wasm", "webgpu", or "auto" for the fastest backend available
  */
 export async function addResource(options = {}) {
     const { id, backend } = options;
@@ -54,7 +58,7 @@ export async function addResource(options = {}) {
     // Only the backend that was asked for is tried: trying a GPU backend loads its runtime.
     let chosen = backend;
     if (backend === "auto") {
-        chosen = (await availableBackends())[0];
+        chosen = (await availableBackends()).find((name) => BACKENDS.get(name).auto !== false);
     } else if (!(await isAvailable(backend))) {
         chosen = undefined;
     }
@@ -116,17 +120,33 @@ export function getResource(id) {
     return resource;
 }
 
-// For the model: the id of a "js" resource, adding one if there is none.
+// For the model: the id of a resource of the default backend ("js"), adding one if there is none.
 export async function defaultResource() {
     for (const resource of resources.values()) {
-        if (resource.backend === "js" && resource.device) {
+        if (resource.backend === defaultBackend && resource.device) {
             return resource.id;
         }
     }
-    pendingDefault ??= addResource({ "id": resources.has("js") ? undefined : "js", "backend": "js" }).finally(() => {
+    pendingDefault ??= addResource({ "id": resources.has(defaultBackend) ? undefined : defaultBackend, "backend": defaultBackend }).finally(() => {
         pendingDefault = null;
     });
     return pendingDefault;
+}
+
+/**
+ * Not public: makes another CPU backend the default one, that of the resource a model gets when
+ * it names none. The tests use it to run every test on "wasm" (tests/on-wasm.js).
+ */
+export function setDefaultBackend(name) {
+    if (!BACKENDS.has(name)) {
+        throw new Error(`Unknown backend "${name}".`);
+    }
+    defaultBackend = name;
+}
+
+/** Not public: the default backend (see setDefaultBackend()), and its module. */
+export function getDefaultBackend() {
+    return { "name": defaultBackend, "module": BACKENDS.get(defaultBackend) };
 }
 
 // Distributed computing (milestone 8).

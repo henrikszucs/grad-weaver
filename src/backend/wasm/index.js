@@ -1,0 +1,60 @@
+// The "wasm" backend: the CPU, with kernels in WebAssembly SIMD for the heaviest ops (see
+// docs/plans/webassembly-backend.md). This module is the backend (see "Backend interface" in
+// docs/plans/core-architecture.md): its device (device.js) is a WebAssembly memory, on which every
+// "js" kernel and the "js" kernel generator run as they are, so it runs every op and dtype, with
+// the interpreter's results bit for bit. Kernels of its own come in the plan's next phases.
+
+import { inheritKernels } from "../kernels.js";
+// The "js" kernels and generator, which this backend runs too, register themselves as they load.
+import "../js/index.js";
+import { poolFromOptions } from "../js/threads/pool.js";
+import { WasmDevice } from "./device.js";
+
+// A module whose one function returns a 128-bit SIMD constant: where it compiles, the runtime
+// has WebAssembly SIMD, and allows compiling WebAssembly (a Content Security Policy without
+// 'wasm-unsafe-eval' does not).
+const SIMD_PROBE = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    // Types: () -> v128.
+    0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7b,
+    // Functions: one, of type 0.
+    0x03, 0x02, 0x01, 0x00,
+    // Code: no locals, v128.const of 16 zero bytes, end.
+    0x0a, 0x16, 0x01, 0x14, 0x00, 0xfd, 0x0c, ...new Array(16).fill(0), 0x0b
+]);
+
+let available = null;
+
+export default {
+    "name": "wasm",
+    "interfaceVersion": 1,
+    // Not picked by "auto" yet: until its kernels of its own come, it is no faster than "js".
+    "auto": false,
+    async isAvailable() {
+        if (available === null) {
+            try {
+                available = typeof WebAssembly === "object" && WebAssembly.validate(SIMD_PROBE) && new WebAssembly.Module(SIMD_PROBE) instanceof WebAssembly.Module;
+            } catch {
+                available = false;
+            }
+        }
+        return available;
+    },
+    /**
+     * - options: { threads }: how many threads compute the device's steps (default 1), as on
+     *   "js". With more than one, the device's memory is shared memory.
+     */
+    async createDevice({ resource, options }) {
+        const pool = await poolFromOptions(options, "wasm");
+        try {
+            return new WasmDevice(resource, pool);
+        } catch (error) {
+            pool?.destroy();
+            throw error;
+        }
+    }
+};
+
+// Every op runs on the "js" kernels, and fused element-wise groups on the "js" generator, until
+// the backend has faster kernels of its own.
+inheritKernels("wasm", "js");

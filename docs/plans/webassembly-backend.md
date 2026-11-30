@@ -1,6 +1,6 @@
 # Plan: WebAssembly backend ("wasm")
 
-**Status:** proposed. The experiments behind it are done; nothing is implemented.
+**Status:** phase 1 of 6 implemented (2026-11-30): the backend, its memory and its variables, running every op on the `"js"` kernels; see [Phases](#phases). How modules are written is decided (see [Kernels](#kernels)).
 **Date:** 2026-11-30
 
 ## Goal
@@ -77,9 +77,12 @@ Measured on 2026-11-30 in WSL on an Intel Core i7-12700KF (8 performance and 4 e
 - **Dtypes:** float32 and float64, the dtypes of training. Every other dtype uses the `"js"` kernel, on the same memory.
 - **SIMD with double sums:** blocks of 4 rows by 8 columns of `f64x2` sums, products added in the reference's order. Summing in float32 (`f32x4`) would do twice the work per instruction but would not give the reference's results, so it is not offered; a precision policy could allow it later (see [Precision optimization](core-architecture.md#precision-optimization)).
 - **Borders:** a convolution skips the taps that fall outside the image, as the reference does (adding zero times an infinite weight would give NaN). Blocks of pixels inside the image take a fast path; blocks at the border sum each pixel's valid taps on their own.
-- **Writing the modules:** the experiments generated WebAssembly text for each block size and assembled it with `wabt`. The backend should not need a text assembler at run time. Two ways, to decide in phase 2:
-  - a small binary emitter in `src/` that writes the few instructions these kernels use, as `emit.js` writes JavaScript, so that kernels can specialize to shapes;
-  - modules assembled when the library is built (`wabt` as a dev dependency), embedded in the bundle as bytes.
+- **Writing the modules** (decided on 2026-11-30): kernels are written as WebAssembly text, as the experiments wrote them, and assembled when the backend needs them by a small assembler in `src/backend/wasm/assembler/`, as `emit.js` writes JavaScript and `wgsl/` writes shaders. It takes the subset of the text format that the kernels use (S-expressions, nested expressions, named locals and labels, the memory import, shared or not) and its table holds only the instructions they use (about 35 kinds in the experiments); anything else is an error that names the instruction and the function. A kernel needing a new instruction adds it to the table. Modules are compiled once per process (cached by their text), on the calling thread, and posted to the pool's workers, which instantiate them over the shared memory. Measured before deciding (Node 26, the experiments' modules): a product module is 1.3 KB and the convolutions' 2.5 KB, compiling takes under 0.1 ms, and shapes as constants instead of parameters gave nothing (1.00× on three product shapes), so a module varies only by block size, dtype, epilogue and shared memory, and shapes are parameters. Not chosen:
+  - modules assembled at build time with `wabt` (5.5 MB as a dev dependency): the tests and browser pages import `src/`, which would then need generated modules committed into it, and phase 5 needs code generated at run time anyway (fused element-wise groups, the optimizer's update);
+  - a JavaScript builder API instead of text: more verbose, and the experiments' generators, whose results were bit for bit, would not port as they are;
+  - C, Rust or AssemblyScript: a native toolchain for every contributor, and a compiler that chooses the order of instructions, which bit-for-bit results depend on.
+
+  Tests pin each instruction's encoding (bytes made once with `wabt` and checked against the specification), validate every kernel variant with `WebAssembly.validate`, and check the errors; `wabt` is not a dependency.
 - **Content Security Policy:** compiling WebAssembly needs `'wasm-unsafe-eval'` where a page restricts it (the JavaScript emitter already needs `'unsafe-eval'`). Without it, `isAvailable()` is false and `"auto"` takes `"js"`.
 
 ### Threads
@@ -115,8 +118,16 @@ End to end, on the same machine as the experiments, every benchmark trains 2.1 t
 
 ## Phases
 
-1. **Device and memory:** the `"wasm"` backend with its memory, the host plan's typed arrays over regions, variables in the memory, and the `"js"` kernels registered for it. Every test that runs on `"js"` runs on `"wasm"` and passes; no kernel is faster yet.
-2. **Products:** WebAssembly SIMD kernels for `matmul`, `matmulTransposed` and `dense`, one thread. Decide how modules are written.
+1. **Device and memory (done, 2026-11-30):** the `"wasm"` backend with its memory, the host plan's typed arrays over regions, variables in the memory, and the `"js"` kernels registered for it. Every test that runs on `"js"` runs on `"wasm"` and passes; no kernel is faster yet.
+   As built:
+   - **The backend** (`src/backend/wasm/`): `isAvailable()` compiles a 43-byte SIMD module (so it is false without SIMD, and under a Content Security Policy without `'wasm-unsafe-eval'`). The option `threads` is read as on `"js"` (`poolFromOptions()` in `backend/js/threads/pool.js`); with more than one, the memory is shared and the `"js"` pool computes on it as it is (`memory.buffer` is a SharedArrayBuffer, so nothing is copied to scratch memory). Not picked by `"auto"` (the module says `auto: false`) until phase 2 makes it faster.
+   - **The memory** (`memory.js`): an arena in one `WebAssembly.Memory` (at most 4 GiB): first fit, freed neighbours merged, regions aligned to 16 bytes. It grows by what is missing, and by at least a quarter of its size, so that a plan that allocates its buffers one by one grows it a few times only. It never shrinks; removing the resource frees it.
+   - **Growth**, the risk named below, is handled by a `generation` that every growth raises: the host plan records the typed arrays it made (with their type and length, since a detached array has lost its length) and makes them again at a run whose generation differs; a variable store does the same per variable; and a run takes the variables' arrays only after the plan is prepared, again if taking them grew the memory. The first version made the arrays again from the old arrays' lengths, which detached arrays report as 0: attention's kernel then failed on its output. `tests/wasm.test.js` grows the memory between the steps of a training step, by its own plans and from outside, and compares every result and variable with the interpreter bit for bit.
+   - **Variables** live in the memory (`MemoryVariableStore`, for a device that says `holdsVariables`); a new value is copied into its region, and `hostData()` gives a copy for saving, which training cannot change under it. `gw.memory()` counts them.
+   - **Kernels:** `inheritKernels("wasm", "js")` in the kernel registry lists every `"js"` kernel for `"wasm"` too, with its own name (`js.matmul.rows` in `model.plan()`), and gives `"wasm"` the `"js"` generator (`js.generated`). Inputs and constants stay where they are (host arrays outside the memory); phase 2 decides whether the plan copies them in or the kernels copy their operands, as the pool does.
+   - **Tests:** `npm run test:wasm` (in CI) runs the whole suite with `"wasm"` as the default CPU backend (`tests/on-wasm.js`), and every test passes on both; `tests/browser.test.js` trains on `"js"` and `"wasm"`, on one thread and three, in Chromium from the bundle, with the same losses.
+   - **Speed** (`npm run bench -- --backend js,wasm`, one thread, median of 3): `mnist` 11.52 and 11.52 ms per step, `cifar10` 197.7 and 199.5, `california-housing` 0.65 and 0.66, with the same accuracy: keeping the variables in the memory, and copying their new values in, costs nothing measurable. `npm run bench:compare` was not run for this phase, which changes no kernel.
+2. **Products:** the assembler (see [Kernels](#kernels)), and WebAssembly SIMD kernels for `matmul`, `matmulTransposed` and `dense`, one thread.
 3. **Convolutions:** `conv2d`, `conv2dBias`, `conv2dTranspose`, `conv2dKernelGradient`, one thread.
 4. **Threads:** the pool of `"js"`, with jobs that run the WebAssembly kernels.
 5. **The next bottlenecks:** pooling, normalization, attention and reductions in WebAssembly (they have threads on `"js"` already), and the optimizer's update (generated code over ranges of elements).
@@ -143,9 +154,10 @@ Each phase ends with `npm run bench:compare` on the CPU, its results added to `t
 - **2026-11-30:** WebAssembly is a backend of its own, `"wasm"`, not kernels inside `"js"`. `"js"` stays plain JavaScript: the reference's twin and the portable fallback.
 - **2026-11-30:** `"wasm"` keeps the interpreter's results bit for bit, as `"js"` does: sums in doubles, in the reference's order.
 - **2026-11-30, later:** threads come to `"js"` first, not with `"wasm"`: a pool of worker threads on shared memory, set with the resource option `threads` (default 1). `"js"` stays plain JavaScript; `"wasm"` will use the same pool.
+- **2026-11-30, later still:** modules are written as WebAssembly text and assembled at run time by a small assembler in `src/`, which takes only what the kernels use; not at build time, not through a builder API, not from another language (see [Kernels](#kernels)).
 
 ## Open questions
 
-1. Writing the modules: a binary emitter in `src/`, or modules assembled at build time.
+1. ~~Writing the modules~~: decided on 2026-11-30, see [Decisions](#decisions).
 2. Whether the work that `"webgpu"` places on the host should use `"wasm"` kernels.
 3. Whether steps that return Promises (phase 6) are worth it, or whether applications should run GradWeaver in a worker.

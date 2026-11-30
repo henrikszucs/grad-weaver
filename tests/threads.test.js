@@ -11,21 +11,21 @@ import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
-import { assertSameValues, newGraph } from "./helpers.js";
+import { assertSameValues, CPU, newGraph } from "./helpers.js";
 
 const { Dataset } = gw.data;
 const { Input, Conv2D, Flatten, Dense } = gw.layers;
 const { HeNormal } = gw.initializers;
 
 // Three threads: an odd number, so that the units do not split evenly.
-const device = await js.createDevice({ "resource": "threads-test", "options": { "threads": 3 } });
+const device = await CPU.module.createDevice({ "resource": "threads-test", "options": { "threads": 3 } });
 
 // Runs the fetches with the interpreter and on the device, and checks every result bit for bit,
 // and that the device's workers computed some of them.
 function runBoth(graph, fetches, feeds) {
     const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, { dtype })]));
     const expected = run(graph, { "feeds": tensors, fetches });
-    const executable = new Executable(graph, { fetches }, { "backend": "js", device });
+    const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device });
     const { jobs, workerChunks } = device.pool;
     const actual = executable.run({ "feeds": tensors });
     assert.ok(device.pool.jobs > jobs, "the threads ran");

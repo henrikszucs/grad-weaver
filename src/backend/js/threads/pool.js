@@ -1,4 +1,4 @@
-// The worker threads of a "js" device (device.js), which share its heaviest kernels' work: workers
+// The worker threads of a CPU device ("js", "wasm"), which share its heaviest kernels' work: workers
 // on shared memory (SharedArrayBuffer), synchronized with Atomics, so that steps stay synchronous.
 // A job (jobs.js) is posted to every worker; then the calling thread and the workers take chunks
 // of its units from a shared counter, so that slower cores take fewer, until none are left, and
@@ -19,7 +19,19 @@ function canBlock() {
     }
 }
 
-/** Why this runtime cannot run a "js" device on several threads, or null if it can. */
+/**
+ * The pool of a CPU device from its resource options, `{ threads }` (a whole number, default 1),
+ * or null for one thread. `backend` names the device's backend in errors.
+ */
+export async function poolFromOptions(options, backend) {
+    const threads = options?.threads ?? 1;
+    if (!Number.isInteger(threads) || threads < 1) {
+        throw new TypeError(`The "threads" option of the "${backend}" backend must be a whole number of at least 1, not ${JSON.stringify(threads)}.`);
+    }
+    return threads > 1 ? ThreadPool.create(threads - 1, backend) : null;
+}
+
+/** Why this runtime cannot run a CPU device on several threads, or null if it can. */
 export function whyNoThreads() {
     if (typeof SharedArrayBuffer !== "function" || globalThis.crossOriginIsolated === false) {
         return "SharedArrayBuffer, which a browser gives only to pages that are cross-origin isolated (by the Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers)";
@@ -51,13 +63,15 @@ async function spawn(control) {
     const worker = new Worker(url, { "type": "module", "name": WEB_NAME });
     await new Promise((resolve, reject) => {
         worker.addEventListener("message", resolve, { "once": true });
-        worker.addEventListener("error", (event) => reject(new Error(`A thread of the "js" backend did not start: ${event.message}`)), { "once": true });
+        worker.addEventListener("error", (event) => reject(new Error(`A thread of the CPU backend did not start: ${event.message}`)), { "once": true });
         worker.postMessage({ control });
     });
     return { "post": (message) => worker.postMessage(message), "end": () => worker.terminate() };
 }
 
 export class ThreadPool {
+    // The device's backend, for errors.
+    #backend;
     #workers;
     #control;
     #blocking = canBlock();
@@ -68,18 +82,22 @@ export class ThreadPool {
     #jobs = 0;
     #workerChunks = 0;
 
-    /** A pool of `count` workers: with the calling thread, count + 1 threads. */
-    static async create(count) {
+    /**
+     * A pool of `count` workers: with the calling thread, count + 1 threads. `backend` names the
+     * device's backend in errors.
+     */
+    static async create(count, backend = "js") {
         const reason = whyNoThreads();
         if (reason !== null) {
-            throw new Error(`More than one thread of the "js" backend needs ${reason}.`);
+            throw new Error(`More than one thread of the "${backend}" backend needs ${reason}.`);
         }
         const control = new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT);
         const workers = await Promise.all(Array.from({ "length": count }, () => spawn(control)));
-        return new ThreadPool(workers, new Int32Array(control));
+        return new ThreadPool(workers, new Int32Array(control), backend);
     }
 
-    constructor(workers, control) {
+    constructor(workers, control, backend = "js") {
+        this.#backend = backend;
         this.#workers = workers;
         this.#control = control;
     }
@@ -135,7 +153,7 @@ export class ThreadPool {
         }
         this.#workerChunks += Atomics.load(control, WORKED);
         if (failure === null && Atomics.load(control, FAILED) !== 0) {
-            failure = new Error(`A thread of the "js" backend failed in a ${kind} job.`);
+            failure = new Error(`A thread of the "${this.#backend}" backend failed in a ${kind} job.`);
         }
         if (failure === null && copies.has(output)) {
             output.set(copies.get(output));

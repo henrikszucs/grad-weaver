@@ -31,7 +31,7 @@ import { Sides } from "./sides.js";
  * take effect (none unless they are listed; the interpreter's default is all of the graph's).
  *
  * Devices come in two kinds:
- * - Devices whose memory is host memory ("js"). Kernels run when they are called, and run()
+ * - Devices whose memory is host memory ("js", "wasm"). Kernels run when they are called, and run()
  *   returns its results at once. They are the interpreter's results, value for value (see the
  *   note on NaN in compiler/program/index.js). See host-plan.js.
  * - Devices with memory of their own (a GPU). Each instruction runs on the device or on the
@@ -120,7 +120,7 @@ export class Executable {
         this.#requireInputs(feeds);
         const outside = outsideValues(this.#program, feeds, variables);
         const plan = this.#plans.prepare(batchSize(this.#graph, feeds));
-        return runHostPlan(plan, this.#program, outside, variables);
+        return runHostPlan(plan, this.#program, outside, variables, this.#device);
     }
 
     /**

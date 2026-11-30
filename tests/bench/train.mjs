@@ -10,7 +10,7 @@
 //   npm run bench -- --backend webgpu       only these backends (comma-separated)
 //   npm run bench -- --steps 300            steps per benchmark (default 100)
 //   npm run bench -- --runs 3               timed passes over the steps; their median counts
-//   npm run bench -- --threads 8            threads of the "js" backend (default 1)
+//   npm run bench -- --threads 8            threads of the CPU backends, "js" and "wasm" (default 1)
 //   npm run bench -- --json results.json    also writes the results as JSON
 //
 // It runs the built library (dist/), as users get it. The datasets come from datasets/, which
@@ -23,7 +23,8 @@ import { isDownloaded } from "../../datasets/index.mjs";
 import { measure } from "./gradweaver.mjs";
 import { BENCHMARKS, describeResult, samplesOf, WARMUP } from "./workloads.mjs";
 
-const BACKENDS = ["js", "webgpu"];
+const BACKENDS = ["js", "wasm", "webgpu"];
+const CPU = new Set(["js", "wasm"]);
 
 function parseOptions(args) {
     /** @type {{ names: string[], backends: string[] | null, steps: number, runs: number, threads: number, json: string | null }} */
@@ -92,14 +93,14 @@ for (const name of names) {
     }
     const samples = await samplesOf(benchmark);
     for (const backend of backends) {
-        const resource = await gw.backend.addResource({ backend, ...(backend === "js" ? { "options": { "threads": options.threads } } : {}) });
+        const resource = await gw.backend.addResource({ backend, ...(CPU.has(backend) ? { "options": { "threads": options.threads } } : {}) });
         try {
             const measured = await measure(gw, benchmark, samples, resource, options);
-            const threads = backend === "js" ? { "threads": options.threads } : {};
+            const threads = CPU.has(backend) ? { "threads": options.threads } : {};
             results.push({ "benchmark": name, backend, ...threads, "steps": options.steps, ...measured });
             console.log(line([
                 name,
-                backend === "js" && options.threads > 1 ? `js (${options.threads} threads)` : backend,
+                CPU.has(backend) && options.threads > 1 ? `${backend} (${options.threads} threads)` : backend,
                 measured.msPerStep.toFixed(2),
                 Math.round(measured.samplesPerSecond).toLocaleString("en"),
                 `${(measured.peakMemory / 1048576).toFixed(1)} MB`,

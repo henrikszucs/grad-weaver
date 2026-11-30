@@ -10,6 +10,17 @@ const registry = new Map();
 const names = new Set();
 // backend -> its kernel generator
 const generators = new Map();
+// backend -> the backend whose kernels and generator it uses too (see inheritKernels())
+const inherited = new Map();
+
+/**
+ * Lets `backend` use every kernel of `from`, and its kernel generator where it has none of its
+ * own: a backend whose memory is host memory ("wasm") runs the "js" kernels on it as they are,
+ * and adds kernels of its own where they are faster. The kernels keep their names.
+ */
+export function inheritKernels(backend, from) {
+    inherited.set(backend, from);
+}
 
 /**
  * Registers the kernel generator of a backend: what turns a fused group of element-wise
@@ -27,12 +38,13 @@ export function registerGenerator(backend, generator) {
             throw new TypeError(`The kernel generator of backend "${backend}" needs a ${method}() function.`);
         }
     }
-    generators.set(backend, generator);
+    generators.set(backend, { ...generator, backend });
 }
 
-// The kernel generator of a backend, or null if it has none.
+// The kernel generator of a backend, or of the backend it inherits from, or null if neither has
+// one. Its `backend` is where it was registered, which names its kernels ("js.generated").
 export function getGenerator(backend) {
-    return generators.get(backend) ?? null;
+    return generators.get(backend) ?? (inherited.has(backend) ? getGenerator(inherited.get(backend)) : null);
 }
 
 // A dtype entry of a kernel: what it takes as stored, and what it calculates and sums in.
@@ -114,12 +126,11 @@ export function registerKernel(definition) {
     return kernel;
 }
 
+// The kernels of a backend (for one op, or all), with those it inherits (see inheritKernels()).
 export function listKernels(backend, op) {
     const byOp = registry.get(backend);
-    if (!byOp) {
-        return [];
-    }
-    return op === undefined ? [...byOp.values()].flat() : (byOp.get(op) ?? []);
+    const own = byOp === undefined ? [] : (op === undefined ? [...byOp.values()].flat() : (byOp.get(op) ?? []));
+    return inherited.has(backend) ? [...own, ...listKernels(inherited.get(backend), op)] : own;
 }
 
 // The native dtype of each host array, for kernels that calculate in a dtype's host array.

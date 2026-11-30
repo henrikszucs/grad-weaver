@@ -38,6 +38,9 @@ jobs:
               continue-on-error: true
             # Builds first ("pretest"): tests/dist.test.js runs against the bundles.
             - run: npm test
+            # Every test again with "wasm" as the CPU backend (tests/on-wasm.js), which must give
+            # the "js" results bit for bit.
+            - run: npm run test:wasm
             # dist/ is committed, and should be what the sources build to. Without a lockfile, a
             # newer Rollup or UglifyJS can change the output too, so this warns instead of failing.
             - run: git diff --quiet -- dist/ || echo "::warning::dist/ differs from a fresh build of the sources. Run npm run build and commit dist/."

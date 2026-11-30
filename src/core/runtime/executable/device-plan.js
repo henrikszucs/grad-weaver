@@ -143,7 +143,7 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
             const kernel = generator.emit(aliases.size > 0 ? { ...unit, aliases } : unit, values, host.map((record) => record.shape), device);
             steps.push(generatedStep(kernel, unit.inputs.map((input) => records[input]), unit.outputs.map((output) => records[output])));
             const dtype = values[unit.members.at(-1).output].dtype;
-            description.push(describe(unit, layer, `${backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
+            description.push(describe(unit, layer, `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
         } else {
             const output = unit.output;
             pool.take(output);

@@ -133,7 +133,7 @@ A model trains and runs on a *resource*: a device of one backend, added by name 
 | Backend | Speed | Hardware | Technology | Runs in | State |
 | --- | --- | --- | --- | --- | --- |
 | `"js"` | ★ (1 thread), ★★ (8 threads) | CPU | JavaScript, on one thread or several (`"options": { "threads": n }`) | Everywhere (several threads: Node.js, Deno, Bun, and cross-origin isolated pages) | **Implemented.** The default, and the reference: its results are bit for bit those of the interpreter, for any number of threads |
-| `"wasm"` | ★★★ (expected) | CPU | WebAssembly SIMD, on one thread or several | Everywhere | Planned ([plan](docs/plans/webassembly-backend.md)) |
+| `"wasm"` | ★ (today), ★★★ (expected) | CPU | WebAssembly SIMD, on one thread or several (`"options": { "threads": n }`) | Everywhere with WebAssembly SIMD | **Started** ([plan](docs/plans/webassembly-backend.md)): keeps everything in a WebAssembly memory and runs every op, with the results of `"js"`, but on the `"js"` kernels, so it is no faster yet; `"auto"` does not pick it until it is |
 | `"webgl"` | ★★ (expected) | GPU | WebGL 1 | Browsers without WebGPU or WebGL 2 (older devices) | Planned ([plan](docs/plans/desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends)) |
 | `"webgl2"` | ★★★ (expected) | GPU | WebGL 2 | Browsers without WebGPU | Planned ([plan](docs/plans/desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends)) |
 | `"webgpu"` | ★★★★ | GPU | WebGPU, WGSL shaders | Browsers with WebGPU; Node.js with the `webgpu` package (Dawn, on Direct3D 12, Vulkan or Metal); Deno | **Implemented.** Training and inference |
