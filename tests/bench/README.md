@@ -87,6 +87,7 @@ The CPU is slow for the larger models: single-threaded JavaScript (GradWeaver's 
 ```sh
 npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
 npm run bench:compare -- --devices cpu --steps 30 --runs 1 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-wsl-cpu-blocks.json
+npm run bench:compare -- --devices cpu --steps 30 --runs 1 --frameworks gradweaver --threads 8 --baseline tests/bench/baselines/2026-11-30-wsl-cpu-8-threads.json
 ```
 
 **The machine:**
@@ -178,4 +179,21 @@ GradWeaver's CPU backend is 2 to 5% slower than on Windows on every benchmark. I
 | `california-housing` | 1.41 | 0.68 | 2.1× | 0.36 |
 | `shakespeare` | 1,898 | 861 | 2.2× | 52.8 |
 
-Every benchmark reaches the same accuracy (or error) as before. GradWeaver's products and convolutions now run at 5.2 to 5.7 GFLOP/s, about what scalar JavaScript reaches; it is 10 to 17 times slower than PyTorch on one thread, and 2 times on `california-housing`. Faster CPU training needs vector instructions and threads, which the planned `"wasm"` backend brings ([its plan](../../docs/plans/webassembly-backend.md)).
+Every benchmark reaches the same accuracy (or error) as before. GradWeaver's products and convolutions now run at 5.2 to 5.7 GFLOP/s, about what scalar JavaScript reaches; it is 10 to 17 times slower than PyTorch on one thread, and 2 times on `california-housing`. Faster CPU training needs vector instructions, which the planned `"wasm"` backend brings ([its plan](../../docs/plans/webassembly-backend.md)), and threads, which came next (below).
+
+### In WSL, on 8 threads, 2026-11-30
+
+`2026-11-30-wsl-cpu-8-threads.json`, from `--devices cpu --frameworks gradweaver --steps 30 --runs 1 --threads 8`: GradWeaver alone, at commit `33ad48d`, its `"js"` backend on 8 threads (the resource option `threads`). The same machine and settings as the baselines above; the 1-thread column is `2026-11-30-wsl-cpu-blocks.json`, and PyTorch's are from `2026-11-30-wsl-cpu.json`. Milliseconds per training step.
+
+| Benchmark | GradWeaver, 1 thread | GradWeaver, 8 threads | Speed | PyTorch (1 thread) | PyTorch (10 threads) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 11.2 | 3.90 | 2.9× | 1.10 | 0.67 |
+| `mnist-cnn` | 766 | 204 | 3.7× | 58.8 | 17.1 |
+| `fashion-mnist` | 11.5 | 4.12 | 2.8× | 0.94 | 0.62 |
+| `cifar10` | 202 | 51.5 | 3.9× | 12.4 | 5.80 |
+| `cifar10-cnn` | 1,345 | 330 | 4.1× | 77.3 | 26.2 |
+| `cifar100` | 199 | 52.3 | 3.8× | 12.2 | 6.19 |
+| `california-housing` | 0.68 | 0.76 | 0.9× | 0.36 | 0.73 |
+| `shakespeare` | 861 | 484 | 1.8× | 52.8 | 16.4 |
+
+Every benchmark reaches the same result as on one thread. The threads share the products and convolutions; the rest of a step (attention, normalization, pooling, the optimizer's update) is not shared yet, which is why `shakespeare` gains least, and `california-housing`'s products are below the 2^20 multiply-adds that threads take. On 8 threads GradWeaver is 3.5 to 4.3 times slower than PyTorch on one thread on the Dense and convolutional networks (9 times on `shakespeare`), and 6 to 13 times slower than PyTorch on its 10 threads.
