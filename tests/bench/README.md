@@ -87,4 +87,48 @@ The CPU is slow for the larger models: single-threaded JavaScript (GradWeaver's 
 
 ## Baselines
 
-`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on. They are the reference that later work is measured against (`--baseline`).
+`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline:
+
+```sh
+npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
+```
+
+**The machine:**
+- Windows 11, Intel Core i7-12700KF (12 cores, 20 threads), NVIDIA GeForce RTX 3090 (driver 621.01)
+- WebGPU through Dawn on D3D12 (the `webgpu` package 0.6.2), Node 26.13
+
+**The libraries:** GradWeaver at commit `b28ed13`, PyTorch 2.14.1 (CUDA 13.0), TensorFlow 2.22.0-rc1 with Keras 3.16, TensorFlow.js 4.22.0.
+
+### On the GPU, 2026-11-30
+
+`2026-11-30-gpu.json`, from `--devices gpu --runs 5`: 100 steps, the median of 5 timed passes. Milliseconds per training step; in brackets, the speed against GradWeaver's.
+
+| Benchmark | GradWeaver | PyTorch (CUDA) | TensorFlow.js (WebGPU) |
+| --- | ---: | ---: | ---: |
+| `mnist` | 0.59 | 1.09 (0.54×) | 4.95 (0.12×) |
+| `mnist-cnn` | 1.01 | 1.42 (0.71×) | 39.0 (0.03×) |
+| `fashion-mnist` | 0.56 | 1.23 (0.45×) | 4.77 (0.12×) |
+| `cifar10` | 1.08 | 1.49 (0.72×) | 6.27 (0.17×) |
+| `cifar10-cnn` | 1.71 | 1.92 (0.89×) | 53.5 (0.03×) |
+| `cifar100` | 1.11 | 1.30 (0.85×) | 6.29 (0.18×) |
+| `california-housing` | 0.38 | 1.43 (0.26×) | 5.96 (0.06×) |
+| `shakespeare` | 2.71 | 4.04 (0.67×) | — |
+
+These models are small. A step's arithmetic takes a fraction of a millisecond on this GPU, so what counts is each framework's cost per operation: eager PyTorch launches every operation from Python, while GradWeaver runs a compiled step. Large models, where the GPU's arithmetic decides, are not among the benchmarks yet. There, PyTorch's cuBLAS and cuDNN would likely lead. TensorFlow.js on the same WebGPU is 6 to 39 times slower than GradWeaver.
+
+### On the CPU, 2026-11-30
+
+`2026-11-30-cpu.json`, from `--devices cpu --steps 30 --runs 1`: 30 steps, one timed pass. Milliseconds per training step.
+
+| Benchmark | GradWeaver (1 thread) | PyTorch (12 threads) | PyTorch (1 thread) | TensorFlow (20 threads) | TensorFlow (1 thread) | TensorFlow.js (1 thread) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 27.1 | 0.77 | 1.09 | 3.19 | 3.03 | 59.5 |
+| `mnist-cnn` | 1,591 | 15.8 | 62.9 | 10.1 | 29.4 | — |
+| `fashion-mnist` | 26.3 | 0.64 | 1.00 | 3.16 | 3.05 | 59.1 |
+| `cifar10` | 409 | 4.69 | 11.2 | 7.66 | 14.0 | 949 |
+| `cifar10-cnn` | 3,687 | 24.5 | 88.3 | 14.4 | 51.1 | — |
+| `cifar100` | 420 | 4.35 | 11.3 | 7.95 | 14.2 | 971 |
+| `california-housing` | 1.35 | 0.49 | 0.46 | 2.35 | 2.33 | 3.26 |
+| `shakespeare` | 1,845 | 17.0 | 54.4 | 22.3 | 54.4 | — |
+
+GradWeaver's CPU backend is single-threaded JavaScript. It is 25 to 42 times slower than PyTorch on one thread, whose kernels are vectorized native code, except on `california-housing`, the smallest model, where it is 3 times slower. It is 2.2 to 2.4 times as fast as TensorFlow.js's CPU backend, also single-threaded JavaScript.
