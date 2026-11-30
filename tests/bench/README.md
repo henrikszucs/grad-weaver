@@ -1,0 +1,90 @@
+# Benchmarks
+
+How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and TensorFlow.js. `npm test` does not run these: they take minutes, and their numbers depend on the machine.
+
+| Script | What it measures |
+| --- | --- |
+| `train.mjs` (`npm run bench`) | GradWeaver's training speed on every backend this machine has |
+| `compare.mjs` (`npm run bench:compare`) | the same models trained in GradWeaver, PyTorch, TensorFlow and TensorFlow.js |
+| `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
+
+## The benchmarks
+
+`workloads.mjs` defines them, as data, so that every framework builds the same model. They stay as they are, so that timings can be compared over time; a new benchmark is added, not changed.
+
+| Benchmark | Model | Batch |
+| --- | --- | --- |
+| `mnist`, `fashion-mnist` | Dense 784 → 128 (relu) → 10 | 128 |
+| `mnist-cnn` | two 3 × 3 convolutions (32, 64 filters, relu, each with 2 × 2 max pooling), Dense 64 → 10 | 128 |
+| `cifar10`, `cifar100` | Dense 3072 → 512 → 256 (relu) → 10 or 100 | 128 |
+| `cifar10-cnn` | three 3 × 3 convolutions (32, 64, 64 filters), Dense 64 → 10 | 128 |
+| `california-housing` | Dense 8 → 64 → 64 → 1, mean squared error | 64 |
+| `shakespeare` | the [Shakespeare tutorial](../../examples/nlp/shakespeare/)'s Transformer: 64 characters, width 64, 2 blocks of causal attention (4 heads), AdamW | 64 |
+
+The others train with Adam (learning rate 0.001) and softmax cross-entropy.
+
+## A fair comparison
+
+`compare.mjs` writes each benchmark's samples into a temporary folder and runs every framework in a process of its own on them:
+
+- **The same model**: the same layers and GradWeaver's initializers:
+  - He-normal Dense and convolution kernels, untruncated
+  - Glorot for each attention projection, as a matrix of its own
+  - embeddings uniform in [-0.05, 0.05]
+  - zero biases
+
+  Also its epsilons and optimizer settings, and its targets: one-hot rows for classes, class numbers for the Transformer's characters.
+- **The same arithmetic**: float32 everywhere; on an NVIDIA GPU, TF32 is turned off.
+- **The same work**: the same samples, batch size and number of steps (default 100).
+- **The same timing**: the first 10 steps compile and are not timed. Then the other steps are timed, `--runs` times over (default 3), and the median counts. Each timed pass ends once the device has finished.
+- **Each framework as it is usually used**:
+  - PyTorch runs eagerly (no `torch.compile`), with `cudnn.benchmark` on, as training scripts with fixed shapes usually set it. Each pass gathers its shuffled samples into pinned memory, allocated once before the timing, and each batch goes to the GPU without waiting, as a `DataLoader` with `pin_memory` does.
+  - Keras (TensorFlow) trains with `model.fit()`, without XLA (`jit_compile=False`), as PyTorch runs eagerly.
+  - TensorFlow.js trains with `model.fit()`.
+  - GradWeaver trains with `model.fit()` on a `Dataset`, from `dist/`.
+- **The CPU with one thread too**: GradWeaver's `"js"` backend and TensorFlow.js's CPU backend run on one thread. PyTorch and TensorFlow run once with all their threads and once with one. TensorFlow's one-thread run gets a process of its own, because its threads cannot change once it has started.
+
+A GPU is compared with GPUs, the CPU with CPUs. The `×` column is a framework's speed against GradWeaver's on the same kind of device: 2.00 means twice as fast as GradWeaver, 0.50 half as fast. The accuracy column shows that every framework really trained the same model.
+
+Not measured:
+
+- **TensorFlow.js on the Transformer**: its Layers API has no MultiHeadAttention.
+- **TensorFlow.js's CPU backend on the convolutional networks**: it takes over a minute per step of `cifar10-cnn`.
+
+## Setting up the other frameworks
+
+They are not dependencies of GradWeaver. A framework that is missing is reported, not measured.
+
+**PyTorch and TensorFlow** run in the Python that `GRADWEAVER_PYTHON` names (default `python`). For a GPU, PyTorch needs its CUDA build. TensorFlow has no GPU on native Windows since version 2.11 (on Linux, `tensorflow[and-cuda]` has one). On Windows:
+
+```sh
+python -m venv <folder>
+<folder>/Scripts/pip install --index-url https://download.pytorch.org/whl/cu130 torch
+<folder>/Scripts/pip install tensorflow
+```
+
+Then set `GRADWEAVER_PYTHON` to `<folder>/Scripts/python.exe` (elsewhere, `bin/` instead of `Scripts/`).
+
+**TensorFlow.js** is installed next to GradWeaver's own packages, without changing `package.json`. Its WebGPU backend runs in Node through the `webgpu` package, as GradWeaver's does. Its Layers API has no MultiHeadAttention, so it does not run `shakespeare`.
+
+```sh
+npm install --no-save @tensorflow/tfjs @tensorflow/tfjs-backend-webgpu
+```
+
+## Running
+
+```sh
+npm run bench:compare                                     # every benchmark, framework and device
+npm run bench:compare -- mnist shakespeare                # only these benchmarks
+npm run bench:compare -- --devices gpu                    # only GPUs (gpu, cpu)
+npm run bench:compare -- --frameworks gradweaver,pytorch  # only these (gradweaver, pytorch, tensorflow, tfjs)
+npm run bench:compare -- --steps 200 --runs 5             # more steps, more timed passes
+npm run bench:compare -- --json results.json              # also writes the results
+npm run bench:compare -- --baseline baselines/<file>      # shows each result's change since that file
+```
+
+The CPU is slow for the larger models: single-threaded JavaScript (GradWeaver's `"js"` backend and TensorFlow.js's CPU backend) takes seconds per step of `cifar10-cnn`. So measure the CPU with fewer steps, for example `--devices cpu --steps 30 --runs 1`.
+
+## Baselines
+
+`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on. They are the reference that later work is measured against (`--baseline`).
