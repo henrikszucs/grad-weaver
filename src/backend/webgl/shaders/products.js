@@ -1,28 +1,41 @@
 // The matrix product and the reductions on WebGL: each pixel computes one result element, a sum
 // (or the largest value) over a loop of constant length, in the type its dtype is calculated in,
 // rounded to the dtype once (glsl/values.js). WebGL has no shared memory, so there are no tiles;
-// the GPU's texture cache serves the rows and columns that neighbouring pixels share.
+// the GPU's texture cache serves the rows and columns that neighbouring pixels share. A Dense
+// layer as one op (dense, ops/rewrites.js) is the product with its bias and activation.
 
-import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
 import { productLayout } from "../../../ops/definitions/linalg.js";
-import { stridesOf } from "../../../ops/reference/util.js";
-import { Glsl, inputsOf, maxOf, offset, round, smallestOf, widen, ZERO } from "../glsl/index.js";
+import { Glsl, inputsOf, maxOf, round, smallestOf, widen, ZERO } from "../glsl/index.js";
+import { groupLayout } from "./groups.js";
 
 /**
  * The sum of products of a product kernel (matmul, the convolutions), in the type its result's
  * dtype is calculated in: `start` declares it, `add(a, b)` is the line that adds the product of
- * two reads of its inputs (each widened to that type), and `result` is the result for source(),
- * rounded to the dtype. Integer sums wrap in GLSL ES 3.00, as the host's do.
+ * two reads of its inputs (each widened to that type), `end` the lines after the loop, and
+ * `result` is the result for source(), rounded to the dtype. Integer sums wrap in GLSL ES 3.00,
+ * as the host's do. With a third input (dense, conv2dBias), the bias of the result's `unit` (the
+ * index of its last axis) is added and rounded, then the activation applied, which keeps NaN as
+ * relu does.
  */
-export function productSum(glsl, node) {
+export function productSum(glsl, node, unit) {
     const { dtype } = node.output;
     const type = glsl.computeOf(dtype);
-    const [left, right] = node.inputs;
+    const [left, right, bias] = node.inputs;
     const [leftType, rightType] = [left, right].map((input) => glsl.computeOf(input.dtype));
+    const end = [];
+    let value = round(glsl, "sum", dtype);
+    if (bias) {
+        end.push(`${type} biased = ${round(glsl, `${value} + ${widen(glsl, `input2_at(${unit})`, bias.dtype, type)}`, dtype)};`);
+        if (node.attrs.activation === "relu") {
+            end.push(`biased = biased < ${ZERO[type]} ? ${ZERO[type]} : biased;`);
+        }
+        value = "biased";
+    }
     return {
         "start": `${type} sum = ${ZERO[type]};`,
         "add": (a, b) => `{ ${leftType} a = ${a}; ${rightType} b = ${b}; sum += ${widen(glsl, "a", left.dtype, type)} * ${widen(glsl, "b", right.dtype, type)}; }`,
-        "result": { "value": round(glsl, "sum", dtype), dtype }
+        end,
+        "result": { value, dtype }
     };
 }
 
@@ -33,7 +46,7 @@ export function matmulShader(node, target) {
     const [a, b] = node.inputs;
     const { "count": products, "rows": M, "inner": K, "columns": N, batched } = productLayout(a.shape, b.shape);
     const index = glsl.index;
-    const sum = productSum(glsl, node);
+    const sum = productSum(glsl, node, "n");
     const body = [
         `${index} p = ${products === 1 ? glsl.literal(0) : glsl.div("i", M * N)};`,
         `${index} m = ${glsl.mod(glsl.div("i", N), M)};`,
@@ -43,7 +56,8 @@ export function matmulShader(node, target) {
         sum.start,
         `${glsl.loop("k", K)} {`,
         `    ${sum.add("input0_at(aStart + k)", glsl.code`input1_at(bStart + k * ${N})`)}`,
-        "}"
+        "}",
+        ...sum.end
     ];
     return glsl.source({ "inputs": inputsOf(node), "count": products * M * N, body, "results": [sum.result] });
 }
@@ -55,17 +69,11 @@ export function reduceShader(node, target) {
     const [x] = node.inputs;
     const { dtype } = node.output;
     const type = glsl.computeOf(dtype);
-    const reduced = new Set(normalizeAxes(node.attrs.axes, x.shape.length));
-    const strides = stridesOf(x.shape);
-    const keptAxes = x.shape.map((_, axis) => axis).filter((axis) => !reduced.has(axis));
-    const reducedAxes = [...reduced];
-    const keptShape = keptAxes.map((axis) => x.shape[axis]);
-    const reducedShape = reducedAxes.map((axis) => x.shape[axis]);
-    const count = sizeOf(reducedShape);
-    const index = glsl.index;
+    const groups = groupLayout(glsl, x.shape, node.attrs.axes);
+    const count = groups.size;
     const xType = glsl.computeOf(x.dtype);
-    const read = (element) => `input0_at(base + ${offset(glsl, element, reducedShape, reducedAxes.map((axis) => strides[axis]))})`;
-    const body = [`${index} base = ${offset(glsl, "i", keptShape, keptAxes.map((axis) => strides[axis]))};`];
+    const read = (element) => `input0_at(base + ${groups.element(element)})`;
+    const body = [`${glsl.index} base = ${groups.base("i")};`];
     const each = [`    ${xType} x = ${read("r")};`];
     if (node.op === "reduceMax") {
         // From the first element (taking it twice changes nothing), or the smallest value for none.
@@ -84,5 +92,5 @@ export function reduceShader(node, target) {
         // A mean of nothing is 0 / 0, NaN, as on the host.
         body.push(count === 0 ? `result = ${glsl.use("notANumber")}();` : `result = result / ${count}.0;`);
     }
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(keptShape), body, "results": [{ "value": round(glsl, "result", dtype), dtype }] });
+    return glsl.source({ "inputs": inputsOf(node), "count": groups.groups, body, "results": [{ "value": round(glsl, "result", dtype), dtype }] });
 }

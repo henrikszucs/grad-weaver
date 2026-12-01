@@ -1,6 +1,6 @@
-// What turns shaders into kernels of the WebGL backends: a kernel that draws one fragment shader,
-// and the generator's kernel of a fused element-wise group. Kernels draw at once, in order; the
-// device's submit() checks the work and resolves its reads.
+// What turns shaders into kernels of the WebGL backends: a kernel that draws fragment shaders in
+// turn, one that draws one, and the generator's kernel of a fused element-wise group. Kernels
+// draw at once, in order; the device's submit() checks the work and resolves its reads.
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { supports } from "../dtypes.js";
@@ -10,12 +10,15 @@ import { elementwiseShaders } from "../glsl/index.js";
 export const VERSIONS = { "webgl2": 2, "webgl": 1 };
 
 /**
- * A kernel of `op` on a WebGL backend that draws one fragment shader, which reads the node's
- * inputs: `shader(node, target)` returns its source.
+ * A kernel of `op` on a WebGL backend that draws several fragment shaders in turn.
+ * `build(node, target)` returns { passes: [{ source, inputs, output }], scratch }: each pass reads
+ * the textures named in `inputs` (indices of the node's inputs, or "scratch") as its samplers
+ * input0, input1, ..., and draws into `output`, "result" or "scratch"; `scratch` is how many
+ * float32 values the kernel's own texture holds, which the plan allocates (0: none).
  * - dtypes: the dtypes it handles (default: every dtype whose result the backend calculates
  *           exactly, supports() in dtypes.js)
  */
-export function shaderKernel(backend, op, shader, { dtypes = (dtype) => supports(op, dtype, VERSIONS[backend]) } = {}) {
+export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(op, dtype, VERSIONS[backend]) } = {}) {
     return {
         op,
         backend,
@@ -24,12 +27,30 @@ export function shaderKernel(backend, op, shader, { dtypes = (dtype) => supports
             if (sizeOf(node.output.shape) === 0) {
                 return { "run": () => undefined };
             }
-            const program = device.program(shader(node, device.target), node.inputs.length);
+            const { passes, scratch } = build(node, device.target);
+            const prepared = passes.map((pass) => ({ ...pass, "program": device.program(pass.source, pass.inputs.length) }));
             return {
-                "run": (inputs, output) => device.draw(program, inputs.map((input) => input.data), [output.data])
+                "run": (inputs, output, own) => {
+                    const textureOf = (name) => (name === "scratch" ? own : inputs[name].data);
+                    for (const { program, inputs: read, output: written } of prepared) {
+                        device.draw(program, read.map(textureOf), [written === "scratch" ? own : output.data]);
+                    }
+                },
+                "scratch": scratch > 0 ? device.byteLength("float32", scratch) : 0
             };
         }
     };
+}
+
+/**
+ * A kernel of `op` that draws one fragment shader, which reads the node's inputs:
+ * `shader(node, target)` returns its source. Options as passesKernel()'s.
+ */
+export function shaderKernel(backend, op, shader, options) {
+    return passesKernel(backend, op, (node, target) => ({
+        "passes": [{ "source": shader(node, target), "inputs": node.inputs.map((_, index) => index), "output": "result" }],
+        "scratch": 0
+    }), options);
 }
 
 // The kernel generator: the shaders of a fused group of element-wise instructions, each drawing

@@ -146,7 +146,7 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides a
     }
 });
 
-add("composite ops are lowered to their decompositions; bools on the device, int32 on the host of \"webgl\"", async ({ device, backend }) => {
+add("a step of composite ops, bools and a gather stays on the device; int32 on the host of \"webgl\"", async ({ device, backend }) => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 5]);
     const indices = ops.input("indices", [BATCH], "int32");

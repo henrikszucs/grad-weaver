@@ -2,7 +2,8 @@
 // as the first WebGPU shaders were (webgpu/shaders/conv.js): conv2d, conv2dTranspose and
 // conv2dKernelGradient. Images are [batch, height, width, channels], kernels [height, width, in,
 // out]. Padding adds nothing. Indices that can be negative stay ints (floats in GLSL ES 1.00).
-// Sums are those of the products (products.js), in the type the result's dtype is calculated in.
+// Sums are those of the products (products.js), in the type the result's dtype is calculated in;
+// conv2dBias, a Conv2D layer as one op, is conv2d with its bias and activation.
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
@@ -25,7 +26,7 @@ export function conv2dShader(node, target) {
     const [, outHeight, outWidth] = node.output.shape;
     const { down, across, top, left } = geometryOf(node, height, width, kernel.shape);
     const index = glsl.index;
-    const sum = productSum(glsl, node);
+    const sum = productSum(glsl, node, "o");
     const body = [
         `${index} o = ${glsl.mod("i", outChannels)};`,
         `${index} ow = ${glsl.mod(glsl.div("i", outChannels), outWidth)};`,
@@ -50,7 +51,7 @@ export function conv2dShader(node, target) {
         "    }",
         "}"
     ];
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [sum.result] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), "body": [...body, ...sum.end], "results": [sum.result] });
 }
 
 // Each result element (the convolution's input side): kernel rows, kernel columns, then the
@@ -63,7 +64,7 @@ export function conv2dTransposeShader(node, target) {
     const [, height, width] = node.output.shape;
     const { down, across, top, left } = geometryOf(node, height, width, kernel.shape);
     const index = glsl.index;
-    const sum = productSum(glsl, node);
+    const sum = productSum(glsl, node, null);
     const body = [
         `${index} c = ${glsl.mod("i", channels)};`,
         `${index} w = ${glsl.mod(glsl.div("i", channels), width)};`,
@@ -90,7 +91,7 @@ export function conv2dTransposeShader(node, target) {
         "    }",
         "}"
     ];
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [sum.result] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), "body": [...body, ...sum.end], "results": [sum.result] });
 }
 
 // Each kernel element: a sum over the batch and every result position.
@@ -102,7 +103,7 @@ export function conv2dKernelGradientShader(node, target) {
     const [, kernelWidth] = node.attrs.size;
     const { down, across, top, left } = geometryOf(node, height, width, node.attrs.size);
     const index = glsl.index;
-    const sum = productSum(glsl, node);
+    const sum = productSum(glsl, node, null);
     const body = [
         `${index} o = ${glsl.mod("i", outChannels)};`,
         `${index} c = ${glsl.mod(glsl.div("i", outChannels), inChannels)};`,
@@ -120,5 +121,5 @@ export function conv2dKernelGradientShader(node, target) {
         "    }",
         "}"
     ];
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [sum.result] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), "body": [...body, ...sum.end], "results": [sum.result] });
 }

@@ -5,5 +5,7 @@
 
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";
 export { gatherShader, randomUniformShader, scatterAddShader } from "./gather.js";
+export { groupLayout, reduceMaxGradPasses, softmaxPasses } from "./groups.js";
+export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
 export { matmulShader, productSum, reduceShader } from "./products.js";
 export { broadcastShader, concatShader, sliceShader, transposeShader } from "./shape.js";

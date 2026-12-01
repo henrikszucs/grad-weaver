@@ -9,8 +9,8 @@ import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, gatherShader, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../shaders/index.js";
-import { emitElementwise, shaderKernel, VERSIONS } from "./helpers.js";
+import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, gatherShader, matmulShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradPasses, reduceShader, scatterAddShader, sliceShader, softmaxPasses, transposeShader, variancePasses } from "../shaders/index.js";
+import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // The backends whose kernels these are.
 export const WEBGL_BACKENDS = Object.keys(VERSIONS);
@@ -30,6 +30,17 @@ const SHADERS = {
     "conv2dKernelGradient": conv2dKernelGradientShader,
     "gather": gatherShader,
     "scatterAdd": scatterAddShader
+};
+
+// Composite ops with kernels of their own (drawn in passes, shaders/groups.js and normalize.js),
+// for float32: other dtypes are lowered to their decompositions. Attention stays a decomposition.
+const COMPOSITE = {
+    "softmax": ["rows", softmaxPasses],
+    "logSoftmax": ["rows", softmaxPasses],
+    "variance": ["groups", variancePasses],
+    "normalize": ["groups", normalizePasses],
+    "normalizeGrad": ["groups", normalizeGradPasses],
+    "reduceMaxGrad": ["groups", reduceMaxGradPasses]
 };
 
 for (const [backend, version] of Object.entries(VERSIONS)) {
@@ -56,6 +67,13 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     for (const [op, shader] of Object.entries(SHADERS)) {
         registerKernel({ "name": `${backend}.${op}.direct`, ...shaderKernel(backend, op, shader) });
     }
+    for (const [op, [kind, build]] of Object.entries(COMPOSITE)) {
+        registerKernel({ "name": `${backend}.${op}.${kind}`, ...passesKernel(backend, op, build, { "dtypes": ["float32"] }) });
+    }
+    // A Dense or Conv2D layer as one op (ops/rewrites.js): the product with the bias and the
+    // activation applied as each result is drawn. float32 only; elsewhere no rewrite happens.
+    registerKernel({ "name": `${backend}.dense.direct`, ...shaderKernel(backend, "dense", matmulShader, { "dtypes": ["float32"] }) });
+    registerKernel({ "name": `${backend}.conv2dBias.direct`, ...shaderKernel(backend, "conv2dBias", conv2dShader, { "dtypes": ["float32"] }) });
 }
 
 // Philox needs 32-bit integers, and its step is a uint32, which "webgl" holds on the host.
