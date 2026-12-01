@@ -1,6 +1,6 @@
 // Public gw.losses. A loss is written in ops, like a layer, so it runs on every backend.
 
-import { nextName, typeNameOf } from "../core/naming.js";
+import { nextName, requireName, typeNameOf } from "../core/naming.js";
 import { classNumbersOf, differs, ignoreClassOf, otherClasses } from "./classes.js";
 
 export class Loss {
@@ -8,6 +8,7 @@ export class Loss {
         if (options === null || typeof options !== "object") {
             throw new TypeError("Loss options must be an object.");
         }
+        requireName(options.name, "A loss's");
         this.name = options.name ?? nextName(typeNameOf(this));
     }
 

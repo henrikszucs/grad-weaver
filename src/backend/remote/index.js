@@ -48,6 +48,8 @@ class RemoteDevice {
 export default {
     "name": "remote",
     "interfaceVersion": 1,
+    // Kernels of plugins are not for it: the other instance compiles the steps with its own.
+    "runsKernels": false,
     // There is always a way to another instance; whether one answers is up to the channel.
     async isAvailable() {
         return true;

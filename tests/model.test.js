@@ -564,7 +564,8 @@ test("backend resources", async () => {
     assert.ok(listed.find((resource) => resource.id === "mine").dtypes.includes("float32"));
 
     await assert.rejects(gw.backend.addResource({ "id": "mine", "backend": "js" }), /already exists/);
-    await assert.rejects(gw.backend.addResource({ "backend": "cuda" }), /Backend "cuda" is not available. Available backends: (webgpu, )?wasm, js, remote\./);
+    // Without asking every backend, which would load the GPU's runtime.
+    await assert.rejects(gw.backend.addResource({ "backend": "cuda" }), /Backend "cuda" is not in this version of GradWeaver, whose backends are webgpu, wasm, js, remote\./);
     await assert.rejects(gw.backend.addResource({}), /needs a "backend"/);
     await assert.rejects(gw.backend.removeResource("unknown"), /Unknown resource/);
 

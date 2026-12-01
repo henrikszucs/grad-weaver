@@ -8,6 +8,8 @@ on:
 jobs:
     check:
         runs-on: ubuntu-latest
+        # A test that hangs (a worker kept alive, say) fails the run instead of using the default 6 hours.
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@v4
             - uses: actions/setup-node@v4

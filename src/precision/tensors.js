@@ -6,6 +6,7 @@
 
 import { getDType } from "../core/dtype/index.js";
 import { deserializeGraph } from "../core/graph/serialize.js";
+import { isBuiltInScope } from "../core/naming.js";
 
 // The passes through the layers, as the model description names them.
 export const PASSES = ["training", "inference", "master"];
@@ -16,8 +17,8 @@ export function keyOf([node, output]) {
 }
 
 // True for the scope of a layer: not the losses', the metrics' or the optimizer's, and not none.
-export function isLayerScope(scope) {
-    return typeof scope === "string" && !scope.startsWith("loss:") && !scope.startsWith("metric:") && scope !== "optimizer";
+function isLayerScope(scope) {
+    return typeof scope === "string" && !isBuiltInScope(scope);
 }
 
 // The positions of the nodes that a pass needs: its outputs, its losses and its metric updates.

@@ -10,7 +10,7 @@ import gw from "../src/index.js";
 import { internalsOf, predictionPeak } from "../src/precision/model.js";
 
 const { Input, Dense, LayerNormalization } = gw.layers;
-const { HeNormal, RandomUniform } = gw.initializers;
+const { HeNormal } = gw.initializers;
 
 const samples = Array.from({ "length": 96 }, (_, i) => ({
     "x": Array.from({ "length": 8 }, (__, k) => Math.sin(i * 0.7 + k)),

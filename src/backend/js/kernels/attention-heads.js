@@ -151,7 +151,7 @@ export function attendGrad({ query, key, value, mask, result, gradient, causal, 
         // Where the rows of this head start: steps of the query and gradient, positions of
         // the key and value.
         const [queryStart, gradientStart] = [all.rowAt(b, 0, h, steps, keyDim), all.rowAt(b, 0, h, steps, valueDim)];
-        const [keyStart, valueStart] = [all.rowAt(b, 0, h, positions, keyDim), all.rowAt(b, 0, h, positions, valueDim)];
+        const keyStart = all.rowAt(b, 0, h, positions, keyDim);
         // The scores' gradient: w (g . v - g . o), each op rounding as it stores, 0 where hidden.
         for (let i = 0; i < steps; i++) {
             const gAt = gradientStart + i * valueStride;

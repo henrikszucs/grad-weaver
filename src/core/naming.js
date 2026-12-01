@@ -1,4 +1,6 @@
-// Default names for layers, losses and metrics: the type name and a counter ("dense_1").
+// Names of layers, losses and metrics: their default names, the type name and a counter
+// ("dense_1"); the check of a given name; and the scopes that the model's own parts take in its
+// graph, which a layer's name may not be.
 //
 // The type name comes from a static `typeName` on the class. Built-in classes must set it:
 // the build shortens class names, so `constructor.name` would be a meaningless letter in the
@@ -9,6 +11,21 @@
 // Nothing that must be repeatable is derived from it; see the seed names in model/build/layers.js.
 
 const counters = new Map();
+
+/**
+ * The scope of nodes the model emits for its own parts: a loss's ("loss:<name>"), a metric's
+ * ("metric:<name>") or the optimizer's. Every other scope is a layer's.
+ */
+export function isBuiltInScope(scope) {
+    return scope === "optimizer" || scope.startsWith("loss:") || scope.startsWith("metric:");
+}
+
+/** Throws unless `name` is a non-empty string (or undefined, for a default name); `what` is whose. */
+export function requireName(name, what) {
+    if (name !== undefined && (typeof name !== "string" || name === "")) {
+        throw new TypeError(`${what} name must be a non-empty string.`);
+    }
+}
 
 export function typeNameOf(instance) {
     const constructor = Object.getPrototypeOf(instance).constructor;

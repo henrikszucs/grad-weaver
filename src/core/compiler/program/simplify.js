@@ -28,6 +28,16 @@ export function simplify(program, work, output) {
     }
 }
 
+// The shape an op gives for inputs of `shapes`, or null where its rule does not take them (the
+// scale of quantize must broadcast to x, which a smaller x may not let it).
+function shapeOrNull(op, shapes, attrs) {
+    try {
+        return getOp(op).shape(shapes, attrs);
+    } catch {
+        return null;
+    }
+}
+
 // An element-wise op broadcasts its inputs itself, so an input that broadcastTo made larger can
 // be given as it was, where the op's result keeps its shape: the op reads the same values. The
 // broadcastTo then goes, if nothing else uses it, and with it a full-size copy.
@@ -38,7 +48,8 @@ function withoutBroadcast(program, op, attrs, inputs, output) {
             continue;
         }
         const smaller = inputs.with(position, producer.inputs[0]);
-        if (sameShape(getOp(op).shape(smaller.map((index) => program.values[index].shape), attrs), output.shape)) {
+        const shape = shapeOrNull(op, smaller.map((index) => program.values[index].shape), attrs);
+        if (shape !== null && sameShape(shape, output.shape)) {
             return { op, attrs, "inputs": smaller };
         }
     }

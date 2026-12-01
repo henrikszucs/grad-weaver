@@ -32,7 +32,7 @@ export function scratchParts({ steps, positions, keyDim, valueDim }, gradient) {
  * false) or attentionGrad's.
  */
 export function heads(job, start, end, thread, gradient) {
-    const { steps, positions, heads: count, keyDim, valueDim, causal } = job;
+    const { steps, positions, heads: count, keyDim, valueDim } = job;
     const exports = exportsOf(job.key);
     const buffer = bufferOf(job.key, job.memoryBytes);
     const memory = new ARRAYS[job.dtype](buffer);

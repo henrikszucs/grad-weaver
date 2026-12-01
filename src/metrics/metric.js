@@ -6,7 +6,7 @@
 // start of every epoch, so the value covers the whole epoch, not the last batch.
 
 import { isBatch } from "../core/graph/batch.js";
-import { nextName, typeNameOf } from "../core/naming.js";
+import { nextName, requireName, typeNameOf } from "../core/naming.js";
 
 const STATE = Symbol("gradweaver.metric.state");
 
@@ -26,6 +26,7 @@ export class Metric {
             throw new TypeError("Metric options must be an object.");
         }
         const { name, output = 0 } = options;
+        requireName(name, "A metric's");
         if (!Number.isInteger(output) || output < 0) {
             throw new TypeError("A metric's \"output\" must be the index of a model output.");
         }

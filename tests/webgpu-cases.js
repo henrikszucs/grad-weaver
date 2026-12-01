@@ -1421,6 +1421,30 @@ add("an op the GPU has no kernel for is a compile error, unless compile.fallback
     executable.dispose();
 });
 
+// An op that only the host has a kernel for, which asks for scratch memory.
+defineOp({ "name": "testScratch", "inputs": ["x"], "shape": ([x]) => x, "dtype": ([x]) => x });
+defineReferenceKernel("testScratch", ([x], attrs, output) => Float32Array.from(x.data, (value) => value * 2));
+registerKernel({
+    "op": "testScratch", "backend": "js", "name": "js.testScratch.scratch", "cost": () => 0.01,
+    "create": () => ({
+        "scratch": 16,
+        "run": ([x], output, scratch) => {
+            if (!(scratch instanceof Uint8Array) || scratch.length < 16) {
+                throw new Error("the kernel got no scratch memory");
+            }
+            return Float32Array.from(x.data, (value) => value * 2);
+        }
+    })
+});
+
+add("a host kernel in a step on the GPU gets the scratch memory it asks for", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const fetches = [ops.mul(ops.testScratch(ops.mul(x, 3)), 2)];
+    const results = await compare(device, graph, { fetches }, { "x": [[1, 2, 3, 4, 5, 6, 7, 8], [2, 4]] }, { "fallback": "cpu", "exact": true });
+    same(results[0], [12, 24, 36, 48, 60, 72, 84, 96], "the host doubles with its scratch memory between work on the GPU");
+});
+
 add("transpose and broadcastTo", async ({ device }) => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [2, 3, 4]);

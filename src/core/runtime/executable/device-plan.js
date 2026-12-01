@@ -140,7 +140,7 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
         } else if (unit.fused) {
             unit.outputs.filter((output) => !assignedInPlace.has(output)).forEach((output) => pool.take(output));
             const aliases = location === HOST ? new Map() : aliasesOf(unit, inPlace);
-            const kernel = generator.emit(aliases.size > 0 ? { ...unit, aliases } : unit, values, host.map((record) => record.shape), device);
+            const kernel = generator.emit(aliases.size > 0 ? { ...unit, aliases } : unit, values, host.map((record) => record.shape), target);
             steps.push(generatedStep(kernel, unit.inputs.map((input) => records[input]), unit.outputs.map((output) => records[output])));
             const dtype = values[unit.members.at(-1).output].dtype;
             description.push(describe(unit, layer, `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
@@ -152,7 +152,8 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
             const { run, scratch = 0 } = kernel.create(node, target);
             const inputs = unit.inputs.map((input) => records[input]);
             if (location === HOST) {
-                steps.push(hostStep(run, inputs, records[output]));
+                // A host kernel's scratch memory, as host plans give it (host-plan.js).
+                steps.push(hostStep(run, inputs, records[output], scratch > 0 ? { "data": new Uint8Array(scratch) } : null));
             } else {
                 // Memory a device kernel asks for, of its own (partial sums, say): kept with
                 // the plan, which counts it, and handed to every run.

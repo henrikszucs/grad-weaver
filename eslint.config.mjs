@@ -18,7 +18,10 @@ export default [
             // 4-space indentation; `case` is indented one level inside `switch`.
             "@stylistic/indent": ["error", 4, { "SwitchCase": 1 }],
             // No tabs anywhere, not only in indentation.
-            "@stylistic/no-tabs": "error"
+            "@stylistic/no-tabs": "error",
+            // No variable or import that nothing uses. Arguments may go unused: kernels, layers
+            // and callbacks take a fixed list of them.
+            "no-unused-vars": ["error", { "args": "none", "caughtErrors": "none" }]
         }
     }
 ];

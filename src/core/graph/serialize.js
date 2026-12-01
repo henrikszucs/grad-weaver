@@ -35,7 +35,7 @@ export function serializeGraph(graph) {
             "op": node.op,
             "version": node.version,
             "inputs": node.inputs.map((input) => [input.node.id, input.index]),
-            "attrs": Object.fromEntries(Object.entries(node.attrs).map(([name, value]) => [name, encodeAttribute(value, node.attrs)])),
+            "attrs": Object.fromEntries(Object.entries(node.attrs).map(([name, value]) => [name, encodeAttribute(value, node.attrs, node.op)])),
             "scope": node.scope
         }))
     };

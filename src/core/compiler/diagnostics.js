@@ -24,9 +24,10 @@
 // scope }, one per instruction); summarize() merges those of all steps of a model.
 
 import { getDType } from "../dtype/index.js";
+import { isBuiltInScope } from "../naming.js";
 
-// The scopes of built-in parts. Every other scope is a layer of the user's.
-const isBuiltIn = (scope) => scope === null || scope === "optimizer" || scope.startsWith("loss:") || scope.startsWith("metric:");
+// The scopes of built-in parts, and none. Every other scope is a layer of the user's.
+const isBuiltIn = (scope) => scope === null || isBuiltInScope(scope);
 
 const list = (items) => [...items].sort().join(", ");
 

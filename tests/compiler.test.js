@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
-import js from "../src/backend/js/index.js";
+import "../src/backend/js/index.js";
 import { canGenerate } from "../src/backend/js/emit.js";
 import { listKernels, registerKernel, selectKernel } from "../src/backend/kernels.js";
 import { fuse } from "../src/core/compiler/fusion.js";

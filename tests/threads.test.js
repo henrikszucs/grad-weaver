@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
-import js from "../src/backend/js/index.js";
+import "../src/backend/js/index.js";
 import { defineJob } from "../src/backend/js/threads/jobs.js";
 import { THREAD_WORK } from "../src/backend/js/threads/run.js";
 import { Random } from "../src/core/random.js";

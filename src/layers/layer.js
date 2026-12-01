@@ -6,7 +6,7 @@
 
 import { getDType } from "../core/dtype/index.js";
 import { validateShape } from "../core/graph/shape.js";
-import { nextName, typeNameOf } from "../core/naming.js";
+import { isBuiltInScope, nextName, typeNameOf } from "../core/naming.js";
 import { Initializer } from "../initializers/index.js";
 
 // The wiring of a layer node. Kept under a symbol, not in private fields, because share()
@@ -30,9 +30,10 @@ function requireOptions(options, what) {
     return options;
 }
 
-function requireName(name) {
-    if (name !== undefined && (typeof name !== "string" || name === "" || name.includes("/"))) {
-        throw new TypeError("A layer name must be a non-empty string without \"/\".");
+// A layer's name is a scope of the graph, so it may not be one of the model's own (naming.js).
+function requireLayerName(name) {
+    if (name !== undefined && (typeof name !== "string" || name === "" || name.includes("/") || isBuiltInScope(name))) {
+        throw new TypeError("A layer name must be a non-empty string without \"/\", and not \"optimizer\" or a name that starts with \"loss:\" or \"metric:\", which the model's own parts take.");
     }
 }
 
@@ -67,7 +68,7 @@ export class Layer {
      */
     constructor(options = {}) {
         const { name, trainable = true, shape, dtype = "float32" } = requireOptions(options, "Layer options");
-        requireName(name);
+        requireLayerName(name);
         setState(this, {
             "name": name ?? nextName(typeNameOf(this)),
             // True if the name was given. A generated name depends on how many layers were
@@ -135,7 +136,7 @@ export class Layer {
      */
     share(options = {}) {
         const { name } = requireOptions(options, "share() options");
-        requireName(name);
+        requireLayerName(name);
         const original = this[STATE].original;
         const twin = Object.create(original);
         // Everything but the name and the wiring is read from the original.

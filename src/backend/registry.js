@@ -17,9 +17,12 @@ for (const backend of BACKENDS.values()) {
     requireInterfaceVersion(`Backend "${backend.name}"`, backend.interfaceVersion);
 }
 
-/** True if this version of GradWeaver has a backend of this name (for kernels of plugins). */
-export function hasBackend(name) {
-    return BACKENDS.has(name);
+/**
+ * The backends of this version that run kernels here, for the kernels of plugins: not "remote",
+ * whose steps the other instance compiles with its own.
+ */
+export function kernelBackends() {
+    return [...BACKENDS.values()].filter((backend) => backend.runsKernels !== false).map((backend) => backend.name);
 }
 
 // id -> { id, backend, device }. `device` is null while the device is being created.
@@ -64,7 +67,9 @@ export async function addResource(options = {}) {
         chosen = undefined;
     }
     if (chosen === undefined) {
-        throw new Error(`Backend "${backend}" is not available. Available backends: ${(await availableBackends()).join(", ")}.`);
+        // Not by asking every backend, which would load the runtime of each.
+        const known = BACKENDS.has(backend) ? "is not available in this runtime" : `is not in this version of GradWeaver, whose backends are ${[...BACKENDS.keys()].join(", ")}`;
+        throw new Error(`Backend "${backend}" ${known}. gw.backend.isAvailable() tells which can be used here, and "auto" picks the fastest of them.`);
     }
     if (id !== undefined && (typeof id !== "string" || id === "")) {
         throw new TypeError("A resource id must be a non-empty string.");

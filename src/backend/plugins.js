@@ -8,7 +8,7 @@
 import { getOp } from "../ops/registry.js";
 import { INTERFACE_VERSION, requireInterfaceVersion } from "./interface.js";
 import { registerKernel as registerInternal } from "./kernels.js";
-import { hasBackend } from "./registry.js";
+import { kernelBackends } from "./registry.js";
 
 export { INTERFACE_VERSION as interfaceVersion };
 
@@ -28,8 +28,8 @@ export function registerKernel(definition) {
         }
     }
     requireInterfaceVersion(label, interfaceVersion);
-    if (!hasBackend(backend)) {
-        throw new TypeError(`${label}: there is no backend "${String(backend)}" in this version of GradWeaver.`);
+    if (!kernelBackends().includes(backend)) {
+        throw new TypeError(`${label}: there is no backend "${String(backend)}" that runs kernels in this version of GradWeaver; there are ${kernelBackends().map((name) => `"${name}"`).join(", ")}.`);
     }
     // An unknown op is reported by name.
     getOp(op);

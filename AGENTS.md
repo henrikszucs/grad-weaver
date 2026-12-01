@@ -48,7 +48,7 @@ Tests are grouped by module; `tests/extensions.test.js` tests the extension API 
 
 - JavaScript and TypeScript strings use double quotes (`"`). Use template literals only when interpolating (`${...}`); never use single quotes.
 - Indent with 4 spaces, never tabs. This applies to JS, TS and JSON files, and to code examples in Markdown docs.
-- `npm run lint` enforces both rules for `.js`, `.mjs` and `.cjs` files via `@stylistic/eslint-plugin` (`switch` cases are indented one level). TypeScript, JSON and Markdown code examples are not linted, so follow the rules there by hand.
+- `npm run lint` enforces both rules for `.js`, `.mjs` and `.cjs` files via `@stylistic/eslint-plugin` (`switch` cases are indented one level), and that no variable or import goes unused (`no-unused-vars`; arguments may: kernels and callbacks take fixed lists). TypeScript, JSON and Markdown code examples are not linted, so follow the rules there by hand.
 
 ## Build
 

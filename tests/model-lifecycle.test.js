@@ -635,3 +635,14 @@ test("AdamW without weight decay trains exactly as Adam", async () => {
     // The default decay changes the result.
     assert.notDeepEqual((await train(new gw.optimizers.AdamW({ "learningRate": 0.05 }))).prediction, adam.prediction);
 });
+
+test("names that would break a model later are refused where they are given", () => {
+    // The model's own parts take these scopes: a layer of that name would pass for one of them.
+    for (const name of ["optimizer", "loss:mine", "metric:mine"]) {
+        assert.throws(() => new Dense({ name, "units": 1 }), /not "optimizer" or a name that starts with "loss:" or "metric:"/);
+    }
+    // A saved model's losses and metrics are found again by their names.
+    assert.throws(() => new gw.losses.MeanSquaredError({ "name": 5 }), /A loss's name must be a non-empty string/);
+    assert.throws(() => new gw.metrics.MeanAbsoluteError({ "name": "" }), /A metric's name must be a non-empty string/);
+    assert.equal(new Dense({ "name": "optimizer2", "units": 1 }).name, "optimizer2");
+});

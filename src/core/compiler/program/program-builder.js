@@ -9,13 +9,29 @@ import { sameShape } from "../../graph/shape.js";
 
 const formatNumber = (value) => (Object.is(value, -0) ? "-0" : String(value));
 
-// A string that is equal for equal attributes.
+// An attribute's value as text that is equal for equal values only: numbers exactly (-0, NaN and
+// the infinities apart), the batch dimension and its multiples as symbols of their own, typed
+// arrays with their element type, and strings quoted, so that no separator in them can make two
+// attributes look alike.
+function attributeText(value) {
+    if (typeof value === "number") {
+        return formatNumber(value);
+    }
+    if (isBatch(value)) {
+        return `B${batchFactor(value)}`;
+    }
+    if (Array.isArray(value)) {
+        return `[${value.map(attributeText).join(",")}]`;
+    }
+    if (ArrayBuffer.isView(value)) {
+        return `${value.constructor.name}[${Array.from(value, attributeText).join(",")}]`;
+    }
+    return JSON.stringify(value) ?? String(value);
+}
+
+// A string that is equal for equal attributes, and only for them.
 function attributeKey(attrs) {
-    return Object.keys(attrs).sort().map((name) => {
-        const value = attrs[name];
-        const text = Array.isArray(value) ? `[${value.map((item) => (isBatch(item) ? `B${batchFactor(item)}` : item)).join(",")}]` : String(value);
-        return `${name}=${text}`;
-    }).join(";");
+    return Object.keys(attrs).sort().map((name) => `${name}=${attributeText(attrs[name])}`).join(";");
 }
 
 export class ProgramBuilder {

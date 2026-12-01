@@ -46,11 +46,24 @@ export function arrayBytes(array) {
     return new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
 }
 
+// The typed arrays that an attribute of type "values" of an op other than "constant" (an op of
+// the user's own) is stored as, with the name of its type.
+const ARRAYS = new Map([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array]
+    .concat(typeof Float16Array === "function" ? [Float16Array] : [])
+    .map((type) => [type.name, type]));
+
 // The values of a constant are stored as the dtype stores them: the bytes of its typed array
 // for a native dtype, the packed codes for a packed one. Not as the array a packed dtype
-// calculates in, which is internal and may change.
-export function encodeAttribute(value, attrs) {
+// calculates in, which is internal and may change. The typed array of another op's attribute
+// (`op`) is stored as its bytes and the name of its type.
+export function encodeAttribute(value, attrs, op) {
     if (ArrayBuffer.isView(value)) {
+        if (op !== "constant") {
+            if (!ARRAYS.has(value.constructor.name)) {
+                throw new TypeError(`Op "${op}": an attribute of type "values" is a typed array of numbers, not a ${value.constructor.name}.`);
+            }
+            return { "bytes": bytesToText(arrayBytes(value)), "array": value.constructor.name };
+        }
         const { packed } = getDType(attrs.dtype);
         return { "bytes": bytesToText(packed ? packed.encode(value) : arrayBytes(value)) };
     }
@@ -65,8 +78,15 @@ export function decodeAttribute(value, spec, attrs) {
         if (typeof value?.bytes !== "string") {
             throw new TypeError("The values of a constant must be stored as { bytes }.");
         }
-        const dtype = getDType(attrs.dtype);
         const bytes = textToBytes(value.bytes);
+        if (value.array !== undefined) {
+            const array = ARRAYS.get(value.array);
+            if (!array || bytes.length % array.BYTES_PER_ELEMENT !== 0) {
+                throw new TypeError(`An attribute's values are stored as ${String(value.array)} of ${bytes.length} bytes, which is not a typed array of numbers.`);
+            }
+            return new array(bytes.buffer, 0, bytes.length / array.BYTES_PER_ELEMENT);
+        }
+        const dtype = getDType(attrs.dtype);
         if (dtype.packed) {
             // Packed codes do not say how many there are; the shape does.
             const { shape } = attrs;

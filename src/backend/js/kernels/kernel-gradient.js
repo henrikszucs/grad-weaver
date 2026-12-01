@@ -41,7 +41,7 @@ export function kernelGradientUnits(x, attrs) {
 export function kernelGradientBlocks(x, gradient, output, attrs, unitStart = 0, unitEnd = kernelGradientUnits(x, attrs)) {
     const [batch, height, width, inChannels] = x.shape;
     const [, outHeight, outWidth, outChannels] = gradient.shape;
-    const [kernelHeight, kernelWidth] = attrs.size;
+    const [, kernelWidth] = attrs.size;
     const [top, left] = convolutionPadding(height, width, attrs.size, attrs);
     const [down, across] = attrs.strides;
     const xs = x.data;

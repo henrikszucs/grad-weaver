@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
-import js from "../src/backend/js/index.js";
+import "../src/backend/js/index.js";
 import { emitElementwise } from "../src/backend/js/emit.js";
 import { getGenerator, registerKernel, selectKernel } from "../src/backend/kernels.js";
 import { fuse } from "../src/core/compiler/fusion.js";
@@ -340,4 +340,43 @@ test("a graph input with a multiple of the batch dimension can be built, but not
     const tensor = new Tensor(new Float32Array(12), [4, 3]);
     assert.throws(() => run(graph, { "feeds": { "merged": tensor }, "fetches": [ops.neg(merged)] }), /multiple of the batch dimension, \[batch\*2, 3\], which cannot be fed/);
     tensor.dispose();
+});
+
+test("work whose attributes differ only as 0 and -0 is not merged into one", () => {
+    gw.ops.define({
+        "name": "edgeScaleBy", "inputs": ["x"], "attrs": { "factor": { "type": "number" } }, "args": ["factor"],
+        "shape": ([x]) => x, "dtype": ([x]) => x,
+        "reference": ([x], { factor }) => Float32Array.from(x.data, (value) => value * factor)
+    });
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [2]);
+    const fetches = [ops.edgeScaleBy(x, 0), ops.edgeScaleBy(x, -0)];
+    const feeds = { "x": new Tensor([1, 2], [2]) };
+    const expected = run(graph, { feeds, fetches });
+    const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device });
+    const compiled = executable.run({ feeds });
+    assert.ok(Object.is(compiled[1][VALUES][0], -0) && Object.is(compiled[0][VALUES][0], 0));
+    compiled.forEach((tensor, index) => assert.deepEqual(tensor[VALUES], expected[index][VALUES]));
+    executable.dispose();
+});
+
+test("an input that broadcastTo made larger stays large where the op's rule takes only that size", () => {
+    // quantize's scale must broadcast to x: [3] does to [4, 3], not to [4, 1].
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [4, 1]);
+    const scale = ops.input("scale", [3]);
+    const fetches = [ops.quantize(ops.broadcastTo(x, [4, 3]), scale, "int8")];
+    const feeds = { "x": new Tensor([1, 2, 3, 4], [4, 1]), "scale": new Tensor([1, 2, 4], [3]) };
+    const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device });
+    assert.deepEqual(executable.run({ feeds })[0][VALUES], run(graph, { feeds, fetches })[0][VALUES]);
+    executable.dispose();
+});
+
+test("a decomposition that gives another dtype than its op is refused by the interpreter too", () => {
+    gw.ops.define({ "name": "edgeWrongDType", "inputs": ["x"], "shape": ([x]) => x, "dtype": ([x]) => x, "decompose": (ops, [x]) => ops.cast(x, "float64") });
+    const { graph, ops } = newGraph();
+    const y = ops.edgeWrongDType(ops.input("x", [2]));
+    const message = /The decomposition of op "edgeWrongDType" gives \[2\] of float64, but the op \[2\] of float32/;
+    assert.throws(() => run(graph, { "feeds": { "x": new Tensor([1, 2], [2]) }, "fetches": [y] }), message);
+    assert.throws(() => new Executable(graph, { "fetches": [y] }, { "backend": CPU.name, device }), message);
 });

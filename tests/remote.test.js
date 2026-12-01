@@ -141,26 +141,33 @@ test("a peer that lacks an op of the model, or a resource, or that speaks anothe
 
 test("a connection that ends during training stops fit() with a ResourceLostError; once the resource is removed, training goes on", async () => {
     const peer = await workerPeer();
+    let second = null;
     const local = await gw.backend.addResource({ "backend": "js" });
-    const model = await modelOn([local, peer.resource]);
-    const lost = (error) => error instanceof gw.errors.ResourceLostError && error.resource === peer.resource && /the worker exited/.test(error.message);
-    await assert.rejects(model.fit(datasetOf(), { "epochs": 3, "callbacks": { "onEpochEnd": () => peer.end() } }), lost);
-    // Until the application removes it, every call fails.
-    await assert.rejects(model.evaluate(datasetOf()), lost);
-    await gw.backend.removeResource(peer.resource);
-    const logs = await model.fit(datasetOf(), { "epochs": 1 });
-    assert.ok(Number.isFinite(logs[0].losses.train[0]));
-    await model.dispose();
+    try {
+        const model = await modelOn([local, peer.resource]);
+        const lost = (error) => error instanceof gw.errors.ResourceLostError && error.resource === peer.resource && /the worker exited/.test(error.message);
+        await assert.rejects(model.fit(datasetOf(), { "epochs": 3, "callbacks": { "onEpochEnd": () => peer.end() } }), lost);
+        // Until the application removes it, every call fails.
+        await assert.rejects(model.evaluate(datasetOf()), lost);
+        await gw.backend.removeResource(peer.resource);
+        const logs = await model.fit(datasetOf(), { "epochs": 1 });
+        assert.ok(Number.isFinite(logs[0].losses.train[0]));
+        await model.dispose();
 
-    // A model whose primary was on the other instance has lost its weights.
-    const second = await workerPeer();
-    const stranded = await modelOn([second.resource, local]);
-    await second.end();
-    await gw.backend.removeResource(second.resource);
-    await assert.rejects(model.evaluate(datasetOf()), /disposed/);
-    await assert.rejects(stranded.evaluate(datasetOf()), (error) => error instanceof gw.errors.ResourceLostError && error.resource === second.resource);
-    await stranded.dispose();
-    await gw.backend.removeResource(local);
+        // A model whose primary was on the other instance has lost its weights.
+        second = await workerPeer();
+        const stranded = await modelOn([second.resource, local]);
+        await second.end();
+        await gw.backend.removeResource(second.resource);
+        await assert.rejects(model.evaluate(datasetOf()), /disposed/);
+        await assert.rejects(stranded.evaluate(datasetOf()), (error) => error instanceof gw.errors.ResourceLostError && error.resource === second.resource);
+        await stranded.dispose();
+    } finally {
+        // A worker left running would keep the test process alive.
+        await peer.end();
+        await second?.end();
+        await gw.backend.removeResource(local);
+    }
 });
 
 test("channels: one message after the other, messages held until a WebSocket opens, and what is not a message ends one", async () => {

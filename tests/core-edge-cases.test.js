@@ -283,3 +283,23 @@ test("a definition that JSON cannot describe is described with String() in messa
     // Long JSON is cut at 200 characters.
     assert.equal(describe("x".repeat(300)), `"${"x".repeat(199)}...`);
 });
+
+test("an op's typed-array attribute is saved with its type, a constant's in its dtype", async () => {
+    const { deserializeGraph, serializeGraph } = await import("../src/core/graph/serialize.js");
+    gw.ops.define({
+        "name": "edgeAddTable", "inputs": ["x"], "attrs": { "table": { "type": "values" } }, "args": ["table"],
+        "shape": ([x]) => x, "dtype": ([x]) => x,
+        "reference": ([x], { table }) => Float32Array.from(x.data, (value, index) => value + table[index])
+    });
+    const { graph, ops } = newGraph();
+    ops.edgeAddTable(ops.add(ops.input("x", [3]), ops.constant([1, 2, 3], [3], "fp8_e4m3")), new Int16Array([-1, 0, 300]));
+    const data = JSON.parse(JSON.stringify(serializeGraph(graph)));
+    const [constant, , added] = data.nodes.slice(1);
+    assert.equal(constant.attrs.value.array, undefined);
+    assert.equal(added.attrs.table.array, "Int16Array");
+    const back = deserializeGraph(data);
+    assert.deepEqual(back.nodes.at(-1).attrs.table, new Int16Array([-1, 0, 300]));
+    assert.deepEqual(back.nodes[1].attrs.value, graph.nodes[1].attrs.value);
+    data.nodes.at(-1).attrs.table.array = "Array";
+    assert.throws(() => deserializeGraph(data), /stored as Array of 6 bytes, which is not a typed array of numbers/);
+});
