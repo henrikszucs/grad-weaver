@@ -74,16 +74,19 @@ export function checkCoverage(program, sides, { overrides, fallback, resource })
     }
     // Ops that the device's backend has no kernel for at all run on the host only with a
     // fallback. (Placement puts work on the host on purpose too: dtypes the device cannot
-    // hold or calculate exactly, small work, and `dim`; that is not a missing kernel.)
+    // hold or calculate exactly, small work, and `dim`; that is not a missing kernel. So an op
+    // with a value the device cannot hold is not missing one either: it would run on the host
+    // whatever kernels the backend had.)
     if (!sides.hostMemory && fallback === null) {
         const lacking = new Set();
+        const held = (member) => [member.output, ...member.inputs].every((index) => device.canStore(values[index].dtype));
         for (const unit of instructions) {
             if (sides.locationOf(unit) !== HOST) {
                 continue;
             }
             for (const member of unit.fused ? unit.members : [unit]) {
                 const { op } = member;
-                if (!getOp(op).passthrough && op !== "dim" && !Object.hasOwn(overrides, op) && listKernels(backend, op).length === 0) {
+                if (!getOp(op).passthrough && op !== "dim" && !Object.hasOwn(overrides, op) && held(member) && listKernels(backend, op).length === 0) {
                     lacking.add(op);
                 }
             }

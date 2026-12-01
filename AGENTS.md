@@ -6,7 +6,7 @@ Guidance for AI coding agents (such as Claude Code) working in this repository, 
 
 GradWeaver (formerly "WebDL") is a hardware-independent neural network library: a Keras-like API whose layers emit hardware-neutral ops into a graph, compiled per device. Every milestone of the core plan (`docs/plans/2026-11-27-core-architecture.md`) is implemented; its **Status** line, and the README's "Backends and platforms" tables, are where the state of things is kept: update them, not copies of them.
 
-- Backends that exist: `"js"` (the CPU, the reference), `"wasm"` (the CPU in WebAssembly SIMD, bit for bit `"js"`'s), `"webgpu"` and `"remote"` (another GradWeaver instance's resource). The others (`"webgl2"`, `"webgl"`, `"cuda"`, `"rocm"`, `"directx"`, `"vulkan"`, `"metal"`) are planned in `docs/plans/2026-11-27-desktop-gpu-acceleration.md`; `isAvailable()` resolves to false for them and `addResource()` rejects.
+- Backends that exist: `"js"` (the CPU, the reference), `"wasm"` (the CPU in WebAssembly SIMD, bit for bit `"js"`'s), `"webgpu"`, `"webgl2"` and `"webgl"` (WebGL 2 and 1, float32 so far, in progress in `docs/plans/2026-12-01-webgl-backends.md`) and `"remote"` (another GradWeaver instance's resource). The others (`"cuda"`, `"rocm"`, `"directx"`, `"vulkan"`, `"metal"`) are planned in `docs/plans/2026-11-27-desktop-gpu-acceleration.md`; `isAvailable()` resolves to false for them and `addResource()` rejects.
 - Declared but not implemented, each throwing an error that says "is not implemented yet" (`notImplemented()` in `src/errors.js`): compile options other than `kernels`, `fusion`, `rewrites` and `fallback`; a `fallback` to a resource that is not `"js"`; the `device` option of a `"webgpu"` resource. Replace a stub when its feature lands. Also open: storage, compute and accumulation dtypes in the kernel declarations of plugins (milestone 4).
 
 The documents, and what each is for:
@@ -25,7 +25,7 @@ The documents, and what each is for:
 ```sh
 npm install         # the dev tools only (rollup, uglify-js, eslint, @stylistic/eslint-plugin, webgpu, playwright); not the datasets or Python
 npm run dependency  # the datasets that are missing (about 370 MB the first time) and the Python environments in .venvs/; --datasets, --python, names (mnist iris, pytorch), --cpu, --python-path <path>, --check
-npx playwright install chromium   # once: the browser that tests/browser.test.js drives (skipped without it)
+npx playwright install chromium   # once: the browser that tests/browser*.test.js drive (else Edge; skipped without both)
 npm run build       # node ./src/build.js: bundles and minifies src/index.js into dist/
 npm test            # builds first, then node --test "tests/**/*.test.js" (10 minutes at most per test)
 npm run test:wasm   # every test again with "wasm" as the CPU backend (preloads tests/on-wasm.js); does not build
@@ -75,7 +75,7 @@ npm run uninstall   # removes every file git does not track (node_modules, datas
 
 - **The compiled step and the interpreter agree bit for bit on the CPU**: equal values for every dtype, -0 and NaN included (which NaN, its payload, is not promised). `"js"` and `"wasm"` give the same results for any number of threads. Any change to an op, a kernel, a simplification or the emitter keeps that; a simplification is added only if it is exact for NaN, -0 and every dtype. Tests compare with `assertSameValues` (`tests/helpers.js`). On a GPU, results agree within float32 precision.
 - **Every op and kernel works for every dtype**: kernels allocate their result from the output dtype and never assume `Float32Array`; they get `output.data` to write into, not zeroed. 32-bit integers wrap (`Math.imul`, `wrapsAt32Bits`); packed dtypes are rounded by the interpreter after a kernel. Values inside the interpreter are never mutated.
-- **A new op** needs a definition (`src/ops/definitions/`), a reference kernel (`src/ops/reference/`) or, for a composite op, a decomposition (which then is the reference: exactly one of the two), a `grad` rule or a decomposition to differentiate, and tests: its rules in `tests/graph.test.js`, its values in `tests/kernels.test.js`, a numerical gradient check in `tests/autodiff.test.js`. An element-wise op needs an entry in both emitters' `EXPRESSION` tables (`src/backend/js/emit.js`, `src/backend/webgpu/wgsl/elementwise.js`), or it is not fused and does not run on a GPU; an op of a saved model needs an entry in the PyTorch export's `OPS` (`src/model/pytorch/ops.js`), or a decomposition. A `"js"` kernel of a composite op does its decomposition's arithmetic exactly.
+- **A new op** needs a definition (`src/ops/definitions/`), a reference kernel (`src/ops/reference/`) or, for a composite op, a decomposition (which then is the reference: exactly one of the two), a `grad` rule or a decomposition to differentiate, and tests: its rules in `tests/graph.test.js`, its values in `tests/kernels.test.js`, a numerical gradient check in `tests/autodiff.test.js`. An element-wise op needs an entry in the emitters' `EXPRESSION` tables (`src/backend/js/emit.js`, `src/backend/webgpu/wgsl/elementwise.js`, `src/backend/webgl/glsl/elementwise.js`), or it is not fused and does not run on a GPU; an op of a saved model needs an entry in the PyTorch export's `OPS` (`src/model/pytorch/ops.js`), or a decomposition. A `"js"` kernel of a composite op does its decomposition's arithmetic exactly.
 - **Repeatable from a seed**: no `Math.random()` in the library; random numbers come from `src/core/random.js` (Philox), whose order is pinned by a test, and in a step from the op `randomUniform`.
 - **Formats**: raise `GRAPH_FORMAT` (`src/core/graph/serialize.js`) or `MODEL_FORMAT` (`src/model/file/format.js`) when the meaning of saved data changes, and the backend interface version (`src/backend/interface.js`) when what a kernel sees of a device changes in a way that breaks kernels.
 - **Telling the user**: something worth telling about a model gets a code in `src/core/compiler/diagnostics.js` (listed in `DiagnosticCode`), not a `console.warn`.
@@ -85,7 +85,7 @@ npm run uninstall   # removes every file git does not track (node_modules, datas
 
 - Tests are native `node:test`, grouped by module, and import internals from `src/`. `tests/extensions.test.js` uses only the public package, as a plugin does.
 - **A fixed bug gets its test** in a `*-edge-cases.test.js` file or `tests/model-lifecycle.test.js`.
-- GPU cases go into the file of their group in `tests/webgpu-cases/`, which runs in Node (`tests/webgpu-*.test.js`, a file per group) and in Chromium (`tests/browser.test.js`): keep it free of `node:` imports and of `using` declarations.
+- GPU cases go into the file of their group in `tests/webgpu-cases/`, which runs in Node (`tests/webgpu-*.test.js`, a file per group) and in a browser (`tests/browser-webgpu.test.js`), and WebGL cases into `tests/webgl-cases/`, which runs only in a browser: keep both free of `node:` imports and of `using` declarations. The browser tests use Playwright's Chromium, or else Microsoft Edge.
 - Shared helpers: `tests/helpers.js` (comparing with the interpreter, `assertSameValues`, `untilWorkersCompute`, `CPU`, `cpuKernel`), and `tests/models.js` for models (`waveSamples`, `arrayDataset`, `exportBytes`), free of Node so that the GPU cases use it too.
 - `npm run test:wasm` makes `"wasm"` the default CPU backend: a test that means "the CPU backend" names `CPU.name`, and one that names a product's, a convolution's, attention's, normalization's or a reduction's kernel uses `cpuKernel(op)` (`tests/helpers.js`). A test that wraps a device forwards what it does not override (a Proxy).
 - What a machine lacks is skipped, not failed: a GPU, Chromium, PyTorch, a dataset. Details in [docs/architecture/testing-and-tools.md](docs/architecture/testing-and-tools.md).
@@ -116,14 +116,16 @@ src/
     ops/                    op registry, definitions/ (composite/: ops defined by a decomposition), reference/
                             (the reference kernels), rewrites.js (built-in rewrite rules), define.js (ops.define)
     backend/                registry.js (gw.backend), kernels.js (kernel registry and selection), interface.js,
-                            plugins.js (registerKernel); js/, wasm/, webgpu/, remote/: the backends
+                            plugins.js (registerKernel); js/, wasm/, webgpu/, webgl/, remote/: the backends;
+                            gpu/: what the GPU backends share
     model/                  Model (model.js), its runner and replicas, passes over datasets, several resources
                             (parallel.js), build/ (the model's graph), file/ (model.gw), pytorch/ (export),
                             remote/ (replicas on another instance), quantize.js, save.js, load.js
     precision/              gw.precision: plans, applying them, suggesting them
     layers/, losses/, metrics/, optimizers/, initializers/, activations/, dtypes/, data/, compiler/
                             the namespaces of the same names (compiler/: gw.compiler, the rewrite registry's API)
-tests/                      *.test.js by module; helpers.js, models.js; webgpu-cases/; browser/; bench/ (not npm test)
+tests/                      *.test.js by module; helpers.js, models.js; webgpu-cases/, webgl-cases/; browser/;
+                            bench/ (not npm test)
 examples/                   tutorials by category (getting-started/, image/, video/, nlp/, classification/, regression/)
 datasets/                   the datasets' sources, readers and loaders (the files go to datasets/downloads/)
 docs/                       plans/ (designs, done/ the finished ones), architecture/ (how each part is built)

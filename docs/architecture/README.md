@@ -6,6 +6,7 @@ How GradWeaver is built, one document per part: Moved from AGENTS.md on 2026-12-
 - [compiler-and-runtime.md](compiler-and-runtime.md): the interpreter and compiled steps, rewrite rules, the fallback policy, devices with memory of their own, diagnostics
 - [cpu-backends.md](cpu-backends.md): the `"js"` and `"wasm"` backends, their kernels and threads
 - [webgpu.md](webgpu.md): the `"webgpu"` backend
+- [webgl.md](webgl.md): the `"webgl2"` and `"webgl"` backends
 - [model.md](model.md): the model's graph, several resources, remote peers, precision plans, saving and loading, export to PyTorch, layers and default names
 - [api.md](api.md): the public namespaces, as implemented
 
@@ -73,6 +74,10 @@ src/
                            buffers.js, commands.js, error-scopes.js, pipelines.js); dtypes/index.js; wgsl/
                            (shader.js, rounding.js, functions.js, indexing.js, elementwise.js: the emitter);
                            shaders/ (one file per family of ops); kernels/ (index.js registers every kernel)
+        webgl/             index.js (both backends), context.js (contexts, their limits, software renderers);
+                           device/ (WebGlDevice, with textures.js, programs.js, draws.js, reads.js); glsl/ (dialect.js:
+                           GLSL ES 3.00 and 1.00, functions.js, indexing.js, elementwise.js: the emitter);
+                           shaders/ (products.js, shape.js, conv.js); kernels/ (index.js registers every kernel)
         gpu/               what every GPU backend can share: formats.js (how narrow floats and codebooks round)
         remote/            index.js (the "remote" backend: a device that stands for another instance's
                            resource), channel.js (Channel), create-channel.js (createChannel), messages.js

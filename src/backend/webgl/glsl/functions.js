@@ -1,0 +1,125 @@
+// Fixed helper functions of the shaders, in GLSL ES 3.00 (key 2) and 1.00 (key 1), which a Glsl
+// adds once where it uses them (Glsl.use()). GLSL ES 3.00 tests NaN on the bits, as the WGSL
+// functions do (webgpu/wgsl/functions.js), because a compiler may assume that there is none.
+// GLSL ES 1.00 has no way to see the bits, so its versions keep NaN only where the GPU's
+// arithmetic does: the WebGL backends promise results within float32 precision, not NaN.
+
+export const FUNCTIONS = {
+    // The quotient of two non-negative integers held in floats, rounded down: the float quotient,
+    // which can be off by one near a multiple, corrected by the remainder, which is exact below
+    // 2^24. GLSL ES 1.00 only.
+    "idiv": {
+        "1": [
+            "float idiv(float a, float b) {",
+            "    float q = floor((a + 0.5) / b);",
+            "    float r = a - q * b;",
+            "    if (r < 0.0) {",
+            "        q -= 1.0;",
+            "    } else if (r >= b) {",
+            "        q += 1.0;",
+            "    }",
+            "    return q;",
+            "}"
+        ].join("\n")
+    },
+    // The larger of two floats as Math.max finds it: NaN if either is NaN, +0 rather than -0.
+    "maxF32": {
+        "2": [
+            "float maxF32(float a, float b) {",
+            "    uint aBits = floatBitsToUint(a);",
+            "    uint bBits = floatBitsToUint(b);",
+            "    if ((aBits & 0x7fffffffu) > 0x7f800000u) {",
+            "        return a;",
+            "    }",
+            "    if ((bBits & 0x7fffffffu) > 0x7f800000u) {",
+            "        return b;",
+            "    }",
+            "    if (a == b) {",
+            "        return uintBitsToFloat(aBits & bBits);",
+            "    }",
+            "    return b > a ? b : a;",
+            "}"
+        ].join("\n"),
+        "1": "float maxF32(float a, float b) {\n    return b > a ? b : a;\n}"
+    },
+    // The smaller of two floats as Math.min finds it: NaN if either is NaN, -0 rather than +0.
+    "minF32": {
+        "2": [
+            "float minF32(float a, float b) {",
+            "    uint aBits = floatBitsToUint(a);",
+            "    uint bBits = floatBitsToUint(b);",
+            "    if ((aBits & 0x7fffffffu) > 0x7f800000u) {",
+            "        return a;",
+            "    }",
+            "    if ((bBits & 0x7fffffffu) > 0x7f800000u) {",
+            "        return b;",
+            "    }",
+            "    if (a == b) {",
+            "        return uintBitsToFloat(aBits | bBits);",
+            "    }",
+            "    return b < a ? b : a;",
+            "}"
+        ].join("\n"),
+        "1": "float minF32(float a, float b) {\n    return b < a ? b : a;\n}"
+    },
+    // 1 / (1 + exp(-x)), with exp(-|x|), which is at most 1, so that neither branch overflows.
+    "sigmoidF32": {
+        "2": "float sigmoidF32(float x) {\n    float small = exp(-abs(x));\n    float sum = small + 1.0;\n    return x > 0.0 ? 1.0 / sum : small / sum;\n}",
+        "1": "float sigmoidF32(float x) {\n    float small = exp(-abs(x));\n    float sum = small + 1.0;\n    return x > 0.0 ? 1.0 / sum : small / sum;\n}"
+    },
+    // tanh as Cephes' tanhf calculates it (see TANH_F32 in webgpu/wgsl/functions.js): GLSL's own
+    // tanh is not in GLSL ES 1.00, and calculated through exp() it overflows for large |x|.
+    "tanhF32": {
+        "2": [
+            "float tanhF32(float x) {",
+            "    uint bits = floatBitsToUint(x);",
+            "    uint magnitude = bits & 0x7fffffffu;",
+            "    if (magnitude > 0x7f800000u || magnitude < 0x39800000u) {",
+            "        return x;",
+            "    }",
+            "    if (magnitude > 0x41700000u) {",
+            "        return uintBitsToFloat((bits & 0x80000000u) | 0x3f800000u);",
+            "    }",
+            "    float a = uintBitsToFloat(magnitude);",
+            "    float t;",
+            "    if (a < 0.625) {",
+            "        float z = a * a;",
+            "        t = ((((-5.70498872745e-3 * z + 2.06390887954e-2) * z - 5.37397155531e-2) * z + 1.33314422036e-1) * z - 3.33332819422e-1) * z * a + a;",
+            "    } else {",
+            "        t = 1.0 - 2.0 / (exp(a + a) + 1.0);",
+            "    }",
+            "    return uintBitsToFloat((bits & 0x80000000u) | floatBitsToUint(t));",
+            "}"
+        ].join("\n"),
+        "1": [
+            "float tanhF32(float x) {",
+            "    float a = abs(x);",
+            "    if (a < 2.44140625e-4) {",
+            "        return x;",
+            "    }",
+            "    if (a > 15.0) {",
+            "        return x > 0.0 ? 1.0 : -1.0;",
+            "    }",
+            "    float t;",
+            "    if (a < 0.625) {",
+            "        float z = a * a;",
+            "        t = ((((-5.70498872745e-3 * z + 2.06390887954e-2) * z - 5.37397155531e-2) * z + 1.33314422036e-1) * z - 3.33332819422e-1) * z * a + a;",
+            "    } else {",
+            "        t = 1.0 - 2.0 / (exp(a + a) + 1.0);",
+            "    }",
+            "    return x < 0.0 ? -t : t;",
+            "}"
+        ].join("\n")
+    },
+    // -Infinity: where reduceMax starts for an axis of size 0, as on the host. GLSL has no literal
+    // for it, so it is made from bits (GLSL ES 3.00) or from an overflow (1.00).
+    "negativeInfinity": {
+        "2": "float negativeInfinity() {\n    return uintBitsToFloat(0xff800000u);\n}",
+        "1": "float negativeInfinity() {\n    return -exp(1000.0);\n}"
+    },
+    // NaN: what reduceMean of nothing gives, 0 / 0 on the host.
+    "notANumber": {
+        "2": "float notANumber() {\n    return uintBitsToFloat(0x7fc00000u);\n}",
+        "1": "float notANumber() {\n    float zero = 0.0;\n    return zero / zero;\n}"
+    }
+};

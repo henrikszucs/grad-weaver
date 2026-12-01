@@ -1,0 +1,59 @@
+// Drawing on a WebGL device: a program (programs.js) drawn into output textures, a pixel per value,
+// with its input textures bound to texture units 0, 1, ... (its samplers input0, input1, ...). The
+// outputs are attached to one framebuffer, several through draw buffers.
+
+export class Draws {
+    #gl;
+    #version;
+    // WebGL 1's WEBGL_draw_buffers, or null.
+    #drawBuffers;
+    #framebuffer;
+    // The outputs attached to the framebuffer now, as draw buffers.
+    #attached = 0;
+
+    constructor(gl, version, drawBuffers) {
+        this.#gl = gl;
+        this.#version = version;
+        this.#drawBuffers = drawBuffers;
+        this.#framebuffer = gl.createFramebuffer();
+    }
+
+    // Draws the current program into `outputs`, which hold the same number of values.
+    draw(inputs, outputs) {
+        const gl = this.#gl;
+        inputs.forEach((buffer, unit) => {
+            gl.activeTexture(gl.TEXTURE0 + unit);
+            gl.bindTexture(gl.TEXTURE_2D, buffer.texture);
+        });
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#framebuffer);
+        const attachments = outputs.map((_, k) => this.#attachment(k));
+        outputs.forEach((buffer, k) => gl.framebufferTexture2D(gl.FRAMEBUFFER, attachments[k], gl.TEXTURE_2D, buffer.texture, 0));
+        // An output of an earlier draw that stays attached could be an input of this one, and a
+        // draw cannot read a texture that is attached (a feedback loop).
+        for (let k = outputs.length; k < this.#attached; k++) {
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, this.#attachment(k), gl.TEXTURE_2D, null, 0);
+        }
+        if (outputs.length !== this.#attached) {
+            if (this.#version === 2) {
+                gl.drawBuffers(attachments);
+            } else {
+                this.#drawBuffers?.drawBuffersWEBGL(attachments);
+            }
+            this.#attached = outputs.length;
+        }
+        gl.viewport(0, 0, outputs[0].width, outputs[0].height);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    clear() {
+        this.#gl.deleteFramebuffer(this.#framebuffer);
+    }
+
+    // The attachment point of output k.
+    #attachment(k) {
+        if (this.#version === 1 && this.#drawBuffers) {
+            return this.#drawBuffers.COLOR_ATTACHMENT0_WEBGL + k;
+        }
+        return this.#gl.COLOR_ATTACHMENT0 + k;
+    }
+}

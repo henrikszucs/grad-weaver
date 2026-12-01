@@ -1,0 +1,223 @@
+// The device of the "webgl2" and "webgl" backends: one WebGL context, whose buffers are textures
+// (textures.js). A kernel is a draw of a fragment shader into its output textures, a pixel per
+// result element (programs.js, draws.js). Draws run in the order they are made; submit() checks
+// the context for errors and resolves the reads asked for since the last one (reads.js). A draw
+// cannot read the texture it writes, so the device makes no assignment in place (`inPlace`).
+
+import { getDType } from "../../../core/dtype/index.js";
+import { trackBytes, untrackBytes } from "../../../core/memory.js";
+import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
+import { closeContext } from "../context.js";
+import { Glsl } from "../glsl/dialect.js";
+import { Draws } from "./draws.js";
+import { CORNERS, Programs } from "./programs.js";
+import { Reads } from "./reads.js";
+import { bytesPerValue, createTexture, textureLayout, uploadValues } from "./textures.js";
+
+// GLSL ES 1.00 holds indices in floats, exact below 2^24: no tensor of "webgl" is larger.
+const LARGEST_WEBGL1 = 2 ** 24;
+
+export class WebGlDevice {
+    // Buffers are textures, not ArrayBuffers: the executable moves values in and out.
+    hostMemory = false;
+    inPlace = false;
+    // The dtypes the device calculates in, and holds; the others run on the host.
+    dtypes = Object.freeze(["float32"]);
+    features;
+    // What shaders are written for: { version, maxTextureSize, maxDrawBuffers }.
+    target;
+    #resource;
+    #context;
+    #gl;
+    // buffer -> the bytes it takes, for gw.memory()
+    #buffers = new Map();
+    // Bytes allocated since the last submit, which an error there says could not be.
+    #allocated = 0;
+    #destroyed = false;
+    #lost = null;
+    #programs;
+    #draws;
+    #reads;
+    #corners = null;
+    // count -> the program that copies a buffer of that many values.
+    #copies = new Map();
+
+    // `drawBuffers`: the most outputs a draw writes, at most what the context can.
+    constructor(resource, context, { drawBuffers = Infinity } = {}) {
+        this.#resource = resource;
+        this.#context = context;
+        const gl = context.gl;
+        this.#gl = gl;
+        const { version, limits, extensions } = context;
+        this.features = new Set(Object.keys(extensions));
+        this.target = Object.freeze({ version, "maxTextureSize": limits.maxTextureSize, "maxDrawBuffers": Math.min(limits.maxDrawBuffers, drawBuffers) });
+        this.#programs = new Programs(gl, version, extensions.KHR_parallel_shader_compile ?? null);
+        this.#reads = new Reads(gl, version);
+        this.#draws = new Draws(gl, version, extensions.WEBGL_draw_buffers ?? null);
+        if (version === 1) {
+            this.#corners = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.#corners);
+            gl.bufferData(gl.ARRAY_BUFFER, CORNERS, gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(0);
+            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        }
+        context.canvas.addEventListener?.("webglcontextlost", (event) => {
+            event.preventDefault();
+            if (!this.#destroyed) {
+                this.#lost = "the WebGL context was lost";
+            }
+        });
+    }
+
+    // False once the resource was removed or the context was lost.
+    get alive() {
+        return !this.#destroyed && this.#lost === null && !this.#gl.isContextLost();
+    }
+
+    // The most textures one draw reads: fused groups are split to fit.
+    get maxBindings() {
+        return this.#context.limits.maxTextureUnits;
+    }
+
+    // float32 only, for now: the other dtypes run on the host.
+    canStore(dtype) {
+        return getDType(dtype).name === "float32";
+    }
+
+    storageDType(dtype) {
+        return this.canStore(dtype) ? "float32" : null;
+    }
+
+    // Bytes that `count` values take on this device.
+    byteLength(dtype, count) {
+        return count * bytesPerValue(this.target.version);
+    }
+
+    // A texture of byteLength / byteLength("float32", 1) values (see textures.js).
+    allocate(byteLength) {
+        this.#requireAlive();
+        const { version, maxTextureSize } = this.target;
+        const count = Math.ceil(byteLength / bytesPerValue(version));
+        const { width, height } = textureLayout(count, maxTextureSize);
+        if (height > maxTextureSize || (version === 1 && count > LARGEST_WEBGL1)) {
+            throw new OutOfMemoryError(this.#resource, byteLength);
+        }
+        const buffer = { "texture": createTexture(this.#gl, version, width, height), width, height, count };
+        const bytes = width * height * bytesPerValue(version);
+        this.#buffers.set(buffer, bytes);
+        this.#allocated += bytes;
+        trackBytes(this.#resource, bytes);
+        return buffer;
+    }
+
+    free(buffer) {
+        const bytes = this.#buffers.get(buffer);
+        if (bytes !== undefined) {
+            this.#buffers.delete(buffer);
+            untrackBytes(this.#resource, bytes);
+            this.#gl.deleteTexture(buffer.texture);
+        }
+    }
+
+    // Writes host values (float32) into a buffer, before the draws made after this.
+    write(buffer, values) {
+        this.#requireAlive();
+        if (values.length > 0) {
+            uploadValues(this.#gl, this.target.version, buffer, values);
+        }
+    }
+
+    // The first `count` values of a buffer as they are now, after the next submit().
+    read(buffer, dtype, count) {
+        this.#requireAlive();
+        if (count === 0) {
+            return Promise.resolve(new Float32Array(0));
+        }
+        return this.#reads.start(buffer, count);
+    }
+
+    // Copies the first values of one buffer (byteLength's worth) into another, by a draw.
+    copy(source, target, byteLength) {
+        const count = Math.ceil(byteLength / bytesPerValue(this.target.version));
+        if (count === 0) {
+            return;
+        }
+        let handle = this.#copies.get(count);
+        if (handle === undefined) {
+            const glsl = new Glsl(this.target);
+            handle = this.program(glsl.source({ "inputs": [count], count, "body": [], "results": ["input0_at(i)"] }), 1);
+            this.#copies.set(count, handle);
+        }
+        this.draw(handle, [source], [target]);
+    }
+
+    // The program of a fragment shader that reads `inputs` textures, compiled once per device, in
+    // the background where the context can: usable once compiled() has resolved.
+    program(source, inputs) {
+        this.#requireAlive();
+        return this.#programs.get(source, inputs);
+    }
+
+    compiled() {
+        return this.#programs.compiled();
+    }
+
+    // Draws a program (a handle from program()) into `outputs`, which hold the same number of
+    // values, with `inputs` bound to its samplers in order.
+    draw(handle, inputs, outputs) {
+        this.#requireAlive();
+        this.#programs.use(handle);
+        this.#draws.draw(inputs, outputs);
+    }
+
+    /**
+     * Sends the work drawn so far. Resolves when every read asked for has its values; rejects
+     * with an error the context reported for the work, or ResourceLostError.
+     */
+    async submit() {
+        this.#requireAlive();
+        const gl = this.#gl;
+        gl.flush();
+        const status = gl.getError();
+        const allocated = this.#allocated;
+        this.#allocated = 0;
+        if (status !== gl.NO_ERROR) {
+            const failure = status === gl.OUT_OF_MEMORY
+                ? new OutOfMemoryError(this.#resource, allocated)
+                : new Error(`WebGL reported error 0x${status.toString(16)} for work of resource "${this.#resource}".`);
+            this.#reads.fail(failure);
+            throw failure;
+        }
+        try {
+            await this.#reads.finish(() => this.alive);
+        } catch (error) {
+            throw this.alive ? error : new ResourceLostError(this.#resource, this.#lost ?? "it was removed");
+        }
+    }
+
+    destroy() {
+        if (this.#destroyed) {
+            return;
+        }
+        this.#destroyed = true;
+        for (const buffer of [...this.#buffers.keys()]) {
+            this.free(buffer);
+        }
+        this.#reads.clear();
+        this.#programs.clear();
+        this.#draws.clear();
+        if (this.#corners !== null) {
+            this.#gl.deleteBuffer(this.#corners);
+        }
+        closeContext(this.#gl);
+    }
+
+    #requireAlive() {
+        if (this.#destroyed) {
+            throw new ResourceLostError(this.#resource, "it was removed");
+        }
+        if (this.#lost !== null || this.#gl.isContextLost()) {
+            throw new ResourceLostError(this.#resource, this.#lost ?? "the WebGL context was lost");
+        }
+    }
+}

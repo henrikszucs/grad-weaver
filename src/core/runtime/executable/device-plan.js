@@ -102,8 +102,9 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
             assign.staging = dedicated(assign.index);
         }
     }
-    // Values assigned in place have the variable's buffer, which the run gives them.
-    const inPlace = inPlaceAssigns(program, order, sides, deviceAssigns, rootOf);
+    // Values assigned in place have the variable's buffer, which the run gives them; not on a
+    // device whose kernels cannot read the memory they write (`inPlace: false`, WebGL).
+    const inPlace = device.inPlace === false ? [] : inPlaceAssigns(program, order, sides, deviceAssigns, rootOf);
     const assignedInPlace = new Set(inPlace.map(({ index }) => index));
     const devicePool = new BufferPool(onDevice, lastUse, {
         "keyOf": (index) => device.byteLength(values[index].dtype, sizeOf(shapeOf(index))),

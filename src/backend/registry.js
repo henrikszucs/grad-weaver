@@ -1,18 +1,20 @@
 // Public gw.backend: the compute resources that models run on.
-// Backends so far: "js" and "wasm", the CPU, "webgpu", and "remote", another GradWeaver instance's
-// resource (remote/). The others come with later milestones (see docs/plans/).
+// Backends so far: "js" and "wasm", the CPU; "webgpu", "webgl2" and "webgl", the GPU; and "remote",
+// another GradWeaver instance's resource (remote/). The others come with later milestones (see
+// docs/plans/).
 
 import { listDTypes } from "../core/dtype/index.js";
 import { requireInterfaceVersion } from "./interface.js";
 import js from "./js/index.js";
 import remote from "./remote/index.js";
 import wasm from "./wasm/index.js";
+import { webgl, webgl2 } from "./webgl/index.js";
 import webgpu from "./webgpu/index.js";
 
 // The backend modules that exist in this version, by name: the local ones fastest first, then
 // "remote", which "auto" never picks. Each implements the backend interface of this version
 // (interface.js).
-const BACKENDS = new Map([[webgpu.name, webgpu], [wasm.name, wasm], [js.name, js], [remote.name, remote]]);
+const BACKENDS = new Map([webgpu, webgl2, webgl, wasm, js, remote].map((backend) => [backend.name, backend]));
 for (const backend of BACKENDS.values()) {
     requireInterfaceVersion(`Backend "${backend.name}"`, backend.interfaceVersion);
 }
@@ -38,22 +40,22 @@ export async function isAvailable(backend) {
     return BACKENDS.has(backend) && BACKENDS.get(backend).isAvailable();
 }
 
-// The backends this runtime can use, fastest first.
-async function availableBackends() {
-    const available = [];
-    for (const name of BACKENDS.keys()) {
-        if (await isAvailable(name)) {
-            available.push(name);
+// The fastest local backend that this runtime can use and that takes "auto" (WebGL passes on a
+// software renderer), asking one after the other: asking a GPU backend loads its runtime.
+async function autoBackend() {
+    for (const [name, backend] of BACKENDS) {
+        if (name !== remote.name && await backend.isAvailable({ "auto": true })) {
+            return name;
         }
     }
-    return available;
+    return undefined;
 }
 
 /**
  * Registers a compute resource and resolves to its id.
  * - id:      generated if not provided
- * - backend: "js", "wasm", "webgpu", "remote" (another instance's resource, with
- *            options { channel, resource }), or "auto" for the fastest local one available
+ * - backend: "js", "wasm", "webgpu", "webgl2", "webgl", "remote" (another instance's resource,
+ *            with options { channel, resource }), or "auto" for the fastest local one available
  * - options: per backend ("js" and "wasm": { threads }; "webgpu": { features })
  */
 export async function addResource(options = {}) {
@@ -64,7 +66,7 @@ export async function addResource(options = {}) {
     // Only the backend that was asked for is tried: trying a GPU backend loads its runtime.
     let chosen = backend;
     if (backend === "auto") {
-        chosen = (await availableBackends()).find((name) => name !== remote.name);
+        chosen = await autoBackend();
     } else if (!(await isAvailable(backend))) {
         chosen = undefined;
     }

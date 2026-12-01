@@ -27,7 +27,7 @@ jobs:
             # Downloads the datasets that the cache did not have, and fails if one cannot be
             # downloaded, rather than letting its tests be skipped.
             - run: npm run dependency -- --datasets
-            # Chromium for tests/browser.test.js. The runner has no GPU, but Chromium's software
+            # Chromium for tests/browser*.test.js. The runner has no GPU, but Chromium's software
             # GPU (SwiftShader) runs the WebGPU cases there.
             - run: npx playwright install --with-deps chromium
             - run: npm run lint

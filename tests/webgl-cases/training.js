@@ -1,0 +1,125 @@
+// WebGL cases: models that train on "webgl2" and "webgl" as on the CPU, within float32 precision
+// (the README model, and a convolutional network with dropout and normalization, whose random
+// numbers and integer work run on the host); what "auto" takes; and removing the resource.
+
+import gw from "../../src/index.js";
+import { probeContext } from "../../src/backend/webgl/context.js";
+import { webgl, webgl2 } from "../../src/backend/webgl/index.js";
+import { Random } from "../../src/core/random.js";
+import { agree, caseList, check } from "../webgpu-cases/checks.js";
+
+export const { cases, add } = caseList();
+
+const MODULES = { "webgl2": webgl2, "webgl": webgl };
+
+// Trains a model made by `layers()` on `resource` and returns its losses, an evaluation and the
+// model's predictions for the first samples.
+async function trainOn(resource, layers, samples, { shape, loss, epochs, batch }) {
+    const { input, output } = layers();
+    const model = await gw.model.create({
+        "inputs": [input], "outputs": [output], "resources": [resource],
+        "losses": [loss()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+    });
+    const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, shape), "y": new gw.data.Tensor(y, [y.length]) }), { batch });
+    dataset.add(...samples);
+    const history = await model.fit(dataset, { epochs });
+    const evaluation = await model.evaluate(dataset);
+    const probe = new gw.data.Tensor(samples.slice(0, 3).flatMap((sample) => sample.x), [3, ...shape]);
+    const predicted = await model.predict(probe);
+    const predictions = Array.from(await predicted.data());
+    [probe, predicted].forEach((tensor) => tensor.dispose());
+    const plan = model.plan();
+    await model.dispose();
+    return { "losses": history.map((epoch) => epoch.losses.train[0]), "evaluation": evaluation.losses[0], predictions, plan };
+}
+
+// Trains on the CPU and on the backend, and checks that they agree.
+async function trainsAsOnTheCpu(backend, layers, samples, options, tolerance) {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ backend });
+    try {
+        const reference = await trainOn(cpu, layers, samples, options);
+        const trained = await trainOn(gpu, layers, samples, options);
+        agree(trained.losses, reference.losses, "float64", tolerance, "losses");
+        agree([trained.evaluation], [reference.evaluation], "float64", tolerance, "evaluation");
+        agree(trained.predictions, reference.predictions, "float32", tolerance, "predictions");
+        return trained.plan;
+    } finally {
+        await gw.backend.removeResource(gpu);
+        await gw.backend.removeResource(cpu);
+    }
+}
+
+add("the README model trains as on the CPU, its products and updates on the GPU", async ({ backend }) => {
+    const random = new Random(1, "readme data");
+    const samples = Array.from({ "length": 100 }, () => {
+        const x = Array.from({ "length": 128 }, () => random.uniform());
+        return { x, "y": Array.from({ "length": 10 }, (_, j) => x.slice(j * 12, j * 12 + 12).reduce((sum, value) => sum + value, 0) / 12) };
+    });
+    const layers = () => {
+        const input = new gw.layers.Input({ "shape": [128] });
+        const dense = new gw.layers.Dense({ "units": 128, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 7 }) }).connect(input);
+        return { input, "output": new gw.layers.Dense({ "units": 10, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 8 }) }).connect(dense) };
+    };
+    const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [128], "loss": () => new gw.losses.MeanSquaredError(), "epochs": 3, "batch": 32 }, 1e-4);
+    check(plan.nodes.some((node) => node.op === "matmul" && node.kernel === `${backend}.matmul.direct`), "the products run on the GPU");
+});
+
+add("a convolutional network with dropout and normalization trains as on the CPU", async ({ backend }) => {
+    const random = new Random(13, "images");
+    // Is the bright square in the top half or the bottom half of an 8 x 8 image?
+    const samples = Array.from({ "length": 48 }, () => {
+        const row = random.below(7);
+        const column = random.below(7);
+        const x = Array.from({ "length": 64 }, () => random.uniform() * 0.2);
+        for (const [dy, dx] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+            x[(row + dy) * 8 + column + dx] = 1;
+        }
+        return { x, "y": row < 3 ? [1, 0] : [0, 1] };
+    });
+    const layers = () => {
+        const input = new gw.layers.Input({ "shape": [8, 8, 1] });
+        // No bias before batch normalization, which takes any shift away: its gradient would be
+        // rounding noise, which Adam makes steps of, different on every backend.
+        const first = new gw.layers.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu", "useBias": false, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
+        const pooled = new gw.layers.MaxPooling2D().connect(first);
+        const normalized = new gw.layers.BatchNormalization().connect(pooled);
+        const second = new gw.layers.Conv2D({ "filters": 6, "kernelSize": 3, "strides": 2, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(normalized);
+        const dropped = new gw.layers.Dropout({ "rate": 0.25, "seed": 4 }).connect(second);
+        const averaged = new gw.layers.GlobalAveragePooling2D().connect(dropped);
+        return { input, "output": new gw.layers.Dense({ "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 3 }) }).connect(averaged) };
+    };
+    const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [8, 8, 1], "loss": () => new gw.losses.SoftmaxCrossEntropy(), "epochs": 3, "batch": 16 }, 1e-3);
+    const kernels = new Set(plan.nodes.map((node) => node.kernel));
+    for (const op of ["conv2d", "conv2dTranspose", "conv2dKernelGradient", "reduceMax"]) {
+        check(kernels.has(`${backend}.${op}.direct`), `${op} runs on the GPU: ${[...kernels].join(", ")}`);
+    }
+});
+
+add("\"auto\" passes over a software renderer, and the backend runs there when it is named", async ({ backend }) => {
+    const { available, software } = probeContext(backend === "webgl2" ? 2 : 1);
+    check(available, "available");
+    check(await MODULES[backend].isAvailable() === true, "available when named");
+    check(await MODULES[backend].isAvailable({ "auto": true }) === !software, `for "auto" on ${software ? "a software" : "a hardware"} renderer`);
+});
+
+add("removing the resource fails the calls that use it with ResourceLostError", async ({ backend }) => {
+    const resource = await gw.backend.addResource({ backend });
+    const input = new gw.layers.Input({ "shape": [3] });
+    const model = await gw.model.create({
+        "inputs": [input], "outputs": [new gw.layers.Dense({ "units": 2 }).connect(input)], "resources": [resource],
+        "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam()
+    });
+    const probe = new gw.data.Tensor([1, 2, 3], [1, 3]);
+    (await model.predict(probe)).dispose();
+    await gw.backend.removeResource(resource);
+    let failure = null;
+    try {
+        await model.predict(probe);
+    } catch (error) {
+        failure = error;
+    }
+    probe.dispose();
+    await model.dispose();
+    check(failure instanceof gw.errors.ResourceLostError, `the error: ${failure?.name}: ${failure?.message}`);
+});

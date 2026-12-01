@@ -1,0 +1,107 @@
+// The WebGL backends in Node, which has no WebGL: both say they are not available, and "auto"
+// passes over them. What does not need a GPU is tested here: the texture layout, the division
+// that GLSL ES 1.00 shaders make in float arithmetic, and that the shaders of each dialect use
+// only what it has. The cases that run them are in webgl-cases/, in a browser
+// (browser-webgl.test.js).
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import gw from "../src/index.js";
+import { webgl, webgl2 } from "../src/backend/webgl/index.js";
+import { textureLayout } from "../src/backend/webgl/device/textures.js";
+import { elementwiseShaders } from "../src/backend/webgl/glsl/index.js";
+import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, matmulShader, reduceShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
+import { Random } from "../src/core/random.js";
+
+test("in Node, neither WebGL backend is available, and addResource() says so", async () => {
+    for (const backend of ["webgl2", "webgl"]) {
+        assert.equal(await gw.backend.isAvailable(backend), false);
+        await assert.rejects(gw.backend.addResource({ backend }), new RegExp(`Backend "${backend}" is not available in this runtime`));
+    }
+    assert.equal(await webgl2.isAvailable({ "auto": true }), false);
+    await assert.rejects(webgl.createDevice({ "resource": "x", "device": 0 }), /Choosing a GPU with the "device" option of the "webgl" backend is not implemented yet/);
+    await assert.rejects(webgl.createDevice({ "resource": "x", "options": { "drawBuffers": 0 } }), /The options of the "webgl" backend are \{ drawBuffers \}/);
+});
+
+test("a texture holds every value in rows of a power-of-two width, as square as that allows", () => {
+    for (const maxTextureSize of [8192, 16384]) {
+        for (const count of [0, 1, 2, 3, 64, 65, 1000, 4097, 70000, 2 ** 24, 3 * 2 ** 26]) {
+            const { width, height } = textureLayout(count, maxTextureSize);
+            assert.ok(Number.isInteger(Math.log2(width)) && width <= maxTextureSize, `width ${width}`);
+            assert.ok(width * height >= count && width * (height - 1) < Math.max(count, 1), `${width} x ${height} for ${count}`);
+            if (count > maxTextureSize ** 2) {
+                // More than a texture holds: the device refuses it (OutOfMemoryError).
+                assert.ok(height > maxTextureSize);
+                continue;
+            }
+            assert.ok(width >= Math.min(maxTextureSize, Math.sqrt(count)) && height <= Math.max(1, 2 * width) + 1, `${width} x ${height} for ${count}`);
+        }
+    }
+});
+
+test("GLSL ES 1.00's idiv() is the exact quotient below 2^24, in float32 arithmetic", () => {
+    // As the shader calculates it, every operation rounded to float32.
+    const f = Math.fround;
+    const idiv = (a, b) => {
+        let q = Math.floor(f(f(a + 0.5) / b));
+        const r = f(a - f(q * b));
+        if (r < 0) {
+            q -= 1;
+        } else if (r >= b) {
+            q += 1;
+        }
+        return q;
+    };
+    const random = new Random(3, "idiv");
+    for (let trial = 0; trial < 200000; trial++) {
+        const b = 1 + random.below(trial % 2 === 0 ? 100 : 2 ** 20);
+        const a = random.below(2 ** 24);
+        assert.equal(idiv(a, b), Math.floor(a / b), `${a} / ${b}`);
+    }
+    // Multiples, and the numbers just below them, where a float quotient rounds up.
+    for (const b of [3, 7, 12, 1000, 4095, 65537]) {
+        for (const k of [1, 2, 3, 100, Math.floor((2 ** 24 - 1) / b)]) {
+            assert.equal(idiv(k * b, b), k);
+            assert.equal(idiv(k * b - 1, b), k - 1);
+        }
+    }
+});
+
+test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers, no texelFetch, no bits", () => {
+    const value = (shape) => ({ shape, "dtype": "float32" });
+    const node = (op, inputs, output, attrs = {}) => ({ op, "inputs": inputs.map(value), "output": value(output), attrs });
+    const conv = { "strides": [2, 1], "padding": "same" };
+    const shaders = [
+        [matmulShader, node("matmul", [[2, 3, 5], [2, 5, 4]], [2, 3, 4])],
+        [reduceShader, node("reduceMax", [[3, 4, 5]], [3, 1, 5], { "axes": [1], "keepDims": true })],
+        [reduceShader, node("reduceMean", [[3, 4, 5]], [5], { "axes": [0, 1], "keepDims": false })],
+        [transposeShader, node("transpose", [[2, 3, 4]], [4, 2, 3], { "axes": [2, 0, 1] })],
+        [broadcastShader, node("broadcastTo", [[3, 1]], [3, 7])],
+        [sliceShader, node("slice", [[4, 6]], [4, 2], { "axis": 1, "start": 3, "size": 2 })],
+        [concatShader, node("concat", [[2, 3], [2, 5]], [2, 8], { "axis": 1 })],
+        [conv2dShader, node("conv2d", [[2, 7, 6, 3], [3, 3, 3, 4]], [2, 4, 6, 4], conv)],
+        [conv2dTransposeShader, node("conv2dTranspose", [[2, 4, 6, 4], [3, 3, 3, 4]], [2, 7, 6, 3], { ...conv, "size": [7, 6] })],
+        [conv2dKernelGradientShader, node("conv2dKernelGradient", [[2, 7, 6, 3], [2, 4, 6, 4]], [3, 3, 3, 4], { ...conv, "size": [3, 3] })]
+    ];
+    const group = {
+        "members": [{ "op": "tanh", "inputs": [0], "output": 2 }, { "op": "maximum", "inputs": [2, 1], "output": 3 }, { "op": "sigmoid", "inputs": [3], "output": 4 }],
+        "inputs": [0, 1],
+        "outputs": [3, 4]
+    };
+    const groupValues = [value([3, 1000]), value([1000]), value([3, 1000]), value([3, 1000]), value([3, 1000])];
+    for (const version of [2, 1]) {
+        const target = { version, "maxTextureSize": 16384, "maxDrawBuffers": version === 2 ? 8 : 1 };
+        const sources = [
+            ...shaders.map(([shader, each]) => shader(each, target)),
+            ...elementwiseShaders(group, groupValues, groupValues.map((each) => each.shape), target).shaders.map((shader) => shader.source)
+        ];
+        for (const source of sources) {
+            if (version === 2) {
+                assert.ok(source.startsWith("#version 300 es\n"), source);
+            } else {
+                // No int (but the loop of a for), no integer operators, no WebGL 2 built-ins.
+                assert.doesNotMatch(source, /\b(int|uint|ivec2|texelFetch|floatBitsToUint|uintBitsToFloat|layout)\b|%|>>|<<|[^&]&[^&]|#version/, source);
+            }
+        }
+    }
+});

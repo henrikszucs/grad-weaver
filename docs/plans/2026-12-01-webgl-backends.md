@@ -1,0 +1,124 @@
+# Plan: The WebGL backends
+
+**Status:** Phase 1b of [2026-11-27-desktop-gpu-acceleration.md](2026-11-27-desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends), which sketches the two backends; this plan designs them. Step 1 is implemented (2026-12-01): both backends run float32, and their cases pass in Edge on a GPU and on SwiftShader. Step 2 is next.
+**Date:** 2026-12-01
+
+## Goal
+
+Two backends for browsers without WebGPU, which train and run the same models as every other backend:
+
+```js
+const resource = await gw.backend.addResource({ "backend": "webgl2" });   // or "webgl", or "auto"
+const model = await gw.model.create({ inputs, outputs, losses, optimizer, "resources": [resource] });
+await model.fit(dataset, { "epochs": 5 });
+```
+
+- **`"webgl2"`** runs on WebGL 2 with `EXT_color_buffer_float` (rendering to float textures).
+- **`"webgl"`** runs on WebGL 1 with `OES_texture_float`, for the devices that have no WebGL 2.
+
+Both are built together, from one folder of shared code, as the GPU plan says.
+
+## What it builds on
+
+Everything that the `"webgpu"` backend needed exists and does not depend on WebGPU:
+
+- **The device contract** (`src/backend/interface.js`): a device with memory of its own (`hostMemory: false`) has `allocate`, `free`, `write`, `read`, `copy`, `submit`, `canStore` and `maxBindings`; the executable moves values between it and the host.
+- **Placement** (`src/core/compiler/placement.js`): what the device cannot hold or calculate exactly runs on the host with the `"js"` kernels, and the executable moves the values. A backend can start with float32 and grow.
+- **Lowering**: a composite op with no kernel on the device becomes its decomposition, so only the primitive ops need kernels: `transpose`, `broadcastTo`, `concat`, `slice`, `matmul`, `reduceSum`, `reduceMean`, `reduceMax`, `conv2d`, `conv2dTranspose`, `conv2dKernelGradient`, `gather`, `scatterAdd`, `randomUniform`, and the 17 element-wise ops through the generator.
+- **The kernel generator**: fused groups of element-wise instructions, with an emitter per backend (`registerGenerator`).
+- **Rounding of narrow dtypes on a GPU**, as parameters that do not depend on a shading language (`src/backend/gpu/formats.js`).
+- **The GPU test cases** (`tests/webgpu-cases/`), whose checks compare a device's results with the interpreter's and run in a browser through Playwright.
+
+## What the browsers offer
+
+Measured in headless Microsoft Edge 158 through Playwright, on an AMD Radeon RX Vega 10 (ANGLE on Direct3D 11) and on SwiftShader (ANGLE on Vulkan), 2026-12-01:
+
+| | WebGL 2, GPU | WebGL 2, SwiftShader | WebGL 1, GPU | WebGL 1, SwiftShader |
+|---|---|---|---|---|
+| Render to float textures | R32F, `EXT_color_buffer_float` | R32F | RGBA float, `WEBGL_color_buffer_float` | RGBA float |
+| Integer textures as targets | R32I, R32UI | R32I, R32UI | none | none |
+| Read back | RED/FLOAT (the implementation's format) | RED/FLOAT | RGBA/FLOAT | RGBA/FLOAT |
+| Texture size, texture units, draw buffers | 16384, 16, 8 | 8192, 32, 8 | 16384, 16, 8 (`WEBGL_draw_buffers`) | 8192, 32, 8 |
+| `highp` in fragment shaders | float32, 32-bit int | same | same | same |
+| `KHR_parallel_shader_compile` | yes | no | yes | no |
+| In a worker (`OffscreenCanvas`) | yes | yes | yes | yes |
+
+Two findings shape the design. `failIfMajorPerformanceCaveat` still gives a context on SwiftShader, so a software renderer is told by the renderer's name (`WEBGL_debug_renderer_info`). And `--disable-webgl2` does not turn WebGL 2 off in Edge, so the tests make the `"webgl"` backend ask for a WebGL 1 context directly, which a browser with WebGL 2 also gives.
+
+## Design
+
+### Files
+
+`src/backend/webgl/`, shared by both backends:
+
+- `index.js`: the two backend modules, `"webgl2"` and `"webgl"`, made from one description with the version as a parameter.
+- `context.js`: creating a context (an `OffscreenCanvas` where there is one, so that it works in a worker, else a canvas element), the extensions each version requires, its limits, and whether the renderer is software.
+- `device/`: `WebGlDevice`. Textures and their layout, writing, reading back, copying, compiling programs and drawing.
+- `glsl/`: the dialects (GLSL ES 3.00 and 1.00), indexing, functions (`tanh`, `Math.max`'s rules) and the element-wise emitter with its `EXPRESSION` table.
+- `shaders/`: the kernels that are not element-wise, written once for both dialects where the dialect helpers allow.
+- `kernels/`: registering the generator and the kernels, for both backends.
+
+### Device and memory
+
+- **A buffer is a texture**, one value per texel, folded into two dimensions: `width` is a power of two of at most the device's texture size, so that an index splits into a column and a row exactly, also in the float arithmetic of GLSL ES 1.00. A `"webgl"` texture is RGBA (WebGL 1 renders to no one-channel float format) and uses its red channel; a `"webgl2"` one is R32F. `byteLength()` counts what the texture takes, so `gw.memory()` is right.
+- **Writing** uploads the values with `texSubImage2D`, the full rows and the last partial row. **Reading back** on WebGL 2 copies the texture into a pixel buffer (`readPixels` into a `PIXEL_PACK_BUFFER`), sets a fence, and resolves once the fence has passed (`getBufferSubData`), so a read does not stall the page. WebGL 1 has no fences, and reads with a plain `readPixels` when `submit()` resolves the reads. **Copying** draws the source into the target.
+- **A kernel is a draw**: a fragment shader that computes one output element per pixel, over a triangle that covers the output texture. Shapes are constants in the source, as in the WGSL shaders, so the programs are cached per device by source. With `KHR_parallel_shader_compile`, programs compile side by side and `compiled()` resolves when they are done, as WebGPU's pipelines do.
+- **Several outputs** of a fused group are drawn into several textures at once (`drawBuffers`), up to the device's draw buffers; past that, the group is drawn again per extra output.
+- **No in-place updates.** A draw cannot read the texture it writes (a feedback loop), so the device says `inPlace: false`, a new member of the device contract, and the executable then writes assignments to a buffer of the plan, which the variable store copies.
+- **Errors and loss.** `submit()` checks `getError()` once (an `OUT_OF_MEMORY` there becomes `OutOfMemoryError`), and a `webglcontextlost` event makes the device lost, so calls fail with `ResourceLostError`, as on WebGPU.
+
+### Dtypes
+
+Step 1 runs float32 on the device; everything else runs on the host, which placement does by itself (`canStore` is true for float32 only). For that, the coverage check of a step (`src/core/runtime/executable/coverage.js`) no longer counts an op as missing a kernel where it has a value the device cannot hold: such an op runs on the host whatever kernels the backend has (`gather` with int32 indices, `randomUniform` with its uint32 step, `greater` with its bool result). Step 2 adds:
+
+- **`"webgl2"`**: int32 and uint32 in integer textures (R32I, R32UI), bool as R32UI; the narrow integers widened to them; float16 and the narrow floats widened to float32 with the rounding of `src/backend/gpu/formats.js`, as WebGPU does.
+- **`"webgl"`**: integers and bools held as floats (exact up to 2^24; the rest on the host). GLSL ES 1.00 has no integer arithmetic that wraps, so int32 sums that can wrap run on the host.
+
+### Kernels
+
+- **Element-wise**: the GLSL emitter, with one `EXPRESSION` table and two dialects. Its entries follow the WGSL emitter's: an element-wise op needs an entry in all three emitters' tables.
+- **Hand-written, for both dialects**: `matmul` (a dot product per output element, looped over the shared dimension), the reductions (a loop over a group per output element), the shape ops (index arithmetic), `gather` and `scatterAdd`, the three convolutions (direct, as `shaders/conv.js` of WebGPU), and `randomUniform`: Philox as on the host, in 32-bit integers on WebGL 2; on WebGL 1, which has no 32-bit integers, in 8-bit limbs held as floats, which float32 multiplies and adds exactly.
+- **Later**: kernels of their own for the composite ops that lowering makes slow (softmax, normalization, attention), and faster products (four values per texel, several results per pixel).
+
+### Precision
+
+As on WebGPU: results agree with the interpreter within float32 precision, and the tests compare with tolerances. GLSL does not promise NaN and infinities through arithmetic, and `isnan` does not exist in GLSL ES 1.00, so the rules of `Math.max` and `Math.min` hold for NaN only where the GPU keeps NaN; the tests check NaN where WebGL promises it, and no further.
+
+### Choosing a backend
+
+`"auto"` takes, in this order, `"webgpu"`, `"webgl2"`, `"webgl"`, `"wasm"`, `"js"`, but passes over WebGL on a software renderer (SwiftShader, llvmpipe, Microsoft Basic Render Driver), where `"wasm"` is faster. For that, a backend module's `isAvailable()` is given `{ auto: true }` when `"auto"` asks (another addition to the backend interface). Naming `"webgl2"` or `"webgl"` uses them on any renderer: the tests do, on SwiftShader.
+
+### Limits to design around
+
+- Texture units (16 or more) limit a kernel's inputs: they are the device's `maxBindings`, to which fusion splits groups.
+- The texture size limits a tensor to `maxTextureSize²` elements (2^28 at 16384), and on `"webgl"` to 2^24, the integers that float32 holds. A larger one fails to allocate with `OutOfMemoryError`.
+- Each draw costs a call into the driver, and a step on WebGL makes more of them than on WebGPU (several outputs, copies instead of in-place updates). Benchmarks measure it in step 2.
+
+## Steps
+
+1. **Both backends, float32**: the device on WebGL 2 and WebGL 1, the GLSL emitter in both dialects, a kernel for every primitive op on float32, `"auto"` with software renderers passed over, and the browser tests. Done when the README example trains on `"webgl2"` and on `"webgl"` as on the CPU, within float32 precision, and the WebGL cases pass on the GPU and on SwiftShader.
+2. **Every dtype, and speed**: integers, bools and the narrow dtypes (see Dtypes), with `gather`, `scatterAdd` and `randomUniform` on the GPU; WebGL 1 devices that cannot render to float textures, their results packed into the bytes of ordinary ones (`isAvailable()` is false there in step 1); kernels for the composite ops; benchmarks against `"wasm"` and `"webgpu"`; the README's tables and the GPU plan's Phase 1b marked done.
+
+## Testing
+
+WebGL exists only in browsers, so the cases are in `tests/webgl-cases/`, which uses nothing of Node, as `tests/webgpu-cases/` does, and shares its checks. `tests/browser.test.js` runs them in Chromium through Playwright on the GPU and on SwiftShader, each case on `"webgl2"` and on `"webgl"`. Where Playwright's own Chromium is not installed (as on the machine this was written on), it falls back to Microsoft Edge, so the browser tests run wherever one of them is; CI installs Chromium. In Node, a test checks that both backends say they are not available there, and that `addResource()` says why.
+
+## Risks
+
+- **Driver differences.** WebGL runs on many GPUs and drivers, some with poor float support; the tests run on one GPU and on SwiftShader. A device that misbehaves can be passed over by `isAvailable()` once it is known.
+- **Draw overhead** may make small models slower on WebGL than on `"wasm"`. `"auto"` prefers WebGL anyway where it has hardware; the benchmarks of step 2 show whether that holds.
+- **WebGL 1 on old phones** is the one place where `highp` floats in fragment shaders can be missing. `isAvailable()` is false there (`getShaderPrecisionFormat`).
+
+## Decisions
+
+Made on 2026-12-01:
+
+1. **Both backends together**, sharing one folder: the dialects are designed together rather than WebGL 1 retrofitted.
+2. **float32 first**: the other dtypes run on the host in step 1 and come in step 2.
+3. **The browser tests fall back to Microsoft Edge** where Playwright's Chromium is not installed.
+4. **`"auto"` passes over WebGL on a software renderer**; naming the backend still uses it.
+
+## Open questions
+
+1. Whether four values per texel (RGBA) pays for the products, as TensorFlow.js found, once step 2 measures.
+2. Whether a `WebGlDevice` should take an existing context from the application (a canvas it draws on), as WebGPU's `device` option is meant to.

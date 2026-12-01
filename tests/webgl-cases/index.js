@@ -1,0 +1,34 @@
+// The test cases of the "webgl2" and "webgl" backends, which run only in a browser
+// (tests/browser-webgl.test.js, with Playwright, page browser/webgl.html): they import only from
+// src/ and use nothing of Node (nor `using` declarations). Each case is { name, run(devices) },
+// run on each backend, where `devices` is { device, single, backend }: two devices of the backend,
+// the second drawing one output at a time. They share the checks of the WebGPU cases
+// (webgpu-cases/checks.js). New cases go into the file of their group.
+
+import { webgl, webgl2 } from "../../src/backend/webgl/index.js";
+import { cases as kernels } from "./kernels.js";
+import { cases as training } from "./training.js";
+
+export const cases = [...kernels, ...training];
+
+// The backends the cases run on, by name.
+export const BACKENDS = { "webgl2": webgl2, "webgl": webgl };
+
+// The devices of a backend that a case runs on, or null where the backend is not available here.
+export async function openDevices(backend) {
+    const module = BACKENDS[backend];
+    if (!(await module.isAvailable())) {
+        return null;
+    }
+    const device = await module.createDevice({ "resource": `test-${backend}` });
+    const single = await module.createDevice({ "resource": `test-${backend}-single`, "options": { "drawBuffers": 1 } });
+    return {
+        device,
+        single,
+        backend,
+        close() {
+            device.destroy();
+            single.destroy();
+        }
+    };
+}

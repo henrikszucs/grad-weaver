@@ -129,6 +129,8 @@ WebGL is two backends of their own: the fast fallbacks for browsers and devices 
 
 **Done when:** the README example trains with `"backend": "webgl2"` in a browser with WebGPU disabled, and with `"backend": "webgl"` in one with WebGL 2 disabled too, and the conformance suite passes on both.
 
+**Status (2026-12-01):** designed in [2026-12-01-webgl-backends.md](2026-12-01-webgl-backends.md), whose step 1 is implemented: both backends run float32 on the GPU (the other dtypes on the host), the README model trains on each as on the CPU, and their cases pass in Edge on a GPU and on SwiftShader. Step 2 adds the other dtypes and measures speed.
+
 ## Phase 2: WebGPU on the desktop
 
 - **Node:** use the `webgpu` package (Dawn, prebuilt for Windows x64, macOS Intel/Arm and Linux) as an optional peer dependency. Its documented usage is:
@@ -266,7 +268,7 @@ await gw.backend.addResource({
 
 ## Testing and CI
 
-- Standard GitHub-hosted runners have no GPU. CI runs the WebGPU conformance cases in Chromium on SwiftShader, Chromium's software GPU (`tests/browser.test.js`, through Playwright). This checks correctness only, not speed. The Node path through Dawn could run on a software Vulkan driver (lavapipe), which the `webgpu` README points to; it is skipped on CI for now.
+- Standard GitHub-hosted runners have no GPU. CI runs the WebGPU conformance cases in Chromium on SwiftShader, Chromium's software GPU (`tests/browser-webgpu.test.js`, through Playwright). This checks correctness only, not speed. The Node path through Dawn could run on a software Vulkan driver (lavapipe), which the `webgpu` README points to; it is skipped on CI for now.
 - Real GPU tests (CUDA, ROCm, hardware WebGPU) need GPU runners, either paid GitHub GPU runners or self-hosted machines. Run them nightly or on demand.
 - Keep a Maxwell GPU (e.g. a GeForce GTX 970) in the self-hosted test machines: it is the oldest supported NVIDIA target, has no tensor cores, and runs the R580 driver.
 - Benchmarks: a fixed set of models per backend, such as the Dense network from the README and a small convolutional network. Track step time and peak memory.

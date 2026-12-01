@@ -104,12 +104,13 @@ export function newGraph() {
  * checks that results and variables agree. Returns the device's results as plain arrays.
  * - tolerance: for floats; a number, or a function of the dtype
  * - exact:     results must be bit for bit the interpreter's (for rounding)
+ * - backend:   the device's backend (default: "webgpu"; the WebGL cases share these checks)
  */
-export async function compare(device, graph, step, feeds = {}, { tolerance = 1e-6, exact = false, ...options } = {}) {
+export async function compare(device, graph, step, feeds = {}, { tolerance = 1e-6, exact = false, backend = "webgpu", ...options } = {}) {
     const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, dtype ? { dtype } : {})]));
     const reference = new VariableStore(graph);
     const compiled = new DeviceVariableStore(graph, device);
-    const executable = new Executable(graph, step, { "backend": "webgpu", device, ...options });
+    const executable = new Executable(graph, step, { backend, device, ...options });
     const allowed = (dtype) => (typeof tolerance === "function" ? tolerance(dtype) : tolerance);
     const results = [];
     try {
@@ -142,8 +143,8 @@ export async function compare(device, graph, step, feeds = {}, { tolerance = 1e-
 }
 
 // The kernels a step chose, by unit.
-export function kernelsOf(device, graph, step, batch = 2, kernels = {}) {
-    const executable = new Executable(graph, step, { "backend": "webgpu", device, kernels });
+export function kernelsOf(device, graph, step, batch = 2, kernels = {}, backend = "webgpu") {
+    const executable = new Executable(graph, step, { backend, device, kernels });
     try {
         return executable.plan(batch);
     } finally {

@@ -18,8 +18,10 @@ export namespace backend {
         id?: string;
         /**
          * Which backend runs the resource. "auto" picks the fastest local backend that is
-         * available: "cuda" or "rocm" if installed, then "webgpu", "webgl2", "webgl", "wasm", "js". (Where
-         * "directx", "vulkan" and "metal" come in that order is decided with their design.)
+         * available: "cuda" or "rocm" if installed, then "webgpu", "webgl2", "webgl", "wasm", "js",
+         * passing over WebGL where the browser's renderer is software (SwiftShader, llvmpipe), on
+         * which "wasm" is faster. (Where "directx", "vulkan" and "metal" come in that order is
+         * decided with their design.)
          */
         backend: BackendName | "auto";
         /** GPU index or adapter name. */
@@ -29,8 +31,9 @@ export namespace backend {
          * other instance and the id of a resource it offers there (`offerResources`); addResource()
          * rejects if it does not offer it, or speaks another protocol. For "webgpu":
          * `{ features }`, the optional WebGPU features to use (default: each one the adapter
-         * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU). For "js"
-         * and "wasm": `{ threads }`, how many threads compute the resource's steps (a whole
+         * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU). For
+         * "webgl2" and "webgl": `{ drawBuffers }`, the most outputs one draw writes (default: as
+         * many as the context can; tests lower it). For "js" and "wasm": `{ threads }`, how many threads compute the resource's steps (a whole
          * number, default 1): the heaviest kernels share their work among them, and the results
          * are the same for any number. Elsewhere the calling thread is one of them; on a browser
          * page's main thread, which may not block, they are all workers, and a step returns while
@@ -177,6 +180,14 @@ export namespace backend {
      *   values in (float32 as f32; float16 as f16 where `device.target.f16`, else f32), and
      *   `device.target` says what shaders may use: { f16, maxWorkgroups, parallelWorkgroups }.
      *   Scratch memory is a GPUBuffer.
+     * - "webgl2" and "webgl": the data are float32 textures, one value per texel ({ texture,
+     *   width, height, count }; "webgl2" R32F, "webgl" RGBA with the value in red), and run()
+     *   draws at once: `device.program(glsl, inputs)` gives a program from the source of a
+     *   fragment shader (GLSL ES 3.00 on "webgl2", 1.00 on "webgl") whose samplers input0,
+     *   input1, ... read `inputs` textures, compiled once per device and source;
+     *   `device.draw(program, inputs, outputs)` draws it into output textures of one size, a
+     *   pixel per value. `device.target` is { version, maxTextureSize, maxDrawBuffers }. A draw
+     *   cannot read the texture it writes. No scratch memory.
      */
     export interface KernelInstance {
         run(inputs: KernelValue<any>[], output: KernelValue<any>, scratch?: any): TypedArray | void;
@@ -196,7 +207,7 @@ export namespace backend {
     export interface KernelDefinition {
         /** The op, built-in or defined with `ops.define`. */
         op: string;
-        backend: "js" | "wasm" | "webgpu";
+        backend: "js" | "wasm" | "webgpu" | "webgl2" | "webgl";
         /** Unique, such as "vendor.matmul.tiled"; `compile.kernels` forces a kernel by it. */
         name: string;
         /** Default 1. Raise it when the kernel changes. */

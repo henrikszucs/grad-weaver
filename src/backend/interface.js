@@ -9,9 +9,11 @@ export const INTERFACE_VERSION = 1;
 // What the library expects of a backend and its device at this version: the contract a new
 // backend (WebGL, say) implements.
 //
-// A backend module, listed in registry.js: { name, interfaceVersion, isAvailable() resolving to
-// true where this runtime can use it, createDevice({ resource, device, options }) resolving to its
-// device, and runsKernels: false where it runs no kernels here (as "remote") }.
+// A backend module, listed in registry.js: { name, interfaceVersion, isAvailable({ auto })
+// resolving to true where this runtime can use it (`auto` is true when "auto" asks, which a
+// backend can refuse where another is faster, as WebGL on a software renderer does),
+// createDevice({ resource, device, options }) resolving to its device, and runsKernels: false
+// where it runs no kernels here (as "remote") }.
 //
 // Every device:
 // - hostMemory: true if its buffers are host memory, which kernels read as typed arrays ("js",
@@ -35,8 +37,9 @@ export const INTERFACE_VERSION = 1;
 // read(buffer, dtype, count), which resolves to the values once the work recorded so far has run,
 // submit(), which sends that work and resolves when it is done, and maxBindings, the buffers one
 // kernel may take (fused groups are split to it). Optional: storageDType(dtype), the dtype its
-// buffers hold a dtype's values in, and compiled(), which resolves once the kernels' code made so
-// far is compiled.
+// buffers hold a dtype's values in; compiled(), which resolves once the kernels' code made so far
+// is compiled; and inPlace: false where a kernel cannot write the memory it reads (WebGL), so
+// that assignments are not made in place (core/runtime/executable/in-place.js).
 //
 // What kernels see of a device is in KernelInstance (src/types/backend.d.ts), by backend.
 

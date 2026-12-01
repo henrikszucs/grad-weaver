@@ -1,5 +1,5 @@
 // Runs the cases of ../webgpu-cases/ in this page, then the library's bundle, and leaves the
-// outcome in `window.outcome` (a Promise) for tests/browser.test.js:
+// outcome in `window.outcome` (a Promise) for tests/browser-webgpu.test.js:
 // { results: [{ name, ok, error, skipped }], f16, adapter }, or { skipped }, or { error }.
 
 import { cases, openDevices } from "../webgpu-cases/index.js";
