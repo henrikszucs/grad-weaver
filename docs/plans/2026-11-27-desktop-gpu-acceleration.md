@@ -1,6 +1,6 @@
 # Plan: Desktop GPU acceleration (CUDA / ROCm)
 
-**Status:** Phase 0 done; Phase 1 met in Chromium (Firefox and Safari not tested); Phase 2 works in Node on Windows with an NVIDIA GPU (AMD, Linux and the `device` option are open); Phases 1b, 3 and 4 are proposed. Each phase below has its own status.
+**Status:** Phase 0 done; Phase 1 met in Chromium (Firefox and Safari not tested); Phase 2 works in Node on Windows with an NVIDIA GPU (AMD, Linux and the `device` option are open); Phase 4 is implemented, and tested between instances on one machine; Phases 1b and 3 are proposed. Each phase below has its own status.
 **Date:** 2026-11-27
 
 ## Goal
@@ -261,6 +261,8 @@ await gw.backend.addResource({
 - **Testing:** the test suite needs a real connection, so it uses a WebSocket server package (`ws`) as a `devDependency`, and a loopback channel inside one process for fast tests. Neither ships with the library.
 
 **Done when:** a browser tab trains a model on a GPU in another machine on the same network, over a WebSocket the example application opens, and connecting to a peer that lacks one of the model's ops fails with a message that names the op.
+
+**Status (2026-12-01):** implemented as sketched (see milestone 8, part 2, in [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#milestones)); a peer's resource can be used alone or with local ones, and a model goes on without a lost peer once it is removed. Tested between instances on one machine: a loopback channel and a worker thread in Node, a Web Worker for a page in Chromium, and the example's child process over IPC; a model that uses an op the peer lacks is refused with the op named. The tests need no `ws` package: `createChannel()` is tested on a WebSocket of their own making, so a real WebSocket between two machines (`examples/getting-started/05-distributed/`) is not tested yet.
 
 ## Testing and CI
 

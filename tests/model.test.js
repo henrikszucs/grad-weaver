@@ -537,8 +537,6 @@ test("what is not implemented yet says so", async () => {
     const files = new Set();
     await model.export((chunk, file) => files.add(file), { "format": "pytorch" });
     assert.deepEqual([...files], ["model.py", "model.safetensors"]);
-    assert.throws(() => gw.backend.createChannel({}), /not implemented yet/);
-    assert.throws(() => new gw.backend.Channel({}), /not implemented yet/);
     await model.dispose();
 
     const three = new Input({ "shape": [1] });
@@ -566,7 +564,7 @@ test("backend resources", async () => {
     assert.ok(listed.find((resource) => resource.id === "mine").dtypes.includes("float32"));
 
     await assert.rejects(gw.backend.addResource({ "id": "mine", "backend": "js" }), /already exists/);
-    await assert.rejects(gw.backend.addResource({ "backend": "cuda" }), /Backend "cuda" is not available. Available backends: (webgpu, )?wasm, js\./);
+    await assert.rejects(gw.backend.addResource({ "backend": "cuda" }), /Backend "cuda" is not available. Available backends: (webgpu, )?wasm, js, remote\./);
     await assert.rejects(gw.backend.addResource({}), /needs a "backend"/);
     await assert.rejects(gw.backend.removeResource("unknown"), /Unknown resource/);
 

@@ -25,7 +25,9 @@ export namespace backend {
         /** GPU index or adapter name. */
         device?: number | string;
         /**
-         * Backend-specific settings. For "remote": `{ channel, resource }`. For "webgpu":
+         * Backend-specific settings. For "remote": `{ channel, resource }`, a `Channel` to the
+         * other instance and the id of a resource it offers there (`offerResources`); addResource()
+         * rejects if it does not offer it, or speaks another protocol. For "webgpu":
          * `{ features }`, the optional WebGPU features to use (default: each one the adapter
          * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU). For "js"
          * and "wasm": `{ threads }`, how many threads compute the resource's steps (a whole
@@ -53,7 +55,10 @@ export namespace backend {
          * (float64 on a GPU) runs on the host.
          */
         dtypes: DType[];
-        /** For a CPU resource ("js", "wasm"): how many threads compute its steps. */
+        /**
+         * For a CPU resource ("js", "wasm"): how many threads compute its steps. A "remote"
+         * resource shows the features, dtypes and threads of the resource it stands for.
+         */
         threads?: number;
     }
 
@@ -84,8 +89,11 @@ export namespace backend {
         onClose?: (reason?: string) => void;
         onError?: (error: Error) => void;
         readonly closed: boolean;
-        /** The application calls this for every message that arrives. */
-        receive(bytes: Uint8Array | ArrayBuffer): void;
+        /**
+         * The application calls this for every message that arrives: its bytes, or the fragments
+         * of one message in order (as the "ws" package delivers them).
+         */
+        receive(bytes: Uint8Array | ArrayBuffer | ArrayBufferView | Uint8Array[]): void;
         /** The application calls this when the connection ends; it can also end the channel itself. */
         close(reason?: string): void;
     }
@@ -113,9 +121,11 @@ export namespace backend {
     export function addResource(options: ResourceOptions): Promise<string>;
 
     /**
-     * Frees the device and everything on it. Models that use it can no longer run: their
-     * calls reject with `errors.ResourceLostError`, and so does a `fit` that is running, at
-     * its next step.
+     * Frees the device and everything on it. Models that use it as their primary (their first
+     * resource) can no longer run: their calls reject with `errors.ResourceLostError`, and so
+     * does a `fit` that is running, at its next step. A model that uses it besides others stops
+     * likewise, and from its next call goes on without it. For a "remote" resource, the
+     * channel stays open: closing it is the application's decision.
      */
     export function removeResource(id: string): Promise<void>;
 
@@ -211,6 +221,13 @@ export namespace backend {
     /** Registers a kernel for every model compiled afterwards. Throws if it is not valid. */
     export function registerKernel(kernel: KernelDefinition): void;
 
-    /** Lets the instance at the other end of `channel` use the given local resources. */
+    /**
+     * Lets the instance at the other end of `channel` use the given local resources (their ids),
+     * until the channel closes: it adds one as a "remote" resource, and models there compile and
+     * run their steps here, with their variables here. Nothing it sends runs as code (graphs are
+     * data, ops are found by name), so an op of a model there that is not built in must be defined
+     * here too (`ops.define`) before this is called, or that model is refused. Who may connect,
+     * and with what, is the application's decision.
+     */
     export function offerResources(channel: Channel, options: { resources: string[] }): void;
 }

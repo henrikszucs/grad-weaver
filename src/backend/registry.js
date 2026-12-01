@@ -1,17 +1,18 @@
 // Public gw.backend: the compute resources that models run on.
-// Backends so far: "js" and "wasm", the CPU, and "webgpu". The others and remote resources come
-// with later milestones (see docs/plans/).
+// Backends so far: "js" and "wasm", the CPU, "webgpu", and "remote", another GradWeaver instance's
+// resource (remote/). The others come with later milestones (see docs/plans/).
 
 import { listDTypes } from "../core/dtype/index.js";
-import { notImplemented as notYet } from "../errors.js";
 import { requireInterfaceVersion } from "./interface.js";
 import js from "./js/index.js";
+import remote from "./remote/index.js";
 import wasm from "./wasm/index.js";
 import webgpu from "./webgpu/index.js";
 
-// The backend modules that exist in this version, by name, fastest first. Each implements the
-// backend interface of this version (interface.js).
-const BACKENDS = new Map([[webgpu.name, webgpu], [wasm.name, wasm], [js.name, js]]);
+// The backend modules that exist in this version, by name: the local ones fastest first, then
+// "remote", which "auto" never picks. Each implements the backend interface of this version
+// (interface.js).
+const BACKENDS = new Map([[webgpu.name, webgpu], [wasm.name, wasm], [js.name, js], [remote.name, remote]]);
 for (const backend of BACKENDS.values()) {
     requireInterfaceVersion(`Backend "${backend.name}"`, backend.interfaceVersion);
 }
@@ -58,7 +59,7 @@ export async function addResource(options = {}) {
     // Only the backend that was asked for is tried: trying a GPU backend loads its runtime.
     let chosen = backend;
     if (backend === "auto") {
-        chosen = (await availableBackends())[0];
+        chosen = (await availableBackends()).find((name) => name !== remote.name);
     } else if (!(await isAvailable(backend))) {
         chosen = undefined;
     }
@@ -147,19 +148,4 @@ export function setDefaultBackend(name) {
 /** Not public: the default backend (see setDefaultBackend()), and its module. */
 export function getDefaultBackend() {
     return { "name": defaultBackend, "module": BACKENDS.get(defaultBackend) };
-}
-
-// Distributed computing (milestone 8).
-export class Channel {
-    constructor() {
-        throw notYet("gw.backend.Channel");
-    }
-}
-
-export function createChannel() {
-    throw notYet("gw.backend.createChannel()");
-}
-
-export function offerResources() {
-    throw notYet("gw.backend.offerResources()");
 }

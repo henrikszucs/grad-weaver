@@ -9,16 +9,18 @@ import { LEARNING_RATE } from "./build/index.js";
 import { batchFeeds, describeFeedError } from "./feeds.js";
 import { Parallel } from "./parallel.js";
 import { runPass } from "./pass.js";
-import { Replica, STEPS } from "./replica.js";
+import { dropRemoved, makeReplicas } from "./replicas.js";
 
 export class Runner {
     #built;
-    // One replica per resource, the primary first.
-    #replicas = [];
+    // One replica per resource, the primary first (replicas.js).
+    #replicas;
     // How the replicas share a step, on several resources; null on one.
     #parallel = null;
     // The batch size of the last training step, for plan().
     #lastBatch = 1;
+    // Passes over a dataset that are running: replicas are dropped only between them.
+    #passes = 0;
     // Training steps so far: what a learning-rate schedule is given.
     #step = 0;
     // Training epochs so far, over all calls of fit(): what a shuffled dataset orders by.
@@ -29,22 +31,10 @@ export class Runner {
     // loaded (see the Model's constructor).
     constructor(built, resources, compile) {
         this.#built = built;
-        try {
-            if (resources.length === 1) {
-                this.#replicas.push(new Replica(built, resources[0], compile, STEPS.single));
-            } else {
-                // The others hold only what they read, and their metrics' accumulators.
-                const metrics = new Set(built.metricVariables);
-                const replicated = built.split?.replicated ?? [...built.graph.variables.keys()].filter((name) => !metrics.has(name));
-                const held = [...replicated, ...built.metricVariables];
-                resources.forEach((resource, index) => {
-                    this.#replicas.push(index === 0 ? new Replica(built, resource, compile, STEPS.primary) : new Replica(built, resource, compile, STEPS.other, held));
-                });
-                this.#parallel = new Parallel(built, this.#replicas);
-            }
-        } catch (error) {
-            this.#replicas.forEach((replica) => replica.dispose());
-            throw error;
+        this.#replicas = makeReplicas(built, resources, compile);
+        if (resources.length > 1) {
+            // The same array: replicas dropped from it are dropped from the Parallel's.
+            this.#parallel = new Parallel(built, this.#replicas);
         }
         // Planning happens above, so a step that cannot be compiled fails in model.create().
         for (const [name, data] of built.initial ?? []) {
@@ -58,6 +48,17 @@ export class Runner {
 
     get #primary() {
         return this.#replicas[0];
+    }
+
+    // The resources the model runs on, the primary first.
+    get resources() {
+        return this.#replicas.map((replica) => replica.resource);
+    }
+
+    // Resolves once every replica can run: those on other instances have compiled their steps
+    // there (rejects with their CompileError).
+    async ready() {
+        await Promise.all(this.#replicas.map((replica) => replica.ready?.()));
     }
 
     // The primary's variable store, for saving and loading weights.
@@ -93,9 +94,15 @@ export class Runner {
         this.#epoch++;
     }
 
-    // Fails once a resource was removed: its memory went with it. Checked before every call on
-    // the model (queue.js) and before every step.
+    // Fails once a resource was removed or lost: its memory went with it. Checked before every
+    // call on the model (queue.js), and by each replica before every step. Another resource than
+    // the primary fails only until the application removes it (gw.backend.removeResource()): then
+    // the model goes on without it, from the primary's weights, at the next call that is not
+    // made while a pass runs.
     requireResource() {
+        if (this.#passes === 0) {
+            dropRemoved(this.#replicas);
+        }
         this.#replicas.forEach((replica) => replica.requireResource());
     }
 
@@ -141,6 +148,7 @@ export class Runner {
         // which start from zero, on every resource. Passes can overlap: an evaluation started
         // from a callback of fit() and not awaited goes on while training does.
         const stores = this.#replicas.map((replica) => replica.variables.withOwn(this.#built.metricVariables));
+        this.#passes++;
         try {
             // The epoch number continues over calls of fit(), so that a shuffled dataset comes
             // in a new order every epoch, not in the same orders for every call.
@@ -155,6 +163,7 @@ export class Runner {
                 callback
             });
         } finally {
+            this.#passes--;
             // The pass's own accumulators: device memory on a GPU.
             stores.forEach((store) => store.dispose());
         }

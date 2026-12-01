@@ -1,11 +1,12 @@
 // The Model class, which gw.model.create() and load() resolve to. It runs its methods as calls
 // in its call queue (queue.js), which orders them and frees the model once it is disposed; its
 // runner (runner.js) holds the compiled steps, the variables and the training counters, and runs
-// them. Saving is in save.js, copying weights from a file in load.js.
+// them. fit()'s epochs are in fit.js, saving is in save.js, copying weights from a file in load.js.
 
 import { summarize } from "../core/compiler/diagnostics.js";
-import { requireDataset, requireObject, requireResourceId, weightsOf } from "./checks.js";
+import { requireDataset, requireResourceId, weightsOf } from "./checks.js";
 import { MODEL_FILE } from "./file/index.js";
+import { fit } from "./fit.js";
 import { loadWeights } from "./load.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
@@ -14,9 +15,12 @@ import { checkExportOptions, savedModel, writeModel } from "./save.js";
 
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
 
+// Not public: resolves once the model can run (its steps on other instances compiled), which
+// create() and load() wait for.
+export const READY = Symbol("ready");
+
 export class Model {
     #built;
-    #resources;
     // The compiled steps, the variables and the training counters.
     #runner;
     // The order of the calls on the model, and its disposal.
@@ -32,7 +36,6 @@ export class Model {
             throw new TypeError("A model is created with gw.model.create() or gw.model.load().");
         }
         this.#built = built;
-        this.#resources = resources;
         const runner = new Runner(built, resources, compile);
         this.#runner = runner;
         this.#queue = new CallQueue({ "check": () => runner.requireResource(), "free": () => runner.dispose() });
@@ -56,44 +59,7 @@ export class Model {
             if (!this.#built.train && !this.#built.split) {
                 throw new Error("This model cannot train: it was loaded without an optimizer, and its file holds none (an optimizer class of your own, or a learning rate given as a function, cannot be saved). Pass one: gw.model.load(source, { optimizer }).");
             }
-            const { epochs, validationData, signal } = requireObject(options, "The options of fit()");
-            const callbacks = requireObject(options.callbacks ?? {}, "\"callbacks\"");
-            if (!Number.isInteger(epochs) || epochs < 1) {
-                throw new TypeError("fit() needs \"epochs\": a positive integer.");
-            }
-            requireDataset(dataset, "fit()");
-            if (validationData !== undefined) {
-                requireDataset(validationData, "\"validationData\"");
-            }
-            const stopped = () => this.#stopped(signal);
-            const callback = (each, ...args) => this.#queue.callback(each, ...args);
-
-            const history = [];
-            for (let epoch = 0; epoch < epochs; epoch++) {
-                const train = await this.#runner.pass(dataset, { "training": true, stopped, "onBatchEnd": callbacks.onBatchEnd, callback });
-                if (train === null) {
-                    break;   // stopped
-                }
-                this.#runner.countEpoch();
-                const logs = {
-                    "losses": { "train": train.losses, "val": [] },
-                    "metrics": { "train": train.metrics, "val": [] }
-                };
-                if (validationData) {
-                    const validation = await this.#runner.pass(validationData, { stopped });
-                    if (validation === null) {
-                        break;
-                    }
-                    logs.losses.val = validation.losses;
-                    logs.metrics.val = validation.metrics;
-                }
-                history.push(logs);
-                await this.#queue.callback(callbacks.onEpochEnd, epoch, logs);
-                if (this.#stopped(signal)) {
-                    break;
-                }
-            }
-            return history;
+            return fit(this.#runner, dataset, options, { "stopped": (signal) => this.#stopped(signal), "callback": (each, ...args) => this.#queue.callback(each, ...args) });
         });
     }
 
@@ -203,11 +169,7 @@ export class Model {
             throw new Error("This model has been disposed.");
         }
         requireResourceId(resourceId, "plan", " The memory it shows is for the batch size of the last training step.");
-        const resource = resourceId ?? this.#resources[0];
-        if (!this.#resources.includes(resource)) {
-            throw new Error(`This model does not run on resource "${resource}". Its resources: ${this.#resources.join(", ")}.`);
-        }
-        return this.#runner.plan(resource);
+        return this.#runner.plan(this.#resourceOf(resourceId));
     }
 
     /**
@@ -223,10 +185,7 @@ export class Model {
             throw new Error("This model has been disposed.");
         }
         requireResourceId(resourceId, "diagnostics", "");
-        const resource = resourceId ?? this.#resources[0];
-        if (!this.#resources.includes(resource)) {
-            throw new Error(`This model does not run on resource "${resource}". Its resources: ${this.#resources.join(", ")}.`);
-        }
+        const resource = this.#resourceOf(resourceId);
         return summarize(this.#runner.notesOf(resource), resource, this.#built.masterVariables);
     }
 
@@ -244,6 +203,21 @@ export class Model {
 
     [ASYNC_DISPOSE]() {
         return this.dispose();
+    }
+
+    [READY]() {
+        return this.#runner.ready();
+    }
+
+    // The resource that plan() or diagnostics() asks about: one the model runs on, by default the
+    // primary.
+    #resourceOf(resourceId) {
+        const { resources } = this.#runner;
+        const resource = resourceId ?? resources[0];
+        if (!resources.includes(resource)) {
+            throw new Error(`This model does not run on resource "${resource}". Its resources: ${resources.join(", ")}.`);
+        }
+        return resource;
     }
 
     // True if training should stop: the signal was aborted, or the model was disposed.

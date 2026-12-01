@@ -5,7 +5,8 @@
 // - SwiftShader: Chromium's software GPU. It needs no GPU, so it also runs on CI, and it has no
 //                "shader-f16", so it also covers the path that stores everything in 32 bits.
 // And the CPU backends, "js" and "wasm", on one thread and several in a page (browser/threads.js),
-// which needs the page to be cross-origin isolated: the server sends the two headers that make it so.
+// which needs the page to be cross-origin isolated: the server sends the two headers that make it so;
+// and a page that trains on a resource of a Web Worker, another instance (browser/remote.js).
 // Needs Playwright's Chromium (npx playwright install chromium); skipped without it.
 
 import { readFile } from "node:fs/promises";
@@ -95,7 +96,10 @@ for (const [label, options] of CONFIGURATIONS) {
     });
 }
 
-test("the CPU backends, \"js\" and \"wasm\", on one thread and several in Chromium train alike", { "timeout": 5 * 60 * 1000 }, async (context) => {
+// Opens a page of tests/browser/ in Chromium and reads its window.outcome: { ok, losses },
+// { skipped } or { error }. Skips the test without Chromium or the page's needs; fails it with
+// `failure` where the page's results disagree.
+async function checkPage(context, file, failure) {
     if (!chromium) {
         context.skip("Playwright is not installed");
         return;
@@ -110,7 +114,7 @@ test("the CPU backends, \"js\" and \"wasm\", on one thread and several in Chromi
     const server = await serve();
     try {
         const page = await browser.newPage();
-        await page.goto(`${server.url}/tests/browser/threads.html`);
+        await page.goto(`${server.url}/tests/browser/${file}`);
         const outcome = await page.evaluate(() => window.outcome);
         if (outcome.error) {
             throw new Error(outcome.error);
@@ -121,10 +125,14 @@ test("the CPU backends, \"js\" and \"wasm\", on one thread and several in Chromi
         }
         context.diagnostic(`training losses: ${Object.entries(outcome.losses).map(([name, losses]) => `${name}: ${losses.join(", ")}`).join("; ")}`);
         if (!outcome.ok) {
-            throw new Error("The backends or numbers of threads trained differently.");
+            throw new Error(failure);
         }
     } finally {
         await browser.close();
         server.close();
     }
-});
+}
+
+test("the CPU backends, \"js\" and \"wasm\", on one thread and several in Chromium train alike", { "timeout": 5 * 60 * 1000 }, (context) => checkPage(context, "threads.html", "The backends or numbers of threads trained differently."));
+
+test("a page trains on a resource that a Web Worker offers, as on its own, in Chromium", { "timeout": 5 * 60 * 1000 }, (context) => checkPage(context, "remote.html", "The worker's resource trained differently from the page's."));

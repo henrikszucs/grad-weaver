@@ -6,7 +6,7 @@ import { buildModel } from "./build/index.js";
 import { requireObject } from "./checks.js";
 import { checkCompile, resourcesOf } from "./compile.js";
 import { readModel } from "./load.js";
-import { Model } from "./model.js";
+import { Model, READY } from "./model.js";
 
 export { Model };
 
@@ -30,13 +30,26 @@ export async function create(options) {
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.create()");
     const built = buildModel(options, { "parallel": resources.length > 1 });
+    let model;
     try {
-        return new Model(built, resources, compile);
+        model = new Model(built, resources, compile);
     } catch (error) {
         // The layers are free again for another attempt.
         built.release();
         throw error;
     }
+    return ready(model);
+}
+
+// The model once it can run; a model whose steps another instance cannot compile is disposed.
+async function ready(model) {
+    try {
+        await model[READY]();
+    } catch (error) {
+        await model.dispose();
+        throw error;
+    }
+    return model;
 }
 
 /**
@@ -59,5 +72,5 @@ export async function load(source, options = {}) {
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.load()");
     const built = await readModel(source, options, { "parallel": resources.length > 1 });
-    return new Model(built, resources, compile);
+    return ready(new Model(built, resources, compile));
 }

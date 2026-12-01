@@ -1,9 +1,9 @@
-// Mock-up: this shows planned API. Channels, offerResources() and the "remote" backend are not
-// implemented yet, so it does not run.
+// Run this in Node on the machine that has the GPU, then trainer.mjs on the machine that trains.
+// It offers the GPU to whoever connects with the token. GradWeaver does no networking itself:
+// this application opens the connection (here with the "ws" package, which is not a dependency
+// of GradWeaver: npm install ws) and decides who may connect.
 //
-// Run this in Node on the machine that has the GPU. It offers the GPU to whoever connects.
-// GradWeaver does no networking itself: this application opens the connection (here with the
-// "ws" package) and decides who may connect.
+// Run it:  npm run build && node examples/getting-started/05-distributed/gpu-machine.mjs
 
 import { WebSocketServer } from "ws";
 import gw from "gradweaver";

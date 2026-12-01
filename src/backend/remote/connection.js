@@ -1,0 +1,147 @@
+// The side of a channel that uses another instance's resources (peer.js is the other side): the
+// handshake, requests, each answered by a message that names it, and messages that need no answer
+// (setting variables), all sent in order. One connection per channel, which the remote resources
+// on that channel share. A request fails when the other side reports an error (made again here,
+// a CompileError with its diagnostics), and every request fails once the channel has closed, or
+// once a message that needed no answer failed on the other side.
+
+import { CompileError } from "../../errors.js";
+import { VERSION } from "../../version.js";
+import { END, LISTEN, TRANSMIT } from "./channel.js";
+import { decodeMessage, encodeMessage, PROTOCOL } from "./messages.js";
+
+const connections = new WeakMap();
+
+// An error that the other side sent ({ name, message, diagnostics }), made again.
+function errorOf(data) {
+    if (data?.name === "CompileError" && Array.isArray(data.diagnostics)) {
+        return new CompileError(data.diagnostics);
+    }
+    const error = new Error(`The other instance reports: ${String(data?.message ?? "an error")}`);
+    error.name = typeof data?.name === "string" ? data.name : "Error";
+    return error;
+}
+
+export class Connection {
+    #channel;
+    // Request number -> { resolve, reject }.
+    #pending = new Map();
+    #next = 0;
+    // Messages are encoded in order (encoding is asynchronous), then sent in order.
+    #order = Promise.resolve();
+    // Why the connection cannot be used any more, once it cannot: a string.
+    #ended = null;
+    #welcome = null;
+
+    /** The connection over a channel: the one made before, or a new one. */
+    static of(channel) {
+        let connection = connections.get(channel);
+        if (connection === undefined) {
+            connection = new Connection(channel);
+            connections.set(channel, connection);
+        }
+        return connection;
+    }
+
+    constructor(channel) {
+        this.#channel = channel;
+        channel[LISTEN]({
+            "message": (bytes) => this.#receive(bytes),
+            "closed": (reason) => this.#end(`the connection closed${reason ? `: ${reason}` : ""}`)
+        });
+    }
+
+    // True until the channel closed or something failed on the other side.
+    get alive() {
+        return this.#ended === null;
+    }
+
+    // Why it cannot be used, or null.
+    get reason() {
+        return this.#ended;
+    }
+
+    /**
+     * The other instance's answer to the handshake, asked for once: { protocol, library, ops
+     * ([name, [versions]]), resources (ResourceInfo of each one it offers) }. Rejects where the
+     * protocols differ.
+     */
+    handshake() {
+        this.#welcome ??= this.request({ "type": "hello", "protocol": PROTOCOL, "library": VERSION }).then(({ header, tensors }) => {
+            tensors.forEach((tensor) => tensor.dispose());
+            if (header.protocol !== PROTOCOL) {
+                throw new Error(`The other instance (GradWeaver ${String(header.library)}) speaks protocol ${String(header.protocol)}, this one (${VERSION}) protocol ${PROTOCOL}: update one of them.`);
+            }
+            return header;
+        });
+        return this.#welcome;
+    }
+
+    /**
+     * Sends a request: `header` and `tensors` (copied as it is called, so the caller may free them
+     * at once). Resolves to the answer, { header, tensors } (the tensors the caller's to free).
+     */
+    request(header, tensors = []) {
+        if (this.#ended !== null) {
+            return Promise.reject(new Error(`The connection to the other instance cannot be used: ${this.#ended}.`));
+        }
+        const id = ++this.#next;
+        const answer = new Promise((resolve, reject) => this.#pending.set(id, { resolve, reject }));
+        this.#transmit({ ...header, id }, tensors);
+        return answer;
+    }
+
+    // Sends a message that needs no answer (as request()).
+    send(header, tensors = []) {
+        if (this.#ended === null) {
+            this.#transmit(header, tensors);
+        }
+    }
+
+    #transmit(header, tensors) {
+        // Encoding copies the tensors' bytes before it returns.
+        const encoded = encodeMessage(header, tensors);
+        this.#order = this.#order.then(async () => this.#channel[TRANSMIT](await encoded)).catch((error) => this.#end(`a message could not be sent: ${error.message}`));
+    }
+
+    #receive(bytes) {
+        let message;
+        try {
+            message = decodeMessage(bytes);
+        } catch (error) {
+            this.#end(`the other instance sent what is not a message (${error.message})`);
+            return;
+        }
+        const { header, tensors } = message;
+        if (header.type === "error" && header.re === null) {
+            // A message that needed no answer failed: nothing after it can be trusted.
+            this.#end(`the other instance failed: ${String(header.error?.message)}`);
+            return;
+        }
+        const pending = this.#pending.get(header.re);
+        if (!pending) {
+            tensors.forEach((tensor) => tensor.dispose());
+            this.#end("the other instance answered a request that was not made");
+            return;
+        }
+        this.#pending.delete(header.re);
+        if (header.type === "error") {
+            tensors.forEach((tensor) => tensor.dispose());
+            pending.reject(errorOf(header.error));
+        } else {
+            pending.resolve({ header, tensors });
+        }
+    }
+
+    // Ends the connection: every request still waiting fails, and later ones do.
+    #end(reason) {
+        if (this.#ended !== null) {
+            return;
+        }
+        this.#ended = reason;
+        const error = new Error(`The connection to the other instance cannot be used: ${reason}.`);
+        this.#pending.forEach(({ reject }) => reject(error));
+        this.#pending.clear();
+        this.#channel[END](reason);
+    }
+}

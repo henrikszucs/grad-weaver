@@ -2,12 +2,14 @@
 // whose namespaces are named exports too (`import gw from "gradweaver"`, `import { layers } from
 // "gradweaver"` and `require("gradweaver")` all work). What is declared but not implemented yet
 // throws an error that says so: compile options other than "kernels", "fusion", "rewrites" and
-// "fallback", a fallback to a resource that is not "js", the "device" option of a "webgpu"
-// resource, and channels to remote peers.
+// "fallback", a fallback to a resource that is not "js", and the "device" option of a "webgpu"
+// resource.
 
 import * as activationRegistry from "./activations/index.js";
 import { interfaceVersion, registerKernel } from "./backend/plugins.js";
-import { addResource, Channel, createChannel, isAvailable, listResources, offerResources, removeResource } from "./backend/registry.js";
+import { addResource, isAvailable, listResources, removeResource } from "./backend/registry.js";
+import { Channel } from "./backend/remote/channel.js";
+import { createChannel } from "./backend/remote/create-channel.js";
 import { registerRewrite } from "./compiler/index.js";
 import { listDTypes } from "./core/dtype/index.js";
 import { BATCH } from "./core/graph/batch.js";
@@ -21,6 +23,7 @@ import { Add, AveragePooling2D, BatchNormalization, Concatenate, Conv2D, Dense, 
 import { BinaryCrossEntropy, Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy } from "./losses/index.js";
 import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR, SparseCategoricalAccuracy } from "./metrics/index.js";
 import { create, load, Model } from "./model/index.js";
+import { offerResources } from "./model/remote/peer.js";
 import { define } from "./ops/define.js";
 import { Adam, AdamW, Optimizer } from "./optimizers/index.js";
 import { VERSION } from "./version.js";

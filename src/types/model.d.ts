@@ -61,7 +61,10 @@ export namespace model {
          * statistics are a share's, and Dropout draws a share's own numbers. A metric's
          * accumulators are added up over the resources. predict() runs on the primary;
          * evaluate() splits its batches too. Saving, plan() and diagnostics() work as on one
-         * resource (the latter two per resource).
+         * resource (the latter two per resource). A resource of another instance ("remote") is
+         * used as a local one. When a resource other than the primary is lost, the model's calls
+         * reject with a `ResourceLostError` until it is removed (`backend.removeResource`);
+         * then the model goes on without it, from the weights of the last step that finished.
          */
         resources?: string[];
         compile?: CompileOptions;

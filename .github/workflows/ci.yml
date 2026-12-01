@@ -53,6 +53,7 @@ jobs:
             - run: node examples/getting-started/01-first-model.mjs
             - run: node examples/getting-started/02-custom-layers.mjs
             - run: node examples/getting-started/03-save-load-finetune.mjs
+            - run: node examples/getting-started/05-distributed/ipc.mjs
             - run: node examples/getting-started/07-custom-ops.mjs
             - run: node examples/getting-started/06-platforms/node/main.mjs
             - run: node examples/getting-started/06-platforms/node/main.cjs

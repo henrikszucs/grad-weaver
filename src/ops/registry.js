@@ -143,6 +143,11 @@ export function hasOp(name) {
     return registry.has(name);
 }
 
+// Every op's name and versions: [name, [versions]], for a remote peer's handshake.
+export function listOpVersions() {
+    return [...registry].map(([name, versions]) => [name, [...versions.keys()]]);
+}
+
 // The newest version of every op.
 export function listOps() {
     return [...registry.keys()].map((name) => getOp(name));

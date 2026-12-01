@@ -77,7 +77,13 @@ export function compileSteps(built, { resource, backend, device }, compile, name
         "fallback": fallbackOf(compile.fallback, resource),
         resource
     };
-    const { graph } = built;
+    return compileExecutables(built.graph, stepsOf(built, names), options);
+}
+
+/**
+ * The steps of `names` that a model has (see compileSteps()): name -> { fetches, assigns }.
+ */
+export function stepsOf(built, names) {
     // A model without an optimizer (loaded from a file that holds none) has no training step.
     const all = { "evaluate": built.evaluate, "predict": built.predict, "metrics": { "fetches": built.metricResults } };
     if (built.train) {
@@ -92,8 +98,14 @@ export function compileSteps(built, { resource, backend, device }, compile, name
         all.evaluateMaster = built.master.evaluate;
         all.predictMaster = built.master.predict;
     }
-    const steps = Object.fromEntries(Object.entries(all).filter(([name]) => names.includes(name)));
-    // Every step is compiled, so that a CompileError lists the problems of all of them.
+    return Object.fromEntries(Object.entries(all).filter(([name]) => names.includes(name)));
+}
+
+/**
+ * Compiles steps (name -> { fetches, assigns }) of a graph with Executable `options`: every one, so
+ * that a CompileError lists the problems of all of them. Returns step name -> Executable.
+ */
+export function compileExecutables(graph, steps, options) {
     const compiled = {};
     const errors = new Map();
     for (const [name, step] of Object.entries(steps)) {

@@ -17,6 +17,18 @@ export const STEPS = {
     "other": ["gradients", "evaluate", "evaluateMaster"]
 };
 
+/**
+ * The variable store of a graph on a device: of every variable, or of those named in `names`. On a
+ * GPU, weights and optimizer state stay in the device's memory between steps; on "wasm", in its
+ * WebAssembly memory.
+ */
+export function storeFor(graph, device, names = undefined) {
+    if (device.hostMemory === false) {
+        return new DeviceVariableStore(graph, device, names);
+    }
+    return device.holdsVariables ? new MemoryVariableStore(graph, device, names) : new VariableStore(graph, names);
+}
+
 export class Replica {
     #built;
     // The resource's id, and its device as it was when the model was created.
@@ -36,14 +48,7 @@ export class Replica {
         this.resource = resource;
         const { backend, device } = getResource(resource);
         this.device = device;
-        // On a GPU, weights and optimizer state stay in the device's memory between steps; on
-        // "wasm", in its WebAssembly memory.
-        const { graph } = built;
-        if (device.hostMemory === false) {
-            this.variables = new DeviceVariableStore(graph, device, variables);
-        } else {
-            this.variables = device.holdsVariables ? new MemoryVariableStore(graph, device, variables) : new VariableStore(graph, variables);
-        }
+        this.variables = storeFor(built.graph, device, variables);
         try {
             this.#steps = compileSteps(built, { resource, backend, device }, compile, names);
         } catch (error) {

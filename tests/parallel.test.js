@@ -160,15 +160,25 @@ test("a checkpoint of a model on two resources resumes exactly where it stopped"
     }
 });
 
-test("a resource removed during training stops fit() with a ResourceLostError that names it", async () => {
-    const resources = await resourcesOf(["js", "js"]);
-    const model = await modelOn(resources);
+test("a resource removed during training stops fit() with a ResourceLostError that names it; the model goes on without it", async () => {
+    const resources = await resourcesOf(["js", "js", "js"]);
+    const model = await modelOn(resources, { "normalize": true });
     await assert.rejects(model.fit(datasetOf(16), {
         "epochs": 3,
         "callbacks": { "onEpochEnd": () => gw.backend.removeResource(resources[1]) }
     }), (error) => error instanceof gw.errors.ResourceLostError && error.message.includes(resources[1]));
+    // Once removed, the next call leaves it out: the primary holds the weights of the last step
+    // that finished, and the model trains on from them as a checkpoint of them does.
+    const chunks = [];
+    await model.export((chunk) => chunks.push(chunk), { "optimizer": true });
+    assert.throws(() => model.plan(resources[1]), /does not run on resource/);
+    assert.equal(model.diagnostics(resources[2]).length, 0);
+    const resumed = await gw.model.load(new Uint8Array(Buffer.concat(chunks)), { "resources": [resources[0], resources[2]] });
+    assert.deepEqual(await model.fit(datasetOf(16), { "epochs": 2 }), await resumed.fit(datasetOf(16), { "epochs": 2 }));
+    await resumed.dispose();
     await model.dispose();
     await gw.backend.removeResource(resources[0]);
+    await gw.backend.removeResource(resources[2]);
 });
 
 test("plan() and diagnostics() describe each resource; a resource named twice is refused", async () => {

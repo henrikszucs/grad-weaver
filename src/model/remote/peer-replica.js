@@ -1,0 +1,155 @@
+// On an instance that offers its resources (peer.js): one replica of a model that another instance
+// trains, which it opened over a channel (remote-replica.js is the other side). It is made from
+// the model's graph, sent in the form a saved model holds it, and compiled for the local resource,
+// as the trainer's own replicas are; its variables start from the values the trainer sent, since a
+// graph holds no initializers. Its stores are numbered by the trainer: 0 is the replica's own, the
+// others are a pass's accumulators (withOwn()).
+
+import { getResource } from "../../backend/registry.js";
+import { Variable } from "../../core/graph/graph.js";
+import { deserializeGraph } from "../../core/graph/serialize.js";
+import { Tensor, VALUES } from "../../core/tensor.js";
+import { compileExecutables } from "../compile.js";
+import { storeFor } from "../replica.js";
+
+// A step as remote-replica.js sends it: its fetches as [node, output] and its assigns as nodes,
+// positions in the graph's nodes. Checked: the message may not be what it claims.
+function stepOf(graph, { fetches, assigns }) {
+    const node = (index) => {
+        const found = Number.isInteger(index) ? graph.nodes[index] : undefined;
+        if (!found) {
+            throw new RangeError(`A step names node ${String(index)}, which the graph does not have.`);
+        }
+        return found;
+    };
+    return {
+        "fetches": fetches.map(([index, output]) => node(index).outputs[output] ?? node(-1)),
+        "assigns": assigns.map((index) => {
+            const assign = node(index);
+            if (assign.op !== "assign") {
+                throw new TypeError(`A step assigns with node ${index}, which is a "${assign.op}".`);
+            }
+            return assign;
+        })
+    };
+}
+
+export class PeerReplica {
+    #graph;
+    #device;
+    // Step name -> Executable.
+    #steps;
+    // Store number -> store.
+    #stores = new Map();
+    // Step name -> the batch size of the last plan the trainer was given.
+    #planned = new Map();
+
+    /**
+     * Opens a replica on the local `resource` from an "open" message: { graph, steps, compile,
+     * names } (the variables it holds) and `initial`, their starting values (tensors, in order).
+     * Throws a CompileError if a step cannot be compiled here.
+     */
+    constructor(resource, { graph: data, steps, compile = {}, names }, initial) {
+        const { backend, device } = getResource(resource);
+        this.#device = device;
+        const graph = deserializeGraph(data);
+        this.#graph = graph;
+        if (!Array.isArray(names) || names.length !== initial.length) {
+            throw new TypeError("The starting values of a replica do not match its variables.");
+        }
+        names.forEach((name, index) => {
+            const { shape, dtype, masterDType, trainable } = graph.getVariable(name);
+            graph.variables.set(name, new Variable(name, shape, { dtype, masterDType, trainable, "initialValue": initial[index][VALUES].slice() }));
+        });
+        const store = storeFor(graph, device, names);
+        try {
+            const options = { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true, "rewrites": compile.rewrites ?? true, "fallback": null, resource };
+            this.#steps = compileExecutables(graph, Object.fromEntries(Object.entries(steps).map(([name, step]) => [name, stepOf(graph, step)])), options);
+        } catch (error) {
+            store.dispose();
+            throw error;
+        }
+        this.#stores.set(0, store);
+    }
+
+    // What the compiler noted about every step.
+    get notes() {
+        return Object.values(this.#steps).flatMap((step) => step.notes);
+    }
+
+    // The plans of every step for a batch of one: what the trainer shows before a step has run.
+    plans() {
+        return Object.fromEntries(Object.entries(this.#steps).map(([name, step]) => [name, step.plan(1)]));
+    }
+
+    /**
+     * Runs the step `name` on `feeds` (input name -> tensor) with the store `store`. Resolves to
+     * { results, plan }: the step's results, and its plan where the batch size differs from the
+     * last one the trainer was given (else null).
+     */
+    async run(name, store, feeds, batch) {
+        const step = this.#step(name);
+        const results = await step.run({ feeds, "variables": this.#store(store) });
+        let plan = null;
+        if (batch !== this.#planned.get(name)) {
+            this.#planned.set(name, batch);
+            plan = step.plan(batch);
+        }
+        return { results, plan };
+    }
+
+    // Sets the variables `names` of a store to the values of `tensors` (their master dtype).
+    set(store, names, tensors) {
+        const target = this.#store(store);
+        names.forEach((name, index) => target.set(name, tensors[index][VALUES].slice()));
+    }
+
+    // The values of the variables `names` of a store, as tensors (their master dtype).
+    async read(store, names) {
+        const source = this.#store(store);
+        const tensors = [];
+        for (const name of names) {
+            const values = this.#device.hostMemory === false ? await source.hostData(name) : source.get(name).data;
+            const { shape, masterDType } = this.#graph.getVariable(name);
+            tensors.push(new Tensor(values.slice(), [...shape], { "dtype": masterDType }));
+        }
+        return tensors;
+    }
+
+    // A store of a pass: the variables `names` of its own, starting from their starting values.
+    own(store, names) {
+        if (store === 0 || this.#stores.has(store)) {
+            throw new RangeError(`Store ${store} exists already.`);
+        }
+        this.#stores.set(store, this.#stores.get(0).withOwn(names));
+    }
+
+    drop(store) {
+        if (store !== 0) {
+            this.#stores.get(store)?.dispose();
+            this.#stores.delete(store);
+        }
+    }
+
+    // Frees the compiled steps and every store.
+    dispose() {
+        Object.values(this.#steps).forEach((step) => step.dispose());
+        [...this.#stores.keys()].reverse().forEach((store) => this.#stores.get(store).dispose());
+        this.#stores.clear();
+    }
+
+    #step(name) {
+        if (!Object.hasOwn(this.#steps, name)) {
+            throw new RangeError(`There is no step "${String(name)}" on this replica.`);
+        }
+        return this.#steps[name];
+    }
+
+    #store(store) {
+        const found = this.#stores.get(store);
+        if (!found) {
+            throw new RangeError(`There is no store ${String(store)} on this replica.`);
+        }
+        return found;
+    }
+}
