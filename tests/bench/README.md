@@ -294,3 +294,17 @@ Both backends reach the same result on every benchmark. On one thread, `shakespe
 | 8 | 695 | 364 | 331 |
 
 Every run reaches the same accuracy (26.3%). `"js"` did not change; its two runs differed by 0.2% on one thread and 6% on eight.
+
+### On Windows, the "wasm" backend's pooling and reductions, 2026-12-01
+
+The benchmarks whose datasets are downloaded on Windows (CIFAR-10 and CIFAR-100 are not), from `--devices cpu --frameworks gradweaver --steps 30 --runs 1` with `--threads 1` and `--threads 8`, Node 24.17: pooling and the reductions in WebAssembly SIMD (step 4 of phase 5 of [the plan](../../docs/plans/webassembly-backend.md)), against the commit before (`dc88a98`, its committed bundle), one after the other. No baseline file was made: the machine was busy, and `"js"`, whose code did not change, measured up to 83% slower in the second run on one thread (`fashion-mnist` 22.5 to 41.1 ms) and 2 to 12% slower on eight. Milliseconds per training step.
+
+| Benchmark | `"js"`, 1 thread, before / after | `"wasm"`, 1 thread, before | after | `"js"`, 8 threads, before / after | `"wasm"`, 8 threads, before | after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 33.0 / 21.7 | 11.7 | 13.0 | 12.8 / 13.8 | 6.77 | 6.57 |
+| `mnist-cnn` | 1,886 / 2,744 | 841 | 504 | 498 / 533 | 216 | 191 |
+| `fashion-mnist` | 22.5 / 41.1 | 12.8 | 16.1 | 12.6 / 14.4 | 6.53 | 6.82 |
+| `california-housing` | 1.50 / 2.49 | 1.29 | 1.77 | 2.19 / 2.38 | 1.18 | 1.24 |
+| `shakespeare` | 1,772 / 1,873 | 766 | 851 | 681 / 697 | 293 | 313 |
+
+Every run reaches the same result. `mnist-cnn`, the one with max pooling, is the change that stands out from the noise: its max pooling and its gradient took 133 ms of its 1,179 on one thread before, and 10 after (profiled kernel by kernel). Profiled the same way on 8 threads, `shakespeare`'s reductions (its bias gradients and the means of rows) take 10.3 ms of its step instead of 21.4.

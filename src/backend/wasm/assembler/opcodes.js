@@ -101,6 +101,8 @@ export const INSTRUCTIONS = new Map([
     // SIMD: arithmetic.
     ...run(simd, 0xe0, ["f32x4.abs", "f32x4.neg"]),
     ...run(simd, 0xe3, ["f32x4.sqrt", "f32x4.add", "f32x4.sub", "f32x4.mul", "f32x4.div"]),
+    ["f32x4.max", simd(0xe9)],
     ...run(simd, 0xec, ["f64x2.abs", "f64x2.neg"]),
-    ...run(simd, 0xef, ["f64x2.sqrt", "f64x2.add", "f64x2.sub", "f64x2.mul", "f64x2.div"])
+    ...run(simd, 0xef, ["f64x2.sqrt", "f64x2.add", "f64x2.sub", "f64x2.mul", "f64x2.div"]),
+    ["f64x2.max", simd(0xf5)]
 ]);

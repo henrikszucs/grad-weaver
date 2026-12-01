@@ -204,6 +204,13 @@ const CASES = [
     (drop (f64x2.mul (local.get $a) (local.get $b))) (drop (f64x2.div (local.get $a) (local.get $b)))
     (drop (f32x4.demote_f64x2_zero (local.get $a))) (drop (f64x2.promote_low_f32x4 (local.get $a)))))`,
         "bytes": "0061736d0100000001070160037b7b7b00030201000adc0101d901002000fd4d1a20002001fd4e1a20002001fd501a20002001fd511a200020012002fd521a20002001fd411a20002001fd431a20002001fd441a20002001fd451a20002001fd461a20002001fd471a20002001fd491a20002001fd4a1a20002001fd4b1a20002001fd4c1a2000fde0011a2000fde1011a2000fde3011a20002001fde4011a20002001fde5011a20002001fde6011a20002001fde7011a2000fdec011a2000fded011a2000fdef011a20002001fdf0011a20002001fdf1011a20002001fdf2011a20002001fdf3011a2000fd5e1a2000fd5f1a0b"
+    },
+    {
+        "name": "SIMD largest",
+        "text": `(module
+  (func $largest (param $a v128) (param $b v128)
+    (drop (f32x4.max (local.get $a) (local.get $b))) (drop (f64x2.max (local.get $a) (local.get $b)))))`,
+        "bytes": "0061736d0100000001060160027b7b00030201000a1401120020002001fde9011a20002001fdf5011a0b"
     }
 ];
 

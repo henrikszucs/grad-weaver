@@ -294,7 +294,7 @@ test("reduceMaxGrad, the gradient of reduceMax, is one kernel with the decomposi
     });
     const executable = new Executable(graph, { fetches }, options());
     const kernels = executable.plan(2).nodes.filter((node) => node.op === "reduceMaxGrad").map((node) => node.kernel);
-    assert.deepEqual(kernels, new Array(3).fill("js.reduceMaxGrad.groups"));
+    assert.deepEqual(kernels, new Array(3).fill(cpuKernel("reduceMaxGrad")));
     executable.dispose();
     // Ties share the gradient, NaN counts among the largest, and signed zeros tie.
     const values = [3, 3, 1, -0, 0, 2, NaN, 1, 5, 5, 5, -1, 2, 7, 7, 0, -0, 0, 4, 4, 4, 4, 1, 2];
