@@ -70,5 +70,8 @@
         "rollup": "^4.62.1",
         "uglify-js": "^3.19.3",
         "webgpu": "^0.6.2"
+    },
+    "allowScripts": {
+        "webgpu": true
     }
 }
