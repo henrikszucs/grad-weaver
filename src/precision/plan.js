@@ -17,12 +17,12 @@ export function planFrom({ weights, layers }) {
     };
 }
 
-// A float dtype of a plan, by name or gw.dtypes object, as its name.
-function floatDType(dtype, what) {
+// A float dtype, by name or gw.dtypes object, as its name; `what` says where it was given.
+export function floatDType(dtype, what) {
     const known = (typeof dtype === "string" || (dtype !== null && typeof dtype === "object")) && hasDType(dtype);
     if (!known || getDType(dtype).kind !== "float") {
         const shown = typeof dtype === "string" ? `"${dtype}"` : String(dtype?.name ?? dtype);
-        throw new TypeError(`The precision plan gives ${what} the dtype ${shown}, which is not a float dtype. A plan gives float dtypes: "float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1", or another one by name or gw.dtypes.Float.`);
+        throw new TypeError(`${what}: ${shown} is not a float dtype. Precision plans take float dtypes: "float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1", or another one by name or gw.dtypes.Float.`);
     }
     return getDType(dtype).name;
 }
@@ -43,7 +43,7 @@ function entriesOf(part, known, kind) {
             const what = kind === "weights" ? "weight" : "layer with float outputs";
             throw new RangeError(`The precision plan names ${what} "${name}", which this model does not have. Its ${kind === "weights" ? "weights" : "layers with float outputs"}: ${shown || "none"}.`);
         }
-        entries.set(name, floatDType(dtype, kind === "weights" ? `weight "${name}"` : `the outputs of layer "${name}"`));
+        entries.set(name, floatDType(dtype, kind === "weights" ? `The precision plan's weight "${name}"` : `The precision plan's outputs of layer "${name}"`));
     }
     return entries;
 }

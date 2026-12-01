@@ -211,7 +211,6 @@ test("on several resources, and plans or calls that do not fit are refused with 
     await assert.rejects(gw.precision.apply(model, {}, { "finetune": true }), /takes the options "resources", "compile" and "optimizer", not "finetune"/);
     await assert.rejects(gw.precision.apply(model, {}, { "optimizer": {} }), /"optimizer" must be an optimizer/);
     await assert.rejects(gw.precision.apply("model", {}), /needs a model/);
-    await assert.rejects(gw.precision.suggest(model, {}), /gw\.precision\.suggest\(\) is not implemented yet/);
     // A plan with the dtypes of gw.dtypes objects.
     const custom = await gw.precision.apply(model, { "weights": { "scores/kernel": new gw.dtypes.Float({ "exponentBits": 3, "mantissaBits": 2 }) } }, { "resources": [resources[0]] });
     assert.equal(gw.precision.planOf(custom).weights["scores/kernel"], "float6_e3m2");

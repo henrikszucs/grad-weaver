@@ -2,8 +2,8 @@
 // whose namespaces are named exports too (`import gw from "gradweaver"`, `import { layers } from
 // "gradweaver"` and `require("gradweaver")` all work). What is declared but not implemented yet
 // throws an error that says so: compile options other than "kernels", "fusion", "rewrites" and
-// "fallback", a fallback to a resource that is not "js", the "device" option of a "webgpu"
-// resource, and gw.precision.suggest().
+// "fallback", a fallback to a resource that is not "js", and the "device" option of a "webgpu"
+// resource.
 
 import * as activationRegistry from "./activations/index.js";
 import { interfaceVersion, registerKernel } from "./backend/plugins.js";

@@ -12,6 +12,8 @@ import { stackAll } from "./stack.js";
 
 // For the model: an async iterator over the batches of one epoch.
 export const BATCHES = Symbol("gradweaver.dataset.batches");
+// For gw.precision: the samples per batch.
+export const BATCH_SIZE = Symbol("gradweaver.dataset.batchSize");
 
 function positiveInteger(value, name) {
     if (!Number.isInteger(value) || value < 1) {
@@ -66,6 +68,10 @@ export class Dataset {
     // Number of definitions.
     get size() {
         return this.#entries.length;
+    }
+
+    get [BATCH_SIZE]() {
+        return this.#options.batch;
     }
 
     add(...definitions) {

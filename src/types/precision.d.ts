@@ -75,8 +75,8 @@ export namespace precision {
         /** Which of the model's metrics `maxMetricDrop` and `maxMetricRise` mean. Default 0. */
         metric?: number;
         /**
-         * At most this many bytes (as `minimize` measures). With an accuracy key, the narrowing
-         * stops once the model is this small; alone, the most accurate plan of this size.
+         * The weights may take at most this many bytes in a file. With an accuracy key, the
+         * narrowing stops once they are this small; alone, the most accurate plan of this size.
          */
         maxBytes?: number;
     }
@@ -85,40 +85,40 @@ export namespace precision {
         /** What the model is measured on (with `evaluate()`): not the training data. */
         data: data.Dataset;
         goal: Goal;
-        /** The dtypes to try. Default: "float16", "bfloat16", "fp8_e4m3", "fp8_e5m2". */
-        dtypes?: DTypeLike[];
         /**
-         * "file" (the default): the weights as a saved file holds them, at their dtypes' bits;
-         * layer outputs do not count. "memory": the weights and one batch of layer outputs as
-         * the device of `resource` stores them (on a CPU, bfloat16 and fp8 take 4 bytes, so only
-         * float16 saves). What saves nothing is left as it is.
+         * The dtypes to try. Default: "float16", "bfloat16", "fp8_e4m3", "fp8_e5m2"; add
+         * "fp4_e2m1" or another float for still fewer bytes. A weight tries those that its dtype
+         * holds exactly and that take fewer bits.
          */
-        minimize?: "file" | "memory";
-        /** Where the model is measured, and whose memory counts. Default: the model's first. */
+        dtypes?: DTypeLike[];
+        /** Where the model is measured. Default: the model's first resource. */
         resource?: string;
     }
 
-    /** What a model measures. */
+    /** What a model measures on the data. */
     export interface Measure {
+        /** Its losses summed, weighted as in training. */
         loss: number;
         metrics: number[];
-        /** The weights as a saved file holds them. */
+        /** The bytes its weights take in a file. */
         fileBytes: number;
-        /** The weights and one batch of layer outputs, as the device stores them. */
-        memoryBytes: number;
-        /** The peak memory of the prediction step's plan (`model.plan()`). */
-        planBytes: number;
+        /**
+         * The peak memory its prediction step plans for one batch of the data on the resource
+         * (null on another instance's). Narrowed weights keep their masters, and each step rounds
+         * them anew, so a plan makes this larger, not smaller.
+         */
+        memoryBytes: number | null;
     }
 
-    /** One weight or layer of a suggestion. */
+    /** One weight of a suggestion. */
     export interface TensorReport {
-        kind: "weight" | "activation";
-        /** The variable's or the layer's name. */
+        kind: "weight";
+        /** The variable's name. */
         name: string;
-        /** For a layer, its first float output's, without the batch dimension. */
         shape: Shape;
         dtype: DType;
         planned: DType;
+        /** Its bytes in a file. */
         bytes: { before: number; planned: number };
         /** The largest magnitude it had on the data. */
         largest: number;
@@ -140,10 +140,13 @@ export namespace precision {
     }
 
     /**
-     * Finds the plan with the fewest bytes that keeps to the goal, from measurements on `data`:
-     * each weight and layer output alone in each dtype, then narrowing greedily, the most bytes
-     * per cost first, checked on the data at every step. The model does not change; apply the
-     * plan (or an edited one) with `apply()`. Its outputs keep their dtypes.
+     * Finds the plan whose weights take the fewest bytes in a file and that keeps to the goal,
+     * from measurements on `data`: each weight alone in each dtype, then narrowing greedily, the
+     * most bytes per cost first, every step measured on the data. The measurements are exact: on
+     * a CPU, each cost reported is what the applied plan gives, bit for bit. The model does not
+     * change; apply the plan (or an edited one) with `apply()`, and fine-tune it with `fit()`.
+     * Layer outputs are not suggested (rounding them saves no memory yet: see the plan in
+     * docs/plans/); a plan of one's own may still narrow them.
      */
     export function suggest(model: model.Model, options: SuggestOptions): Promise<Suggestion>;
 }

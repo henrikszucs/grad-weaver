@@ -4,7 +4,6 @@
 // them. fit()'s epochs are in fit.js, saving is in save.js, copying weights from a file in load.js.
 
 import { summarize } from "../core/compiler/diagnostics.js";
-import { saveParts } from "./build/index.js";
 import { requireDataset, requireResourceId, weightsOf } from "./checks.js";
 import { MODEL_FILE } from "./file/index.js";
 import { fit } from "./fit.js";
@@ -171,9 +170,7 @@ export class Model {
      * The memory is for the batch size of the last training step (1 before any training).
      */
     plan(resourceId) {
-        if (this.#queue.disposed) {
-            throw new Error("This model has been disposed.");
-        }
+        this.#requireLive();
         requireResourceId(resourceId, "plan", " The memory it shows is for the batch size of the last training step.");
         return this.#runner.plan(this.#resourceOf(resourceId));
     }
@@ -187,9 +184,7 @@ export class Model {
      * model with errors is not created, and its CompileError carries them.
      */
     diagnostics(resourceId) {
-        if (this.#queue.disposed) {
-            throw new Error("This model has been disposed.");
-        }
+        this.#requireLive();
         requireResourceId(resourceId, "diagnostics", "");
         const resource = this.#resourceOf(resourceId);
         return summarize(this.#runner.notesOf(resource), resource, this.#built.masterVariables);
@@ -215,19 +210,10 @@ export class Model {
         return this.#runner.ready();
     }
 
-    // For gw.precision: saved() is the model's saved form (saveParts()), and throws once the model
-    // is disposed; read(fn) runs fn({ built, variables, resources, compile }) as a call of the
-    // model, after the calls before it, so that no step changes the variables meanwhile.
+    // For gw.precision (src/precision/model.js): the model's parts, and its call queue, through
+    // which it reads them while no step runs.
     [INTERNALS]() {
-        return {
-            "saved": () => {
-                if (this.#queue.disposed) {
-                    throw new Error("This model has been disposed.");
-                }
-                return saveParts(this.#built);
-            },
-            "read": (fn) => this.#queue.enqueue(() => fn({ "built": this.#built, "variables": this.#runner.variables, "resources": this.#runner.resources, "compile": this.#compile }))
-        };
+        return { "built": this.#built, "runner": this.#runner, "compile": this.#compile, "queue": this.#queue };
     }
 
     // The resource that plan() or diagnostics() asks about: one the model runs on, by default the
@@ -239,6 +225,13 @@ export class Model {
             throw new Error(`This model does not run on resource "${resource}". Its resources: ${resources.join(", ")}.`);
         }
         return resource;
+    }
+
+    // Throws once the model is disposed, for the calls that do not wait in its queue.
+    #requireLive() {
+        if (this.#queue.disposed) {
+            throw new Error("This model has been disposed.");
+        }
     }
 
     // True if training should stop: the signal was aborted, or the model was disposed.

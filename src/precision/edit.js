@@ -55,7 +55,7 @@ function plannedVariables(variables, plan) {
 
 // The dtypes a node of the graph `graph` gives with inputs of `dtypes`, or null if it does not
 // take them.
-function outputDTypes(node, dtypes, graph) {
+export function outputDTypes(node, dtypes, graph) {
     try {
         const op = getOp(node.op, node.version);
         const result = op.dtype(dtypes, node.attrs, graph);
