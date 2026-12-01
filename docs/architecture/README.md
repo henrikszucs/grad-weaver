@@ -77,8 +77,9 @@ src/
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions);
                            device/ (WebGlDevice, with textures.js, programs.js, draws.js, reads.js); glsl/ (dialect.js:
-                           GLSL ES 3.00 and 1.00, functions.js, indexing.js, elementwise.js: the emitter);
-                           shaders/ (products.js, shape.js, conv.js); kernels/ (index.js registers every kernel)
+                           GLSL ES 3.00 and 1.00, texels.js, functions.js, numbers.js, values.js and rounding.js:
+                           values of every dtype, indexing.js, elementwise.js: the emitter); shaders/ (products.js, shape.js,
+                           conv.js, gather.js); kernels/ (index.js registers every kernel)
         gpu/               what every GPU backend can share: formats.js (how narrow floats and codebooks round)
         remote/            index.js (the "remote" backend: a device that stands for another instance's
                            resource), channel.js (Channel), create-channel.js (createChannel), messages.js

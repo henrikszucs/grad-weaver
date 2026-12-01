@@ -111,7 +111,7 @@ As on WebGPU: results agree with the interpreter within float32 precision, and t
 1. **Both backends, float32**: the device on WebGL 2 and WebGL 1, the GLSL emitter in both dialects, a kernel for every primitive op on float32, `"auto"` with software renderers passed over, and the browser tests. Done when the README example trains on `"webgl2"` and on `"webgl"` as on the CPU, within float32 precision, and the WebGL cases pass on the GPU and on SwiftShader.
 2. **Every dtype, and speed**, in parts, each committed on its own:
    1. `"webgl2"` in 32-bit words (R32UI), still float32 only. Done (2026-12-01).
-   2. Every dtype (see [Dtypes](#dtypes)): the emitter's table for integers and bools (with `greater`, `select`, `cast` and `quantize`), rounding to narrow dtypes in GLSL, and `gather`, `scatterAdd` and `randomUniform` (Philox in 32-bit integers) on `"webgl2"`.
+   2. Every dtype (see [Dtypes](#dtypes)): the emitter's table for integers and bools (with `greater`, `select`, `cast` and `quantize`), rounding to narrow dtypes in GLSL, and `gather`, `scatterAdd` and `randomUniform` (Philox in 32-bit integers) on `"webgl2"`. Done (2026-12-01): the casts, rounding and quantization are bit for bit the host's on both backends, on the GPU and on SwiftShader.
    3. [Packing into bytes](#packing-into-bytes) on WebGL 1 without float rendering (`isAvailable()` is false there in step 1).
    4. Kernels for the composite ops, as WebGPU's but attention: `softmax`, `logSoftmax`, `variance`, `normalize`, `normalizeGrad` and `reduceMaxGrad`, and the `dense` and `conv2dBias` rewrites (the product, the bias and the activation in one draw).
    5. Benchmarks against `"wasm"` and `"webgpu"`; the README's tables and the GPU plan's Phase 1b marked done.
@@ -122,7 +122,7 @@ WebGL exists only in browsers, so the cases are in `tests/webgl-cases/`, which u
 
 ## Risks
 
-- **Driver differences.** WebGL runs on many GPUs and drivers, some with poor float support; the tests run on one GPU and on SwiftShader. A device that misbehaves can be passed over by `isAvailable()` once it is known.
+- **Driver differences.** WebGL runs on many GPUs and drivers, some with poor float support; the tests run on one GPU and on SwiftShader. A device that misbehaves can be passed over by `isAvailable()` once it is known. One showed itself in step 2: ANGLE on Direct3D 11, on the AMD GPU, treats an `int` made from a `uint` (a texel's word) as unsigned wherever both appear, and shifts it right as a uint, so `(x << 24) >> 24` and `x > 0 && uint(x) > y` gave unsigned answers there and signed ones on SwiftShader. The GLSL works around it: no signed right shifts, and signs read from the bits as uints.
 - **Draw overhead** may make small models slower on WebGL than on `"wasm"`. `"auto"` prefers WebGL anyway where it has hardware; the benchmarks of step 2 show whether that holds.
 - **WebGL 1 on old phones** is the one place where `highp` floats in fragment shaders can be missing. `isAvailable()` is false there (`getShaderPrecisionFormat`).
 

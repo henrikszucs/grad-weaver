@@ -9,7 +9,7 @@ import { getDType } from "../../../core/dtype/index.js";
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
 import { closeContext } from "../context.js";
-import { fromTexels, layoutOf, toTexels } from "../dtypes.js";
+import { computeDTypeOf, fromTexels, layoutOf, toTexels } from "../dtypes.js";
 import { Glsl } from "../glsl/dialect.js";
 import { Draws } from "./draws.js";
 import { CORNERS, Programs } from "./programs.js";
@@ -23,8 +23,9 @@ export class WebGlDevice {
     // Buffers are textures, not ArrayBuffers: the executable moves values in and out.
     hostMemory = false;
     inPlace = false;
-    // The dtypes the device calculates in, and holds; the others run on the host.
-    dtypes = Object.freeze(["float32"]);
+    // The dtypes the device calculates in itself (dtypes.js): it holds others widened, and the
+    // rest run on the host.
+    dtypes;
     features;
     // What shaders are written for: { version, texels, maxTextureSize, maxDrawBuffers }, `texels`
     // what a texel holds (textures.js).
@@ -52,6 +53,7 @@ export class WebGlDevice {
         const gl = context.gl;
         this.#gl = gl;
         const { version, limits, extensions } = context;
+        this.dtypes = Object.freeze(version === 2 ? ["float32", "int32", "uint32", "bool"] : ["float32"]);
         this.features = new Set(Object.keys(extensions));
         const texels = version === 2 ? "words" : "floats";
         this.target = Object.freeze({ version, texels, "maxTextureSize": limits.maxTextureSize, "maxDrawBuffers": Math.min(limits.maxDrawBuffers, drawBuffers) });
@@ -85,11 +87,12 @@ export class WebGlDevice {
 
     // True if the device holds the dtype (dtypes.js); the others run on the host.
     canStore(dtype) {
-        return layoutOf(dtype, this.target.texels) !== null;
+        return layoutOf(dtype, this.target.version) !== null;
     }
 
+    // The dtype a texel holds a dtype's values in (as a word or a float32 value).
     storageDType(dtype) {
-        return this.canStore(dtype) ? getDType(dtype).name : null;
+        return computeDTypeOf(dtype, this.target.version);
     }
 
     // Bytes that `count` values take on this device: a texel each, whatever the dtype.

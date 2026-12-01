@@ -1,5 +1,5 @@
 // WebGL cases: the kernels on float32, against the interpreter within float32 precision, and the
-// device's memory. Each case runs on "webgl2" and on "webgl" ({ device, single, backend }: `single`
+// device's memory (other dtypes: dtypes.js). Each case runs on "webgl2" and on "webgl" ({ device, single, backend }: `single`
 // draws one output at a time, as WebGL 1 without WEBGL_draw_buffers does).
 
 import { BATCH } from "../../src/core/graph/batch.js";
@@ -147,7 +147,7 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides a
     }
 });
 
-add("composite ops are lowered to their decompositions; integers and bools run on the host", async ({ device, backend }) => {
+add("composite ops are lowered to their decompositions; bools on the device, int32 on the host of \"webgl\"", async ({ device, backend }) => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 5]);
     const indices = ops.input("indices", [BATCH], "int32");
@@ -161,6 +161,11 @@ add("composite ops are lowered to their decompositions; integers and bools run o
         "indices": [[3, 0, 2], [3], "int32"],
         "table": [normals(20), [4, 5]]
     }, { "tolerance": 1e-5, backend });
+    // Everything runs on the device but, on "webgl", which holds no int32, the gather.
+    const onHost = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes
+        .filter((node) => !node.kernel.startsWith(`${backend}.`) && !node.kernel.startsWith("("))
+        .map((node) => `${node.op}: ${node.kernel}`);
+    check(onHost.join() === (backend === "webgl" ? "gather: js.gather.reference" : ""), `on the host: ${onHost.join(", ")}`);
 });
 
 add("an allocation larger than the textures can be fails with OutOfMemoryError", async ({ device }) => {

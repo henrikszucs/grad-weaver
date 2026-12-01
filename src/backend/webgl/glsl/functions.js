@@ -2,9 +2,14 @@
 // adds once where it uses them (Glsl.use()). GLSL ES 3.00 tests NaN on the bits, as the WGSL
 // functions do (webgpu/wgsl/functions.js), because a compiler may assume that there is none.
 // GLSL ES 1.00 has no way to see the bits, so its versions keep NaN only where the GPU's
-// arithmetic does: the WebGL backends promise results within float32 precision, not NaN.
+// arithmetic does: the WebGL backends promise results within float32 precision, not NaN. The
+// helpers for numbers of every dtype are in numbers.js. A function's `needs` are the others it
+// calls, where the dialect has them.
+
+import { NUMBERS } from "./numbers.js";
 
 export const FUNCTIONS = {
+    ...NUMBERS,
     // The quotient of two non-negative integers held in floats, rounded down: the float quotient,
     // which can be off by one near a multiple, corrected by the remainder, which is exact below
     // 2^24. GLSL ES 1.00 only.

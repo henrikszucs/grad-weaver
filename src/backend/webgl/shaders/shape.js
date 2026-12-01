@@ -1,22 +1,25 @@
 // The ops that move elements without calculating, on WebGL (ops/definitions/shape.js): transpose
 // and broadcastTo, which read each result element from an offset in the input, slice, and concat,
 // which reads all of its inputs in one draw (a draw cannot write part of a texture), choosing the
-// input of each result element.
+// input of each result element. Every dtype moves as the texels hold it (Glsl.moved): on words,
+// the words as they are.
 
 import { normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { broadcastSteps, stridesOf } from "../../../ops/reference/util.js";
-import { Glsl, inputsOf, offset } from "../glsl/index.js";
+import { Glsl, offset, ZERO } from "../glsl/index.js";
+
+// A node's inputs and result as source() takes them, in the dtype values move as.
+const moved = (glsl, node, value) => ({
+    "inputs": node.inputs.map((input) => ({ "count": sizeOf(input.shape), "dtype": glsl.moved })),
+    "count": sizeOf(node.output.shape),
+    "results": [{ value, "dtype": glsl.moved }]
+});
 
 // out[i] = in[offset(i)].
 function gatherShader(node, steps, target) {
     const glsl = new Glsl(target);
-    return glsl.source({
-        "inputs": inputsOf(node),
-        "count": sizeOf(node.output.shape),
-        "body": [],
-        "results": [{ "value": `input0_at(${offset(glsl, "i", node.output.shape, steps)})`, "dtype": node.output.dtype }]
-    });
+    return glsl.source({ ...moved(glsl, node, `input0_at(${offset(glsl, "i", node.output.shape, steps)})`), "body": [] });
 }
 
 export function transposeShader(node, target) {
@@ -40,12 +43,8 @@ export function sliceShader(node, target) {
     const inner = sizeOf(x.shape.slice(along + 1));
     const whole = x.shape[along] * inner;
     const part = size * inner;
-    return glsl.source({
-        "inputs": inputsOf(node),
-        "count": sizeOf(node.output.shape),
-        "body": [],
-        "results": [{ "value": glsl.code`input0_at(${glsl.div("i", part)} * ${whole} + ${start * inner} + ${glsl.mod("i", part)})`, "dtype": node.output.dtype }]
-    });
+    const value = glsl.code`input0_at(${glsl.div("i", part)} * ${whole} + ${start * inner} + ${glsl.mod("i", part)})`;
+    return glsl.source({ ...moved(glsl, node, value), "body": [] });
 }
 
 // Element i of the result is element (outer, along, inner) of the input whose range along the
@@ -56,10 +55,11 @@ export function concatShader(node, target) {
     const inner = sizeOf(node.output.shape.slice(along + 1));
     const total = node.output.shape[along] * inner;
     const index = glsl.index;
+    const type = glsl.computeOf(glsl.moved);
     const body = [
         `${index} outer = ${glsl.div("i", total)};`,
         `${index} within = ${glsl.mod("i", total)};`,
-        "float result = 0.0;"
+        `${type} result = ${ZERO[type]};`
     ];
     let offsetAlong = 0;
     node.inputs.forEach((input, j) => {
@@ -75,5 +75,5 @@ export function concatShader(node, target) {
     if (offsetAlong > 0) {
         body.push("}");
     }
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [{ "value": "result", "dtype": node.output.dtype }] });
+    return glsl.source({ ...moved(glsl, node, "result"), body });
 }

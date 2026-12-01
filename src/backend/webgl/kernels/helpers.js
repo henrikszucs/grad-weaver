@@ -3,17 +3,23 @@
 // device's submit() checks the work and resolves its reads.
 
 import { sizeOf } from "../../../core/graph/shape.js";
+import { supports } from "../dtypes.js";
 import { elementwiseShaders } from "../glsl/index.js";
+
+// The WebGL version of each backend.
+export const VERSIONS = { "webgl2": 2, "webgl": 1 };
 
 /**
  * A kernel of `op` on a WebGL backend that draws one fragment shader, which reads the node's
- * inputs: `shader(node, target)` returns its source. float32, the dtype the devices calculate in.
+ * inputs: `shader(node, target)` returns its source.
+ * - dtypes: the dtypes it handles (default: every dtype whose result the backend calculates
+ *           exactly, supports() in dtypes.js)
  */
-export function shaderKernel(backend, op, shader) {
+export function shaderKernel(backend, op, shader, { dtypes = (dtype) => supports(op, dtype, VERSIONS[backend]) } = {}) {
     return {
         op,
         backend,
-        "dtypes": ["float32"],
+        dtypes,
         "create": (node, device) => {
             if (sizeOf(node.output.shape) === 0) {
                 return { "run": () => undefined };

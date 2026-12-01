@@ -3,13 +3,15 @@
 // differs. Indices are ints in GLSL ES 3.00; GLSL ES 1.00 has no integer arithmetic it promises,
 // so there they are floats that hold integers, exact below 2^24, divided by idiv(), which
 // corrects the rounding of a float quotient. Each value is a texel of a texture (see
-// device/textures.js), which an input's function reads and decodes into the type its dtype is
-// calculated in (dtypes.js), and each pixel of a draw computes one result element of each output.
+// device/textures.js), which an input's function reads and decodes (texels.js) into the type its
+// dtype is calculated in (dtypes.js), and each pixel of a draw computes one result element of each
+// output.
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { textureLayout } from "../device/textures.js";
 import { layoutOf } from "../dtypes.js";
 import { FUNCTIONS } from "./functions.js";
+import { decodeTexel, encodeTexel, fetchTexel, outputTypeOf, samplerOf, zeroTexel } from "./texels.js";
 
 const log2 = (value) => Math.round(Math.log2(value));
 
@@ -21,8 +23,9 @@ export class Glsl {
     version;
     // { version, texels, maxTextureSize, maxDrawBuffers }
     target;
-    // The helper functions the shader uses, by name (functions.js), in the order first used.
-    #functions = new Set();
+    // The helper functions the shader uses (functions.js, or made by helper()): name -> source,
+    // in the order first used.
+    #functions = new Map();
 
     constructor(target) {
         this.target = target;
@@ -81,62 +84,46 @@ export class Glsl {
             : `for (float ${variable} = 0.0; ${variable} < ${this.literal(count)}; ${variable} += 1.0)`;
     }
 
-    // Adds a helper function of functions.js to the shader.
+    // Adds a helper function of functions.js to the shader, after those it needs.
     use(name) {
         for (const needed of FUNCTIONS[name].needs ?? []) {
-            this.use(needed);
+            if (FUNCTIONS[needed][this.version] !== undefined) {
+                this.use(needed);
+            }
         }
-        this.#functions.add(name);
+        if (!this.#functions.has(name)) {
+            this.#functions.set(name, FUNCTIONS[name][this.version]);
+        }
         return name;
+    }
+
+    // Adds a helper function made for this shader (the rounding to a dtype, say) once, by name:
+    // `source()` builds it the first time.
+    helper(name, source) {
+        if (!this.#functions.has(name)) {
+            this.#functions.set(name, source());
+        }
+        return name;
+    }
+
+    // How this device holds a dtype (dtypes.js): { compute, kind, rounding }.
+    layout(dtype) {
+        const found = layoutOf(dtype, this.version);
+        if (found === null) {
+            throw new Error(`The WebGL device cannot hold dtype ${dtype}.`);
+        }
+        return found;
     }
 
     // The GLSL type a dtype is calculated in on this device: "float", "int" or "uint".
     computeOf(dtype) {
-        const layout = layoutOf(dtype, this.target.texels);
-        if (layout === null) {
-            throw new Error(`The WebGL device cannot hold dtype ${dtype}.`);
-        }
-        return layout.compute;
+        return this.layout(dtype).compute;
     }
 
-    // The texel at index `i` of a texture of `width` x `height` texels, as its sampler gives it.
-    #fetch(sampler, width, height) {
-        if (this.version === 2) {
-            const column = width === 1 ? "0" : `i & ${width - 1}`;
-            const row = width === 1 ? "i" : `i >> ${log2(width)}`;
-            return `texelFetch(${sampler}, ivec2(${column}, ${row}), 0)`;
-        }
-        return [
-            `texture2D(${sampler}, vec2((i - floor(i / ${this.literal(width)}) * ${this.literal(width)} + 0.5) / ${this.literal(width)},`,
-            ` (floor(i / ${this.literal(width)}) + 0.5) / ${this.literal(height)}))`
-        ].join("");
-    }
-
-    // The value of a texel (an expression of it), as the type `type` it is calculated in.
-    #decode(texel, type) {
-        if (this.target.texels === "words") {
-            return { "float": `uintBitsToFloat(${texel}.r)`, "int": `int(${texel}.r)`, "uint": `${texel}.r` }[type];
-        }
-        return `${texel}.r`;
-    }
-
-    // A value calculated as `type`, as a texel holds it.
-    #encode(value, type) {
-        if (this.target.texels === "words") {
-            const word = { "float": `floatBitsToUint(${value})`, "int": `uint(${value})`, "uint": value }[type];
-            return `uvec4(${word}, 0u, 0u, 0u)`;
-        }
-        return `vec4(${value}, 0.0, 0.0, 0.0)`;
-    }
-
-    // The sampler type of the textures.
-    get #sampler() {
-        return this.target.texels === "words" ? "usampler2D" : "sampler2D";
-    }
-
-    // A texel of zeros, written where a pixel holds no element.
-    get #zero() {
-        return this.target.texels === "words" ? "uvec4(0u)" : "vec4(0.0)";
+    // The dtype in which ops that only move values (transpose, slice, ...) read and write them,
+    // whatever their own: on words, the words as they are.
+    get moved() {
+        return this.target.texels === "words" ? "uint32" : "float32";
     }
 
     // The declaration of input `j`, a texture of `count` values of a dtype, and of
@@ -146,9 +133,9 @@ export class Glsl {
         const name = `input${j}`;
         const type = this.computeOf(dtype);
         return [
-            `uniform highp ${this.#sampler} ${name};`,
+            `uniform highp ${samplerOf(this.target.texels)} ${name};`,
             `${type} ${name}_at(${this.index} i) {`,
-            `    return ${this.#decode(this.#fetch(name, width, height), type)};`,
+            `    return ${decodeTexel(this.target.texels, fetchTexel(this.version, name, width, height), type)};`,
             "}"
         ];
     }
@@ -158,7 +145,7 @@ export class Glsl {
     // set each output) where the pixel holds none.
     #head(count, outputs, declarations, early) {
         const { width } = textureLayout(count, this.target.maxTextureSize);
-        const helpers = [...this.#functions].map((name) => FUNCTIONS[name][this.version]);
+        const helpers = [...this.#functions.values()];
         const main = [
             "void main() {",
             this.version === 2
@@ -170,14 +157,13 @@ export class Glsl {
             "    }"
         ];
         if (this.version === 2) {
-            const type = this.target.texels === "words" ? "uvec4" : "vec4";
             return [
                 "#version 300 es",
                 "precision highp float;",
                 "precision highp int;",
-                ...declarations,
-                ...Array.from({ "length": outputs }, (_, k) => `layout(location = ${k}) out highp ${type} result${k};`),
                 ...helpers,
+                ...declarations,
+                ...Array.from({ "length": outputs }, (_, k) => `layout(location = ${k}) out highp ${outputTypeOf(this.target.texels)} result${k};`),
                 ...main
             ];
         }
@@ -185,8 +171,8 @@ export class Glsl {
         return [
             ...(outputs > 1 ? ["#extension GL_EXT_draw_buffers : require"] : []),
             "precision highp float;",
-            ...declarations,
             ...helpers,
+            ...declarations,
             ...main
         ];
     }
@@ -210,9 +196,9 @@ export class Glsl {
     source({ inputs, count, body, results }) {
         const declarations = inputs.flatMap((input, j) => this.#input(j, input));
         return [
-            ...this.#head(count, results.length, declarations, results.map((_, k) => `${this.#output(k, results.length)} = ${this.#zero};`)),
+            ...this.#head(count, results.length, declarations, results.map((_, k) => `${this.#output(k, results.length)} = ${zeroTexel(this.target.texels)};`)),
             ...body.map((line) => `    ${line}`),
-            ...results.map(({ value, dtype }, k) => `    ${this.#output(k, results.length)} = ${this.#encode(value, this.computeOf(dtype))};`),
+            ...results.map(({ value, dtype }, k) => `    ${this.#output(k, results.length)} = ${encodeTexel(this.target.texels, value, this.computeOf(dtype))};`),
             "}"
         ].join("\n");
     }
@@ -221,10 +207,10 @@ export class Glsl {
     // `width` texels a row into one laid out for `count` values, as they are.
     copy(count, width) {
         const height = Math.ceil(count / width);
-        const declarations = [`uniform highp ${this.#sampler} input0;`];
+        const declarations = [`uniform highp ${samplerOf(this.target.texels)} input0;`];
         return [
-            ...this.#head(count, 1, declarations, [`${this.#output(0, 1)} = ${this.#zero};`]),
-            `    ${this.#output(0, 1)} = ${this.#fetch("input0", width, height)};`,
+            ...this.#head(count, 1, declarations, [`${this.#output(0, 1)} = ${zeroTexel(this.target.texels)};`]),
+            `    ${this.#output(0, 1)} = ${fetchTexel(this.version, "input0", width, height)};`,
             "}"
         ].join("\n");
     }

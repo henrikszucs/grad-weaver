@@ -2,10 +2,12 @@
 // as the first WebGPU shaders were (webgpu/shaders/conv.js): conv2d, conv2dTranspose and
 // conv2dKernelGradient. Images are [batch, height, width, channels], kernels [height, width, in,
 // out]. Padding adds nothing. Indices that can be negative stay ints (floats in GLSL ES 1.00).
+// Sums are those of the products (products.js), in the type the result's dtype is calculated in.
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import { Glsl, inputsOf } from "../glsl/index.js";
+import { productSum } from "./products.js";
 
 // The strides of a convolution, and the padding before the first row and column of its image.
 function geometryOf(node, height, width, kernelSize) {
@@ -23,12 +25,13 @@ export function conv2dShader(node, target) {
     const [, outHeight, outWidth] = node.output.shape;
     const { down, across, top, left } = geometryOf(node, height, width, kernel.shape);
     const index = glsl.index;
+    const sum = productSum(glsl, node);
     const body = [
         `${index} o = ${glsl.mod("i", outChannels)};`,
         `${index} ow = ${glsl.mod(glsl.div("i", outChannels), outWidth)};`,
         `${index} oh = ${glsl.mod(glsl.div("i", outChannels * outWidth), outHeight)};`,
         `${index} b = ${glsl.div("i", outChannels * outWidth * outHeight)};`,
-        "float sum = 0.0;",
+        sum.start,
         `${glsl.loop("ki", kernelHeight)} {`,
         glsl.code`    ${index} ih = oh * ${down} + ki - ${top};`,
         glsl.code`    if (ih < ${0} || ih >= ${height}) {`,
@@ -42,12 +45,12 @@ export function conv2dShader(node, target) {
         glsl.code`        ${index} xBase = ((b * ${height} + ih) * ${width} + iw) * ${inChannels};`,
         glsl.code`        ${index} kernelBase = (ki * ${kernelWidth} + kj) * ${inChannels * outChannels} + o;`,
         `        ${glsl.loop("c", inChannels)} {`,
-        glsl.code`            sum += input0_at(xBase + c) * input1_at(kernelBase + c * ${outChannels});`,
+        `            ${sum.add("input0_at(xBase + c)", glsl.code`input1_at(kernelBase + c * ${outChannels})`)}`,
         "        }",
         "    }",
         "}"
     ];
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [{ "value": "sum", "dtype": node.output.dtype }] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [sum.result] });
 }
 
 // Each result element (the convolution's input side): kernel rows, kernel columns, then the
@@ -60,12 +63,13 @@ export function conv2dTransposeShader(node, target) {
     const [, height, width] = node.output.shape;
     const { down, across, top, left } = geometryOf(node, height, width, kernel.shape);
     const index = glsl.index;
+    const sum = productSum(glsl, node);
     const body = [
         `${index} c = ${glsl.mod("i", channels)};`,
         `${index} w = ${glsl.mod(glsl.div("i", channels), width)};`,
         `${index} h = ${glsl.mod(glsl.div("i", channels * width), height)};`,
         `${index} b = ${glsl.div("i", channels * width * height)};`,
-        "float sum = 0.0;",
+        sum.start,
         `${glsl.loop("ki", kernelHeight)} {`,
         glsl.code`    ${index} shiftedH = h + ${top} - ki;`,
         glsl.code`    if (shiftedH < ${0} || ${glsl.mod("shiftedH", down)} != ${0} || ${glsl.div("shiftedH", down)} >= ${inHeight}) {`,
@@ -81,12 +85,12 @@ export function conv2dTransposeShader(node, target) {
         glsl.code`        ${index} xBase = ((b * ${inHeight} + oh) * ${inWidth} + ow) * ${outChannels};`,
         glsl.code`        ${index} kernelBase = ((ki * ${kernelWidth} + kj) * ${channels} + c) * ${outChannels};`,
         `        ${glsl.loop("o", outChannels)} {`,
-        "            sum += input0_at(xBase + o) * input1_at(kernelBase + o);",
+        `            ${sum.add("input0_at(xBase + o)", "input1_at(kernelBase + o)")}`,
         "        }",
         "    }",
         "}"
     ];
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [{ "value": "sum", "dtype": node.output.dtype }] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [sum.result] });
 }
 
 // Each kernel element: a sum over the batch and every result position.
@@ -98,12 +102,13 @@ export function conv2dKernelGradientShader(node, target) {
     const [, kernelWidth] = node.attrs.size;
     const { down, across, top, left } = geometryOf(node, height, width, node.attrs.size);
     const index = glsl.index;
+    const sum = productSum(glsl, node);
     const body = [
         `${index} o = ${glsl.mod("i", outChannels)};`,
         `${index} c = ${glsl.mod(glsl.div("i", outChannels), inChannels)};`,
         `${index} kj = ${glsl.mod(glsl.div("i", outChannels * inChannels), kernelWidth)};`,
         `${index} ki = ${glsl.div("i", outChannels * inChannels * kernelWidth)};`,
-        "float sum = 0.0;",
+        sum.start,
         `${glsl.loop("p", batch * outHeight * outWidth)} {`,
         `    ${index} ow = ${glsl.mod("p", outWidth)};`,
         `    ${index} oh = ${glsl.mod(glsl.div("p", outWidth), outHeight)};`,
@@ -111,9 +116,9 @@ export function conv2dKernelGradientShader(node, target) {
         glsl.code`    ${index} ih = oh * ${down} + ki - ${top};`,
         glsl.code`    ${index} iw = ow * ${across} + kj - ${left};`,
         glsl.code`    if (ih >= ${0} && ih < ${height} && iw >= ${0} && iw < ${width}) {`,
-        glsl.code`        sum += input0_at(((b * ${height} + ih) * ${width} + iw) * ${inChannels} + c) * input1_at(p * ${outChannels} + o);`,
+        `        ${sum.add(glsl.code`input0_at(((b * ${height} + ih) * ${width} + iw) * ${inChannels} + c)`, glsl.code`input1_at(p * ${outChannels} + o)`)}`,
         "    }",
         "}"
     ];
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [{ "value": "sum", "dtype": node.output.dtype }] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [sum.result] });
 }

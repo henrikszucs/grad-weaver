@@ -10,7 +10,7 @@ import gw from "../src/index.js";
 import { webgl, webgl2 } from "../src/backend/webgl/index.js";
 import { textureLayout } from "../src/backend/webgl/device/textures.js";
 import { elementwiseShaders } from "../src/backend/webgl/glsl/index.js";
-import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, matmulShader, reduceShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
+import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, gatherShader, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
 import { Random } from "../src/core/random.js";
 
 test("in Node, neither WebGL backend is available, and addResource() says so", async () => {
@@ -68,9 +68,25 @@ test("GLSL ES 1.00's idiv() is the exact quotient below 2^24, in float32 arithme
 });
 
 test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers, no texelFetch, no bits", () => {
-    const value = (shape) => ({ shape, "dtype": "float32" });
-    const node = (op, inputs, output, attrs = {}) => ({ op, "inputs": inputs.map(value), "output": value(output), attrs });
+    const value = (shape, dtype = "float32") => ({ shape, dtype });
+    // A node of shapes, or of [shape, dtype] pairs.
+    const node = (op, inputs, output, attrs = {}) => ({ op, "inputs": inputs.map((each) => (typeof each[0] === "number" ? value(each) : value(...each))), "output": typeof output[0] === "number" ? value(output) : value(...output), attrs });
     const conv = { "strides": [2, 1], "padding": "same" };
+    const codebook = new gw.dtypes.Codebook({ "levels": [-1, -0.25, 0, 0.5, 2] }).name;
+    // Element-wise work on every kind of dtype held on both: casts that round, wrap and saturate,
+    // comparisons, selections, integer arithmetic and quantization, as one group.
+    const members = [
+        ["cast", [0], "float16"], ["cast", [0], "bfloat16"], ["cast", [0], codebook], ["cast", [0], "int4"],
+        ["cast", [0], "int8"], ["cast", [0], "uint16"], ["cast", [0], "bool"], ["greater", [0, 1], "bool"],
+        ["neg", [6], "int8"], ["abs", [6], "int8"], ["add", [7, 7], "uint16"], ["select", [8, 0, 1], "float32"],
+        ["maximum", [6, 6], "int8"], ["quantize", [0, 1], "int8"]
+    ];
+    const typed = [value([64]), value([64]), ...members.map(([, , dtype]) => value([64], dtype))];
+    const typedGroup = {
+        "members": members.map(([op, inputs], position) => ({ op, inputs, "output": position + 2, "attrs": {} })),
+        "inputs": [0, 1],
+        "outputs": members.map((_, position) => position + 2)
+    };
     const shaders = [
         [matmulShader, node("matmul", [[2, 3, 5], [2, 5, 4]], [2, 3, 4])],
         [reduceShader, node("reduceMax", [[3, 4, 5]], [3, 1, 5], { "axes": [1], "keepDims": true })],
@@ -81,7 +97,15 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
         [concatShader, node("concat", [[2, 3], [2, 5]], [2, 8], { "axis": 1 })],
         [conv2dShader, node("conv2d", [[2, 7, 6, 3], [3, 3, 3, 4]], [2, 4, 6, 4], conv)],
         [conv2dTransposeShader, node("conv2dTranspose", [[2, 4, 6, 4], [3, 3, 3, 4]], [2, 7, 6, 3], { ...conv, "size": [7, 6] })],
-        [conv2dKernelGradientShader, node("conv2dKernelGradient", [[2, 7, 6, 3], [2, 4, 6, 4]], [3, 3, 3, 4], { ...conv, "size": [3, 3] })]
+        [conv2dKernelGradientShader, node("conv2dKernelGradient", [[2, 7, 6, 3], [2, 4, 6, 4]], [3, 3, 3, 4], { ...conv, "size": [3, 3] })],
+        [matmulShader, node("matmul", [[[3, 5], "int8"], [[5, 4], "float16"]], [[3, 4], "float16"])],
+        [reduceShader, node("reduceMax", [[[3, 4], "int16"]], [[3], "int16"], { "axes": [1], "keepDims": false })],
+        [reduceShader, node("reduceMax", [[[3, 0], "int8"]], [[3], "int8"], { "axes": [1], "keepDims": false })],
+        [reduceShader, node("reduceMean", [[[3, 4], "uint8"]], [3], { "axes": [1], "keepDims": false })],
+        [gatherShader, node("gather", [[[6, 3], "float16"], [[4], "uint8"]], [[4, 3], "float16"])],
+        [gatherShader, node("gather", [[[6, 3], codebook], [[4], "int16"]], [[4, 3], codebook])],
+        [scatterAddShader, node("scatterAdd", [[[4], "int8"], [4, 3]], [6, 3], { "rows": 6 })],
+        [transposeShader, node("transpose", [[[2, 3], "bool"]], [[3, 2], "bool"], { "axes": [1, 0] })]
     ];
     const group = {
         "members": [{ "op": "tanh", "inputs": [0], "output": 2 }, { "op": "maximum", "inputs": [2, 1], "output": 3 }, { "op": "sigmoid", "inputs": [3], "output": 4 }],
@@ -93,8 +117,11 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
         const target = { version, "texels": version === 2 ? "words" : "floats", "maxTextureSize": 16384, "maxDrawBuffers": version === 2 ? 8 : 1 };
         const sources = [
             ...shaders.map(([shader, each]) => shader(each, target)),
-            ...elementwiseShaders(group, groupValues, groupValues.map((each) => each.shape), target).shaders.map((shader) => shader.source)
+            ...[[group, groupValues], [typedGroup, typed]].flatMap(([each, values]) => elementwiseShaders(each, values, values.map((one) => one.shape), target).shaders.map((shader) => shader.source))
         ];
+        if (version === 2) {
+            sources.push(randomUniformShader(node("randomUniform", [[[], "uint32"]], [5, 7], { "seed": 3, "stream": "x" }), target));
+        }
         for (const source of sources) {
             if (version === 2) {
                 assert.ok(source.startsWith("#version 300 es\n"), source);

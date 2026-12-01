@@ -6,10 +6,11 @@
 // (webgpu-cases/checks.js). New cases go into the file of their group.
 
 import { webgl, webgl2 } from "../../src/backend/webgl/index.js";
+import { cases as dtypes } from "./dtypes.js";
 import { cases as kernels } from "./kernels.js";
 import { cases as training } from "./training.js";
 
-export const cases = [...kernels, ...training];
+export const cases = [...kernels, ...dtypes, ...training];
 
 // The backends the cases run on, by name.
 export const BACKENDS = { "webgl2": webgl2, "webgl": webgl };
