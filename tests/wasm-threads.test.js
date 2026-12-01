@@ -124,8 +124,15 @@ test("removing a device with threads ends its workers and forgets its instances"
     const executable = new Executable(graph, { "fetches": [fetch] }, { "backend": "wasm", "device": other });
     using a = new Tensor(numbers(128 * 128), [128, 128]);
     using b = new Tensor(numbers(128 * 128), [128, 128]);
-    executable.run({ "feeds": { a, b } }).forEach((tensor) => tensor.dispose());
-    assert.ok(other.pool.workerChunks > 0);
+    // The workers have instances of the product's module once one has computed a chunk. On its
+    // first job a worker also gets the module and instantiates it, and the calling thread can
+    // finish the product first (more so on a busy machine), so the step runs again until one has.
+    assert.ok(128 * 128 * 128 >= THREAD_WORK);
+    for (let round = 0; round < 50 && other.pool.workerChunks === 0; round++) {
+        executable.run({ "feeds": { a, b } }).forEach((tensor) => tensor.dispose());
+    }
+    assert.ok(other.pool.jobs > 0, "the threads ran");
+    assert.ok(other.pool.workerChunks > 0, "the workers computed some of it");
     executable.dispose();
     other.destroy();
     assert.equal(other.alive, false);
