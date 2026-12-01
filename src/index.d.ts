@@ -34,10 +34,11 @@ import { metrics } from "./types/metrics.js";
 import { model } from "./types/model.js";
 import { ops } from "./types/ops.js";
 import { optimizers } from "./types/optimizers.js";
+import { precision } from "./types/precision.js";
 
 export type { ChunkCallback, DType, DTypeLike, ModelSource, Shape, TypedArray } from "./types/shared.js";
 
-export { activations, backend, compiler, data, dtypes, errors, initializers, layers, losses, metrics, model, ops, optimizers };
+export { activations, backend, compiler, data, dtypes, errors, initializers, layers, losses, metrics, model, ops, optimizers, precision };
 
 export interface MemoryInfo {
     /** Live tensors owned by user code. */
@@ -67,6 +68,7 @@ declare const gw: {
     optimizers: typeof optimizers;
     model: typeof model;
     compiler: typeof compiler;
+    precision: typeof precision;
     errors: typeof errors;
 };
 

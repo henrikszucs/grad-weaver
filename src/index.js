@@ -2,8 +2,8 @@
 // whose namespaces are named exports too (`import gw from "gradweaver"`, `import { layers } from
 // "gradweaver"` and `require("gradweaver")` all work). What is declared but not implemented yet
 // throws an error that says so: compile options other than "kernels", "fusion", "rewrites" and
-// "fallback", a fallback to a resource that is not "js", and the "device" option of a "webgpu"
-// resource.
+// "fallback", a fallback to a resource that is not "js", the "device" option of a "webgpu"
+// resource, and gw.precision.suggest().
 
 import * as activationRegistry from "./activations/index.js";
 import { interfaceVersion, registerKernel } from "./backend/plugins.js";
@@ -26,6 +26,7 @@ import { create, load, Model } from "./model/index.js";
 import { offerResources } from "./model/remote/peer.js";
 import { define } from "./ops/define.js";
 import { Adam, AdamW, Optimizer } from "./optimizers/index.js";
+import { apply, planOf, suggest } from "./precision/index.js";
 import { VERSION } from "./version.js";
 
 export const version = VERSION;
@@ -46,7 +47,8 @@ export const optimizers = { Optimizer, Adam, AdamW };
 export const model = { Model, create, load };
 export const errors = { GradWeaverError, CompileError, OutOfMemoryError, ResourceLostError };
 export const compiler = { registerRewrite };
+export const precision = { planOf, apply, suggest };
 
-const gw = { version, memory, backend, data, dtypes, ops, activations, initializers, layers, losses, metrics, optimizers, model, compiler, errors };
+const gw = { version, memory, backend, data, dtypes, ops, activations, initializers, layers, losses, metrics, optimizers, model, compiler, precision, errors };
 
 export default gw;

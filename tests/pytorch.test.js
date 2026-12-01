@@ -312,6 +312,21 @@ test("in PyTorch: narrow weights (float16, bfloat16, fp8) and float64", { skip }
     }
 });
 
+test("in PyTorch: a model made with a precision plan (fp8 and bfloat16 weights, float16 and fp8 layer outputs)", { skip }, async () => {
+    const input = new Input({ "shape": [6] });
+    const hidden = new Dense({ "name": "hidden", "units": 8, "activation": "relu" }).connect(input);
+    const normal = new gw.layers.LayerNormalization({ "name": "normal" }).connect(hidden);
+    const model = await create([input], [new Dense({ "name": "scores", "units": 4 }).connect(normal)]);
+    await trainBriefly(model, [[6]], [[4]]);
+    const applied = await gw.precision.apply(model, {
+        "weights": { "hidden/kernel": "fp8_e4m3", "normal/gamma": "float16", "scores/kernel": "bfloat16" },
+        "activations": { "hidden": "float16", "normal": "fp8_e5m2" }
+    });
+    await agrees(applied, [[numbers(12, 6), [2, 6]]], { "tolerance": 1e-3 });
+    await applied.dispose();
+    await model.dispose();
+});
+
 test("in PyTorch: the transposed convolution of a decoder", { skip }, async () => {
     // Images [4, 4, 3] made larger: the transposes of convolutions of [size] with 3 x 3 kernels
     // and strides 2. "valid" [10, 9]: the convolution never reached the last row of [10], so the

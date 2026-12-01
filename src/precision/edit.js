@@ -1,0 +1,169 @@
+// Applying a precision plan to a model's saved form ({ graph, model }, saveParts() in
+// model/build/saved.js), as "Applying a plan" in docs/plans/2026-12-01-precision-optimization.md
+// describes: a planned weight gets its dtype (and a master where it needs one), and every read of
+// it in the training and inference passes a cast to it; a model whose weights first get masters
+// gets a master pass, a copy of the inference pass whose reads are not cast; and each output of a
+// planned layer gets a cast in the layer's scope, which every use of it from another scope, and
+// the model outputs, read instead. A plan rounds values; it does not change how any op calculates.
+// So the graph is built again node by node, and every node keeps the dtype it gave: an input of a
+// new dtype is passed as it is where the op gives the same dtype with it (a product of a float16
+// input and float32 weights reads the 16-bit values), and cast back to the dtype it had, after the
+// rounding, where the op would calculate in another dtype or does not take it (the layer chose
+// its dtypes when it was built: normalize takes one for all). Positions in the model description
+// follow the nodes.
+
+import { getDType } from "../core/dtype/index.js";
+import { Graph } from "../core/graph/graph.js";
+import { deserializeGraph, serializeGraph } from "../core/graph/serialize.js";
+import { getOp } from "../ops/registry.js";
+import { masterFor } from "./plan.js";
+import { ancestorsOf, PASSES, rootsOf, tensorsOf } from "./tensors.js";
+
+// The saved form with a master pass added: the nodes of the inference pass copied (but the graph
+// inputs, which every pass shares) after the others, and the description's master entries.
+function withMasterPass({ graph: data, model }) {
+    const nodes = [...data.nodes];
+    const copies = new Map();
+    for (const index of [...ancestorsOf(data.nodes, rootsOf(model, "inference"))].sort((a, b) => a - b)) {
+        const node = data.nodes[index];
+        if (node.op === "input") {
+            copies.set(index, index);
+        } else {
+            nodes.push({ ...node, "inputs": node.inputs.map(([source, output]) => [copies.get(source), output]) });
+            copies.set(index, nodes.length - 1);
+        }
+    }
+    const value = ([node, output]) => [copies.get(node), output];
+    return {
+        "graph": { ...data, nodes },
+        "model": {
+            ...model,
+            "outputs": { ...model.outputs, "master": model.outputs.inference.map(value) },
+            "losses": model.losses.map((loss) => ({ ...loss, "master": value(loss.inference) })),
+            "metrics": { ...model.metrics, "updates": { ...model.metrics.updates, "master": model.metrics.updates.inference.map((node) => copies.get(node)) } }
+        }
+    };
+}
+
+// The variables with the plan's dtypes and the masters they need.
+function plannedVariables(variables, plan) {
+    return variables.map((variable) => {
+        const dtype = plan.weights.get(variable.name);
+        return dtype === undefined ? variable : { ...variable, dtype, "masterDType": masterFor(dtype, variable.masterDType) };
+    });
+}
+
+// The dtypes a node of the graph `graph` gives with inputs of `dtypes`, or null if it does not
+// take them.
+function outputDTypes(node, dtypes, graph) {
+    try {
+        const op = getOp(node.op, node.version);
+        const result = op.dtype(dtypes, node.attrs, graph);
+        return (op.outputs.length === 1 ? [result] : result).map((dtype) => getDType(dtype).name);
+    } catch {
+        return null;
+    }
+}
+
+// The planned layers' outputs: node position -> [[output, dtype]], leaving out those of the
+// planned dtype already.
+function plannedOutputs(layers, plan) {
+    const planned = new Map();
+    for (const [layer, dtype] of plan.activations) {
+        for (const { ref, "dtype": current } of layers.get(layer) ?? []) {
+            if (current !== dtype) {
+                planned.set(ref[0], [...(planned.get(ref[0]) ?? []), [ref[1], dtype]]);
+            }
+        }
+    }
+    return planned;
+}
+
+/**
+ * The saved form `saved` with the checked plan `plan` (checkPlan()) applied. Returns
+ * { graph, model }.
+ */
+export function applyPlan(saved, plan) {
+    const variables = plannedVariables(saved.graph.variables, plan);
+    const firstMasters = saved.model.outputs.master === null && variables.some((variable) => variable.masterDType !== variable.dtype);
+    const base = firstMasters ? withMasterPass(saved) : saved;
+    const { model } = base;
+    const original = deserializeGraph(base.graph);
+    const planned = plannedOutputs(tensorsOf(base, original).layers, plan);
+    // Reads of the master pass only, which read masters as they are.
+    const others = ancestorsOf(base.graph.nodes, [...rootsOf(model, "training"), ...rootsOf(model, "inference")]);
+    const masterOnly = model.outputs.master === null ? new Set() : new Set([...ancestorsOf(base.graph.nodes, rootsOf(model, "master"))].filter((index) => !others.has(index)));
+    const plannedRead = (node) => (node.op === "read" && plan.weights.has(node.attrs.variable) && !masterOnly.has(node.id) ? node.attrs.variable : undefined);
+
+    const graph = new Graph();
+    for (const { name, shape, dtype, masterDType, trainable } of variables) {
+        graph.addVariable(name, shape, { dtype, masterDType, trainable });
+    }
+    const add = (op, inputs, attrs, version, scope) => {
+        graph.scope = scope;
+        return graph.addNode(op, inputs, attrs, version);
+    };
+    const cast = (value, dtype, scope) => add("cast", [value], { dtype }, undefined, scope)[0];
+    // Original node -> its new node; original value -> its new value; and what uses from other
+    // scopes read instead.
+    const nodes = new Map();
+    const own = new Map();
+    const outside = new Map();
+    const valueFor = (value, scope) => (value.node.scope !== scope ? outside.get(value) : undefined) ?? own.get(value);
+    for (const node of original.nodes) {
+        const { scope } = node;
+        const weight = node.op === "cast" ? plannedRead(node.inputs[0].node) : undefined;
+        if (weight !== undefined && original.getVariable(weight).dtype === node.attrs.dtype) {
+            // The cast after a read of a narrow weight: to the planned dtype, or none.
+            const { dtype, masterDType } = graph.getVariable(weight);
+            const read = own.get(node.inputs[0]);
+            own.set(node.outputs[0], dtype === masterDType ? read : cast(read, dtype, scope));
+            continue;
+        }
+        let inputs = node.inputs.map((input) => valueFor(input, scope));
+        if (inputs.some((input, index) => input.dtype !== node.inputs[index].dtype)) {
+            const given = outputDTypes(node, inputs.map((input) => input.dtype), graph);
+            if (given === null || given.some((dtype, index) => dtype !== node.outputs[index].dtype)) {
+                inputs = inputs.map((input, index) => (input.dtype === node.inputs[index].dtype ? input : cast(input, node.inputs[index].dtype, scope)));
+            }
+        }
+        const outputs = add(node.op, inputs, node.attrs, node.version, scope);
+        // An assignment has no outputs: it is the node added last.
+        nodes.set(node, graph.nodes.at(-1));
+        node.outputs.forEach((output, index) => own.set(output, outputs[index]));
+        const read = plannedRead(node);
+        if (read !== undefined && original.getVariable(read).dtype === original.getVariable(read).masterDType && graph.getVariable(read).dtype !== graph.getVariable(read).masterDType) {
+            // A weight that had no master has no cast after its reads: it gets one.
+            own.set(node.outputs[0], cast(outputs[0], graph.getVariable(read).dtype, scope));
+        }
+        for (const [index, dtype] of planned.get(node.id) ?? []) {
+            outside.set(node.outputs[index], cast(own.get(node.outputs[index]), dtype, scope));
+        }
+    }
+    graph.scope = null;
+
+    // Model outputs read the casts; everything else follows its node.
+    const ref = (map) => ([index, output]) => {
+        const value = map(original.nodes[index].outputs[output]);
+        return [value.node.id, value.index];
+    };
+    const output = ref((value) => outside.get(value) ?? own.get(value));
+    const value = ref((found) => own.get(found));
+    const position = (index) => nodes.get(original.nodes[index]).id;
+    const perPass = (refs, map) => Object.fromEntries(PASSES.map((pass) => [pass, refs[pass]?.map(map) ?? null]));
+    return {
+        "graph": serializeGraph(graph),
+        "model": {
+            ...model,
+            "outputs": perPass(model.outputs, output),
+            "extraLosses": model.extraLosses.map(value),
+            "trainingAssigns": model.trainingAssigns.map(position),
+            "losses": model.losses.map((loss) => ({ ...loss, ...Object.fromEntries(PASSES.map((pass) => [pass, loss[pass] ? value(loss[pass]) : null])) })),
+            "metrics": {
+                ...model.metrics,
+                "updates": perPass(model.metrics.updates, position),
+                "results": model.metrics.results.map(value)
+            }
+        }
+    };
+}

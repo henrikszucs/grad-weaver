@@ -41,6 +41,14 @@ export async function create(options) {
     return ready(model);
 }
 
+/**
+ * A model of what model/build made (with `initial` and `training`, as readModel() gives them),
+ * once it can run (for gw.precision.apply()).
+ */
+export function modelFrom(built, resources, compile) {
+    return ready(new Model(built, resources, compile));
+}
+
 // The model once it can run; a model whose steps another instance cannot compile is disposed.
 async function ready(model) {
     try {
@@ -72,5 +80,5 @@ export async function load(source, options = {}) {
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.load()");
     const built = await readModel(source, options, { "parallel": resources.length > 1 });
-    return ready(new Model(built, resources, compile));
+    return modelFrom(built, resources, compile);
 }

@@ -4,6 +4,7 @@
 // them. fit()'s epochs are in fit.js, saving is in save.js, copying weights from a file in load.js.
 
 import { summarize } from "../core/compiler/diagnostics.js";
+import { saveParts } from "./build/index.js";
 import { requireDataset, requireResourceId, weightsOf } from "./checks.js";
 import { MODEL_FILE } from "./file/index.js";
 import { fit } from "./fit.js";
@@ -19,8 +20,12 @@ const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
 // create() and load() wait for.
 export const READY = Symbol("ready");
 
+// Not public: what gw.precision (src/precision/) reads of a model, see [INTERNALS]().
+export const INTERNALS = Symbol("internals");
+
 export class Model {
     #built;
+    #compile;
     // The compiled steps, the variables and the training counters.
     #runner;
     // The order of the calls on the model, and its disposal.
@@ -36,6 +41,7 @@ export class Model {
             throw new TypeError("A model is created with gw.model.create() or gw.model.load().");
         }
         this.#built = built;
+        this.#compile = compile;
         const runner = new Runner(built, resources, compile);
         this.#runner = runner;
         this.#queue = new CallQueue({ "check": () => runner.requireResource(), "free": () => runner.dispose() });
@@ -207,6 +213,21 @@ export class Model {
 
     [READY]() {
         return this.#runner.ready();
+    }
+
+    // For gw.precision: saved() is the model's saved form (saveParts()), and throws once the model
+    // is disposed; read(fn) runs fn({ built, variables, resources, compile }) as a call of the
+    // model, after the calls before it, so that no step changes the variables meanwhile.
+    [INTERNALS]() {
+        return {
+            "saved": () => {
+                if (this.#queue.disposed) {
+                    throw new Error("This model has been disposed.");
+                }
+                return saveParts(this.#built);
+            },
+            "read": (fn) => this.#queue.enqueue(() => fn({ "built": this.#built, "variables": this.#runner.variables, "resources": this.#runner.resources, "compile": this.#compile }))
+        };
     }
 
     // The resource that plan() or diagnostics() asks about: one the model runs on, by default the

@@ -1,6 +1,6 @@
 # Plan: Core architecture (operations, backends, hardware-specific optimization)
 
-**Status:** Milestones 1, 2 and 7 (with attention, for sequences) implemented; milestone 3 implemented for the `"js"` backend, with the WebGPU backend working and a few parts open; milestone 4 implemented but for kernel dtype declarations; milestone 5 implemented (the native format, and export to PyTorch); milestone 6 implemented (the extension API); milestone 8 implemented (data parallelism on local resources and on remote peers); milestone 9 is proposed. See [Milestones](#milestones).
+**Status:** Milestones 1, 2 and 7 (with attention, for sequences) implemented; milestone 3 implemented for the `"js"` backend, with the WebGPU backend working and a few parts open; milestone 4 implemented but for kernel dtype declarations; milestone 5 implemented (the native format, and export to PyTorch); milestone 6 implemented (the extension API); milestone 8 implemented (data parallelism on local resources and on remote peers); milestone 9 started (precision plans, and models made with them; see its own plan). See [Milestones](#milestones).
 **Date:** 2026-11-27
 **Related:** [2026-11-27-desktop-gpu-acceleration.md](2026-11-27-desktop-gpu-acceleration.md). That plan's Phase 0 is designed in detail here; where the two differ, this plan takes precedence.
 
@@ -488,7 +488,7 @@ Rewrite rules remain the way to fuse *named* patterns that have a hand-tuned ker
 
 ## Precision optimization
 
-A separate component, to be designed in its own plan, helps choose dtypes that make a model smaller and faster while keeping it accurate:
+A separate component, designed in its own plan ([2026-12-01-precision-optimization.md](2026-12-01-precision-optimization.md)), helps choose dtypes that make a model smaller and faster while keeping it accurate:
 
 - **Inputs:** a trained model, a dataset for calibration and validation, the target resources, and a goal, such as "at most 0.5% lower accuracy" or "at most 50 MB".
 - **Analysis:** the value range of each tensor; how much the loss and metrics change when each tensor is stored in a narrower dtype; and which dtypes have fast kernels on the target devices (from the kernel registry).
@@ -496,12 +496,13 @@ A separate component, to be designed in its own plan, helps choose dtypes that m
 - **Applying the plan:** convert directly (post-training quantization), or fine-tune with the plan active (quantization-aware training). Because every backend supports training, fine-tuning is available everywhere.
 
 ```js
-const plan = await gw.precision.suggest(myModel, {
+const { plan } = await gw.precision.suggest(myModel, {
     "data": valDataset,
-    "resources": ["gpu0"],
+    "resource": "gpu0",
     "goal": { "maxMetricDrop": 0.005 }
 });
-await myModel.applyPrecision(plan, { "finetune": { "data": trainDataset, "epochs": 1 } });
+const smaller = await gw.precision.apply(myModel, plan);   // a new model; myModel stays
+await smaller.fit(trainDataset, { "epochs": 1 });          // fine-tuning with the plan active
 ```
 
 The core only provides what this component builds on: the dtype registry, a dtype on every tensor in the graph, conversion ops, and master weights.
@@ -895,7 +896,7 @@ The source follows this layout, with three exceptions: the error classes are one
    - **Losing a resource** (`src/model/replicas.js`): a channel that closes is a lost device: requests that wait fail, and the model's calls reject with a `ResourceLostError` that names the resource, with the channel's reason. Once the application removes a lost resource other than the primary, the next call that is not made during a pass leaves it out, and the model goes on from the primary's weights of the last step that finished, as [Multiple resources](#multiple-resources) promised (built now, for local resources too). The primary's loss stays final.
    - **Tests** (`tests/remote.test.js`): over a loopback channel, a model trains, evaluates and predicts on another instance's "js" resource exactly as on a local one, and on a local and a remote resource as on two local ones; a second instance in a worker thread (`tests/remote-peer-worker.js`, `createChannel()` on both sides) likewise, and a model there saves and loads; a missing op, a resource that is not offered, another protocol, and a kernel forced by a name the other instance lacks (its `CompileError`) are refused; a worker that ends during `fit()` gives a `ResourceLostError`, after which the model goes on locally, while one whose primary was there stays lost; channels send one message after another, hold messages until a WebSocket opens, and end on bytes that are not a message. `tests/parallel.test.js` checks that a model goes on without a removed resource exactly as a checkpoint of it does. In a browser (`tests/browser/remote.js`), a page trains on a Web Worker's resource exactly as on its own. `examples/getting-started/05-distributed/ipc.mjs` trains on a child process's resource, in CI.
    - **Next:** shares in proportion to each device's speed, and less traffic over a network (compressed updates, synchronizing every few steps).
-9. **Precision optimization:** designed in its own plan; builds on milestone 4.
+9. **Precision optimization:** designed in its own plan, [2026-12-01-precision-optimization.md](2026-12-01-precision-optimization.md); builds on milestone 4. Step 1 of 3 is implemented (2026-12-01): `gw.precision.planOf(model)` and `gw.precision.apply(model, plan)`, a new model whose weights and layer outputs are rounded to the plan's float dtypes, with masters for the weights, and whose ops calculate as before; next, `gw.precision.suggest()`, which finds a plan from measurements.
 
 ## Prior art
 
