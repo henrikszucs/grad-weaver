@@ -1,8 +1,8 @@
-// The build of a model's graph: buildModel() turns layers, losses, metrics and an optimizer
-// into one graph that holds every kind of step (training, evaluation and prediction), and
-// rebuildModel() (saved.js) builds it again from a saved model. See "Compilation pipeline" in
-// docs/plans/core-architecture.md; this is its step 1 and 4 for the reference backend. This
-// file is the folder's surface, and the orchestrator of a new model's build.
+// The build of a model's graph: buildModel() turns layers, losses, metrics and an optimizer into
+// one graph that holds every kind of step (training, evaluation and prediction), and rebuildModel()
+// (saved.js) builds it again from a saved model. See "Compilation pipeline" in
+// docs/plans/2026-11-27-core-architecture.md; this is its step 1 and 4 for the reference backend.
+// This file is the folder's surface, and the orchestrator of a new model's build.
 
 import { BATCH } from "../../core/graph/batch.js";
 import { createBuilder } from "../../core/graph/builder.js";

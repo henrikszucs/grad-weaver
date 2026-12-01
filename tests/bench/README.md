@@ -180,7 +180,7 @@ GradWeaver's CPU backend is 2 to 5% slower than on Windows on every benchmark. I
 | `california-housing` | 1.41 | 0.68 | 2.1× | 0.36 |
 | `shakespeare` | 1,898 | 861 | 2.2× | 52.8 |
 
-Every benchmark reaches the same accuracy (or error) as before. GradWeaver's products and convolutions now run at 5.2 to 5.7 GFLOP/s, about what scalar JavaScript reaches; it is 10 to 17 times slower than PyTorch on one thread, and 2 times on `california-housing`. Faster CPU training needs vector instructions, which the planned `"wasm"` backend brings ([its plan](../../docs/plans/webassembly-backend.md)), and threads, which came next (below).
+Every benchmark reaches the same accuracy (or error) as before. GradWeaver's products and convolutions now run at 5.2 to 5.7 GFLOP/s, about what scalar JavaScript reaches; it is 10 to 17 times slower than PyTorch on one thread, and 2 times on `california-housing`. Faster CPU training needs vector instructions, which the planned `"wasm"` backend brings ([its plan](../../docs/plans/done/2026-11-30-webassembly-backend.md)), and threads, which came next (below).
 
 ### In WSL, on 8 threads, 2026-11-30
 
@@ -218,7 +218,7 @@ Every benchmark reaches the same result as before. `shakespeare` gains most (att
 
 ### In WSL, the "wasm" backend's products, 2026-11-30
 
-`2026-11-30-wsl-cpu-wasm-products.json`, from `--devices cpu --steps 30 --runs 1 --frameworks gradweaver`: GradWeaver alone, on both CPU backends, one thread each (`compare.mjs` runs every CPU backend, and its "×" is against `"wasm"`, the faster). `"wasm"` has its matrix products in WebAssembly SIMD (phase 2 of [its plan](../../docs/plans/webassembly-backend.md)) and runs every other op on the `"js"` kernels. The same machine and settings as the baselines above; PyTorch's column is from `2026-11-30-wsl-cpu.json`. Milliseconds per training step.
+`2026-11-30-wsl-cpu-wasm-products.json`, from `--devices cpu --steps 30 --runs 1 --frameworks gradweaver`: GradWeaver alone, on both CPU backends, one thread each (`compare.mjs` runs every CPU backend, and its "×" is against `"wasm"`, the faster). `"wasm"` has its matrix products in WebAssembly SIMD (phase 2 of [its plan](../../docs/plans/done/2026-11-30-webassembly-backend.md)) and runs every other op on the `"js"` kernels. The same machine and settings as the baselines above; PyTorch's column is from `2026-11-30-wsl-cpu.json`. Milliseconds per training step.
 
 | Benchmark | `"js"` | `"wasm"` | Speed | PyTorch (1 thread) |
 | --- | ---: | ---: | ---: | ---: |
@@ -235,7 +235,7 @@ Both backends reach the same result on every benchmark: `"wasm"` gives the inter
 
 ### In WSL, the "wasm" backend's convolutions, 2026-11-30
 
-`2026-11-30-wsl-cpu-wasm-conv.json`, from the same command as the baseline above: `"wasm"` now also has its convolutions in WebAssembly SIMD (phase 3 of [its plan](../../docs/plans/webassembly-backend.md)). Milliseconds per training step.
+`2026-11-30-wsl-cpu-wasm-conv.json`, from the same command as the baseline above: `"wasm"` now also has its convolutions in WebAssembly SIMD (phase 3 of [its plan](../../docs/plans/done/2026-11-30-webassembly-backend.md)). Milliseconds per training step.
 
 | Benchmark | `"js"` | `"wasm"`, products | `"wasm"`, and convolutions | Against `"js"` | PyTorch (1 thread) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -252,7 +252,7 @@ Both backends reach the same result on every benchmark. On one thread, `"wasm"` 
 
 ### In WSL, the "wasm" backend on 8 threads, 2026-11-30
 
-`2026-11-30-wsl-cpu-wasm-8-threads.json`, from `--devices cpu --steps 30 --runs 1 --frameworks gradweaver --threads 8`: GradWeaver alone, both CPU backends on 8 threads. `"wasm"`'s products and convolutions are jobs that the threads share now (phase 4 of [its plan](../../docs/plans/webassembly-backend.md)); its other ops run on the `"js"` kernels, which share theirs. The 1-thread column is `2026-11-30-wsl-cpu-wasm-conv.json`; PyTorch's are from `2026-11-30-wsl-cpu.json`. Milliseconds per training step.
+`2026-11-30-wsl-cpu-wasm-8-threads.json`, from `--devices cpu --steps 30 --runs 1 --frameworks gradweaver --threads 8`: GradWeaver alone, both CPU backends on 8 threads. `"wasm"`'s products and convolutions are jobs that the threads share now (phase 4 of [its plan](../../docs/plans/done/2026-11-30-webassembly-backend.md)); its other ops run on the `"js"` kernels, which share theirs. The 1-thread column is `2026-11-30-wsl-cpu-wasm-conv.json`; PyTorch's are from `2026-11-30-wsl-cpu.json`. Milliseconds per training step.
 
 | Benchmark | `"wasm"`, 1 thread | `"js"`, 8 threads | `"wasm"`, 8 threads | Against `"js"` | PyTorch (1 thread) | PyTorch (10 threads) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -269,7 +269,7 @@ Both backends reach the same result on every benchmark, as on one thread. On 8 t
 
 ### In WSL, the "wasm" backend's attention, and element-wise code on the threads, 2026-11-30
 
-`2026-11-30-wsl-cpu-wasm-attention-8-threads.json` and `2026-11-30-wsl-cpu-wasm-attention.json`, from the commands of the two baselines above: attention in WebAssembly, and fused element-wise code shared among the threads (two steps of phase 5 of [the plan](../../docs/plans/webassembly-backend.md)). The machine was busier than for the baselines above: on one thread, `"js"`, whose code did not change, measured up to 27% slower than in them (`mnist` 14.0 ms per step against 11.0), so compare the backends within a file rather than across files. Milliseconds per training step on 8 threads.
+`2026-11-30-wsl-cpu-wasm-attention-8-threads.json` and `2026-11-30-wsl-cpu-wasm-attention.json`, from the commands of the two baselines above: attention in WebAssembly, and fused element-wise code shared among the threads (two steps of phase 5 of [the plan](../../docs/plans/done/2026-11-30-webassembly-backend.md)). The machine was busier than for the baselines above: on one thread, `"js"`, whose code did not change, measured up to 27% slower than in them (`mnist` 14.0 ms per step against 11.0), so compare the backends within a file rather than across files. Milliseconds per training step on 8 threads.
 
 | Benchmark | `"js"`, 8 threads | `"wasm"`, before | `"wasm"`, after | Against `"js"` | PyTorch (10 threads) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -286,7 +286,7 @@ Both backends reach the same result on every benchmark. On one thread, `shakespe
 
 ### In WSL, the "wasm" backend's normalization, 2026-12-01
 
-`shakespeare` alone, from `--devices cpu --frameworks gradweaver --steps 30 --runs 3` with `--threads 1` and `--threads 8`: normalization (`variance`, `normalize`, `normalizeGrad`) in WebAssembly SIMD (step 3 of phase 5 of [the plan](../../docs/plans/webassembly-backend.md)), against the commit before, measured one after the other in one session. No other benchmark has a normalization layer, so no baseline file was made. The machine was busier than for the baselines above (`"wasm"` before this change: 896 ms per step on one thread, against 488 in `2026-11-30-wsl-cpu-wasm-attention.json`), so compare within the table. Milliseconds per training step.
+`shakespeare` alone, from `--devices cpu --frameworks gradweaver --steps 30 --runs 3` with `--threads 1` and `--threads 8`: normalization (`variance`, `normalize`, `normalizeGrad`) in WebAssembly SIMD (step 3 of phase 5 of [the plan](../../docs/plans/done/2026-11-30-webassembly-backend.md)), against the commit before, measured one after the other in one session. No other benchmark has a normalization layer, so no baseline file was made. The machine was busier than for the baselines above (`"wasm"` before this change: 896 ms per step on one thread, against 488 in `2026-11-30-wsl-cpu-wasm-attention.json`), so compare within the table. Milliseconds per training step.
 
 | Threads | `"js"` | `"wasm"`, before | `"wasm"`, after |
 | --- | ---: | ---: | ---: |
@@ -297,7 +297,7 @@ Every run reaches the same accuracy (26.3%). `"js"` did not change; its two runs
 
 ### On Windows, the "wasm" backend's pooling and reductions, 2026-12-01
 
-The benchmarks whose datasets are downloaded on Windows (CIFAR-10 and CIFAR-100 are not), from `--devices cpu --frameworks gradweaver --steps 30 --runs 1` with `--threads 1` and `--threads 8`, Node 24.17: pooling and the reductions in WebAssembly SIMD (step 4 of phase 5 of [the plan](../../docs/plans/webassembly-backend.md)), against the commit before (`dc88a98`, its committed bundle), one after the other. No baseline file was made: the machine was busy, and `"js"`, whose code did not change, measured up to 83% slower in the second run on one thread (`fashion-mnist` 22.5 to 41.1 ms) and 2 to 12% slower on eight. Milliseconds per training step.
+The benchmarks whose datasets are downloaded on Windows (CIFAR-10 and CIFAR-100 are not), from `--devices cpu --frameworks gradweaver --steps 30 --runs 1` with `--threads 1` and `--threads 8`, Node 24.17: pooling and the reductions in WebAssembly SIMD (step 4 of phase 5 of [the plan](../../docs/plans/done/2026-11-30-webassembly-backend.md)), against the commit before (`dc88a98`, its committed bundle), one after the other. No baseline file was made: the machine was busy, and `"js"`, whose code did not change, measured up to 83% slower in the second run on one thread (`fashion-mnist` 22.5 to 41.1 ms) and 2 to 12% slower on eight. Milliseconds per training step.
 
 | Benchmark | `"js"`, 1 thread, before / after | `"wasm"`, 1 thread, before | after | `"js"`, 8 threads, before / after | `"wasm"`, 8 threads, before | after |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

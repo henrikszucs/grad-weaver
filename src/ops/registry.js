@@ -1,7 +1,7 @@
 // Op registry. An op says *what* is computed: inputs, attributes, and the rules for the shape
 // and dtype of its outputs. *How* it is computed is a kernel's job (see src/ops/reference/).
 // The types of attributes, and how a node's are checked, are in attributes.js.
-// See "Op registry" in docs/plans/core-architecture.md.
+// See "Op registry" in docs/plans/2026-11-27-core-architecture.md.
 
 import { ATTRIBUTE_TYPES } from "./attributes.js";
 
@@ -126,10 +126,10 @@ export function getOp(name, version) {
 }
 
 /**
- * Kernels, generated code and simplifications are written for the newest version of an op,
- * and look it up by name alone. A graph saved with an older version loads, but its nodes of
- * that version cannot run: this throws for them, before anything runs. (Upgrading them with
- * registered adapters is planned; see "Compatibility" in docs/plans/core-architecture.md.)
+ * Kernels, generated code and simplifications are written for the newest version of an op, and look
+ * it up by name alone. A graph saved with an older version loads, but its nodes of that version
+ * cannot run: this throws for them, before anything runs. (Upgrading them with registered adapters
+ * is planned; see "Compatibility" in docs/plans/2026-11-27-core-architecture.md.)
  */
 export function requireCurrentVersion(node) {
     const newest = getOp(node.op);

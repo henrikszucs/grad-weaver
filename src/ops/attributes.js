@@ -1,6 +1,6 @@
 // Op attributes: the types an op can declare its attributes with, and resolveAttributes(), which
 // fills in the defaults of one node's attributes and checks them. See "Op registry" in
-// docs/plans/core-architecture.md.
+// docs/plans/2026-11-27-core-architecture.md.
 
 import { getDType, hasDType, isTypedArray } from "../core/dtype/index.js";
 import { isBatch } from "../core/graph/batch.js";

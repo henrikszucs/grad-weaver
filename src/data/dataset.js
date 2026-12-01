@@ -1,5 +1,5 @@
 // Dataset: turns data definitions into batches. See "Inputs and data" in
-// docs/plans/core-architecture.md.
+// docs/plans/2026-11-27-core-architecture.md.
 //
 // A dataset holds *definitions* (anything: a file name, an object, ...) and a *loader* that
 // turns one definition into one sample { x, y }, without a batch dimension. Samples are

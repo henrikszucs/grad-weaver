@@ -1,8 +1,8 @@
 // Quantizing a trained model's weights for a smaller file (Model.export with { quantize }), as
-// "Scaled quantization" in docs/plans/core-architecture.md describes: symmetric, with one scale
-// per channel of the last axis (a Dense layer's units, a Conv2D layer's filters), and int8 or
-// int4 codes. In the saved graph, every read of such a weight becomes a dequantize of its codes
-// and scale, so a loaded model calculates with the values the codes stand for.
+// "Scaled quantization" in docs/plans/2026-11-27-core-architecture.md describes: symmetric, with
+// one scale per channel of the last axis (a Dense layer's units, a Conv2D layer's filters), and
+// int8 or int4 codes. In the saved graph, every read of such a weight becomes a dequantize of its
+// codes and scale, so a loaded model calculates with the values the codes stand for.
 
 import { getDType } from "../core/dtype/index.js";
 import { sizeOf } from "../core/graph/shape.js";

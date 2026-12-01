@@ -2,7 +2,7 @@
 
 **Status:** Milestones 1, 2 and 7 (with attention, for sequences) implemented; milestone 3 implemented for the `"js"` backend, with the WebGPU backend working and a few parts open; milestone 4 implemented but for kernel dtype declarations; milestone 5 implemented (the native format, and export to PyTorch); milestones 6, 8 and 9 are proposed. See [Milestones](#milestones).
 **Date:** 2026-11-27
-**Related:** [desktop-gpu-acceleration.md](desktop-gpu-acceleration.md). That plan's Phase 0 is designed in detail here; where the two differ, this plan takes precedence.
+**Related:** [2026-11-27-desktop-gpu-acceleration.md](2026-11-27-desktop-gpu-acceleration.md). That plan's Phase 0 is designed in detail here; where the two differ, this plan takes precedence.
 
 ## Goal
 
@@ -361,7 +361,7 @@ Some backends take a whole subgraph instead of single kernels. The main case is 
 
 ## Backend interface
 
-Every backend is a module with the same internal interface. This is the authoritative version; the [GPU plan](desktop-gpu-acceleration.md#backend-module-interface-internal) refers to it.
+Every backend is a module with the same internal interface. This is the authoritative version; the [GPU plan](2026-11-27-desktop-gpu-acceleration.md#backend-module-interface-internal) refers to it.
 
 ```js
 // src/backend/<name>/index.js
@@ -557,7 +557,7 @@ Because every executable comes from the same graph, the resources can use differ
 
 ### Remote peers
 
-A remote resource is a resource of **another GradWeaver instance**, reached over the network. No other kind of server is supported, which keeps compatibility checks simple. The library does no networking itself: the application opens the connection and hands GradWeaver a channel (see the [GPU plan](desktop-gpu-acceleration.md#phase-4-remote-resource-with-distributed-training)). The rules that concern the core are:
+A remote resource is a resource of **another GradWeaver instance**, reached over the network. No other kind of server is supported, which keeps compatibility checks simple. The library does no networking itself: the application opens the connection and hands GradWeaver a channel (see the [GPU plan](2026-11-27-desktop-gpu-acceleration.md#phase-4-remote-resource-with-distributed-training)). The rules that concern the core are:
 
 - **Handshake:** when they connect, the two instances exchange their library version, wire protocol version, ops (name and version), dtypes (name and definition version) and the features of the offered devices.
 - **What must match:** the wire protocol version, and every op and dtype the model's graph uses. `model.create()` checks this and fails with a list of what the peer lacks. Library versions may differ.
@@ -666,7 +666,7 @@ Conventions that hold across the whole API:
 - Layers, losses, metrics and activations are all written with the same op builder, so custom ones run on every backend.
 - Tensors and models hold device memory and are freed with `dispose()` or `using`.
 
-Additions compared with the first draft of the declarations, including those from the [GPU plan](desktop-gpu-acceleration.md#phase-0-core-prerequisites) (`Tensor.data()`, `Tensor.dispose()`, extended `ResourceOptions`, `backend.removeResource`):
+Additions compared with the first draft of the declarations, including those from the [GPU plan](2026-11-27-desktop-gpu-acceleration.md#phase-0-core-prerequisites) (`Tensor.data()`, `Tensor.dispose()`, extended `ResourceOptions`, `backend.removeResource`):
 
 - The `addResource` option that selects the backend is named `backend` (it was `protocol`), and accepts `"auto"`.
 - `backend.addResource` resolves to the resource id; `backend.isAvailable(name)`, `backend.listResources()`, `backend.offerResources(channel, options)`, `backend.createChannel(socket)`.
@@ -734,7 +734,7 @@ The source follows this layout, with three exceptions: the error classes are one
    - **`share()`** creates a node whose prototype is the original layer, so it sees the original's options and variables. A layer that is shared must keep its state in ordinary properties, not private fields.
    - **Default names** come from a static `typeName` on built-in classes, because the build shortens class names.
    - **Not yet:** regularizer helpers beyond `context.addLoss`, and per-sample weights. (Master weights for narrow-dtype variables were added on 2026-11-28; see [Data types](#data-types).)
-3. **Kernel registry and compiler (done for `"js"`; WebGPU started):** the backend interface, kernel selection, lowering, memory plan, graph serialization and hashing, compile cache, `model.plan()`, conformance suite; the kernel generator (kernel IR, element-wise fusion) with its first emitter, WGSL. The WebGPU backend ([GPU plan](desktop-gpu-acceleration.md#phase-1-webgpu-backend-in-the-browser), Phase 1) is built on this.
+3. **Kernel registry and compiler (done for `"js"`; WebGPU started):** the backend interface, kernel selection, lowering, memory plan, graph serialization and hashing, compile cache, `model.plan()`, conformance suite; the kernel generator (kernel IR, element-wise fusion) with its first emitter, WGSL. The WebGPU backend ([GPU plan](2026-11-27-desktop-gpu-acceleration.md#phase-1-webgpu-backend-in-the-browser), Phase 1) is built on this.
    As built:
    - **Backend interface:** `src/backend/js/index.js` is the first backend module (`name`, `interfaceVersion`, `isAvailable`, `createDevice`). A resource owns a device; device allocations are counted per resource in `gw.memory()`.
    - **Kernel registry** (`src/backend/kernels.js`): `registerKernel` with `dtypes` (names, or `{ storage, compute, accumulate }`), `requires`, `supports`, `cost` and `create`; selection by lowest cost with ties broken by name; forced kernels through `compile.kernels`. Every reference kernel is registered as a general `"js"` kernel, and `js.matmul.rows` is the first alternative kernel (same additions in the same order as the reference, so the same bits, about twice as fast).
@@ -753,7 +753,7 @@ The source follows this layout, with three exceptions: the error classes are one
    - **Phases:** a step on a GPU is cut where host work needs a value the device computed. Writing to the device needs no wait; reading back does. For the README model, every step waits once, at its end, where the losses are read anyway (a test counts the submits).
    - **Variables stay on the device** (`DeviceVariableStore` in `src/core/runtime/variables/device-store.js`): each value lives on the host, the device or both, and moves when the other side asks for it. Initializers still run on the host, so starting weights are the same on every device.
    - **Results** agree with the interpreter within float32 precision (WGSL adds in float32 and in another order, rounds an integer operand to float32 before it calculates, and its exp, log and division are accurate to a few units in the last place); integer results are exact. Rounding to a narrow dtype is exactly the host's, checked bit for bit on ties, limits, NaN and ±0, except for bfloat16's subnormals, which a GPU may flush to zero like any float32 subnormal. Conversions from float to integer follow typed arrays for every float32, NaN and infinities included.
-   - **Tests:** the cases are in `tests/webgpu-cases.js`. `tests/webgpu.test.js` runs them in Node and skips itself where there is no GPU; `tests/browser.test.js` runs them in Chromium through Playwright, on the GPU and on SwiftShader. They compare with tolerances, and exactly where results must be exact. This meets the Phase 1 condition of the [GPU plan](desktop-gpu-acceleration.md#phase-1-webgpu-backend-in-the-browser) in Chromium (Playwright's build, not branded Chrome).
+   - **Tests:** the cases are in `tests/webgpu-cases.js`. `tests/webgpu.test.js` runs them in Node and skips itself where there is no GPU; `tests/browser.test.js` runs them in Chromium through Playwright, on the GPU and on SwiftShader. They compare with tolerances, and exactly where results must be exact. This meets the Phase 1 condition of the [GPU plan](2026-11-27-desktop-gpu-acceleration.md#phase-1-webgpu-backend-in-the-browser) in Chromium (Playwright's build, not branded Chrome).
    - **Measured** on a 3-layer Dense network (Adam, an NVIDIA Ampere GPU through D3D12): width 128 and batch 32, 0.7 ms per step (the CPU: 4.9 ms); width 1024 and batch 256, 6 ms per step (the CPU: 2.2 s). The first steps compile the kernels, which takes longer than a tiny model's whole training.
    Still open in this milestone:
    - **WebGPU:** calculating natively in float16 with `shader-f16` (today it only stores in it); storing 8-bit types four to a 32-bit word, so that they save memory; shapes as shader parameters, so that a new batch size does not compile new shaders; choosing an adapter (the `device` option, "not implemented yet"); tuning `matmul` further (see GPU speed below); and testing in Firefox and Safari.
@@ -868,7 +868,7 @@ The source follows this layout, with three exceptions: the error classes are one
    - **Targets in the loss's format.** `Loss.targetOf(output)` says what targets a loss takes ({ shape with the batch dimension first, dtype }; by default the output's own), the model makes its target inputs so, and `Metric.targetOf()` must agree (a clear error otherwise). A loaded model keeps its saved targets unless its losses and its metrics are both replaced; a replacement that takes other targets than the kept ones is refused with a message that says which to give too.
    - **`SparseSoftmaxCrossEntropy` and `SparseCategoricalAccuracy`**, with `ignoreClass` for padding: the loss counts those positions as 0 in a sample's mean over all positions (Keras's default; see open question 10), the accuracy does not count them. A class number that names no class is a loss of 0 and never right. For one-hot targets of the same classes both give the dense versions' results bit for bit, which a test checks; so does the Shakespeare tutorial, whose targets became class numbers: the same losses to the digit, with one int32 per position instead of 65 floats.
    - **Padding in attention:** `MultiHeadAttention({ mask: true })` takes a mask as its last input, [batch, positions] or [batch, steps, positions] (bools, or numbers where nonzero means "may look"), combined with the causal mask by `minimum` ("and" of bools) and applied with one `select` into -1e9; `PaddingMask({ padding })` makes one from the tokens. A step that may look at nothing weighs every position alike: finite, never NaN (such steps are padding, which the loss ignores). Exactness tests: what padded positions hold does not change any result, bit for bit.
-8. **Several resources:** data parallelism across local resources, then remote peers ([GPU plan](desktop-gpu-acceleration.md#phase-4-remote-resource-with-distributed-training), Phase 4). Needs the graph serialization from milestone 3.
+8. **Several resources:** data parallelism across local resources, then remote peers ([GPU plan](2026-11-27-desktop-gpu-acceleration.md#phase-4-remote-resource-with-distributed-training), Phase 4). Needs the graph serialization from milestone 3.
 9. **Precision optimization:** designed in its own plan; builds on milestone 4.
 
 ## Prior art

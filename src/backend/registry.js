@@ -9,7 +9,7 @@ import wasm from "./wasm/index.js";
 import webgpu from "./webgpu/index.js";
 
 // The version of the backend interface this library speaks (see "Backend interface" in
-// docs/plans/core-architecture.md).
+// docs/plans/2026-11-27-core-architecture.md).
 const INTERFACE_VERSION = 1;
 
 // The backend modules that exist in this version, by name, fastest first.

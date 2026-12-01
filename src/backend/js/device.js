@@ -1,7 +1,7 @@
 // The device of a "js" resource: this process's memory, whose buffers are counted per resource
 // for gw.memory(). With more than one thread, its buffers are shared memory, which its pool of
 // worker threads (threads/pool.js) computes on too. See "Backend interface" in
-// docs/plans/core-architecture.md.
+// docs/plans/2026-11-27-core-architecture.md.
 
 import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../errors.js";

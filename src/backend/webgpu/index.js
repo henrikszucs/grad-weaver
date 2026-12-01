@@ -1,8 +1,8 @@
 // The "webgpu" backend: runs on a GPU through WebGPU, which gpu.js finds. This is the backend
-// module (see "Backend interface" in docs/plans/core-architecture.md, and Phases 1 and 2 of
-// docs/plans/desktop-gpu-acceleration.md): it creates devices (device/) and loads the kernels
-// (kernels/). How the GPU holds each dtype is in dtypes/; what runs on the GPU and what on the
-// host is decided by core/compiler/placement.js.
+// module (see "Backend interface" in docs/plans/2026-11-27-core-architecture.md, and Phases 1 and 2
+// of docs/plans/2026-11-27-desktop-gpu-acceleration.md): it creates devices (device/) and loads the
+// kernels (kernels/). How the GPU holds each dtype is in dtypes/; what runs on the GPU and what on
+// the host is decided by core/compiler/placement.js.
 
 import { notImplemented } from "../../errors.js";
 // The ops must exist before kernels can be registered for them, and the host work of a step

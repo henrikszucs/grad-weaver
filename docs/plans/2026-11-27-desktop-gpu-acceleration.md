@@ -42,7 +42,7 @@ Work in phases:
 
 These are needed before any GPU backend, and they are cheapest to do now, while nothing is implemented.
 
-[core-architecture.md](core-architecture.md) designs this phase in detail (op and kernel registries, compiler, compatibility). Where the two plans differ, that one takes precedence.
+[2026-11-27-core-architecture.md](2026-11-27-core-architecture.md) designs this phase in detail (op and kernel registries, compiler, compatibility). Where the two plans differ, that one takes precedence.
 
 ### Tensors as device handles
 
@@ -59,11 +59,11 @@ export class Tensor {
 
 ### Memory management
 
-JavaScript's garbage collector cannot see GPU memory, so device memory is freed explicitly. The design is in [core-architecture.md](core-architecture.md#memory-and-dispose): `dispose()` and `using` for tensors the user owns, `model.dispose()`, `removeResource`, and a `FinalizationRegistry` safety net. Backends pool their allocations.
+JavaScript's garbage collector cannot see GPU memory, so device memory is freed explicitly. The design is in [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#memory-and-dispose): `dispose()` and `using` for tensors the user owns, `model.dispose()`, `removeResource`, and a `FinalizationRegistry` safety net. Backends pool their allocations.
 
 ### Backend module interface (internal)
 
-Every backend is a module that implements the same internal interface: device creation, byte buffers (allocate, write, read, free), one work submission per step, and teardown. The interface is defined in [core-architecture.md](core-architecture.md#backend-interface).
+Every backend is a module that implements the same internal interface: device creation, byte buffers (allocate, write, read, free), one work submission per step, and teardown. The interface is defined in [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#backend-interface).
 
 ### Kernel registry
 
@@ -87,7 +87,7 @@ export interface ResourceOptions {
 export function removeResource(id: string): Promise<void>;
 ```
 
-A resource does not choose a precision. It reports which dtypes it supports, and the model's `compile.precision` and precision plan decide (see [core-architecture.md](core-architecture.md#data-types)).
+A resource does not choose a precision. It reports which dtypes it supports, and the model's `compile.precision` and precision plan decide (see [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#data-types)).
 
 `removeResource` is required. The `webgpu` package keeps the Node process alive for as long as a reference to its GPU object exists (see the "Lifetime" note in its README), so the library needs explicit teardown.
 
@@ -107,14 +107,14 @@ One operation-level test suite, using `node:test`, runs against every available 
 
 ## Phase 1: WebGPU backend in the browser
 
-- Build the kernel generator first (kernel IR, element-wise fusion) with a WGSL emitter. It supplies the kernels for element-wise ops, reductions and fused chains. See [core-architecture.md](core-architecture.md#generated-and-hand-tuned-kernels).
+- Build the kernel generator first (kernel IR, element-wise fusion) with a WGSL emitter. It supplies the kernels for element-wise ops, reductions and fused chains. See [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#generated-and-hand-tuned-kernels).
 - Hand-tune WGSL kernels for the heavy ops: `matmul` first, convolution when the op catalog adds it. (Done for `matmul` and the convolutions, as tiled products with several results per invocation, whose long sums are split into chunks; see "GPU speed" in milestone 3 of the core plan.)
 - Backward passes are made of the same ops, so they need no kernels of their own.
 - Use optional WebGPU features when the adapter offers them, such as `shader-f16` and subgroups.
 
 **Done when:** the README "Getting started" example trains with `"backend": "webgpu"` in Chrome, and the conformance suite passes in a browser (for example, driven by Puppeteer).
 
-**Status (2026-11-28):** the condition is met in Chromium. The backend, its WGSL emitter and the hand-written kernels exist (see milestone 3 in [core-architecture.md](core-architecture.md#milestones)). The README example trains with `"backend": "webgpu"`, and the conformance cases (`tests/webgpu-cases.js`) pass in Chromium, driven by Playwright rather than Puppeteer, on the GPU and on SwiftShader. They also pass in Node through Dawn. `shader-f16` is used to store float16 and FP8 in 16 bits, but not yet to calculate in float16; subgroups are not used. Firefox and Safari are not tested.
+**Status (2026-11-28):** the condition is met in Chromium. The backend, its WGSL emitter and the hand-written kernels exist (see milestone 3 in [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#milestones)). The README example trains with `"backend": "webgpu"`, and the conformance cases (`tests/webgpu-cases.js`) pass in Chromium, driven by Playwright rather than Puppeteer, on the GPU and on SwiftShader. They also pass in Node through Dawn. `shader-f16` is used to store float16 and FP8 in 16 bits, but not yet to calculate in float16; subgroups are not used. Firefox and Safari are not tested.
 
 ## Phase 1b: WebGL fallback backends
 
@@ -124,7 +124,7 @@ WebGL is two backends of their own: the fast fallbacks for browsers and devices 
 - **`"webgl"` targets WebGL 1**, for the older devices (phones above all) that have no WebGL 2: float textures (`OES_texture_float`), rendered to where `WEBGL_color_buffer_float` allows it; where it does not, results are packed into the bytes of ordinary textures, which is slower. GLSL ES 1.00 has no integer textures and no loops of a length known only when it runs, so kernels are generated for each shape. `isAvailable()` is false without float textures, and `"auto"` then takes `"wasm"` or `"js"`.
 - **Shared code:** both backends live in one folder and share most of it: the texture layout, the GLSL emitter (with a dialect for each version) and the hand-tuned kernels.
 - **Kernels** are fragment shaders (GLSL ES 3.00 for `"webgl2"`, 1.00 for `"webgl"`): a tensor is a texture, and a kernel draws its output texture, computing one output element per pixel. Most come from the kernel generator through a GLSL emitter; `matmul` and convolution are hand-tuned.
-- **Dtypes:** computes in `float32`; integer and bool tensors use integer textures on `"webgl2"`, and are held as floats on `"webgl"`, which has none (exact up to 2^24; wider integers run on the host). Narrow dtypes are storage-only, as the [conversion rules](core-architecture.md#data-types) allow.
+- **Dtypes:** computes in `float32`; integer and bool tensors use integer textures on `"webgl2"`, and are held as floats on `"webgl"`, which has none (exact up to 2^24; wider integers run on the host). Narrow dtypes are storage-only, as the [conversion rules](2026-11-27-core-architecture.md#data-types) allow.
 - **Limits to design around:** no compute shaders and no shared memory, so tiled kernels do not apply; texture size limits, so large tensors are folded into 2D; reading results back is slow, so it happens only where the user asks for data.
 
 **Done when:** the README example trains with `"backend": "webgl2"` in a browser with WebGPU disabled, and with `"backend": "webgl"` in one with WebGL 2 disabled too, and the conformance suite passes on both.
@@ -165,7 +165,7 @@ One dependency cannot be avoided: the GPU driver. Users install NVIDIA's driver 
 - **NVIDIA: Maxwell and newer** (compute capability 5.0 and up). This covers the GeForce 900 series (compute capability 5.2), and the GTX 750 / 750 Ti (5.0) at little extra cost.
   - NVIDIA's R580 driver branch is the last one that supports Maxwell, Pascal and Volta, and NVIDIA supports it until about 2028. Users of these GPUs stay on R580 drivers, so the PTX we generate for them must use a PTX version the R580 driver accepts.
   - From CUDA 13, NVIDIA's toolkit can no longer compile ahead of time for GPUs older than compute capability 7.5. That does not affect us, because we generate PTX at run time and the driver compiles it.
-  - Maxwell has no tensor cores and no fast float16 arithmetic. On these GPUs, narrow dtypes are storage-only and kernels compute in float32, as the [conversion rules](core-architecture.md#data-types) allow.
+  - Maxwell has no tensor cores and no fast float16 arithmetic. On these GPUs, narrow dtypes are storage-only and kernels compute in float32, as the [conversion rules](2026-11-27-core-architecture.md#data-types) allow.
 - **AMD:** the GPUs that current ROCm supports ([open question 1](#open-questions)). Older AMD GPUs are reachable only through the WebGPU backend (Phase 2), which runs on any GPU with a recent enough Vulkan driver.
 
 ### Runtime and build dependencies
@@ -186,9 +186,9 @@ The addon declares the few driver functions it uses itself and loads the driver 
 
 Native kernels are generated at run time for the exact shapes, dtypes and GPU of each graph node; none are precompiled. This is required for native performance: specialized code can fix tile sizes, unroll loops and use the instructions of the actual GPU.
 
-The batch dimension is the exception. By default it stays a run-time argument, so a smaller last batch does not regenerate every kernel. A kernel that gains from a fixed batch size asks for it with `"fixedBatch": true` and is generated once per batch size (see the [kernel registry](core-architecture.md#kernel-registry)).
+The batch dimension is the exception. By default it stays a run-time argument, so a smaller last batch does not regenerate every kernel. A kernel that gains from a fixed batch size asks for it with `"fixedBatch": true` and is generated once per batch size (see the [kernel registry](2026-11-27-core-architecture.md#kernel-registry)).
 
-- **Where it plugs in:** a kernel's `create(node, device)` in the [kernel registry](core-architecture.md#kernel-registry) receives exact shapes, dtypes and device properties. Native backends generate code there instead of loading a prebuilt kernel.
+- **Where it plugs in:** a kernel's `create(node, device)` in the [kernel registry](2026-11-27-core-architecture.md#kernel-registry) receives exact shapes, dtypes and device properties. Native backends generate code there instead of loading a prebuilt kernel.
 - **Kernel generator in JavaScript:** a small kernel IR (loops, tiles, loads and stores, math), with one emitter per target. The generator and its WGSL emitter already exist from Phase 1; this phase adds the PTX emitter for NVIDIA and the HIP C++ emitter for AMD, and extends the IR with what tiled `matmul` and convolution templates need. The addon stays a thin bridge to the driver (allocate, copy, load a module, launch). All kernel logic lives in JavaScript, where it is easy to change and extend.
 - **GPU-specific paths:** emitters use the best instructions the device has, such as tensor-core `mma` instructions on NVIDIA GPUs that have them, or matrix-core instructions on AMD. On older GPUs such as Maxwell they fall back to plain arithmetic.
 - **Compile cost and caching:** compiling a generated kernel takes milliseconds through the NVIDIA driver, and can take around a second through hipRTC. Compiled kernels are cached on disk, keyed by the generated code, the GPU model and the driver or ROCm version. Kernels for a new model are compiled in parallel. The NVIDIA driver also keeps its own cache of compiled PTX.
@@ -215,7 +215,7 @@ The batch dimension is the exception. By default it stays a run-time argument, s
 
 ## Phase 4: Remote resource (with distributed training)
 
-The remote side is always **another GradWeaver instance** (a *peer*), never a different kind of server. Both ends run the same library, so they can compare versions, ops and dtypes directly. How data parallelism and the compatibility check work is in [core-architecture.md](core-architecture.md#multiple-resources); this phase adds the network part.
+The remote side is always **another GradWeaver instance** (a *peer*), never a different kind of server. Both ends run the same library, so they can compare versions, ops and dtypes directly. How data parallelism and the compatibility check work is in [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#multiple-resources); this phase adds the network part.
 
 **The library does not send or receive data itself.** It contains no sockets, servers or network dependencies. The application opens the connection, with whatever transport it likes (WebSocket, WebRTC, a worker's `postMessage`), and hands each side a *channel*. GradWeaver only produces and consumes messages.
 
@@ -285,8 +285,8 @@ await gw.backend.addResource({
 Made on 2026-11-27:
 
 1. **Training is required:** every backend must support training. Inference-only backends (for example, ONNX Runtime for `predict`) are out of scope.
-2. **Memory API:** `dispose()` and `using` declarations, plus a `FinalizationRegistry` safety net; a scope helper only if eager mode is added. See [Memory and dispose](core-architecture.md#memory-and-dispose).
-3. **Data types:** any dtype, including 4-bit, block-scaled and arbitrary-precision formats, through a dtype registry; types without a matching typed array are packed into a `Uint8Array`. Choosing narrower dtypes to shrink models is a separate component. See [Data types](core-architecture.md#data-types) and [Precision optimization](core-architecture.md#precision-optimization).
+2. **Memory API:** `dispose()` and `using` declarations, plus a `FinalizationRegistry` safety net; a scope helper only if eager mode is added. See [Memory and dispose](2026-11-27-core-architecture.md#memory-and-dispose).
+3. **Data types:** any dtype, including 4-bit, block-scaled and arbitrary-precision formats, through a dtype registry; types without a matching typed array are packed into a `Uint8Array`. Choosing narrower dtypes to shrink models is a separate component. See [Data types](2026-11-27-core-architecture.md#data-types) and [Precision optimization](2026-11-27-core-architecture.md#precision-optimization).
 4. **Node version floor:** Node >= 24 (set in `package.json` `engines`). Node 20 has reached end of life, and Node 22 lacks `using` declarations and `Float16Array`.
 5. **Native backend: our own kernels (option D)**, with no vendor math libraries (cuBLAS, cuDNN, hipBLAS, MIOpen). Reasons: no dependencies, no third-party licences, and full control over kernels, fusions and dtypes. Users need only the GPU driver (NVIDIA) or the ROCm runtime (AMD). Shipped as two packages. See [Phase 3](#phase-3-native-cuda--rocm-with-our-own-kernels).
 6. **Oldest NVIDIA GPUs: Maxwell, including the GeForce 900 series.** On these GPUs, narrow dtypes are storage-only and kernels compute in float32. See [Supported GPUs](#supported-gpus).
@@ -295,8 +295,8 @@ Made on 2026-11-27:
 9. **The library has no networking.** Sending and receiving is the application's job; GradWeaver works over a channel it is given. A WebSocket server is only a test dependency. `createChannel` wraps a connection the application opened; it opens nothing itself.
 13. **The option that selects a backend is named `backend`**, not `protocol`, and `"auto"` picks the fastest local backend available. `"remote"` is the backend for distributed computing.
 10. **WebGL is a backend**, the fast fallback where WebGPU is missing. See [Phase 1b](#phase-1b-webgl-fallback-backends). (2026-11-30: two backends, `"webgl2"` on WebGL 2 and `"webgl"` on WebGL 1.)
-11. **CPU:** `"js"` is the default backend. A WebAssembly backend can be added later as another backend; it is not in focus now. (2026-11-30: planned, see [WebAssembly backend](webassembly-backend.md).)
-12. **Kernels are hybrid:** the heavy ops (`matmul`, convolution, later attention) are hand-tuned per backend; everything else, including fused element-wise chains, comes from one kernel generator with an emitter per backend (WGSL, GLSL, PTX, HIP C++). The generator is built before Phase 1. See [Generated and hand-tuned kernels](core-architecture.md#generated-and-hand-tuned-kernels).
+11. **CPU:** `"js"` is the default backend. A WebAssembly backend can be added later as another backend; it is not in focus now. (2026-11-30: planned, see [WebAssembly backend](done/2026-11-30-webassembly-backend.md).)
+12. **Kernels are hybrid:** the heavy ops (`matmul`, convolution, later attention) are hand-tuned per backend; everything else, including fused element-wise chains, comes from one kernel generator with an emitter per backend (WGSL, GLSL, PTX, HIP C++). The generator is built before Phase 1. See [Generated and hand-tuned kernels](2026-11-27-core-architecture.md#generated-and-hand-tuned-kernels).
 14. **Native graphics APIs too** (2026-11-30): besides CUDA and ROCm, backends on DirectX 12 (`"directx"`, Windows), Vulkan (`"vulkan"`: Linux, Windows, Android) and Metal (`"metal"`: macOS, iOS, iPadOS) are planned. WebGPU already runs on these APIs through Dawn, so what they add is to be shown before they are built: JavaScript apps without a browser (Android and iOS apps, which have no WebGPU of their own), and hardware that WebGPU does not expose yet (such as matrix units). They are not designed yet; the README's [Backends and platforms](../../README.md#backends-and-platforms) lists them.
 
 ## Open questions

@@ -1,6 +1,6 @@
 // Element-wise fusion: groups connected element-wise instructions, so that one generated
 // kernel computes the whole group in a single pass over memory, without buffers in between.
-// See "Generated and hand-tuned kernels" in docs/plans/core-architecture.md.
+// See "Generated and hand-tuned kernels" in docs/plans/2026-11-27-core-architecture.md.
 //
 // A group is a set of element-wise instructions with the same result shape. Values that are
 // also needed outside the group become outputs of the group; the rest never leave it. An

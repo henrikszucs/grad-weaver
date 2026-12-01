@@ -1,7 +1,7 @@
 // Seeded random numbers from a counter-based generator (Philox4x32-10, Salmon et al. 2011).
 // "Counter-based" means the n-th number is a pure function of (key, n). The same seed therefore
 // gives the same numbers everywhere, and a GPU backend can compute any of them independently.
-// See "Numerics and determinism" in docs/plans/core-architecture.md.
+// See "Numerics and determinism" in docs/plans/2026-11-27-core-architecture.md.
 
 const M0 = 0xd2511f53;
 const M1 = 0xcd9e8d57;

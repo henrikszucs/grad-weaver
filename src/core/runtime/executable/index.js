@@ -1,6 +1,6 @@
 // The executable: one step of a graph, compiled for one device (see the class). This module is
 // the orchestrator; its siblings are the parts it puts together. See "Compilation pipeline" in
-// docs/plans/core-architecture.md.
+// docs/plans/2026-11-27-core-architecture.md.
 
 import { buildProgram } from "../../compiler/program/index.js";
 import { rewriteProgram } from "../../compiler/rewrite.js";

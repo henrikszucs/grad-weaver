@@ -1,7 +1,8 @@
-// Scaled quantization, symmetric (see "Scaled quantization" in docs/plans/core-architecture.md):
-// a real value is stored as an integer code and a scale, and stands for scale * code. The scale
-// is an ordinary tensor that broadcasts to the codes: one number per tensor, or one per channel.
-// There are no zero points: weights are quantized symmetrically.
+// Scaled quantization, symmetric (see "Scaled quantization" in
+// docs/plans/2026-11-27-core-architecture.md): a real value is stored as an integer code and a
+// scale, and stands for scale * code. The scale is an ordinary tensor that broadcasts to the codes:
+// one number per tensor, or one per channel. There are no zero points: weights are quantized
+// symmetrically.
 
 import { getDType, promote } from "../../core/dtype/index.js";
 import { broadcastShapes, formatShape, sameShape } from "../../core/graph/shape.js";

@@ -1,9 +1,10 @@
 // The "wasm" backend: the CPU, with kernels in WebAssembly SIMD for the heaviest ops (see
-// docs/plans/webassembly-backend.md). This module is the backend (see "Backend interface" in
-// docs/plans/core-architecture.md): its device (device.js) is a WebAssembly memory, on which every
-// "js" kernel and the "js" kernel generator run as they are, so it runs every op and dtype, with
-// the interpreter's results bit for bit. Its own kernels (kernels/), written as WebAssembly text
-// and assembled when first used (assembler/), take the heaviest ops: the matrix products so far.
+// docs/plans/done/2026-11-30-webassembly-backend.md). This module is the backend (see "Backend
+// interface" in docs/plans/2026-11-27-core-architecture.md): its device (device.js) is a
+// WebAssembly memory, on which every "js" kernel and the "js" kernel generator run as they are, so
+// it runs every op and dtype, with the interpreter's results bit for bit. Its own kernels
+// (kernels/), written as WebAssembly text and assembled when first used (assembler/), take the
+// heaviest ops: the matrix products so far.
 
 import { inheritKernels } from "../kernels.js";
 // The "js" kernels and generator, which this backend runs too, register themselves as they load.

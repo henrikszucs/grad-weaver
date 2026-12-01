@@ -12,7 +12,7 @@ import { newGraph } from "./helpers.js";
 // Ops the interpreter handles itself.
 const STATE_OPS = ["input", "constant", "read", "assign"];
 
-// The op set that milestone 1 promises (docs/plans/core-architecture.md).
+// The op set that milestone 1 promises (docs/plans/2026-11-27-core-architecture.md).
 const MILESTONE_OPS = [
     "stopGradient",
     "constant", "read", "assign", "dim", "cast", "reshape", "transpose", "broadcastTo", "matmul",

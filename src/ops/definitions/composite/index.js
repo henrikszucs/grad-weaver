@@ -3,7 +3,7 @@
 // use only their inputs and outputs, never values from inside the decomposition, so that a
 // kernel can skip those values and the backward pass does not keep them. Two more are defined
 // with the rest of quantization in ops/definitions/quantize.js: dequantize and quantizedMatmul.
-// See "Op registry" in docs/plans/core-architecture.md.
+// See "Op registry" in docs/plans/2026-11-27-core-architecture.md.
 
 import "./softmax.js";
 import "./normalize.js";

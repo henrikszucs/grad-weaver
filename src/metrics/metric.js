@@ -1,5 +1,5 @@
 // Metric: the base class of all metrics, and valuesIn(), which counts the values of a batch
-// for the built-in ones. See "Losses and metrics" in docs/plans/core-architecture.md.
+// for the built-in ones. See "Losses and metrics" in docs/plans/2026-11-27-core-architecture.md.
 //
 // A metric has two parts, both written in ops: update() adds one batch to accumulator
 // variables, and result() computes the value from them. The accumulators are reset at the

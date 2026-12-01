@@ -1,7 +1,7 @@
 // Automatic differentiation on the graph (reverse mode).
 // Each op defines its gradient as a function that emits more ops, so the backward pass is
 // itself part of the graph and runs on whatever backend the graph runs on.
-// See "Automatic differentiation" in docs/plans/core-architecture.md.
+// See "Automatic differentiation" in docs/plans/2026-11-27-core-architecture.md.
 
 import { getDType } from "../dtype/index.js";
 import { getOp } from "../../ops/registry.js";

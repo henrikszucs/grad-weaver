@@ -1,6 +1,6 @@
 // Kernel registry. A kernel is one backend's implementation of one op; an op can have several
 // kernels, even on the same backend, and the compiler picks one per node.
-// See "Kernel registry" in docs/plans/core-architecture.md.
+// See "Kernel registry" in docs/plans/2026-11-27-core-architecture.md.
 
 import { getDType } from "../core/dtype/index.js";
 import { getOp } from "../ops/registry.js";

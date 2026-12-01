@@ -1,8 +1,9 @@
-// Graph serialization and hashing (see "Compatibility" in docs/plans/core-architecture.md). A
-// serialized graph is plain JSON-compatible data: op names and versions, attributes (encoded by
-// encoding.js), how nodes are connected, and the codebook dtypes it uses (codebooks.js). It holds
-// nothing backend-specific. It is what saved models, compile cache keys and remote peers are
-// built on. Variable values are not part of it; they are stored separately.
+// Graph serialization and hashing (see "Compatibility" in
+// docs/plans/2026-11-27-core-architecture.md). A serialized graph is plain JSON-compatible data: op
+// names and versions, attributes (encoded by encoding.js), how nodes are connected, and the
+// codebook dtypes it uses (codebooks.js). It holds nothing backend-specific. It is what saved
+// models, compile cache keys and remote peers are built on. Variable values are not part of it;
+// they are stored separately.
 
 import { getOp } from "../../ops/registry.js";
 import { codebooksOf, defineCodebooks } from "./codebooks.js";

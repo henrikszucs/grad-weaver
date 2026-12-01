@@ -30,10 +30,10 @@ export function checkCompile(given) {
 
 /**
  * The resource that work runs on when the model's backend has no kernel for an op (see "When a
- * backend lacks a kernel" in docs/plans/core-architecture.md): null for "error", the default,
- * which makes such a model fail to compile with the ops named. A backend whose device has memory
- * of its own (a GPU) can hand such work to the host's "js" kernels, so the resource named must
- * be a "js" one. A "js" model needs no fallback: every op has a "js" kernel.
+ * backend lacks a kernel" in docs/plans/2026-11-27-core-architecture.md): null for "error", the
+ * default, which makes such a model fail to compile with the ops named. A backend whose device has
+ * memory of its own (a GPU) can hand such work to the host's "js" kernels, so the resource named
+ * must be a "js" one. A "js" model needs no fallback: every op has a "js" kernel.
  */
 function fallbackOf(fallback = "error", resource) {
     if (fallback === "error") {

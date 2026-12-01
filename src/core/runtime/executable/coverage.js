@@ -1,6 +1,6 @@
 // The coverage check of a step's plan (see "Compilation pipeline" in
-// docs/plans/core-architecture.md): every unit must have a kernel where it runs, whatever the
-// batch size turns out to be. A step that fails it cannot be created: it throws one
+// docs/plans/2026-11-27-core-architecture.md): every unit must have a kernel where it runs,
+// whatever the batch size turns out to be. A step that fails it cannot be created: it throws one
 // CompileError that lists every problem.
 
 import { kernelUsable, listKernels } from "../../../backend/kernels.js";

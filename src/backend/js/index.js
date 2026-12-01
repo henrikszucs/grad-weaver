@@ -1,6 +1,6 @@
 // The "js" backend: runs on the CPU in plain JavaScript. It is the default backend, and its
-// reference kernels are what every other backend is tested against. This module is the backend
-// (see "Backend interface" in docs/plans/core-architecture.md): its device (device.js), its
+// reference kernels are what every other backend is tested against. This module is the backend (see
+// "Backend interface" in docs/plans/2026-11-27-core-architecture.md): its device (device.js), its
 // kernel generator (emit.js) and its kernels (kernels/), which importing it registers.
 
 import { registerGenerator } from "../kernels.js";

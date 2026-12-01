@@ -1,8 +1,8 @@
 // Rewrite rules: a pattern of instructions that a backend runs faster as one op, with a kernel of
-// its own (see "Hardware-specific optimization" in docs/plans/core-architecture.md). The
-// replacement is a composite op whose decomposition is the pattern, so a rewrite changes how a
-// step is computed, never what: on "js" the replacement's kernel gives the pattern's results bit
-// for bit, as every kernel of a composite op must.
+// its own (see "Hardware-specific optimization" in docs/plans/2026-11-27-core-architecture.md). The
+// replacement is a composite op whose decomposition is the pattern, so a rewrite changes how a step
+// is computed, never what: on "js" the replacement's kernel gives the pattern's results bit for
+// bit, as every kernel of a composite op must.
 //
 // Rules apply to a compiled program (core/compiler/program/) for one backend, after autodiff,
 // so they see the backward pass too, and saved models never hold their replacements. A rule

@@ -1,6 +1,6 @@
 // The layout of a model file, "model.gw", and how values are stored in it, shared by the
 // writer (writer.js) and the reader (reader.js). See "Saving, loading and export" in
-// docs/plans/core-architecture.md.
+// docs/plans/2026-11-27-core-architecture.md.
 
 import { castValues, getDType } from "../../core/dtype/index.js";
 

@@ -1,8 +1,9 @@
 // A small assembler of WebAssembly text, for the "wasm" backend's kernels (see "Writing the
-// modules" in docs/plans/webassembly-backend.md). It takes only the subset of the text format the
-// kernels use, and only the instructions of its table (opcodes.js): a module of functions and at
-// most one memory import, shared or not; named or numbered params, locals, labels and functions;
-// instructions in folded form only. Anything else is an error that says what and where.
+// modules" in docs/plans/done/2026-11-30-webassembly-backend.md). It takes only the subset of the
+// text format the kernels use, and only the instructions of its table (opcodes.js): a module of
+// functions and at most one memory import, shared or not; named or numbered params, locals, labels
+// and functions; instructions in folded form only. Anything else is an error that says what and
+// where.
 
 import { assembleModule } from "./module.js";
 import { parse } from "./parse.js";

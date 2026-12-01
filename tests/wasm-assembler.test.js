@@ -221,9 +221,10 @@ const KERNEL_BYTES = {
     "conv taps 2x8 and kgrad 1x4, shared": { "length": 1864, "sha256": "5c27628ba37a66387656de5dc79c3079b6d7011b7ed524409800e2a075fa350d" }
 };
 
-// The kernels of the experiments (docs/plans/webassembly-backend.md): a matrix product in blocks
-// of R rows by C columns, scalar or SIMD, and the convolutions' taps and kernel gradient, as
-// their generators wrote them. KERNEL_BYTES above pins the SHA-256 of wabt's bytes for each.
+// The kernels of the experiments (docs/plans/done/2026-11-30-webassembly-backend.md): a matrix
+// product in blocks of R rows by C columns, scalar or SIMD, and the convolutions' taps and kernel
+// gradient, as their generators wrote them. KERNEL_BYTES above pins the SHA-256 of wabt's bytes for
+// each.
 
 const range = (n) => Array.from({ "length": n }, (_, index) => index);
 

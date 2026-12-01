@@ -1,6 +1,6 @@
 // First part of compiling a step: from the graph to a *program*, a flat list of instructions
 // that computes exactly what the step needs. See "Compilation pipeline" in
-// docs/plans/core-architecture.md (steps 1 and 2).
+// docs/plans/2026-11-27-core-architecture.md (steps 1 and 2).
 //
 // While the program is built (build-program.js), it is simplified. All simplifications are
 // exact: the program gives the results of running the graph as it is, value for value, for

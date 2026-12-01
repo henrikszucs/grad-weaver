@@ -1,5 +1,5 @@
 // Graph IR: a hardware-neutral list of op nodes. See "Graph IR" and "Variables and state" in
-// docs/plans/core-architecture.md.
+// docs/plans/2026-11-27-core-architecture.md.
 
 import { getDType } from "../dtype/index.js";
 import { getOp } from "../../ops/registry.js";

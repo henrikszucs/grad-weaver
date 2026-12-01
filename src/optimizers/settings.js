@@ -1,6 +1,6 @@
 // Saving and recreating the built-in optimizers: a saved model records its optimizer as a type
 // name and options, which loading checks and creates the optimizer from. See "Saving, loading
-// and export" in docs/plans/core-architecture.md.
+// and export" in docs/plans/2026-11-27-core-architecture.md.
 
 import { Adam } from "./adam.js";
 import { AdamW } from "./adamw.js";

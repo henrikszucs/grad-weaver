@@ -1,5 +1,5 @@
 // Layer: the base class of all layers. See "Wiring layers" and "Variables and state" in
-// docs/plans/core-architecture.md.
+// docs/plans/2026-11-27-core-architecture.md.
 //
 // A layer is one node in the layer graph. It never calculates anything itself: call() emits
 // ops through the op builder, and the model runs them.

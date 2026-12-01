@@ -1,5 +1,5 @@
 // The layers of gw.layers: the Layer base class (layer.js) and the built-in layers, one family
-// per file. See "Wiring layers" in docs/plans/core-architecture.md.
+// per file. See "Wiring layers" in docs/plans/2026-11-27-core-architecture.md.
 
 export { Add } from "./add.js";
 export { MultiHeadAttention } from "./attention.js";
