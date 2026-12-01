@@ -3,10 +3,6 @@
 //
 // Run it:  node examples/getting-started/06-platforms/serve.mjs
 //          then open http://localhost:8080/examples/getting-started/06-platforms/browser-webgpu/
-//
-// GradWeaver's WebGL backends ("webgl2", "webgl") are not implemented yet, so for now a browser
-// without WebGPU trains on the CPU ("js"). This page will use WebGL without any change once they
-// exist.
 
 import gw from "gradweaver";
 import { trainCircle } from "../shared/demo.mjs";
@@ -19,7 +15,8 @@ const adapter = await navigator.gpu?.requestAdapter();
 log(`WebGPU in this browser: ${adapter ? "yes" : "no"}`);
 
 // The backends this page can use, fastest first. isAvailable() is true if the browser supports
-// the backend and GradWeaver has it. { "backend": "auto" } makes the same choice; this spells
+// the backend and GradWeaver has it. { "backend": "auto" } makes the same choice, but passes over
+// WebGL where the browser draws it in software, on the CPU, where "wasm" is faster; this spells
 // it out.
 let backend = "js";
 for (const candidate of ["webgpu", "webgl2", "webgl", "wasm"]) {

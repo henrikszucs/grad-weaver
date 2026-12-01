@@ -2,10 +2,11 @@
 // an OffscreenCanvas where the runtime has one (also in a worker), else on a canvas element of the
 // page. Node has neither, so there both backends say they are not available.
 
-// What each version needs. WebGL 2: rendering to float textures. WebGL 1: float textures, and
-// rendering to them. Both need float32 in fragment shaders (highp), which WebGL 1 does not promise.
+// What each version needs. WebGL 2: nothing more (its textures hold 32-bit words, which it renders
+// to: device/textures.js). WebGL 1: float textures, and rendering to them. Both need float32 in
+// fragment shaders (highp), which WebGL 1 does not promise.
 const VERSIONS = {
-    "2": { "name": "webgl2", "required": ["EXT_color_buffer_float"], "optional": ["KHR_parallel_shader_compile"] },
+    "2": { "name": "webgl2", "required": [], "optional": ["KHR_parallel_shader_compile"] },
     "1": { "name": "webgl", "required": ["OES_texture_float", "WEBGL_color_buffer_float"], "optional": ["KHR_parallel_shader_compile", "WEBGL_draw_buffers"] }
 };
 

@@ -180,14 +180,15 @@ export namespace backend {
      *   values in (float32 as f32; float16 as f16 where `device.target.f16`, else f32), and
      *   `device.target` says what shaders may use: { f16, maxWorkgroups, parallelWorkgroups }.
      *   Scratch memory is a GPUBuffer.
-     * - "webgl2" and "webgl": the data are float32 textures, one value per texel ({ texture,
-     *   width, height, count }; "webgl2" R32F, "webgl" RGBA with the value in red), and run()
-     *   draws at once: `device.program(glsl, inputs)` gives a program from the source of a
-     *   fragment shader (GLSL ES 3.00 on "webgl2", 1.00 on "webgl") whose samplers input0,
-     *   input1, ... read `inputs` textures, compiled once per device and source;
-     *   `device.draw(program, inputs, outputs)` draws it into output textures of one size, a
-     *   pixel per value. `device.target` is { version, maxTextureSize, maxDrawBuffers }. A draw
-     *   cannot read the texture it writes. No scratch memory.
+     * - "webgl2" and "webgl": the data are textures, one value per texel ({ texture, width,
+     *   height, count }): on "webgl2" R32UI, a 32-bit word per value (a float32's bits, an
+     *   integer's, a bool's 0 or 1: `device.target.texels` is "words"), on "webgl" RGBA floats
+     *   with the value in red ("floats"). run() draws at once: `device.program(glsl, inputs)`
+     *   gives a program from the source of a fragment shader (GLSL ES 3.00 on "webgl2", 1.00 on
+     *   "webgl") whose samplers input0, input1, ... read `inputs` textures, compiled once per
+     *   device and source; `device.draw(program, inputs, outputs)` draws it into output textures
+     *   of one size, a pixel per value. `device.target` is { version, texels, maxTextureSize,
+     *   maxDrawBuffers }. A draw cannot read the texture it writes. No scratch memory.
      */
     export interface KernelInstance {
         run(inputs: KernelValue<any>[], output: KernelValue<any>, scratch?: any): TypedArray | void;

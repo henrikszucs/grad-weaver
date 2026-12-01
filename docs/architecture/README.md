@@ -74,7 +74,8 @@ src/
                            buffers.js, commands.js, error-scopes.js, pipelines.js); dtypes/index.js; wgsl/
                            (shader.js, rounding.js, functions.js, indexing.js, elementwise.js: the emitter);
                            shaders/ (one file per family of ops); kernels/ (index.js registers every kernel)
-        webgl/             index.js (both backends), context.js (contexts, their limits, software renderers);
+        webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
+                           dtypes.js (the dtypes each kind of texels holds, and their conversions);
                            device/ (WebGlDevice, with textures.js, programs.js, draws.js, reads.js); glsl/ (dialect.js:
                            GLSL ES 3.00 and 1.00, functions.js, indexing.js, elementwise.js: the emitter);
                            shaders/ (products.js, shape.js, conv.js); kernels/ (index.js registers every kernel)

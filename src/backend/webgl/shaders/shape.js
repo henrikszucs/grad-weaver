@@ -6,17 +6,16 @@
 import { normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { broadcastSteps, stridesOf } from "../../../ops/reference/util.js";
-import { Glsl, offset } from "../glsl/index.js";
+import { Glsl, inputsOf, offset } from "../glsl/index.js";
 
 // out[i] = in[offset(i)].
 function gatherShader(node, steps, target) {
     const glsl = new Glsl(target);
-    const [x] = node.inputs;
     return glsl.source({
-        "inputs": [sizeOf(x.shape)],
+        "inputs": inputsOf(node),
         "count": sizeOf(node.output.shape),
         "body": [],
-        "results": [`input0_at(${offset(glsl, "i", node.output.shape, steps)})`]
+        "results": [{ "value": `input0_at(${offset(glsl, "i", node.output.shape, steps)})`, "dtype": node.output.dtype }]
     });
 }
 
@@ -42,10 +41,10 @@ export function sliceShader(node, target) {
     const whole = x.shape[along] * inner;
     const part = size * inner;
     return glsl.source({
-        "inputs": [sizeOf(x.shape)],
+        "inputs": inputsOf(node),
         "count": sizeOf(node.output.shape),
         "body": [],
-        "results": [glsl.code`input0_at(${glsl.div("i", part)} * ${whole} + ${start * inner} + ${glsl.mod("i", part)})`]
+        "results": [{ "value": glsl.code`input0_at(${glsl.div("i", part)} * ${whole} + ${start * inner} + ${glsl.mod("i", part)})`, "dtype": node.output.dtype }]
     });
 }
 
@@ -76,5 +75,5 @@ export function concatShader(node, target) {
     if (offsetAlong > 0) {
         body.push("}");
     }
-    return glsl.source({ "inputs": node.inputs.map((input) => sizeOf(input.shape)), "count": sizeOf(node.output.shape), body, "results": ["result"] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [{ "value": "result", "dtype": node.output.dtype }] });
 }

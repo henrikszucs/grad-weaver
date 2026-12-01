@@ -5,9 +5,7 @@
 import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
 import { productLayout } from "../../../ops/definitions/linalg.js";
 import { stridesOf } from "../../../ops/reference/util.js";
-import { Glsl, offset } from "../glsl/index.js";
-
-const inputsOf = (node) => node.inputs.map((input) => sizeOf(input.shape));
+import { Glsl, inputsOf, offset } from "../glsl/index.js";
 
 // matmul: element (p, m, n) of `products` products of [M, K] x [K, N]; b's matrix is the same
 // for every product unless the product is batched.
@@ -27,7 +25,7 @@ export function matmulShader(node, target) {
         glsl.code`    sum += input0_at(aStart + k) * input1_at(bStart + k * ${N});`,
         "}"
     ];
-    return glsl.source({ "inputs": inputsOf(node), "count": products * M * N, body, "results": ["sum"] });
+    return glsl.source({ "inputs": inputsOf(node), "count": products * M * N, body, "results": [{ "value": "sum", "dtype": node.output.dtype }] });
 }
 
 // reduceSum, reduceMean and reduceMax over any axes: result o is the reduction of the elements
@@ -56,5 +54,5 @@ export function reduceShader(node, target) {
             body.push(count === 0 ? `result = ${glsl.use("notANumber")}();` : `result = result / ${count}.0;`);
         }
     }
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(keptShape), body, "results": ["result"] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(keptShape), body, "results": [{ "value": "result", "dtype": node.output.dtype }] });
 }

@@ -1,6 +1,6 @@
 # Plan: The WebGL backends
 
-**Status:** Phase 1b of [2026-11-27-desktop-gpu-acceleration.md](2026-11-27-desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends), which sketches the two backends; this plan designs them. Step 1 is implemented (2026-12-01): both backends run float32, and their cases pass in Edge on a GPU and on SwiftShader. Step 2 is next.
+**Status:** Phase 1b of [2026-11-27-desktop-gpu-acceleration.md](2026-11-27-desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends), which sketches the two backends; this plan designs them. Step 1 is implemented (2026-12-01): both backends run float32, and their cases pass in Edge on a GPU and on SwiftShader. Step 2 is in progress, in the parts listed under [Steps](#steps).
 **Date:** 2026-12-01
 
 ## Goal
@@ -13,8 +13,8 @@ const model = await gw.model.create({ inputs, outputs, losses, optimizer, "resou
 await model.fit(dataset, { "epochs": 5 });
 ```
 
-- **`"webgl2"`** runs on WebGL 2 with `EXT_color_buffer_float` (rendering to float textures).
-- **`"webgl"`** runs on WebGL 1 with `OES_texture_float`, for the devices that have no WebGL 2.
+- **`"webgl2"`** runs on WebGL 2 (step 1 needed `EXT_color_buffer_float`, rendering to float textures; from step 2 on, nothing more).
+- **`"webgl"`** runs on WebGL 1, for the devices that have no WebGL 2: with `OES_texture_float` and `WEBGL_color_buffer_float` in step 1, on any with `highp` floats in fragment shaders from step 2 on.
 
 Both are built together, from one folder of shared code, as the GPU plan says.
 
@@ -60,7 +60,10 @@ Two findings shape the design. `failIfMajorPerformanceCaveat` still gives a cont
 
 ### Device and memory
 
-- **A buffer is a texture**, one value per texel, folded into two dimensions: `width` is a power of two of at most the device's texture size, so that an index splits into a column and a row exactly, also in the float arithmetic of GLSL ES 1.00. A `"webgl"` texture is RGBA (WebGL 1 renders to no one-channel float format) and uses its red channel; a `"webgl2"` one is R32F. `byteLength()` counts what the texture takes, so `gw.memory()` is right.
+- **A buffer is a texture**, one value per texel, folded into two dimensions: `width` is a power of two of at most the device's texture size, so that an index splits into a column and a row exactly, also in the float arithmetic of GLSL ES 1.00. `byteLength()` counts what the texture takes, so `gw.memory()` is right.
+  - **`"webgl2"`: 32-bit words.** A texture is R32UI, one 32-bit word per texel, as a WebGPU buffer is an array of them: a float32 is bit-cast in and out (`floatBitsToUint`, `uintBitsToFloat`), an int32 converted keeping its bits, a bool is 0 or 1. Memory stays untyped, so a plan reuses a buffer for any dtype, as on WebGPU; values keep their bits in memory (NaN's payload, -0, float32's subnormals); and since rendering to R32UI is part of WebGL 2, `"webgl2"` needs no extension (step 1 used R32F, which needs `EXT_color_buffer_float`).
+  - **`"webgl"`: floats.** A texture is RGBA float (WebGL 1 renders to no one-channel float format) and uses its red channel, which holds every dtype the device holds as a float32 value.
+  - **`"webgl"` without float rendering: bytes.** Where WebGL 1 has float textures but cannot render to them, a texture is RGBA8 and its four bytes hold the bits of a float32, which shaders decode when they read and encode when they write (see [Packing into bytes](#packing-into-bytes)).
 - **Writing** uploads the values with `texSubImage2D`, the full rows and the last partial row. **Reading back** on WebGL 2 copies the texture into a pixel buffer (`readPixels` into a `PIXEL_PACK_BUFFER`), sets a fence, and resolves once the fence has passed (`getBufferSubData`), so a read does not stall the page. WebGL 1 has no fences, and reads with a plain `readPixels` when `submit()` resolves the reads. **Copying** draws the source into the target.
 - **A kernel is a draw**: a fragment shader that computes one output element per pixel, over a triangle that covers the output texture. Shapes are constants in the source, as in the WGSL shaders, so the programs are cached per device by source. With `KHR_parallel_shader_compile`, programs compile side by side and `compiled()` resolves when they are done, as WebGPU's pipelines do.
 - **Several outputs** of a fused group are drawn into several textures at once (`drawBuffers`), up to the device's draw buffers; past that, the group is drawn again per extra output.
@@ -71,8 +74,17 @@ Two findings shape the design. `failIfMajorPerformanceCaveat` still gives a cont
 
 Step 1 runs float32 on the device; everything else runs on the host, which placement does by itself (`canStore` is true for float32 only). For that, the coverage check of a step (`src/core/runtime/executable/coverage.js`) no longer counts an op as missing a kernel where it has a value the device cannot hold: such an op runs on the host whatever kernels the backend has (`gather` with int32 indices, `randomUniform` with its uint32 step, `greater` with its bool result). Step 2 adds:
 
-- **`"webgl2"`**: int32 and uint32 in integer textures (R32I, R32UI), bool as R32UI; the narrow integers widened to them; float16 and the narrow floats widened to float32 with the rounding of `src/backend/gpu/formats.js`, as WebGPU does.
-- **`"webgl"`**: integers and bools held as floats (exact up to 2^24; the rest on the host). GLSL ES 1.00 has no integer arithmetic that wraps, so int32 sums that can wrap run on the host.
+- **`"webgl2"`**, as WebGPU without float16 storage: int32, uint32 and bool natively, in the 32-bit words; int8, int16, uint8 and uint16 widened to int32 and uint32, their results wrapped; float16 and the packed floats that float32 holds widened to float32 and rounded with the parameters of `src/backend/gpu/formats.js`; packed integers of up to 30 bits in int32, saturated; codebooks of up to 256 levels. float64 and wider packed dtypes stay on the host.
+- **`"webgl"`**: every dtype whose values float32 holds exactly, as float32 values: bool, int8, int16, uint8, uint16, float16, the packed floats that float32 holds, packed integers of up to 24 bits, codebooks. The arithmetic is float32's, exact while a result stays below 2^24 before it is wrapped or saturated, so what can pass that runs on the host (supports()): products of 16-bit integers, and long sums of integers (products, reductions, convolutions). **int32 and uint32 stay on the host** (decided: 32-bit integers in 8-bit limbs would take much shader code for a backend few devices need), and with them, on `"webgl"`, `gather` and `scatterAdd` (int32 indices) and `randomUniform` (its uint32 step).
+
+### Packing into bytes
+
+Some WebGL 1 devices have `OES_texture_float` but cannot render to a float texture, which step 1 needs. On them `"webgl"` holds each value in an RGBA8 texel, its four bytes the bits of a float32, and needs no extension at all, only `highp` floats:
+
+- **Reading** an input decodes the four bytes (each `k / 255` as the texture gives it, so `floor(c * 255 + 0.5)`) into sign, exponent and mantissa, and builds the float32 with exact powers of two.
+- **Writing** a result encodes it: the exponent from `log2`, corrected by comparing with exact powers of two, then the mantissa's bytes; zero, infinities and NaN (`x != x`, where the GPU keeps NaN) apart. A GPU may flush float32's subnormals to zero, which WebGL allows.
+- **Transfers** move the bytes of the float32 values as they are (`UNSIGNED_BYTE` uploads and reads), so a value written and read back keeps its bits.
+- **Tests** force the mode on a GPU that can render to floats, with the backend's `{ textures: "bytes" }` option, and run every WebGL case in it.
 
 ### Kernels
 
@@ -97,7 +109,12 @@ As on WebGPU: results agree with the interpreter within float32 precision, and t
 ## Steps
 
 1. **Both backends, float32**: the device on WebGL 2 and WebGL 1, the GLSL emitter in both dialects, a kernel for every primitive op on float32, `"auto"` with software renderers passed over, and the browser tests. Done when the README example trains on `"webgl2"` and on `"webgl"` as on the CPU, within float32 precision, and the WebGL cases pass on the GPU and on SwiftShader.
-2. **Every dtype, and speed**: integers, bools and the narrow dtypes (see Dtypes), with `gather`, `scatterAdd` and `randomUniform` on the GPU; WebGL 1 devices that cannot render to float textures, their results packed into the bytes of ordinary ones (`isAvailable()` is false there in step 1); kernels for the composite ops; benchmarks against `"wasm"` and `"webgpu"`; the README's tables and the GPU plan's Phase 1b marked done.
+2. **Every dtype, and speed**, in parts, each committed on its own:
+   1. `"webgl2"` in 32-bit words (R32UI), still float32 only. Done (2026-12-01).
+   2. Every dtype (see [Dtypes](#dtypes)): the emitter's table for integers and bools (with `greater`, `select`, `cast` and `quantize`), rounding to narrow dtypes in GLSL, and `gather`, `scatterAdd` and `randomUniform` (Philox in 32-bit integers) on `"webgl2"`.
+   3. [Packing into bytes](#packing-into-bytes) on WebGL 1 without float rendering (`isAvailable()` is false there in step 1).
+   4. Kernels for the composite ops, as WebGPU's but attention: `softmax`, `logSoftmax`, `variance`, `normalize`, `normalizeGrad` and `reduceMaxGrad`, and the `dense` and `conv2dBias` rewrites (the product, the bias and the activation in one draw).
+   5. Benchmarks against `"wasm"` and `"webgpu"`; the README's tables and the GPU plan's Phase 1b marked done.
 
 ## Testing
 
@@ -117,6 +134,13 @@ Made on 2026-12-01:
 2. **float32 first**: the other dtypes run on the host in step 1 and come in step 2.
 3. **The browser tests fall back to Microsoft Edge** where Playwright's Chromium is not installed.
 4. **`"auto"` passes over WebGL on a software renderer**; naming the backend still uses it.
+
+Made on 2026-12-01, for step 2:
+
+5. **`"webgl2"` holds 32-bit words** in R32UI textures, rather than a texture format per dtype, which would have made `allocate()` take a dtype and plans reuse buffers only of one format.
+6. **`"webgl"` leaves int32 and uint32 on the host**, rather than holding them in 8-bit limbs.
+7. **WebGL 1 without float rendering is supported**, by packing float32 values into bytes.
+8. **Composite ops get WebGPU's kernels but attention's**, which stays a decomposition.
 
 ## Open questions
 

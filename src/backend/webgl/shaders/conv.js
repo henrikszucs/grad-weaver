@@ -5,7 +5,7 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
-import { Glsl } from "../glsl/index.js";
+import { Glsl, inputsOf } from "../glsl/index.js";
 
 // The strides of a convolution, and the padding before the first row and column of its image.
 function geometryOf(node, height, width, kernelSize) {
@@ -13,8 +13,6 @@ function geometryOf(node, height, width, kernelSize) {
     const [top, left] = convolutionPadding(height, width, kernelSize, node.attrs);
     return { down, across, top, left };
 }
-
-const inputsOf = (node) => node.inputs.map((input) => sizeOf(input.shape));
 
 // Each result element: its kernel rows, kernel columns, then input channels.
 export function conv2dShader(node, target) {
@@ -49,7 +47,7 @@ export function conv2dShader(node, target) {
         "    }",
         "}"
     ];
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": ["sum"] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [{ "value": "sum", "dtype": node.output.dtype }] });
 }
 
 // Each result element (the convolution's input side): kernel rows, kernel columns, then the
@@ -88,7 +86,7 @@ export function conv2dTransposeShader(node, target) {
         "    }",
         "}"
     ];
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": ["sum"] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [{ "value": "sum", "dtype": node.output.dtype }] });
 }
 
 // Each kernel element: a sum over the batch and every result position.
@@ -117,5 +115,5 @@ export function conv2dKernelGradientShader(node, target) {
         "    }",
         "}"
     ];
-    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": ["sum"] });
+    return glsl.source({ "inputs": inputsOf(node), "count": sizeOf(node.output.shape), body, "results": [{ "value": "sum", "dtype": node.output.dtype }] });
 }

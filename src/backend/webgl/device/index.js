@@ -1,18 +1,20 @@
 // The device of the "webgl2" and "webgl" backends: one WebGL context, whose buffers are textures
-// (textures.js). A kernel is a draw of a fragment shader into its output textures, a pixel per
-// result element (programs.js, draws.js). Draws run in the order they are made; submit() checks
-// the context for errors and resolves the reads asked for since the last one (reads.js). A draw
-// cannot read the texture it writes, so the device makes no assignment in place (`inPlace`).
+// (textures.js) of 32-bit words ("webgl2") or floats ("webgl"). A kernel is a draw of a fragment
+// shader into its output textures, a pixel per result element (programs.js, draws.js). Draws run
+// in the order they are made; submit() checks the context for errors and resolves the reads asked
+// for since the last one (reads.js). A draw cannot read the texture it writes, so the device
+// makes no assignment in place (`inPlace`).
 
 import { getDType } from "../../../core/dtype/index.js";
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
 import { closeContext } from "../context.js";
+import { fromTexels, layoutOf, toTexels } from "../dtypes.js";
 import { Glsl } from "../glsl/dialect.js";
 import { Draws } from "./draws.js";
 import { CORNERS, Programs } from "./programs.js";
 import { Reads } from "./reads.js";
-import { bytesPerValue, createTexture, textureLayout, uploadValues } from "./textures.js";
+import { bytesPerValue, createTexture, texelData, textureLayout, uploadTexels } from "./textures.js";
 
 // GLSL ES 1.00 holds indices in floats, exact below 2^24: no tensor of "webgl" is larger.
 const LARGEST_WEBGL1 = 2 ** 24;
@@ -24,7 +26,8 @@ export class WebGlDevice {
     // The dtypes the device calculates in, and holds; the others run on the host.
     dtypes = Object.freeze(["float32"]);
     features;
-    // What shaders are written for: { version, maxTextureSize, maxDrawBuffers }.
+    // What shaders are written for: { version, texels, maxTextureSize, maxDrawBuffers }, `texels`
+    // what a texel holds (textures.js).
     target;
     #resource;
     #context;
@@ -39,7 +42,7 @@ export class WebGlDevice {
     #draws;
     #reads;
     #corners = null;
-    // count -> the program that copies a buffer of that many values.
+    // "count width" -> the program that copies that many values from a texture of that width.
     #copies = new Map();
 
     // `drawBuffers`: the most outputs a draw writes, at most what the context can.
@@ -50,9 +53,10 @@ export class WebGlDevice {
         this.#gl = gl;
         const { version, limits, extensions } = context;
         this.features = new Set(Object.keys(extensions));
-        this.target = Object.freeze({ version, "maxTextureSize": limits.maxTextureSize, "maxDrawBuffers": Math.min(limits.maxDrawBuffers, drawBuffers) });
+        const texels = version === 2 ? "words" : "floats";
+        this.target = Object.freeze({ version, texels, "maxTextureSize": limits.maxTextureSize, "maxDrawBuffers": Math.min(limits.maxDrawBuffers, drawBuffers) });
         this.#programs = new Programs(gl, version, extensions.KHR_parallel_shader_compile ?? null);
-        this.#reads = new Reads(gl, version);
+        this.#reads = new Reads(gl, version, texels);
         this.#draws = new Draws(gl, version, extensions.WEBGL_draw_buffers ?? null);
         if (version === 1) {
             this.#corners = gl.createBuffer();
@@ -79,31 +83,31 @@ export class WebGlDevice {
         return this.#context.limits.maxTextureUnits;
     }
 
-    // float32 only, for now: the other dtypes run on the host.
+    // True if the device holds the dtype (dtypes.js); the others run on the host.
     canStore(dtype) {
-        return getDType(dtype).name === "float32";
+        return layoutOf(dtype, this.target.texels) !== null;
     }
 
     storageDType(dtype) {
-        return this.canStore(dtype) ? "float32" : null;
+        return this.canStore(dtype) ? getDType(dtype).name : null;
     }
 
-    // Bytes that `count` values take on this device.
+    // Bytes that `count` values take on this device: a texel each, whatever the dtype.
     byteLength(dtype, count) {
-        return count * bytesPerValue(this.target.version);
+        return count * bytesPerValue(this.target.texels);
     }
 
-    // A texture of byteLength / byteLength("float32", 1) values (see textures.js).
+    // A texture of byteLength / byteLength(dtype, 1) values (see textures.js).
     allocate(byteLength) {
         this.#requireAlive();
-        const { version, maxTextureSize } = this.target;
-        const count = Math.ceil(byteLength / bytesPerValue(version));
+        const { version, texels, maxTextureSize } = this.target;
+        const count = Math.ceil(byteLength / bytesPerValue(texels));
         const { width, height } = textureLayout(count, maxTextureSize);
         if (height > maxTextureSize || (version === 1 && count > LARGEST_WEBGL1)) {
             throw new OutOfMemoryError(this.#resource, byteLength);
         }
-        const buffer = { "texture": createTexture(this.#gl, version, width, height), width, height, count };
-        const bytes = width * height * bytesPerValue(version);
+        const buffer = { "texture": createTexture(this.#gl, texels, width, height), width, height, count };
+        const bytes = width * height * bytesPerValue(texels);
         this.#buffers.set(buffer, bytes);
         this.#allocated += bytes;
         trackBytes(this.#resource, bytes);
@@ -119,34 +123,38 @@ export class WebGlDevice {
         }
     }
 
-    // Writes host values (float32) into a buffer, before the draws made after this.
-    write(buffer, values) {
+    // Writes host values of a dtype (its typed array) into a buffer, before the draws made after
+    // this.
+    write(buffer, values, dtype) {
         this.#requireAlive();
         if (values.length > 0) {
-            uploadValues(this.#gl, this.target.version, buffer, values);
+            const { texels } = this.target;
+            uploadTexels(this.#gl, texels, buffer, texelData(toTexels(values, dtype, texels), texels), values.length);
         }
     }
 
-    // The first `count` values of a buffer as they are now, after the next submit().
+    // The first `count` values of a buffer as they are now, in the dtype's typed array, after the
+    // next submit().
     read(buffer, dtype, count) {
         this.#requireAlive();
         if (count === 0) {
-            return Promise.resolve(new Float32Array(0));
+            return Promise.resolve(new (getDType(dtype).array)(0));
         }
-        return this.#reads.start(buffer, count);
+        return this.#reads.start(buffer, count).then((values) => fromTexels(values, dtype, this.target.texels));
     }
 
-    // Copies the first values of one buffer (byteLength's worth) into another, by a draw.
+    // Copies the first values of one buffer (byteLength's worth) into another, texel by texel, by
+    // a draw.
     copy(source, target, byteLength) {
-        const count = Math.ceil(byteLength / bytesPerValue(this.target.version));
+        const count = Math.ceil(byteLength / bytesPerValue(this.target.texels));
         if (count === 0) {
             return;
         }
-        let handle = this.#copies.get(count);
+        const key = `${count} ${source.width}`;
+        let handle = this.#copies.get(key);
         if (handle === undefined) {
-            const glsl = new Glsl(this.target);
-            handle = this.program(glsl.source({ "inputs": [count], count, "body": [], "results": ["input0_at(i)"] }), 1);
-            this.#copies.set(count, handle);
+            handle = this.program(new Glsl(this.target).copy(count, source.width), 1);
+            this.#copies.set(key, handle);
         }
         this.draw(handle, [source], [target]);
     }

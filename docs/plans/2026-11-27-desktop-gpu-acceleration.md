@@ -120,7 +120,7 @@ One operation-level test suite, using `node:test`, runs against every available 
 
 WebGL is two backends of their own: the fast fallbacks for browsers and devices without WebGPU. Like every backend, they support training.
 
-- **`"webgl2"` targets WebGL 2** with the `EXT_color_buffer_float` extension (rendering to float textures). `isAvailable()` is false without it, and `"auto"` then tries `"webgl"`.
+- **`"webgl2"` targets WebGL 2**, with no extension: its textures hold 32-bit words (R32UI), which WebGL 2 renders to ([the WebGL plan](2026-12-01-webgl-backends.md) chose this over float textures, which need `EXT_color_buffer_float`).
 - **`"webgl"` targets WebGL 1**, for the older devices (phones above all) that have no WebGL 2: float textures (`OES_texture_float`), rendered to where `WEBGL_color_buffer_float` allows it; where it does not, results are packed into the bytes of ordinary textures, which is slower. GLSL ES 1.00 has no integer textures and no loops of a length known only when it runs, so kernels are generated for each shape. `isAvailable()` is false without float textures, and `"auto"` then takes `"wasm"` or `"js"`.
 - **Shared code:** both backends live in one folder and share most of it: the texture layout, the GLSL emitter (with a dialect for each version) and the hand-tuned kernels.
 - **Kernels** are fragment shaders (GLSL ES 3.00 for `"webgl2"`, 1.00 for `"webgl"`): a tensor is a texture, and a kernel draws its output texture, computing one output element per pixel. Most come from the kernel generator through a GLSL emitter; `matmul` and convolution are hand-tuned.

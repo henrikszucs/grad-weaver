@@ -90,7 +90,7 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
     };
     const groupValues = [value([3, 1000]), value([1000]), value([3, 1000]), value([3, 1000]), value([3, 1000])];
     for (const version of [2, 1]) {
-        const target = { version, "maxTextureSize": 16384, "maxDrawBuffers": version === 2 ? 8 : 1 };
+        const target = { version, "texels": version === 2 ? "words" : "floats", "maxTextureSize": 16384, "maxDrawBuffers": version === 2 ? 8 : 1 };
         const sources = [
             ...shaders.map(([shader, each]) => shader(each, target)),
             ...elementwiseShaders(group, groupValues, groupValues.map((each) => each.shape), target).shaders.map((shader) => shader.source)

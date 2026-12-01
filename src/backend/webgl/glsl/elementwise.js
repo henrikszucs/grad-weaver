@@ -83,8 +83,8 @@ export function elementwiseShaders(group, values, shapes, target) {
             body.push(`float v${position} = ${EXPRESSION[member.op](member.inputs.map((input) => operands.get(input)), glsl)};`);
             operands.set(member.output, `v${position}`);
         });
-        const inputs = group.inputs.map((input) => sizeOf(shapes[input]));
-        const results = outputs.map((position) => operands.get(group.outputs[position]));
+        const inputs = group.inputs.map((input) => ({ "count": sizeOf(shapes[input]), "dtype": values[input].dtype }));
+        const results = outputs.map((position) => ({ "value": operands.get(group.outputs[position]), "dtype": values[group.outputs[position]].dtype }));
         return { "source": glsl.source({ inputs, count, body, results }), outputs };
     });
     return { shaders, count };

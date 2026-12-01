@@ -3,9 +3,9 @@
 // Run it:  node examples/getting-started/06-platforms/serve.mjs
 //          then open http://localhost:8080/examples/getting-started/06-platforms/browser-webgl/
 //
-// GradWeaver's WebGL backends ("webgl2" on WebGL 2, "webgl" on WebGL 1) are not implemented yet,
-// so for now this page trains on the CPU ("js"). It will use WebGL without any change once they
-// exist.
+// GradWeaver's WebGL backends are "webgl2" on WebGL 2 and "webgl" on WebGL 1. This page names
+// them, WebGL 2 first, so that it uses WebGL even where the browser also has WebGPU (which "auto"
+// would take), and trains on the CPU ("js") where neither is available.
 
 import gw from "gradweaver";
 import { trainCircle } from "../shared/demo.mjs";
@@ -13,15 +13,14 @@ import { drawMap, log, showErrors } from "../shared/page.mjs";
 
 showErrors();
 
-// "webgl2" needs WebGL 2 and float textures it can render to (EXT_color_buffer_float), which
-// nearly every browser has; "webgl" needs WebGL 1 with float textures (OES_texture_float), which
-// older devices have. This asks the browser directly, to show what it offers.
+// "webgl2" needs WebGL 2, which nearly every browser has; "webgl" needs WebGL 1 with float
+// textures that it can render to (OES_texture_float, WEBGL_color_buffer_float), which older
+// devices have. This asks the browser directly, to show what it offers.
 const gl2 = document.createElement("canvas").getContext("webgl2");
 const gl1 = document.createElement("canvas").getContext("webgl");
-const floats2 = Boolean(gl2?.getExtension("EXT_color_buffer_float"));
-const floats1 = Boolean(gl1?.getExtension("OES_texture_float"));
-log(`WebGL 2 in this browser: ${gl2 ? "yes" : "no"}, with float textures: ${floats2 ? "yes" : "no"}`);
-log(`WebGL 1 in this browser: ${gl1 ? "yes" : "no"}, with float textures: ${floats1 ? "yes" : "no"}`);
+const floats1 = Boolean(gl1?.getExtension("OES_texture_float") && gl1?.getExtension("WEBGL_color_buffer_float"));
+log(`WebGL 2 in this browser: ${gl2 ? "yes" : "no"}`);
+log(`WebGL 1 in this browser: ${gl1 ? "yes" : "no"}, rendering to float textures: ${floats1 ? "yes" : "no"}`);
 // A browser has only a few WebGL contexts; give these back.
 for (const gl of [gl2, gl1]) {
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
