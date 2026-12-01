@@ -6,7 +6,7 @@
 import { requireDataset, requireObject } from "../model/checks.js";
 import { floatDType } from "./plan.js";
 
-export const DEFAULT_DTYPES = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2"];
+const DEFAULT_DTYPES = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2"];
 
 const ACCURACY = ["maxLossRise", "maxMetricDrop", "maxMetricRise"];
 

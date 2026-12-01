@@ -23,6 +23,14 @@ import { castValues, getDType } from "../../core/dtype/index.js";
 // "master": the masters of narrow weights, and "optimizer": the optimizer's state.
 // Values are stored as their dtype stores them: packed codes for a packed dtype, typed-array
 // bytes for a native one, little-endian.
+/**
+ * The error for a model file whose contents are not what they should be: "The model file is
+ * damaged: <what>." A TypeError, or `Type` (RangeError for sizes and positions).
+ */
+export function damaged(what, Type = TypeError, options = undefined) {
+    return new Type(`The model file is damaged: ${what}.`, options);
+}
+
 export const MODEL_FILE = "model.gw";
 export const MODEL_FORMAT = 1;
 

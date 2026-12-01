@@ -9,8 +9,8 @@ import { VERSION } from "../../version.js";
 import { pythonModule } from "./module.js";
 import { writeSafetensors } from "./safetensors.js";
 
-export const PYTORCH_MODULE = "model.py";
-export const PYTORCH_WEIGHTS = "model.safetensors";
+const PYTORCH_MODULE = "model.py";
+const PYTORCH_WEIGHTS = "model.safetensors";
 
 /**
  * The files of a model exported to PyTorch, an async generator of { file, chunk }: model.py,

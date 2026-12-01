@@ -17,7 +17,8 @@ import { Graph } from "../core/graph/graph.js";
 import { deserializeGraph, serializeGraph } from "../core/graph/serialize.js";
 import { getOp } from "../ops/registry.js";
 import { masterFor } from "./plan.js";
-import { ancestorsOf, PASSES, rootsOf, tensorsOf } from "./tensors.js";
+import { moveDescription } from "../model/build/saved.js";
+import { ancestorsOf, rootsOf, tensorsOf } from "./tensors.js";
 
 // The saved form with a master pass added: the nodes of the inference pass copied (but the graph
 // inputs, which every pass shares) after the others, and the description's master entries.
@@ -55,7 +56,7 @@ function plannedVariables(variables, plan) {
 
 // The dtypes a node of the graph `graph` gives with inputs of `dtypes`, or null if it does not
 // take them.
-export function outputDTypes(node, dtypes, graph) {
+function outputDTypes(node, dtypes, graph) {
     try {
         const op = getOp(node.op, node.version);
         const result = op.dtype(dtypes, node.attrs, graph);
@@ -150,20 +151,5 @@ export function applyPlan(saved, plan) {
     const output = ref((value) => outside.get(value) ?? own.get(value));
     const value = ref((found) => own.get(found));
     const position = (index) => nodes.get(original.nodes[index]).id;
-    const perPass = (refs, map) => Object.fromEntries(PASSES.map((pass) => [pass, refs[pass]?.map(map) ?? null]));
-    return {
-        "graph": serializeGraph(graph),
-        "model": {
-            ...model,
-            "outputs": perPass(model.outputs, output),
-            "extraLosses": model.extraLosses.map(value),
-            "trainingAssigns": model.trainingAssigns.map(position),
-            "losses": model.losses.map((loss) => ({ ...loss, ...Object.fromEntries(PASSES.map((pass) => [pass, loss[pass] ? value(loss[pass]) : null])) })),
-            "metrics": {
-                ...model.metrics,
-                "updates": perPass(model.metrics.updates, position),
-                "results": model.metrics.results.map(value)
-            }
-        }
-    };
+    return { "graph": serializeGraph(graph), "model": moveDescription(model, { value, position, output }) };
 }

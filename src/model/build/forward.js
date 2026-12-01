@@ -9,6 +9,7 @@ import { validateShape } from "../../core/graph/shape.js";
 import { requireSeed } from "../../core/random.js";
 import { layerState } from "../../layers/layer.js";
 import { declaredInputCount } from "./layers.js";
+import { withScope } from "./scope.js";
 
 // The graph input that random numbers are drawn for (context.randomUniform): a uint32 scalar,
 // which the model feeds with the number of training steps so far. Created by the first draw.
@@ -18,13 +19,7 @@ export const RANDOM_STEP = "random:step";
 function randomStep(graph, ops) {
     if (!graph.inputs.has(RANDOM_STEP)) {
         // An input of the model, not of the layer that happens to draw first.
-        const scope = graph.scope;
-        graph.scope = null;
-        try {
-            ops.input(RANDOM_STEP, [], "uint32");
-        } finally {
-            graph.scope = scope;
-        }
+        withScope(graph, null, () => ops.input(RANDOM_STEP, [], "uint32"));
     }
     return graph.inputs.get(RANDOM_STEP);
 }
@@ -101,13 +96,7 @@ export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, 
             }
         }
 
-        graph.scope = layer.name;
-        let produced;
-        try {
-            produced = layer.call(layerInputs, ops, contextOf(graph, ops, streamNames.get(layer), training, addLoss));
-        } finally {
-            graph.scope = null;
-        }
+        const produced = withScope(graph, layer.name, () => layer.call(layerInputs, ops, contextOf(graph, ops, streamNames.get(layer), training, addLoss)));
         const list = Array.isArray(produced) ? produced : [produced];
         if (list.length === 0 || !list.every((value) => value instanceof SymbolicTensor && value.graph === graph)) {
             throw new TypeError(`Layer "${layer.name}": call() must return a value made with the op builder, or an array of them.`);

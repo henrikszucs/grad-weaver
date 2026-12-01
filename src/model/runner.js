@@ -7,7 +7,7 @@ import { Tensor, VALUES } from "../core/tensor.js";
 import { BATCHES } from "../data/dataset.js";
 import { LEARNING_RATE } from "./build/index.js";
 import { batchFeeds, describeFeedError } from "./feeds.js";
-import { Parallel } from "./parallel.js";
+import { Parallel, shareSize } from "./parallel.js";
 import { runPass } from "./pass.js";
 import { dropRemoved, makeReplicas } from "./replicas.js";
 
@@ -85,8 +85,7 @@ export class Runner {
         const index = this.#replicas.findIndex((replica) => replica.resource === resource);
         const replica = this.#replicas[index];
         const name = ["train", "gradients", "predict", "evaluate"].find((step) => replica.has(step));
-        const count = this.#replicas.length;
-        return replica.plan(name, Math.max(1, Math.floor(this.#lastBatch / count) + (index < this.#lastBatch % count ? 1 : 0)));
+        return replica.plan(name, Math.max(1, shareSize(this.#lastBatch, this.#replicas.length, index)));
     }
 
     // Counts an epoch of training whose steps have all run.

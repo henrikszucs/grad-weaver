@@ -68,16 +68,17 @@ export async function resourcesOf(given, what) {
  * { resource (its id), backend, device }. Returns step name -> Executable.
  */
 export function compileSteps(built, { resource, backend, device }, compile, names) {
-    const options = {
-        backend,
-        device,
-        "kernels": compile.kernels ?? {},
-        "fusion": compile.fusion ?? true,
-        "rewrites": compile.rewrites ?? true,
-        "fallback": fallbackOf(compile.fallback, resource),
-        resource
-    };
+    const options = executableOptions(compile, { resource, backend, device, "fallback": fallbackOf(compile.fallback, resource) });
     return compileExecutables(built.graph, stepsOf(built, names), options);
+}
+
+/**
+ * The options of an Executable from the compile options of a model (kernels, fusion, rewrites,
+ * with their defaults) and where it runs: { resource, backend, device, fallback } (the id of a
+ * resource that takes the ops the backend has no kernel for, or null).
+ */
+export function executableOptions(compile, { resource, backend, device, fallback }) {
+    return { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true, "rewrites": compile.rewrites ?? true, fallback, resource };
 }
 
 /**

@@ -23,9 +23,7 @@ export function makeReplicas(built, resources, compile) {
         if (resources.length === 1) {
             replicas.push(replicaOn(built, resources[0], compile, STEPS.single));
         } else {
-            const metrics = new Set(built.metricVariables);
-            const replicated = built.split?.replicated ?? [...built.graph.variables.keys()].filter((name) => !metrics.has(name));
-            const held = [...replicated, ...built.metricVariables];
+            const held = [...built.replicated, ...built.metricVariables];
             resources.forEach((resource, index) => {
                 replicas.push(index === 0 ? replicaOn(built, resource, compile, STEPS.primary) : replicaOn(built, resource, compile, STEPS.other, held));
             });

@@ -10,12 +10,12 @@
 // The primary then gives the others the variables that changed, so that every resource holds
 // the same weights although their arithmetic differs.
 
-import { withMasterReads, withScope, assignsOf } from "./scope.js";
+import { assignsOf, optimizerUpdate } from "./scope.js";
 
 // The graph inputs of the update step: a trained variable's averaged gradient, and the averaged
 // value of a variable that the training pass assigns.
-export const GRADIENT = "gradient:";
-export const ASSIGNED = "assigned:";
+const GRADIENT = "gradient:";
+const ASSIGNED = "assigned:";
 
 // The names of the variables that the nodes of `values` depend on read.
 function variablesRead(values) {
@@ -67,10 +67,7 @@ export function splitTraining(graph, ops, { parts, optimizer, losses, byVariable
         const gradient = byVariable.get(variable);
         return ops.input(input, gradient.shape, gradient.dtype);
     });
-    const clipped = optimizer.clip(ops, gradientInputs);
-    const updates = trained.map(({ variable }, index) => ({ "variable": graph.getVariable(variable), "gradient": clipped[index] }));
-    const learningRate = learningRateInput();
-    const optimizerAssigns = withMasterReads(graph, () => withScope(graph, "optimizer", () => assignsOf(graph, () => optimizer.apply(graph, ops, updates, learningRate)).assigns));
+    const optimizerAssigns = optimizerUpdate(graph, ops, optimizer, trained.map(({ variable }) => variable), gradientInputs, learningRateInput);
     const layerAssigns = assignsOf(graph, () => parts.trainingAssigns.forEach((node, index) => {
         const value = node.inputs[0];
         ops.assign(graph.getVariable(node.attrs.variable), ops.input(assigned[index].input, value.shape, value.dtype));

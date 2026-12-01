@@ -20,7 +20,7 @@ import { search } from "./search.js";
 import { tensorsOf } from "./tensors.js";
 
 // The plan of a choice of candidates, as checkPlan() gives plans: Maps of names to dtypes.
-function planOf(candidates, choice) {
+function choicePlan(candidates, choice) {
     const plan = { "weights": new Map(), "activations": new Map() };
     for (const [index, dtype] of choice) {
         plan.weights.set(candidates[index].name, dtype);
@@ -100,7 +100,7 @@ export async function suggest(model, options) {
     const candidates = candidatesOf(saved, tensors, dtypes);
     const { lossWeights } = saved.model;
     const settings = { "resources": [on], "compile": current.compile, "optimizer": null };
-    const weigh = (choice) => fileBytesOf(tensors, planOf(candidates, choice));
+    const weigh = (choice) => fileBytesOf(tensors, choicePlan(candidates, choice));
     const peak = peakOf(saved, on, current.compile, data[BATCH_SIZE]);
     const measures = (plan, measured) => ({ "loss": measured.loss, "metrics": measured.metrics, "fileBytes": fileBytesOf(tensors, plan), "memoryBytes": peak(plan) });
     let evaluations = 0;
@@ -128,7 +128,7 @@ export async function suggest(model, options) {
     const steps = [...found.steps];
     let checked = null;
     while (checked === null) {
-        const plan = planOf(candidates, choice);
+        const plan = choicePlan(candidates, choice);
         // As apply() makes it, with its optimizer, so that its diagnostics are the ones it gives.
         const applied = await modelOf(applyPlan(saved, plan), current.values, { ...settings, "optimizer": optimizerFromSettings(current.settings) });
         try {
@@ -154,7 +154,7 @@ export async function suggest(model, options) {
     return {
         "plan": { "weights": Object.fromEntries(checked.plan.weights), "activations": {} },
         "goalMet": costOfMeasure(checked.measured) <= goal.budget && (goal.maxBytes === null || weigh(choice) <= goal.maxBytes),
-        "baseline": measures(planOf(candidates, new Map()), baseline),
+        "baseline": measures(choicePlan(candidates, new Map()), baseline),
         "planned": measures(checked.plan, checked.measured),
         "tensors": candidates.map((candidate, index) => {
             const planned = choice.get(index) ?? candidate.dtype;

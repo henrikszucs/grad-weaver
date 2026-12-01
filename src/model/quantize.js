@@ -8,6 +8,7 @@ import { getDType } from "../core/dtype/index.js";
 import { sizeOf } from "../core/graph/shape.js";
 import { getReferenceKernel } from "../ops/reference/index.js";
 import { getOp } from "../ops/registry.js";
+import { moveDescription } from "./build/saved.js";
 
 export const QUANTIZED_DTYPES = ["int8", "int4"];
 
@@ -67,19 +68,9 @@ export function quantizeGraph({ graph: data, model }, weights, dtype) {
         }
         moved[index] = nodes.length - 1;
     }
-    const value = ([index, output]) => [moved[index], output];
-    const position = (index) => moved[index];
-    const perPass = (refs, move) => Object.fromEntries(Object.entries(refs).map(([pass, list]) => [pass, list?.map(move) ?? null]));
     return {
         "graph": { ...data, variables, nodes },
-        "model": {
-            ...model,
-            "outputs": perPass(model.outputs, value),
-            "extraLosses": model.extraLosses.map(value),
-            "trainingAssigns": model.trainingAssigns.map(position),
-            "losses": model.losses.map((loss) => Object.fromEntries(Object.entries(loss).map(([key, ref]) => [key, Array.isArray(ref) ? value(ref) : ref]))),
-            "metrics": { ...model.metrics, "updates": perPass(model.metrics.updates, position), "results": model.metrics.results.map(value) }
-        }
+        "model": moveDescription(model, { "value": ([index, output]) => [moved[index], output], "position": (index) => moved[index] })
     };
 }
 

@@ -43,7 +43,7 @@ export async function currentOf({ built, variables, resources, compile }, saved)
     const values = new Map();
     for (const { name } of saved.graph.variables) {
         if (!metrics.has(name)) {
-            values.set(name, (typeof variables.hostData === "function" ? await variables.hostData(name) : variables.get(name).data).slice());
+            values.set(name, (await variables.hostData(name)).slice());
         }
     }
     return { resources, compile, values, "settings": built.optimizer ? optimizerSettings(built.optimizer) : null };

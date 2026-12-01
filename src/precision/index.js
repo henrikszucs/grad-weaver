@@ -5,7 +5,8 @@
 
 import { requireObject } from "../model/checks.js";
 import { checkCompile, resourcesOf } from "../model/compile.js";
-import { Optimizer, optimizerFromSettings } from "../optimizers/index.js";
+import { requireOptimizer } from "../model/build/index.js";
+import { optimizerFromSettings } from "../optimizers/index.js";
 import { applyPlan } from "./edit.js";
 import { currentOf, internalsOf, modelOf } from "./model.js";
 import { checkPlan, planFrom } from "./plan.js";
@@ -37,8 +38,8 @@ export async function apply(model, plan, options = {}) {
     if (extra.length > 0) {
         throw new TypeError(`gw.precision.apply() takes the options "resources", "compile" and "optimizer", not ${extra.map((key) => `"${key}"`).join(", ")}.`);
     }
-    if (optimizer !== undefined && !(optimizer instanceof Optimizer)) {
-        throw new TypeError("gw.precision.apply(): \"optimizer\" must be an optimizer, e.g. new gw.optimizers.Adam().");
+    if (optimizer !== undefined) {
+        requireOptimizer(optimizer, "gw.precision.apply()");
     }
     const compile = givenCompile === undefined ? undefined : checkCompile(givenCompile);
     const resources = givenResources === undefined ? undefined : await resourcesOf(givenResources, "gw.precision.apply()");

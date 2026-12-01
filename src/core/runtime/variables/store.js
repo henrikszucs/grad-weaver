@@ -49,6 +49,12 @@ export class VariableStore {
         this.#values.set(name, initialValues(this.#graph.getVariable(name)));
     }
 
+    // The current values on the host, as every kind of store gives them (a device's reads them
+    // back, and resolves to them): not a copy, they must not be changed.
+    hostData(name) {
+        return this.get(name).data;
+    }
+
     // A copy of a variable's current values as a tensor.
     tensor(name) {
         const { data, shape, dtype } = this.get(name);

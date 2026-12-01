@@ -7,9 +7,7 @@
 import { getDType } from "../core/dtype/index.js";
 import { deserializeGraph } from "../core/graph/serialize.js";
 import { isBuiltInScope } from "../core/naming.js";
-
-// The passes through the layers, as the model description names them.
-export const PASSES = ["training", "inference", "master"];
+import { PASSES } from "../model/build/saved.js";
 
 // A value of the saved graph, [node, output], as a key.
 export function keyOf([node, output]) {

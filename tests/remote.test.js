@@ -121,6 +121,8 @@ test("a peer that lacks an op of the model, or a resource, or that speaks anothe
         await assert.rejects(modelOn([peer.resource], { "apply": new Halve() }), /lacks ops this model uses: halved \(version 1\)/);
         // The steps compile there: a kernel forced by a name the other instance does not have.
         await assert.rejects(modelOn([peer.resource], { "compile": { "kernels": { "matmul": "js.matmul.nowhere" } } }), gw.errors.CompileError);
+        // The other instance compiles with its own resources; a fallback names one of this one's.
+        await assert.rejects(modelOn([peer.resource], { "compile": { "fallback": "resource:anything" } }), /compile\.fallback on another instance's resource \("[^"]+"\) is not implemented yet/);
         await assert.rejects(gw.backend.addResource({ "backend": "remote", "options": { "channel": gw.backend.createChannel(other), "resource": "gpu0" } }), /offers no resource "gpu0" on this channel\. It offers: "worker-cpu"/);
     } finally {
         await peer.end();

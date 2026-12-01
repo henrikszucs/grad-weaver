@@ -45,7 +45,7 @@ export function checkExportOptions(options) {
 export function savedModel(built, store, checkpoint, quantize) {
     let { graph, model } = saveParts(built);
     const quantized = quantize === null ? new Set() : quantizableWeights(graph);
-    const current = (name) => (typeof store.hostData === "function" ? store.hostData(name) : store.get(name).data);
+    const current = (name) => store.hostData(name);
     const metricVariables = new Set(built.metricVariables);
     const saved = new Set(graph.variables.map(({ name }) => name));
     const entries = [];

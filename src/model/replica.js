@@ -10,6 +10,19 @@ import { ResourceLostError } from "../errors.js";
 import { RANDOM_STEP } from "./build/index.js";
 import { compileSteps } from "./compile.js";
 
+/**
+ * The feeds of a step (or undefined, for a step on no batch), with the graph input RANDOM_STEP
+ * fed `randomStep` where the step is on a batch and the graph draws random numbers (Dropout):
+ * { feeds, step }, where `step` is the tensor made for it, for the caller to free, or null.
+ */
+export function withRandomStep(graph, feeds, randomStep) {
+    if (feeds === undefined || Object.keys(feeds).length === 0 || !graph.inputs.has(RANDOM_STEP)) {
+        return { feeds, "step": null };
+    }
+    const step = new Tensor([randomStep % 2 ** 32], [], { "dtype": "uint32" });
+    return { "feeds": { ...feeds, [RANDOM_STEP]: step }, step };
+}
+
 // The steps of a model on one resource, of the primary of several, and of the others.
 export const STEPS = {
     "single": ["train", "evaluate", "evaluateMaster", "predict", "predictMaster", "metrics"],
@@ -92,15 +105,11 @@ export class Replica {
      */
     async run(name, options, randomStep) {
         this.requireResource();
-        const executable = this.#steps[name];
-        if (options.feeds === undefined || !this.#built.graph.inputs.has(RANDOM_STEP)) {
-            return executable.run(options);
-        }
-        const step = new Tensor([randomStep % 2 ** 32], [], { "dtype": "uint32" });
+        const { feeds, step } = withRandomStep(this.#built.graph, options.feeds, randomStep);
         try {
-            return await executable.run({ ...options, "feeds": { ...options.feeds, [RANDOM_STEP]: step } });
+            return await this.#steps[name].run({ ...options, feeds });
         } finally {
-            step.dispose();
+            step?.dispose();
         }
     }
 

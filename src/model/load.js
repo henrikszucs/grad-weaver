@@ -7,7 +7,7 @@ import { formatShape, sameShape } from "../core/graph/shape.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
 import { checkLoadOptions, rebuildModel, saveParts } from "./build/index.js";
 import { requireObject } from "./checks.js";
-import { openModelFile } from "./file/index.js";
+import { damaged, openModelFile } from "./file/index.js";
 
 /**
  * Reads a model file for model.load(): checks it, rebuilds its model with the training options
@@ -22,7 +22,7 @@ export async function readModel(source, options, { parallel = false } = {}) {
         const { header } = file;
         const outputs = header.model?.outputs?.training;
         if (!Array.isArray(outputs)) {
-            throw new TypeError("The model file is damaged: it does not say what the model's outputs are.");
+            throw damaged("it does not say what the model's outputs are");
         }
         const training = checkLoadOptions(options, outputs.length);
         const built = rebuildModel(header, { ...training, "optimizer": training.optimizer ?? optimizerFromSettings(header.optimizer) }, { parallel });
@@ -52,7 +52,6 @@ export async function readModel(source, options, { parallel = false } = {}) {
  */
 function checkSavedVariables(entries, built) {
     const kept = new Map();
-    const damaged = (what) => new TypeError(`The model file is damaged: ${what}.`);
     const metricVariables = new Set(built.metricVariables);
     // The variables of the saved part of the graph; the others are the optimizer's.
     const savedNames = new Set(saveParts(built).graph.variables.map(({ name }) => name));

@@ -9,7 +9,7 @@ import { getResource } from "../../backend/registry.js";
 import { Variable } from "../../core/graph/graph.js";
 import { deserializeGraph } from "../../core/graph/serialize.js";
 import { Tensor, VALUES } from "../../core/tensor.js";
-import { compileExecutables } from "../compile.js";
+import { compileExecutables, executableOptions } from "../compile.js";
 import { storeFor } from "../replica.js";
 
 // A step as remote-replica.js sends it: its fetches as [node, output] and its assigns as nodes,
@@ -63,7 +63,7 @@ export class PeerReplica {
         });
         const store = storeFor(graph, device, names);
         try {
-            const options = { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true, "rewrites": compile.rewrites ?? true, "fallback": null, resource };
+            const options = executableOptions(compile, { resource, backend, device, "fallback": null });
             this.#steps = compileExecutables(graph, Object.fromEntries(Object.entries(steps).map(([name, step]) => [name, stepOf(graph, step)])), options);
         } catch (error) {
             store.dispose();
@@ -109,7 +109,7 @@ export class PeerReplica {
         const source = this.#store(store);
         const tensors = [];
         for (const name of names) {
-            const values = this.#device.hostMemory === false ? await source.hostData(name) : source.get(name).data;
+            const values = await source.hostData(name);
             const { shape, masterDType } = this.#graph.getVariable(name);
             tensors.push(new Tensor(values.slice(), [...shape], { "dtype": masterDType }));
         }

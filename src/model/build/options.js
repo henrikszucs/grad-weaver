@@ -7,6 +7,33 @@ import { Loss } from "../../losses/index.js";
 import { Metric } from "../../metrics/index.js";
 import { Optimizer } from "../../optimizers/index.js";
 
+// Loss weights, as model.create() and load() (`method`) take them: one finite number per loss.
+function checkLossWeights(lossWeights, count, method) {
+    if (!Array.isArray(lossWeights) || lossWeights.length !== count || !lossWeights.every(Number.isFinite)) {
+        throw new TypeError(`${method}: "lossWeights" needs one number per loss (${count}).`);
+    }
+}
+
+// Metrics, as model.create() and load() (`method`) take them: an array of different
+// gw.metrics.Metric objects, each measuring one of the model's outputs.
+function checkMetrics(metrics, outputCount, method) {
+    if (!Array.isArray(metrics) || !metrics.every((metric) => metric instanceof Metric) || new Set(metrics).size !== metrics.length) {
+        throw new TypeError(`${method}: "metrics" must be an array of different gw.metrics.Metric objects (one object per use).`);
+    }
+    for (const metric of metrics) {
+        if (metric.output >= outputCount) {
+            throw new RangeError(`Metric "${metric.name}" measures output ${metric.output}, but the model has ${outputCount} output(s).`);
+        }
+    }
+}
+
+/** Throws unless `optimizer` is an optimizer, for the function `method` that takes it. */
+export function requireOptimizer(optimizer, method) {
+    if (!(optimizer instanceof Optimizer)) {
+        throw new TypeError(`${method}: "optimizer" must be an optimizer, e.g. new gw.optimizers.Adam().`);
+    }
+}
+
 function requireArray(value, name, { allowEmpty = false } = {}) {
     if (!Array.isArray(value) || (!allowEmpty && value.length === 0)) {
         throw new TypeError(`model.create(): "${name}" must be ${allowEmpty ? "an" : "a non-empty"} array.`);
@@ -32,7 +59,7 @@ export function checkOptions(options) {
     const inputs = requireArray(options.inputs, "inputs");
     const outputs = requireArray(options.outputs, "outputs").map(outputReference);
     const losses = requireArray(options.losses, "losses");
-    const metrics = requireArray(options.metrics ?? [], "metrics", { "allowEmpty": true });
+    const metrics = options.metrics ?? [];
     const lossWeights = options.lossWeights ?? losses.map(() => 1);
 
     if (!inputs.every((input) => input instanceof Layer)) {
@@ -52,23 +79,9 @@ export function checkOptions(options) {
     if (!losses.every((loss) => loss instanceof Loss)) {
         throw new TypeError("model.create(): every loss must be a gw.losses.Loss, e.g. new gw.losses.MeanSquaredError().");
     }
-    if (!Array.isArray(lossWeights) || lossWeights.length !== losses.length || !lossWeights.every(Number.isFinite)) {
-        throw new TypeError(`model.create(): "lossWeights" needs one number per loss (${losses.length}).`);
-    }
-    for (const metric of metrics) {
-        if (!(metric instanceof Metric)) {
-            throw new TypeError("model.create(): every metric must be a gw.metrics.Metric.");
-        }
-        if (metric.output >= outputs.length) {
-            throw new RangeError(`Metric "${metric.name}" measures output ${metric.output}, but the model has ${outputs.length} output(s).`);
-        }
-    }
-    if (new Set(metrics).size !== metrics.length) {
-        throw new Error("model.create(): \"metrics\" lists the same metric twice. Create one object per use.");
-    }
-    if (!(options.optimizer instanceof Optimizer)) {
-        throw new TypeError("model.create(): \"optimizer\" must be an optimizer, e.g. new gw.optimizers.Adam().");
-    }
+    checkLossWeights(lossWeights, losses.length, "model.create()");
+    checkMetrics(metrics, outputs.length, "model.create()");
+    requireOptimizer(options.optimizer, "model.create()");
     return { inputs, outputs, losses, metrics, lossWeights, "optimizer": options.optimizer };
 }
 
@@ -83,22 +96,14 @@ export function checkLoadOptions(options, outputCount) {
             throw new TypeError(`model.load(): "losses" needs one gw.losses.Loss per output (${outputCount}).`);
         }
     }
-    const lossCount = losses?.length ?? outputCount;
-    if (lossWeights !== undefined && (!Array.isArray(lossWeights) || lossWeights.length !== lossCount || !lossWeights.every(Number.isFinite))) {
-        throw new TypeError(`model.load(): "lossWeights" needs one number per loss (${lossCount}).`);
+    if (lossWeights !== undefined) {
+        checkLossWeights(lossWeights, losses?.length ?? outputCount, "model.load()");
     }
     if (metrics !== undefined) {
-        if (!Array.isArray(metrics) || !metrics.every((metric) => metric instanceof Metric) || new Set(metrics).size !== metrics.length) {
-            throw new TypeError("model.load(): \"metrics\" must be an array of different gw.metrics.Metric objects.");
-        }
-        for (const metric of metrics) {
-            if (metric.output >= outputCount) {
-                throw new RangeError(`Metric "${metric.name}" measures output ${metric.output}, but the model has ${outputCount} output(s).`);
-            }
-        }
+        checkMetrics(metrics, outputCount, "model.load()");
     }
-    if (optimizer !== undefined && !(optimizer instanceof Optimizer)) {
-        throw new TypeError("model.load(): \"optimizer\" must be an optimizer, e.g. new gw.optimizers.Adam().");
+    if (optimizer !== undefined) {
+        requireOptimizer(optimizer, "model.load()");
     }
     return { losses, metrics, lossWeights, optimizer };
 }

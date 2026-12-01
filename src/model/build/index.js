@@ -18,8 +18,8 @@ import { assignsOf, withMasterReads } from "./scope.js";
 
 export { LEARNING_RATE } from "./finish.js";
 export { RANDOM_STEP } from "./forward.js";
-export { checkLoadOptions } from "./options.js";
-export { rebuildModel, saveParts } from "./saved.js";
+export { checkLoadOptions, requireOptimizer } from "./options.js";
+export { moveDescription, PASSES, rebuildModel, saveParts } from "./saved.js";
 
 // The plan speaks of a training graph and an inference graph. Here both live in one Graph
 // object and share its variables and inputs; a run only executes the nodes its fetches and

@@ -12,9 +12,9 @@ import { getResource } from "../../backend/registry.js";
 import { serializeGraph } from "../../core/graph/serialize.js";
 import { VariableStore } from "../../core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../../core/tensor.js";
-import { ResourceLostError } from "../../errors.js";
-import { RANDOM_STEP } from "../build/index.js";
+import { notImplemented, ResourceLostError } from "../../errors.js";
 import { stepsOf } from "../compile.js";
+import { withRandomStep } from "../replica.js";
 
 // Replicas made so far: each one's handle on its channel.
 let handles = 0;
@@ -95,6 +95,10 @@ export class RemoteReplica {
             "fetches": step.fetches.map((value) => [value.node.id, value.index]),
             "assigns": (step.assigns ?? []).map((node) => node.id)
         }]));
+        // The other instance compiles with resources of its own: a fallback names one of this one's.
+        if (compile.fallback !== undefined && compile.fallback !== "error") {
+            throw notImplemented(`compile.fallback on another instance's resource ("${resource}")`);
+        }
         const { kernels, fusion, rewrites } = compile;
         this.#opened = this.#connection.request({
             "type": "open", "handle": this.#handle, "resource": this.device.peer.id, "graph": serializeGraph(built.graph),
@@ -147,16 +151,11 @@ export class RemoteReplica {
     // As a local replica's run(): the step runs on the other instance; resolves to its results.
     async run(name, { feeds = {}, variables }, randomStep) {
         this.requireResource();
-        const named = { ...feeds };
-        const made = [];
-        if (Object.keys(feeds).length > 0 && this.#built.graph.inputs.has(RANDOM_STEP)) {
-            named[RANDOM_STEP] = new Tensor([randomStep % 2 ** 32], [], { "dtype": "uint32" });
-            made.push(named[RANDOM_STEP]);
-        }
+        const { "feeds": named, step } = withRandomStep(this.#built.graph, feeds, randomStep);
         const inputs = Object.keys(named);
         const batch = this.#built.inputNames.map((input) => named[input]?.shape[0]).find((size) => size !== undefined) ?? 1;
         const answer = this.#request({ "type": "run", "handle": this.#handle, "step": name, "store": variables.id, "feeds": inputs, batch }, inputs.map((input) => named[input]));
-        made.forEach((tensor) => tensor.dispose());
+        step?.dispose();
         const { header, tensors } = await answer;
         if (header.plan) {
             this.#plans[name] = header.plan;

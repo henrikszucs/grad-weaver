@@ -21,17 +21,22 @@ function rows(tensor, start, size) {
     return new Tensor(values.slice(start * row, (start + size) * row), [size, ...tensor.shape.slice(1)], { "dtype": tensor.dtype });
 }
 
+// The samples of share `index` when `size` samples are split into `count` shares: as equal as
+// can be, the samples left over to the first shares.
+export function shareSize(size, count, index) {
+    return Math.floor(size / count) + (index < size % count ? 1 : 0);
+}
+
 /**
- * Splits a batch ({ size, x, y }) into `count` shares along the batch dimension: [{ index, size,
- * x, y }], as equal as can be, the samples left over to the first shares; a share of no samples is
- * left out. The tensors are new, for the caller to free.
+ * Splits a batch ({ size, x, y }) into `count` shares along the batch dimension (shareSize()):
+ * [{ index, size, x, y }]; a share of no samples is left out. The tensors are new, for the caller
+ * to free.
  */
-export function splitBatch(batch, count) {
-    const base = Math.floor(batch.size / count);
+function splitBatch(batch, count) {
     const shares = [];
     let start = 0;
     for (let index = 0; index < count; index++) {
-        const size = base + (index < batch.size % count ? 1 : 0);
+        const size = shareSize(batch.size, count, index);
         if (size > 0) {
             shares.push({ index, size, "x": batch.x.map((tensor) => rows(tensor, start, size)), "y": batch.y.map((tensor) => rows(tensor, start, size)) });
         }
@@ -45,7 +50,7 @@ export function splitBatch(batch, count) {
  * float64, rounded to the dtype once. Values that are not floats (a count, say) cannot be
  * averaged: the first share's, the primary's, are taken.
  */
-export function weightedMean(tensors, sizes) {
+function weightedMean(tensors, sizes) {
     const [first] = tensors;
     if (getDType(first.dtype).kind !== "float") {
         return new Tensor(first[VALUES].slice(), [...first.shape], { "dtype": first.dtype });
@@ -62,6 +67,12 @@ export function weightedMean(tensors, sizes) {
         sums[i] /= total;
     }
     return new Tensor(sums, [...first.shape], { "dtype": first.dtype });
+}
+
+// A copy of a variable's values in a replica's store (or one of its stores of a pass): a GPU's
+// read from the device.
+async function copyOf(store, name) {
+    return (await store.hostData(name)).slice();
 }
 
 // Waits for every promise, then throws the first failure, so that nothing runs on after it.
@@ -101,7 +112,7 @@ export class Parallel {
      */
     async step(name, batch, stores, update = null) {
         if (!this.#synced) {
-            await this.#broadcast(this.#built.split?.replicated ?? this.#readByAll());
+            await this.#broadcast(this.#built.replicated);
             this.#synced = true;
         }
         const shares = splitBatch(batch, this.#replicas.length);
@@ -145,7 +156,7 @@ export class Parallel {
         const merged = primary.variables.withOwn(this.#built.metricVariables);
         try {
             for (const name of this.#built.metricVariables) {
-                const parts = await Promise.all(this.#replicas.map((replica, index) => this.#read(replica, stores[index], name)));
+                const parts = await Promise.all(stores.map((store) => copyOf(store, name)));
                 const sum = new parts[0].constructor(parts[0].length);
                 for (const part of parts) {
                     part.forEach((value, i) => {
@@ -184,7 +195,7 @@ export class Parallel {
         } finally {
             Object.values(feeds).forEach((tensor) => tensor.dispose());
         }
-        const replicated = new Set(this.#built.split.replicated);
+        const replicated = new Set(this.#built.replicated);
         await this.#broadcast([...trained, ...assigned].map(({ variable }) => variable).filter((name) => replicated.has(name)));
     }
 
@@ -192,23 +203,10 @@ export class Parallel {
     async #broadcast(names) {
         const [primary, ...others] = this.#replicas;
         for (const name of names) {
-            const values = await this.#read(primary, primary.variables, name);
+            const values = await copyOf(primary.variables, name);
             for (const replica of others) {
                 replica.variables.set(name, values.slice());
             }
         }
-    }
-
-    // A variable's values in a replica's store (one of its stores of a pass), as a copy: a GPU's
-    // read from the device.
-    async #read(replica, store, name) {
-        return replica.onDevice ? (await store.hostData(name)).slice() : store.get(name).data.slice();
-    }
-
-    // The variables a model without a training step reads in its evaluations: every one but the
-    // metrics' accumulators.
-    #readByAll() {
-        const metrics = new Set(this.#built.metricVariables);
-        return [...this.#built.graph.variables.keys()].filter((name) => !metrics.has(name));
     }
 }

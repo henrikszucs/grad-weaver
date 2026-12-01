@@ -6,7 +6,7 @@
 
 import { gradients } from "../../core/compiler/autodiff.js";
 import { getDType } from "../../core/dtype/index.js";
-import { assignsOf, withMasterReads, withScope } from "./scope.js";
+import { optimizerUpdate, withScope } from "./scope.js";
 import { replicatedVariables, splitTraining } from "./split.js";
 
 // The graph input that the learning rate of a training step is fed to.
@@ -60,11 +60,7 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
             split = splitTraining(graph, ops, { parts, optimizer, "losses": sumsOf("training"), byVariable, learningRateInput });
         } else {
             const trained = [...byVariable.keys()];
-            const clipped = optimizer.clip(ops, trained.map((name) => byVariable.get(name)));
-            const updates = trained.map((name, index) => ({ "variable": graph.getVariable(name), "gradient": clipped[index] }));
-            const learningRate = learningRateInput();
-            // An optimizer reads and updates what is kept: the masters of narrow variables.
-            const optimizerAssigns = withMasterReads(graph, () => withScope(graph, "optimizer", () => assignsOf(graph, () => optimizer.apply(graph, ops, updates, learningRate)).assigns));
+            const optimizerAssigns = optimizerUpdate(graph, ops, optimizer, trained, trained.map((name) => byVariable.get(name)), learningRateInput);
             train = {
                 "fetches": sumsOf("training"),
                 "assigns": [...parts.trainingAssigns, ...metrics.updates.training, ...optimizerAssigns]
@@ -78,10 +74,9 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         "evaluate": { "fetches": sumsOf("master"), "assigns": metrics.updates.master },
         "predict": { "fetches": outputs.master }
     };
-    if (split) {
-        // What every resource reads: in its gradient step and in its evaluations.
-        split.replicated = replicatedVariables([split.gradients, evaluate, ...(master ? [master.evaluate] : [])], metrics.variables);
-    }
+    // On several resources, what every one but the primary reads: in its gradient step (where
+    // the model trains) and in its evaluations.
+    const replicated = parallel ? replicatedVariables([...(split ? [split.gradients] : []), evaluate, ...(master ? [master.evaluate] : [])], metrics.variables) : null;
     const masterVariables = [...graph.variables.values()].filter((variable) => variable.masterDType !== variable.dtype);
     return {
         graph,
@@ -91,6 +86,7 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         "targetNames": parts.targetNames,
         train,
         split,
+        replicated,
         evaluate,
         "predict": { "fetches": outputs.inference },
         master,

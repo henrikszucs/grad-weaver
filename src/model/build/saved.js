@@ -4,11 +4,29 @@
 
 import { createBuilder } from "../../core/graph/builder.js";
 import { deserializeGraph, pruneGraphData, serializeGraph } from "../../core/graph/serialize.js";
+import { damaged } from "../file/format.js";
 import { finishModel } from "./finish.js";
 import { checkTargets, emitLosses, emitMetrics, targetFormats } from "./losses-metrics.js";
 
 // The passes through the layers that a model's parts are given for (see index.js).
-const PASSES = ["training", "inference", "master"];
+export const PASSES = ["training", "inference", "master"];
+
+/**
+ * A saved model's description (what saveParts() makes as `model`) after its graph's nodes moved:
+ * `value` gives a value's new [node, output], `position` an assignment's new position, and
+ * `output` (default `value`) a model output's, where those read other values than the rest.
+ */
+export function moveDescription(model, { value, position, output = value }) {
+    const perPass = (refs, map) => Object.fromEntries(PASSES.map((pass) => [pass, refs[pass]?.map(map) ?? null]));
+    return {
+        ...model,
+        "outputs": perPass(model.outputs, output),
+        "extraLosses": model.extraLosses.map(value),
+        "trainingAssigns": model.trainingAssigns.map(position),
+        "losses": model.losses.map((loss) => ({ ...loss, ...Object.fromEntries(PASSES.map((pass) => [pass, loss[pass] ? value(loss[pass]) : null])) })),
+        "metrics": { ...model.metrics, "updates": perPass(model.metrics.updates, position), "results": model.metrics.results.map(value) }
+    };
+}
 
 /**
  * What a saved model holds of a model's graph (see model/file/): `graph`, the serialized
@@ -48,10 +66,6 @@ export function saveParts({ graph, parts }) {
     };
 }
 
-// The error for a saved model whose graph or description is not what saveParts() makes.
-function damaged(what) {
-    return new TypeError(`The model file is damaged: ${what}.`);
-}
 
 /**
  * Checks what saveParts() made, read from a file, before it is used: the serialized `data` and
