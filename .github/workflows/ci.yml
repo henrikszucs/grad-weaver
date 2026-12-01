@@ -13,28 +13,27 @@ jobs:
             - uses: actions/setup-node@v4
               with:
                   node-version: 24
-            # The datasets that npm install downloads into datasets/downloads/ (about 370 MB, see
-            # datasets/README.md), kept between runs. The key changes with datasets/sources.mjs.
+            # The datasets that npm run dependency downloads into datasets/downloads/ (about
+            # 370 MB, see datasets/README.md), kept between runs. The key changes with
+            # datasets/sources.mjs.
             - uses: actions/cache@v4
               with:
                   path: datasets/downloads
                   key: datasets-${{ hashFiles('datasets/sources.mjs') }}
-            # package-lock.json is not committed, so "npm ci" cannot be used. Its "prepare" script
-            # downloads the datasets that the cache did not have.
+            # package-lock.json is not committed, so "npm ci" cannot be used.
             - run: npm install
-            # Tries again what npm install could not download, and fails if a dataset is still
-            # missing, rather than letting its tests be skipped.
-            - run: npm run datasets
+            # Downloads the datasets that the cache did not have, and fails if one cannot be
+            # downloaded, rather than letting its tests be skipped.
+            - run: npm run dependency -- --datasets
             # Chromium for tests/browser.test.js. The runner has no GPU, but Chromium's software
             # GPU (SwiftShader) runs the WebGPU cases there.
             - run: npx playwright install --with-deps chromium
             - run: npm run lint
             # PyTorch (CPU; the runner has no GPU) and safetensors for tests/pytorch.test.js, which
-            # runs exported models in PyTorch: npm run python installs them into .venvs/pytorch/,
-            # where the tests find them. In CI, npm install leaves this step to the workflow, which
-            # leaves out TensorFlow: only the speed comparison needs it. Where they could not be
-            # installed, those tests skip themselves.
-            - run: npm run python -- pytorch
+            # runs exported models in PyTorch: npm run dependency installs them into .venvs/pytorch/,
+            # where the tests find them. TensorFlow is left out: only the speed comparison needs
+            # it. Where they could not be installed, those tests skip themselves.
+            - run: npm run dependency -- pytorch --cpu
               continue-on-error: true
             # Builds first ("pretest"): tests/dist.test.js runs against the bundles.
             - run: npm test

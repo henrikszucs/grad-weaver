@@ -6,4 +6,4 @@ Run it: `npm run build`, then `node examples/classification/penguins/main.mjs`. 
 
 - [main.mjs](main.mjs): the tutorial: leaving out incomplete rows, one-hot encoding of categories, scaling measurements of different units, a test set with each species' share, a confusion matrix
 
-The dataset comes from the repository's [datasets/](../../../datasets/) folder, which `npm install` fills. Dr. Kristen Gorman collected it with the Palmer Station Long Term Ecological Research program; the source, license and citation are in [datasets/README.md](../../../datasets/README.md).
+The dataset comes from the repository's [datasets/](../../../datasets/) folder, which `npm run dependency` fills; `loadPenguins()` downloads it if it is missing. Dr. Kristen Gorman collected it with the Palmer Station Long Term Ecological Research program; the source, license and citation are in [datasets/README.md](../../../datasets/README.md).

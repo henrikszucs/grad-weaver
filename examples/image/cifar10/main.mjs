@@ -6,7 +6,7 @@
 //
 // Run it:  npm run build && node examples/image/cifar10/main.mjs
 //
-// The dataset comes from the repository's datasets/ folder, which npm install fills (see
+// The dataset comes from the repository's datasets/ folder, which npm run dependency fills (see
 // datasets/README.md); if it is missing, loadCifar10() downloads it (163 MB, a few minutes). On
 // a GPU it trains in about 8 seconds. The CPU is much slower, so there it trains on fewer
 // images, for fewer epochs.

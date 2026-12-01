@@ -1,7 +1,7 @@
 // Finds a Python for what runs in PyTorch or TensorFlow: tests/pytorch.test.js and the speed
 // comparison (tests/bench/compare.mjs). Both are optional, since not every machine has them (or
 // a Python at all): what finds none skips itself. Each framework has an environment of its own in
-// .venvs/ (pytorch, tensorflow), which npm install and npm run python make (python-setup.mjs). The
+// .venvs/ (pytorch, tensorflow), which npm run dependency makes (python-setup.mjs). The
 // Python is GRADWEAVER_PYTHON where it is set; otherwise the first that can import the modules
 // asked for of the framework's environment, "python3" and "python" (only "python" on Windows,
 // where "python3" may be the Store's placeholder).
@@ -42,6 +42,6 @@ export function findPython(modules, framework) {
             problems.push(`${name}: ${last || `exit code ${probe.status}`}`);
         }
     }
-    const hint = wanted ? " (GRADWEAVER_PYTHON)" : `; npm run python installs them into .venvs/${framework}/`;
+    const hint = wanted ? " (GRADWEAVER_PYTHON)" : `; npm run dependency -- ${framework} installs them into .venvs/${framework}/`;
     return { "python": null, "problem": `no Python with ${modules.join(" and ")} (${problems.join("; ")})${hint}` };
 }

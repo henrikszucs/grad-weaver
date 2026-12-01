@@ -1,21 +1,18 @@
-// Downloads the datasets into datasets/downloads/.
+// Downloads the datasets into datasets/downloads/. It runs as part of `npm run dependency`
+// (src/dependency.js), which passes on its options:
 //
-//   npm run datasets                       every dataset that is missing
-//   node datasets/download.mjs mnist iris  only these
-//   node datasets/download.mjs --check     checks the hash of every downloaded file instead
+//   npm run dependency -- --datasets           every dataset that is missing
+//   npm run dependency -- mnist iris           only these
+//   npm run dependency -- --datasets --check   checks the hash of every downloaded file instead
 //
-// `npm install` runs it with --install (the "prepare" script of package.json). Then a failed
-// download is only a warning, so that installing works without a connection; the tests that
-// need a missing dataset are skipped. `npm install --ignore-scripts` skips the downloads.
+// `npm install` does not run it: the datasets are downloaded only when asked for. The tests that
+// need a missing dataset are skipped, and the examples' loaders download what they use.
 
 import { DATASETS } from "./sources.mjs";
 import { downloadFile, fileBytes, isDownloaded, urlOf } from "./files.mjs";
 import { stat } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
-const install = args.includes("--install");
 const check = args.includes("--check");
 const names = args.filter((arg) => !arg.startsWith("--"));
 for (const name of names) {
@@ -23,16 +20,6 @@ for (const name of names) {
         console.error(`There is no dataset "${name}". The datasets: ${Object.keys(DATASETS).join(", ")}.`);
         process.exit(1);
     }
-}
-
-// npm also runs "prepare" before `npm pack` and `npm publish`, and when another project installs
-// GradWeaver from git (then the install was started outside this repository). None of them
-// needs the datasets.
-const repository = fileURLToPath(new URL("..", import.meta.url));
-const startedIn = path.relative(repository, path.resolve(process.env.INIT_CWD ?? repository));
-const startedOutside = startedIn.startsWith("..") || path.isAbsolute(startedIn);
-if (install && (["pack", "publish"].includes(process.env.npm_command ?? "") || startedOutside)) {
-    process.exit(0);
 }
 
 // A size for people: 6 KB, 4.2 MB, 162 MB.
@@ -87,12 +74,8 @@ if (check) {
 
 if (failed.length > 0) {
     const message = check
-        ? `Damaged: ${failed.join(", ")}. Delete their folders in datasets/downloads/ and run "npm run datasets".`
-        : `Not downloaded: ${failed.join(", ")}. Run "npm run datasets" to try again.`;
-    if (install) {
-        console.warn(`Warning: ${message}`);
-    } else {
-        console.error(message);
-        process.exitCode = 1;
-    }
+        ? `Damaged: ${failed.join(", ")}. Delete their folders in datasets/downloads/ and run "npm run dependency -- ${failed.join(" ")}".`
+        : `Not downloaded: ${failed.join(", ")}. Run "npm run dependency -- --datasets" to try again.`;
+    console.error(message);
+    process.exitCode = 1;
 }

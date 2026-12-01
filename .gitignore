@@ -1,6 +1,6 @@
 node_modules/
 package-lock.json
-# The datasets that npm install (or npm run datasets) downloads.
+# The datasets that npm run dependency downloads.
 datasets/downloads/
-# The Python environments that npm install (or npm run python) makes for the optional tests.
+# The Python environments that npm run dependency makes for the optional tests.
 .venvs/

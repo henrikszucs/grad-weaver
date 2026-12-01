@@ -4,7 +4,7 @@ Tutorials for GradWeaver, grouped by category. Build the library first (`npm run
 
 Each category is a folder with a README and one folder per task. A task can belong to two categories: the MNIST digits are an image task and a classification task. It is stored once, in the folder of its kind of data (image, video, NLP) or, for plain numbers, of its kind of task (classification, regression), and the README of every category it belongs to lists it.
 
-The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, the Palmer penguins), which come from the repository's [datasets/](../datasets/) folder: `npm install` fills it, and a tutorial downloads what is missing. The other tasks make up their data from a seed, so they need no download and print the same results on every run. Most train on the CPU (the `"js"` backend), which is the fastest for small networks; MNIST and CIFAR-10 use a GPU where there is one. All use only what GradWeaver has today: Dense and convolution layers, pooling, dropout, normalization, embeddings, and the op builder.
+The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, the Palmer penguins), which come from the repository's [datasets/](../datasets/) folder: `npm run dependency` fills it, and a tutorial downloads what is missing. The other tasks make up their data from a seed, so they need no download and print the same results on every run. Most train on the CPU (the `"js"` backend), which is the fastest for small networks; MNIST and CIFAR-10 use a GPU where there is one. All use only what GradWeaver has today: Dense and convolution layers, pooling, dropout, normalization, embeddings, and the op builder.
 
 ## Categories
 

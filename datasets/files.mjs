@@ -184,7 +184,7 @@ export async function fileBytes(name, fileName, { download = true } = {}) {
         // Not downloaded yet.
     }
     if (!download) {
-        throw new Error(`The dataset "${name}" is not downloaded. Run "npm run datasets" (or "node datasets/download.mjs ${name}").`);
+        throw new Error(`The dataset "${name}" is not downloaded. Run "npm run dependency -- ${name}" (or "npm run dependency -- --datasets" for all).`);
     }
     return downloadFile(name, fileName);
 }

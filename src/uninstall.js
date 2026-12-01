@@ -8,8 +8,8 @@
 //   npm run uninstall -- --dry-run     only lists it
 //
 // It works only in this repository's git checkout, since only git knows what is committed.
-// `npm install` brings the tools, the datasets and the Python environments back. It uses nothing from node_modules/,
-// which it removes.
+// `npm install` brings the tools back, `npm run dependency` the datasets and the Python
+// environments. It uses nothing from node_modules/, which it removes.
 
 import { execFileSync } from "node:child_process";
 import { lstat, readdir, rm } from "node:fs/promises";
@@ -143,5 +143,5 @@ if (failed.length > 0) {
     console.error(`Could not remove everything:\n${failed.join("\n")}`);
     process.exitCode = 1;
 } else {
-    console.log(`Removed ${remove.length} (${sizeText(total)}). "npm install" brings the tools and the datasets back.`);
+    console.log(`Removed ${remove.length} (${sizeText(total)}). "npm install" brings the tools back, "npm run dependency" the datasets and the Python environments.`);
 }

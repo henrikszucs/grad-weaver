@@ -5,7 +5,7 @@
 //
 // Run it:  npm run build && node examples/image/mnist/main.mjs
 //
-// The dataset comes from the repository's datasets/ folder, which npm install fills (see
+// The dataset comes from the repository's datasets/ folder, which npm run dependency fills (see
 // datasets/README.md); if it is missing, loadMnist() downloads it (11 MB). On a GPU it trains
 // in about half a minute. The CPU is much slower, so there it trains on fewer images.
 

@@ -6,4 +6,4 @@ Run it: `npm run build`, then `node examples/image/mnist/main.mjs`. On a GPU it 
 
 - [main.mjs](main.mjs): the tutorial: a convolutional network, training on the GPU where there is one, the accuracy per digit, the most common mistakes, and the digits it got wrong drawn as text
 
-The dataset comes from the repository's [datasets/](../../../datasets/) folder, which `npm install` fills; `loadMnist()` downloads it (11 MB) if it is missing. Its source and license are in [datasets/README.md](../../../datasets/README.md).
+The dataset comes from the repository's [datasets/](../../../datasets/) folder, which `npm run dependency` fills; `loadMnist()` downloads it (11 MB) if it is missing. Its source and license are in [datasets/README.md](../../../datasets/README.md).

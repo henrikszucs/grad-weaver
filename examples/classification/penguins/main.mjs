@@ -6,7 +6,8 @@
 // Run it:  npm run build && node examples/classification/penguins/main.mjs
 //
 // The data is 344 penguins measured at Palmer Station in Antarctica from 2007 to 2009, from the
-// repository's datasets/ folder, which npm install fills (see datasets/README.md).
+// repository's datasets/ folder, which npm run dependency fills; loadPenguins() downloads it if it
+// is missing (see datasets/README.md).
 
 import gw from "gradweaver";
 import { loadPenguins } from "../../../datasets/index.mjs";

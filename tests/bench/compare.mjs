@@ -18,7 +18,7 @@
 //
 // The other frameworks are optional: none is a dependency, and each is measured only where it is
 // found, the others skipped with a line that says what is missing. PyTorch and TensorFlow run in
-// Pythons of .venvs/, which npm install and npm run python make, or of GRADWEAVER_PYTHON (see
+// Pythons of .venvs/, which npm run dependency makes, or of GRADWEAVER_PYTHON (see
 // ../python.js and reference.py); TensorFlow.js where @tensorflow/tfjs (and, for the GPU,
 // @tensorflow/tfjs-backend-webgpu) is installed (see tfjs.mjs). GradWeaver runs from dist/, as
 // users get it (npm run builds first).

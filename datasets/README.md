@@ -2,12 +2,12 @@
 
 The datasets that the tests, the benchmark and the examples use, all in one place. They are part of developing GradWeaver, not of the library: the npm package does not include this folder.
 
-`npm install` downloads them into `datasets/downloads/`, which git ignores: about 370 MB, a few minutes on the first install, nothing afterwards. A failed download does not stop the install; run `npm run datasets` to try again. `npm install --ignore-scripts` skips the downloads, and the tests that need a missing dataset are then skipped.
+`npm run dependency -- --datasets` (or `npm run dependency`, which also makes the Python environments) downloads them into `datasets/downloads/`, which git ignores: about 370 MB, a few minutes the first time, nothing afterwards. `npm install` does not download them. The tests that need a missing dataset are skipped, and the examples' loaders download what they use.
 
 ```sh
-npm run datasets                       # downloads every dataset that is missing
-node datasets/download.mjs mnist iris  # only these
-node datasets/download.mjs --check     # checks the hash of every downloaded file
+npm run dependency -- --datasets           # downloads every dataset that is missing
+npm run dependency -- mnist iris           # only these
+npm run dependency -- --datasets --check   # checks the hash of every downloaded file
 ```
 
 Every file is checked against the SHA-256 hash in [sources.mjs](sources.mjs) when it is downloaded and whenever it is read. Large files are downloaded in 8 pieces at once, because the server of CIFAR limits each connection to about 100 KB/s.

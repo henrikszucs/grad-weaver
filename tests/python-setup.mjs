@@ -5,30 +5,32 @@
 // different CUDA versions at the same paths (cuDNN, NCCL), so in one environment either would break
 // the other. They are found by themselves (python.js), unless GRADWEAVER_PYTHON names another Python.
 //
-//   npm run python                          makes the environments, and installs what they lack
-//   npm run python -- pytorch               only one framework's (pytorch, tensorflow)
-//   npm run python -- --cpu                 the CPU builds, also where there is an NVIDIA GPU
-//   npm run python -- --python python3.12   makes them with this Python, not python3 or python
-//   npm run python -- --check               only says what they have, and what a run would install
+// It runs as part of `npm run dependency` (src/dependency.js), which passes on its options:
+//
+//   npm run dependency -- --python                       makes the environments, and installs what they lack
+//   npm run dependency -- pytorch                        only one framework's (pytorch, tensorflow)
+//   npm run dependency -- --python --cpu                 the CPU builds, also where there is an NVIDIA GPU
+//   npm run dependency -- --python --python-path python3.12
+//                                                        makes them with this Python, not python3 or python
+//   npm run dependency -- --python --check               only says what they have, and what a run would install
+//
+// Run on its own, it takes the frameworks' names, --cpu, --check, and --python <path> for the
+// Python that makes them.
 //
 // Where nvidia-smi finds an NVIDIA GPU, it installs the CUDA builds (PyTorch's, and on Linux and
 // WSL TensorFlow's CUDA libraries; about 6.5 GB to download), and otherwise the CPU builds (about
 // 900 MB), which are all the tests need. Only what is missing is installed, so a build that is
 // there stays, but where there is a GPU, PyTorch's CPU build makes way for its CUDA build. Where a
-// framework has no build for the Python, pip says so; --python then makes its environment again.
+// framework has no build for the Python, pip says so; --python-path then makes its environment again.
 //
-// `npm install` runs it with --install (the "prepare" script of package.json). Then what it
-// cannot do (no Python, no connection, no build for this Python) is only a warning, and what
-// needs the missing part skips itself. With --install it does nothing in CI, whose workflow runs
-// npm run python itself, where GRADWEAVER_PYTHON is set (that Python is used, not .venvs/), and
-// before npm pack and npm publish. `npm install --ignore-scripts` skips it.
+// `npm install` does not run it: the environments are made only when asked for. What needs a
+// missing one skips itself.
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { venvPython, VENVS } from "./python.js";
 
-const ROOT = path.resolve(import.meta.dirname, "..");
 // PyTorch's own indexes of builds, for the CPU and for CUDA 13.0. On macOS, PyPI's build is the one.
 const TORCH_INDEX = { "cpu": "https://download.pytorch.org/whl/cpu", "gpu": "https://download.pytorch.org/whl/cu130" };
 // Each framework's modules (keras comes with tensorflow), and a script that imports them as the
@@ -70,10 +72,10 @@ def cuda():
 print(json.dumps({"version": sys.version.split()[0], "found": found, "cuda": cuda()}))`;
 
 const args = process.argv.slice(2);
-const options = { "parts": [], "cpu": false, "check": false, "install": false, "python": null };
+const options = { "parts": [], "cpu": false, "check": false, "python": null };
 for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (["--cpu", "--check", "--install"].includes(arg)) {
+    if (["--cpu", "--check"].includes(arg)) {
         options[arg.slice(2)] = true;
     } else if (arg === "--python" && args[index + 1]) {
         options.python = args[++index];
@@ -86,29 +88,8 @@ for (let index = 0; index < args.length; index++) {
 }
 const parts = options.parts.length > 0 ? [...new Set(options.parts)] : Object.keys(PARTS);
 
-if (options.install) {
-    // npm also runs "prepare" before npm pack and npm publish, and when another project installs
-    // GradWeaver from git (then the install was started outside this repository): none needs it.
-    const startedIn = path.relative(ROOT, path.resolve(process.env.INIT_CWD ?? ROOT));
-    if (["pack", "publish"].includes(process.env.npm_command ?? "") || startedIn.startsWith("..") || path.isAbsolute(startedIn)) {
-        process.exit(0);
-    }
-    if (process.env.CI) {
-        console.log("Python environments: left to the workflow in CI (npm run python).");
-        process.exit(0);
-    }
-    if (process.env.GRADWEAVER_PYTHON) {
-        console.log(`Python environments: not made, since GRADWEAVER_PYTHON names the Python to use (${process.env.GRADWEAVER_PYTHON}).`);
-        process.exit(0);
-    }
-}
-
-// Ends a run that could not do everything: with --install only a warning, otherwise an error.
+// Ends a run that could not do everything, with an error.
 function finish(message) {
-    if (options.install) {
-        console.warn(`Warning: ${message}`);
-        process.exit(0);
-    }
     console.error(message);
     process.exit(1);
 }
@@ -134,7 +115,7 @@ function basePython() {
         }
         problems.push(`${python}: ${probe.status === 0 ? `Python ${version}, older than 3.10` : lastLine(probe)}`);
     }
-    return base ?? finish(`No Python 3.10 or newer to make .venvs/ with (${problems.join("; ")}), so the tests and benchmarks that need PyTorch or TensorFlow skip themselves. Install Python 3, then run "npm run python" (or name a Python: npm run python -- --python <path>).`);
+    return base ?? finish(`No Python 3.10 or newer to make .venvs/ with (${problems.join("; ")}), so the tests and benchmarks that need PyTorch or TensorFlow skip themselves. Install Python 3, then run "npm run dependency -- --python" (or name a Python: npm run dependency -- --python --python-path <path>).`);
 }
 
 // What the environment of `part` holds (see INSPECT), or null where it has no Python that runs.
@@ -180,9 +161,9 @@ function plan(part, state, gpu) {
 
 const gpu = options.cpu ? null : nvidiaGpu();
 if (gpu) {
-    console.log(`NVIDIA GPU: ${gpu}, so the CUDA builds (npm run python -- --cpu for the CPU builds).`);
+    console.log(`NVIDIA GPU: ${gpu}, so the CUDA builds (npm run dependency -- --python --cpu for the CPU builds).`);
 }
-if (!options.install && process.env.GRADWEAVER_PYTHON) {
+if (process.env.GRADWEAVER_PYTHON) {
     console.log(`Note: GRADWEAVER_PYTHON is set, so the tests use ${process.env.GRADWEAVER_PYTHON}, not .venvs/.`);
 }
 const planned = parts.map((part) => {
@@ -233,5 +214,5 @@ for (const part of parts) {
     }
 }
 if (failed.length > 0) {
-    finish(`Not ready: ${failed.join(", ")}, so what needs ${failed.length === 1 ? "it" : "them"} skips itself. Run "npm run python" to try again. Where pip found no build for this Python, make the environment again with another: npm run python -- ${failed.join(" ")} --python <path>.`);
+    finish(`Not ready: ${failed.join(", ")}, so what needs ${failed.length === 1 ? "it" : "them"} skips itself. Run "npm run dependency -- --python" to try again. Where pip found no build for this Python, make the environment again with another: npm run dependency -- ${failed.join(" ")} --python-path <path>.`);
 }

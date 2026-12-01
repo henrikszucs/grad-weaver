@@ -174,7 +174,7 @@ A task can be in two categories: MNIST is under Image and under Classification.
 
 ## Datasets and benchmarks
 
-In this repository, `npm install` also downloads twelve well-known datasets into [datasets/](datasets/): MNIST, Fashion-MNIST, CIFAR-10, CIFAR-100, Iris, the Palmer penguins and others, about 370 MB the first time. The tests, the benchmark and the examples use them; the npm package does not include them. `npm run bench` measures how fast each backend of the machine trains a few fixed networks on them. Where there is a Python 3, `npm install` also makes Python environments with PyTorch and TensorFlow in `.venvs/` (their CUDA builds where there is an NVIDIA GPU), for the tests that run exported models in PyTorch and for `npm run bench:compare`, which trains the same networks in other frameworks; without them, those are skipped, and `npm run python` tries again. `npm run uninstall` removes the datasets and `.venvs/` again, together with `node_modules/` and every other file that git does not track; it lists them and asks first.
+In this repository, `npm run dependency` downloads twelve well-known datasets into [datasets/](datasets/): MNIST, Fashion-MNIST, CIFAR-10, CIFAR-100, Iris, the Palmer penguins and others, about 370 MB the first time. The tests, the benchmark and the examples use them; the npm package does not include them, and `npm install` does not download them. `npm run bench` measures how fast each backend of the machine trains a few fixed networks on them. Where there is a Python 3, it also makes Python environments with PyTorch and TensorFlow in `.venvs/` (their CUDA builds where there is an NVIDIA GPU), for the tests that run exported models in PyTorch and for `npm run bench:compare`, which trains the same networks in other frameworks. Both are optional: a test whose dataset or framework is missing is skipped. `npm run dependency -- --datasets` gets only the datasets, and `-- --python` only the Python environments (see [Building from source](#building-from-source) for its other options). `npm run uninstall` removes the datasets and `.venvs/` again, together with `node_modules/` and every other file that git does not track; it lists them and asks first.
 
 ## Building from source
 
@@ -183,9 +183,24 @@ GradWeaver needs Node.js 24 or later. The built library in `dist/` is committed,
 ```sh
 git clone https://github.com/henrikszucs/grad-weaver.git
 cd grad-weaver
-npm install            # the dev tools; also downloads the datasets and makes the Python environments
+npm install            # the dev tools only
 npm run build          # bundles and minifies src/ into dist/gradweaver.mjs and dist/gradweaver.cjs
 ```
+
+Optional, for the tests, benchmarks and examples that use them (each is skipped without them):
+
+```sh
+npm run dependency                              # both of the following
+npm run dependency -- --datasets                # the datasets, into datasets/downloads/ (about 370 MB the first time)
+npm run dependency -- --python                  # the Python environments with PyTorch and TensorFlow, in .venvs/
+npm run dependency -- mnist iris                # only these datasets
+npm run dependency -- pytorch                   # only this framework's environment (pytorch, tensorflow)
+npm run dependency -- --python --cpu            # the CPU builds, also where there is an NVIDIA GPU (about 900 MB, not 6.5 GB)
+npm run dependency -- --python-path python3.12  # makes the environments with this Python
+npm run dependency -- --check                   # only says what is there, and what a run would get
+```
+
+Each gets only what is missing, so running it again is cheap.
 
 Tests:
 
@@ -203,8 +218,6 @@ Tests that need what a machine lacks skip themselves: the GPU tests without a We
 Other commands:
 
 ```sh
-npm run datasets       # downloads the datasets that are missing; -- --check verifies them
-npm run python         # makes .venvs/ with PyTorch and TensorFlow; -- --cpu for the CPU builds
 npm run bench          # training speed of each backend on fixed networks
 npm run bench:compare  # the same networks in GradWeaver, PyTorch, TensorFlow and TensorFlow.js
 npm run uninstall      # removes every file git does not track (node_modules, datasets, .venvs); asks first

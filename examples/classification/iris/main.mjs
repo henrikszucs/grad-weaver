@@ -6,7 +6,8 @@
 // Run it:  npm run build && node examples/classification/iris/main.mjs
 //
 // The data is the measurements R. A. Fisher published in 1936, from the repository's datasets/
-// folder, which npm install fills (see datasets/README.md).
+// folder, which npm run dependency fills; loadIris() downloads it if it is missing (see
+// datasets/README.md).
 
 import gw from "gradweaver";
 import { loadIris } from "../../../datasets/index.mjs";

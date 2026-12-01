@@ -6,4 +6,4 @@ Run it: `npm run build`, then `node examples/nlp/shakespeare/main.mjs`. On a GPU
 
 - [main.mjs](main.mjs): the tutorial: characters as an Embedding plus a PositionEmbedding, MultiHeadAttention with a causal mask, residual connections (Add) with LayerNormalization, Dense layers on every position, a loss at every position at once with class numbers as targets, AdamW with a warm-up of the learning rate, writing with temperature
 
-The plays come from the repository's [datasets/](../../../datasets/) folder, which `npm install` fills; `loadTinyShakespeare()` downloads them (1.1 MB) if they are missing. Their source is in [datasets/README.md](../../../datasets/README.md).
+The plays come from the repository's [datasets/](../../../datasets/) folder, which `npm run dependency` fills; `loadTinyShakespeare()` downloads them (1.1 MB) if they are missing. Their source is in [datasets/README.md](../../../datasets/README.md).

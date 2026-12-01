@@ -1,8 +1,8 @@
 // Export to PyTorch: the safetensors file read back, the module's names and refusals, and (where
 // a Python with torch and safetensors is found) models of every kind run in PyTorch against
-// predict(). PyTorch is optional: the Python is .venvs/pytorch/'s, which npm install and npm run
-// python make, or GRADWEAVER_PYTHON (see python.js), and where none has torch and safetensors
-// those tests are skipped.
+// predict(). PyTorch is optional: the Python is .venvs/pytorch/'s, which npm run dependency makes,
+// or GRADWEAVER_PYTHON (see python.js), and where none has torch and safetensors those tests are
+// skipped.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

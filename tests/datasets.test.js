@@ -1,6 +1,6 @@
 // The datasets of datasets/: their file readers (on small made-up files, so these always run),
 // each dataset's size and layout, and short trainings on real data. A test that needs a dataset
-// is skipped when it is not downloaded ("npm run datasets" downloads them; npm install does too).
+// is skipped when it is not downloaded ("npm run dependency -- --datasets" downloads them).
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -12,7 +12,7 @@ import gw from "../src/index.js";
 const skipUnless = async (...names) => {
     for (const name of names) {
         if (!(await isDownloaded(name))) {
-            return `the dataset "${name}" is not downloaded (npm run datasets)`;
+            return `the dataset "${name}" is not downloaded (npm run dependency -- ${name})`;
         }
     }
     return false;

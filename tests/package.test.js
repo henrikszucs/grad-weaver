@@ -37,8 +37,8 @@ test("errors carry the resource they are about", () => {
 test("every module of src/ loads on its own: none needs another to be loaded first", async () => {
     const execFile = promisify(execFileCallback);
     const root = fileURLToPath(new URL("../src/", import.meta.url));
-    // The build script and npm run uninstall are tools that act when they run.
-    const tools = new Set(["build.js", "uninstall.js"].map((name) => join(root, name)));
+    // The build script, npm run dependency and npm run uninstall are tools that act when they run.
+    const tools = new Set(["build.js", "dependency.js", "uninstall.js"].map((name) => join(root, name)));
     const modules = [];
     const walk = async (folder) => {
         for (const entry of await readdir(folder, { "withFileTypes": true })) {

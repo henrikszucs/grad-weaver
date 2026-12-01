@@ -6,4 +6,4 @@ Run it: `npm run build`, then `node examples/image/cifar10/main.mjs`. On a GPU i
 
 - [main.mjs](main.mjs): the tutorial: colour images as input, scaling each colour, a convolutional network and what it does better than Dense layers, batch normalization and dropout, overfitting, the accuracy per class, the most common mistakes
 
-The dataset comes from the repository's [datasets/](../../../datasets/) folder, which `npm install` fills; `loadCifar10()` downloads it (163 MB) if it is missing. Its source and license are in [datasets/README.md](../../../datasets/README.md).
+The dataset comes from the repository's [datasets/](../../../datasets/) folder, which `npm run dependency` fills; `loadCifar10()` downloads it (163 MB) if it is missing. Its source and license are in [datasets/README.md](../../../datasets/README.md).

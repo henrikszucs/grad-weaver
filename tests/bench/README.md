@@ -55,9 +55,9 @@ Not measured:
 
 They are not dependencies of GradWeaver, and all are optional: `compare.mjs` looks for each at its start, measures those it finds, and skips the others with a line that says what is missing.
 
-**PyTorch and TensorFlow** run in Python, each in an environment of its own in `.venvs/` (in the repository, ignored by git), since their CUDA builds bring CUDA libraries of different versions at the same paths. Where there is a Python 3, `npm install` makes them, and `npm run python` installs what is still missing. Where `nvidia-smi` finds an NVIDIA GPU, they get the CUDA builds: PyTorch's (replacing a CPU build), and TensorFlow's CUDA libraries on Linux and WSL (TensorFlow has no GPU on native Windows since version 2.11). That is about 6.5 GB to download; `npm run python -- --cpu` installs the CPU builds instead (about 900 MB).
+**PyTorch and TensorFlow** run in Python, each in an environment of its own in `.venvs/` (in the repository, ignored by git), since their CUDA builds bring CUDA libraries of different versions at the same paths. Where there is a Python 3, `npm run dependency -- --python` makes them, and installs what is still missing when run again. Where `nvidia-smi` finds an NVIDIA GPU, they get the CUDA builds: PyTorch's (replacing a CPU build), and TensorFlow's CUDA libraries on Linux and WSL (TensorFlow has no GPU on native Windows since version 2.11). That is about 6.5 GB to download; `npm run dependency -- --python --cpu` installs the CPU builds instead (about 900 MB).
 
-Where a framework has no build for the Python yet, pip says so and installs the other; `npm run python -- tensorflow --python <path>` makes its environment again with another Python (for example `python3.12`). `npm run python -- --check` shows what the environments have. The comparison uses them, or else the first of `python3` and `python` that has the framework and NumPy; to use a Python of your own, set `GRADWEAVER_PYTHON` to it.
+Where a framework has no build for the Python yet, pip says so and installs the other; `npm run dependency -- tensorflow --python-path <path>` makes its environment again with another Python (for example `python3.12`). `npm run dependency -- --python --check` shows what the environments have. The comparison uses them, or else the first of `python3` and `python` that has the framework and NumPy; to use a Python of your own, set `GRADWEAVER_PYTHON` to it.
 
 **TensorFlow.js** is installed next to GradWeaver's own packages, without changing `package.json`. Its WebGPU backend runs in Node through the `webgpu` package, as GradWeaver's does. Its Layers API has no MultiHeadAttention, so it does not run `shakespeare`.
 
@@ -133,7 +133,7 @@ GradWeaver's CPU backend is single-threaded JavaScript. It is 25 to 42 times slo
 
 ### In WSL, 2026-11-30
 
-The same machine in WSL 2 (Debian 13, Linux 6.18), where PyTorch and TensorFlow both train on CUDA (TensorFlow has no GPU on native Windows), and GradWeaver has no GPU: WSL has no Vulkan driver, which Dawn needs. GradWeaver at commit `9b21d93`, Node 26.13; PyTorch 2.14.1 (CUDA 13.0), and TensorFlow 2.22.0-rc1 with its CUDA 12 libraries and Keras 3.16, on Python 3.14, as `npm run python` installed them. TensorFlow.js was not installed.
+The same machine in WSL 2 (Debian 13, Linux 6.18), where PyTorch and TensorFlow both train on CUDA (TensorFlow has no GPU on native Windows), and GradWeaver has no GPU: WSL has no Vulkan driver, which Dawn needs. GradWeaver at commit `9b21d93`, Node 26.13; PyTorch 2.14.1 (CUDA 13.0), and TensorFlow 2.22.0-rc1 with its CUDA 12 libraries and Keras 3.16, on Python 3.14, as `npm run python` (now `npm run dependency -- --python`) installed them. TensorFlow.js was not installed.
 
 `2026-11-30-wsl-gpu.json`, from `--devices gpu --runs 5`: 100 steps, the median of 5 timed passes. Milliseconds per training step; in brackets, PyTorch's change since Windows. GradWeaver's column is from Windows (`2026-11-30-gpu.json`).
 

@@ -14,7 +14,7 @@
 //   npm run bench -- --json results.json    also writes the results as JSON
 //
 // It runs the built library (dist/), as users get it. The datasets come from datasets/, which
-// npm install fills; a benchmark whose dataset is missing is skipped.
+// npm run dependency fills; a benchmark whose dataset is missing is skipped.
 
 import { writeFile } from "node:fs/promises";
 import os from "node:os";
