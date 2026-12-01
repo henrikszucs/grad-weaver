@@ -3,7 +3,7 @@
 // how to leave out incomplete rows, turn categories (the island, the sex) into numbers with
 // one-hot encoding, and scale measurements of very different sizes (millimetres and grams).
 //
-// Run it:  npm run build && node examples/classification/penguins/main.mjs
+// Run it:  node examples/classification/penguins/main.mjs
 //
 // The data is 344 penguins measured at Palmer Station in Antarctica from 2007 to 2009, from the
 // repository's datasets/ folder, which npm run dependency fills; loadPenguins() downloads it if it

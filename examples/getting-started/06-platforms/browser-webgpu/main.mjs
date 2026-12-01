@@ -1,7 +1,7 @@
 // The browser, with WebGPU: the fastest backend a browser can offer. Falls back to WebGL 2, then
 // WebGL 1, then the CPU.
 //
-// Run it:  npm run build && node examples/getting-started/06-platforms/serve.mjs
+// Run it:  node examples/getting-started/06-platforms/serve.mjs
 //          then open http://localhost:8080/examples/getting-started/06-platforms/browser-webgpu/
 //
 // GradWeaver's WebGL backends ("webgl2", "webgl") are not implemented yet, so for now a browser

@@ -9,6 +9,6 @@ Tasks with images as input, one folder each. An image is a tensor of shape `[hei
 | [shapes/](shapes/) | Classification | circles, squares, triangles and crosses that the tutorial draws itself, so it needs no download |
 | [denoising/](denoising/) | Regression | removing noise with a small network slid over the image, new noise in every epoch, PSNR, a blur to beat |
 
-Run one with `npm run build`, then `node examples/image/<task>/main.mjs`.
+Run one with `node examples/image/<task>/main.mjs`.
 
 A Dense layer has a weight for every pixel, so it must learn a shape at every place in the image. Convolution layers (`Conv2D`, with pooling layers after them) look for the same pattern everywhere, as the mnist and cifar10 tasks show. The denoising tutorial builds the same idea by hand: it applies one small network to every patch of the image.

@@ -1,6 +1,6 @@
 // Deno. Needs no permissions: GradWeaver reads no files, environment or network by itself.
 //
-// Run it:  npm run build, then in this folder (so that Deno finds deno.json):
+// Run it in this folder (so that Deno finds deno.json):
 //          deno run main.mjs
 //
 // deno.json maps "gradweaver" to this repository's build. In your own project, map it to the

@@ -2,7 +2,7 @@
 // machine with the GPU (here "desktop.local"). It uses its own GPU together with that one, and
 // goes on alone if the connection drops.
 //
-// Run it:  npm run build && node examples/getting-started/05-distributed/trainer.mjs
+// Run it:  node examples/getting-started/05-distributed/trainer.mjs
 
 import gw from "gradweaver";
 

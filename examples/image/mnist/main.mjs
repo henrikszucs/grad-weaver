@@ -3,7 +3,7 @@
 // network, a real dataset, training on the GPU where there is one, and how to look at the
 // mistakes.
 //
-// Run it:  npm run build && node examples/image/mnist/main.mjs
+// Run it:  node examples/image/mnist/main.mjs
 //
 // The dataset comes from the repository's datasets/ folder, which npm run dependency fills (see
 // datasets/README.md); if it is missing, loadMnist() downloads it (11 MB). On a GPU it trains

@@ -1,5 +1,5 @@
 // Tensor: values with a shape and a dtype. Tensors are immutable.
-// For now a tensor lives in host memory only; device copies come with the GPU backends.
+// A tensor lives in host memory; what is on a device is a compiled step's, not a tensor's.
 //
 // Storage: a native dtype is kept in its typed array. A packed dtype (FP4, FP8, int4, ...) is
 // kept as tightly packed bytes, so a float4 tensor really takes half a byte per element.

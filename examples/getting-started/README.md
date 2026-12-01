@@ -1,6 +1,6 @@
 # Getting started
 
-The general usage of GradWeaver, one topic per file, in reading order. 01 to 03, 07, 08, `05-distributed/ipc.mjs` and the platform examples run today: `npm run build`, then for example `node examples/getting-started/01-first-model.mjs`. 04 shows API that is partly planned (the native GPU backends), and its first lines say which parts. The other two files of 05 run on two machines, and need the `ws` package.
+The general usage of GradWeaver, one topic per file, in reading order. 01 to 03, 07, 08, `05-distributed/ipc.mjs` and the platform examples run today, for example `node examples/getting-started/01-first-model.mjs`. 04 shows API that is partly planned (the native GPU backends), and its first lines say which parts. The other two files of 05 run on two machines, and need the `ws` package.
 
 - [01-first-model.mjs](01-first-model.mjs): train, evaluate, predict
 - [02-custom-layers.mjs](02-custom-layers.mjs): custom activation, layers and loss; several inputs and outputs

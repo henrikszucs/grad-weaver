@@ -1,7 +1,7 @@
 // Save a model, checkpoint during training, load it again, reuse its weights in a new model
 // (fine-tuning), and export it to PyTorch. Runs in Node.
 //
-// Run it:  npm run build && node examples/getting-started/03-save-load-finetune.mjs
+// Run it:  node examples/getting-started/03-save-load-finetune.mjs
 //
 // The files go to a new folder in the system's temporary folder.
 

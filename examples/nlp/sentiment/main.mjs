@@ -2,7 +2,7 @@
 // (words, a vocabulary, a "bag of words" with word pairs), a loss and a metric for two classes
 // (binary cross-entropy and accuracy), and what the network has learned about each word.
 //
-// Run it:  npm run build && node examples/nlp/sentiment/main.mjs
+// Run it:  node examples/nlp/sentiment/main.mjs
 //
 // The reviews are made up here from a few patterns, from a seed, so the tutorial needs no
 // files. Real reviews would come from a file or a database, with labels given by people.

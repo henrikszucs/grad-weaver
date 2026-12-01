@@ -64,7 +64,7 @@ function dtypeEntry(entry) {
  * Registers a kernel.
  * - op, backend: what it implements, and where
  * - name:     unique, e.g. "webgpu.matmul.tiled"
- * - version:  raise when the kernel changes (it is part of compile cache keys)
+ * - version:  raise when the kernel changes (not read yet: for caches of compiled steps)
  * - dtypes:   the result dtypes it handles: names, or { storage, compute, accumulate }; or a
  *             function from a dtype name to such an entry or null, for families of dtypes
  *             (every packed float, say), whose members are created on first use.
@@ -73,8 +73,10 @@ function dtypeEntry(entry) {
  * - supports(node, device): shape and attribute limits. Left out: a *general* kernel, which
  *             accepts everything. Every op a backend offers needs one.
  * - cost(node, device): estimated seconds per call; the lowest wins. Default 1.
- * - create(node, device): returns { run(inputs, output) }. `inputs` are { data, shape, dtype },
- *             `output` is the same with `data` being the buffer to write the result into.
+ * - create(node, device): returns { run(inputs, output, scratch), scratch }. `inputs` are
+ *             { data, shape, dtype }, `output` is the same with `data` being the buffer to write
+ *             the result into, and `scratch` (bytes, default 0) memory of the kernel's own, which
+ *             the plan allocates and hands to every run (a Uint8Array on a CPU).
  *             run() may return another array instead; the caller then copies it. On a CPU
  *             device whose threads are waited for asynchronously (backend/js/threads/pool.js),
  *             it may return a Promise of either, which the step waits for.

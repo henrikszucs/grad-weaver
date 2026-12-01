@@ -33,7 +33,10 @@ export namespace model {
          * needs no fallback.
          */
         fallback?: "error" | `resource:${string}`;
-        /** Default float dtype of the model. Default: "float32". */
+        /**
+         * Default float dtype of the model. Default: "float32". Not implemented yet: giving it
+         * fails with an error that says so (narrower dtypes for a trained model: `precision`).
+         */
         precision?: DTypeLike;
     }
 
@@ -259,8 +262,9 @@ export namespace model {
         loadWeights(source: ModelSource, options?: { strict?: boolean }): Promise<void>;
         /**
          * Shows what the compiler chose for the training step on a resource (default: the
-         * primary resource), and the memory that step needs for the batch size of the last
-         * training step (1 before any training).
+         * primary resource), or for the prediction step of a model that cannot train, and the
+         * memory that step needs for the batch size of the last training step (1 before any
+         * training).
          */
         plan(resourceId?: string): Plan;
         /**

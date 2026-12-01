@@ -4,7 +4,7 @@
 // network slid over a frame, built by hand (it computes what convolution layers do), and two
 // simple methods for it to beat.
 //
-// Run it:  npm run build && node examples/video/slow-motion/main.mjs
+// Run it:  node examples/video/slow-motion/main.mjs
 //
 // The frames are drawn here, from a seed, so the tutorial needs no files.
 

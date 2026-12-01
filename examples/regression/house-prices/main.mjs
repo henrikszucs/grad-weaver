@@ -3,7 +3,7 @@
 // regression. Shows how to scale inputs and answers for training, the mean absolute error turned
 // back into euros, how to check that the network beats a simple guess, and what it has learned.
 //
-// Run it:  npm run build && node examples/regression/house-prices/main.mjs
+// Run it:  node examples/regression/house-prices/main.mjs
 //
 // The houses are made up here, from a seed, with prices from a formula plus some randomness,
 // so the tutorial needs no files. Real data would come from a file or a database.

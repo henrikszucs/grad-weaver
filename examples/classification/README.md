@@ -13,6 +13,6 @@ The network picks one answer out of a fixed set of classes. It gives one score p
 | [video/motion/](../video/motion/) | clips of 4 frames, 5 classes | why one frame is not enough |
 | [nlp/sentiment/](../nlp/sentiment/) | short reviews, 2 classes | one score for two classes, binary cross-entropy |
 
-Run one with `npm run build`, then `node examples/<category>/<task>/main.mjs`, for example `node examples/classification/iris/main.mjs`.
+Run one with `node examples/<category>/<task>/main.mjs`, for example `node examples/classification/iris/main.mjs`.
 
 The tutorials use GradWeaver's losses and metrics for classes: `gw.losses.SoftmaxCrossEntropy` with `gw.metrics.CategoricalAccuracy` for one class out of several, and `gw.losses.BinaryCrossEntropy` with `gw.metrics.BinaryAccuracy` for yes or no ([nlp/sentiment/](../nlp/sentiment/main.mjs)). Both losses take scores and turn them into probabilities themselves, so the last layer has no activation; [spirals/](spirals/main.mjs) explains what they compute.

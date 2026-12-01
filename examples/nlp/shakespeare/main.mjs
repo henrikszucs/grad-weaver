@@ -8,7 +8,7 @@
 // targets, AdamW with a warm-up of the learning rate, and writing new text with the trained
 // network.
 //
-// Run it:  npm run build && node examples/nlp/shakespeare/main.mjs
+// Run it:  node examples/nlp/shakespeare/main.mjs
 //
 // The plays come from the repository's datasets/ folder, which npm run dependency fills (see
 // datasets/README.md); if they are missing, loadTinyShakespeare() downloads them (1.1 MB). On a

@@ -1,6 +1,6 @@
 // Train a small network on the CPU, then evaluate it and make a prediction.
 //
-// Run it:  npm run build && node examples/getting-started/01-first-model.mjs
+// Run it:  node examples/getting-started/01-first-model.mjs
 //
 // The data is made up here, so the example needs no files: each "image" is 8 x 8 pixels of
 // noise with one bright row, and the network learns which row it is.

@@ -1,7 +1,7 @@
 // A small web server for the browser examples. Browsers run module scripts and workers only
 // from pages served over HTTP, and WebGPU only in a secure context, which localhost is.
 //
-// Run it:  npm run build && node examples/getting-started/06-platforms/serve.mjs
+// Run it:  node examples/getting-started/06-platforms/serve.mjs
 //          then open one of the addresses it prints.
 //
 // It serves this repository's dist/ and examples/ folders, to this computer only. Any other

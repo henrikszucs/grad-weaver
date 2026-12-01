@@ -4,7 +4,8 @@
 // WebAssembly memory, on which every "js" kernel and the "js" kernel generator run as they are, so
 // it runs every op and dtype, with the interpreter's results bit for bit. Its own kernels
 // (kernels/), written as WebAssembly text and assembled when first used (assembler/), take the
-// heaviest ops: the matrix products so far.
+// heaviest ops: the matrix products, the convolutions, attention, normalization and the
+// reductions (pooling among them).
 
 import { inheritKernels } from "../kernels.js";
 // The "js" kernels and generator, which this backend runs too, register themselves as they load.

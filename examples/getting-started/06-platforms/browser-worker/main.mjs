@@ -1,7 +1,7 @@
 // The browser, training in a Web Worker so that the page stays responsive. GradWeaver runs in
 // worker.mjs; this page only starts it and shows what it reports.
 //
-// Run it:  npm run build && node examples/getting-started/06-platforms/serve.mjs
+// Run it:  node examples/getting-started/06-platforms/serve.mjs
 //          then open http://localhost:8080/examples/getting-started/06-platforms/browser-worker/
 //
 // GradWeaver also gives the page a chance to update during training on the page itself, but a

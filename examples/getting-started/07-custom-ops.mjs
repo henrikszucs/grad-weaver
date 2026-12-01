@@ -1,4 +1,4 @@
-// Run it:  npm run build && node examples/getting-started/07-custom-ops.mjs
+// Run it:  node examples/getting-started/07-custom-ops.mjs
 //
 // Ops of one's own, and how a plugin makes models faster without changing them: an op made of
 // other ops, an op computed in JavaScript, a kernel for a backend, and a rewrite rule that puts an

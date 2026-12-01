@@ -1,6 +1,6 @@
 // Node.js, with ES modules (`import`). Also runs unchanged in Bun.
 //
-// Run it:  npm run build && node examples/getting-started/06-platforms/node/main.mjs
+// Run it:  node examples/getting-started/06-platforms/node/main.mjs
 //          (Bun: bun examples/getting-started/06-platforms/node/main.mjs)
 //
 // In your own project: npm install gradweaver (Node 24 or newer).

@@ -3,7 +3,7 @@
 // needs hidden layers. Shows how to train for classes: one score per class, a softmax
 // cross-entropy loss, an accuracy metric, and reading the answer as the highest score.
 //
-// Run it:  npm run build && node examples/classification/spirals/main.mjs
+// Run it:  node examples/classification/spirals/main.mjs
 //
 // The points are made up here, from a seed, so every run trains on the same data.
 

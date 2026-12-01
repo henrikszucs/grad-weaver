@@ -3,7 +3,7 @@
 // samples, set aside a test set with the same share of every class, scale the measurements, and
 // read a confusion matrix.
 //
-// Run it:  npm run build && node examples/classification/iris/main.mjs
+// Run it:  node examples/classification/iris/main.mjs
 //
 // The data is the measurements R. A. Fisher published in 1936, from the repository's datasets/
 // folder, which npm run dependency fills; loadIris() downloads it if it is missing (see

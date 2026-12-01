@@ -1,7 +1,7 @@
 // Node.js, with CommonJS (`require`). require("gradweaver") loads the CommonJS build of the
 // library; everything else works as with `import`.
 //
-// Run it:  npm run build && node examples/getting-started/06-platforms/node/main.cjs
+// Run it:  node examples/getting-started/06-platforms/node/main.cjs
 
 const gw = require("gradweaver");
 

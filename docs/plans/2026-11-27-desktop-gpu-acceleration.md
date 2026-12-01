@@ -1,4 +1,4 @@
-# Plan: Desktop GPU acceleration (CUDA / ROCm)
+# Plan: GPU backends and remote resources
 
 **Status:** Phase 0 done; Phase 1 met in Chromium (Firefox and Safari not tested); Phase 2 works in Node on Windows with an NVIDIA GPU (AMD, Linux and the `device` option are open); Phase 4 is implemented, and tested between instances on one machine; Phases 1b and 3 are proposed. Each phase below has its own status.
 **Date:** 2026-11-27

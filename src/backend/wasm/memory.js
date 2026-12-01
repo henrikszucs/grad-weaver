@@ -1,6 +1,6 @@
 // The memory of a "wasm" device: one WebAssembly.Memory, which an arena allocator divides into
-// regions. Kernels in WebAssembly will address the regions directly, and JavaScript sees them as
-// typed arrays over the memory's buffer.
+// regions. Kernels in WebAssembly address the regions directly, and JavaScript sees them as typed
+// arrays over the memory's buffer.
 //
 // Growing the memory replaces its buffer. An unshared one is detached, which empties every typed
 // array over it; a shared one stays valid at its old length. Either way, whoever holds a typed

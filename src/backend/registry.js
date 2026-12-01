@@ -52,7 +52,9 @@ async function availableBackends() {
 /**
  * Registers a compute resource and resolves to its id.
  * - id:      generated if not provided
- * - backend: "js", "wasm", "webgpu", or "auto" for the fastest backend available
+ * - backend: "js", "wasm", "webgpu", "remote" (another instance's resource, with
+ *            options { channel, resource }), or "auto" for the fastest local one available
+ * - options: per backend ("js" and "wasm": { threads }; "webgpu": { features })
  */
 export async function addResource(options = {}) {
     const { id, backend } = options;

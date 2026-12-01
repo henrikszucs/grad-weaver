@@ -5,7 +5,7 @@
 // what convolution layers do), new random noise in every epoch, and how to check that a network
 // beats a simple method.
 //
-// Run it:  npm run build && node examples/image/denoising/main.mjs
+// Run it:  node examples/image/denoising/main.mjs
 //
 // The images are drawn here, from a seed, so the tutorial needs no files.
 

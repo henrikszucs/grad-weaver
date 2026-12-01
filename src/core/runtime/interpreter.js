@@ -1,6 +1,7 @@
-// Runs a graph on the "js" backend, node by node, with the reference kernels.
-// This is the simplest possible executor: no kernel selection, no memory plan. The compiler
-// (milestone 3) replaces it for other backends; it stays as the reference. A composite op runs
+// Runs a graph node by node, with the reference kernels, on the host and with no backend.
+// This is the simplest possible executor: no kernel selection, no memory plan. Models run
+// compiled steps (runtime/executable/), on every backend; this stays as the reference, which
+// they must agree with (bit for bit on the CPU). A composite op runs
 // as its decomposition, which is what it computes (see ops/definitions/composite/). What it
 // shares with the compiler and the executable about a step is in step.js.
 

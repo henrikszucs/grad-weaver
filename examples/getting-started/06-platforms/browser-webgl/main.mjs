@@ -1,6 +1,6 @@
 // The browser, with WebGL only: the GPU path for browsers and devices without WebGPU.
 //
-// Run it:  npm run build && node examples/getting-started/06-platforms/serve.mjs
+// Run it:  node examples/getting-started/06-platforms/serve.mjs
 //          then open http://localhost:8080/examples/getting-started/06-platforms/browser-webgl/
 //
 // GradWeaver's WebGL backends ("webgl2" on WebGL 2, "webgl" on WebGL 1) are not implemented yet,

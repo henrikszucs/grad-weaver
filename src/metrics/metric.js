@@ -2,8 +2,9 @@
 // for the built-in ones. See "Losses and metrics" in docs/plans/2026-11-27-core-architecture.md.
 //
 // A metric has two parts, both written in ops: update() adds one batch to accumulator
-// variables, and result() computes the value from them. The accumulators are reset at the
-// start of every epoch, so the value covers the whole epoch, not the last batch.
+// variables, and result() computes the value from them. Every pass over a dataset (an epoch of
+// training, an evaluation) counts in accumulators of its own, which start from zero, so the value
+// covers the whole pass, not the last batch.
 
 import { isBatch } from "../core/graph/batch.js";
 import { nextName, requireName, typeNameOf } from "../core/naming.js";

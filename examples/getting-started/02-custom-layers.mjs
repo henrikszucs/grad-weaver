@@ -1,4 +1,4 @@
-// Run it:  npm run build && node examples/getting-started/02-custom-layers.mjs
+// Run it:  node examples/getting-started/02-custom-layers.mjs
 //
 // Custom activation, custom layers (with and without weights), a layer with two inputs,
 // a custom loss and a model with two outputs. Everything is written with the same op builder,

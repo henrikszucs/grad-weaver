@@ -2,7 +2,7 @@
 // Chromium, so it has WebGPU and WebGL as a browser does, and training there leaves the main
 // process free.
 //
-// Run it:  npm run build && npx electron examples/getting-started/06-platforms/electron/main.mjs
+// Run it:  npx electron examples/getting-started/06-platforms/electron/main.mjs
 //          (npx downloads Electron the first time.)
 //
 // In your own app: npm install gradweaver, and npm install --save-dev electron.

@@ -6,7 +6,7 @@ Of GradWeaver's GPU backends, WebGPU (`"webgpu"`) exists; the others (WebGL 2, W
 
 The network in these examples is tiny, so the CPU trains it faster than a GPU, which also compiles its kernels when they are first used. The examples show where a model runs, not how fast a GPU is.
 
-Build the library first: `npm run build`.
+The built library in `dist/` is committed; rebuild it with `npm run build` after changing `src/`.
 
 | Platform | Folder | Run | GradWeaver is loaded with | Backends it tries |
 |---|---|---|---|---|
@@ -26,7 +26,6 @@ Build the library first: `npm run build`.
 Browsers run module scripts and workers only from pages served over HTTP, and WebGPU only in a secure context, which `localhost` is. [serve.mjs](serve.mjs) is a small server for this repository's `dist/` and `examples/` folders:
 
 ```sh
-npm run build
 node examples/getting-started/06-platforms/serve.mjs
 ```
 

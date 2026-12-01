@@ -2,7 +2,7 @@
 // its fastest resource (its GPU where it has one), and the parent trains a model on it. The same
 // file runs as both.
 //
-// Run it:  npm run build && node examples/getting-started/05-distributed/ipc.mjs
+// Run it:  node examples/getting-started/05-distributed/ipc.mjs
 //
 // The two talk through a Channel over a custom transport, Node's IPC between the processes.
 // Nothing here is specific to IPC: any transport that delivers whole messages in order works the

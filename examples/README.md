@@ -1,10 +1,10 @@
 # Examples
 
-Tutorials for GradWeaver, grouped by category. Build the library first (`npm run build`), then run one with `node examples/<category>/<task>/main.mjs`, for example `node examples/image/mnist/main.mjs`.
+Tutorials for GradWeaver, grouped by category. Run one with `node examples/<category>/<task>/main.mjs`, for example `node examples/image/mnist/main.mjs`. They import the package by name, which resolves to the built library in `dist/`: it is committed, so they run right after cloning; after changing `src/`, rebuild it with `npm run build`.
 
 Each category is a folder with a README and one folder per task. A task can belong to two categories: the MNIST digits are an image task and a classification task. It is stored once, in the folder of its kind of data (image, video, NLP) or, for plain numbers, of its kind of task (classification, regression), and the README of every category it belongs to lists it.
 
-The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, the Palmer penguins), which come from the repository's [datasets/](../datasets/) folder: `npm run dependency` fills it, and a tutorial downloads what is missing. The other tasks make up their data from a seed, so they need no download and print the same results on every run. Most train on the CPU (the `"js"` backend), which is the fastest for small networks; MNIST and CIFAR-10 use a GPU where there is one. All use only what GradWeaver has today: Dense and convolution layers, pooling, dropout, normalization, embeddings, and the op builder.
+The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, the Palmer penguins, Tiny Shakespeare), which come from the repository's [datasets/](../datasets/) folder: `npm run dependency` fills it, and a tutorial downloads what is missing. The other tasks make up their data from a seed, so they need no download and print the same results on every run. Most train on the CPU (the `"js"` backend), which is the fastest for small networks; MNIST, CIFAR-10 and Shakespeare use a GPU where there is one. All use only what GradWeaver has today: Dense and convolution layers, pooling, dropout, normalization, embeddings, attention, and the op builder.
 
 ## Categories
 
@@ -21,7 +21,7 @@ The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, t
 |---|---|---|
 | [01-first-model.mjs](getting-started/01-first-model.mjs) | Getting started | train, evaluate, predict |
 | [02-custom-layers.mjs](getting-started/02-custom-layers.mjs) | Getting started | custom activation, layers and loss; several inputs and outputs |
-| [03-save-load-finetune.mjs](getting-started/03-save-load-finetune.mjs) | Getting started | save, checkpoint, load, fine-tuning |
+| [03-save-load-finetune.mjs](getting-started/03-save-load-finetune.mjs) | Getting started | save, checkpoint, load, fine-tuning, export to PyTorch |
 | [04-backends.mjs](getting-started/04-backends.mjs) | Getting started | choosing a backend, several GPUs, stopping early, device errors (planned API) |
 | [05-distributed/](getting-started/05-distributed/) | Getting started | training with a GPU on another machine or in another process |
 | [06-platforms/](getting-started/06-platforms/) | Getting started | the same model in Node.js, Bun, Deno, browsers and Electron |

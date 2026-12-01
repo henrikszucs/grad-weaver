@@ -2,7 +2,7 @@
 // images. Shows images as input (a shape of two dimensions, then a Flatten layer), the loss
 // and metric for classes, and how to find and look at the mistakes.
 //
-// Run it:  npm run build && node examples/image/shapes/main.mjs
+// Run it:  node examples/image/shapes/main.mjs
 //
 // The images are drawn here, from a seed, so the tutorial needs no files. For images of your
 // own, the loader would decode a file into the same kind of Float32Array.

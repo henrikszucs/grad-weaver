@@ -2,7 +2,7 @@
 // docs/plans/2026-11-27-core-architecture.md). A serialized graph is plain JSON-compatible data: op
 // names and versions, attributes (encoded by encoding.js), how nodes are connected, and the
 // codebook dtypes it uses (codebooks.js). It holds nothing backend-specific. It is what saved
-// models, compile cache keys and remote peers are built on. Variable values are not part of it;
+// models and remote peers are built on (and hashGraph() what caches of compiled steps would be). Variable values are not part of it;
 // they are stored separately.
 
 import { getOp, hasOp } from "../../ops/registry.js";

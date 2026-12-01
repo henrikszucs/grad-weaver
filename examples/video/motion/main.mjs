@@ -2,7 +2,7 @@
 // has one dimension more than an image: time. The tutorial trains the same network three
 // times, on 1, 2 and 4 frames of each clip, to show why a video model needs several frames.
 //
-// Run it:  npm run build && node examples/video/motion/main.mjs
+// Run it:  node examples/video/motion/main.mjs
 //
 // The clips are drawn here, from a seed, so the tutorial needs no files. For a video of your
 // own, the loader would decode a few frames into the same kind of Float32Array.

@@ -4,7 +4,7 @@
 // convolutional network trained on the GPU, and what convolution layers do better than Dense
 // layers.
 //
-// Run it:  npm run build && node examples/image/cifar10/main.mjs
+// Run it:  node examples/image/cifar10/main.mjs
 //
 // The dataset comes from the repository's datasets/ folder, which npm run dependency fills (see
 // datasets/README.md); if it is missing, loadCifar10() downloads it (163 MB, a few minutes). On

@@ -2,11 +2,11 @@
 
 Platform-independent neural network library for training and inference.
 
-> **Status:** early development. Training works on the CPU and, through WebGPU, on a GPU: the example below runs, with data of your own in place of the fetched files. Models are saved and loaded with their weights, checkpoints resume training exactly, and a trained model exports to PyTorch (a Python module and a safetensors file). Steps are compiled for the device (merged work, fused element-wise kernels, reused memory). A trained model's weights can be given narrower float dtypes (float16, bfloat16, FP8, FP4) for a smaller file: `gw.precision.suggest()` finds the narrowest that keep the accuracy you ask for, from measurements on data, and `gw.precision.apply()` makes the smaller model, which fine-tunes with them. For WebGPU in Node, install the `webgpu` package (`npm install webgpu`); browsers and Deno have WebGPU built in. Training on several devices at once works (`resources: [a, b]`: the batch is split among them), also with a device of another GradWeaver instance, on another machine or in another process or worker, which offers it over a connection of the application's (`gw.backend.offerResources`). Not implemented yet: the other backends (see [Backends and platforms](#backends-and-platforms)). The built library is in the repository (`dist/`), so you can try `node examples/getting-started/01-first-model.mjs`, or a tutorial from [examples/](examples/), right after cloning; after changing `src/`, run `npm run build`.
+> **Status:** early development; every milestone of the [core plan](docs/plans/2026-11-27-core-architecture.md) is in. Models train, evaluate and predict on the CPU (`"js"`, `"wasm"`) and, through WebGPU, on a GPU; on one device or several, also another GradWeaver instance's; they save and load, export to PyTorch, and take narrower dtypes for smaller files (`gw.precision`). The other GPU backends are planned (see [Backends and platforms](#backends-and-platforms)). The built library is committed (`dist/`), so `node examples/getting-started/01-first-model.mjs` runs right after cloning; for WebGPU in Node, install the `webgpu` package (`npm install webgpu`).
 
 ## Features
 - 🚀 Hardware independent: the CPU (JavaScript and WebAssembly) and WebGPU today; WebGL 1 and 2, CUDA, ROCm, DirectX, Vulkan and Metal planned
-- 🌐 Training on several devices at once: a GPU and the CPU, say, or a GPU of another machine, reached through a connection of your own (WebSocket, worker, IPC)
+- 🌐 Training on several devices at once: a GPU and the CPU, say, or a device of another GradWeaver instance, in a worker, another process or another machine, reached through a connection of your own (a worker's messages, IPC, a WebSocket)
 - 🎯 Keras-like API
 - 🧩 Custom layers, losses and metrics, and ops, kernels and compiler rules of your own (plugins)
 - 🔄 PyTorch model export
@@ -134,29 +134,29 @@ A model trains and runs on a *resource*: a device of one backend, added by name 
 | Backend | Speed | Hardware | Technology | Runs in | State |
 | --- | --- | --- | --- | --- | --- |
 | `"js"` | ★ (1 thread), ★★ (8 threads) | CPU | JavaScript, on one thread or several (`"options": { "threads": n }`) | Everywhere (several threads: Node.js, Deno, Bun, and cross-origin isolated pages) | **Implemented.** The default, and the reference: its results are bit for bit those of the interpreter, for any number of threads |
-| `"wasm"` | ★–★★ (today), ★★★ (expected) | CPU | WebAssembly SIMD, on one thread or several (`"options": { "threads": n }`) | Everywhere with WebAssembly SIMD | **Started** ([plan](docs/plans/done/2026-11-30-webassembly-backend.md)): the matrix products, convolutions, attention, normalization, pooling and the reductions in WebAssembly SIMD, on one thread or several, so networks train about twice as fast as on `"js"` on one thread, and 1.2 to 2.5 times as fast on eight; every other op on the `"js"` kernels. Its results are those of `"js"`, bit for bit. `"auto"` picks it where there is no GPU |
+| `"wasm"` | ★–★★ | CPU | WebAssembly SIMD, on one thread or several (`"options": { "threads": n }`) | Everywhere with WebAssembly SIMD | **Implemented** ([plan](docs/plans/done/2026-11-30-webassembly-backend.md)): the matrix products, convolutions, attention, normalization, pooling and the reductions in WebAssembly SIMD, so networks train about twice as fast as on `"js"` on one thread, and 1.2 to 2.8 times as fast on eight; every other op on the `"js"` kernels. Its results are those of `"js"`, bit for bit. `"auto"` picks it where there is no GPU |
 | `"webgl"` | ★★ (expected) | GPU | WebGL 1 | Browsers without WebGPU or WebGL 2 (older devices) | Planned ([plan](docs/plans/2026-11-27-desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends)) |
 | `"webgl2"` | ★★★ (expected) | GPU | WebGL 2 | Browsers without WebGPU | Planned ([plan](docs/plans/2026-11-27-desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends)) |
-| `"webgpu"` | ★★★★ | GPU | WebGPU, WGSL shaders | Browsers with WebGPU; Node.js with the `webgpu` package (Dawn, on Direct3D 12, Vulkan or Metal); Deno | **Implemented.** Training and inference |
+| `"webgpu"` | ★★★★ | GPU | WebGPU, WGSL shaders | Browsers with WebGPU; Node.js with the `webgpu` package (Dawn, on Direct3D 12, Vulkan or Metal); Deno | **Implemented.** Training and inference. Tested in Node.js on Windows (Direct3D 12, an NVIDIA GPU) and in Chromium-based browsers; Linux, macOS, AMD GPUs, Firefox and Safari not yet |
 | `"directx"` | ★★★★★ (expected) | GPUs | DirectX 12 compute shaders | Windows | Planned, not designed yet |
 | `"vulkan"` | ★★★★★ (expected) | GPUs | Vulkan compute | Linux, Windows, Android | Planned, not designed yet |
 | `"metal"` | ★★★★★ (expected) | Apple GPUs | Metal | macOS, iOS, iPadOS | Planned, not designed yet |
 | `"cuda"` | ★★★★★ (expected) | NVIDIA GPUs | CUDA, with kernels of our own | Node.js, Deno | Planned ([plan](docs/plans/2026-11-27-desktop-gpu-acceleration.md)) |
 | `"rocm"` | ★★★★★ (expected) | AMD GPUs | ROCm (HIP), with kernels of our own | Node.js, Deno | Planned ([plan](docs/plans/2026-11-27-desktop-gpu-acceleration.md)) |
-| `"remote"` | That of the other instance's resource | Another GradWeaver instance | The application's connection (WebSocket, worker, ...) | Anywhere | **Implemented.** A resource that another instance offers (`gw.backend.offerResources(channel, { resources })`), used as a local one: alone, or with local resources (the batch is split among them). The other instance compiles the model for its own device; each step sends the resource its share of the batch, and with other resources the gradients and weights travel too ([example](examples/getting-started/05-distributed/)) |
+| `"remote"` | That of the other instance's resource | Another GradWeaver instance | The application's connection (WebSocket, worker, ...) | Anywhere | **Implemented.** A resource that another instance offers (`gw.backend.offerResources(channel, { resources })`), used as a local one: alone, or with local resources (the batch is split among them). The other instance compiles the model for its own device; each step sends the resource its share of the batch, and with other resources the gradients and weights travel too ([example](examples/getting-started/05-distributed/)). Tested between instances on one machine (workers, a child process); a WebSocket between two machines not yet |
 
 Speed goes from ★ (slowest) to ★★★★★ (fastest), for training on the same machine. It is measured for the implemented backends ([tests/bench/README.md](tests/bench/README.md): on a desktop with an RTX 3090, `"webgpu"` trains the benchmarks' models in 0.4 to 2.7 ms per step, `"js"` in 0.7 to 1,345 ms on one thread and 0.8 to 484 ms on eight; in WSL on the same machine, `"wasm"` trains them in 0.47 to 640 ms on one thread, about twice as fast as `"js"`, and in 0.57 to 113 ms on eight) and expected for the planned ones, from what their technology reaches: the native GPU APIs can use matrix units (tensor cores), which WebGPU does not expose yet; WebGL computes in drawing shaders, without shared memory, and WebGL 1 often cannot even render float results; WebAssembly adds vector instructions to the CPU.
 
-What each platform has today, and what is planned for it, with each backend's speed from the table above (`"js"`: ★ on one thread, ★★ on several, where a platform allows threads; `"wasm"` today: ★ to ★★, by how much of a network is matrix products, convolutions, attention, normalization and pooling):
+What each platform has today, and what is planned for it, with each backend's speed from the table above (`"js"`: ★ on one thread, ★★ on several, where a platform allows threads; `"wasm"`: ★ to ★★, by how much of a network is matrix products, convolutions, attention, normalization and pooling). What is not tested yet is marked so:
 
 | Platform | Today | Planned |
 |---|---|---|
-| Windows | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ in Node.js (on Direct3D 12) and in browsers | `"wasm"` ★★★ (finished), `"cuda"` ★★★★★, `"rocm"` ★★★★★, `"directx"` ★★★★★, `"vulkan"` ★★★★★ |
-| Linux | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ in Node.js (on Vulkan) and in browsers that have WebGPU | `"wasm"` ★★★ (finished), `"cuda"` ★★★★★, `"rocm"` ★★★★★, `"vulkan"` ★★★★★ |
-| macOS | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ in Node.js (on Metal), Safari 26, Chrome and Edge | `"wasm"` ★★★ (finished), `"metal"` ★★★★★ |
-| Android | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ in Chrome on Android 12 and later | `"wasm"` ★★★ (finished); `"vulkan"` ★★★★★ for apps without a browser |
-| iOS, iPadOS | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ in Safari 26 | `"wasm"` ★★★ (finished); `"metal"` ★★★★★ for apps without a browser |
-| Browsers, on any system | `"js"` ★–★★; `"wasm"` ★–★★ (started); `"webgpu"` ★★★★ where the browser has WebGPU | `"wasm"` ★★★ (finished); `"webgl2"` ★★★ and `"webgl"` ★★ where it has no WebGPU |
+| Windows | `"js"` ★–★★; `"wasm"` ★–★★; `"webgpu"` ★★★★ in Node.js (on Direct3D 12) and in browsers | `"cuda"` ★★★★★, `"rocm"` ★★★★★, `"directx"` ★★★★★, `"vulkan"` ★★★★★ |
+| Linux | `"js"` ★–★★; `"wasm"` ★–★★; `"webgpu"` ★★★★ in browsers that have WebGPU, and in Node.js on Vulkan (not tested yet) | `"cuda"` ★★★★★, `"rocm"` ★★★★★, `"vulkan"` ★★★★★ |
+| macOS | `"js"` ★–★★; `"wasm"` ★–★★; `"webgpu"` ★★★★ in Chrome and Edge, and in Safari 26 and Node.js on Metal (not tested yet) | `"metal"` ★★★★★ |
+| Android | `"js"` ★–★★; `"wasm"` ★–★★; `"webgpu"` ★★★★ in Chrome on Android 12 and later (not tested yet) | `"vulkan"` ★★★★★ for apps without a browser |
+| iOS, iPadOS | `"js"` ★–★★; `"wasm"` ★–★★; `"webgpu"` ★★★★ in Safari 26 (not tested yet) | `"metal"` ★★★★★ for apps without a browser |
+| Browsers, on any system | `"js"` ★–★★; `"wasm"` ★–★★; `"webgpu"` ★★★★ where the browser has WebGPU | `"webgl2"` ★★★ and `"webgl"` ★★ where it has no WebGPU |
 
 On phones and Macs, browsers already give GradWeaver a GPU: Chrome on Android and Safari 26 on iOS, iPadOS and macOS have WebGPU, which `"webgpu"` uses as it is. Apps that run JavaScript without a browser (React Native and the like) have no WebGPU of their own; for them the plan is each system's native GPU API, Vulkan on Android and Metal on Apple's systems, and `"wasm"` for the CPU everywhere (WebAssembly SIMD runs on ARM as on x86).
 
@@ -223,3 +223,11 @@ npm run bench          # training speed of each backend on fixed networks
 npm run bench:compare  # the same networks in GradWeaver, PyTorch, TensorFlow and TensorFlow.js
 npm run uninstall      # removes every file git does not track (node_modules, datasets, .venvs); asks first
 ```
+
+## Contributing
+
+How the code is organized, its conventions (bit-for-bit results on the CPU, every dtype, the files to update together) and what each folder holds are in [AGENTS.md](AGENTS.md), written for coding agents and as useful to people. The designs, with what was measured to decide them, are in [docs/plans/](docs/plans/), the finished ones in [docs/plans/done/](docs/plans/done/). The public API is declared in [src/index.d.ts](src/index.d.ts) and [src/types/](src/types/), which are its specification.
+
+## License
+
+MIT; see [LICENSE](LICENSE).

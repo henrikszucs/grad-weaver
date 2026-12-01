@@ -8,4 +8,4 @@ The answer is a number, or many numbers, such as the pixels of an image. The las
 | [image/denoising/](../image/denoising/) | noisy images | the clean pixels from a small network slid over the image, PSNR, a blur to beat |
 | [video/slow-motion/](../video/slow-motion/) | frames of a moving ball | the frame between two frames, two simple methods to beat |
 
-Run one with `npm run build`, then `node examples/<category>/<task>/main.mjs`, for example `node examples/regression/house-prices/main.mjs`. These tasks make up their data, so they need no download.
+Run one with `node examples/<category>/<task>/main.mjs`, for example `node examples/regression/house-prices/main.mjs`. These tasks make up their data, so they need no download.

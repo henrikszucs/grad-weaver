@@ -4,7 +4,7 @@
 // so this uses the loss for classes. Also shows how the text improves while it trains, and
 // what "temperature" does.
 //
-// Run it:  npm run build && node examples/nlp/text-generation/main.mjs
+// Run it:  node examples/nlp/text-generation/main.mjs
 //
 // The text is in this file. A longer text (a whole book, say) gives better results, with a
 // bigger network and longer training.

@@ -2,7 +2,7 @@
 // its weights that keep its accuracy (gw.precision.suggest), make that model (apply), fine-tune it
 // with them, and save it in a fraction of the bytes. Runs in Node.
 //
-// Run it:  npm run build && node examples/getting-started/08-smaller-models.mjs
+// Run it:  node examples/getting-started/08-smaller-models.mjs
 //
 // The data are made up here, from a seed, so every run prints the same.
 

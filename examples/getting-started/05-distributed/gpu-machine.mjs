@@ -3,7 +3,7 @@
 // this application opens the connection (here with the "ws" package, which is not a dependency
 // of GradWeaver: npm install ws) and decides who may connect.
 //
-// Run it:  npm run build && node examples/getting-started/05-distributed/gpu-machine.mjs
+// Run it:  node examples/getting-started/05-distributed/gpu-machine.mjs
 
 import { WebSocketServer } from "ws";
 import gw from "gradweaver";
