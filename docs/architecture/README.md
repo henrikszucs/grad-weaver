@@ -1,0 +1,104 @@
+# Architecture
+
+How GradWeaver is built, one document per part: Moved from AGENTS.md on 2026-12-01; AGENTS.md has the rules and the map, this the details. The code is the authority where they differ, and the header comment of each file says what it holds.
+
+- [core.md](core.md): dtypes, tensors, the graph and its op builder, ops and their reference kernels, master weights, composite ops, attention, scaled quantization, autodiff, random numbers, serialization
+- [compiler-and-runtime.md](compiler-and-runtime.md): the interpreter and compiled steps, rewrite rules, the fallback policy, devices with memory of their own, diagnostics
+- [cpu-backends.md](cpu-backends.md): the `"js"` and `"wasm"` backends, their kernels and threads
+- [webgpu.md](webgpu.md): the `"webgpu"` backend
+- [model.md](model.md): the model's graph, several resources, remote peers, precision plans, saving and loading, export to PyTorch, layers and default names
+- [api.md](api.md): the public namespaces, as implemented
+
+## Source layout
+
+Files are small and hold one concern each: mostly 50 to 200 lines, none above 250 (but the declarations in `src/types/`, one namespace per file), each starting with a comment that says what it holds. A module that grew into several became a folder of the same name, whose `index.js` is its surface: code outside the folder imports that `index.js`, files inside import their siblings. Some `index.js` files register things as they load (ops, reference kernels, backend kernels, dtypes); their import order is deliberate, not alphabetical, so keep it. Every module must also load on its own, which `tests/package.test.js` checks: a module that registers against ops (kernels, rewrite rules) imports the op definitions itself. Keep new code in this shape: a new family of ops, kernels, shaders, layers or metrics gets a file of its own next to its siblings, and a file that passes about 250 lines is split by its sections.
+
+```
+src/
+    index.js, index.d.ts   public entry, and the declarations (the spec)
+    types/                 the declarations of each namespace, one file each (shared.d.ts: shared types)
+    errors.js, version.js
+    build.js, dependency.js,
+    uninstall.js           tools: the build, npm run dependency, npm run uninstall
+    core/
+        dtype/             dtypes: registry.js (define, find, list), names.js (layouts in names such as int5),
+                           build.js (dtypes from definitions), promote.js, values.js (casting), builtin.js
+        packed/            codecs of packed dtypes: integer.js, float.js, table.js; packing.js (createPacked)
+        tensor.js, random.js, memory.js, naming.js
+        graph/             graph.js (Graph, SymbolicTensor, Variable), builder.js (the op builder), shape.js,
+                           batch.js; serialize.js with encoding.js and codebooks.js
+        compiler/          autodiff.js, fusion.js, placement.js, rewrite.js, diagnostics.js; program/: a graph
+                           as a program (build-program.js, program-builder.js, simplify.js: the exact
+                           simplifications, fold.js: constant folding, lower.js: composite ops lowered)
+        runtime/           interpreter.js (the reference), step.js (what a step needs and is fed)
+            executable/    index.js (Executable: compile, run, plan), sides.js (where work runs: device or host),
+                           coverage.js, notes.js, prepared-plans.js (per batch size), memory.js, steps.js,
+                           host-plan.js with host-memory.js (operands in a "wasm" memory, arrays after
+                           growth), device-plan.js, device-phases.js, device-run.js, in-place.js (an
+                           assignment made in the variable's buffer)
+            variables/     store.js (VariableStore), memory-store.js (MemoryVariableStore: in a "wasm" device's
+                           memory), device-store.js (DeviceVariableStore), local.js (withOwn), values.js
+                           (starting values)
+    ops/
+        registry.js, attributes.js, rewrites.js; define.js (gw.ops.define: ops of the user's own)
+        definitions/       one file per family of ops; composite/: the ops defined by a decomposition
+                           (softmax.js, normalize.js, layer-ops.js, matmul-transposed.js, max-grad.js,
+                           attention.js, attention-grad.js)
+        reference/         the reference kernels, one file per family, named as its definitions file;
+                           registry.js, util.js; index.js registers them all
+    backend/
+        registry.js        gw.backend: backends and resources
+        interface.js       the backend interface version; plugins.js: gw.backend.registerKernel
+        kernels.js         the kernel registry and kernel selection
+        js/                index.js (the backend), device.js, emit.js (the generated loops); kernels/:
+                           reference.js, reduce.js, matmul.js with blocks.js (the products' register
+                           blocks), conv.js with conv-blocks.js and kernel-gradient.js, softmax.js,
+                           normalize.js and max-grad.js with groups.js (walking a reduction's groups),
+                           attention.js with attention-heads.js (a head's loops), composite.js;
+                           threads/: pool.js (the worker threads of a device), start.js (starting
+                           them; how the calling thread waits), worker.js (what a worker runs),
+                           jobs.js (the work they share), run.js (when to use them)
+        wasm/              index.js (the backend), device.js (WasmDevice), memory.js (WasmMemory: the arena),
+                           threads.js (each thread's instances of the modules);
+                           assembler/ (WebAssembly text to bytes: parse.js, numbers.js, opcodes.js, encode.js,
+                           instructions.js, functions.js, module.js; index.js: assemble, compileModule);
+                           kernels/ (block-text.js: the blocks' shared text; product-text.js, products.js:
+                           the products; conv-text.js, kernel-gradient-text.js, conv.js: the convolutions;
+                           attention.js with attention-heads.js: attention; normalize.js with
+                           normalize-text.js and lanes-text.js: normalization; reduce.js with
+                           reduce-text.js: the reductions and max pooling's gradient)
+        webgpu/            index.js (the backend), gpu.js (finding WebGPU); device/ (WebGpuDevice, with
+                           buffers.js, commands.js, error-scopes.js, pipelines.js); dtypes/ (index.js, formats.js); wgsl/
+                           (shader.js, rounding.js, functions.js, indexing.js, elementwise.js: the emitter);
+                           shaders/ (one file per family of ops); kernels/ (index.js registers every kernel)
+        remote/            index.js (the "remote" backend: a device that stands for another instance's
+                           resource), channel.js (Channel), create-channel.js (createChannel), messages.js
+                           (the wire format), connection.js (the handshake, requests and their answers)
+    model/                 index.js (create, load), model.js (Model), fit.js (fit()'s epochs), queue.js (the
+                           order of calls), runner.js (steps, counters), replicas.js (making a model's
+                           replicas, dropping removed ones), replica.js (a resource's steps and variables),
+                           parallel.js (several resources), pass.js (a pass over a dataset), batches.js (a
+                           pass's batches), compile.js, feeds.js, checks.js, save.js, load.js, quantize.js
+        remote/            remote peers: remote-replica.js (a replica whose steps run on another instance),
+                           peer.js (offerResources: answering that instance), peer-replica.js (its replica here)
+        build/             the model's graph: index.js (buildModel), layers.js, forward.js (the passes through
+                           the layers), losses-metrics.js, finish.js (objective, gradients, optimizer update),
+                           split.js (the training step of several resources), saved.js (saveParts,
+                           rebuildModel), options.js, scope.js
+        file/              the model.gw format: format.js, writer.js, byte-reader.js, reader.js
+        pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
+                           helpers.js (Python), names.js, dtypes.js, safetensors.js
+    layers/                layer.js (Layer); core.js, conv.js, pooling.js, image.js, dropout.js,
+                           normalization.js, embedding.js (with PositionEmbedding), concatenate.js,
+                           add.js, attention.js (MultiHeadAttention), mask.js (PaddingMask)
+    metrics/               metric.js (Metric), accuracy.js, regression.js
+    optimizers/            optimizer.js (Optimizer), adam.js, adamw.js, settings.js (saving built-in optimizers)
+    data/                  dataset.js (Dataset), sample.js (a loaded sample's life), stack.js (batches)
+    losses/                index.js (Loss and the built-in losses), classes.js (class numbers as targets)
+    compiler/              index.js: gw.compiler (registerRewrite; the compiler itself is core/compiler/)
+    precision/             gw.precision: index.js (planOf, apply), tensors.js (a saved model's weights and layer
+                           outputs), plan.js (checking plans), edit.js (applying one to the saved graph),
+                           model.js (a model's parts and values; models made of edited forms), suggest.js with
+                           goal.js, candidates.js and search.js
+    initializers/, activations/, dtypes/
+```
