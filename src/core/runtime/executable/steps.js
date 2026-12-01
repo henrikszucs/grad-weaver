@@ -28,10 +28,11 @@ export function describe(unit, layer, kernel, dtype, computeDType = dtype) {
 
 // The step of a kernel that runs on the host: it calculates with ordinary numbers, and a result
 // of a narrow dtype is rounded afterwards. `scratch` is the record of its scratch memory, or null.
+// Returns nothing, or a Promise where the kernel returns one (a CPU device whose threads are
+// waited for asynchronously), which resolves once the result is in place.
 export function hostStep(run, inputs, output, scratch = null) {
     const { packed } = getDType(output.dtype);
-    return () => {
-        const result = run(inputs, output, scratch?.data);
+    const finish = (result) => {
         if (result !== output.data) {
             output.data.set(result);
         }
@@ -39,11 +40,20 @@ export function hostStep(run, inputs, output, scratch = null) {
             output.data.set(packed.quantize(output.data));
         }
     };
+    return () => {
+        const result = run(inputs, output, scratch?.data);
+        if (result instanceof Promise) {
+            return result.then(finish);
+        }
+        finish(result);
+        return undefined;
+    };
 }
 
 // The step of a generated kernel, which computes a fused group. It takes the data of its inputs'
 // and outputs' records when it runs: values from outside the step, passthrough results and
-// values assigned in place (in-place.js) have theirs only while the step runs.
+// values assigned in place (in-place.js) have theirs only while the step runs. Returns what the
+// kernel returns: nothing, or a Promise (see hostStep()).
 export function generatedStep(kernel, inputs, outputs) {
     const arrays = new Array(inputs.length);
     const results = new Array(outputs.length);
@@ -54,7 +64,7 @@ export function generatedStep(kernel, inputs, outputs) {
         for (let i = 0; i < outputs.length; i++) {
             results[i] = outputs[i].data;
         }
-        kernel.run(arrays, results);
+        return kernel.run(arrays, results);
     };
 }
 

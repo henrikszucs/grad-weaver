@@ -1,8 +1,10 @@
 // The CPU backends, "js" and "wasm", in a page, from the built bundle, on one thread and on
-// several: the workers start on the bundle, and the page's main thread, which may not block, spins
-// while they compute; "wasm" keeps everything in a WebAssembly memory, shared with the workers.
-// A model trains alike on all four. Leaves { ok, losses } or { skipped } or { error } in
-// window.outcome for tests/browser.test.js.
+// several: the workers start on the bundle, and the page's main thread, which may not block, waits
+// for them asynchronously (Atomics.waitAsync), so that a step returns a Promise and the page is
+// free while they compute; "wasm" keeps everything in a WebAssembly memory, shared with the
+// workers. A model trains alike on all four. Then, from the sources, that a step on threads lets
+// other work of the page run while it computes. Leaves { ok, losses } or { skipped } or { error }
+// in window.outcome for tests/browser.test.js.
 
 // A small model of Dense layers, large enough for the threads to share its products, trained on
 // made-up data: the training losses of each epoch.
@@ -33,6 +35,46 @@ async function train(gw, backend, threads) {
     return logs.map((log) => log.losses.train[0]);
 }
 
+// From the sources: a page's main thread waits for its threads asynchronously, and while a step
+// computes, other work of the page runs; the step's results are the interpreter's.
+async function checkFreeThread() {
+    const { waitsAsynchronously } = await import("/src/backend/js/threads/start.js");
+    if (!waitsAsynchronously()) {
+        throw new Error("A page's main thread does not wait for its threads asynchronously.");
+    }
+    const { "default": wasm } = await import("/src/backend/wasm/index.js");
+    const { Executable } = await import("/src/core/runtime/executable/index.js");
+    const { run } = await import("/src/core/runtime/interpreter.js");
+    const { createBuilder } = await import("/src/core/graph/builder.js");
+    const { Graph } = await import("/src/core/graph/graph.js");
+    const { Tensor, VALUES } = await import("/src/core/tensor.js");
+    const device = await wasm.createDevice({ "resource": "page", "options": { "threads": 3 } });
+    const graph = new Graph();
+    const ops = createBuilder(graph);
+    const fetch = ops.matmul(ops.input("a", [512, 512]), ops.input("b", [512, 512]));
+    const values = () => new Tensor(Array.from({ "length": 512 * 512 }, (_, i) => Math.sin(i)), [512, 512]);
+    const feeds = { "a": values(), "b": values() };
+    const executable = new Executable(graph, { "fetches": [fetch] }, { "backend": "wasm", device });
+    const events = [];
+    setTimeout(() => events.push("other work"), 0);
+    const running = executable.run({ feeds });
+    if (!(running instanceof Promise)) {
+        throw new Error("A step on threads does not return a Promise on a page's main thread.");
+    }
+    const [actual] = await running;
+    events.push("step done");
+    // A timer only runs where the step gave the thread back.
+    if (events.join(", ") !== "other work, step done") {
+        throw new Error(`The page's thread was not free while the step computed: ${events.join(", ")}.`);
+    }
+    const [expected] = run(graph, { feeds, "fetches": [fetch] });
+    if (!actual[VALUES].every((value, i) => Object.is(value, expected[VALUES][i]))) {
+        throw new Error("A step on threads gave other results than the interpreter.");
+    }
+    executable.dispose();
+    device.destroy();
+}
+
 window.outcome = (async () => {
     try {
         if (!(await fetch("/dist/gradweaver.mjs", { "method": "HEAD" })).ok) {
@@ -49,6 +91,7 @@ window.outcome = (async () => {
             }
         }
         document.getElementById("log").textContent = Object.entries(losses).map(([name, values]) => `${name}: ${values.join(", ")}`).join("\n");
+        await checkFreeThread();
         const [first, ...others] = Object.values(losses);
         return { "ok": others.every((values) => values.every((loss, epoch) => Object.is(loss, first[epoch]))), losses };
     } catch (error) {

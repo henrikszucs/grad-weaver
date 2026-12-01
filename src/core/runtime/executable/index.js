@@ -32,8 +32,10 @@ import { Sides } from "./sides.js";
  *
  * Devices come in two kinds:
  * - Devices whose memory is host memory ("js", "wasm"). Kernels run when they are called, and run()
- *   returns its results at once. They are the interpreter's results, value for value (see the
- *   note on NaN in compiler/program/index.js). See host-plan.js.
+ *   returns its results at once; where the device's threads are waited for asynchronously (a
+ *   browser page's main thread, see backend/js/threads/pool.js), run() returns a Promise, and
+ *   runs take turns. They are the interpreter's results, value for value (see the note on NaN in
+ *   compiler/program/index.js). See host-plan.js.
  * - Devices with memory of their own (a GPU). Each instruction runs on the device or on the
  *   host (compiler/placement.js). Kernels on the device only queue work, so run() returns a
  *   Promise. The step is cut into *phases*: a phase runs its host work, writes the values the
@@ -110,17 +112,19 @@ export class Executable {
     /**
      * Runs the step. See the interpreter's run() for the arguments and the result. On a
      * device with memory of its own, returns a Promise of the results, and `variables` must be
-     * a DeviceVariableStore (or a store made from one with withOwn()).
+     * a DeviceVariableStore (or a store made from one with withOwn()). On a CPU device whose
+     * threads are waited for asynchronously (`device.asynchronous`), returns a Promise too.
      */
     run({ feeds = {}, variables = null } = {}) {
         if (!this.#sides.hostMemory) {
             return inTurn(this.#device, (release) => this.#runOnDevice(feeds, variables, release));
         }
-        this.#requireLive();
-        this.#requireInputs(feeds);
-        const outside = outsideValues(this.#program, feeds, variables);
-        const plan = this.#plans.prepare(batchSize(this.#graph, feeds));
-        return runHostPlan(plan, this.#program, outside, variables, this.#device);
+        if (this.#device.asynchronous) {
+            // Its steps wait for the device's threads asynchronously, so other runs could start
+            // meanwhile: they take turns, since two runs of a plan share its buffers.
+            return inTurn(this.#device, () => this.#runOnHost(feeds, variables));
+        }
+        return this.#runOnHost(feeds, variables);
     }
 
     /**
@@ -136,6 +140,15 @@ export class Executable {
     dispose() {
         this.#plans.clear();
         this.#disposed = true;
+    }
+
+    // On a device whose memory is host memory: the results, or a Promise of them (see run()).
+    #runOnHost(feeds, variables) {
+        this.#requireLive();
+        this.#requireInputs(feeds);
+        const outside = outsideValues(this.#program, feeds, variables);
+        const plan = this.#plans.prepare(batchSize(this.#graph, feeds));
+        return runHostPlan(plan, this.#program, outside, variables, this.#device);
     }
 
     // On a device with memory of its own, once the step's turn has come (see inTurn()), which

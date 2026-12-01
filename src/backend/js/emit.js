@@ -136,7 +136,8 @@ defineJob("elementwise", {
  * - shapes: value index -> concrete shape
  * - device: the device it runs on; where it has a pool of threads, they share large groups
  * Returns { run(inputs, outputs), source }: `inputs` and `outputs` are arrays of typed arrays,
- * in the order of group.inputs and group.outputs.
+ * in the order of group.inputs and group.outputs. run() returns a Promise where the device's
+ * threads compute and are waited for asynchronously (threads/pool.js), and nothing otherwise.
  */
 export function emitElementwise(group, values, shapes, device = null) {
     const pool = device?.pool ?? null;
@@ -210,12 +211,14 @@ export function emitElementwise(group, values, shapes, device = null) {
             // operations of an element do: only single values are worth it.
             if (!inputs.every((input) => input.buffer instanceof SharedArrayBuffer || input.length === 1)) {
                 kernel(inputs, maps, outputs, 0, count);
-                return;
+                return undefined;
             }
             functions.set(key, kernel);
             job.inputs = inputs;
             job.outputs = outputs;
-            runJob(device, "elementwise", job, outputs[0]);
+            // A Promise where the threads are waited for asynchronously (threads/pool.js).
+            const done = runJob(device, "elementwise", job, outputs[0]);
+            return done instanceof Promise ? done : undefined;
         },
         source
     };

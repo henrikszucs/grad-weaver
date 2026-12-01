@@ -11,7 +11,9 @@ import { requireDeviceVariables } from "./steps.js";
 
 // Device -> the turn of the last step started on it. Steps on a device with memory of its own
 // take turns: a step that waits for the device between two phases must not let another step
-// change the variables it is reading. (On "js", a step runs from start to end without waiting.)
+// change the variables it is reading. So do steps on a CPU device whose threads are waited for
+// asynchronously (index.js run()); on any other CPU device, a step runs from start to end
+// without waiting.
 const turns = new WeakMap();
 
 // Device -> the last turn taken in a chain of turns on it (`turns`, or `tails` below).

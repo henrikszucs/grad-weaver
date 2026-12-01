@@ -27,7 +27,8 @@ export function inheritKernels(backend, from) {
  * instructions into one kernel (see core/compiler/fusion.js).
  * - canGenerate():                  false if this runtime cannot run generated code
  * - canEmit(instruction, program):  true if the generator has code for an instruction
- * - emit(group, values, shapes, device): returns { run(inputs, outputs), source }
+ * - emit(group, values, shapes, device): returns { run(inputs, outputs), source }; run() may
+ *                                   return a Promise, as a kernel's may (registerKernel())
  * - computeDType(dtype):            optional: the dtype generated code calculates a result of
  *                                   `dtype` in, if not `dtype` itself (for model.plan() and
  *                                   diagnostics)
@@ -74,7 +75,9 @@ function dtypeEntry(entry) {
  * - cost(node, device): estimated seconds per call; the lowest wins. Default 1.
  * - create(node, device): returns { run(inputs, output) }. `inputs` are { data, shape, dtype },
  *             `output` is the same with `data` being the buffer to write the result into.
- *             run() may return another array instead; the caller then copies it.
+ *             run() may return another array instead; the caller then copies it. On a CPU
+ *             device whose threads are waited for asynchronously (backend/js/threads/pool.js),
+ *             it may return a Promise of either, which the step waits for.
  */
 export function registerKernel(definition) {
     const { op, backend, name, version = 1, dtypes, requires = [], supports = null, cost = () => 1, create } = definition;

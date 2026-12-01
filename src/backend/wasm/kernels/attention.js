@@ -59,7 +59,7 @@ function create(node, device, gradient) {
         offsets, scratchBytes, "q": 0, "k": 0, "v": 0, "mask": 0, "o": 0, "g": 0, "out": 0, "scratch": 0, "memoryBytes": 0
     };
     return {
-        "scratch": device.threads * scratchBytes,
+        "scratch": device.slots * scratchBytes,
         "run": (inputs, output, scratch) => {
             [job.q, job.k, job.v, job.mask, job.o, job.g] = inputs.map((input) => input.data.byteOffset);
             job.out = output.data.byteOffset;

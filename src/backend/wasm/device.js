@@ -36,9 +36,20 @@ export class WasmDevice {
         this.#memory = new WasmMemory({ "shared": pool !== null });
     }
 
-    // The threads that compute the device's steps, the calling one included.
+    // The threads that compute the device's steps.
     get threads() {
         return this.pool?.threads ?? 1;
+    }
+
+    // The thread indices of its jobs, for scratch memory of each thread's own (see ThreadPool).
+    get slots() {
+        return this.pool?.slots ?? 1;
+    }
+
+    // True if its steps return Promises: its pool's workers compute, and the calling thread waits
+    // for them asynchronously (see backend/js/threads/pool.js).
+    get asynchronous() {
+        return this.pool?.asynchronous ?? false;
     }
 
     // False once the resource was removed.
@@ -135,7 +146,7 @@ export class WasmDevice {
         this.#instances.clear();
         removeInstances(this.#keys.values());
         this.#keys.clear();
-        this.pool?.destroy();
+        this.pool?.destroy(new ResourceLostError(this.#resource, "it was removed"));
         this.pool = null;
     }
 

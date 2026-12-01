@@ -8,15 +8,17 @@ import { JOBS } from "./jobs.js";
 export const THREAD_WORK = 2 ** 20;
 
 /**
- * Runs a job of `kind` for a kernel of `device`, writing into `output`, and returns `output`.
- * Threads take float32 and float64 results, the dtypes of training.
+ * Runs a job of `kind` for a kernel of `device`, writing into `output`, and returns `output`; or,
+ * where the device's pool waits for its threads asynchronously (pool.js), a Promise of it, which
+ * the kernel returns, and the step waits for. Threads take float32 and float64 results, the
+ * dtypes of training.
  */
 export function runJob(device, kind, job, output) {
     const pool = device?.pool ?? null;
     if (pool !== null && (output instanceof Float32Array || output instanceof Float64Array) && JOBS[kind].work(job) >= THREAD_WORK) {
-        pool.run(kind, job, output);
-    } else {
-        JOBS[kind].run(job, 0, JOBS[kind].units(job), 0);
+        const done = pool.run(kind, job, output);
+        return done === undefined ? output : done.then(() => output);
     }
+    JOBS[kind].run(job, 0, JOBS[kind].units(job), 0);
     return output;
 }

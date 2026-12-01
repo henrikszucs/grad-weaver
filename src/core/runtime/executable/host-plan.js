@@ -1,6 +1,8 @@
 // The plan and the run of a step on a device whose memory is host memory ("js", "wasm"). Kernels
-// run when they are called, so a run returns its results at once. They are the interpreter's
-// results, value for value (see the note on NaN in compiler/program/index.js).
+// run when they are called, so a run returns its results at once; on a device whose threads are
+// waited for asynchronously (backend/js/threads/pool.js), a kernel that shares its work with them
+// returns a Promise, and so does the run. They are the interpreter's results, value for value (see
+// the note on NaN in compiler/program/index.js).
 //
 // The device allocates the plan's buffers and makes the typed arrays over them (arrayOf()). A
 // device whose memory grows ("wasm") has a `generation`, raised whenever the arrays over its
@@ -137,15 +139,44 @@ export function outsideValues(program, feeds, variables) {
 }
 
 // Runs a prepared plan on `device` with the data from outside the step (see outsideValues()).
-// Returns one new Tensor per fetch, and gives the assigned variables their new values.
+// Returns one new Tensor per fetch, and gives the assigned variables their new values. Where a
+// step returns a Promise (a CPU device whose threads are waited for asynchronously), the steps
+// after it wait for it, and the run returns a Promise of the results.
 export function runHostPlan(plan, program, outside, variables, device) {
     takeExternal(plan, outside, device);
+    let pending;
+    try {
+        pending = runSteps(plan.steps, 0);
+    } catch (error) {
+        letGo(plan);
+        throw error;
+    }
+    if (pending === null) {
+        return finishHostPlan(plan, program, variables);
+    }
+    return pending.then(() => finishHostPlan(plan, program, variables), (error) => {
+        letGo(plan);
+        throw error;
+    });
+}
+
+// Runs steps from `from` on, at once until one returns a Promise; then null, or a Promise of the
+// rest, run after it.
+function runSteps(steps, from) {
+    for (let index = from; index < steps.length; index++) {
+        const pending = steps[index]();
+        if (pending !== undefined) {
+            return pending.then(() => runSteps(steps, index + 1));
+        }
+    }
+    return null;
+}
+
+// A run's results and its variables' new values, once its steps are done.
+function finishHostPlan(plan, program, variables) {
     let results;
     let updates;
     try {
-        for (const step of plan.steps) {
-            step();
-        }
         // Results are copied out: the buffers they are in are used again by the next run.
         results = program.fetches.map((index) => {
             const { data, shape, dtype } = plan.data[index];
@@ -155,15 +186,19 @@ export function runHostPlan(plan, program, outside, variables, device) {
         // another variable's current data.
         updates = program.assigns.map(({ variable, value }) => [variable, plan.data[value].data.slice()]);
     } finally {
-        // The plan does not hold on to what was fed.
-        for (const record of plan.data) {
-            if (!record.owned) {
-                record.data = record.constant;
-            }
-        }
+        letGo(plan);
     }
     for (const [variable, data] of updates) {
         variables.set(variable, data);
     }
     return results;
+}
+
+// The plan does not hold on to what was fed.
+function letGo(plan) {
+    for (const record of plan.data) {
+        if (!record.owned) {
+            record.data = record.constant;
+        }
+    }
 }
