@@ -54,19 +54,20 @@ export async function resourcesOf(given, what) {
         throw new TypeError(`${what}: "resources" must be a non-empty array of resource ids.`);
     }
     resources.forEach((id) => getResource(id));
-    if (resources.length > 1) {
-        throw notYet("Training on several resources");
+    if (new Set(resources).size !== resources.length) {
+        throw new TypeError(`${what}: "resources" names a resource twice.`);
     }
     return [...resources];
 }
 
 /**
  * Compiles the steps of a model (`built`, what model/build makes) with the checked compile
- * options: train (only with an optimizer), evaluate, predict and metrics, and with master
- * weights evaluateMaster and predictMaster. `target` is where they run: { resource (its id),
- * backend, device }. Returns step name -> Executable.
+ * options: those of `names` that the model has, of train (only with an optimizer), gradients
+ * and update (its split training step, on several resources), evaluate, predict and metrics,
+ * and with master weights evaluateMaster and predictMaster. `target` is where they run:
+ * { resource (its id), backend, device }. Returns step name -> Executable.
  */
-export function compileSteps(built, { resource, backend, device }, compile) {
+export function compileSteps(built, { resource, backend, device }, compile, names) {
     const options = {
         backend,
         device,
@@ -78,15 +79,20 @@ export function compileSteps(built, { resource, backend, device }, compile) {
     };
     const { graph } = built;
     // A model without an optimizer (loaded from a file that holds none) has no training step.
-    const steps = { "evaluate": built.evaluate, "predict": built.predict, "metrics": { "fetches": built.metricResults } };
+    const all = { "evaluate": built.evaluate, "predict": built.predict, "metrics": { "fetches": built.metricResults } };
     if (built.train) {
-        steps.train = built.train;
+        all.train = built.train;
+    }
+    if (built.split) {
+        all.gradients = built.split.gradients;
+        all.update = built.split.update;
     }
     if (built.master) {
         // With master weights: the same evaluation and prediction with the masters themselves.
-        steps.evaluateMaster = built.master.evaluate;
-        steps.predictMaster = built.master.predict;
+        all.evaluateMaster = built.master.evaluate;
+        all.predictMaster = built.master.predict;
     }
+    const steps = Object.fromEntries(Object.entries(all).filter(([name]) => names.includes(name)));
     // Every step is compiled, so that a CompileError lists the problems of all of them.
     const compiled = {};
     const errors = new Map();

@@ -1,0 +1,108 @@
+// One resource of a model (runner.js): its device, the model's variables there, and the steps
+// compiled for it. A model on one resource has one replica; on several (data parallelism,
+// parallel.js), one per resource, the first of which, the primary, holds the weights that count:
+// it alone runs the update and predictions, and gives the others the weights.
+
+import { getResource } from "../backend/registry.js";
+import { DeviceVariableStore, MemoryVariableStore, VariableStore } from "../core/runtime/variables/index.js";
+import { Tensor } from "../core/tensor.js";
+import { ResourceLostError } from "../errors.js";
+import { RANDOM_STEP } from "./build/index.js";
+import { compileSteps } from "./compile.js";
+
+// The steps of a model on one resource, of the primary of several, and of the others.
+export const STEPS = {
+    "single": ["train", "evaluate", "evaluateMaster", "predict", "predictMaster", "metrics"],
+    "primary": ["gradients", "update", "evaluate", "evaluateMaster", "predict", "predictMaster", "metrics"],
+    "other": ["gradients", "evaluate", "evaluateMaster"]
+};
+
+export class Replica {
+    #built;
+    // The resource's id, and its device as it was when the model was created.
+    resource;
+    device;
+    variables;
+    // Step name -> Executable.
+    #steps;
+
+    /**
+     * Compiles the steps `names` (see STEPS) of `built` on `resource`, which throws a
+     * CompileError if one cannot be compiled, and makes the variable store: of every variable, or
+     * of those named in `variables`.
+     */
+    constructor(built, resource, compile, names, variables = undefined) {
+        this.#built = built;
+        this.resource = resource;
+        const { backend, device } = getResource(resource);
+        this.device = device;
+        // On a GPU, weights and optimizer state stay in the device's memory between steps; on
+        // "wasm", in its WebAssembly memory.
+        const { graph } = built;
+        if (device.hostMemory === false) {
+            this.variables = new DeviceVariableStore(graph, device, variables);
+        } else {
+            this.variables = device.holdsVariables ? new MemoryVariableStore(graph, device, variables) : new VariableStore(graph, variables);
+        }
+        try {
+            this.#steps = compileSteps(built, { resource, backend, device }, compile, names);
+        } catch (error) {
+            this.variables.dispose();
+            throw error;
+        }
+    }
+
+    // True if the device has memory of its own (a GPU), whose steps run asynchronously.
+    get onDevice() {
+        return this.device.hostMemory === false;
+    }
+
+    // What the compiler noted about every step (see core/compiler/diagnostics.js).
+    get notes() {
+        return Object.values(this.#steps).flatMap((step) => step.notes);
+    }
+
+    // True if the step `name` was compiled here.
+    has(name) {
+        return Object.hasOwn(this.#steps, name);
+    }
+
+    // The plan of the step `name` for a batch size.
+    plan(name, batch) {
+        return this.#steps[name].plan(batch);
+    }
+
+    // Fails once the resource was removed: its memory went with it.
+    requireResource() {
+        if (this.device.alive === false) {
+            throw new ResourceLostError(this.resource, "it was removed");
+        }
+    }
+
+    /**
+     * Runs the step `name` with { feeds, variables }. Where the step is fed (a step on a batch)
+     * and the graph draws random numbers (Dropout), `randomStep` is fed to them. Resolves to the
+     * step's results. Checked before every step: the resource can be removed from a callback of
+     * fit(), and its memory goes with it.
+     */
+    async run(name, options, randomStep) {
+        this.requireResource();
+        const executable = this.#steps[name];
+        if (options.feeds === undefined || !this.#built.graph.inputs.has(RANDOM_STEP)) {
+            return executable.run(options);
+        }
+        const step = new Tensor([randomStep % 2 ** 32], [], { "dtype": "uint32" });
+        try {
+            return await executable.run({ ...options, "feeds": { ...options.feeds, [RANDOM_STEP]: step } });
+        } finally {
+            step.dispose();
+        }
+    }
+
+    // Frees the compiled steps and the variables. The replica cannot be used afterwards.
+    dispose() {
+        Object.values(this.#steps).forEach((step) => step.dispose());
+        this.variables.dispose();
+        this.variables = null;
+    }
+}

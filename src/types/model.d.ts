@@ -50,7 +50,19 @@ export namespace model {
     export interface ModelOptions extends TrainingOptions {
         inputs: layers.Layer[];
         outputs: layers.Source[];
-        /** Resource ids; the first is the primary. Default: a "js" resource, added if needed. */
+        /**
+         * Resource ids; the first is the primary. Default: a "js" resource, added if needed.
+         * Several resources share the work (data parallelism): each batch is split into shares,
+         * as equal as can be, and each resource computes its share's gradients; they are
+         * averaged, weighted by the shares' sizes, the primary alone updates the weights and
+         * gives them to the others, so all hold the same ones. The resources may have different
+         * backends (a GPU and the CPU). Results differ from one resource's only by the order of
+         * additions, and where something depends on a batch as a whole: BatchNormalization's
+         * statistics are a share's, and Dropout draws a share's own numbers. A metric's
+         * accumulators are added up over the resources. predict() runs on the primary;
+         * evaluate() splits its batches too. Saving, plan() and diagnostics() work as on one
+         * resource (the latter two per resource).
+         */
         resources?: string[];
         compile?: CompileOptions;
     }
@@ -62,6 +74,7 @@ export namespace model {
      * predicts and evaluates.
      */
     export interface LoadOptions extends Partial<TrainingOptions> {
+        /** As for create(); a checkpoint resumes on any number of resources. */
         resources?: string[];
         compile?: CompileOptions;
     }

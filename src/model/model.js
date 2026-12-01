@@ -33,7 +33,7 @@ export class Model {
         }
         this.#built = built;
         this.#resources = resources;
-        const runner = new Runner(built, resources[0], compile);
+        const runner = new Runner(built, resources, compile);
         this.#runner = runner;
         this.#queue = new CallQueue({ "check": () => runner.requireResource(), "free": () => runner.dispose() });
     }
@@ -53,7 +53,7 @@ export class Model {
      */
     fit(dataset, options = {}) {
         return this.#queue.enqueue(async () => {
-            if (!this.#built.train) {
+            if (!this.#built.train && !this.#built.split) {
                 throw new Error("This model cannot train: it was loaded without an optimizer, and its file holds none (an optimizer class of your own, or a learning rate given as a function, cannot be saved). Pass one: gw.model.load(source, { optimizer }).");
             }
             const { epochs, validationData, signal } = requireObject(options, "The options of fit()");
@@ -184,7 +184,11 @@ export class Model {
      *   file and every weight of the file to be in this model; false copies those that match.
      */
     loadWeights(source, options = {}) {
-        return this.#queue.enqueue(() => loadWeights(this.#built, this.#runner.variables, source, options));
+        return this.#queue.enqueue(async () => {
+            await loadWeights(this.#built, this.#runner.variables, source, options);
+            // On several resources, the others get the weights before the next step.
+            this.#runner.weightsChanged();
+        });
     }
 
     /**
@@ -199,10 +203,11 @@ export class Model {
             throw new Error("This model has been disposed.");
         }
         requireResourceId(resourceId, "plan", " The memory it shows is for the batch size of the last training step.");
-        if (resourceId !== undefined && !this.#resources.includes(resourceId)) {
-            throw new Error(`This model does not run on resource "${resourceId}". Its resources: ${this.#resources.join(", ")}.`);
+        const resource = resourceId ?? this.#resources[0];
+        if (!this.#resources.includes(resource)) {
+            throw new Error(`This model does not run on resource "${resource}". Its resources: ${this.#resources.join(", ")}.`);
         }
-        return this.#runner.plan();
+        return this.#runner.plan(resource);
     }
 
     /**
@@ -222,7 +227,7 @@ export class Model {
         if (!this.#resources.includes(resource)) {
             throw new Error(`This model does not run on resource "${resource}". Its resources: ${this.#resources.join(", ")}.`);
         }
-        return summarize(this.#runner.notes, resource, this.#built.masterVariables);
+        return summarize(this.#runner.notesOf(resource), resource, this.#built.masterVariables);
     }
 
     /**

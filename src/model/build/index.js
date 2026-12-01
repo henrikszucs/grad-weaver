@@ -46,13 +46,14 @@ export { rebuildModel, saveParts } from "./saved.js";
 
 /**
  * Builds the graph of a model. Returns everything the model needs to run its steps (see
- * finishModel()), and `release`.
+ * finishModel()), and `release`. With `parallel` (several resources), its training step is
+ * split into a gradient step and an update step (split.js).
  *
  * A layer object belongs to one model at a time: its variables live in that model's graph.
  * `release()` gives the layers back, so that they can be used for another model; the model
  * calls it when it is disposed. If building fails, the layers are given back at once.
  */
-export function buildModel(options) {
+export function buildModel(options, { parallel = false } = {}) {
     const checked = checkOptions(options);
     // The layers this call has taken.
     const taken = [];
@@ -63,7 +64,7 @@ export function buildModel(options) {
         taken.length = 0;
     };
     try {
-        return { ...build(checked, taken), release };
+        return { ...build(checked, taken, parallel), release };
     } catch (error) {
         release();
         throw error;
@@ -71,8 +72,9 @@ export function buildModel(options) {
 }
 
 // Makes the parts of a new model (see above) from the checked options of model.create(), and
-// finishes its graph. The layers it builds are added to `taken`.
-function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, taken) {
+// finishes its graph (with its training step split for several resources: `parallel`). The layers
+// it builds are added to `taken`.
+function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, taken, parallel) {
     const graph = new Graph();
     const ops = createBuilder(graph);
 
@@ -124,5 +126,5 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
         "losses": emitLosses(graph, ops, losses, targets, passes),
         "metrics": emitMetrics(graph, ops, metrics, targets, passes)
     };
-    return finishModel(graph, ops, parts, optimizer);
+    return finishModel(graph, ops, parts, optimizer, { parallel });
 }

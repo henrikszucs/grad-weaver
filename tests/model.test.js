@@ -541,16 +541,6 @@ test("what is not implemented yet says so", async () => {
     assert.throws(() => new gw.backend.Channel({}), /not implemented yet/);
     await model.dispose();
 
-    const two = new Input({ "shape": [1] });
-    await gw.backend.addResource({ "id": "first", "backend": "js" });
-    await gw.backend.addResource({ "id": "second", "backend": "js" });
-    await assert.rejects(gw.model.create({
-        "inputs": [two],
-        "outputs": [new Dense({ "units": 1 }).connect(two)],
-        "losses": [new gw.losses.MeanSquaredError()],
-        "optimizer": new gw.optimizers.Adam(),
-        "resources": ["first", "second"]
-    }), /several resources is not implemented yet/);
     const three = new Input({ "shape": [1] });
     await assert.rejects(gw.model.create({
         "inputs": [three],
@@ -559,8 +549,6 @@ test("what is not implemented yet says so", async () => {
         "optimizer": new gw.optimizers.Adam(),
         "compile": { "precision": "float16" }
     }), /compile option "precision" is not implemented yet/);
-    await gw.backend.removeResource("first");
-    await gw.backend.removeResource("second");
 });
 
 test("backend resources", async () => {

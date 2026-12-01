@@ -1,6 +1,6 @@
-// Mock-up: everything up to the last part works today, but the last part (two GPUs, the "cuda"
-// backend and its "device" option) is not implemented yet, and the dataset holds no samples, so
-// the file does not run as it is.
+// Mock-up: everything up to the last part works today. The last part trains on two resources,
+// which works too, but on the "cuda" backend and with its "device" option, which are not
+// implemented yet; and the dataset holds no samples, so the file does not run as it is.
 //
 // Use the fastest backend that is available, train on two GPUs, look at what the compiler
 // chose, stop training early, and handle device errors.

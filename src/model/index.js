@@ -29,7 +29,7 @@ export async function create(options) {
     requireObject(options, "The options of model.create()");
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.create()");
-    const built = buildModel(options);
+    const built = buildModel(options, { "parallel": resources.length > 1 });
     try {
         return new Model(built, resources, compile);
     } catch (error) {
@@ -57,6 +57,7 @@ export async function create(options) {
 export async function load(source, options = {}) {
     requireObject(options, "The options of model.load()");
     const compile = checkCompile(options.compile);
-    const built = await readModel(source, options);
-    return new Model(built, await resourcesOf(options.resources, "model.load()"), compile);
+    const resources = await resourcesOf(options.resources, "model.load()");
+    const built = await readModel(source, options, { "parallel": resources.length > 1 });
+    return new Model(built, resources, compile);
 }

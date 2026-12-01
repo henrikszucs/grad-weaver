@@ -101,7 +101,7 @@ function checkDescription(data, model) {
  * - losses, lossWeights, metrics: replace the saved ones (checked already, see checkLoadOptions)
  * - optimizer: the optimizer to train with, or null for a model that only predicts and evaluates
  */
-export function rebuildModel({ graph: data, model }, { losses, lossWeights, metrics, optimizer = null } = {}) {
+export function rebuildModel({ graph: data, model }, { losses, lossWeights, metrics, optimizer = null } = {}, { parallel = false } = {}) {
     const { inputNames, targetNames, outputs, savedLosses, savedMetrics } = checkDescription(data, model);
 
     // Only the nodes that are used: replaced losses and metrics are left out, together with
@@ -178,5 +178,5 @@ export function rebuildModel({ graph: data, model }, { losses, lossWeights, metr
             : emitMetrics(graph, ops, metrics, targets, passes)
     };
     // A loaded model has no layer objects to give back.
-    return { ...finishModel(graph, ops, parts, optimizer), "release": () => {} };
+    return { ...finishModel(graph, ops, parts, optimizer, { parallel }), "release": () => {} };
 }
