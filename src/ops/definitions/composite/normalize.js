@@ -3,7 +3,7 @@
 // the last two share.
 
 import { getDType } from "../../../core/dtype/index.js";
-import { broadcastShapes, formatShape, normalizeAxes, sameShape } from "../../../core/graph/shape.js";
+import { broadcastsTo, formatShape, normalizeAxes, sameShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
 import { reducedShape } from "../reduce.js";
 import { keepReduced, real, reducedCount, unbroadcast } from "../rules.js";
@@ -39,13 +39,7 @@ function requireNativeFloat(dtype, op) {
 
 // Something of the shape of x, or that broadcasts to it.
 function requireBroadcast(op, name, shape, x) {
-    let fits;
-    try {
-        fits = sameShape(broadcastShapes(x, shape), x);
-    } catch {
-        fits = false;
-    }
-    if (!fits) {
+    if (!broadcastsTo(shape, x)) {
         throw new RangeError(`${op}: the ${name}, ${formatShape(shape)}, does not broadcast to the shape of x, ${formatShape(x)}.`);
     }
 }

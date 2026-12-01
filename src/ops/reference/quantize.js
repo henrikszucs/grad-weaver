@@ -1,7 +1,7 @@
 // Reference kernel of quantize (ops/definitions/quantize.js), the one primitive op of scaled
 // quantization.
 
-import { getDType, promote } from "../../core/dtype/index.js";
+import { getDType, integerRange, promote } from "../../core/dtype/index.js";
 import { roundHalfEven } from "../../core/packed/index.js";
 import { allocate, defineReferenceKernel } from "./registry.js";
 import { broadcastMap } from "./util.js";
@@ -11,9 +11,7 @@ import { broadcastMap } from "./util.js";
 // even one, as packed integers round) and saturated to the codes' dtype; NaN gives 0.
 defineReferenceKernel("quantize", ([x, scale], { dtype }, output) => {
     const quotient = castRounding(promote(x.dtype, scale.dtype));
-    const { bits, signed } = getDType(dtype);
-    const smallest = signed ? -(2 ** (bits - 1)) : 0;
-    const largest = signed ? 2 ** (bits - 1) - 1 : 2 ** bits - 1;
+    const { smallest, largest } = integerRange(dtype);
     const result = allocate(output);
     const mapX = broadcastMap(x.shape, output.shape);
     const mapScale = broadcastMap(scale.shape, output.shape);

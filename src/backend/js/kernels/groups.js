@@ -35,14 +35,6 @@ export function forEachRow(shape, visit, from = 0, to = sizeOf(shape)) {
     }
 }
 
-// The steps that broadcast a tensor of shape `shape` to `resultShape`: 0 along the dimensions
-// it is repeated along.
-export function broadcastSteps(shape, resultShape) {
-    const strides = stridesOf(shape);
-    const lead = resultShape.length - shape.length;
-    return resultShape.map((_, dimension) => (dimension < lead || shape[dimension - lead] === 1 ? 0 : strides[dimension - lead]));
-}
-
 // The groups of a reduction over `axes`: their number, how many elements each has, and where
 // each element's group is (numbered in row-major order of the axes that are kept).
 export function groupsOf(shape, axes) {

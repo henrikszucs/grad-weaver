@@ -27,4 +27,4 @@
 // - fetches:      [value index]
 // - assigns:      [{ variable, value: value index }]
 
-export { buildProgram } from "./build-program.js";
+export { buildProgram, usedInstructions } from "./build-program.js";

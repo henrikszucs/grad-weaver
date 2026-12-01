@@ -46,7 +46,7 @@ npm run uninstall   # removes every file git does not track (node_modules, datas
 
 - Strings use double quotes (`"`), in JavaScript and TypeScript; template literals only when they interpolate (`${...}`); never single quotes.
 - Indent with 4 spaces, never tabs: JS, TS, JSON, and code examples in Markdown.
-- `npm run lint` enforces both for `.js`, `.mjs` and `.cjs` files (`switch` cases one level in), and that no variable or import goes unused (`no-unused-vars`; arguments may: kernels and callbacks take fixed lists). TypeScript, JSON and Markdown are not linted: follow the rules there by hand.
+- `npm run lint` enforces both for `.js`, `.mjs` and `.cjs` files (`switch` cases one level in), that no variable or import goes unused (`no-unused-vars`; arguments may: kernels and callbacks take fixed lists), and that no name is used without its import (`no-undef`; the platform globals the code uses are listed in `eslint.config.mjs`). TypeScript, JSON and Markdown are not linted: follow the rules there by hand.
 
 ### Build
 

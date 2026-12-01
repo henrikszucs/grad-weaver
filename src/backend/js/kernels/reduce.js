@@ -6,7 +6,7 @@
 // which the device's threads share when it has several. The results are bit for bit the
 // reference's.
 
-import { getDType } from "../../../core/dtype/index.js";
+import { getDType, integerRange } from "../../../core/dtype/index.js";
 import { normalizeAxes } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
@@ -17,8 +17,8 @@ import { forEachRow, groupsOf, splitOf } from "./groups.js";
 
 // The dtype's smallest value, where reduceMax starts, which is also the result of a group of none.
 function smallestOf(dtype) {
-    const { kind, bits, signed } = getDType(dtype);
-    return kind === "float" ? -Infinity : (kind === "int" && signed ? -(2 ** (bits - 1)) : 0);
+    const { kind } = getDType(dtype);
+    return kind === "float" ? -Infinity : (kind === "int" ? integerRange(dtype).smallest : 0);
 }
 
 /**

@@ -5,8 +5,8 @@
 // scratch memory of its own, which the kernel asks the plan for.
 
 import "../../../ops/definitions/index.js";
-import { gradientSizes } from "../../../ops/definitions/composite/attention-grad.js";
-import { stridesOf } from "../../../ops/reference/util.js";
+import { gradientSizes } from "../../../ops/definitions/composite/attention.js";
+import { broadcastSteps } from "../../../ops/reference/util.js";
 import { defineJob } from "../../js/threads/jobs.js";
 import { runJob } from "../../js/threads/run.js";
 import { registerKernel } from "../../kernels.js";
@@ -32,9 +32,7 @@ for (const [kind, gradient] of [["wasm.attention", false], ["wasm.attentionGrad"
 // The mask's strides along the scores [batch, heads, steps, positions], to which it broadcasts: 0
 // along an axis it has not, or has once.
 function maskStrides(shape) {
-    const strides = stridesOf(shape);
-    const lead = 4 - shape.length;
-    return [0, 1, 2, 3].map((axis) => (axis < lead || shape[axis - lead] === 1 ? 0 : strides[axis - lead]));
+    return broadcastSteps(shape, [0, 0, 0, 0]);
 }
 
 // A kernel of attention (`gradient` false) or attentionGrad.

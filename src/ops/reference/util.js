@@ -47,14 +47,19 @@ export function offsetMap(shape, steps) {
     return map;
 }
 
+// The steps that broadcast a tensor of shape `shape` to `resultShape`: its strides, and 0 along
+// the dimensions it is repeated along (those it has not, or has once).
+export function broadcastSteps(shape, resultShape) {
+    const strides = stridesOf(shape);
+    const lead = resultShape.length - shape.length;
+    return resultShape.map((_, dimension) => (dimension < lead || shape[dimension - lead] === 1 ? 0 : strides[dimension - lead]));
+}
+
 // For each element of the broadcast result, the offset of the input element it comes from.
 // Returns null when the shapes are equal and no mapping is needed.
 export function broadcastMap(shape, resultShape) {
     if (sameShape(shape, resultShape)) {
         return null;
     }
-    const strides = stridesOf(shape);
-    const lead = resultShape.length - shape.length;
-    const steps = resultShape.map((_, d) => (d < lead || shape[d - lead] === 1 ? 0 : strides[d - lead]));
-    return offsetMap(resultShape, steps);
+    return offsetMap(resultShape, broadcastSteps(shape, resultShape));
 }

@@ -2,10 +2,7 @@
 // backend cannot run the op itself, or where its inputs are all constants, so that it folds.
 // The interpreter runs the decomposition too, so lowering changes no result.
 
-import { sameDType } from "../../dtype/index.js";
-import { createBuilder } from "../../graph/builder.js";
-import { Graph } from "../../graph/graph.js";
-import { formatShape, sameShape } from "../../graph/shape.js";
+import { buildDecomposition } from "../../graph/decomposition.js";
 
 /**
  * Adds a composite op to `program` as its decomposition: built on placeholders that stand for
@@ -15,14 +12,7 @@ import { formatShape, sameShape } from "../../graph/shape.js";
  * that holds the op's result.
  */
 export function lowerComposite(program, definition, attrs, inputs, output, scope, add) {
-    const scratch = new Graph();
-    const ops = createBuilder(scratch);
-    const placeholders = inputs.map((index, position) => ops.input(`input${position}`, [...program.values[index].shape], program.values[index].dtype));
-    const produced = definition.decompose(ops, placeholders, attrs);
-    const result = Array.isArray(produced) ? produced[0] : produced;
-    if (!sameShape(result.shape, output.shape) || !sameDType(result.dtype, output.dtype)) {
-        throw new Error(`The decomposition of op "${definition.name}" gives ${formatShape(result.shape)} of ${result.dtype}, but the op ${formatShape(output.shape)} of ${output.dtype}.`);
-    }
+    const { "graph": scratch, placeholders, result } = buildDecomposition(definition, inputs.map((index) => program.values[index]), attrs, output);
     const local = new Map(placeholders.map((placeholder, position) => [placeholder, inputs[position]]));
     for (const inner of scratch.nodes) {
         const [value] = inner.outputs;

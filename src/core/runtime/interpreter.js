@@ -7,10 +7,10 @@
 
 import { getReferenceKernel, hasReferenceKernel } from "../../ops/reference/index.js";
 import { getOp, requireCurrentVersion } from "../../ops/registry.js";
-import { getDType, sameDType } from "../dtype/index.js";
-import { createBuilder } from "../graph/builder.js";
-import { Graph, SymbolicTensor } from "../graph/graph.js";
-import { formatShape, resolveShape, sameShape } from "../graph/shape.js";
+import { getDType } from "../dtype/index.js";
+import { buildDecomposition } from "../graph/decomposition.js";
+import { SymbolicTensor } from "../graph/graph.js";
+import { resolveShape } from "../graph/shape.js";
 import { Tensor } from "../tensor.js";
 import { assignNodes, batchSize, feedValue, neededNodes, requireVariables } from "./step.js";
 
@@ -112,22 +112,14 @@ function compute(node, inputs, batch) {
 
 // A composite op: the value of its decomposition, built for the inputs' real shapes and run
 // node by node (a decomposition may use composite ops too). It must give the op's shape and
-// dtype, as lowering checks too (core/compiler/program/lower.js).
+// dtype (graph/decomposition.js).
 function decomposed(node, inputs) {
     const definition = getOp(node.op, node.version);
     if (!definition.decompose) {
         throw new Error(`Op "${node.op}" has no reference kernel and no decomposition.`);
     }
-    const graph = new Graph();
-    const ops = createBuilder(graph);
-    const placeholders = inputs.map((input, index) => ops.input(`input${index}`, [...input.shape], input.dtype));
-    const produced = definition.decompose(ops, placeholders, node.attrs);
-    const result = Array.isArray(produced) ? produced[0] : produced;
     const shape = definition.shape(inputs.map((input) => input.shape), node.attrs);
-    const { dtype } = node.outputs[0];
-    if (!sameShape(result.shape, shape) || !sameDType(result.dtype, dtype)) {
-        throw new Error(`The decomposition of op "${node.op}" gives ${formatShape(result.shape)} of ${result.dtype}, but the op ${formatShape(shape)} of ${dtype}.`);
-    }
+    const { graph, placeholders, result } = buildDecomposition(definition, inputs, node.attrs, { shape, "dtype": node.outputs[0].dtype });
     const values = new Map(placeholders.map((placeholder, index) => [placeholder, inputs[index]]));
     for (const inner of graph.nodes) {
         const [value] = inner.outputs;

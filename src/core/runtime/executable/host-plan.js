@@ -10,14 +10,13 @@
 // kernels need their operands in its memory, constants, inputs and variables are copied in
 // (host-memory.js).
 
-import { computeDType, selectKernel } from "../../../backend/kernels.js";
 import { getDType } from "../../dtype/index.js";
 import { resolveShape, sizeOf } from "../../graph/shape.js";
 import { Tensor } from "../../tensor.js";
 import { feedValue, requireVariables } from "../step.js";
 import { needsOperandsInMemory, stageOperands, takeExternal } from "./host-memory.js";
 import { BufferPool, lastUses } from "./memory.js";
-import { describe, generatedStep, hostStep, kernelNode } from "./steps.js";
+import { describe, generatedStep, hostArrayKey, hostStep, passthroughStep, unitKernel, valueRecords } from "./steps.js";
 
 /**
  * Prepares a step for one batch size (undefined for a step without a batch dimension).
@@ -37,10 +36,7 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
 
     // One record per value: { data, shape, dtype, constant, owned }. `data` of external
     // and passthrough values is set while the step runs; `owned` marks a buffer of the plan.
-    const data = values.map((value) => {
-        const constant = value.kind === "constant" ? value.data : null;
-        return { "data": constant, "shape": null, "dtype": value.dtype, constant, "owned": false };
-    });
+    const data = valueRecords(values);
     const shapeOf = (index) => {
         data[index].shape ??= resolveShape(values[index].shape, batch);
         return data[index].shape;
@@ -69,7 +65,7 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
     };
     const staging = needsOperandsInMemory(device) ? stageOperands(values, data, used, external, newArray) : null;
     const pool = new BufferPool(data, lastUses(instructions, results).lastUse, {
-        "keyOf": (index) => `${getDType(values[index].dtype).array.name}:${sizeOf(shapeOf(index))}`,
+        "keyOf": (index) => hostArrayKey(values[index].dtype, sizeOf(shapeOf(index))),
         "allocate": (index) => newArray(getDType(values[index].dtype).array, sizeOf(shapeOf(index))).array
     });
 
@@ -81,13 +77,9 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
         const layer = unit.scopes.join(", ");
         if (unit.passthrough) {
             // Same elements in the same order: the result is the input's memory.
-            const [source] = unit.inputs;
-            const target = unit.output;
-            shapeOf(target);
-            steps.push(() => {
-                data[target].data = data[source].data;
-            });
-            description.push(describe(unit, layer, "(shares memory)", values[target].dtype));
+            shapeOf(unit.output);
+            steps.push(passthroughStep(unit, data));
+            description.push(describe(unit, layer, "(shares memory)", values[unit.output].dtype));
         } else if (unit.fused) {
             unit.outputs.forEach((output) => pool.take(output));
             unit.members.forEach((member) => shapeOf(member.output));
@@ -97,15 +89,13 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
             description.push(describe(unit, layer, `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
         } else {
             pool.take(unit.output);
-            const node = kernelNode(unit, values, shapeOf);
-            const kernel = selectKernel(node, backend, device, overrides);
-            const { run, scratch: size = 0 } = kernel.create(node, device);
+            const { run, "scratch": size, line } = unitKernel(unit, values, shapeOf, { backend, device, overrides, layer });
             const own = size > 0 ? { "data": newArray(Uint8Array, size).array, "owned": true } : null;
             if (own !== null) {
                 scratch.push(own);
             }
             steps.push(hostStep(run, unit.inputs.map((input) => data[input]), data[unit.output], own));
-            description.push(describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)));
+            description.push(line);
         }
         // Outputs are taken before inputs are given back, so a unit never writes into a
         // buffer it is still reading.

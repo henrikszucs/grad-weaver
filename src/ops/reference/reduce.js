@@ -1,7 +1,7 @@
 // Reference kernels of the reductions (ops/definitions/reduce.js): each result element combines
 // the elements of x that an index map (util.js) sends to it.
 
-import { getDType } from "../../core/dtype/index.js";
+import { getDType, integerRange } from "../../core/dtype/index.js";
 import { normalizeAxes, sizeOf } from "../../core/graph/shape.js";
 import { allocate, defineReferenceKernel } from "./registry.js";
 import { offsetMap, stridesOf, wrapsAt32Bits } from "./util.js";
@@ -51,8 +51,8 @@ defineReferenceKernel("reduceMax", ([x], attrs, output) => {
     const map = offsetMap(x.shape, steps);
 
     // Starts from the smallest value, which is also the result for an axis of size 0.
-    const { kind, bits, signed } = getDType(output.dtype);
-    const smallest = kind === "float" ? -Infinity : (kind === "int" && signed ? -(2 ** (bits - 1)) : 0);
+    const { kind } = getDType(output.dtype);
+    const smallest = kind === "float" ? -Infinity : (kind === "int" ? integerRange(output.dtype).smallest : 0);
     const largest = new Float64Array(sizeOf(keptShape)).fill(smallest);
     // Math.max: NaN wins, and +0 is larger than -0.
     for (let i = 0; i < x.data.length; i++) {

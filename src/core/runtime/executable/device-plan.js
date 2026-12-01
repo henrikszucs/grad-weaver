@@ -3,7 +3,6 @@
 // kernels on the device only queue work. device-run.js runs the plan. Results match the
 // interpreter within the device's precision, not bit for bit.
 
-import { computeDType, selectKernel } from "../../../backend/kernels.js";
 import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { HOST } from "../../compiler/placement.js";
 import { getDType } from "../../dtype/index.js";
@@ -11,7 +10,7 @@ import { resolveShape, sizeOf } from "../../graph/shape.js";
 import { finishPhases, planPhases, planTransfers, turnEndOf } from "./device-phases.js";
 import { aliasesOf, inPlaceAssigns } from "./in-place.js";
 import { BufferPool, lastUses } from "./memory.js";
-import { describe, generatedStep, hostStep, kernelNode, outputsOf } from "./steps.js";
+import { describe, generatedStep, hostArrayKey, hostStep, outputsOf, passthroughStep, unitKernel, valueRecords } from "./steps.js";
 
 /**
  * Prepares a step for one batch size (undefined for a step without a batch dimension).
@@ -31,10 +30,7 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
 
     // One record per value on each side: { data, shape, dtype, constant, owned }. On the
     // host, `data` is a typed array; on the device, a buffer. `owned` marks memory of the plan.
-    const host = values.map((value) => {
-        const constant = value.kind === "constant" ? value.data : null;
-        return { "data": constant, "shape": null, "dtype": value.dtype, constant, "owned": false };
-    });
+    const host = valueRecords(values);
     const onDevice = values.map((value) => ({ "data": null, "shape": null, "dtype": value.dtype, "owned": false }));
     const shapeOf = (index) => {
         if (host[index].shape === null) {
@@ -114,7 +110,7 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
         "allocate": dedicated
     });
     const hostPool = new BufferPool(host, lastUse, {
-        "keyOf": (index) => `${getDType(values[index].dtype).array.name}:${sizeOf(shapeOf(index))}`,
+        "keyOf": (index) => hostArrayKey(values[index].dtype, sizeOf(shapeOf(index))),
         "allocate": (index) => {
             const { array } = getDType(values[index].dtype);
             return new array(sizeOf(shapeOf(index)));
@@ -131,12 +127,8 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
         const pool = location === HOST ? hostPool : devicePool;
         const layer = unit.scopes.join(", ");
         if (unit.passthrough) {
-            const [source] = unit.inputs;
-            const output = unit.output;
-            steps.push(() => {
-                records[output].data = records[source].data;
-            });
-            description.push(describe(unit, layer, "(shares memory)", values[output].dtype));
+            steps.push(passthroughStep(unit, records));
+            description.push(describe(unit, layer, "(shares memory)", values[unit.output].dtype));
         } else if (unit.fused) {
             unit.outputs.filter((output) => !assignedInPlace.has(output)).forEach((output) => pool.take(output));
             const aliases = location === HOST ? new Map() : aliasesOf(unit, inPlace);
@@ -147,9 +139,7 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
         } else {
             const output = unit.output;
             pool.take(output);
-            const node = kernelNode(unit, values, shapeOf);
-            const kernel = selectKernel(node, backend, target, overrides);
-            const { run, scratch = 0 } = kernel.create(node, target);
+            const { run, scratch, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer });
             const inputs = unit.inputs.map((input) => records[input]);
             if (location === HOST) {
                 // A host kernel's scratch memory, as host plans give it (host-plan.js).
@@ -165,7 +155,7 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
                 }
                 steps.push(() => run(inputs, records[output], own));
             }
-            description.push(describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)));
+            description.push(line);
         }
         devicePool.release(position);
         hostPool.release(position);

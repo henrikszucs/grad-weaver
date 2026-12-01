@@ -12,7 +12,7 @@
 
 import { normalizeAxes } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
-import { broadcastSteps } from "../../js/kernels/groups.js";
+import { broadcastSteps } from "../../../ops/reference/util.js";
 import { defineJob } from "../../js/threads/jobs.js";
 import { runJob } from "../../js/threads/run.js";
 import { registerKernel } from "../../kernels.js";

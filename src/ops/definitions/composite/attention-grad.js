@@ -6,15 +6,9 @@
 // result holds each sample's three gradients one after the other, flattened, which attention's
 // gradient rule cuts apart.
 
-import { formatShape, sameShape, sizeOf } from "../../../core/graph/shape.js";
+import { formatShape, sameShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
-import { allowedOf, attentionDType, attentionSizes, maskedScores, takesSequences } from "./attention.js";
-
-// How many numbers of a sample each gradient takes in attentionGrad's result: the query's, the
-// key's and the value's, in that order.
-export function gradientSizes(query, key, value) {
-    return [query, key, value].map((shape) => sizeOf(shape.slice(1)));
-}
+import { allowedOf, attentionDType, attentionSizes, attentionWeights, gradientSizes, takesSequences } from "./attention.js";
 
 defineOp({
     "name": "attentionGrad",
@@ -40,7 +34,7 @@ defineOp({
         const allowed = allowedOf(ops, query, key, mask, causal);
         const perHead = (x, axes = [0, 2, 1, 3]) => ops.transpose(x, axes);
         // The weights again, [batch, heads, steps, positions].
-        const weights = ops.softmax(maskedScores(ops, query, key, allowed));
+        const weights = attentionWeights(ops, query, key, allowed);
         const steps = perHead(gradient);
         // The gradient of the scores: w (g . v - g . o), and 0 where a pair is hidden.
         const dot = perHead(ops.reduceSum(ops.mul(gradient, output), [3], true));

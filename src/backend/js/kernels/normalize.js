@@ -9,7 +9,8 @@ import "../../../ops/definitions/index.js";
 import { defineJob, roundingOf } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
 import { compositeKernel } from "./composite.js";
-import { broadcastSteps, forEachRow, groupsOf, indexer, splitOf } from "./groups.js";
+import { broadcastSteps } from "../../../ops/reference/util.js";
+import { forEachRow, groupsOf, indexer, splitOf } from "./groups.js";
 
 // A part of the work: the groups [first, first + count) and x's elements [from, to) that hold them.
 const whole = (groups, size) => ({ "first": 0, "count": groups.count, "from": 0, "to": size });

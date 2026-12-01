@@ -14,6 +14,7 @@ import { sameDType } from "../dtype/index.js";
 import { formatShape, sameShape } from "../graph/shape.js";
 import { getOp } from "../../ops/registry.js";
 import { resolveAttributes } from "../../ops/attributes.js";
+import { usedInstructions } from "./program/index.js";
 
 // name -> rule
 const rules = new Map();
@@ -94,23 +95,11 @@ export function rewriteProgram(program, { canRun, keep = () => false }) {
             });
         }
     }
-    return { ...program, "instructions": withoutUnused(program, instructions) };
+    return { ...program, "instructions": usedInstructions(program, instructions) };
 }
 
 // A replacement may read what an instruction outside its pattern reads (matmulTransposed reads
 // the input of a transpose): an instruction whose result nothing uses any more then goes.
-function withoutUnused(program, instructions) {
-    const used = new Set([...program.fetches, ...program.assigns.map((assign) => assign.value)]);
-    const kept = [];
-    for (let i = instructions.length - 1; i >= 0; i--) {
-        if (used.has(instructions[i].output)) {
-            instructions[i].inputs.forEach((input) => used.add(input));
-            kept.unshift(instructions[i]);
-        }
-    }
-    return kept;
-}
-
 // The instruction that replaces a match, or null if the match cannot be taken.
 function replacementOf(rule, { nodes, inputs, attrs = {} }, instruction, view, { canRun, keep }) {
     if (!Array.isArray(nodes) || nodes.at(-1) !== instruction || !Array.isArray(inputs)) {

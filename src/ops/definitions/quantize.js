@@ -5,7 +5,7 @@
 // symmetrically.
 
 import { getDType, promote } from "../../core/dtype/index.js";
-import { broadcastShapes, formatShape, sameShape } from "../../core/graph/shape.js";
+import { broadcastsTo, formatShape } from "../../core/graph/shape.js";
 import { defineOp, getOp } from "../registry.js";
 
 function requireKind(dtype, kind, what) {
@@ -16,13 +16,7 @@ function requireKind(dtype, kind, what) {
 
 // A scale broadcasts to `shape`.
 function requireScale(op, scale, shape, name = "the scale") {
-    let fits;
-    try {
-        fits = sameShape(broadcastShapes(shape, scale), shape);
-    } catch {
-        fits = false;
-    }
-    if (!fits) {
+    if (!broadcastsTo(scale, shape)) {
         throw new RangeError(`${op}: ${name}, ${formatShape(scale)}, does not broadcast to ${formatShape(shape)}.`);
     }
 }

@@ -2,7 +2,7 @@
 
 import { promote, sameDType } from "../../core/dtype/index.js";
 import { isBatch } from "../../core/graph/batch.js";
-import { broadcastShapes, formatShape, normalizeAxis, reshapeProblem, sameShape } from "../../core/graph/shape.js";
+import { broadcastsTo, formatShape, normalizeAxis, reshapeProblem } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { unbroadcast } from "./rules.js";
 
@@ -65,7 +65,7 @@ defineOp({
     "attrs": { "shape": { "type": "shape" } },
     "args": ["shape"],
     "shape": ([x], { shape }) => {
-        if (x.length > shape.length || !sameShape(broadcastShapes(x, shape), shape)) {
+        if (!broadcastsTo(x, shape)) {
             throw new RangeError(`Cannot broadcast ${formatShape(x)} to ${formatShape(shape)}.`);
         }
         return shape;

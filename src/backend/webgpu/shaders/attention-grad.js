@@ -7,7 +7,7 @@
 // steps, a tile of their queries, gradients and statistics at a time. They write one result: each
 // sample's gradients of the query, the key and the value, one after the other.
 
-import { gradientSizes } from "../../../ops/definitions/composite/attention-grad.js";
+import { gradientSizes } from "../../../ops/definitions/composite/attention.js";
 import { Shader } from "../wgsl/index.js";
 import { accumulators, addLines, declarations, dotLines, geometryOf, HIDDEN, indent, maskAllows, onlineSoftmax, positionsWalk, prologue, registers, rowAt, storeLines, tileLoad, tileRows, vec4s } from "./attention.js";
 

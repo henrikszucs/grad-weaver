@@ -6,8 +6,8 @@
 // replace. They keep the scores and weights of one head only.
 
 import { MASKED } from "../../../ops/definitions/composite/attention.js";
-import { gradientSizes } from "../../../ops/definitions/composite/attention-grad.js";
-import { stridesOf } from "../../../ops/reference/util.js";
+import { gradientSizes } from "../../../ops/definitions/composite/attention.js";
+import { broadcastSteps } from "../../../ops/reference/util.js";
 
 /**
  * The scores and weights of one head of one sample at a time, [steps][positions], as the
@@ -19,9 +19,7 @@ export class Heads {
     constructor(query, key, mask, causal, round, value = null) {
         [this.batch, this.steps, this.heads, this.keyDim] = query.shape;
         this.positions = key.shape[1];
-        const strides = stridesOf(mask.shape);
-        const lead = 4 - mask.shape.length;
-        this.maskStrides = [this.batch, this.heads, this.steps, this.positions].map((_, axis) => (axis < lead || mask.shape[axis - lead] === 1 ? 0 : strides[axis - lead]));
+        this.maskStrides = broadcastSteps(mask.shape, [this.batch, this.heads, this.steps, this.positions]);
         Object.assign(this, { query, key, mask, causal, round });
         this.scores = new Float64Array(this.steps * this.positions);
         this.weights = new Float64Array(this.steps * this.positions);

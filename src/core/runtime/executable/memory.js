@@ -67,7 +67,9 @@ export class BufferPool {
         for (const index of this.#holders) {
             if (this.#lastUse.get(index) === position) {
                 const key = this.#keyOf(index);
-                this.#free.set(key, [...(this.#free.get(key) ?? []), this.#records[index].data]);
+                const free = this.#free.get(key) ?? [];
+                free.push(this.#records[index].data);
+                this.#free.set(key, free);
                 this.#holders.delete(index);
             }
         }

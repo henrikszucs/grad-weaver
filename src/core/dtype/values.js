@@ -3,6 +3,12 @@
 
 import { getDType } from "./registry.js";
 
+/** The smallest and largest value of an integer dtype (a name or a dtype): { smallest, largest }. */
+export function integerRange(dtype) {
+    const { bits, signed } = getDType(dtype);
+    return signed ? { "smallest": -(2 ** (bits - 1)), "largest": 2 ** (bits - 1) - 1 } : { "smallest": 0, "largest": 2 ** bits - 1 };
+}
+
 /**
  * Converts values to another dtype. Always returns a new typed array.
  * - to bool: anything that is not zero is true (NaN included);

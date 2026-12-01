@@ -7,7 +7,7 @@
 // A composite op without an entry is written as its decomposition; NOT_EXPORTED lists the ops
 // that only the training step has (gradients, random numbers, assignments).
 
-import { getDType, promote, sameDType } from "../../core/dtype/index.js";
+import { getDType, integerRange, promote, sameDType } from "../../core/dtype/index.js";
 import { normalizeAxes, normalizeAxis } from "../../core/graph/shape.js";
 import { convolved } from "../../ops/definitions/conv.js";
 import { transposeAxes } from "../../ops/definitions/shape.js";
@@ -134,8 +134,7 @@ export const OPS = {
         const [x, scale] = node.inputs;
         const promoted = promote(x.dtype, scale.dtype);
         const calculated = getDType(promoted).packed ? "float32" : promoted;
-        const { bits, signed } = getDType(result(node));
-        const [smallest, largest] = signed ? [-(2 ** (bits - 1)), 2 ** (bits - 1) - 1] : [0, 2 ** bits - 1];
+        const { smallest, largest } = integerRange(result(node));
         return `${ctx.helper("_quantize")}(${ctx.tensor(x, calculated)}, ${ctx.tensor(scale, calculated)}, ${smallest}, ${largest}, ${torchDType(result(node))})`;
     },
     // Composite, and simpler as one product than as its decomposition.

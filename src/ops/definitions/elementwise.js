@@ -10,7 +10,7 @@ import { broadcastShapes } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { arithmetic, real, unbroadcast } from "./rules.js";
 
-const sameShape = ([x]) => x;
+const inputShape = ([x]) => x;
 const broadcast = ([a, b]) => broadcastShapes(a, b);
 
 // --- Two inputs -------------------------------------------------------------------------------
@@ -118,7 +118,7 @@ defineOp({
     "name": "neg",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": sameShape,
+    "shape": inputShape,
     "dtype": arithmeticOf,
     "grad": (ops, inputs, outputs, [g]) => [ops.neg(g)]
 });
@@ -127,7 +127,7 @@ defineOp({
     "name": "abs",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": sameShape,
+    "shape": inputShape,
     "dtype": arithmeticOf,
     // The sign of x; zero at x = 0.
     "grad": (ops, [x], outputs, [g]) => [
@@ -139,7 +139,7 @@ defineOp({
     "name": "relu",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": sameShape,
+    "shape": inputShape,
     "dtype": arithmeticOf,
     // From the result, which is above 0 exactly where x is (for -0 and NaN too): then the backward
     // pass needs nothing from before the activation, and a layer's ops can become one (see
@@ -151,7 +151,7 @@ defineOp({
     "name": "sqrt",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": sameShape,
+    "shape": inputShape,
     "dtype": ([x]) => real(x),
     "grad": (ops, inputs, [y], [g]) => [ops.div(g, ops.mul(y, 2))]
 });
@@ -160,7 +160,7 @@ defineOp({
     "name": "exp",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": sameShape,
+    "shape": inputShape,
     "dtype": ([x]) => real(x),
     "grad": (ops, inputs, [y], [g]) => [ops.mul(g, y)]
 });
@@ -169,7 +169,7 @@ defineOp({
     "name": "log",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": sameShape,
+    "shape": inputShape,
     "dtype": ([x]) => real(x),
     "grad": (ops, [x], outputs, [g]) => [ops.div(g, x)]
 });
@@ -178,7 +178,7 @@ defineOp({
     "name": "tanh",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": sameShape,
+    "shape": inputShape,
     "dtype": ([x]) => real(x),
     // From the result: 1 - y^2, as (1 - y)(1 + y), which loses no digits where y is near 1 or -1
     // and rounds no square to a narrow dtype.
@@ -194,7 +194,7 @@ defineOp({
     "attrs": { "dtype": { "type": "dtype" } },
     "args": ["dtype"],
     "elementwise": true,
-    "shape": sameShape,
+    "shape": inputShape,
     "dtype": (inputs, attrs) => attrs.dtype,
     "grad": (ops, inputs, outputs, [g]) => [g]
 });
@@ -204,7 +204,7 @@ defineOp({
     "name": "stopGradient",
     "inputs": ["x"],
     "passthrough": true,
-    "shape": sameShape,
+    "shape": inputShape,
     "dtype": ([x]) => x,
     "grad": () => [null]
 });

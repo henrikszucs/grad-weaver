@@ -1,7 +1,7 @@
 // buildProgram(): the program of a step (index.js says what a program is). It walks the graph's
 // nodes that the step needs, in order, and adds the work of each to the program: simplified
 // (simplify.js), folded (fold.js), merged with equal work (program-builder.js) or lowered
-// (lower.js). removeUnused() then drops what simplification left without a use.
+// (lower.js). usedInstructions() then drops what simplification left without a use.
 
 import { getOp, requireCurrentVersion } from "../../../ops/registry.js";
 import { neededNodes } from "../../runtime/step.js";
@@ -66,24 +66,27 @@ export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = ()
         indexOf.set(output, add(node.op, node.version, node.attrs, node.inputs.map((input) => indexOf.get(input)), output, node.scope));
     }
 
-    return removeUnused({
+    const built = {
         "values": program.values,
         "instructions": program.instructions,
         "fetches": fetches.map((fetch) => indexOf.get(fetch)),
         "assigns": assigned
-    });
+    };
+    return { ...built, "instructions": usedInstructions(built, built.instructions) };
 }
 
-// Simplification can leave instructions whose result nothing uses any more.
-function removeUnused(program) {
+/**
+ * The instructions of `instructions` whose results a program's fetches or assignments need, in
+ * order: simplification and rewriting can leave some that nothing uses any more.
+ */
+export function usedInstructions(program, instructions) {
     const used = new Set([...program.fetches, ...program.assigns.map((assign) => assign.value)]);
     const kept = [];
-    for (let i = program.instructions.length - 1; i >= 0; i--) {
-        const instruction = program.instructions[i];
-        if (used.has(instruction.output)) {
-            instruction.inputs.forEach((input) => used.add(input));
-            kept.unshift(instruction);
+    for (let i = instructions.length - 1; i >= 0; i--) {
+        if (used.has(instructions[i].output)) {
+            instructions[i].inputs.forEach((input) => used.add(input));
+            kept.push(instructions[i]);
         }
     }
-    return { ...program, "instructions": kept };
+    return kept.reverse();
 }

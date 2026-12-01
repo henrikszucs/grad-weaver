@@ -4,9 +4,7 @@
 
 import { castValues, getDType, sameDType } from "../../core/dtype/index.js";
 import { batchFactor, isBatch } from "../../core/graph/batch.js";
-import { createBuilder } from "../../core/graph/builder.js";
-import { Graph } from "../../core/graph/graph.js";
-import { sameShape } from "../../core/graph/shape.js";
+import { buildDecomposition } from "../../core/graph/decomposition.js";
 import { getOp } from "../../ops/registry.js";
 import { hasTorchDType, torchDType } from "./dtypes.js";
 import { literal } from "./names.js";
@@ -115,16 +113,14 @@ export function writeStatements(nodes, values, module, used, comments = true) {
 
 // A composite op as the statements of its decomposition. Returns the value of its result.
 function decomposed(node, values, module, used, lines) {
-    const scratch = new Graph();
-    // Its nodes belong to the op's layer, for messages.
-    scratch.scope = node.scope;
-    const ops = createBuilder(scratch);
-    const placeholders = node.inputs.map((input, index) => ops.input(`input${index}`, [...input.shape], input.dtype));
-    const produced = getOp(node.op, node.version).decompose(ops, placeholders, node.attrs);
-    const result = Array.isArray(produced) ? produced[0] : produced;
-    if (!sameDType(result.dtype, node.outputs[0].dtype) || !sameShape(result.shape, node.outputs[0].shape)) {
-        throw cannotExport(`the decomposition of op "${node.op}" does not give its shape and dtype`, node);
+    let built;
+    try {
+        // Its nodes belong to the op's layer, for messages.
+        built = buildDecomposition(getOp(node.op, node.version), node.inputs, node.attrs, node.outputs[0], node.scope);
+    } catch (error) {
+        throw cannotExport(`the decomposition of op "${node.op}" does not give its shape and dtype (${error.message})`, node);
     }
+    const { "graph": scratch, placeholders, result } = built;
     const inner = new Map(placeholders.map((placeholder, index) => [placeholder, values.get(node.inputs[index])]));
     lines.push(...writeStatements(scratch.nodes, inner, module, used, false));
     return inner.get(result);

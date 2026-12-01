@@ -2,7 +2,7 @@
 // core/compiler/fusion.js) into one compute shader. EXPRESSION holds the WGSL of each op: a new
 // element-wise op needs an entry there to run on the GPU.
 
-import { getDType, promote } from "../../../core/dtype/index.js";
+import { getDType, integerRange, promote } from "../../../core/dtype/index.js";
 import { sameShape, sizeOf } from "../../../core/graph/shape.js";
 import { layoutOf, supports } from "../dtypes/index.js";
 import { broadcastSteps, gridFor, offsetExpression } from "./indexing.js";
@@ -71,9 +71,7 @@ const EXPRESSION = {
     // WGSL divides to within 2.5 units in the last place, so a quotient that close to a halfway
     // point can give the next code; with a power of two as the scale, the codes are the host's.
     "quantize": ([x, scale], dtype, shader) => {
-        const { bits, signed } = getDType(dtype);
-        const smallest = signed ? -(2 ** (bits - 1)) : 0;
-        const largest = signed ? 2 ** (bits - 1) - 1 : 2 ** bits - 1;
+        const { smallest, largest } = integerRange(dtype);
         const calculated = getDType(promote(x.dtype, scale.dtype)).array === Float16Array ? "float16" : "float32";
         const quotient = shader.round(`(${shader.widen(x.name, x.dtype, "f32")} / ${shader.widen(scale.name, scale.dtype, "f32")})`, calculated);
         const type = shader.computeOf(dtype);

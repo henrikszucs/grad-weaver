@@ -1,9 +1,26 @@
-// What the plans on both kinds of devices (host-plan.js, device-plan.js) share: the values a unit
-// computes, the node its kernel is chosen for, the steps of host kernels and of generated
-// kernels, a unit's line in plan(), and the checks of the variable store a run is given.
+// What the plans on both kinds of devices (host-plan.js, device-plan.js) share: the records of
+// values, the key of host arrays in a pool, the values a unit computes, a unit's kernel, the steps
+// of passthrough units, host kernels and generated kernels, a unit's line in plan(), and the
+// checks of the variable store a run is given.
 
+import { computeDType, selectKernel } from "../../../backend/kernels.js";
 import { getDType } from "../../dtype/index.js";
 import { requireVariables } from "../step.js";
+
+// One record per value of a program: { data, shape, dtype, constant, owned }. A constant's
+// `data` is its values; other values get theirs from the plan or while the step runs; `owned`
+// marks memory of the plan.
+export function valueRecords(values) {
+    return values.map((value) => {
+        const constant = value.kind === "constant" ? value.data : null;
+        return { "data": constant, "shape": null, "dtype": value.dtype, constant, "owned": false };
+    });
+}
+
+// The key under which a plan's pool keeps a host array: its type and its length.
+export function hostArrayKey(dtype, length) {
+    return `${getDType(dtype).array.name}:${length}`;
+}
 
 // The values a unit computes: a fused group's outputs, or an instruction's output.
 export function outputsOf(unit) {
@@ -17,6 +34,23 @@ export function kernelNode(unit, values, shapeOf) {
         "attrs": unit.attrs,
         "inputs": unit.inputs.map((input) => ({ "shape": shapeOf(input), "dtype": values[input].dtype })),
         "output": { "shape": shapeOf(unit.output), "dtype": values[unit.output].dtype }
+    };
+}
+
+// The kernel of a unit that is neither fused nor a passthrough, on `backend` and `device`: chosen
+// for its node, and made: { run, scratch (bytes), line (its line in plan()) }.
+export function unitKernel(unit, values, shapeOf, { backend, device, overrides, layer }) {
+    const node = kernelNode(unit, values, shapeOf);
+    const kernel = selectKernel(node, backend, device, overrides);
+    const { run, scratch = 0 } = kernel.create(node, device);
+    return { run, scratch, "line": describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)) };
+}
+
+// The step of a unit that passes its input through: its result is the input's memory.
+export function passthroughStep(unit, records) {
+    const [source] = unit.inputs;
+    return () => {
+        records[unit.output].data = records[source].data;
     };
 }
 

@@ -1,12 +1,11 @@
 // Linear algebra ops.
 
 import { batchCount, batchFactor, batchTimes, isBatch } from "../../core/graph/batch.js";
-import { formatShape, sameShape, sizeOf } from "../../core/graph/shape.js";
+import { formatDimension, formatShape, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { arithmetic } from "./rules.js";
 
 // A dimension as a message shows it: a number, "batch" or "batch*4".
-const describe = (dimension) => formatShape([dimension]).slice(1, -1);
 
 /**
  * The shape of a matrix product, in one of three forms:
@@ -19,7 +18,7 @@ const describe = (dimension) => formatShape([dimension]).slice(1, -1);
  * The batch dimension may be any dimension of a, and a leading dimension or the rows of b, but
  * not b's columns; a result has at most one batch dimension.
  */
-export function matmulShape(a, b) {
+function matmulShape(a, b) {
     const fail = (why) => new RangeError(`"matmul" ${why}, but got shapes ${formatShape(a)} and ${formatShape(b)}.`);
     if (a.length < 2 || b.length < 2) {
         throw fail("takes matrices, of two dimensions or more");
@@ -28,7 +27,7 @@ export function matmulShape(a, b) {
         throw fail("multiplies batches of matrices only with the same leading dimensions on both (or a matrix of two dimensions as the second)");
     }
     if (a.at(-1) !== b.at(-2)) {
-        throw new RangeError(`"matmul" shapes ${formatShape(a)} and ${formatShape(b)} do not match: ${describe(a.at(-1))} columns against ${describe(b.at(-2))} rows.`);
+        throw new RangeError(`"matmul" shapes ${formatShape(a)} and ${formatShape(b)} do not match: ${formatDimension(a.at(-1))} columns against ${formatDimension(b.at(-2))} rows.`);
     }
     if (isBatch(b.at(-1))) {
         throw fail("does not allow the batch dimension as the columns of the second matrix");

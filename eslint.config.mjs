@@ -1,6 +1,15 @@
 // ESLint flat config. Enforces the code style described in AGENTS.md.
 import stylistic from "@stylistic/eslint-plugin";
 
+// The globals of the platforms the code runs on (browsers, workers, Node.js, Deno), besides
+// JavaScript's own, which ESLint knows: the ones the code uses, so that a name used without its
+// import is an error.
+const PLATFORM = [
+    "AbortController", "AbortSignal", "Buffer", "ReadableStream", "TextDecoder", "TextEncoder", "URL", "WebAssembly",
+    "WebSocket", "Worker", "atob", "btoa", "console", "document", "fetch", "navigator", "performance", "postMessage",
+    "process", "requestAnimationFrame", "self", "setImmediate", "setTimeout", "structuredClone", "window"
+];
+
 export default [
     {
         // Build output, and the Python environments of the optional tests (PyTorch has .js files).
@@ -10,6 +19,9 @@ export default [
         "files": ["**/*.js", "**/*.mjs", "**/*.cjs"],
         "plugins": {
             "@stylistic": stylistic
+        },
+        "languageOptions": {
+            "globals": Object.fromEntries(PLATFORM.map((name) => [name, "readonly"]))
         },
         "rules": {
             // Strings use double quotes, even when they contain double quotes (escape them).
@@ -21,7 +33,9 @@ export default [
             "@stylistic/no-tabs": "error",
             // No variable or import that nothing uses. Arguments may go unused: kernels, layers
             // and callbacks take a fixed list of them.
-            "no-unused-vars": ["error", { "args": "none", "caughtErrors": "none" }]
+            "no-unused-vars": ["error", { "args": "none", "caughtErrors": "none" }],
+            // No name that is neither imported, declared nor a global above.
+            "no-undef": "error"
         }
     }
 ];

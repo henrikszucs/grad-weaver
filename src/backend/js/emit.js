@@ -10,7 +10,7 @@
 // intermediates in local variables, so it applies the same rounding or wrapping explicitly.
 
 import { sameShape, sizeOf } from "../../core/graph/shape.js";
-import { getDType } from "../../core/dtype/index.js";
+import { getDType, integerRange } from "../../core/dtype/index.js";
 import { broadcastMap, wrapsAt32Bits } from "../../ops/reference/util.js";
 import { defineJob, SHARED } from "./threads/jobs.js";
 import { runJob } from "./threads/run.js";
@@ -68,9 +68,7 @@ const SAME_DTYPE = new Set(["sigmoid"]);
 // quantize for float32 operands, as the reference kernel calculates it: the quotient rounded to
 // float32, then to the nearest integer (halfway cases to the even one), saturated; NaN gives 0.
 EXPRESSION.quantize = ([x, scale], dtype, name, lines) => {
-    const { bits, signed } = getDType(dtype);
-    const smallest = signed ? -(2 ** (bits - 1)) : 0;
-    const largest = signed ? 2 ** (bits - 1) - 1 : 2 ** bits - 1;
+    const { smallest, largest } = integerRange(dtype);
     lines.push(`    const ${name}q = Math.fround(${x} / ${scale});`, `    const ${name}r = Math.round(${name}q);`);
     return `(${name}q !== ${name}q ? 0 : Math.min(${largest}, Math.max(${smallest}, ${name}r - ${name}q === 0.5 && ${name}r % 2 !== 0 ? ${name}r - 1 : ${name}r)))`;
 };

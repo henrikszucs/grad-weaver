@@ -1,7 +1,9 @@
 // Index arithmetic for shaders: the offset that an element reads when broadcasting, transposing
 // or reducing, and the grid of workgroups that covers a number of invocations.
 
-import { stridesOf } from "../../../ops/reference/util.js";
+import { broadcastSteps, stridesOf } from "../../../ops/reference/util.js";
+
+export { broadcastSteps };
 
 /**
  * The offset that element `index` of a tensor of shape `shape` reads, when moving one step
@@ -22,13 +24,6 @@ export function offsetExpression(index, shape, steps) {
         terms.push(steps[dimension] === 1 ? coordinate : `${coordinate} * ${steps[dimension]}u`);
     });
     return terms.length === 0 ? "0u" : terms.join(" + ");
-}
-
-// The steps that broadcast a tensor of shape `shape` to `resultShape` (see offsetExpression()).
-export function broadcastSteps(shape, resultShape) {
-    const strides = stridesOf(shape);
-    const lead = resultShape.length - shape.length;
-    return resultShape.map((_, dimension) => (dimension < lead || shape[dimension - lead] === 1 ? 0 : strides[dimension - lead]));
 }
 
 /**

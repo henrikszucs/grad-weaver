@@ -197,8 +197,3 @@ export function selectKernel(node, backend, device, overrides = {}) {
     }
     return best;
 }
-
-// Names and versions of a backend's kernels: changes whenever the set of kernels changes.
-export function kernelSetVersion(backend) {
-    return listKernels(backend).map((kernel) => `${kernel.name}@${kernel.version}`).sort().join(",");
-}

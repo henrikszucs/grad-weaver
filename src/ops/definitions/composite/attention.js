@@ -8,7 +8,7 @@
 
 import { getDType, promote, sameDType } from "../../../core/dtype/index.js";
 import { isBatch } from "../../../core/graph/batch.js";
-import { broadcastShapes, formatShape, sameShape } from "../../../core/graph/shape.js";
+import { broadcastsTo, formatShape, sizeOf } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
 
 // What a hidden score becomes: so far below any real score that softmax gives it a weight of 0.
@@ -37,13 +37,7 @@ export function attentionSizes(op, query, key, value, mask) {
         throw new RangeError(`${op}: the query ${formatShape(query)}, key ${formatShape(key)} and value ${formatShape(value)} do not fit together: one batch and one number of heads for all, one size for the query and the key, one length for the key and the value.`);
     }
     const scores = [batch, heads, steps, positions];
-    let fits = mask.length <= 4;
-    try {
-        fits &&= sameShape(broadcastShapes(mask, scores), scores);
-    } catch {
-        fits = false;
-    }
-    if (!fits) {
+    if (!broadcastsTo(mask, scores)) {
         throw new RangeError(`${op}: the mask, ${formatShape(mask)}, does not broadcast to the scores [batch, heads, steps, positions], ${formatShape(scores)}.`);
     }
     return { batch, steps, positions, heads, keyDim, valueDim };
@@ -141,13 +135,19 @@ defineOp({
             return null;
         }
         const all = ops.attentionGrad(query, key, value, mask, output, gradient, causal);
+        const sizes = gradientSizes(query.shape, key.shape, value.shape);
         let start = 0;
-        const gradients = [query, key, value].map((input) => {
-            const size = input.shape.slice(1).reduce((a, b) => a * b, 1);
-            const part = ops.reshape(ops.slice(all, 1, start, size), input.shape);
-            start += size;
+        const gradients = [query, key, value].map((input, index) => {
+            const part = ops.reshape(ops.slice(all, 1, start, sizes[index]), input.shape);
+            start += sizes[index];
             return part;
         });
         return [...gradients, null];
     }
 });
+
+// How many numbers of a sample each gradient takes in attentionGrad's result: the query's, the
+// key's and the value's, in that order.
+export function gradientSizes(query, key, value) {
+    return [query, key, value].map((shape) => sizeOf(shape.slice(1)));
+}

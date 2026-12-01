@@ -2,7 +2,7 @@
 // It has one method per registered op: the op's inputs first, then its positional attributes.
 
 import "../../ops/definitions/index.js";
-import { getDType, inferDType, isTypedArray, requireNumbers, valuesFrom } from "../dtype/index.js";
+import { getDType, inferDType, integerRange, isTypedArray, requireNumbers, valuesFrom } from "../dtype/index.js";
 import { listOps } from "../../ops/registry.js";
 import { SymbolicTensor, Variable } from "./graph.js";
 import { formatShape, inferShape, sizeOf, validateShape } from "./shape.js";
@@ -88,7 +88,7 @@ function scalarDType(value, reference) {
     if (!reference) {
         return float;
     }
-    const { kind, bits, signed, packed, array } = getDType(reference.dtype);
+    const { kind, packed, array } = getDType(reference.dtype);
     if (kind === "float") {
         // Not rounded to the few values a narrow float can hold: 0.01 would become 0 in FP4.
         if (packed) {
@@ -98,9 +98,8 @@ function scalarDType(value, reference) {
         return fits ? reference.dtype : float;
     }
     // A whole number within the range of an integer dtype.
-    const min = signed ? -(2 ** (bits - 1)) : 0;
-    const max = signed ? 2 ** (bits - 1) - 1 : 2 ** bits - 1;
-    if (Number.isInteger(value) && value >= min && value <= max) {
+    const { smallest, largest } = integerRange(reference.dtype);
+    if (Number.isInteger(value) && value >= smallest && value <= largest) {
         return reference.dtype;
     }
     // A whole number beyond the range: float32 is exact for integers up to 2^24 only.

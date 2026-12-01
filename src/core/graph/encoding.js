@@ -3,16 +3,8 @@
 // the batch dimension as "batch", a multiple of it as "batch*4".
 
 import { getDType } from "../dtype/index.js";
-import { BATCH, batchFactor, batchTimes, isBatch } from "./batch.js";
-import { sizeOf } from "./shape.js";
-
-// A dimension of a shape attribute as JSON holds it: the batch dimension and its multiples as text.
-function encodeDimension(item) {
-    if (!isBatch(item)) {
-        return item;
-    }
-    return item === BATCH ? "batch" : `batch*${batchFactor(item)}`;
-}
+import { BATCH, batchTimes } from "./batch.js";
+import { formatDimension, sizeOf } from "./shape.js";
 
 // Anything but "batch" and "batch*<factor>" stays as it is, for the attribute's check to reject.
 function decodeDimension(item) {
@@ -68,7 +60,8 @@ export function encodeAttribute(value, attrs, op) {
         return { "bytes": bytesToText(packed ? packed.encode(value) : arrayBytes(value)) };
     }
     if (Array.isArray(value)) {
-        return value.map(encodeDimension);
+        // The batch dimension and its multiples as text, as formatDimension() writes them.
+        return value.map(formatDimension);
     }
     return value;
 }
