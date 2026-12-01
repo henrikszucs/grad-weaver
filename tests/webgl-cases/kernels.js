@@ -22,12 +22,11 @@ add("values of any count go to the device and back: across rows of the texture, 
         check(Array.from(await read).every((value, index) => Object.is(value, values[index])) && (await read).length === count, `${count} values`);
         device.free(buffer);
     }
-    // Written, copied and read back, special values stay as they are: on "webgl2", whose texels
-    // are words, every bit (NaN's payload, subnormals); on "webgl" the values that float
-    // textures promise.
+    // Written, copied and read back, special values stay as they are: where texels are words or
+    // bytes, every bit (NaN's payload, subnormals); in float textures the values they promise.
     const bits = Uint32Array.of(0x80000000, 0x7f800000, 0xff800000, 0x7f7fffff, 0x7fc12345, 0xffc00001, 0x00000001, 0x007fffff);
-    const words = device.target.texels === "words";
-    const special = new Float32Array(bits.buffer, 0, words ? bits.length : 4);
+    const exact = device.target.texels !== "floats";
+    const special = new Float32Array(bits.buffer, 0, exact ? bits.length : 4);
     const bytes = device.byteLength("float32", special.length);
     const [source, target] = [device.allocate(bytes), device.allocate(bytes)];
     device.write(source, special, "float32");

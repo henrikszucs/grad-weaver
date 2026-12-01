@@ -46,8 +46,9 @@ export class WebGlDevice {
     // "count width" -> the program that copies that many values from a texture of that width.
     #copies = new Map();
 
-    // `drawBuffers`: the most outputs a draw writes, at most what the context can.
-    constructor(resource, context, { drawBuffers = Infinity } = {}) {
+    // `drawBuffers`: the most outputs a draw writes, at most what the context can; `texels`: what
+    // a texel holds, "words" on WebGL 2, "floats" or "bytes" on WebGL 1 (textures.js).
+    constructor(resource, context, { drawBuffers = Infinity, texels = context.version === 2 ? "words" : "floats" } = {}) {
         this.#resource = resource;
         this.#context = context;
         const gl = context.gl;
@@ -55,7 +56,6 @@ export class WebGlDevice {
         const { version, limits, extensions } = context;
         this.dtypes = Object.freeze(version === 2 ? ["float32", "int32", "uint32", "bool"] : ["float32"]);
         this.features = new Set(Object.keys(extensions));
-        const texels = version === 2 ? "words" : "floats";
         this.target = Object.freeze({ version, texels, "maxTextureSize": limits.maxTextureSize, "maxDrawBuffers": Math.min(limits.maxDrawBuffers, drawBuffers) });
         this.#programs = new Programs(gl, version, extensions.KHR_parallel_shader_compile ?? null);
         this.#reads = new Reads(gl, version, texels);

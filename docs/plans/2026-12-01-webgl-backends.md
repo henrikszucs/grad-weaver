@@ -84,7 +84,8 @@ Some WebGL 1 devices have `OES_texture_float` but cannot render to a float textu
 - **Reading** an input decodes the four bytes (each `k / 255` as the texture gives it, so `floor(c * 255 + 0.5)`) into sign, exponent and mantissa, and builds the float32 with exact powers of two.
 - **Writing** a result encodes it: the exponent from `log2`, corrected by comparing with exact powers of two, then the mantissa's bytes; zero, infinities and NaN (`x != x`, where the GPU keeps NaN) apart. A GPU may flush float32's subnormals to zero, which WebGL allows.
 - **Transfers** move the bytes of the float32 values as they are (`UNSIGNED_BYTE` uploads and reads), so a value written and read back keeps its bits.
-- **Tests** force the mode on a GPU that can render to floats, with the backend's `{ textures: "bytes" }` option, and run every WebGL case in it.
+- **Tests** force the mode on a GPU that can render to floats, with the backend's `{ texels: "bytes" }` option (named after the device's `target.texels`), and run every WebGL case in it.
+- **Found in building it**: ANGLE on Direct3D 11 (the AMD GPU) saturates an overflow its compiler calculates (`exp(1000.0)`, `1e38 * 1e38`) to the largest float, and folds `x * 2^a * 2^b` into `x * 2^(a + b)`, so `0 * 2^126 * 2^23` gave NaN. Infinity is made while the shader runs, and the encoding scales once: the mantissa is `(a - 2^e) * 2^(23 - e)`, exact by Sterbenz's lemma.
 
 ### Kernels
 
@@ -112,7 +113,7 @@ As on WebGPU: results agree with the interpreter within float32 precision, and t
 2. **Every dtype, and speed**, in parts, each committed on its own:
    1. `"webgl2"` in 32-bit words (R32UI), still float32 only. Done (2026-12-01).
    2. Every dtype (see [Dtypes](#dtypes)): the emitter's table for integers and bools (with `greater`, `select`, `cast` and `quantize`), rounding to narrow dtypes in GLSL, and `gather`, `scatterAdd` and `randomUniform` (Philox in 32-bit integers) on `"webgl2"`. Done (2026-12-01): the casts, rounding and quantization are bit for bit the host's on both backends, on the GPU and on SwiftShader.
-   3. [Packing into bytes](#packing-into-bytes) on WebGL 1 without float rendering (`isAvailable()` is false there in step 1).
+   3. [Packing into bytes](#packing-into-bytes) on WebGL 1 without float rendering (`isAvailable()` is false there in step 1). Done (2026-12-01): every case passes on bytes, on the GPU and on SwiftShader, and values keep their bits through memory.
    4. Kernels for the composite ops, as WebGPU's but attention: `softmax`, `logSoftmax`, `variance`, `normalize`, `normalizeGrad` and `reduceMaxGrad`, and the `dense` and `conv2dBias` rewrites (the product, the bias and the activation in one draw).
    5. Benchmarks against `"wasm"` and `"webgpu"`; the README's tables and the GPU plan's Phase 1b marked done.
 

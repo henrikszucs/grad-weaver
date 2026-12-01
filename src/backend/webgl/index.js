@@ -10,7 +10,7 @@ import { notImplemented } from "../../errors.js";
 // these devices runs on the "js" backend's kernels.
 import "../../ops/definitions/index.js";
 import "../js/index.js";
-import { openContext, probeContext } from "./context.js";
+import { closeContext, openContext, probeContext } from "./context.js";
 import { WebGlDevice } from "./device/index.js";
 import "./kernels/index.js";
 
@@ -26,22 +26,34 @@ function backendOf(name, version) {
         /**
          * - device:  choosing a GPU is not implemented yet
          * - options: { drawBuffers }: the most outputs one draw writes (default: as many as the
-         *            context can), which tests lower to cover WebGL 1 without WEBGL_draw_buffers
+         *            context can), which tests lower to cover WebGL 1 without WEBGL_draw_buffers;
+         *            on "webgl" also { texels }: "floats" or "bytes", what a texel holds (default:
+         *            floats where the context renders to float textures, else bytes), which tests
+         *            set to cover devices that cannot
          */
         async createDevice({ resource, device, options = {} }) {
             if (device !== undefined) {
                 throw notImplemented(`Choosing a GPU with the "device" option of the "${name}" backend`);
             }
-            const extra = Object.keys(options ?? {}).filter((key) => key !== "drawBuffers");
-            const { drawBuffers = Infinity } = options ?? {};
-            if (extra.length > 0 || !(drawBuffers === Infinity || (Number.isInteger(drawBuffers) && drawBuffers >= 1))) {
-                throw new TypeError(`The options of the "${name}" backend are { drawBuffers }, a whole number of at least 1.`);
+            const names = version === 1 ? ["drawBuffers", "texels"] : ["drawBuffers"];
+            const { drawBuffers = Infinity, texels } = options ?? {};
+            if (Object.keys(options ?? {}).some((key) => !names.includes(key))
+                || !(drawBuffers === Infinity || (Number.isInteger(drawBuffers) && drawBuffers >= 1))
+                || ![undefined, "floats", "bytes"].includes(texels)) {
+                throw new TypeError(version === 1
+                    ? `The options of the "${name}" backend are { drawBuffers, texels }: drawBuffers a whole number of at least 1, texels "floats" or "bytes".`
+                    : `The options of the "${name}" backend are { drawBuffers }, a whole number of at least 1.`);
             }
             const context = openContext(version);
             if (context === null) {
                 throw new Error(`WebGL ${version} with what the "${name}" backend needs is not available in this runtime.`);
             }
-            return new WebGlDevice(resource, context, { drawBuffers });
+            if (texels === "floats" && !context.rendersFloats) {
+                closeContext(context.gl);
+                throw new Error(`This browser's WebGL 1 cannot render to float textures, so the "${name}" backend holds values in bytes: texels "floats" is not available.`);
+            }
+            const held = version === 2 ? "words" : (texels ?? (context.rendersFloats ? "floats" : "bytes"));
+            return new WebGlDevice(resource, context, { drawBuffers, "texels": held });
         }
     };
 }

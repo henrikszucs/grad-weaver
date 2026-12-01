@@ -33,7 +33,10 @@ export namespace backend {
          * `{ features }`, the optional WebGPU features to use (default: each one the adapter
          * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU). For
          * "webgl2" and "webgl": `{ drawBuffers }`, the most outputs one draw writes (default: as
-         * many as the context can; tests lower it). For "js" and "wasm": `{ threads }`, how many threads compute the resource's steps (a whole
+         * many as the context can; tests lower it); for "webgl" also `{ texels }`, "floats" or
+         * "bytes": whether its textures hold float32 values, or their four bytes (default:
+         * floats where WebGL 1 can render to float textures, else bytes; tests force bytes). For
+         * "js" and "wasm": `{ threads }`, how many threads compute the resource's steps (a whole
          * number, default 1): the heaviest kernels share their work among them, and the results
          * are the same for any number. Elsewhere the calling thread is one of them; on a browser
          * page's main thread, which may not block, they are all workers, and a step returns while
@@ -183,7 +186,8 @@ export namespace backend {
      * - "webgl2" and "webgl": the data are textures, one value per texel ({ texture, width,
      *   height, count }): on "webgl2" R32UI, a 32-bit word per value (a float32's bits, an
      *   integer's, a bool's 0 or 1: `device.target.texels` is "words"), on "webgl" RGBA floats
-     *   with the value in red ("floats"). run() draws at once: `device.program(glsl, inputs)`
+     *   with the value in red ("floats") or RGBA8 holding a float32's four bytes, least
+     *   significant in red ("bytes"). run() draws at once: `device.program(glsl, inputs)`
      *   gives a program from the source of a fragment shader (GLSL ES 3.00 on "webgl2", 1.00 on
      *   "webgl") whose samplers input0, input1, ... read `inputs` textures, compiled once per
      *   device and source; `device.draw(program, inputs, outputs)` draws it into output textures

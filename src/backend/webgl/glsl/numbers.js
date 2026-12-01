@@ -58,10 +58,12 @@ export const NUMBERS = {
             "}"
         ].join("\n")
     },
-    // Infinity: GLSL has no literal for it.
+    // Infinity: GLSL has no literal for it. GLSL ES 1.00 makes it from an overflow while the shader
+    // runs, of a value the compiler cannot know: some compilers (ANGLE on Direct3D 11) saturate
+    // an overflow that they calculate themselves, exp(1000.0) or 1e38 * 1e38, to the largest float.
     "infinity": {
         "2": "float infinity() {\n    return uintBitsToFloat(0x7f800000u);\n}",
-        "1": "float infinity() {\n    return exp(1000.0);\n}"
+        "1": "float infinity() {\n    return max(gl_FragCoord.x, 2.0) * 1e38 * 1e38;\n}"
     },
     // A float32 converted to a 32-bit integer as a typed array does it (ToUint32): rounded toward
     // zero and wrapped modulo 2^32, NaN and infinities as 0 (WRAP_TO_U32 of webgpu/wgsl/functions.js).
@@ -134,6 +136,73 @@ export const NUMBERS = {
             "        return 0.0;",
             "    }",
             "    return roundEvenF(clamp(quotient, smallest, largest));",
+            "}"
+        ].join("\n")
+    },
+    // GLSL ES 1.00, texels of bytes (device/textures.js): the float32 whose four bytes an RGBA8
+    // texel holds, least significant in red. Each channel is k / 255, which floor(c * 255 + 0.5)
+    // turns back into k; the float is built with one exact power of two. (Never two in a row:
+    // compilers fold x * 2^a * 2^b into x * 2^(a + b), which can overflow; ANGLE's does.)
+    "decodeFloat": {
+        "needs": ["scaled", "infinity", "notANumber"],
+        "1": [
+            "float decodeFloat(vec4 texel) {",
+            "    vec4 b = floor(texel * 255.0 + 0.5);",
+            "    float exponent = mod(b.a, 128.0) * 2.0 + floor(b.b / 128.0);",
+            "    float mantissa = mod(b.b, 128.0) * 65536.0 + b.g * 256.0 + b.r;",
+            "    float sign = b.a >= 128.0 ? -1.0 : 1.0;",
+            "    if (exponent == 255.0) {",
+            "        return mantissa == 0.0 ? sign * infinity() : notANumber();",
+            "    }",
+            "    if (exponent == 0.0) {",
+            // A subnormal, mantissa * 2^-149, where the GPU keeps them; 0 and -0.
+            "        return sign * (mantissa * 1.1920928955078125e-7) * 1.1754943508222875e-38;",
+            "    }",
+            "    return sign * scaled(1.0 + mantissa * 1.1920928955078125e-7, exponent - 127.0);",
+            "}"
+        ].join("\n")
+    },
+    // GLSL ES 1.00: the RGBA8 texel of a float32's four bytes, as decodeFloat() reads them. The
+    // exponent e comes from log2(), corrected with exact powers of two; the mantissa is
+    // (a - 2^e) * 2^(23 - e), exact (a - 2^e by Sterbenz's lemma), with a and e moved up by 64
+    // for the smallest numbers, whose 2^(23 - e) is beyond float32. A subnormal's is
+    // ((a + 2^-126) * 2^126 - 1) * 2^23, exact the same way. Each channel is written as (k + 0.25) / 255, which a GPU
+    // that rounds to nearest and one that rounds down both store as k. NaN (where the GPU keeps
+    // it) becomes the bits 0x7fc00000; -0 is told by 1 / x.
+    "encodeFloat": {
+        "needs": ["scaled"],
+        "1": [
+            "vec4 encodeFloat(float x) {",
+            "    if (x != x) {",
+            "        return vec4(0.25, 0.25, 192.25, 127.25) / 255.0;",
+            "    }",
+            "    float sign = (x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)) ? 128.0 : 0.0;",
+            "    float a = abs(x);",
+            "    if (a > 3.4028234663852886e38) {",
+            "        return vec4(0.25, 0.25, 128.25, sign + 127.25) / 255.0;",
+            "    }",
+            "    float biased = 0.0;",
+            "    float mantissa = 0.0;",
+            "    if (a >= 1.1754943508222875e-38) {",
+            "        float e = clamp(floor(log2(a)), -126.0, 127.0);",
+            "        if (pow2(e) > a) {",
+            "            e -= 1.0;",
+            "        } else if (e < 127.0 && pow2(e + 1.0) <= a) {",
+            "            e += 1.0;",
+            "        }",
+            "        biased = e + 127.0;",
+            "        if (e < -64.0) {",
+            "            a *= 18446744073709551616.0;",
+            "            e += 64.0;",
+            "        }",
+            "        mantissa = scaled(a - pow2(e), 23.0 - e);",
+            "    } else {",
+            "        mantissa = ((a + 1.1754943508222875e-38) * 8.507059173023462e37 - 1.0) * 8388608.0;",
+            "    }",
+            "    float high = floor(mantissa / 65536.0);",
+            "    float middle = floor((mantissa - high * 65536.0) / 256.0);",
+            "    float low = mantissa - high * 65536.0 - middle * 256.0;",
+            "    return (vec4(low, middle, high + mod(biased, 2.0) * 128.0, floor(biased / 2.0) + sign) + 0.25) / 255.0;",
             "}"
         ].join("\n")
     }

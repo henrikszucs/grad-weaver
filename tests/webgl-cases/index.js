@@ -1,8 +1,8 @@
 // The test cases of the "webgl2" and "webgl" backends, which run only in a browser
 // (tests/browser-webgl.test.js, with Playwright, page browser/webgl.html): they import only from
 // src/ and use nothing of Node (nor `using` declarations). Each case is { name, run(devices) },
-// run on each backend, where `devices` is { device, single, backend }: two devices of the backend,
-// the second drawing one output at a time. They share the checks of the WebGPU cases
+// run on each configuration (CONFIGURATIONS), where `devices` is { device, single, backend }: two
+// devices of the backend, the second drawing one output at a time. They share the checks of the WebGPU cases
 // (webgpu-cases/checks.js). New cases go into the file of their group.
 
 import { webgl, webgl2 } from "../../src/backend/webgl/index.js";
@@ -15,14 +15,23 @@ export const cases = [...kernels, ...dtypes, ...training];
 // The backends the cases run on, by name.
 export const BACKENDS = { "webgl2": webgl2, "webgl": webgl };
 
-// The devices of a backend that a case runs on, or null where the backend is not available here.
-export async function openDevices(backend) {
+// What the cases run on: each backend, and "webgl" holding values in bytes, as on WebGL 1 that
+// cannot render to float textures (forced here on one that can).
+export const CONFIGURATIONS = [
+    { "label": "webgl2", "backend": "webgl2", "options": {} },
+    { "label": "webgl", "backend": "webgl", "options": {} },
+    { "label": "webgl bytes", "backend": "webgl", "options": { "texels": "bytes" } }
+];
+
+// The devices of a configuration that a case runs on, or null where its backend is not available
+// here.
+export async function openDevices({ label, backend, options }) {
     const module = BACKENDS[backend];
     if (!(await module.isAvailable())) {
         return null;
     }
-    const device = await module.createDevice({ "resource": `test-${backend}` });
-    const single = await module.createDevice({ "resource": `test-${backend}-single`, "options": { "drawBuffers": 1 } });
+    const device = await module.createDevice({ "resource": `test-${label}`, options });
+    const single = await module.createDevice({ "resource": `test-${label}-single`, "options": { ...options, "drawBuffers": 1 } });
     return {
         device,
         single,

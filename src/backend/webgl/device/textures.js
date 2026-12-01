@@ -6,6 +6,8 @@
 //             or 1, as a WebGPU buffer holds them, so that memory is not typed.
 // - "floats": "webgl", where WebGL 1 renders to float textures. RGBA float, the value in red
 //             (WebGL 1 renders to no one-channel float format).
+// - "bytes":  "webgl", where it does not (or `{ texels: "bytes" }` asks for it). RGBA8, the four
+//             bytes of a float32 value, which shaders decode and encode (glsl/texels.js).
 // A buffer of the device is { texture, width, height, count }.
 
 /**
@@ -22,7 +24,8 @@ export function textureLayout(count, maxTextureSize) {
 // transfers carry (an upload's and a read's typed array).
 const TEXELS = {
     "words": { "bytes": 4, "components": 1, "array": Uint32Array },
-    "floats": { "bytes": 16, "components": 4, "array": Float32Array }
+    "floats": { "bytes": 16, "components": 4, "array": Float32Array },
+    "bytes": { "bytes": 4, "components": 4, "array": Uint8Array }
 };
 
 // The bytes a value takes in a texture of a kind of texels.
@@ -31,9 +34,10 @@ export const bytesPerValue = (texels) => TEXELS[texels].bytes;
 // The WebGL formats of a kind of texels: the texture's internal format, and the format and
 // type of what is uploaded into it.
 function formatsOf(gl, texels) {
-    return texels === "words"
-        ? { "internal": gl.R32UI, "format": gl.RED_INTEGER, "type": gl.UNSIGNED_INT }
-        : { "internal": gl.RGBA, "format": gl.RGBA, "type": gl.FLOAT };
+    if (texels === "words") {
+        return { "internal": gl.R32UI, "format": gl.RED_INTEGER, "type": gl.UNSIGNED_INT };
+    }
+    return { "internal": gl.RGBA, "format": gl.RGBA, "type": texels === "bytes" ? gl.UNSIGNED_BYTE : gl.FLOAT };
 }
 
 // A texture of `width` x `height` texels of a kind, its contents undefined.
@@ -63,6 +67,9 @@ export function texelData(values, texels) {
     if (components === 1) {
         return values;
     }
+    if (texels === "bytes") {
+        return new Uint8Array(values.buffer, values.byteOffset, values.length * 4);
+    }
     const data = new array(values.length * components);
     values.forEach((value, index) => {
         data[index * components] = value;
@@ -90,17 +97,25 @@ export function uploadTexels(gl, texels, { texture, width }, data, count) {
 /**
  * How texels of a kind are read back: { format, type, array, components }, for readPixels. Words
  * are read as RGBA_INTEGER, which every integer framebuffer can be read as, unless the
- * implementation reads RED_INTEGER (`red`); floats as RGBA, which every float framebuffer can.
+ * implementation reads RED_INTEGER (`red`); floats and bytes as RGBA, which every framebuffer of
+ * them can.
  */
 export function readFormatOf(gl, texels, red = false) {
     if (texels === "words") {
         return { "format": red ? gl.RED_INTEGER : gl.RGBA_INTEGER, "type": gl.UNSIGNED_INT, "array": Uint32Array, "components": red ? 1 : 4 };
     }
-    return { "format": gl.RGBA, "type": gl.FLOAT, "array": Float32Array, "components": 4 };
+    const bytes = texels === "bytes";
+    return { "format": gl.RGBA, "type": bytes ? gl.UNSIGNED_BYTE : gl.FLOAT, "array": bytes ? Uint8Array : Float32Array, "components": 4 };
 }
 
-// The first `count` values of texels read back with `components` components each (the first).
+/**
+ * The first `count` values of texels read back with `components` components each: the first
+ * component of each, or, for bytes, the float32 value that a texel's four bytes are.
+ */
 export function valuesOf(pixels, components, count) {
+    if (pixels instanceof Uint8Array) {
+        return new Float32Array(pixels.buffer.slice(pixels.byteOffset, pixels.byteOffset + count * 4));
+    }
     if (components === 1) {
         return pixels.slice(0, count);
     }

@@ -20,7 +20,10 @@ test("in Node, neither WebGL backend is available, and addResource() says so", a
     }
     assert.equal(await webgl2.isAvailable({ "auto": true }), false);
     await assert.rejects(webgl.createDevice({ "resource": "x", "device": 0 }), /Choosing a GPU with the "device" option of the "webgl" backend is not implemented yet/);
-    await assert.rejects(webgl.createDevice({ "resource": "x", "options": { "drawBuffers": 0 } }), /The options of the "webgl" backend are \{ drawBuffers \}/);
+    await assert.rejects(webgl.createDevice({ "resource": "x", "options": { "drawBuffers": 0 } }), /The options of the "webgl" backend are \{ drawBuffers, texels \}/);
+    await assert.rejects(webgl.createDevice({ "resource": "x", "options": { "texels": "half" } }), /texels "floats" or "bytes"/);
+    // Only WebGL 1 has a choice of texels.
+    await assert.rejects(webgl2.createDevice({ "resource": "x", "options": { "texels": "bytes" } }), /The options of the "webgl2" backend are \{ drawBuffers \}/);
 });
 
 test("a texture holds every value in rows of a power-of-two width, as square as that allows", () => {
@@ -67,7 +70,7 @@ test("GLSL ES 1.00's idiv() is the exact quotient below 2^24, in float32 arithme
     }
 });
 
-test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers, no texelFetch, no bits", () => {
+test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers, no texelFetch, no bits, also with bytes", () => {
     const value = (shape, dtype = "float32") => ({ shape, dtype });
     // A node of shapes, or of [shape, dtype] pairs.
     const node = (op, inputs, output, attrs = {}) => ({ op, "inputs": inputs.map((each) => (typeof each[0] === "number" ? value(each) : value(...each))), "output": typeof output[0] === "number" ? value(output) : value(...output), attrs });
@@ -113,8 +116,8 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
         "outputs": [3, 4]
     };
     const groupValues = [value([3, 1000]), value([1000]), value([3, 1000]), value([3, 1000]), value([3, 1000])];
-    for (const version of [2, 1]) {
-        const target = { version, "texels": version === 2 ? "words" : "floats", "maxTextureSize": 16384, "maxDrawBuffers": version === 2 ? 8 : 1 };
+    for (const [version, texels] of [[2, "words"], [1, "floats"], [1, "bytes"]]) {
+        const target = { version, texels, "maxTextureSize": 16384, "maxDrawBuffers": version === 2 ? 8 : 1 };
         const sources = [
             ...shaders.map(([shader, each]) => shader(each, target)),
             ...[[group, groupValues], [typedGroup, typed]].flatMap(([each, values]) => elementwiseShaders(each, values, values.map((one) => one.shape), target).shaders.map((shader) => shader.source))

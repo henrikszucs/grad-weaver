@@ -13,9 +13,10 @@ import { drawMap, log, showErrors } from "../shared/page.mjs";
 
 showErrors();
 
-// "webgl2" needs WebGL 2, which nearly every browser has; "webgl" needs WebGL 1 with float
-// textures that it can render to (OES_texture_float, WEBGL_color_buffer_float), which older
-// devices have. This asks the browser directly, to show what it offers.
+// "webgl2" needs WebGL 2, which nearly every browser has; "webgl" needs WebGL 1, which older
+// devices have, and is faster where it can render to float textures (OES_texture_float,
+// WEBGL_color_buffer_float): elsewhere it packs each value into four bytes. This asks the
+// browser directly, to show what it offers.
 const gl2 = document.createElement("canvas").getContext("webgl2");
 const gl1 = document.createElement("canvas").getContext("webgl");
 const floats1 = Boolean(gl1?.getExtension("OES_texture_float") && gl1?.getExtension("WEBGL_color_buffer_float"));

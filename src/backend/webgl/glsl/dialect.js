@@ -11,7 +11,7 @@ import { sizeOf } from "../../../core/graph/shape.js";
 import { textureLayout } from "../device/textures.js";
 import { layoutOf } from "../dtypes.js";
 import { FUNCTIONS } from "./functions.js";
-import { decodeTexel, encodeTexel, fetchTexel, outputTypeOf, samplerOf, zeroTexel } from "./texels.js";
+import { copyTexel, decodeTexel, encodeTexel, fetchTexel, outputTypeOf, samplerOf, zeroTexel } from "./texels.js";
 
 const log2 = (value) => Math.round(Math.log2(value));
 
@@ -135,7 +135,7 @@ export class Glsl {
         return [
             `uniform highp ${samplerOf(this.target.texels)} ${name};`,
             `${type} ${name}_at(${this.index} i) {`,
-            `    return ${decodeTexel(this.target.texels, fetchTexel(this.version, name, width, height), type)};`,
+            `    return ${decodeTexel(this, fetchTexel(this.version, name, width, height), type)};`,
             "}"
         ];
     }
@@ -194,11 +194,13 @@ export class Glsl {
      *            calculated in, already rounded to the dtype; at most target.maxDrawBuffers of them
      */
     source({ inputs, count, body, results }) {
+        // Written first: decoding and encoding texels can add helper functions.
         const declarations = inputs.flatMap((input, j) => this.#input(j, input));
+        const writes = results.map(({ value, dtype }, k) => `    ${this.#output(k, results.length)} = ${encodeTexel(this, value, this.computeOf(dtype))};`);
         return [
             ...this.#head(count, results.length, declarations, results.map((_, k) => `${this.#output(k, results.length)} = ${zeroTexel(this.target.texels)};`)),
             ...body.map((line) => `    ${line}`),
-            ...results.map(({ value, dtype }, k) => `    ${this.#output(k, results.length)} = ${encodeTexel(this.target.texels, value, this.computeOf(dtype))};`),
+            ...writes,
             "}"
         ].join("\n");
     }
@@ -210,7 +212,7 @@ export class Glsl {
         const declarations = [`uniform highp ${samplerOf(this.target.texels)} input0;`];
         return [
             ...this.#head(count, 1, declarations, [`${this.#output(0, 1)} = ${zeroTexel(this.target.texels)};`]),
-            `    ${this.#output(0, 1)} = ${fetchTexel(this.version, "input0", width, height)};`,
+            `    ${this.#output(0, 1)} = ${copyTexel(this.target.texels, fetchTexel(this.version, "input0", width, height))};`,
             "}"
         ].join("\n");
     }

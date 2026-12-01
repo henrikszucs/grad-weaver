@@ -2,12 +2,14 @@
 // an OffscreenCanvas where the runtime has one (also in a worker), else on a canvas element of the
 // page. Node has neither, so there both backends say they are not available.
 
-// What each version needs. WebGL 2: nothing more (its textures hold 32-bit words, which it renders
-// to: device/textures.js). WebGL 1: float textures, and rendering to them. Both need float32 in
-// fragment shaders (highp), which WebGL 1 does not promise.
+// What each version needs: float32 in fragment shaders (highp), which WebGL 1 does not promise,
+// and no extension (device/textures.js): WebGL 2's textures hold 32-bit words, which it renders
+// to; WebGL 1's hold floats where it renders to float textures (OES_texture_float and
+// WEBGL_color_buffer_float), and the bytes of floats where it does not. The extensions each
+// version uses where it has them:
 const VERSIONS = {
-    "2": { "name": "webgl2", "required": [], "optional": ["KHR_parallel_shader_compile"] },
-    "1": { "name": "webgl", "required": ["OES_texture_float", "WEBGL_color_buffer_float"], "optional": ["KHR_parallel_shader_compile", "WEBGL_draw_buffers"] }
+    "2": { "name": "webgl2", "extensions": ["KHR_parallel_shader_compile"] },
+    "1": { "name": "webgl", "extensions": ["OES_texture_float", "WEBGL_color_buffer_float", "KHR_parallel_shader_compile", "WEBGL_draw_buffers"] }
 };
 
 // The context only computes: nothing of it is shown.
@@ -41,12 +43,12 @@ export function closeContext(gl) {
 
 /**
  * A context of a WebGL version (2 or 1) with what the backend needs, or null where there is none:
- * { gl, canvas, version, extensions, renderer, software, limits: { maxTextureSize,
+ * { gl, canvas, version, extensions, renderer, software, rendersFloats, limits: { maxTextureSize,
  * maxTextureUnits, maxDrawBuffers } }. `extensions` maps the name of each one it has of those the
- * backend uses to its object.
+ * backend uses to its object; `rendersFloats` is true where WebGL 1 renders to float textures.
  */
 export function openContext(version) {
-    const { name, required, optional } = VERSIONS[version];
+    const { name, "extensions": wanted } = VERSIONS[version];
     let gl = null;
     let canvas = null;
     try {
@@ -59,14 +61,14 @@ export function openContext(version) {
         return null;
     }
     const extensions = {};
-    for (const extension of [...required, ...optional]) {
+    for (const extension of wanted) {
         const object = gl.getExtension(extension);
         if (object !== null) {
             extensions[extension] = object;
         }
     }
     const high = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
-    if (required.some((extension) => !extensions[extension]) || high === null || high.precision < 23) {
+    if (high === null || high.precision < 23) {
         closeContext(gl);
         return null;
     }
@@ -86,6 +88,7 @@ export function openContext(version) {
         extensions,
         renderer,
         "software": SOFTWARE.test(renderer),
+        "rendersFloats": version === 1 && Boolean(extensions.OES_texture_float && extensions.WEBGL_color_buffer_float),
         "limits": {
             // A power of two, so that texture widths are (see device/textures.js).
             "maxTextureSize": 2 ** Math.floor(Math.log2(gl.getParameter(gl.MAX_TEXTURE_SIZE))),

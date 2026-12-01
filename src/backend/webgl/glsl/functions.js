@@ -117,10 +117,11 @@ export const FUNCTIONS = {
         ].join("\n")
     },
     // -Infinity: where reduceMax starts for an axis of size 0, as on the host. GLSL has no literal
-    // for it, so it is made from bits (GLSL ES 3.00) or from an overflow (1.00).
+    // for it, so it is made from bits (GLSL ES 3.00) or as -infinity() (1.00, numbers.js).
     "negativeInfinity": {
+        "needs": ["infinity"],
         "2": "float negativeInfinity() {\n    return uintBitsToFloat(0xff800000u);\n}",
-        "1": "float negativeInfinity() {\n    return -exp(1000.0);\n}"
+        "1": "float negativeInfinity() {\n    return -infinity();\n}"
     },
     // NaN: what reduceMean of nothing gives, 0 / 0 on the host.
     "notANumber": {
