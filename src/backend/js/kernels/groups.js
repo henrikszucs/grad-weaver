@@ -4,7 +4,7 @@
 // next. No map from every element to its group is built.
 
 import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
-import { stridesOf } from "../../../ops/reference/util.js";
+import { keptSteps, stridesOf } from "../../../ops/reference/util.js";
 
 /**
  * For element i of a tensor of `shape`, in row-major order, the index into another tensor that
@@ -39,12 +39,9 @@ export function forEachRow(shape, visit, from = 0, to = sizeOf(shape)) {
 // each element's group is (numbered in row-major order of the axes that are kept).
 export function groupsOf(shape, axes) {
     const reduced = new Set(normalizeAxes(axes, shape.length));
-    const keptShape = shape.filter((_, axis) => !reduced.has(axis));
-    const keptStrides = stridesOf(keptShape);
-    let kept = 0;
-    const steps = shape.map((_, axis) => (reduced.has(axis) ? 0 : keptStrides[kept++]));
+    const steps = keptSteps(shape, reduced);
     return {
-        "count": sizeOf(keptShape),
+        "count": sizeOf(shape.filter((_, axis) => !reduced.has(axis))),
         "size": sizeOf(shape.filter((_, axis) => reduced.has(axis))),
         "index": indexer(shape, steps)
     };

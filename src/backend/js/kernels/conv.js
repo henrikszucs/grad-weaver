@@ -7,8 +7,33 @@
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import "../../../ops/definitions/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
+import { sizeOf } from "../../../core/graph/shape.js";
 import { registerKernel } from "../../kernels.js";
+import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
+import { epilogueOf } from "./blocks.js";
+import { convolveBlocks, transposeBlocks } from "./conv-blocks.js";
+import { kernelGradientBlocks, kernelGradientUnits } from "./kernel-gradient.js";
+
+// The work of the convolutions that the device's threads share. conv2d and conv2dBias: { x,
+// kernel, output: { data, shape }, attrs, epilogue }, a unit a result row.
+defineJob("convolve", {
+    "units": (job) => job.output.shape[0] * job.output.shape[1],
+    "work": (job) => sizeOf(job.output.shape) * sizeOf(job.kernel.shape.slice(0, 3)),
+    "run": (job, start, end) => convolveBlocks(job.x, job.kernel, job.output, job.attrs, epilogueOf(job), start, end)
+});
+// conv2dTranspose: { x, kernel, output, attrs }, a unit a result row.
+defineJob("convolveTranspose", {
+    "units": (job) => job.output.shape[0] * job.output.shape[1],
+    "work": (job) => sizeOf(job.output.shape) * job.kernel.shape[0] * job.kernel.shape[1] * job.kernel.shape[3],
+    "run": (job, start, end) => transposeBlocks(job.x, job.kernel, job.output, job.attrs, start, end)
+});
+// conv2dKernelGradient: { x, gradient, output, attrs }, a unit a tap's block of 4 input channels.
+defineJob("kernelGradient", {
+    "units": (job) => kernelGradientUnits(job.x, job.attrs),
+    "work": (job) => sizeOf(job.gradient.shape) * job.attrs.size[0] * job.attrs.size[1] * job.x.shape[3],
+    "run": (job, start, end) => kernelGradientBlocks(job.x, job.gradient, job.output, job.attrs, start, end)
+});
 
 // Adds scale times values[offset, offset + sums.length) into sums, wrapping at 32 bits.
 function addScaled(sums, scale, values, offset) {
@@ -164,7 +189,7 @@ convolutionKernel("conv2dBias", "js.conv2dBias.rows", ([x, kernel, bias], output
 
 convolutionKernel("conv2dTranspose", "js.conv2dTranspose.rows", ([x, kernel], output, attrs, wrapped, device) => (wrapped
     ? transposeRows(x, kernel, output, attrs)
-    : runJob(device, "transpose", { "x": plain(x), "kernel": plain(kernel), "output": plain(output), attrs }, output.data)));
+    : runJob(device, "convolveTranspose", { "x": plain(x), "kernel": plain(kernel), "output": plain(output), attrs }, output.data)));
 
 convolutionKernel("conv2dKernelGradient", "js.conv2dKernelGradient.rows", ([x, gradient], output, attrs, wrapped, device) => (wrapped
     ? kernelGradientRows(x, gradient, output, attrs)

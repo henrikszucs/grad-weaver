@@ -6,6 +6,40 @@
 
 export const INTERFACE_VERSION = 1;
 
+// What the library expects of a backend and its device at this version: the contract a new
+// backend (WebGL, say) implements.
+//
+// A backend module, listed in registry.js: { name, interfaceVersion, isAvailable() resolving to
+// true where this runtime can use it, createDevice({ resource, device, options }) resolving to its
+// device, and runsKernels: false where it runs no kernels here (as "remote") }.
+//
+// Every device:
+// - hostMemory: true if its buffers are host memory, which kernels read as typed arrays ("js",
+//   "wasm"); false if it has memory of its own, reached with read() and write(), whose steps'
+//   runs return Promises (a GPU; "remote").
+// - features: a Set of the optional features kernels may require (such as "shader-f16"); dtypes:
+//   the dtypes it calculates in itself (undefined: every one); threads: a CPU's computing threads.
+// - alive and reason: false once it was removed or lost, and why; destroy() frees everything.
+// - allocate(bytes) gives a buffer, counted in gw.memory(), or throws OutOfMemoryError;
+//   free(buffer); byteLength(dtype, count): the bytes `count` values of `dtype` take there.
+// - canStore(dtype): false for a dtype it cannot hold exactly; placement puts work in it on the
+//   host (core/compiler/placement.js).
+//
+// A device of host memory also has arrayOf(buffer, type, length), the typed array over a buffer,
+// and `asynchronous`, true where a step's run returns a Promise (threads on a page's main thread).
+// One whose memory is a single region that can grow ("wasm") adds contains(array), whether an
+// array is in it; `generation`, raised each time it grows (arrays over it are made again); and
+// holdsVariables, which keeps a model's variables in it.
+//
+// A device with memory of its own also has write(buffer, data, dtype), copy(from, to, bytes),
+// read(buffer, dtype, count), which resolves to the values once the work recorded so far has run,
+// submit(), which sends that work and resolves when it is done, and maxBindings, the buffers one
+// kernel may take (fused groups are split to it). Optional: storageDType(dtype), the dtype its
+// buffers hold a dtype's values in, and compiled(), which resolves once the kernels' code made so
+// far is compiled.
+//
+// What kernels see of a device is in KernelInstance (src/types/backend.d.ts), by backend.
+
 /**
  * Throws unless `version` is the backend interface version: what `what` (a backend or a kernel,
  * named) was written for.

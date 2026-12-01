@@ -15,7 +15,7 @@ const SPLIT_RESULTS = 256;
 
 // True if splitting a reduction pays: few results, of more than one chunk each.
 export function splitPays(node) {
-    const { results, count } = reductionGeometry(node);
+    const { results, count } = reductionGeometry(node.inputs[0].shape, node.attrs.axes);
     return results < SPLIT_RESULTS && count > SPLIT_CHUNK;
 }
 
@@ -26,7 +26,7 @@ export function reduceSplitShader(node, target) {
     const shader = new Shader(target);
     const [x] = node.inputs;
     const { dtype } = node.output;
-    const { results, count, base, offset } = reductionGeometry(node);
+    const { results, count, base, offset } = reductionGeometry(x.shape, node.attrs.axes);
     const type = shader.computeOf(dtype);
     const max = node.op === "reduceMax";
     const combine = max ? (a, b) => shader.max(a, b, type) : (a, b) => `${a} + ${b}`;

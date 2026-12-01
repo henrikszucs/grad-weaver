@@ -6,6 +6,7 @@
 // equal to the interpreter, while a kernel needs no buffer of the size of its input on the way.
 
 import { registerKernel } from "../../kernels.js";
+import { roundingOf } from "../threads/jobs.js";
 
 // They handle float32 and float64, with inputs of the dtypes that the op's `kernelInputs`
 // accepts (by default, every input has the result's dtype). Elsewhere the compiler lowers the
@@ -13,7 +14,6 @@ import { registerKernel } from "../../kernels.js";
 const DTYPES = ["float32", "float64"];
 
 // What storing a value of the dtype does to a number.
-const roundingOf = (dtype) => (dtype === "float32" ? Math.fround : (value) => value);
 
 // Registers the kernel `name` of the composite op `op`: run(inputs, output, attrs, round, device)
 // writes the result into output.data and returns it, with `round` doing what storing a value does.

@@ -56,7 +56,7 @@ export function floatRounding(name, format) {
 }
 
 // A WGSL function that rounds a float32 to the nearest level of a codebook, with thresholds
-// taken from the host's quantizer (see codebookRounding() in dtypes/formats.js).
+// taken from the host's quantizer (see codebookRounding() in backend/gpu/formats.js).
 export function tableRounding(name, { levels, thresholds, nan, zero, negativeZero }) {
     const lines = [
         `var<private> ${name}Levels: array<f32, ${levels.length}> = array<f32, ${levels.length}>(${levels.map(exactF32).join(", ")});`

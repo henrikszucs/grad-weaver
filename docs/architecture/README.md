@@ -50,7 +50,8 @@ src/
         registry.js        gw.backend: backends and resources
         interface.js       the backend interface version; plugins.js: gw.backend.registerKernel
         kernels.js         the kernel registry and kernel selection
-        js/                index.js (the backend), device.js, emit.js (the generated loops); kernels/:
+        js/                index.js (the backend), device.js, cpu-device.js (what the "js" and "wasm" devices
+                           share), emit.js (the generated loops); kernels/:
                            reference.js, reduce.js, matmul.js with blocks.js (the products' register
                            blocks), conv.js with conv-blocks.js and kernel-gradient.js, softmax.js,
                            normalize.js and max-grad.js with groups.js (walking a reduction's groups),
@@ -62,15 +63,17 @@ src/
                            threads.js (each thread's instances of the modules);
                            assembler/ (WebAssembly text to bytes: parse.js, numbers.js, opcodes.js, encode.js,
                            instructions.js, functions.js, module.js; index.js: assemble, compileModule);
-                           kernels/ (block-text.js: the blocks' shared text; product-text.js, products.js:
-                           the products; conv-text.js, kernel-gradient-text.js, conv.js: the convolutions;
+                           kernels/ (register.js: what they share; block-text.js: the blocks' shared text;
+                           product-text.js, products.js: the products; conv-text.js, kernel-gradient-text.js,
+                           conv.js: the convolutions;
                            attention.js with attention-heads.js: attention; normalize.js with
                            normalize-text.js and lanes-text.js: normalization; reduce.js with
                            reduce-text.js: the reductions and max pooling's gradient)
         webgpu/            index.js (the backend), gpu.js (finding WebGPU); device/ (WebGpuDevice, with
-                           buffers.js, commands.js, error-scopes.js, pipelines.js); dtypes/ (index.js, formats.js); wgsl/
+                           buffers.js, commands.js, error-scopes.js, pipelines.js); dtypes/index.js; wgsl/
                            (shader.js, rounding.js, functions.js, indexing.js, elementwise.js: the emitter);
                            shaders/ (one file per family of ops); kernels/ (index.js registers every kernel)
+        gpu/               what every GPU backend can share: formats.js (how narrow floats and codebooks round)
         remote/            index.js (the "remote" backend: a device that stands for another instance's
                            resource), channel.js (Channel), create-channel.js (createChannel), messages.js
                            (the wire format), connection.js (the handshake, requests and their answers)

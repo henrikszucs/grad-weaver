@@ -14,14 +14,11 @@ import { normalizeAxes } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { defineJob } from "../../js/threads/jobs.js";
 import { runJob } from "../../js/threads/run.js";
-import { registerKernel } from "../../kernels.js";
 import { compileModule } from "../assembler/index.js";
 import { exportsOf } from "../threads.js";
 import { rangesOf } from "./block-text.js";
 import { reduceModuleText, widthsOf } from "./reduce-text.js";
-
-const DTYPES = ["float32", "float64"];
-const SIZES = { "float32": 4, "float64": 8 };
+import { knownShapes, registerWasmKernel, sameDType, SIZES } from "./register.js";
 
 // The work of each element of x, in what a multiply-add of the products costs, for the choice
 // between one thread and several.
@@ -70,12 +67,7 @@ export function windowsOf(shape, axes) {
 // While a step compiles, the batch dimension is not a number yet; then only the dtypes are looked
 // at, and the form when the kernel is chosen for a batch size (the "js" kernels take every form).
 function supports(node) {
-    const { dtype } = node.output;
-    if (!DTYPES.includes(dtype) || !node.inputs.every((input) => input.dtype === dtype)) {
-        return false;
-    }
-    const x = node.inputs[0].shape;
-    return !x.every((dimension) => typeof dimension === "number") || windowsOf(x, node.attrs.axes) !== null;
+    return sameDType(node) && (!knownShapes(node) || windowsOf(node.inputs[0].shape, node.attrs.axes) !== null);
 }
 
 /**
@@ -140,10 +132,5 @@ function create(node, device) {
 }
 
 for (const op of ["reduceSum", "reduceMean", "reduceMax", "reduceMaxGrad"]) {
-    registerKernel({
-        op, "backend": "wasm", "name": `wasm.${op}.simd`, "dtypes": DTYPES, supports,
-        // Cheaper than the "js" kernels (0.25).
-        "cost": () => 0.1,
-        create
-    });
+    registerWasmKernel(op, "simd", { supports, create });
 }

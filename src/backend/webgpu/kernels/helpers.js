@@ -1,5 +1,5 @@
-// What turns shaders into kernels of the "webgpu" backend: a kernel that runs one shader, one
-// that runs several in turn, and the generator's kernel of a fused element-wise group. Kernels
+// What turns shaders into kernels of the "webgpu" backend: a kernel that runs several shaders in
+// turn, one that runs one, and the generator's kernel of a fused element-wise group. Kernels
 // only queue work: their run() records a dispatch into the device's command encoder, and the
 // device's submit() sends it.
 
@@ -24,40 +24,16 @@ export function bindingOf(device, pipeline) {
 }
 
 /**
- * A kernel of `op` that runs one compute shader. `shader(node, target)` returns { source,
- * workgroups, count }. It handles every dtype whose result the GPU calculates exactly (see
- * supports() in dtypes/index.js).
- */
-export function shaderKernel(op, shader) {
-    return {
-        op,
-        "backend": "webgpu",
-        "dtypes": (dtype) => supports(op, dtype),
-        "create": (node, device) => {
-            const { source, workgroups, count } = shader(node, device.target);
-            const pipeline = device.pipeline(source);
-            const bind = bindingOf(device, pipeline);
-            return {
-                "run": (inputs, output) => {
-                    if (count === 0) {
-                        return;
-                    }
-                    device.dispatch(pipeline, bind([...inputs.map((input) => input.data), output.data]), workgroups);
-                },
-                source
-            };
-        }
-    };
-}
-
-/**
- * A kernel of `op` that runs several shaders in turn. `build(node, target)` returns
- * { passes: [{ source, workgroups, count }], scratch }: every pass binds the node's inputs, the
- * kernel's scratch memory (`scratch` bytes, which the plan allocates), then the result.
- * - dtypes: the dtypes it handles (default: float32 only)
+ * A kernel of `op` that runs one compute shader or several in turn. `build(node, target)` returns
+ * { passes: [{ source, workgroups, count }], scratch }: the shaders, and the bytes of scratch
+ * memory the kernel needs, which the plan allocates. A pass binds the node's inputs (those whose
+ * indices are in its `inputs`, if it has them), the scratch memory if there is any, then the
+ * result (unless its `result` is false). A pass of no invocations (`count` 0) does not run.
+ * - dtypes: the dtypes it handles (default: every dtype whose result the GPU calculates exactly,
+ *           supports() in dtypes/index.js)
  * - cost:   its cost estimate for a node, for kernel selection
  */
-export function passesKernel(op, build, { dtypes = ["float32"], cost } = {}) {
+export function passesKernel(op, build, { dtypes = (dtype) => supports(op, dtype), cost } = {}) {
     return {
         op,
         "backend": "webgpu",
@@ -65,25 +41,30 @@ export function passesKernel(op, build, { dtypes = ["float32"], cost } = {}) {
         ...(cost ? { cost } : {}),
         "create": (node, device) => {
             const { passes, scratch } = build(node, device.target);
-            const prepared = passes.map((pass) => {
+            const every = node.inputs.map((_, index) => index);
+            const prepared = passes.filter((pass) => pass.count > 0).map((pass) => {
                 const pipeline = device.pipeline(pass.source);
-                return { ...pass, pipeline, "bind": bindingOf(device, pipeline) };
+                return { pipeline, "bind": bindingOf(device, pipeline), "inputs": pass.inputs ?? every, "result": pass.result ?? true, "workgroups": pass.workgroups };
             });
             return {
                 "run": (inputs, output, own) => {
-                    const buffers = [...inputs.map((input) => input.data), own, output.data];
                     for (const pass of prepared) {
-                        if (pass.count === 0) {
-                            continue;
-                        }
+                        const buffers = [...pass.inputs.map((index) => inputs[index].data), ...(scratch > 0 ? [own] : []), ...(pass.result ? [output.data] : [])];
                         device.dispatch(pass.pipeline, pass.bind(buffers), pass.workgroups);
                     }
                 },
-                "source": prepared.map((pass) => pass.source).join("\n\n"),
                 scratch
             };
         }
     };
+}
+
+/**
+ * A kernel of `op` that runs one compute shader, which binds the node's inputs then its result:
+ * `shader(node, target)` returns { source, workgroups, count }. Options as passesKernel()'s.
+ */
+export function shaderKernel(op, shader, options) {
+    return passesKernel(op, (node, target) => ({ "passes": [shader(node, target)], "scratch": 0 }), options);
 }
 
 // The kernel generator: one shader for each fused group of element-wise instructions. An input

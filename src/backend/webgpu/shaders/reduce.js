@@ -20,22 +20,22 @@ export function smallestOf(dtype, type) {
     return ZERO[type];
 }
 
-// How many results a reduction has, how many elements each adds up, and where they are: `base`
-// is the offset of result o's first element, `offset` that of its element r from there. The kept
-// axes number the results, the reduced axes the elements.
-export function reductionGeometry(node) {
-    const [x] = node.inputs;
-    const reduced = new Set(normalizeAxes(node.attrs.axes, x.shape.length));
-    const strides = stridesOf(x.shape);
-    const keptAxes = x.shape.map((_, axis) => axis).filter((axis) => !reduced.has(axis));
+// How many results a reduction of `shape` over `axes` has, how many elements each adds up, and
+// where they are: `base` is the offset of a result's first element (the result numbered by the
+// WGSL variable `result`), `offset` that of its element `element` from there. The kept axes
+// number the results, the reduced axes the elements.
+export function reductionGeometry(shape, axes, [result, element] = ["o", "r"]) {
+    const reduced = new Set(normalizeAxes(axes, shape.length));
+    const strides = stridesOf(shape);
+    const keptAxes = shape.map((_, axis) => axis).filter((axis) => !reduced.has(axis));
     const reducedAxes = [...reduced];
-    const keptShape = keptAxes.map((axis) => x.shape[axis]);
-    const reducedShape = reducedAxes.map((axis) => x.shape[axis]);
+    const keptShape = keptAxes.map((axis) => shape[axis]);
+    const reducedShape = reducedAxes.map((axis) => shape[axis]);
     return {
         "results": sizeOf(keptShape),
         "count": sizeOf(reducedShape),
-        "base": offsetExpression("o", keptShape, keptAxes.map((axis) => strides[axis])),
-        "offset": offsetExpression("r", reducedShape, reducedAxes.map((axis) => strides[axis]))
+        "base": offsetExpression(result, keptShape, keptAxes.map((axis) => strides[axis])),
+        "offset": offsetExpression(element, reducedShape, reducedAxes.map((axis) => strides[axis]))
     };
 }
 
@@ -58,7 +58,7 @@ export function reduceShader(node, target) {
     const shader = new Shader(target);
     const [x] = node.inputs;
     const { dtype } = node.output;
-    const { results, count, base, offset } = reductionGeometry(node);
+    const { results, count, base, offset } = reductionGeometry(x.shape, node.attrs.axes);
     const type = shader.computeOf(dtype);
     // reduceMax keeps the largest value so far, starting from the first element of the row
     // (taking it twice changes nothing), so that it needs no smallest value to start from.

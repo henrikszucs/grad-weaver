@@ -3,20 +3,13 @@
 // stored.js), quantizedMatmul, and matmulTransposed, whose operands they read through the
 // transposes, without copies.
 
+import { sizeOf } from "../../../core/graph/shape.js";
 import { productLayout } from "../../../ops/definitions/linalg.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { stridesOf } from "../../../ops/reference/util.js";
-import { offsetExpression, Shader } from "../wgsl/index.js";
-import { splitProduct, splitting } from "./split-product.js";
+import { offsetExpression } from "../wgsl/index.js";
+import { productShaders } from "./products.js";
 import { stored } from "./stored.js";
-import { tiledProduct } from "./tiled.js";
-
-// The split product's chunks each add up at least this many terms. Splitting pays for sums of
-// at least LONG_SUM terms in products of at least SPLIT_WORK multiplications: below those, the
-// second pass costs about what the chunks gain (tests/bench/kernels.mjs).
-const SHORTEST_CHUNK = 64;
-const LONG_SUM = 512;
-const SPLIT_WORK = 2 ** 21;
 
 // quantizedMatmul's result from the int32 sum of the codes: converted to the result's dtype
 // (exactly as the host rounds), times the scale of its row, then of its column. A scale of one
@@ -25,7 +18,7 @@ function rescaled(shader, node, sum, row, column) {
     const { dtype } = node.output;
     const [, aScale, , bScale] = node.inputs;
     const type = shader.computeOf(dtype);
-    const at = (scale, index) => (scale.shape.reduce((count, size) => count * size, 1) === 1 ? "0u" : index);
+    const at = (scale, index) => (sizeOf(scale.shape) === 1 ? "0u" : index);
     let value = shader.round(shader.widen(sum, "int32", type), dtype);
     value = shader.round(`${value} * ${shader.load(`input1[${at(aScale, row)}]`, aScale.dtype)}`, dtype);
     value = shader.round(`${value} * ${shader.load(`input3[${at(bScale, column)}]`, bScale.dtype)}`, dtype);
@@ -96,32 +89,9 @@ function productOf(shader, node) {
     };
 }
 
-// The split of a product node's sums for a device (see splitting()): as many workgroups as a
-// product in one pass aims at.
-function splitOf(node, target) {
-    const { M, N, K, products } = sizesOf(node);
-    return splitting(M, N, K, products, { "workgroups": target.parallelWorkgroups, "shortest": SHORTEST_CHUNK });
-}
-
-// True if splitting the sums of a product node pays: long sums, in more than one chunk.
-export function productSplitPays(node, target) {
-    const { M, N, K, products } = sizesOf(node);
-    return K >= LONG_SUM && M * N * K * products >= SPLIT_WORK && splitOf(node, target).chunks > 1;
-}
-
-// matmul, dense and quantizedMatmul as a tiled product: each workgroup computes a tile of the
-// result, each invocation a block of it, from tiles of both matrices in workgroup memory.
-export function matmulShader(node, target) {
-    const shader = new Shader(target);
-    const { product, store } = productOf(shader, node);
-    const { lines, workgroups } = tiledProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups });
-    const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype]), "", ...lines]);
-    return { source, workgroups, "count": product.products * product.M * product.N };
-}
-
-// matmul, dense and quantizedMatmul as a split product: { passes, scratch }.
-export function matmulSplitShader(node, target) {
-    const shader = new Shader(target);
-    const { product, store } = productOf(shader, node);
-    return splitProduct(shader, node.inputs.map((input) => input.dtype), node.output.dtype, { ...product, ...splitOf(node, target) }, store);
-}
+// matmul, dense, quantizedMatmul and matmulTransposed as a tiled product, in one pass or split
+// (products.js).
+const shaders = productShaders(productOf, sizesOf);
+export const matmulShader = shaders.tiled;
+export const matmulSplitShader = shaders.split;
+export const matmulSplitPays = shaders.splitPays;

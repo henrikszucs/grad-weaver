@@ -11,8 +11,30 @@ import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
+import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
+import { epilogueOf, multiplyBlocks } from "./blocks.js";
 import { compositeKernel } from "./composite.js";
+
+// The work of the products that the device's threads share: `count` products of rows x inner
+// times inner x columns (see multiplyBlocks()); product p starts at aStart + p * aStep,
+// bStart + p * bStep and start + p * resultStep. A unit is a row, in blocks of 4.
+defineJob("product", {
+    "grain": 4,
+    "units": (job) => job.count * job.rows,
+    "work": (job) => job.count * job.rows * job.inner * job.columns,
+    "run": (job, start, end) => {
+        const epilogue = epilogueOf(job);
+        for (let unit = start; unit < end;) {
+            const p = Math.floor(unit / job.rows);
+            const rowStart = unit - p * job.rows;
+            const rowEnd = Math.min(job.rows, rowStart + end - unit);
+            multiplyBlocks(job.a, job.aStart + p * job.aStep, job.ais, job.aks, job.b, job.bStart + p * job.bStep, job.bks, job.bjs,
+                job.result, job.start + p * job.resultStep, job.rows, job.inner, job.columns, epilogue, rowStart, rowEnd);
+            unit += rowEnd - rowStart;
+        }
+    }
+});
 
 // The product of a and b ({ data, shape }) into `result`, one result row at a time, for dtypes
 // that wrap at 32 bits: for each row of a, the rows of b are scaled and added up, wrapping as they

@@ -96,6 +96,11 @@ function operand(shader, { name, dtype }, resultDType) {
 
 // True if the emitter has code for an instruction: a known op, on dtypes the device holds,
 // whose result the GPU can calculate exactly (see supports() in dtypes/index.js).
+/** The element-wise ops the emitter has code for: each also gets a kernel of its own (kernels/). */
+export function elementwiseOps() {
+    return Object.keys(EXPRESSION);
+}
+
 export function canEmit(instruction, program) {
     const { values } = program;
     const dtype = values[instruction.output].dtype;

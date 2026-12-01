@@ -10,24 +10,19 @@
 // Each kernel is a job (backend/js/threads/jobs.js) whose units are the groups, which the
 // device's threads share where it has several: a group's sums are one thread's, in order.
 
-import { normalizeAxes } from "../../../core/graph/shape.js";
+import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { broadcastSteps } from "../../../ops/reference/util.js";
 import { defineJob } from "../../js/threads/jobs.js";
 import { runJob } from "../../js/threads/run.js";
-import { registerKernel } from "../../kernels.js";
 import { compileModule } from "../assembler/index.js";
 import { exportsOf } from "../threads.js";
 import { OPERANDS, groupStateBytes, lanesOfDType, normalizeModuleText } from "./normalize-text.js";
-
-const DTYPES = ["float32", "float64"];
-const SIZES = { "float32": 4, "float64": 8 };
+import { knownShapes, registerWasmKernel, sameDType, SIZES } from "./register.js";
 
 // The work of each element of x, in what a multiply-add of the products costs (as measured: on one
 // thread, about 0.8, 2.1 and 3.1 ns an element), for the choice between one thread and several.
 const WORK = { "variance": 6, "normalize": 16, "normalizeGrad": 24 };
-
-const product = (sizes) => sizes.reduce((a, b) => a * b, 1);
 
 /**
  * x of `shape`, reduced over `axes`, as a matrix of groups by elements: { kind, groups, size, a, b },
@@ -37,8 +32,8 @@ const product = (sizes) => sizes.reduce((a, b) => a * b, 1);
 export function layoutOf(shape, axes) {
     const reduced = new Set(normalizeAxes(axes, shape.length));
     const varying = shape.map((_, axis) => axis).filter((axis) => shape[axis] !== 1).map((axis) => reduced.has(axis));
-    const groups = product(shape.filter((_, axis) => !reduced.has(axis)));
-    const size = product(shape.filter((_, axis) => reduced.has(axis)));
+    const groups = sizeOf(shape.filter((_, axis) => !reduced.has(axis)));
+    const size = sizeOf(shape.filter((_, axis) => reduced.has(axis)));
     // Rows: no kept axis after a reduced one. Columns: no reduced axis after a kept one.
     if (varying.every((isReduced, index) => !isReduced || varying.slice(index).every(Boolean))) {
         return { "kind": "rows", groups, size, "a": size, "b": 1 };
@@ -53,7 +48,7 @@ export function layoutOf(shape, axes) {
  * The strides { a, b } of an operand of `shape`, broadcast to x of `xShape` reduced over `axes`:
  * its element for element j of group g is at g * a + j * b; or null where it is not.
  */
-export function stridesOf(shape, xShape, axes) {
+export function operandStrides(shape, xShape, axes) {
     const reduced = new Set(normalizeAxes(axes, xShape.length));
     const steps = broadcastSteps(shape, xShape);
     // Each axis's stride in the numbering of groups or of a group's elements.
@@ -100,7 +95,7 @@ function readingOf({ op, attrs, inputs }) {
             reading[name] = { "a": layout.a, "b": layout.b };
             continue;
         }
-        const strides = stridesOf(inputs[index].shape, x, attrs.axes);
+        const strides = operandStrides(inputs[index].shape, x, attrs.axes);
         if (strides === null || (PER_GROUP.has(name) && strides.b !== 0)) {
             return null;
         }
@@ -125,12 +120,7 @@ function modeOf(name, { a }) {
 // looked at, and the form when the kernel is chosen for a batch size (the "js" kernels take
 // every form).
 function supports(node) {
-    const { dtype } = node.output;
-    if (!DTYPES.includes(dtype) || !node.inputs.every((input) => input.dtype === dtype)) {
-        return false;
-    }
-    const shapes = [node.output, ...node.inputs].map((value) => value.shape);
-    return !shapes.every((shape) => shape.every((dimension) => typeof dimension === "number")) || readingOf(node) !== null;
+    return sameDType(node) && (!knownShapes(node) || readingOf(node) !== null);
 }
 
 // Where the groups are columns, the threads take 16 of them at a time: the state of 16 groups is a
@@ -193,10 +183,5 @@ function create(node, device) {
 }
 
 for (const op of ["variance", "normalize", "normalizeGrad"]) {
-    registerKernel({
-        op, "backend": "wasm", "name": `wasm.${op}.simd`, "dtypes": DTYPES, supports,
-        // Cheaper than the "js" kernels (0.25).
-        "cost": () => 0.1,
-        create
-    });
+    registerWasmKernel(op, "simd", { supports, create });
 }

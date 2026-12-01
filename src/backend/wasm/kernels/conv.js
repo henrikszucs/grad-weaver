@@ -15,14 +15,13 @@ import "../../../ops/definitions/index.js";
 import { sizeOf } from "../../../core/graph/shape.js";
 import { defineJob } from "../../js/threads/jobs.js";
 import { runJob } from "../../js/threads/run.js";
-import { registerKernel } from "../../kernels.js";
 import { compileModule } from "../assembler/index.js";
 import { exportsOf } from "../threads.js";
 import { COLUMNS, ROWS, rangesOf } from "./block-text.js";
 import { convModuleText } from "./conv-text.js";
 import { kernelGradientModuleText } from "./kernel-gradient-text.js";
+import { registerWasmKernel, sameDType } from "./register.js";
 
-const DTYPES = ["float32", "float64"];
 const ARRAYS = { "float32": Float32Array, "float64": Float64Array };
 
 // The multiply-adds of a node, for the choice between one thread and several.
@@ -169,15 +168,6 @@ function kernelGradient(node, device) {
     };
 }
 
-// True if the kernels take a node: float32 or float64 throughout.
-function supports(node) {
-    const { dtype } = node.output;
-    return DTYPES.includes(dtype) && node.inputs.every((input) => input.dtype === dtype);
-}
-
-// Cheaper than the "js" kernels (0.25), on one thread or several.
-const cost = () => 0.1;
-
 const CREATE = {
     "conv2d": (node, device) => convolution(node, device, null, false),
     "conv2dBias": (node, device) => convolution(node, device, node.attrs.activation === "relu" ? "relu" : "bias", false),
@@ -185,5 +175,6 @@ const CREATE = {
     "conv2dKernelGradient": kernelGradient
 };
 for (const [op, create] of Object.entries(CREATE)) {
-    registerKernel({ op, "backend": "wasm", "name": `wasm.${op}.simd`, "dtypes": DTYPES, supports, cost, create });
+    // Every node of float32 or float64 throughout.
+    registerWasmKernel(op, "simd", { "supports": (node) => sameDType(node), create });
 }

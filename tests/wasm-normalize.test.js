@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import wasm from "../src/backend/wasm/index.js";
-import { layoutOf, stridesOf } from "../src/backend/wasm/kernels/normalize.js";
+import { layoutOf, operandStrides } from "../src/backend/wasm/kernels/normalize.js";
 import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
@@ -128,15 +128,15 @@ test("normalization's layouts and the strides of the operands", () => {
     assert.deepEqual(layoutOf([5, 1, 6], [0, 1]), { "kind": "columns", "groups": 6, "size": 5, "a": 1, "b": 6 });
     assert.equal(layoutOf([3, 5, 7], [1]), null);
     // Per element of a row, per group, one for all, of the shape of x; per channel.
-    assert.deepEqual(stridesOf([7], [3, 5, 7], [2]), { "a": 0, "b": 1 });
-    assert.deepEqual(stridesOf([3, 5, 1], [3, 5, 7], [2]), { "a": 1, "b": 0 });
-    assert.deepEqual(stridesOf([], [3, 5, 7], [2]), { "a": 0, "b": 0 });
-    assert.deepEqual(stridesOf([3, 5, 7], [3, 5, 7], [2]), { "a": 7, "b": 1 });
-    assert.deepEqual(stridesOf([6], [2, 3, 4, 6], [0, 1, 2]), { "a": 1, "b": 0 });
+    assert.deepEqual(operandStrides([7], [3, 5, 7], [2]), { "a": 0, "b": 1 });
+    assert.deepEqual(operandStrides([3, 5, 1], [3, 5, 7], [2]), { "a": 1, "b": 0 });
+    assert.deepEqual(operandStrides([], [3, 5, 7], [2]), { "a": 0, "b": 0 });
+    assert.deepEqual(operandStrides([3, 5, 7], [3, 5, 7], [2]), { "a": 7, "b": 1 });
+    assert.deepEqual(operandStrides([6], [2, 3, 4, 6], [0, 1, 2]), { "a": 1, "b": 0 });
     // A value per element of the last axis only, where a group is two axes, or where each element
     // is a group: it repeats.
-    assert.equal(stridesOf([1, 6], [3, 4, 6], [1, 2]), null);
-    assert.equal(stridesOf([5], [6, 5], []), null);
+    assert.equal(operandStrides([1, 6], [3, 4, 6], [1, 2]), null);
+    assert.equal(operandStrides([5], [6, 5], []), null);
 });
 
 test("normalization on several threads: the workers computing groups, with groups left over", async () => {

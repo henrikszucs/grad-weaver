@@ -1,13 +1,12 @@
-// How narrow floats and codebooks round, as the parameters that the GPU's rounding functions
-// (wgsl/rounding.js) are built from: the limits and rules of a float format, and the levels
-// and thresholds of a codebook, derived from the host's own quantizer.
+// How narrow floats and codebooks round, as the parameters that a GPU's rounding functions are
+// built from (the "webgpu" backend's in webgpu/wgsl/rounding.js): the limits and rules of a float
+// format, and the levels and thresholds of a codebook, derived from the host's own quantizer.
+// Nothing here depends on a shading language, so that every GPU backend rounds alike.
 
-// The parameters of a float format from its layout ("float:e4m3:nan").
+// The parameters of a packed float dtype's format (its `format`: core/dtype/build.js).
 export function floatFormat(dtype) {
-    const match = /^float:e(\d+)m(\d+):(\w+)$/.exec(dtype.layout);
-    const exponentBits = Number(match[1]);
-    const mantissaBits = Number(match[2]);
-    const kind = match[3];
+    const { exponentBits, mantissaBits, infinity, nan } = dtype.format;
+    const kind = infinity ? "ieee" : (nan ? "nan" : "plain");
     const bias = 2 ** (exponentBits - 1) - 1;
     const top = 2 ** exponentBits - 1;
     const mantissas = 2 ** mantissaBits;

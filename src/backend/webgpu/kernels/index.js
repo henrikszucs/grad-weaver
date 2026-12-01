@@ -7,9 +7,9 @@ import { normalizeAxis } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf, supports } from "../dtypes/index.js";
-import { attentionGradShader, attentionShader, broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTransposeShader, convSplitPays, convSplitShader, convTiledShader, gatherRowsShader, matmulShader, matmulSplitShader, normalizeGradShader, reduceMaxGradShader, normalizeShader, productSplitPays, randomUniformShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
-import { canEmit, elementwiseShader } from "../wgsl/index.js";
-import { bindingOf, emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
+import { attentionGradShader, attentionShader, broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTransposeShader, convSplitPays, convSplitShader, convTiledShader, gatherRowsShader, matmulShader, matmulSplitPays, matmulSplitShader, normalizeGradShader, normalizeShader, randomUniformShader, reduceMaxGradShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
+import { canEmit, elementwiseOps, elementwiseShader } from "../wgsl/index.js";
+import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 
 registerGenerator("webgpu", {
     // WGSL is compiled by the device, so no content security policy stands in the way.
@@ -19,8 +19,9 @@ registerGenerator("webgpu", {
     "computeDType": computeDTypeOf
 });
 
-// Every element-wise op the emitter knows also has a kernel of its own: a group of one.
-for (const op of ["add", "sub", "mul", "div", "greater", "maximum", "minimum", "neg", "abs", "relu", "sqrt", "exp", "log", "tanh", "select", "cast", "sigmoid", "quantize"]) {
+// Every element-wise op the emitter knows also has a kernel of its own: a group of one. (One
+// that had none would run on the host: placement needs a kernel that runs it alone.)
+for (const op of elementwiseOps()) {
     registerKernel({
         "name": `webgpu.${op}.generated`,
         ...shaderKernel(op, (node, target) => {
@@ -50,15 +51,15 @@ registerKernel({
 });
 registerKernel({
     "name": "webgpu.conv2dKernelGradient.tiled",
-    ...passesKernel("conv2dKernelGradient", conv2dKernelGradientTiledShader, { "dtypes": (dtype) => supports("conv2dKernelGradient", dtype), "cost": () => 0.5 })
+    ...passesKernel("conv2dKernelGradient", conv2dKernelGradientTiledShader, { "cost": () => 0.5 })
 });
 // A wide layer's sums, split into chunks that run side by side (split-product.js), where that
 // pays (convSplitPays()): before the tiled kernels.
 const convSplitCost = (node, device) => (convSplitPays(node, device.target) ? 0.25 : 2);
-registerKernel({ "name": "webgpu.conv2d.split", ...passesKernel("conv2d", convSplitShader, { "dtypes": (dtype) => supports("conv2d", dtype), "cost": convSplitCost }) });
+registerKernel({ "name": "webgpu.conv2d.split", ...passesKernel("conv2d", convSplitShader, { "cost": convSplitCost }) });
 registerKernel({
     "name": "webgpu.conv2dTranspose.split",
-    ...passesKernel("conv2dTranspose", convSplitShader, { "dtypes": (dtype) => supports("conv2dTranspose", dtype), "cost": (node, device) => (node.output.shape[3] < FEW_CHANNELS ? 2 : convSplitCost(node, device)) })
+    ...passesKernel("conv2dTranspose", convSplitShader, { "cost": (node, device) => (node.output.shape[3] < FEW_CHANNELS ? 2 : convSplitCost(node, device)) })
 });
 registerKernel({ "name": "webgpu.conv2d.direct", ...shaderKernel("conv2d", conv2dShader) });
 registerKernel({ "name": "webgpu.conv2dTranspose.direct", ...shaderKernel("conv2dTranspose", conv2dTransposeShader) });
@@ -72,39 +73,25 @@ registerKernel({ "name": "webgpu.randomUniform.philox", ...shaderKernel("randomU
 
 // A dispatch per input, each copying the input into its place in the result.
 registerKernel({
-    "op": "concat",
-    "backend": "webgpu",
     "name": "webgpu.concat.copy",
-    "dtypes": (dtype) => supports("concat", dtype),
-    "create": (node, device) => {
+    ...passesKernel("concat", (node, target) => {
         const along = normalizeAxis(node.attrs.axis, node.output.shape.length);
         let offset = 0;
-        const parts = node.inputs.map((input) => {
-            const part = concatPartShader(input, node.output, along, offset, device.target);
+        const passes = node.inputs.map((input, index) => {
+            const part = concatPartShader(input, node.output, along, offset, target);
             offset += input.shape[along];
-            const pipeline = device.pipeline(part.source);
-            return { ...part, pipeline, "bind": bindingOf(device, pipeline) };
+            return { ...part, "inputs": [index] };
         });
-        return {
-            "run": (inputs, output) => {
-                parts.forEach((part, index) => {
-                    if (part.count === 0) {
-                        return;
-                    }
-                    device.dispatch(part.pipeline, part.bind([inputs[index].data, output.data]), part.workgroups);
-                });
-            },
-            "source": parts.map((part) => part.source).join("\n\n")
-        };
-    }
+        return { passes, "scratch": 0 };
+    })
 });
 
 // Composite ops: float32 only. Other dtypes are lowered to their decompositions.
 registerKernel({ "name": "webgpu.softmax.rows", ...shaderKernel("softmax", softmaxShader), "dtypes": ["float32"] });
 registerKernel({ "name": "webgpu.logSoftmax.rows", ...shaderKernel("logSoftmax", softmaxShader), "dtypes": ["float32"] });
-registerKernel({ "name": "webgpu.variance.groups", ...passesKernel("variance", varianceShader) });
-registerKernel({ "name": "webgpu.normalize.groups", ...passesKernel("normalize", normalizeShader) });
-registerKernel({ "name": "webgpu.normalizeGrad.groups", ...passesKernel("normalizeGrad", normalizeGradShader) });
+registerKernel({ "name": "webgpu.variance.groups", ...passesKernel("variance", varianceShader), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.normalize.groups", ...passesKernel("normalize", normalizeShader), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.normalizeGrad.groups", ...passesKernel("normalizeGrad", normalizeGradShader), "dtypes": ["float32"] });
 registerKernel({ "name": "webgpu.reduceMaxGrad.groups", ...shaderKernel("reduceMaxGrad", reduceMaxGradShader), "dtypes": ["float32"] });
 
 // Reductions with few results of long sums: split into chunks (see shaders/reduce-split.js).
@@ -112,7 +99,7 @@ registerKernel({ "name": "webgpu.reduceMaxGrad.groups", ...shaderKernel("reduceM
 for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
     registerKernel({
         "name": `webgpu.${op}.split`,
-        ...passesKernel(op, reduceSplitShader, { "dtypes": (dtype) => supports(op, dtype), "cost": (node) => (splitPays(node) ? 0.5 : 2) })
+        ...passesKernel(op, reduceSplitShader, { "cost": (node) => (splitPays(node) ? 0.5 : 2) })
     });
 }
 
@@ -121,47 +108,23 @@ for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
 registerKernel({ "name": "webgpu.dense.tiled", ...shaderKernel("dense", matmulShader), "dtypes": ["float32"] });
 registerKernel({ "name": "webgpu.conv2dBias.tiled", ...shaderKernel("conv2dBias", convTiledShader), "dtypes": ["float32"], "cost": () => 0.5 });
 registerKernel({ "name": "webgpu.conv2dBias.direct", ...shaderKernel("conv2dBias", conv2dShader), "dtypes": ["float32"] });
-registerKernel({ "name": "webgpu.conv2dBias.split", ...passesKernel("conv2dBias", convSplitShader, { "cost": convSplitCost }) });
+registerKernel({ "name": "webgpu.conv2dBias.split", ...passesKernel("conv2dBias", convSplitShader, { "cost": convSplitCost }), "dtypes": ["float32"] });
 
 // The product of two quantized matrices: the tiled matmul on int32 sums of the codes, rescaled.
 registerKernel({ "name": "webgpu.quantizedMatmul.tiled", ...shaderKernel("quantizedMatmul", matmulShader), "dtypes": ["float32"] });
 
 // Products of few tiles with long sums, split into chunks that run side by side (shaders/
 // split-product.js): chosen over the tiled kernels by cost where that pays.
-const splitCost = (node, device) => (productSplitPays(node, device.target) ? 0.5 : 2);
-registerKernel({ "name": "webgpu.matmul.split", ...passesKernel("matmul", matmulSplitShader, { "dtypes": (dtype) => supports("matmul", dtype), "cost": splitCost }) });
-registerKernel({ "name": "webgpu.dense.split", ...passesKernel("dense", matmulSplitShader, { "cost": splitCost }) });
-registerKernel({ "name": "webgpu.quantizedMatmul.split", ...passesKernel("quantizedMatmul", matmulSplitShader, { "cost": splitCost }) });
+const splitCost = (node, device) => (matmulSplitPays(node, device.target) ? 0.5 : 2);
+registerKernel({ "name": "webgpu.matmul.split", ...passesKernel("matmul", matmulSplitShader, { "cost": splitCost }) });
+registerKernel({ "name": "webgpu.dense.split", ...passesKernel("dense", matmulSplitShader, { "cost": splitCost }), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.quantizedMatmul.split", ...passesKernel("quantizedMatmul", matmulSplitShader, { "cost": splitCost }), "dtypes": ["float32"] });
 
 // attention and its gradient (shaders/attention.js, attention-grad.js): float32, where the ops'
-// kernelInputs allow; elsewhere they are lowered. Each pass binds the inputs its shader reads
-// (`inputs`: not every pass reads all), the statistics in scratch memory if it reads or writes
-// them (`stats`), and the result if it writes it (`result`).
-for (const [op, build] of [["attention", attentionShader], ["attentionGrad", attentionGradShader]]) {
-    registerKernel({
-        op,
-        "backend": "webgpu",
-        "name": `webgpu.${op}.rows`,
-        "dtypes": ["float32"],
-        "create": (node, device) => {
-            const { passes, scratch } = build(node, device.target);
-            const prepared = passes.map((pass) => {
-                const pipeline = device.pipeline(pass.source);
-                return { ...pass, pipeline, "bind": bindingOf(device, pipeline) };
-            });
-            return {
-                "run": (inputs, output, own) => {
-                    for (const pass of prepared.filter((each) => each.count > 0)) {
-                        const buffers = [...pass.inputs.map((index) => inputs[index].data), ...(pass.stats ? [own] : []), ...(pass.result ? [output.data] : [])];
-                        device.dispatch(pass.pipeline, pass.bind(buffers), pass.workgroups);
-                    }
-                },
-                "source": prepared.map((pass) => pass.source).join("\n\n"),
-                scratch
-            };
-        }
-    });
-}
+// kernelInputs allow; elsewhere they are lowered. Not every pass reads all inputs, and the
+// first pass of the gradient writes only statistics to scratch memory, not the result.
+registerKernel({ "name": "webgpu.attention.rows", ...passesKernel("attention", attentionShader), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.attentionGrad.rows", ...passesKernel("attentionGrad", attentionGradShader), "dtypes": ["float32"] });
 
 // A product of transposes, read as they are (matmulTransposed, which ops/rewrites.js puts where a
 // transpose feeds a matmul): in the dtypes that matmul runs in on the device.

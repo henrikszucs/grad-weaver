@@ -8,8 +8,9 @@ import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
 import { stored } from "./stored.js";
 
-// The strides of a convolution, and the padding before its first row and column.
-function convolutionGeometry(node, height, width, kernelSize) {
+// The strides of a convolution, and the padding before the first row and column of its image
+// [height, width].
+export function convolutionGeometry(node, height, width, kernelSize) {
     const [down, across] = node.attrs.strides;
     const [top, left] = convolutionPadding(height, width, kernelSize, node.attrs);
     return { down, across, top, left };

@@ -1,0 +1,51 @@
+// The shaders of a family of tiled products, the matrix products' (matmul.js) and the forward and
+// transposed convolutions' (conv-tiled.js): in one pass (tiled.js), or split, their sums cut into
+// chunks that run side by side (split-product.js), with the rule for when splitting pays.
+
+import { Shader } from "../wgsl/index.js";
+import { splitProduct, splitting } from "./split-product.js";
+import { tiledProduct } from "./tiled.js";
+
+// A split product's chunks each add up at least SHORTEST_CHUNK terms. Splitting pays for sums of
+// at least LONG_SUM terms in products of at least SPLIT_WORK multiplications: below those, the
+// second pass costs about what the chunks gain (tests/bench/kernels.mjs).
+const SHORTEST_CHUNK = 64;
+const LONG_SUM = 512;
+const SPLIT_WORK = 2 ** 21;
+
+/**
+ * The shaders of a family of products. `productOf(shader, node)` returns { product, store }: the
+ * options of tiledProduct() (M, N, K, type, loadA, loadB, aAlongK, bAlongN, products) and the
+ * lines that store `sum`, element (m, n) of product p; `sizesOf(node)` returns { M, N, K,
+ * products } (products: default 1) without building any. Returns
+ * - tiled(node, target):     the product in one pass: { source, workgroups, count }. Each
+ *                            workgroup computes a tile of the result, each invocation a block
+ * - split(node, target):     the product split: { passes, scratch }
+ * - splitPays(node, target): true if splitting pays, for kernel selection: long sums, in more
+ *                            than one chunk
+ */
+export function productShaders(productOf, sizesOf) {
+    // The split of a node's sums for a device: as many workgroups as a product in one pass aims at.
+    const splitOf = (node, target) => {
+        const { M, N, K, products = 1 } = sizesOf(node);
+        return splitting(M, N, K, products, { "workgroups": target.parallelWorkgroups, "shortest": SHORTEST_CHUNK });
+    };
+    return {
+        "tiled": (node, target) => {
+            const shader = new Shader(target);
+            const { product, store } = productOf(shader, node);
+            const { lines, workgroups } = tiledProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups });
+            const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype]), "", ...lines]);
+            return { source, workgroups, "count": (product.products ?? 1) * product.M * product.N };
+        },
+        "split": (node, target) => {
+            const shader = new Shader(target);
+            const { product, store } = productOf(shader, node);
+            return splitProduct(shader, node.inputs.map((input) => input.dtype), node.output.dtype, { ...product, ...splitOf(node, target) }, store);
+        },
+        "splitPays": (node, target) => {
+            const { M, N, K, products = 1 } = sizesOf(node);
+            return K >= LONG_SUM && M * N * K * products >= SPLIT_WORK && splitOf(node, target).chunks > 1;
+        }
+    };
+}

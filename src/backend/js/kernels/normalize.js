@@ -4,7 +4,7 @@
 // walking x a row at a time (groups.js). Where the first axis is kept (layer normalization), its
 // slices hold whole groups, and the device's threads share them.
 
-import { normalizeAxes } from "../../../core/graph/shape.js";
+import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { defineJob, roundingOf } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
@@ -15,7 +15,7 @@ import { forEachRow, groupsOf, indexer, splitOf } from "./groups.js";
 // A part of the work: the groups [first, first + count) and x's elements [from, to) that hold them.
 const whole = (groups, size) => ({ "first": 0, "count": groups.count, "from": 0, "to": size });
 function slicesOf(shape, groups, start, end) {
-    const [perSlice, slice] = [groups.count / shape[0], shape.reduce((a, b) => a * b, 1) / shape[0]];
+    const [perSlice, slice] = [groups.count / shape[0], sizeOf(shape) / shape[0]];
     return { "first": start * perSlice, "count": (end - start) * perSlice, "from": start * slice, "to": end * slice };
 }
 

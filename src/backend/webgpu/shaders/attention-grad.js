@@ -57,7 +57,7 @@ function statsPass(node, target) {
         `    stats[${rowAt("row", steps, heads, 1)}] = vec4f(largest, sum, outputDot, 0.0);`,
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, inputs, "stats": true, "result": false };
+    return { "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, inputs, "result": false };
 }
 
 // The query's gradient: for each step, the sum over its positions of the score's gradient times
@@ -98,7 +98,7 @@ function queryPass(node, target) {
         "    }",
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, inputs, "stats": true, "result": true };
+    return { "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, inputs, "result": true };
 }
 
 /**
@@ -181,7 +181,7 @@ function positionPass(node, target, ofKey) {
         ], 1),
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * positions * heads, inputs, "stats": true, "result": true };
+    return { "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * positions * heads, inputs, "result": true };
 }
 
 // attentionGrad's passes, and the scratch memory of the statistics (a vec4 per step and head).

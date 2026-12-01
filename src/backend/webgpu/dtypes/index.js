@@ -1,10 +1,10 @@
 // How the "webgpu" backend holds each dtype: natively, widened (held exactly in a wider type and
 // rounded back after each op), or only on the host. layoutOf() gives a dtype's layout on a
 // device, supports() whether the GPU calculates an op's result exactly. How narrow floats and
-// codebooks round is in formats.js.
+// codebooks round is in ../../gpu/formats.js.
 
 import { getDType } from "../../../core/dtype/index.js";
-import { codebookRounding, FLOAT16, floatFormat } from "./formats.js";
+import { codebookRounding, FLOAT16, floatFormat } from "../../gpu/formats.js";
 
 // Dtypes fall into three groups:
 //

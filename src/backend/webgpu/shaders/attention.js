@@ -5,7 +5,7 @@
 // softmax's largest score and sum as it goes. No score or weight of every pair is stored, so
 // memory grows with the sequences' length, not with its square. Rows are read as vec4s, padded
 // with zeros. This file has attention, the walk over the positions (which attention-grad.js uses
-// too) and the parts all passes share. A kernel is a list of passes (see kernels/index.js).
+// too) and the parts all passes share. A kernel is a list of passes (passesKernel() in kernels/helpers.js).
 
 import { MASKED } from "../../../ops/definitions/composite/attention.js";
 import { broadcastSteps, gridFor, Shader } from "../wgsl/index.js";
@@ -211,5 +211,5 @@ export function attentionShader(node, target) {
         ...indent(storeLines("acc", "result", "oAt", valueDim, "sum"), 1),
         "}"
     ];
-    return { "passes": [{ "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, "inputs": [0, 1, 2, 3], "stats": false, "result": true }], "scratch": 0 };
+    return { "passes": [{ "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, "inputs": [0, 1, 2, 3], "result": true }], "scratch": 0 };
 }

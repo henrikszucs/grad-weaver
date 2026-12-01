@@ -10,7 +10,7 @@
 // host's rules exactly; the value it rounds may differ as float32 results do. Tests compare
 // with tolerances.
 
-export { canEmit, elementwiseShader } from "./elementwise.js";
+export { canEmit, elementwiseOps, elementwiseShader } from "./elementwise.js";
 export { broadcastSteps, gridFor, offsetExpression } from "./indexing.js";
 export { bitsOf, exactF32 } from "./rounding.js";
 export { Shader, WORKGROUP, ZERO } from "./shader.js";

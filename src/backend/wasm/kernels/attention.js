@@ -9,13 +9,10 @@ import { gradientSizes } from "../../../ops/definitions/composite/attention.js";
 import { broadcastSteps } from "../../../ops/reference/util.js";
 import { defineJob } from "../../js/threads/jobs.js";
 import { runJob } from "../../js/threads/run.js";
-import { registerKernel } from "../../kernels.js";
 import { compileModule } from "../assembler/index.js";
 import { heads, scratchParts } from "./attention-heads.js";
 import { productModuleText } from "./product-text.js";
-
-const DTYPES = ["float32", "float64"];
-const SIZES = { "float32": 4, "float64": 8 };
+import { registerWasmKernel, sameDType, SIZES } from "./register.js";
 
 // The multiply-adds of a head's products: steps x positions scores of keyDim terms, and as many
 // weights times values of valueDim terms; the gradient has about three times as many.
@@ -70,16 +67,8 @@ function create(node, device, gradient) {
 }
 
 // float32 or float64 sequences (and result and gradient) of the result's dtype; the mask is bools.
-function supports(node) {
-    const { dtype } = node.output;
-    return DTYPES.includes(dtype) && node.inputs.every((input, index) => (index === 3 ? input.dtype === "bool" : input.dtype === dtype));
-}
+const supports = (node) => sameDType(node, { "3": "bool" });
 
 for (const [op, gradient] of [["attention", false], ["attentionGrad", true]]) {
-    registerKernel({
-        op, "backend": "wasm", "name": `wasm.${op}.heads`, "dtypes": DTYPES, supports,
-        // Cheaper than the "js" kernels (0.25).
-        "cost": () => 0.1,
-        "create": (node, device) => create(node, device, gradient)
-    });
+    registerWasmKernel(op, "heads", { supports, "create": (node, device) => create(node, device, gradient) });
 }

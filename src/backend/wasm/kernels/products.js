@@ -14,14 +14,11 @@ import "../../../ops/definitions/index.js";
 import { productLayout } from "../../../ops/definitions/linalg.js";
 import { defineJob } from "../../js/threads/jobs.js";
 import { runJob } from "../../js/threads/run.js";
-import { registerKernel } from "../../kernels.js";
 import { compileModule } from "../assembler/index.js";
 import { exportsOf } from "../threads.js";
 import { COLUMNS, rangesOf } from "./block-text.js";
 import { productModuleText } from "./product-text.js";
-
-const DTYPES = ["float32", "float64"];
-const SIZES = { "float32": 4, "float64": 8 };
+import { registerWasmKernel, sameDType, SIZES } from "./register.js";
 
 // True if these kernels read a matmulTransposed's operands where they are: each one as it is, or a
 // matrix whose two axes swap, with b a matrix. (Its other forms make their transposes first.)
@@ -60,12 +57,8 @@ function readingOf(node) {
 // True if the kernels take a node: float32 or float64 throughout, read in place. Asked also while
 // a step is compiled, when the batch dimension is not known yet, so it looks only at the form.
 function supports(node) {
-    const { dtype } = node.output;
-    return DTYPES.includes(dtype) && node.inputs.every((input) => input.dtype === dtype) && inPlace(node);
+    return sameDType(node) && inPlace(node);
 }
-
-// Cheaper than the "js" kernels (0.25), on one thread or several.
-const cost = () => 0.1;
 
 // Rows [first, last) of `count` products from product p, the first of them at a, b and c: blocks
 // of 4 rows, then the rows left over, each in blocks of 8, 2 and 1 columns. A block never spans
@@ -150,5 +143,5 @@ function create(node, device) {
 }
 
 for (const op of ["matmul", "matmulTransposed", "dense"]) {
-    registerKernel({ op, "backend": "wasm", "name": `wasm.${op}.simd`, "dtypes": DTYPES, supports, cost, create });
+    registerWasmKernel(op, "simd", { supports, create });
 }

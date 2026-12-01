@@ -2,9 +2,10 @@
 // terms of the elements of each group of a reduction into a kernel's scratch memory. Every pass
 // of a group kernel binds its float32 inputs, its scratch memory, then its result.
 
-import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
-import { stridesOf } from "../../../ops/reference/util.js";
+import { normalizeAxes } from "../../../core/graph/shape.js";
+import { keptSteps } from "../../../ops/reference/util.js";
 import { gridFor, offsetExpression, WORKGROUP } from "../wgsl/index.js";
+import { reductionGeometry } from "./reduce.js";
 
 // Groups of a reduction over some axes of x: the elements that share their index along the
 // other axes. Kernels of normalization sum terms of the elements of each group. A small group
@@ -19,24 +20,16 @@ const CHUNK = 4096;
 // The groups of a reduction over `axes` of x: how many, their size, their chunks, and the
 // offsets that find their elements.
 export function groupLayout(x, axes) {
-    const reduced = new Set(normalizeAxes(axes, x.shape.length));
-    const strides = stridesOf(x.shape);
-    const keptAxes = x.shape.map((_, axis) => axis).filter((axis) => !reduced.has(axis));
-    const reducedAxes = [...reduced].sort((a, b) => a - b);
-    const keptShape = keptAxes.map((axis) => x.shape[axis]);
-    const reducedShape = reducedAxes.map((axis) => x.shape[axis]);
-    const keptStrides = stridesOf(keptShape);
-    let kept = 0;
-    const size = sizeOf(reducedShape);
+    // Offset in x of the first element of group g, and of element e of a group from there.
+    const { results, count, base, offset } = reductionGeometry(x.shape, axes, ["g", "e"]);
     return {
-        "groups": sizeOf(keptShape),
-        size,
-        "chunks": size <= SMALL_GROUP ? 1 : Math.ceil(size / CHUNK),
-        // Offset in x of the first element of group g, and of element e of a group from there.
-        "base": offsetExpression("g", keptShape, keptAxes.map((axis) => strides[axis])),
-        "element": offsetExpression("e", reducedShape, reducedAxes.map((axis) => strides[axis])),
+        "groups": results,
+        "size": count,
+        "chunks": count <= SMALL_GROUP ? 1 : Math.ceil(count / CHUNK),
+        base,
+        "element": offset,
         // The group of element i of x.
-        "groupOf": offsetExpression("i", x.shape, x.shape.map((_, axis) => (reduced.has(axis) ? 0 : keptStrides[kept++])))
+        "groupOf": offsetExpression("i", x.shape, keptSteps(x.shape, new Set(normalizeAxes(axes, x.shape.length))))
     };
 }
 

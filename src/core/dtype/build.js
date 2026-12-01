@@ -88,8 +88,10 @@ function floatDType(name, format) {
     // float32 holds the values exactly if the exponent and the mantissa both fit.
     const fitsFloat32 = exponentBits <= (infinity ? 8 : 7) && mantissaBits <= 23;
     // Two names can state one layout ("fp4_e2m1" and "float4_e2m1"); `layout` tells that they do.
+    // `format` is the layout as fields, for whoever rounds to it (backend/gpu/formats.js).
     const layout = `float:e${exponentBits}m${mantissaBits}:${infinity ? "ieee" : (nan ? "nan" : "plain")}`;
-    return packedDType(name, "float", bits, true, codec, fitsFloat32 ? Float32Array : Float64Array, fitsFloat32 ? "float32" : "float64", { layout });
+    const extra = { layout, "format": Object.freeze({ exponentBits, mantissaBits, infinity, nan }) };
+    return packedDType(name, "float", bits, true, codec, fitsFloat32 ? Float32Array : Float64Array, fitsFloat32 ? "float32" : "float64", extra);
 }
 
 // The fewest bits that can tell `count` codebook levels apart.

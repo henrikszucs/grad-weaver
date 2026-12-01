@@ -55,6 +55,15 @@ export function broadcastSteps(shape, resultShape) {
     return resultShape.map((_, dimension) => (dimension < lead || shape[dimension - lead] === 1 ? 0 : strides[dimension - lead]));
 }
 
+// For a reduction of a tensor of shape `shape` over the axes in the Set `reduced`, the step in the
+// result that moving one along each axis takes: 0 along a reduced axis (the same result element),
+// the result's strides along the kept ones, whose row-major order numbers the results.
+export function keptSteps(shape, reduced) {
+    const strides = stridesOf(shape.filter((_, axis) => !reduced.has(axis)));
+    let kept = 0;
+    return shape.map((_, axis) => (reduced.has(axis) ? 0 : strides[kept++]));
+}
+
 // For each element of the broadcast result, the offset of the input element it comes from.
 // Returns null when the shapes are equal and no mapping is needed.
 export function broadcastMap(shape, resultShape) {

@@ -9,7 +9,7 @@ import { reductionGeometry } from "./reduce.js";
 export function reduceMaxGradShader(node, target) {
     const shader = new Shader(target);
     const { dtype } = node.output;
-    const { results, count, base, offset } = reductionGeometry(node);
+    const { results, count, base, offset } = reductionGeometry(node.inputs[0].shape, node.attrs.axes);
     const grid = gridFor(results, WORKGROUP, shader.maxWorkgroups);
     // 1 for an element of the largest, as the decomposition's 1 - (y > x): NaN and ties count.
     const largestAt = (at) => `select(1.0, 0.0, largest > ${shader.load(`input0[${at}]`, dtype)})`;

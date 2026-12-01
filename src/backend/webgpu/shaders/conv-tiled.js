@@ -9,11 +9,12 @@
 //                            sum over the batch and every position is long: a split product
 //                            (split-product.js), its chunks added up in a second pass
 
-import { convolutionPadding } from "../../../ops/definitions/conv.js";
+import { sizeOf } from "../../../core/graph/shape.js";
 import { Shader, ZERO } from "../wgsl/index.js";
+import { convolutionGeometry } from "./conv.js";
+import { productShaders } from "./products.js";
 import { splitProduct, splitting } from "./split-product.js";
 import { stored } from "./stored.js";
-import { tiledProduct } from "./tiled.js";
 
 // The kernel gradient's chunks each add up at least SHORTEST_CHUNK terms, whose loads unfold the
 // image, and make up to WORKGROUP_FACTOR times the device's parallelWorkgroups: its sums over the
@@ -21,20 +22,6 @@ import { tiledProduct } from "./tiled.js";
 // (tests/bench/kernels.mjs).
 const SHORTEST_CHUNK = 512;
 const WORKGROUP_FACTOR = 4;
-
-// The forward and transposed convolutions are split as matmul is (matmul.js): chunks of at least
-// SHORTEST_PRODUCT_CHUNK terms, for sums of at least LONG_SUM terms in products of at least
-// SPLIT_WORK multiplications.
-const SHORTEST_PRODUCT_CHUNK = 64;
-const LONG_SUM = 512;
-const SPLIT_WORK = 2 ** 21;
-
-// Strides and the padding before the first row and column of an image [height, width].
-function geometry(node, height, width, kernelSize) {
-    const [down, across] = node.attrs.strides;
-    const [top, left] = convolutionPadding(height, width, kernelSize, node.attrs);
-    return { down, across, top, left };
-}
 
 // The lines that read x[b, ih, iw, c] of an image, or 0 where (ih, iw) is padding.
 function imageValue(shader, x, type, [height, width, channels]) {
@@ -51,7 +38,7 @@ function imageValue(shader, x, type, [height, width, channels]) {
 function sizesOf(node) {
     const [x, kernel] = node.inputs;
     const [kernelHeight, kernelWidth, inChannels, outChannels] = kernel.shape;
-    const positions = node.output.shape.slice(0, 3).reduce((a, b) => a * b, 1);
+    const positions = sizeOf(node.output.shape.slice(0, 3));
     return node.op === "conv2dTranspose"
         ? { "M": positions, "N": inChannels, "K": kernelHeight * kernelWidth * outChannels }
         : { "M": positions, "N": outChannels, "K": kernelHeight * kernelWidth * x.shape[3] };
@@ -65,7 +52,7 @@ function conv2dProductOf(shader, node) {
     const [, height, width, inChannels] = x.shape;
     const [, kernelWidth] = kernel.shape;
     const [, outHeight, outWidth] = node.output.shape;
-    const { down, across, top, left } = geometry(node, height, width, kernel.shape);
+    const { down, across, top, left } = convolutionGeometry(node, height, width, kernel.shape);
     const type = shader.computeOf(dtype);
     const { M, N, K } = sizesOf(node);
     return {
@@ -101,7 +88,7 @@ function conv2dTransposeProductOf(shader, node) {
     const [, inHeight, inWidth, outChannels] = x.shape;
     const [, kernelWidth, channels] = kernel.shape;
     const [, height, width] = node.output.shape;
-    const { down, across, top, left } = geometry(node, height, width, kernel.shape);
+    const { down, across, top, left } = convolutionGeometry(node, height, width, kernel.shape);
     const type = shader.computeOf(dtype);
     const { M, N, K } = sizesOf(node);
     return {
@@ -146,34 +133,12 @@ function conv2dTransposeProductOf(shader, node) {
 
 const productOf = (shader, node) => (node.op === "conv2dTranspose" ? conv2dTransposeProductOf : conv2dProductOf)(shader, node);
 
-// conv2d (conv2dBias) or conv2dTranspose as a tiled product, in one pass.
-export function convTiledShader(node, target) {
-    const shader = new Shader(target);
-    const { product, store } = productOf(shader, node);
-    const { lines, workgroups } = tiledProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups });
-    const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype]), "", ...lines]);
-    return { source, workgroups, "count": product.M * product.N };
-}
-
-// The split of a forward or transposed convolution's sums for a device (see splitting()).
-function splitOf(node, target) {
-    const { M, N, K } = sizesOf(node);
-    return splitting(M, N, K, 1, { "workgroups": target.parallelWorkgroups, "shortest": SHORTEST_PRODUCT_CHUNK });
-}
-
-// True if splitting the sums of a forward or transposed convolution pays: long sums (a wide
-// layer: kernel rows x columns x channels), in more than one chunk.
-export function convSplitPays(node, target) {
-    const { M, N, K } = sizesOf(node);
-    return K >= LONG_SUM && M * N * K >= SPLIT_WORK && splitOf(node, target).chunks > 1;
-}
-
-// conv2d (conv2dBias) or conv2dTranspose as a split product: { passes, scratch }.
-export function convSplitShader(node, target) {
-    const shader = new Shader(target);
-    const { product, store } = productOf(shader, node);
-    return splitProduct(shader, node.inputs.map((input) => input.dtype), node.output.dtype, { ...product, ...splitOf(node, target) }, store);
-}
+// conv2d (conv2dBias) or conv2dTranspose as a tiled product, in one pass or split, where a wide
+// layer's sums (kernel rows x columns x channels) are long (products.js).
+const shaders = productShaders(productOf, sizesOf);
+export const convTiledShader = shaders.tiled;
+export const convSplitShader = shaders.split;
+export const convSplitPays = shaders.splitPays;
 
 // conv2dKernelGradient: the gradient of conv2d with respect to its kernel, a split product.
 export function conv2dKernelGradientTiledShader(node, target) {
@@ -183,7 +148,7 @@ export function conv2dKernelGradientTiledShader(node, target) {
     const [batch, height, width, inChannels] = x.shape;
     const [, outHeight, outWidth, outChannels] = gradient.shape;
     const [kernelHeight, kernelWidth] = node.attrs.size;
-    const { down, across, top, left } = geometry(node, height, width, node.attrs.size);
+    const { down, across, top, left } = convolutionGeometry(node, height, width, node.attrs.size);
     const type = shader.computeOf(dtype);
     const M = kernelHeight * kernelWidth * inChannels;
     const N = outChannels;
