@@ -74,7 +74,10 @@ export namespace ops {
     export type Operand = SymbolicTensor | number;
 
     /**
-     * Emits ops into the graph. More ops are added as the op catalog grows.
+     * Emits ops into the graph. More ops are added as the op catalog grows, and an op of one's
+     * own (`ops.define`) is a method of it too: `ops.<name>(...inputs, ...attributes)`. In
+     * TypeScript, declare it by augmenting this interface:
+     * `declare module "gradweaver" { namespace ops { interface OpBuilder { softsign(x: SymbolicTensor): SymbolicTensor } } }`.
      *
      * Some ops are composite: defined by the simpler ops they are made of (their decomposition),
      * which is what they compute. A backend runs one with a kernel of its own where it has one
@@ -263,4 +266,80 @@ export namespace ops {
          */
         attention(query: SymbolicTensor, key: SymbolicTensor, value: SymbolicTensor, mask?: SymbolicTensor | null, causal?: boolean): SymbolicTensor;
     }
+
+    /** The types an op's attribute can have. "values" is a typed array; "shape" may hold BATCH. */
+    export type AttributeType = "int" | "number" | "bool" | "string" | "dtype" | "ints" | "shape" | "values";
+
+    export interface AttributeSpec {
+        type: AttributeType;
+        /** Without a default the attribute is required; a default of null means "optional, not set". */
+        default?: unknown;
+    }
+
+    /** A value a reference kernel reads: concrete shape, and the values in the dtype's host array. */
+    export interface KernelValue {
+        /**
+         * The values, in row-major order. A packed dtype's are in the array it calculates in
+         * (float32 for narrow floats, float64 for packed integers), and the result is rounded to
+         * it afterwards.
+         */
+        data: TypedArray;
+        shape: number[];
+        dtype: DType;
+    }
+
+    /**
+     * An op of one's own, for `ops.define`. It is either composite, with `decompose`: made of
+     * other ops, which is what it computes, and what every backend runs where no kernel of its own
+     * runs it (`backend.registerKernel`); or primitive, with `reference`: computed by a kernel in
+     * JavaScript, which is what it computes. The "js" and "wasm" backends run that kernel; a GPU
+     * runs the op with a kernel registered for it, or on the host where `compile.fallback` names
+     * a "js" resource. A saved model records the op's name and version, so loading it needs the
+     * op defined first; export to PyTorch writes a composite op as its decomposition and refuses a
+     * primitive one.
+     */
+    export interface OpDefinition {
+        /** An identifier: the op builder's method, `ops.<name>`. Not a built-in op's name. */
+        name: string;
+        /** Default 1. Raise it where what the op computes changes; saved models record it. */
+        version?: number;
+        /** Names of the tensor inputs, in order. */
+        inputs?: string[];
+        /** Names of the outputs (default one, "output"); with several, the builder returns an array. */
+        outputs?: string[];
+        attrs?: Record<string, AttributeSpec>;
+        /** Attributes the builder takes as positional arguments after the inputs, in order. */
+        args?: string[];
+        /**
+         * The output's shape from the inputs' shapes (an array of shapes for several outputs).
+         * Shapes may hold BATCH, and multiples of it, which a rule may copy but not calculate with.
+         */
+        shape(inputShapes: Dimension[][], attrs: Record<string, any>): Dimension[] | Dimension[][];
+        /** The output's dtype from the inputs' dtypes (an array for several outputs). */
+        dtype(inputDTypes: DType[], attrs: Record<string, any>): DType | DType[];
+        /**
+         * The gradient of each input, emitted with ops (null where none flows), from the inputs,
+         * the outputs and the gradients of the outputs. It may use nothing from inside the op. It
+         * is called where a gradient reaches an output; with several outputs, the entry of one
+         * that no gradient reaches is null. A composite op without it is differentiated through
+         * its decomposition; a primitive op without it cannot be trained through.
+         */
+        grad?(ops: OpBuilder, inputs: SymbolicTensor[], outputs: SymbolicTensor[], outputGradients: SymbolicTensor[], attrs: Record<string, any>): (SymbolicTensor | null)[];
+        /** A composite op: the ops it is made of; its output (an array of them for several). */
+        decompose?(ops: OpBuilder, inputs: SymbolicTensor[], attrs: Record<string, any>): SymbolicTensor | SymbolicTensor[];
+        /**
+         * A primitive op: computes the output from the inputs, which it does not change. `output`
+         * has the shape and dtype, and usually `data`, an array of the right type and length to
+         * write into (its old contents are garbage); the kernel returns it, or another array,
+         * which is copied.
+         */
+        reference?(inputs: KernelValue[], attrs: Record<string, any>, output: { shape: number[]; dtype: DType; data?: TypedArray }): TypedArray;
+    }
+
+    /**
+     * Defines an op of one's own, which the op builder then has as a method (`ops.<name>`), for
+     * layers, losses, metrics and activations. An op is defined once in a process; throws if the
+     * definition is not valid, or the name is taken.
+     */
+    export function define(definition: OpDefinition): void;
 }

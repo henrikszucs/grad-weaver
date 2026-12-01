@@ -5,10 +5,10 @@ Platform-independent neural network library for training and inference.
 > **Status:** early development. Training works on the CPU and, through WebGPU, on a GPU: the example below runs, with data of your own in place of the fetched files. Models are saved and loaded with their weights, checkpoints resume training exactly, and a trained model exports to PyTorch (a Python module and a safetensors file). Steps are compiled for the device (merged work, fused element-wise kernels, reused memory). For WebGPU in Node, install the `webgpu` package (`npm install webgpu`); browsers and Deno have WebGPU built in. Not implemented yet: the other backends (see [Backends and platforms](#backends-and-platforms)), and distributed training. The built library is in the repository (`dist/`), so you can try `node examples/getting-started/01-first-model.mjs`, or a tutorial from [examples/](examples/), right after cloning; after changing `src/`, run `npm run build`.
 
 ## Features
-- 🚀 Hardware independent: CPU and WebGPU today; WebAssembly, WebGL 1 and 2, CUDA, ROCm, DirectX, Vulkan and Metal planned
+- 🚀 Hardware independent: the CPU (JavaScript and WebAssembly) and WebGPU today; WebGL 1 and 2, CUDA, ROCm, DirectX, Vulkan and Metal planned
 - 🌐 Distributed training across multiple devices (planned)
 - 🎯 Keras-like API
-- 🧩 Custom layer support
+- 🧩 Custom layers, losses and metrics, and ops, kernels and compiler rules of your own (plugins)
 - 🔄 PyTorch model export
 
 ## Installation
@@ -163,7 +163,7 @@ On phones and Macs, browsers already give GradWeaver a GPU: Chrome on Android an
 
 Tutorials in [examples/](examples/), grouped by category, one folder per task; [the list of all examples](examples/README.md) says what each one shows. Run one with `node examples/<category>/<task>/main.mjs`.
 
-- [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends and distributed training (planned API), the same model on every platform
+- [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends and distributed training (planned API), the same model on every platform, ops and kernels of your own
 - [Image](examples/image/): handwritten digits (MNIST), photos (CIFAR-10), drawn shapes, removing noise
 - [Video](examples/video/): the direction of a movement, making up frames for slow motion
 - [NLP](examples/nlp/): whether a review is positive, writing new text, a small Transformer that writes like Shakespeare

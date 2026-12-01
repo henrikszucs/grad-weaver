@@ -138,6 +138,11 @@ export function requireCurrentVersion(node) {
     }
 }
 
+// True if an op of this name is defined (in any version).
+export function hasOp(name) {
+    return registry.has(name);
+}
+
 // The newest version of every op.
 export function listOps() {
     return [...registry.keys()].map((name) => getOp(name));

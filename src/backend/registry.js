@@ -4,20 +4,21 @@
 
 import { listDTypes } from "../core/dtype/index.js";
 import { notImplemented as notYet } from "../errors.js";
+import { requireInterfaceVersion } from "./interface.js";
 import js from "./js/index.js";
 import wasm from "./wasm/index.js";
 import webgpu from "./webgpu/index.js";
 
-// The version of the backend interface this library speaks (see "Backend interface" in
-// docs/plans/2026-11-27-core-architecture.md).
-const INTERFACE_VERSION = 1;
-
-// The backend modules that exist in this version, by name, fastest first.
+// The backend modules that exist in this version, by name, fastest first. Each implements the
+// backend interface of this version (interface.js).
 const BACKENDS = new Map([[webgpu.name, webgpu], [wasm.name, wasm], [js.name, js]]);
 for (const backend of BACKENDS.values()) {
-    if (backend.interfaceVersion !== INTERFACE_VERSION) {
-        throw new Error(`Backend "${backend.name}" implements backend interface ${backend.interfaceVersion}, but this version of GradWeaver needs ${INTERFACE_VERSION}.`);
-    }
+    requireInterfaceVersion(`Backend "${backend.name}"`, backend.interfaceVersion);
+}
+
+/** True if this version of GradWeaver has a backend of this name (for kernels of plugins). */
+export function hasBackend(name) {
+    return BACKENDS.has(name);
 }
 
 // id -> { id, backend, device }. `device` is null while the device is being created.

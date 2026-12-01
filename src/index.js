@@ -6,7 +6,9 @@
 // resources, the "device" option of a "webgpu" resource, and channels to remote peers.
 
 import * as activationRegistry from "./activations/index.js";
+import { interfaceVersion, registerKernel } from "./backend/plugins.js";
 import { addResource, Channel, createChannel, isAvailable, listResources, offerResources, removeResource } from "./backend/registry.js";
+import { registerRewrite } from "./compiler/index.js";
 import { listDTypes } from "./core/dtype/index.js";
 import { BATCH } from "./core/graph/batch.js";
 import { memory } from "./core/memory.js";
@@ -19,15 +21,16 @@ import { Add, AveragePooling2D, BatchNormalization, Concatenate, Conv2D, Dense, 
 import { BinaryCrossEntropy, Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy } from "./losses/index.js";
 import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR, SparseCategoricalAccuracy } from "./metrics/index.js";
 import { create, load, Model } from "./model/index.js";
+import { define } from "./ops/define.js";
 import { Adam, AdamW, Optimizer } from "./optimizers/index.js";
 import { VERSION } from "./version.js";
 
 export const version = VERSION;
 export { memory };
-export const backend = { addResource, removeResource, isAvailable, listResources, Channel, createChannel, offerResources };
+export const backend = { addResource, removeResource, isAvailable, listResources, registerKernel, interfaceVersion, Channel, createChannel, offerResources };
 export const data = { Tensor, Dataset };
 export const dtypes = { DType, Integer, Float, Codebook, "list": listDTypes };
-export const ops = { BATCH };
+export const ops = { BATCH, define };
 export const activations = { "define": activationRegistry.define };
 export const initializers = { Initializer, Zeros, Ones, HeNormal, GlorotUniform, RandomUniform };
 export const layers = {
@@ -39,7 +42,8 @@ export const metrics = { Metric, PSNR, CategoricalAccuracy, SparseCategoricalAcc
 export const optimizers = { Optimizer, Adam, AdamW };
 export const model = { Model, create, load };
 export const errors = { GradWeaverError, CompileError, OutOfMemoryError, ResourceLostError };
+export const compiler = { registerRewrite };
 
-const gw = { version, memory, backend, data, dtypes, ops, activations, initializers, layers, losses, metrics, optimizers, model, errors };
+const gw = { version, memory, backend, data, dtypes, ops, activations, initializers, layers, losses, metrics, optimizers, model, compiler, errors };
 
 export default gw;

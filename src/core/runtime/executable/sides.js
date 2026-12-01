@@ -54,8 +54,11 @@ export class Sides {
 
     /**
      * True if a composite op is kept as it is rather than lowered to its decomposition: where its
-     * work can run, there is a kernel of its own for it, or generated code for an element-wise
-     * one. A kernel of a composite op works in one dtype, so every input must have the result's,
+     * work can run, there is a general kernel of its own for it (one without limits: the coverage
+     * check needs one, and a kernel with limits, such as a plugin's for some shapes, runs the op
+     * only next to it), or generated code for an element-wise one. So an op whose only kernel has
+     * limits is its decomposition, not a step that fails to compile. A kernel of a composite op
+     * works in one dtype, so every input must have the result's,
      * unless the op says which inputs its kernels take (`kernelInputs`: quantizedMatmul's codes,
      * the head sizes of attention).
      * On a device with memory of its own the host must be able to run it too, because placement
@@ -77,7 +80,7 @@ export class Sides {
         const values = [...inputs, output];
         const instruction = { op, "attrs": description.attrs, "inputs": inputs.map((_, index) => index), "output": inputs.length };
         return sides.every(({ backend, device, generator }) => {
-            const kernel = listKernels(backend, op).some((each) => kernelUsable(each, output.dtype, device) && (each.supports === null || each.supports(description, device)));
+            const kernel = listKernels(backend, op).some((each) => kernelUsable(each, output.dtype, device) && each.supports === null);
             return kernel || (getOp(op).elementwise && generator !== null && generator.canEmit(instruction, { values }));
         });
     }

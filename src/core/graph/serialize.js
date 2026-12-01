@@ -5,7 +5,7 @@
 // models, compile cache keys and remote peers are built on. Variable values are not part of it;
 // they are stored separately.
 
-import { getOp } from "../../ops/registry.js";
+import { getOp, hasOp } from "../../ops/registry.js";
 import { codebooksOf, defineCodebooks } from "./codebooks.js";
 import { decodeAttribute, encodeAttribute } from "./encoding.js";
 import { Graph } from "./graph.js";
@@ -104,6 +104,9 @@ export function deserializeGraph(data) {
         // Older versions of an op stay registered, so that graphs saved with them still load.
         if (!Number.isInteger(node.version)) {
             throw new TypeError(`Node ${index} ("${String(node.op)}") has no op version.`);
+        }
+        if (!hasOp(node.op)) {
+            throw new Error(`Unknown op "${String(node.op)}" (node ${index}): this process does not know it. An op of your own or of a plugin is defined with gw.ops.define() before a model that uses it is loaded.`);
         }
         const op = getOp(node.op, node.version);
         if (node.scope !== null && node.scope !== undefined && typeof node.scope !== "string") {

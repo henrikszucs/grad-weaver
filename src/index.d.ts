@@ -23,6 +23,7 @@
 
 import { activations } from "./types/activations.js";
 import { backend } from "./types/backend.js";
+import { compiler } from "./types/compiler.js";
 import { data } from "./types/data.js";
 import { dtypes } from "./types/dtypes.js";
 import { errors } from "./types/errors.js";
@@ -36,7 +37,7 @@ import { optimizers } from "./types/optimizers.js";
 
 export type { ChunkCallback, DType, DTypeLike, ModelSource, Shape, TypedArray } from "./types/shared.js";
 
-export { activations, backend, data, dtypes, errors, initializers, layers, losses, metrics, model, ops, optimizers };
+export { activations, backend, compiler, data, dtypes, errors, initializers, layers, losses, metrics, model, ops, optimizers };
 
 export interface MemoryInfo {
     /** Live tensors owned by user code. */
@@ -65,6 +66,7 @@ declare const gw: {
     metrics: typeof metrics;
     optimizers: typeof optimizers;
     model: typeof model;
+    compiler: typeof compiler;
     errors: typeof errors;
 };
 

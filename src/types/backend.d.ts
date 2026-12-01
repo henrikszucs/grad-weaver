@@ -1,7 +1,8 @@
-// The `backend` namespace: adding, listing and removing compute resources, and the channels
-// through which another GradWeaver instance uses this one's resources.
+// The `backend` namespace: adding, listing and removing compute resources, the kernels of plugins,
+// and the channels through which another GradWeaver instance uses this one's resources.
 
-import { DType } from "./shared.js";
+import { ops } from "./ops.js";
+import { DType, TypedArray } from "./shared.js";
 
 export namespace backend {
     /**
@@ -119,6 +120,96 @@ export namespace backend {
     export function removeResource(id: string): Promise<void>;
 
     export function listResources(): ResourceInfo[];
+
+    /**
+     * The version of the backend interface: what a kernel sees of a device (see
+     * KernelDefinition), which a kernel declares it was written for. It is raised when that
+     * changes in a way that breaks kernels.
+     */
+    export const interfaceVersion: number;
+
+    /**
+     * A node a kernel is chosen and created for: its op and attributes, and its inputs' and
+     * output's shapes and dtypes. Shapes are concrete (`KernelNode<number>`) in `create()`;
+     * while a step compiles, `supports()` and `cost()` may see BATCH (and multiples of it).
+     */
+    export interface KernelNode<D = ops.Dimension> {
+        op: string;
+        attrs: Record<string, any>;
+        inputs: { shape: D[]; dtype: DType }[];
+        output: { shape: D[]; dtype: DType };
+    }
+
+    /** A value a kernel's run() gets: its data on the device, and its concrete shape and dtype. */
+    export interface KernelValue<Data> {
+        data: Data;
+        shape: number[];
+        dtype: DType;
+    }
+
+    /**
+     * What `create()` returns: `run(inputs, output, scratch)`, called for every step, and the
+     * bytes of scratch memory it needs (default 0), which the plan allocates and passes to it.
+     * - "js" and "wasm": the data are typed arrays (the dtype's host array: float32 for narrow
+     *   floats, float64 for packed integers, whose result is rounded afterwards); `output.data`
+     *   is the array to write into, not zeroed. run() writes it and returns it, or returns
+     *   another array, which is copied. It runs on the thread that runs the step, and must not
+     *   change its inputs. Scratch memory is a Uint8Array.
+     * - "wasm" also: every array is in the device's WebAssembly memory (`device.memory`, shared
+     *   where `device.shared`), at `data.byteOffset`, so a WebAssembly kernel reads its operands
+     *   in place: `device.instantiate(module)` gives the exports of a module, which imports the
+     *   memory as "env" "memory", instantiated once per device.
+     * - "webgpu": the data are GPUBuffers (sizes padded to 4 bytes), and run() only queues work,
+     *   which the step sends: `device.pipeline(wgsl)` gives the handle of a compute pipeline,
+     *   compiled in the background, once per device and source; `device.bindGroup(handle,
+     *   buffers)` binds buffers to group 0 in order; `device.dispatch(handle, bindGroup, [x, y,
+     *   z])` queues a run. `device.storageDType(dtype)` is the dtype a buffer holds a dtype's
+     *   values in (float32 as f32; float16 as f16 where `device.target.f16`, else f32), and
+     *   `device.target` says what shaders may use: { f16, maxWorkgroups, parallelWorkgroups }.
+     *   Scratch memory is a GPUBuffer.
+     */
+    export interface KernelInstance {
+        run(inputs: KernelValue<any>[], output: KernelValue<any>, scratch?: any): TypedArray | void;
+        scratch?: number;
+    }
+
+    /**
+     * A kernel: one backend's implementation of one op. Kernel selection keeps the kernels of the
+     * resource's backend that handle the node's dtype, whose required features the device has and
+     * that `supports` the node, and picks the lowest `cost`; ties go to the alphabetically first
+     * name. A "js" kernel runs on "wasm" too. A kernel of a composite op must give its
+     * decomposition's results: bit for bit on "js" and "wasm", within the device's precision on a
+     * GPU. A composite op stays one op only where a kernel without limits (no `supports`) runs
+     * it; one with limits runs it next to such a kernel, where it applies, and without one the
+     * op is its decomposition.
+     */
+    export interface KernelDefinition {
+        /** The op, built-in or defined with `ops.define`. */
+        op: string;
+        backend: "js" | "wasm" | "webgpu";
+        /** Unique, such as "vendor.matmul.tiled"; `compile.kernels` forces a kernel by it. */
+        name: string;
+        /** Default 1. Raise it when the kernel changes. */
+        version?: number;
+        /** The backend interface it was written for: a kernel of another version is refused. */
+        interfaceVersion: number;
+        /** The result dtypes it handles. Default: every dtype. */
+        dtypes?: DType[];
+        /** Device features it needs ("shader-f16", ...). */
+        requires?: string[];
+        /**
+         * Its limits on shapes and attributes. Without it, it takes every node of its dtypes, and
+         * can keep a composite op from being lowered (see above).
+         */
+        supports?(node: KernelNode, device: any): boolean;
+        /** Estimated seconds per call; the lowest wins. Default 1; the built-in ones: 0.1 to 1. */
+        cost?(node: KernelNode, device: any): number;
+        /** Makes the kernel for a node with concrete shapes, on a device of its backend. */
+        create(node: KernelNode<number>, device: any): KernelInstance;
+    }
+
+    /** Registers a kernel for every model compiled afterwards. Throws if it is not valid. */
+    export function registerKernel(kernel: KernelDefinition): void;
 
     /** Lets the instance at the other end of `channel` use the given local resources. */
     export function offerResources(channel: Channel, options: { resources: string[] }): void;
