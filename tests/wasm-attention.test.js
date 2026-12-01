@@ -11,10 +11,9 @@ import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
-import { assertSameValues, newGraph } from "./helpers.js";
+import { assertSameValues, newGraph, sizeOf, untilWorkersCompute } from "./helpers.js";
 
 const random = new Random(23, "wasm-attention");
-const sizeOf = (shape) => shape.reduce((product, size) => product * size, 1);
 const numbers = (count) => Array.from({ "length": count }, (_, index) => (index === 3 ? NaN : index === 7 ? Infinity : random.normal()));
 
 // attention and attentionGrad of one form, compared with the interpreter; returns their kernels.
@@ -71,10 +70,6 @@ test("attention on several threads: each thread its own scratch memory, the work
     const device = await wasm.createDevice({ "resource": "wasm-attention-workers", "options": { "threads": 3 } });
     const shape = { "dtype": "float32", "batch": 8, "steps": 64, "positions": 64, "heads": 4, "keyDim": 16, "valueDim": 16, "causal": true, "mask": null };
     // Enough work for the threads (THREAD_WORK), and again until the workers took part.
-    const { workerChunks } = device.pool;
-    for (let round = 0; round < 50 && device.pool.workerChunks === workerChunks; round++) {
-        compare(device, shape);
-    }
-    assert.ok(device.pool.workerChunks > workerChunks, "the workers computed some heads");
+    untilWorkersCompute(device, () => compare(device, shape), "the heads");
     device.destroy();
 });

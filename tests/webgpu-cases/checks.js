@@ -1,0 +1,202 @@
+// What the GPU cases share: two devices of the GPU, and the checks that compare results with
+// the interpreter: integers and booleans exactly, floats within float32 precision (a GPU adds in
+// another order, and its exp, log and division are accurate to a few units in the last place),
+// narrow floats within a step of their own. Rounding to a narrow dtype must be exactly the
+// host's. Like the cases, it imports only from src/ and uses nothing of Node.
+
+import webgpu from "../../src/backend/webgpu/index.js";
+import { layoutOf } from "../../src/backend/webgpu/dtypes/index.js";
+import { getDType } from "../../src/core/dtype/index.js";
+import { createBuilder } from "../../src/core/graph/builder.js";
+import { Graph } from "../../src/core/graph/graph.js";
+import { Random } from "../../src/core/random.js";
+import { Executable } from "../../src/core/runtime/executable/index.js";
+import { run } from "../../src/core/runtime/interpreter.js";
+import { DeviceVariableStore, VariableStore } from "../../src/core/runtime/variables/index.js";
+import { Tensor, VALUES } from "../../src/core/tensor.js";
+
+// Two devices of the GPU, or null where there is none.
+export async function openDevices() {
+    if (!(await webgpu.isAvailable())) {
+        return null;
+    }
+    const device = await webgpu.createDevice({ "resource": "test-gpu" });
+    const plain = await webgpu.createDevice({ "resource": "test-gpu-32", "options": { "features": [] } });
+    return {
+        device,
+        plain,
+        close() {
+            device.destroy();
+            plain.destroy();
+        }
+    };
+}
+
+// --- Checks -----------------------------------------------------------------------------------
+
+export function check(condition, message) {
+    if (!condition) {
+        throw new Error(message);
+    }
+}
+
+// Equal for numbers means Object.is: NaN equals NaN, and -0 is not 0.
+export function same(actual, expected, label) {
+    const equal = (a, b) => {
+        if (typeof a === "number" || typeof b === "number") {
+            return Object.is(a, b);
+        }
+        if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+            return a === b;
+        }
+        const keys = Object.keys(a);
+        return keys.length === Object.keys(b).length && keys.every((key) => equal(a[key], b[key]));
+    };
+    check(equal(actual, expected), `${label}: ${JSON.stringify(actual)} is not ${JSON.stringify(expected)}`);
+}
+
+export async function rejects(promise, test, label) {
+    try {
+        await promise;
+    } catch (error) {
+        check(test(error), `${label}: wrong error: ${error?.message}`);
+        return;
+    }
+    throw new Error(`${label}: did not fail`);
+}
+
+export function throws(action, test, label) {
+    try {
+        action();
+    } catch (error) {
+        check(test(error), `${label}: wrong error: ${error?.message}`);
+        return;
+    }
+    throw new Error(`${label}: did not fail`);
+}
+
+// The tolerance of one step of a narrow float, relative (absolute below 1).
+export function stepOf(dtype) {
+    const found = layoutOf(dtype);
+    return found?.rounding?.kind === "float" ? 1.01 * 2 ** -found.rounding.mantissaBits : 1e-5;
+}
+
+// True if `actual` agrees with `expected` for the dtype: exactly for integers and booleans,
+// within `tolerance` (relative, or absolute below 1) for floats.
+export function agree(actual, expected, dtype, tolerance, label) {
+    check(actual.length === expected.length, `${label}: ${actual.length} values, not ${expected.length}`);
+    const exact = getDType(dtype).kind !== "float";
+    for (let i = 0; i < expected.length; i++) {
+        const [a, e] = [actual[i], expected[i]];
+        const close = (Number.isNaN(a) && Number.isNaN(e)) || a === e
+            || (!exact && Math.abs(a - e) <= tolerance * Math.max(1, Math.abs(e)));
+        check(close, `${label}[${i}]: ${a} is not ${exact ? "" : "close to "}${e}`);
+    }
+}
+
+export function newGraph() {
+    const graph = new Graph();
+    return { graph, "ops": createBuilder(graph) };
+}
+
+/**
+ * Runs a step with the interpreter and on a device, twice (the second run reuses the plan), and
+ * checks that results and variables agree. Returns the device's results as plain arrays.
+ * - tolerance: for floats; a number, or a function of the dtype
+ * - exact:     results must be bit for bit the interpreter's (for rounding)
+ */
+export async function compare(device, graph, step, feeds = {}, { tolerance = 1e-6, exact = false, ...options } = {}) {
+    const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, dtype ? { dtype } : {})]));
+    const reference = new VariableStore(graph);
+    const compiled = new DeviceVariableStore(graph, device);
+    const executable = new Executable(graph, step, { "backend": "webgpu", device, ...options });
+    const allowed = (dtype) => (typeof tolerance === "function" ? tolerance(dtype) : tolerance);
+    const results = [];
+    try {
+        for (let round = 0; round < 2; round++) {
+            const expected = run(graph, { "feeds": tensors, "fetches": step.fetches ?? [], "variables": reference, "assign": step.assigns ?? [] });
+            const actual = await executable.run({ "feeds": tensors, "variables": compiled });
+            check(actual.length === expected.length, "number of results");
+            actual.forEach((tensor, index) => {
+                same(tensor.shape, expected[index].shape, `shape of fetch ${index}`);
+                check(tensor.dtype === expected[index].dtype, `dtype of fetch ${index}: ${tensor.dtype}`);
+                const label = `fetch ${index} (${tensor.dtype}), round ${round}`;
+                if (exact) {
+                    same(Array.from(tensor[VALUES]), Array.from(expected[index][VALUES]), label);
+                } else {
+                    agree(tensor[VALUES], expected[index][VALUES], tensor.dtype, allowed(tensor.dtype), label);
+                }
+            });
+            for (const [name, variable] of graph.variables) {
+                agree(await compiled.hostData(name), reference.get(name).data, variable.dtype, allowed(variable.dtype), `variable ${name}, round ${round}`);
+            }
+            results.push(actual.map((tensor) => Array.from(tensor[VALUES])));
+            [...actual, ...expected].forEach((tensor) => tensor.dispose());
+        }
+    } finally {
+        executable.dispose();
+        compiled.dispose();
+        Object.values(tensors).forEach((tensor) => tensor.dispose());
+    }
+    return results[0];
+}
+
+// The kernels a step chose, by unit.
+export function kernelsOf(device, graph, step, batch = 2, kernels = {}) {
+    const executable = new Executable(graph, step, { "backend": "webgpu", device, kernels });
+    try {
+        return executable.plan(batch);
+    } finally {
+        executable.dispose();
+    }
+}
+
+// --- Inputs for rounding ----------------------------------------------------------------------
+
+// Float32 numbers that test rounding to a dtype: special values, numbers around its limits, ties
+// (exactly halfway between two of its values) and their neighbours, and random numbers.
+export function roundingInputs(dtype) {
+    const random = new Random(5, `rounding ${dtype}`);
+    const values = [0, -0, NaN, Infinity, -Infinity, 1, -1, 0.5, -0.5, 1.5, 2.5, -2.5, 3.5, 0.1, -0.1, 7, 100,
+        300.7, -129.5, 65504, 65519.99, 65520, 70000, 3e9, -3e9, 1e10, 3.4e38, -3.4e38, 1e-3, 1e-5, 6e-8];
+    for (let i = 0; i < 300; i++) {
+        values.push(random.normal() * 2 ** (random.below(48) - 24));
+    }
+    const { rounding } = layoutOf(dtype);
+    const halfway = [];
+    if (rounding?.kind === "float") {
+        const { mantissaBits, smallestPower, max } = rounding;
+        const largestPower = Math.floor(Math.log2(max));
+        // Powers below the smallest one stand for the subnormals.
+        const lowest = smallestPower - 1;
+        for (let i = 0; i < 200; i++) {
+            const power = lowest + random.below(largestPower - lowest + 1);
+            const units = random.below(2 ** (mantissaBits + 1));
+            halfway.push((units + 0.5) * 2 ** (Math.max(power, smallestPower) - mantissaBits));
+        }
+        values.push(max, -max, max * (1 + 2 ** -(mantissaBits + 1)), rounding.smallest, rounding.smallest / 2, rounding.smallest * 1.5);
+    } else if (rounding?.kind === "table") {
+        rounding.levels.slice(1).forEach((level, index) => halfway.push((level + rounding.levels[index]) / 2));
+        values.push(...rounding.levels, ...rounding.thresholds);
+    } else {
+        for (let i = 0; i < 100; i++) {
+            halfway.push(random.below(2 ** 12) - 2 ** 11 + 0.5);
+        }
+    }
+    for (const tie of halfway) {
+        const [tie32] = Float32Array.of(tie);
+        values.push(tie32, -tie32, tie32 * (1 + 2 ** -23), tie32 * (1 - 2 ** -23));
+    }
+    // A GPU may treat float32's own subnormal numbers as zero (WGSL allows it), so they are left
+    // out. This only matters for bfloat16, whose subnormals are float32 subnormals.
+    return Float32Array.from(values).filter((value) => value === 0 || !(Math.abs(value) < 2 ** -126));
+}
+
+export const NARROW = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1", "float6_e3m2", "float16_e5m10_ieee",
+    "int8", "uint8", "int16", "uint16", "int4", "uint4", "int13", "uint30"];
+
+// A list of cases, and add(name, run), which adds one: { name, run(devices) }.
+export function caseList() {
+    const cases = [];
+    return { cases, "add": (name, run) => cases.push({ name, run }) };
+}

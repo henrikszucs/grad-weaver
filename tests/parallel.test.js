@@ -8,20 +8,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
+import { arrayDataset, exportBytes, waveSamples } from "./models.js";
 
 const { Input, Dense, BatchNormalization, Dropout } = gw.layers;
 const { HeNormal } = gw.initializers;
 
-const samples = Array.from({ "length": 96 }, (_, i) => ({
-    "x": Array.from({ "length": 8 }, (__, k) => Math.sin(i * 0.7 + k)),
-    "y": [Math.cos(i * 0.3), Math.sin(i * 0.2)]
-}));
-
-function datasetOf(batch, data = samples) {
-    const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, [8]), "y": new gw.data.Tensor(y, [2]) }), { batch });
-    dataset.add(...data);
-    return dataset;
-}
+const samples = waveSamples(96);
+const datasetOf = (batch, data = samples) => arrayDataset(data, { batch });
 
 async function resourcesOf(backends) {
     const resources = [];
@@ -93,21 +86,18 @@ test("every resource holds the primary's weights: a split evaluation equals one 
     const resources = await resourcesOf(["js", "wasm", "js"]);
     const model = await modelOn(resources, { "normalize": true });
     await model.fit(datasetOf(16), { "epochs": 2 });
-    const chunks = [];
-    await model.export((chunk) => chunks.push(chunk));
+    const saved = await exportBytes(model);
     const [single] = await resourcesOf(["js"]);
-    const loaded = await gw.model.load(new Uint8Array(Buffer.concat(chunks)), { "resources": [single] });
+    const loaded = await gw.model.load(saved, { "resources": [single] });
     const split = await model.evaluate(datasetOf(16));
     const whole = await loaded.evaluate(datasetOf(16));
     close(split.losses, whole.losses, "loss");
     close(split.metrics, whole.metrics, "metric");
     // loadWeights() reaches every resource too: weights of a fresh model, then the trained ones.
     const fresh = await modelOn([single], { "normalize": true });
-    const freshChunks = [];
-    await fresh.export((chunk) => freshChunks.push(chunk));
-    await model.loadWeights(new Uint8Array(Buffer.concat(freshChunks)));
+    await model.loadWeights(await exportBytes(fresh));
     close((await model.evaluate(datasetOf(16))).losses, (await fresh.evaluate(datasetOf(16))).losses, "fresh weights");
-    await model.loadWeights(new Uint8Array(Buffer.concat(chunks)));
+    await model.loadWeights(saved);
     close((await model.evaluate(datasetOf(16))).losses, whole.losses, "trained weights again");
     for (const each of [model, loaded, fresh]) {
         await each.dispose();
@@ -140,9 +130,7 @@ test("a checkpoint of a model on two resources resumes exactly where it stopped"
         "callbacks": {
             "onEpochEnd": async (epoch) => {
                 if (epoch === 0) {
-                    const chunks = [];
-                    await model.export((chunk) => chunks.push(chunk), { "optimizer": true });
-                    checkpoint = new Uint8Array(Buffer.concat(chunks));
+                    checkpoint = await exportBytes(model, { "optimizer": true });
                 }
             }
         }
@@ -169,11 +157,10 @@ test("a resource removed during training stops fit() with a ResourceLostError th
     }), (error) => error instanceof gw.errors.ResourceLostError && error.message.includes(resources[1]));
     // Once removed, the next call leaves it out: the primary holds the weights of the last step
     // that finished, and the model trains on from them as a checkpoint of them does.
-    const chunks = [];
-    await model.export((chunk) => chunks.push(chunk), { "optimizer": true });
+    const checkpoint = await exportBytes(model, { "optimizer": true });
     assert.throws(() => model.plan(resources[1]), /does not run on resource/);
     assert.equal(model.diagnostics(resources[2]).length, 0);
-    const resumed = await gw.model.load(new Uint8Array(Buffer.concat(chunks)), { "resources": [resources[0], resources[2]] });
+    const resumed = await gw.model.load(checkpoint, { "resources": [resources[0], resources[2]] });
     assert.deepEqual(await model.fit(datasetOf(16), { "epochs": 2 }), await resumed.fit(datasetOf(16), { "epochs": 2 }));
     await resumed.dispose();
     await model.dispose();

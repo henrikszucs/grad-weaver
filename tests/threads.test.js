@@ -1,6 +1,8 @@
-// The "js" backend on several threads: the option that sets their number, and results bit for bit
+// The CPU backend on several threads: the option that sets their number; results bit for bit
 // those of the interpreter (every result element is computed by one thread, in the reference's
-// order) for the products and convolutions that the threads share, and in training.
+// order) for the work that the threads share: products, convolutions, reductions, max pooling,
+// normalization, attention and fused element-wise work; training the same on any number of
+// threads; and a worker's failure reaching the calling thread.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -12,7 +14,7 @@ import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
-import { assertSameValues, CPU, newGraph } from "./helpers.js";
+import { assertSameValues, CPU, newGraph, sizeOf, untilWorkersCompute } from "./helpers.js";
 
 const { Dataset } = gw.data;
 const { Input, Conv2D, Flatten, Dense } = gw.layers;
@@ -22,22 +24,16 @@ const { HeNormal } = gw.initializers;
 const device = await CPU.module.createDevice({ "resource": "threads-test", "options": { "threads": 3 } });
 
 // Runs the fetches with the interpreter and on the device, and checks every result bit for bit,
-// and that the device's workers computed some of them. Whether a worker takes a chunk before the
-// calling thread has taken them all depends on how busy the machine is (the test runner runs files
-// side by side, and the "wasm" kernels are quick), so the step runs again, up to 50 times, until
-// one has.
+// and that the device's workers computed some of them (see untilWorkersCompute()).
 function runBoth(graph, fetches, feeds) {
     const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, { dtype })]));
     const expected = run(graph, { "feeds": tensors, fetches });
     const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device });
-    const { jobs, workerChunks } = device.pool;
-    for (let round = 0; round < 50 && device.pool.workerChunks === workerChunks; round++) {
+    untilWorkersCompute(device, (round) => {
         const actual = executable.run({ "feeds": tensors });
         actual.forEach((tensor, index) => assertSameValues(tensor[VALUES], expected[index][VALUES], `fetch ${index}, run ${round}`));
         actual.forEach((tensor) => tensor.dispose());
-    }
-    assert.ok(device.pool.jobs > jobs, "the threads ran");
-    assert.ok(device.pool.workerChunks > workerChunks, "the workers computed some of it");
+    });
     [...expected, ...Object.values(tensors)].forEach((tensor) => tensor.dispose());
     executable.dispose();
 }
@@ -50,7 +46,6 @@ const numbers = (count) => Array.from({ "length": count }, (_, index) => {
     }
     return random.below(25) === 0 ? NaN : random.normal() * 10;
 });
-const sizeOf = (shape) => shape.reduce((product, size) => product * size, 1);
 
 test("the threads option: a whole number of at least 1, which listResources() shows", async () => {
     const id = await gw.backend.addResource({ "backend": "js", "options": { "threads": 2 } });

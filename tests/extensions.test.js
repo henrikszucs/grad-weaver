@@ -10,6 +10,7 @@ import { test } from "node:test";
 import gw from "../src/index.js";
 import { deserializeGraph, serializeGraph } from "../src/core/graph/serialize.js";
 import { CPU, newGraph } from "./helpers.js";
+import { exportBytes, waveSamples } from "./models.js";
 
 const { Layer, Input, Dense } = gw.layers;
 const { HeNormal } = gw.initializers;
@@ -72,10 +73,7 @@ class Apply extends Layer {
     }
 }
 
-const samples = Array.from({ "length": 48 }, (_, i) => ({
-    "x": Array.from({ "length": 8 }, (__, k) => Math.sin(i * 0.7 + k)),
-    "y": [Math.cos(i * 0.3), Math.sin(i * 0.2)]
-}));
+const samples = waveSamples(48);
 
 // Trains a small model whose hidden layer is followed by `apply`, on `backend`; returns the
 // losses of each epoch, the model's predictions for the first samples, and the model (open).
@@ -215,7 +213,9 @@ test("registerKernel() refuses a kernel written for another backend interface, o
     assert.throws(() => gw.backend.registerKernel(kernel({ "op": "nothing" })), /Unknown op "nothing"/);
     assert.throws(() => gw.backend.registerKernel(kernel({ "requiresGpu": true })), /unknown field "requiresGpu"/);
     assert.throws(() => gw.backend.registerKernel(kernel({ "dtypes": "float32" })), /"dtypes" must be an array of dtype names/);
-    assert.throws(() => gw.backend.registerKernel(kernel({ "name": "plugin.square.loop" })), /already registered/);
+    // A name is taken once. (This kernel costs too much to be chosen over the others.)
+    gw.backend.registerKernel(kernel({ "name": "plugin.square.twice", "cost": () => 1000 }));
+    assert.throws(() => gw.backend.registerKernel(kernel({ "name": "plugin.square.twice", "cost": () => 1000 })), /already registered/);
 });
 
 test("a kernel of a plugin for \"webgpu\" runs an op of one's own on the GPU", async (context) => {
@@ -257,9 +257,7 @@ test("a kernel of a plugin for \"webgpu\" runs an op of one's own on the GPU", a
 
 test("a model with ops of one's own saves, loads and exports to PyTorch", async () => {
     const trained = await train(CPU.name, (x, ops) => ops.square(ops.softsign(x)), { "keep": true });
-    const chunks = [];
-    await trained.model.export((chunk) => chunks.push(chunk));
-    const loaded = await gw.model.load(new Uint8Array(Buffer.concat(chunks)), { "resources": [trained.resource] });
+    const loaded = await gw.model.load(await exportBytes(trained.model), { "resources": [trained.resource] });
     using probe = new gw.data.Tensor(samples.slice(0, 4).flatMap((sample) => sample.x), [4, 8]);
     const predicted = await loaded.predict(probe);
     assert.deepEqual(await predicted.data(), trained.predictions);

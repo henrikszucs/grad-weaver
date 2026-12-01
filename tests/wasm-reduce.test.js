@@ -13,10 +13,9 @@ import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
-import { assertSameValues, newGraph } from "./helpers.js";
+import { assertSameValues, newGraph, sizeOf, untilWorkersCompute } from "./helpers.js";
 
 const random = new Random(31, "wasm-reduce");
-const sizeOf = (shape) => shape.reduce((product, size) => product * size, 1);
 const special = [NaN, Infinity, -Infinity, -0, 0];
 
 // Values with ties (small whole numbers) and, where asked, special values among them.
@@ -123,11 +122,7 @@ test("reductions on several threads: the workers computing chunks, with channels
     const device = await wasm.createDevice({ "resource": "wasm-reduce-workers", "options": { "threads": 3 } });
     for (const form of [{ "dtype": "float32", "shape": [16, 16, 2, 16, 2, 37], "axes": [2, 4] }, { "dtype": "float64", "shape": [4096, 69], "axes": [0] }]) {
         // Enough work for the threads (THREAD_WORK), and again until the workers took part.
-        const { workerChunks } = device.pool;
-        for (let round = 0; round < 50 && device.pool.workerChunks === workerChunks; round++) {
-            compare(device, form);
-        }
-        assert.ok(device.pool.workerChunks > workerChunks, `the workers computed some of [${form.shape}]`);
+        untilWorkersCompute(device, () => compare(device, form), `[${form.shape}]`);
     }
     device.destroy();
 });

@@ -114,7 +114,7 @@ One operation-level test suite, using `node:test`, runs against every available 
 
 **Done when:** the README "Getting started" example trains with `"backend": "webgpu"` in Chrome, and the conformance suite passes in a browser (for example, driven by Puppeteer).
 
-**Status (2026-11-28):** the condition is met in Chromium. The backend, its WGSL emitter and the hand-written kernels exist (see milestone 3 in [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#milestones)). The README example trains with `"backend": "webgpu"`, and the conformance cases (`tests/webgpu-cases.js`) pass in Chromium, driven by Playwright rather than Puppeteer, on the GPU and on SwiftShader. They also pass in Node through Dawn. `shader-f16` is used to store float16 and FP8 in 16 bits, but not yet to calculate in float16; subgroups are not used. Firefox and Safari are not tested.
+**Status (2026-11-28):** the condition is met in Chromium. The backend, its WGSL emitter and the hand-written kernels exist (see milestone 3 in [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#milestones)). The README example trains with `"backend": "webgpu"`, and the conformance cases (`tests/webgpu-cases/`) pass in Chromium, driven by Playwright rather than Puppeteer, on the GPU and on SwiftShader. They also pass in Node through Dawn. `shader-f16` is used to store float16 and FP8 in 16 bits, but not yet to calculate in float16; subgroups are not used. Firefox and Safari are not tested.
 
 ## Phase 1b: WebGL fallback backends
 

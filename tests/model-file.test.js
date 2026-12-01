@@ -7,26 +7,16 @@ import { test } from "node:test";
 import gw from "../src/index.js";
 import { optimizerFromSettings, optimizerSettings } from "../src/optimizers/index.js";
 import { assertClose } from "./helpers.js";
+import { exportBytes as bytesOf } from "./models.js";
 
 const { Tensor, Dataset } = gw.data;
 const { Input, Dense, Layer } = gw.layers;
 
 // Collects what export() writes into one Uint8Array.
-async function exportBytes(model, options) {
-    const chunks = [];
-    await model.export((chunk, file) => {
-        assert.equal(file, "model.gw");
-        assert.ok(chunk instanceof Uint8Array);
-        chunks.push(chunk);
-    }, options);
-    const bytes = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-    let offset = 0;
-    for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.length;
-    }
-    return bytes;
-}
+const exportBytes = (model, options) => bytesOf(model, options, (chunk, file) => {
+    assert.equal(file, "model.gw");
+    assert.ok(chunk instanceof Uint8Array);
+});
 
 // The parts of a model file: its header and the values after it.
 function splitFile(bytes) {

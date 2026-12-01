@@ -1,8 +1,8 @@
-// Runs the cases of ../webgpu-cases.js in this page, then the library's bundle, and leaves the
+// Runs the cases of ../webgpu-cases/ in this page, then the library's bundle, and leaves the
 // outcome in `window.outcome` (a Promise) for tests/browser.test.js:
 // { results: [{ name, ok, error, skipped }], f16, adapter }, or { skipped }, or { error }.
 
-import { cases, openDevices } from "../webgpu-cases.js";
+import { cases, openDevices } from "../webgpu-cases/index.js";
 
 const log = (text) => {
     document.getElementById("log").textContent += `${text}\n`;

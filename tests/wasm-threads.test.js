@@ -13,12 +13,11 @@ import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
-import { assertSameValues, newGraph } from "./helpers.js";
+import { assertSameValues, newGraph, sizeOf, untilWorkersCompute } from "./helpers.js";
 
 // Three threads: an odd number, so that the units do not split evenly.
 const device = await wasm.createDevice({ "resource": "wasm-threads", "options": { "threads": 3 } });
 const random = new Random(17, "wasm-threads");
-const sizeOf = (shape) => shape.reduce((product, size) => product * size, 1);
 
 // Values with NaN now and then, and infinities at the ends, which skipped taps must not reach.
 const numbers = (count) => Array.from({ "length": count }, (_, index) => {
@@ -29,22 +28,17 @@ const numbers = (count) => Array.from({ "length": count }, (_, index) => {
 });
 
 // Runs one fetch with the interpreter and on the device, checks it bit for bit, that its kernel
-// is `kernel`, and that the workers computed some of it. Whether a worker takes a chunk before the
-// calling thread has taken them all depends on how busy the machine is (the test runner runs
-// files side by side), so the step runs again, up to 50 times, until one has.
+// is `kernel`, and that the workers computed some of it (see untilWorkersCompute()).
 function check(graph, fetch, feeds, kernel) {
     const tensors = Object.fromEntries(Object.entries(feeds).map(([name, shape]) => [name, new Tensor(numbers(sizeOf(shape)), shape)]));
     const [expected] = run(graph, { "feeds": tensors, "fetches": [fetch] });
     const executable = new Executable(graph, { "fetches": [fetch] }, { "backend": "wasm", device });
-    const { jobs, workerChunks } = device.pool;
-    for (let round = 0; round < 50 && device.pool.workerChunks === workerChunks; round++) {
+    untilWorkersCompute(device, (round) => {
         const [actual] = executable.run({ "feeds": tensors });
         assertSameValues(actual[VALUES], expected[VALUES], `${kernel}, run ${round}`);
         actual.dispose();
-    }
+    }, kernel);
     assert.ok(executable.plan().nodes.some((node) => node.kernel === kernel), `${kernel}: ${executable.plan().nodes.map((node) => node.kernel).join(", ")}`);
-    assert.ok(device.pool.jobs > jobs, `${kernel}: the threads ran`);
-    assert.ok(device.pool.workerChunks > workerChunks, `${kernel}: the workers computed some of it`);
     [expected, ...Object.values(tensors)].forEach((tensor) => tensor.dispose());
     executable.dispose();
 }
@@ -128,11 +122,7 @@ test("removing a device with threads ends its workers and forgets its instances"
     // first job a worker also gets the module and instantiates it, and the calling thread can
     // finish the product first (more so on a busy machine), so the step runs again until one has.
     assert.ok(128 * 128 * 128 >= THREAD_WORK);
-    for (let round = 0; round < 50 && other.pool.workerChunks === 0; round++) {
-        executable.run({ "feeds": { a, b } }).forEach((tensor) => tensor.dispose());
-    }
-    assert.ok(other.pool.jobs > 0, "the threads ran");
-    assert.ok(other.pool.workerChunks > 0, "the workers computed some of it");
+    untilWorkersCompute(other, () => executable.run({ "feeds": { a, b } }).forEach((tensor) => tensor.dispose()));
     executable.dispose();
     other.destroy();
     assert.equal(other.alive, false);

@@ -119,6 +119,40 @@ test("the CommonJS bundle trains a model", { skip }, async () => {
     check(await exercise(gw));
 });
 
+// Trains a model whose products are large enough for threads to share (THREAD_WORK in
+// src/backend/js/threads/run.js) on a resource of `backend` with `threads` threads; returns the
+// losses of each epoch.
+async function lossesOnThreads(gw, backend, threads) {
+    const resource = await gw.backend.addResource({ backend, "options": { threads } });
+    const input = new gw.layers.Input({ "shape": [128] });
+    const hidden = new gw.layers.Dense({ "units": 128, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
+    const output = new gw.layers.Dense({ "units": 1, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(hidden);
+    const model = await gw.model.create({
+        "inputs": [input], "outputs": [output], "resources": [resource],
+        "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+    });
+    const dataset = new gw.data.Dataset(async (i) => ({
+        "x": new gw.data.Tensor(Array.from({ "length": 128 }, (_, k) => Math.sin(i + k)), [128]),
+        "y": new gw.data.Tensor([Math.cos(i)], [1])
+    }), { "batch": 128 });
+    dataset.add(...Array.from({ "length": 256 }, (_, i) => i));
+    const history = await model.fit(dataset, { "epochs": 2 });
+    await model.dispose();
+    await gw.backend.removeResource(resource);
+    return history.map((log) => log.losses.train);
+}
+
+// The threads start from the bundle file itself (the CommonJS bundle finds it without
+// import.meta.url); tests/browser/threads.js covers the ES module bundle in a browser.
+test("both bundles start threads and train on them exactly as on one thread, on \"js\" and \"wasm\"", { skip }, async () => {
+    const bundles = [["ES module", (await import(esmUrl)).default], ["CommonJS", createRequire(import.meta.url)(cjsUrl.pathname.replace(/^\/([A-Za-z]:)/, "$1"))]];
+    for (const [label, gw] of bundles) {
+        for (const backend of ["js", "wasm"]) {
+            assert.deepEqual(await lossesOnThreads(gw, backend, 3), await lossesOnThreads(gw, backend, 1), `${label} bundle, "${backend}"`);
+        }
+    }
+});
+
 test("the package name resolves to the bundles", { skip }, async () => {
     const { "default": gw } = await import("gradweaver");
     assert.equal(typeof gw.model.create, "function");

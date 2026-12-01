@@ -1,7 +1,8 @@
 // Remote peers: a model trains on another GradWeaver instance's resource ("remote"), which that
 // instance offers over a channel (gw.backend.offerResources). Over a loopback channel in this
-// process, and with a second instance in a worker thread (remote-peer-worker.js), whose "js"
-// resource computes as the local one does, so results are bit for bit those of local resources.
+// process, and with a second instance in a worker thread (remote-peer-worker.js), whose CPU
+// resource ("js", or "wasm" under npm run test:wasm) computes as the local one does, so results
+// are bit for bit those of local resources. (A GPU offered this way is a case of webgpu-cases/.)
 // Also what fails: a peer that lacks an op the model uses, a resource it does not offer, another
 // protocol, a closed connection, messages that are not messages; and the channels themselves.
 
@@ -10,16 +11,13 @@ import { test } from "node:test";
 import { Worker } from "node:worker_threads";
 import gw from "../src/index.js";
 import { encodeMessage } from "../src/backend/remote/messages.js";
+import { CPU } from "./helpers.js";
+import { arrayDataset, exportBytes, waveSamples } from "./models.js";
 
 const { Channel } = gw.backend;
 
-const samples = Array.from({ "length": 64 }, (_, i) => ({ "x": Array.from({ "length": 8 }, (__, k) => Math.sin(i * 0.7 + k)), "y": [Math.cos(i * 0.3), Math.sin(i * 0.2)] }));
-
-function datasetOf() {
-    const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, [8]), "y": new gw.data.Tensor(y, [2]) }), { "batch": 16 });
-    dataset.add(...samples);
-    return dataset;
-}
+const samples = waveSamples(64);
+const datasetOf = () => arrayDataset(samples, { "batch": 16 });
 
 function layersOf(apply = null) {
     const input = new gw.layers.Input({ "shape": [8] });
@@ -60,7 +58,7 @@ function loopback() {
 
 // A peer in a worker thread, and a resource of it here. end() ends the worker.
 async function workerPeer() {
-    const worker = new Worker(new URL("./remote-peer-worker.js", import.meta.url));
+    const worker = new Worker(new URL("./remote-peer-worker.js", import.meta.url), { "workerData": { "backend": CPU.name } });
     const channel = gw.backend.createChannel(worker);
     const resource = await gw.backend.addResource({ "backend": "remote", "options": { channel, "resource": "worker-cpu" } });
     return { resource, "end": () => worker.terminate() };
@@ -68,7 +66,7 @@ async function workerPeer() {
 
 test("a model on another instance's resource trains, evaluates and predicts as on a local one, bit for bit", async () => {
     const [mine, theirs] = loopback();
-    const offered = await gw.backend.addResource({ "backend": "js" });
+    const offered = await gw.backend.addResource({ "backend": CPU.name });
     gw.backend.offerResources(theirs, { "resources": [offered] });
     const remote = await gw.backend.addResource({ "backend": "remote", "options": { "channel": mine, "resource": offered } });
     const info = gw.backend.listResources().find((resource) => resource.id === remote);
@@ -76,7 +74,7 @@ test("a model on another instance's resource trains, evaluates and predicts as o
     assert.equal(info.threads, 1);
     assert.deepEqual(await trainOn([remote]), await trainOn([offered]));
     // A local primary and the remote resource: as two local ones.
-    const local = await gw.backend.addResource({ "backend": "js" });
+    const local = await gw.backend.addResource({ "backend": CPU.name });
     assert.deepEqual(await trainOn([local, remote]), await trainOn([local, offered]));
     for (const resource of [remote, offered, local]) {
         await gw.backend.removeResource(resource);
@@ -85,15 +83,13 @@ test("a model on another instance's resource trains, evaluates and predicts as o
 
 test("a second instance in a worker thread trains a model, which saves and loads as any other", async () => {
     const peer = await workerPeer();
-    const local = await gw.backend.addResource({ "backend": "js" });
+    const local = await gw.backend.addResource({ "backend": CPU.name });
     try {
         assert.deepEqual(await trainOn([peer.resource]), await trainOn([local]));
         // Saving reads the weights from the other instance.
         const model = await modelOn([peer.resource]);
         await model.fit(datasetOf(), { "epochs": 1 });
-        const chunks = [];
-        await model.export((chunk) => chunks.push(chunk), { "optimizer": true });
-        const loaded = await gw.model.load(new Uint8Array(Buffer.concat(chunks)), { "resources": [local] });
+        const loaded = await gw.model.load(await exportBytes(model, { "optimizer": true }), { "resources": [local] });
         using probe = new gw.data.Tensor(samples[0].x, [1, 8]);
         const [here, there] = await Promise.all([loaded.predict(probe), model.predict(probe)]);
         assert.deepEqual(await here.data(), await there.data());
@@ -144,7 +140,7 @@ test("a peer that lacks an op of the model, or a resource, or that speaks anothe
 test("a connection that ends during training stops fit() with a ResourceLostError; once the resource is removed, training goes on", async () => {
     const peer = await workerPeer();
     let second = null;
-    const local = await gw.backend.addResource({ "backend": "js" });
+    const local = await gw.backend.addResource({ "backend": CPU.name });
     try {
         const model = await modelOn([local, peer.resource]);
         const lost = (error) => error instanceof gw.errors.ResourceLostError && error.resource === peer.resource && /the worker exited/.test(error.message);
@@ -223,7 +219,7 @@ test("channels: one message after the other, messages held until a WebSocket ope
     const errors = [];
     let ended = 0;
     const offered = new Channel({ "send": () => {}, "close": () => ended++, "onError": (error) => errors.push(error.message) });
-    const resource = await gw.backend.addResource({ "backend": "js" });
+    const resource = await gw.backend.addResource({ "backend": CPU.name });
     gw.backend.offerResources(offered, { "resources": [resource] });
     offered.receive(new Uint8Array([200, 0, 0, 0, 1, 2]));
     await new Promise((resolve) => setImmediate(resolve));

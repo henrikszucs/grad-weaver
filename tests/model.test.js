@@ -3,22 +3,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
+import webgpu from "../src/backend/webgpu/index.js";
 import { Random } from "../src/core/random.js";
 import { assertClose } from "./helpers.js";
+import { arrayDataset } from "./models.js";
 
 const { Tensor, Dataset } = gw.data;
 const { Input, Dense, Flatten, Layer } = gw.layers;
 
 // A dataset over definitions that already hold their values: { x: number[], y: number[] }.
-function arrayDataset(samples, options = {}) {
-    const dataset = new Dataset(async (sample) => ({
-        "x": new Tensor(sample.x, [sample.x.length]),
-        "y": new Tensor(sample.y, [sample.y.length])
-    }), options);
-    dataset.add(...samples);
-    return dataset;
-}
-
 async function valuesOf(tensor) {
     const values = Array.from(await tensor.data());
     tensor.dispose();
@@ -525,28 +518,25 @@ test("data that does not fit the model is reported in the model's terms", async 
 });
 
 test("what is not implemented yet says so", async () => {
-    const input = new Input({ "shape": [1] });
-    const output = new Dense({ "units": 1 }).connect(input);
-    const model = await gw.model.create({
-        "inputs": [input],
-        "outputs": [output],
-        "losses": [new gw.losses.MeanSquaredError()],
-        "optimizer": new gw.optimizers.Adam()
-    });
-    // Export to PyTorch is implemented: two files.
-    const files = new Set();
-    await model.export((chunk, file) => files.add(file), { "format": "pytorch" });
-    assert.deepEqual([...files], ["model.py", "model.safetensors"]);
-    await model.dispose();
-
-    const three = new Input({ "shape": [1] });
-    await assert.rejects(gw.model.create({
-        "inputs": [three],
-        "outputs": [new Dense({ "units": 1 }).connect(three)],
-        "losses": [new gw.losses.MeanSquaredError()],
-        "optimizer": new gw.optimizers.Adam(),
-        "compile": { "precision": "float16" }
-    }), /compile option "precision" is not implemented yet/);
+    // The stubs that AGENTS.md lists, each of which throws notImplemented() (src/errors.js).
+    const create = (options) => {
+        const input = new Input({ "shape": [1] });
+        return gw.model.create({
+            "inputs": [input],
+            "outputs": [new Dense({ "units": 1 }).connect(input)],
+            "losses": [new gw.losses.MeanSquaredError()],
+            "optimizer": new gw.optimizers.Adam(),
+            ...options
+        });
+    };
+    // Compile options other than kernels, fusion, rewrites and fallback.
+    await assert.rejects(create({ "compile": { "precision": "float16" } }), /The compile option "precision" is not implemented yet/);
+    // A fallback to a resource that is not "js".
+    const wasm = await gw.backend.addResource({ "backend": "wasm" });
+    await assert.rejects(create({ "compile": { "fallback": `resource:${wasm}` } }), /Falling back to a resource of backend "wasm" is not implemented yet/);
+    await gw.backend.removeResource(wasm);
+    // Choosing a GPU: refused before a GPU is looked for, so this runs on any machine.
+    await assert.rejects(webgpu.createDevice({ "resource": "stub", "device": 0 }), /Choosing a GPU with the "device" option of the "webgpu" backend is not implemented yet/);
 });
 
 test("backend resources", async () => {

@@ -1,11 +1,36 @@
+// The package: its version, what the entry point exposes, errors, and that every module of src/
+// loads on its own.
+
 import assert from "node:assert/strict";
-import { execFile as execFileCallback } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { Worker } from "node:worker_threads";
 import gw from "../src/index.js";
+
+// What a worker that loads one module runs: it imports the module whose URL it is given, and
+// answers null, or the error it failed with.
+const LOADER = [
+    "const { parentPort, workerData } = require(\"node:worker_threads\");",
+    "import(workerData).then(() => parentPort.postMessage(null), (error) => parentPort.postMessage(`${error?.name}: ${error?.message}`));"
+].join("\n");
+
+// Loads a module in a worker thread of its own, whose module graph starts empty, and resolves to
+// null, or to why it failed.
+function loadAlone(path) {
+    return new Promise((resolve) => {
+        const worker = new Worker(LOADER, { "eval": true, "workerData": pathToFileURL(path).href });
+        const finish = (reason) => {
+            worker.terminate();
+            resolve(reason);
+        };
+        worker.once("message", finish);
+        worker.once("error", (error) => finish(`${error.name}: ${error.message}`));
+        worker.once("exit", (code) => finish(`the worker exited with code ${code} before it answered`));
+    });
+}
 
 test("gw.version matches package.json", async () => {
     const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
@@ -35,7 +60,6 @@ test("errors carry the resource they are about", () => {
 });
 
 test("every module of src/ loads on its own: none needs another to be loaded first", async () => {
-    const execFile = promisify(execFileCallback);
     const root = fileURLToPath(new URL("../src/", import.meta.url));
     // The build script, npm run dependency and npm run uninstall are tools that act when they run.
     const tools = new Set(["build.js", "dependency.js", "uninstall.js"].map((name) => join(root, name)));
@@ -52,19 +76,18 @@ test("every module of src/ loads on its own: none needs another to be loaded fir
     };
     await walk(root);
     assert.ok(modules.length > 100, `${modules.length} modules`);
-    // Each in a process of its own, a few at a time.
+    // Each in a worker thread of its own, as many at a time as the machine has cores.
     const failures = [];
-    const loadAlone = async (path) => {
-        try {
-            await execFile(process.execPath, ["--input-type=module", "--eval", `await import(${JSON.stringify(pathToFileURL(path).href)});`]);
-        } catch (error) {
-            // The line in which Node names the error, such as `Error: Unknown op "dense".`.
-            const reason = String(error.stderr ?? "").split("\n").find((line) => /^[A-Za-z]*Error: /.test(line))?.trim() ?? error.message;
-            failures.push(`${relative(root, path)}: ${reason}`);
+    let next = 0;
+    const loader = async () => {
+        while (next < modules.length) {
+            const path = modules[next++];
+            const reason = await loadAlone(path);
+            if (reason !== null) {
+                failures.push(`${relative(root, path)}: ${reason}`);
+            }
         }
     };
-    for (let i = 0; i < modules.length; i += 8) {
-        await Promise.all(modules.slice(i, i + 8).map(loadAlone));
-    }
+    await Promise.all(Array.from({ "length": availableParallelism() }, loader));
     assert.deepEqual(failures, []);
 });

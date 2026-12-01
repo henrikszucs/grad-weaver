@@ -13,10 +13,9 @@ import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
-import { assertSameValues, newGraph } from "./helpers.js";
+import { assertSameValues, newGraph, sizeOf, untilWorkersCompute } from "./helpers.js";
 
 const random = new Random(29, "wasm-normalize");
-const sizeOf = (shape) => shape.reduce((product, size) => product * size, 1);
 const special = [NaN, Infinity, -Infinity, -0];
 
 // Values of a shape: normal numbers of some size, with special values among them where asked; the
@@ -149,11 +148,7 @@ test("normalization on several threads: the workers computing groups, with group
     ];
     for (const form of forms) {
         // Enough work for the threads (THREAD_WORK), and again until the workers took part.
-        const { workerChunks } = device.pool;
-        for (let round = 0; round < 50 && device.pool.workerChunks === workerChunks; round++) {
-            compare(device, form);
-        }
-        assert.ok(device.pool.workerChunks > workerChunks, `the workers computed some groups of [${form.shape}]`);
+        untilWorkersCompute(device, () => compare(device, form), `the groups of [${form.shape}]`);
     }
     device.destroy();
 });

@@ -85,7 +85,8 @@ npm run uninstall   # removes every file git does not track (node_modules, datas
 
 - Tests are native `node:test`, grouped by module, and import internals from `src/`. `tests/extensions.test.js` uses only the public package, as a plugin does.
 - **A fixed bug gets its test** in a `*-edge-cases.test.js` file or `tests/model-lifecycle.test.js`.
-- GPU cases go into `tests/webgpu-cases.js`, which runs in Node (`tests/webgpu.test.js`) and in Chromium (`tests/browser.test.js`): keep it free of `node:` imports and of `using` declarations.
+- GPU cases go into the file of their group in `tests/webgpu-cases/`, which runs in Node (`tests/webgpu-*.test.js`, a file per group) and in Chromium (`tests/browser.test.js`): keep it free of `node:` imports and of `using` declarations.
+- Shared helpers: `tests/helpers.js` (comparing with the interpreter, `assertSameValues`, `untilWorkersCompute`, `CPU`, `cpuKernel`), and `tests/models.js` for models (`waveSamples`, `arrayDataset`, `exportBytes`), free of Node so that the GPU cases use it too.
 - `npm run test:wasm` makes `"wasm"` the default CPU backend: a test that means "the CPU backend" names `CPU.name`, and one that names a product's, a convolution's, attention's, normalization's or a reduction's kernel uses `cpuKernel(op)` (`tests/helpers.js`). A test that wraps a device forwards what it does not override (a Proxy).
 - What a machine lacks is skipped, not failed: a GPU, Chromium, PyTorch, a dataset. Details in [docs/architecture/testing-and-tools.md](docs/architecture/testing-and-tools.md).
 - The benchmarks (`tests/bench/`) are not part of `npm test`; they stay as they are, so that timings compare over time: a new one is added, not changed.
@@ -122,7 +123,7 @@ src/
     precision/              gw.precision: plans, applying them, suggesting them
     layers/, losses/, metrics/, optimizers/, initializers/, activations/, dtypes/, data/, compiler/
                             the namespaces of the same names (compiler/: gw.compiler, the rewrite registry's API)
-tests/                      *.test.js by module; helpers.js; webgpu-cases.js; browser/; bench/ (not npm test)
+tests/                      *.test.js by module; helpers.js, models.js; webgpu-cases/; browser/; bench/ (not npm test)
 examples/                   tutorials by category (getting-started/, image/, video/, nlp/, classification/, regression/)
 datasets/                   the datasets' sources, readers and loaders (the files go to datasets/downloads/)
 docs/                       plans/ (designs, done/ the finished ones), architecture/ (how each part is built)

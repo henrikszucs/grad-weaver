@@ -1,12 +1,16 @@
-// Shared test helpers.
+// Shared test helpers. Those for models, which the GPU cases use in a browser too, are in
+// models.js.
 
 import assert from "node:assert/strict";
 import { getDefaultBackend } from "../src/backend/registry.js";
 import { createBuilder } from "../src/core/graph/builder.js";
 import { Graph } from "../src/core/graph/graph.js";
+import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
-import { Tensor } from "../src/core/tensor.js";
+import { Tensor, VALUES } from "../src/core/tensor.js";
+
+export { sizeOf } from "../src/core/graph/shape.js";
 
 // The CPU backend that the tests run on: "js", or "wasm" under `npm run test:wasm`
 // (tests/on-wasm.js). { name, module }: create a device with CPU.module.createDevice().
@@ -64,6 +68,54 @@ export function assertSameValues(actual, expected, label) {
             assert.fail(`${label}: [${index}] is ${Object.is(actual[index], -0) ? "-0" : actual[index]}, not ${Object.is(expected[index], -0) ? "-0" : expected[index]}`);
         }
     }
+}
+
+/**
+ * Runs a step with the interpreter and as compiled, twice (the second run reuses what the first
+ * prepared), and asserts that every result and variable is the same, bit for bit. `step` is
+ * { fetches, assigns }; `feeds` maps names to [values, shape, dtype]; `options` go to the
+ * Executable ({ backend, device, ... }). Returns the compiled results of the first run as plain
+ * arrays.
+ */
+export function compareWithInterpreter(graph, step, feeds, options) {
+    const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, dtype ? { dtype } : {})]));
+    const reference = new VariableStore(graph);
+    const compiled = new VariableStore(graph);
+    const executable = new Executable(graph, step, options);
+    const results = [];
+    for (let round = 0; round < 2; round++) {
+        const expected = run(graph, { "feeds": tensors, "fetches": step.fetches ?? [], "variables": reference, "assign": step.assigns ?? [] });
+        const actual = executable.run({ "feeds": tensors, "variables": compiled });
+        assert.equal(actual.length, expected.length);
+        actual.forEach((tensor, index) => {
+            assert.deepEqual(tensor.shape, expected[index].shape);
+            assert.equal(tensor.dtype, expected[index].dtype);
+            assertSameValues(tensor[VALUES], expected[index][VALUES], `fetch ${index}, round ${round}`);
+        });
+        for (const name of graph.variables.keys()) {
+            assertSameValues(compiled.get(name).data, reference.get(name).data, `variable ${name}, round ${round}`);
+        }
+        results.push(actual.map((tensor) => Array.from(tensor[VALUES])));
+        [...actual, ...expected].forEach((tensor) => tensor.dispose());
+    }
+    executable.dispose();
+    Object.values(tensors).forEach((tensor) => tensor.dispose());
+    return results[0];
+}
+
+/**
+ * Runs `once(round)` until the workers of a device's threads have computed some of what it runs,
+ * at most 50 times, then asserts that they did: whether a worker takes a chunk before the calling
+ * thread has taken them all depends on how busy the machine is (the test runner runs files side by
+ * side, and the "wasm" kernels are quick). `what` names the work in the messages.
+ */
+export function untilWorkersCompute(device, once, what = "it") {
+    const { jobs, workerChunks } = device.pool;
+    for (let round = 0; round < 50 && device.pool.workerChunks === workerChunks; round++) {
+        once(round);
+    }
+    assert.ok(device.pool.jobs > jobs, `the threads ran ${what}`);
+    assert.ok(device.pool.workerChunks > workerChunks, `the workers computed some of ${what}`);
 }
 
 // Compares numbers with a tolerance that suits float32 results.

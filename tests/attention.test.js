@@ -12,6 +12,7 @@ import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
 import { buildModel, RANDOM_STEP } from "../src/model/build/index.js";
 import { assertClose } from "./helpers.js";
+import { exportBytes } from "./models.js";
 
 const { Add, Dense, Embedding, Input, LayerNormalization, MultiHeadAttention, PaddingMask, PositionEmbedding } = gw.layers;
 
@@ -401,14 +402,7 @@ test("a model with attention saves and loads, and predicts the same, also with a
     for (const mask of [false, true]) {
         const model = await transformer({ mask });
         await model.fit((mask ? paddedCopyTask : copyTask)(64, 3), { "epochs": 1 });
-        const chunks = [];
-        await model.export((chunk) => chunks.push(chunk));
-        const bytes = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-        chunks.reduce((offset, chunk) => {
-            bytes.set(chunk, offset);
-            return offset + chunk.length;
-        }, 0);
-        const loaded = await gw.model.load(bytes);
+        const loaded = await gw.model.load(await exportBytes(model));
         const probe = new gw.data.Tensor([0, 1, 2, 3, 4, 0, 1, 2, 0, 0, 0, 3, 2, 2, 1, 1], [2, STEPS], { "dtype": "int32" });
         const [before, after] = [await model.predict(probe), await loaded.predict(probe)];
         assert.deepEqual(Array.from(await after.data()), Array.from(await before.data()));

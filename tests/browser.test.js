@@ -1,4 +1,4 @@
-// The "webgpu" backend in a browser, driven by Playwright: the cases of webgpu-cases.js (and a
+// The "webgpu" backend in a browser, driven by Playwright: the cases of webgpu-cases/ (and a
 // check of the built bundle) run in Chromium, from this repository served over HTTP (WebGPU needs
 // a secure context, which localhost is). Each case becomes a subtest. Two configurations:
 // - GPU:         Chromium's new headless mode, which uses the machine's GPU. Skipped without one.

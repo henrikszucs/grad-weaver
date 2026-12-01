@@ -7,6 +7,7 @@ import { test } from "node:test";
 import gw from "../src/index.js";
 import { Random } from "../src/core/random.js";
 import { assertClose } from "./helpers.js";
+import { exportBytes } from "./models.js";
 
 /**
  * A model whose output is its input, so that its losses and metrics see exactly the predictions
@@ -277,17 +278,8 @@ test("a classifier trains on class numbers, saves and loads with them, and chang
     await model.fit(numbers, { "epochs": 30 });
     const before = await model.evaluate(numbers);
     assert.ok(before.metrics[0] > 0.9, `accuracy ${before.metrics[0]}`);
-    const chunks = [];
-    await model.export((chunk) => {
-        chunks.push(chunk);
-    });
+    const bytes = await exportBytes(model);
     await model.dispose();
-    const bytes = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-    let offset = 0;
-    for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.length;
-    }
 
     const loaded = await gw.model.load(bytes);
     assert.deepEqual(await loaded.evaluate(numbers), before);

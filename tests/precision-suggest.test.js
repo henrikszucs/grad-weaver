@@ -8,20 +8,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
 import { internalsOf, predictionPeak } from "../src/precision/model.js";
+import { CPU } from "./helpers.js";
+import { arrayDataset, waveSamples } from "./models.js";
 
 const { Input, Dense, LayerNormalization } = gw.layers;
 const { HeNormal } = gw.initializers;
 
-const samples = Array.from({ "length": 96 }, (_, i) => ({
-    "x": Array.from({ "length": 8 }, (__, k) => Math.sin(i * 0.7 + k)),
-    "y": [Math.cos(i * 0.3), Math.sin(i * 0.2)]
-}));
-
-function datasetOf() {
-    const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, [8]), "y": new gw.data.Tensor(y, [2]) }), { "batch": 32 });
-    dataset.add(...samples);
-    return dataset;
-}
+const samples = waveSamples(96);
+const datasetOf = () => arrayDataset(samples, { "batch": 32 });
 
 // A trained model of Dense layers with layer normalization, and a metric.
 async function trainedModel() {
@@ -110,6 +104,50 @@ test("each kind of goal: a metric's rise, bytes alone, bytes with accuracy, and 
     const impossible = await gw.precision.suggest(model, { "data": datasetOf(), "goal": { "maxLossRise": 0, "maxBytes": 10 } });
     assert.equal(impossible.goalMet, false);
     assert.ok(impossible.planned.loss <= impossible.baseline.loss);
+    await model.dispose();
+});
+
+test("a metric's drop: a classifier keeps its accuracy, in fewer bytes", async () => {
+    const input = new Input({ "shape": [8] });
+    const hidden = new Dense({ "name": "hidden", "units": 16, "activation": "relu", "kernelInitializer": new HeNormal({ "seed": 3 }) }).connect(input);
+    const output = new Dense({ "name": "scores", "units": 2, "kernelInitializer": new HeNormal({ "seed": 4 }) }).connect(hidden);
+    const model = await gw.model.create({
+        "inputs": [input], "outputs": [output], "metrics": [new gw.metrics.CategoricalAccuracy()],
+        "losses": [new gw.losses.SoftmaxCrossEntropy()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+    });
+    // Two classes: whether the second target of a sample is positive.
+    const classes = samples.map(({ x, y }) => ({ x, "y": y[1] > 0 ? [0, 1] : [1, 0] }));
+    const data = () => arrayDataset(classes, { "batch": 32 });
+    await model.fit(data(), { "epochs": 10 });
+    const suggestion = await gw.precision.suggest(model, { "data": data(), "dtypes": ["float16", "fp8_e4m3", "fp4_e2m1"], "goal": { "maxMetricDrop": 0 } });
+    assert.ok(suggestion.goalMet && suggestion.planned.metrics[0] >= suggestion.baseline.metrics[0]);
+    assert.ok(suggestion.planned.fileBytes < suggestion.baseline.fileBytes);
+    await model.dispose();
+});
+
+test("on another resource: the same costs on another CPU resource; no memory on another instance's", async () => {
+    const model = await trainedModel();
+    const goal = { "maxLossRise": 0.01 };
+    // What does not depend on where it was measured.
+    const results = ({ plan, tensors, baseline, planned }) => ({ plan, tensors, "baseline": { ...baseline, "memoryBytes": null }, "planned": { ...planned, "memoryBytes": null } });
+    const here = await gw.precision.suggest(model, { "data": datasetOf(), goal });
+    const cpu = await gw.backend.addResource({ "backend": CPU.name });
+    const there = await gw.precision.suggest(model, { "data": datasetOf(), goal, "resource": cpu });
+    assert.deepEqual(results(there), results(here));
+    assert.equal(there.baseline.memoryBytes, here.baseline.memoryBytes);
+    // The same resource offered by another instance (this one, over a loopback channel): its
+    // steps compile there, so the memory they plan is not known here.
+    const ends = [];
+    ends.push(new gw.backend.Channel({ "send": (bytes) => setImmediate(() => ends[1].receive(bytes)) }));
+    ends.push(new gw.backend.Channel({ "send": (bytes) => setImmediate(() => ends[0].receive(bytes)) }));
+    gw.backend.offerResources(ends[1], { "resources": [cpu] });
+    const remote = await gw.backend.addResource({ "backend": "remote", "options": { "channel": ends[0], "resource": cpu } });
+    const far = await gw.precision.suggest(model, { "data": datasetOf(), goal, "resource": remote });
+    assert.deepEqual(results(far), results(here));
+    assert.equal(far.baseline.memoryBytes, null);
+    assert.equal(far.planned.memoryBytes, null);
+    await gw.backend.removeResource(remote);
+    await gw.backend.removeResource(cpu);
     await model.dispose();
 });
 

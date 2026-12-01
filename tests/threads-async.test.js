@@ -14,11 +14,10 @@ import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor.js";
-import { assertSameValues, CPU, newGraph } from "./helpers.js";
+import { assertSameValues, CPU, newGraph, sizeOf } from "./helpers.js";
 
 const execFile = promisify(execFileCallback);
 const random = new Random(37, "threads-async");
-const sizeOf = (shape) => shape.reduce((product, size) => product * size, 1);
 const numbers = (count) => Array.from({ "length": count }, (_, index) => (index === 5 ? NaN : random.normal()));
 
 // A device of three computing threads whose pool waits asynchronously.
@@ -105,10 +104,13 @@ test("removing the device while a step waits for its threads fails the step with
     using b = new Tensor(numbers(512 * 512), [512, 512]);
     // Prepared once, so that the next run goes straight to its product.
     (await executable.run({ "feeds": { a, b } })).forEach((tensor) => tensor.dispose());
+    const { jobs } = device.pool;
     const running = executable.run({ "feeds": { a, b } });
-    // Its turn comes after a Promise resolves; the product is posted then.
-    await Promise.resolve();
-    await Promise.resolve();
+    // Its turn comes after a Promise resolves; the device is removed once the product is posted.
+    for (let tick = 0; tick < 100 && device.pool.jobs === jobs; tick++) {
+        await Promise.resolve();
+    }
+    assert.ok(device.pool.jobs > jobs, "the product was posted to the threads");
     device.destroy();
     await assert.rejects(running, gw.errors.ResourceLostError);
 });
