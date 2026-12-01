@@ -4,3 +4,4 @@
 import "./products.js";
 import "./conv.js";
 import "./attention.js";
+import "./normalize.js";

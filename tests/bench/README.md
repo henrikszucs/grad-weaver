@@ -283,3 +283,14 @@ Both backends reach the same result on every benchmark, as on one thread. On 8 t
 | `shakespeare` | 175 | 211 | 110 | 1.6× | 16.4 |
 
 Both backends reach the same result on every benchmark. On one thread, `shakespeare` trains in 488 ms per step on `"wasm"` (618 before; 912 on `"js"`). The threads now share the optimizer's update and the other fused element-wise work, which `cifar10` and `cifar100` gain most from (their first layer's weights are 3072 by 512) and `"js"`'s `shakespeare` too (236 to 175 ms). On 8 threads, `"wasm"` is 3.7 to 4.3 times slower than PyTorch on 10 threads on the Dense and convolutional networks, and 6.7 times on `shakespeare`.
+
+### In WSL, the "wasm" backend's normalization, 2026-12-01
+
+`shakespeare` alone, from `--devices cpu --frameworks gradweaver --steps 30 --runs 3` with `--threads 1` and `--threads 8`: normalization (`variance`, `normalize`, `normalizeGrad`) in WebAssembly SIMD (step 3 of phase 5 of [the plan](../../docs/plans/webassembly-backend.md)), against the commit before, measured one after the other in one session. No other benchmark has a normalization layer, so no baseline file was made. The machine was busier than for the baselines above (`"wasm"` before this change: 896 ms per step on one thread, against 488 in `2026-11-30-wsl-cpu-wasm-attention.json`), so compare within the table. Milliseconds per training step.
+
+| Threads | `"js"` | `"wasm"`, before | `"wasm"`, after |
+| --- | ---: | ---: | ---: |
+| 1 | 1,733 | 896 | 745 |
+| 8 | 695 | 364 | 331 |
+
+Every run reaches the same accuracy (26.3%). `"js"` did not change; its two runs differed by 0.2% on one thread and 6% on eight.
