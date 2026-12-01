@@ -1,5 +1,5 @@
 // The search of gw.precision.suggest() (see "Searching" in
-// docs/plans/2026-12-01-precision-optimization.md), apart from what it measures: each candidate
+// docs/plans/done/2026-12-01-precision-optimization.md), apart from what it measures: each candidate
 // alone in each of its dtypes, the heaviest first, until a group of dtypes of one weight all cost
 // more than the budget (a lighter one would cost more still); then narrowing greedily from the
 // model as it is: the step (one candidate to its next lighter dtype that fits the budget alone)

@@ -1,6 +1,6 @@
 # Getting started
 
-The general usage of GradWeaver, one topic per file, in reading order. 01 to 03, 07, `05-distributed/ipc.mjs` and the platform examples run today: `npm run build`, then for example `node examples/getting-started/01-first-model.mjs`. 04 shows API that is partly planned (the native GPU backends), and its first lines say which parts. The other two files of 05 run on two machines, and need the `ws` package.
+The general usage of GradWeaver, one topic per file, in reading order. 01 to 03, 07, 08, `05-distributed/ipc.mjs` and the platform examples run today: `npm run build`, then for example `node examples/getting-started/01-first-model.mjs`. 04 shows API that is partly planned (the native GPU backends), and its first lines say which parts. The other two files of 05 run on two machines, and need the `ws` package.
 
 - [01-first-model.mjs](01-first-model.mjs): train, evaluate, predict
 - [02-custom-layers.mjs](02-custom-layers.mjs): custom activation, layers and loss; several inputs and outputs
@@ -9,5 +9,6 @@ The general usage of GradWeaver, one topic per file, in reading order. 01 to 03,
 - [05-distributed/](05-distributed/): training on a device of another GradWeaver instance: a GPU on another machine (WebSocket), or in another process (IPC)
 - [06-platforms/](06-platforms/): the same model in Node.js (ES modules and CommonJS), Bun, Deno, the browser (WebGPU, WebGL only, a Web Worker) and Electron
 - [07-custom-ops.mjs](07-custom-ops.mjs): ops of one's own, a kernel for a backend and a rewrite rule: how a plugin makes models faster without changing them
+- [08-smaller-models.mjs](08-smaller-models.mjs): a trained model's weights in narrower float dtypes (FP8, FP4) for a smaller file: finding the narrowest that keep the accuracy, fine-tuning with them, saving and loading
 
 The other categories apply this to kinds of data and tasks: see [all examples](../README.md).

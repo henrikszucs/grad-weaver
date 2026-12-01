@@ -1,5 +1,5 @@
 // Public gw.precision: precision plans for trained models (see
-// docs/plans/2026-12-01-precision-optimization.md). planOf() is the plan a model has now,
+// docs/plans/done/2026-12-01-precision-optimization.md). planOf() is the plan a model has now,
 // apply() makes a new model with a plan's dtypes, from the model's saved form (edit.js) and its
 // values, as model.load() makes one from a file, and suggest() finds a plan (suggest.js).
 

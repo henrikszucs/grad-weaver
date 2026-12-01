@@ -1,5 +1,5 @@
 // The options of gw.precision.suggest() and its goal (see "Measuring" in
-// docs/plans/2026-12-01-precision-optimization.md): what may get worse, and by how much, in
+// docs/plans/done/2026-12-01-precision-optimization.md): what may get worse, and by how much, in
 // absolute numbers. costOf() turns a goal into how much worse a measurement is than the baseline,
 // and the budget that may not be exceeded.
 

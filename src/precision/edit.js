@@ -1,5 +1,5 @@
 // Applying a precision plan to a model's saved form ({ graph, model }, saveParts() in
-// model/build/saved.js), as "Applying a plan" in docs/plans/2026-12-01-precision-optimization.md
+// model/build/saved.js), as "Applying a plan" in docs/plans/done/2026-12-01-precision-optimization.md
 // describes: a planned weight gets its dtype (and a master where it needs one), and every read of
 // it in the training and inference passes a cast to it; a model whose weights first get masters
 // gets a master pass, a copy of the inference pass whose reads are not cast; and each output of a

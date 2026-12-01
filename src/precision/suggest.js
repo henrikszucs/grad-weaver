@@ -1,5 +1,5 @@
 // Public gw.precision.suggest() (see "Measuring" and "Searching" in
-// docs/plans/2026-12-01-precision-optimization.md): finds the plan whose weights take the fewest
+// docs/plans/done/2026-12-01-precision-optimization.md): finds the plan whose weights take the fewest
 // bytes in a file and that keeps to a goal. It measures a copy of the model on one resource
 // whose weights are set to their values rounded to each plan's dtypes: what the ops of the applied
 // plan calculate from (edit.js), so each measurement is the applied model's, without a model

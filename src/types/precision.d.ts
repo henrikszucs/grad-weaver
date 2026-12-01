@@ -1,5 +1,5 @@
 // The `precision` namespace: narrower float dtypes for a trained model's weights and layer
-// outputs, to make it smaller while it stays accurate (docs/plans/2026-12-01-precision-optimization.md).
+// outputs, to make it smaller while it stays accurate (docs/plans/done/2026-12-01-precision-optimization.md).
 // A plan says which dtypes; planOf() gives the one a model has, apply() makes a model with
 // another, and suggest() finds one from measurements.
 

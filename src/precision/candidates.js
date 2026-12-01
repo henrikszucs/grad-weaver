@@ -1,5 +1,5 @@
 // What gw.precision.suggest() may narrow, and what it weighs (see "Measuring" in
-// docs/plans/2026-12-01-precision-optimization.md): the weights that the inference pass reads, at
+// docs/plans/done/2026-12-01-precision-optimization.md): the weights that the inference pass reads, at
 // their dtypes' bits in a file. A weight takes the given dtypes that its own holds exactly and
 // that weigh less: its values rounded to one of them are values of its own dtype, so that a copy
 // of the model whose weights are set to them calculates what the applied plan does (suggest.js).

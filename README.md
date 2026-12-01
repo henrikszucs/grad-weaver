@@ -10,7 +10,7 @@ Platform-independent neural network library for training and inference.
 - 🎯 Keras-like API
 - 🧩 Custom layers, losses and metrics, and ops, kernels and compiler rules of your own (plugins)
 - 🔄 PyTorch model export
-- 🪶 Smaller models: weights in narrower float dtypes (float16, bfloat16, FP8, FP4), the narrowest that keep the accuracy you ask for found by measuring, and fine-tuned with them
+- 🪶 Smaller models: weights in narrower float dtypes (float16, bfloat16, FP8, FP4), the narrowest that keep the accuracy you ask for found by measuring, and fine-tuned with them ([example](examples/getting-started/08-smaller-models.mjs))
 
 ## Installation
 
@@ -164,7 +164,7 @@ On phones and Macs, browsers already give GradWeaver a GPU: Chrome on Android an
 
 Tutorials in [examples/](examples/), grouped by category, one folder per task; [the list of all examples](examples/README.md) says what each one shows. Run one with `node examples/<category>/<task>/main.mjs`.
 
-- [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends (partly planned API), training with a device of another instance, the same model on every platform, ops and kernels of your own
+- [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends (partly planned API), training with a device of another instance, the same model on every platform, ops and kernels of your own, smaller models in narrower dtypes
 - [Image](examples/image/): handwritten digits (MNIST), photos (CIFAR-10), drawn shapes, removing noise
 - [Video](examples/video/): the direction of a movement, making up frames for slow motion
 - [NLP](examples/nlp/): whether a review is positive, writing new text, a small Transformer that writes like Shakespeare

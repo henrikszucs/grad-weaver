@@ -1,5 +1,5 @@
 // Precision plans: { weights, activations }, a float dtype for weights by variable name and for
-// layer outputs by layer name (see docs/plans/2026-12-01-precision-optimization.md). planFrom()
+// layer outputs by layer name (see docs/plans/done/2026-12-01-precision-optimization.md). planFrom()
 // is the plan a model has now; checkPlan() checks one against what a model has (tensors.js).
 
 import { getDType, hasDType } from "../core/dtype/index.js";

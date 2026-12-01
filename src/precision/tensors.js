@@ -1,4 +1,4 @@
-// What a precision plan can change in a model (see docs/plans/2026-12-01-precision-optimization.md),
+// What a precision plan can change in a model (see docs/plans/done/2026-12-01-precision-optimization.md),
 // found in its saved form (saveParts() in model/build/saved.js): the weights, its trained float
 // variables; and each layer's outputs, the float values that the nodes of a layer's scope make
 // and that a node of another scope uses, or that are model outputs. Dtypes and shapes come from
