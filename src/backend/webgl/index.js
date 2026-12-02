@@ -5,12 +5,12 @@
 // GLSL ES 3.00 and 1.00 (glsl/, shaders/) and the kernels (kernels/). What runs on the GPU and
 // what on the host is decided by core/compiler/placement.js.
 
-import { notImplemented } from "../../errors.js";
+import { chooseDevice, noDeviceNamed } from "../devices.js";
 // The ops must exist before kernels can be registered for them, and the host work of a step on
 // these devices runs on the "js" backend's kernels.
 import "../../ops/definitions/index.js";
 import "../js/index.js";
-import { closeContext, openContext, probeContext } from "./context.js";
+import { closeContext, listContexts, openContext, probeContext } from "./context.js";
 import { WebGlDevice } from "./device/index.js";
 import "./kernels/index.js";
 
@@ -23,8 +23,13 @@ function backendOf(name, version) {
             const { available, software } = probeContext(version);
             return available && !(auto && software);
         },
+        // The GPUs WebGL can be asked for here (gw.backend.listDevices(), see context.js).
+        async listDevices() {
+            return listContexts(version);
+        },
         /**
-         * - device:  choosing a GPU is not implemented yet
+         * - device:  the GPU: an index into listDevices(), or a name, whose power preference the
+         *            context asks for (a request the browser may ignore); default: high-performance
          * - options: { drawBuffers }: the most outputs one draw writes (default: as many as the
          *            context can), which tests lower to cover WebGL 1 without WEBGL_draw_buffers;
          *            on "webgl" also { texels }: "floats" or "bytes", what a texel holds (default:
@@ -32,8 +37,14 @@ function backendOf(name, version) {
          *            set to cover devices that cannot
          */
         async createDevice({ resource, device, options = {} }) {
+            let powerPreference = "high-performance";
             if (device !== undefined) {
-                throw notImplemented(`Choosing a GPU with the "device" option of the "${name}" backend`);
+                const listed = listContexts(version);
+                const chosen = chooseDevice(listed, device, name);
+                if (chosen === null) {
+                    throw noDeviceNamed(listed, device, name);
+                }
+                ({ powerPreference } = chosen);
             }
             const names = version === 1 ? ["drawBuffers", "texels"] : ["drawBuffers"];
             const { drawBuffers = Infinity, texels } = options ?? {};
@@ -44,7 +55,7 @@ function backendOf(name, version) {
                     ? `The options of the "${name}" backend are { drawBuffers, texels }: drawBuffers a whole number of at least 1, texels "floats" or "bytes".`
                     : `The options of the "${name}" backend are { drawBuffers }, a whole number of at least 1.`);
             }
-            const context = openContext(version);
+            const context = openContext(version, powerPreference);
             if (context === null) {
                 throw new Error(`WebGL ${version} with what the "${name}" backend needs is not available in this runtime.`);
             }

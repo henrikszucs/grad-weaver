@@ -26,6 +26,8 @@ export class WebGpuDevice {
     // The dtypes the device calculates in; others are widened to them (see dtypes/).
     dtypes = NATIVE;
     features;
+    // The GPU's name, as its adapter gives it (gw.backend.listResources()).
+    name;
     // What shaders are built for: { f16, maxWorkgroups, parallelWorkgroups }.
     target;
     #resource;
@@ -44,9 +46,10 @@ export class WebGpuDevice {
     // Size -> staging buffers for reads, mapped and unmapped again, kept for the next reads.
     #staging = new Map();
 
-    constructor(resource, gpu, features) {
+    constructor(resource, gpu, features, name = "GPU") {
         this.#resource = resource;
         this.#gpu = gpu;
+        this.name = name;
         this.features = new Set(features);
         this.target = Object.freeze({
             "f16": this.features.has("shader-f16") && typeof Float16Array === "function",

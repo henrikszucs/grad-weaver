@@ -1,6 +1,6 @@
 # Plan: GPU backends and remote resources
 
-**Status:** Phase 0 done; Phase 1 met in Chromium (Firefox and Safari not tested); Phase 2 works in Node on Windows with an NVIDIA GPU (AMD, Linux and the `device` option are open); Phase 4 is implemented, and tested between instances on one machine; Phases 1b and 3 are proposed. Each phase below has its own status.
+**Status:** Phase 0 done; Phase 1 met in Chromium (Firefox and Safari not tested: headless, neither gives a WebGPU adapter on Windows); Phase 1b done; Phase 2 works in Node on Windows with NVIDIA and AMD GPUs, and the `device` option chooses among them (Linux is open); Phase 4 is implemented, and tested between instances on one machine; Phase 3 is proposed. Each phase below has its own status.
 **Date:** 2026-11-27
 
 ## Goal
@@ -148,7 +148,7 @@ WebGL is two backends of their own: the fast fallbacks for browsers and devices 
 
 **Done when:** the same example trains in Node on an NVIDIA and an AMD GPU on both Windows and Linux, the conformance suite passes in Node, and the process exits cleanly after `removeResource`.
 
-**Status (2026-11-28):** works in Node on Windows with an NVIDIA GPU (D3D12), and the process exits cleanly after `removeResource`. `webgpu` is an optional peer dependency of the package, and a dev dependency of this repository (for the tests). The backend constants come from the WebGPU specification, so no globals are needed. AMD, Linux and the `device` option are open.
+**Status (2026-11-28, 2026-12-02):** works in Node on Windows with an NVIDIA GPU (D3D12), and the process exits cleanly after `removeResource`. Since 2026-12-02, `ResourceOptions.device` chooses the GPU ([2026-12-02-choosing-a-gpu.md](done/2026-12-02-choosing-a-gpu.md)): an index or a name from `gw.backend.listDevices()`, through `powerPreference` and Dawn's `adapter=`; on a laptop with an NVIDIA GTX 1660 Ti and an AMD Radeon Vega 10, a training case runs on each, so AMD on Windows is tested too. `webgpu` is an optional peer dependency of the package, and a dev dependency of this repository (for the tests). The backend constants come from the WebGPU specification, so no globals are needed. AMD, Linux and the `device` option are open.
 
 ## Phase 3: Native CUDA / ROCm with our own kernels
 

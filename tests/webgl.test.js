@@ -19,7 +19,9 @@ test("in Node, neither WebGL backend is available, and addResource() says so", a
         await assert.rejects(gw.backend.addResource({ backend }), new RegExp(`Backend "${backend}" is not available in this runtime`));
     }
     assert.equal(await webgl2.isAvailable({ "auto": true }), false);
-    await assert.rejects(webgl.createDevice({ "resource": "x", "device": 0 }), /Choosing a GPU with the "device" option of the "webgl" backend is not implemented yet/);
+    // No GPU to choose from where there is no WebGL.
+    assert.deepEqual(await gw.backend.listDevices("webgl2"), []);
+    await assert.rejects(webgl.createDevice({ "resource": "x", "device": 0 }), /Backend "webgl" has no GPU 0\. Its GPUs .*: none here/);
     await assert.rejects(webgl.createDevice({ "resource": "x", "options": { "drawBuffers": 0 } }), /The options of the "webgl" backend are \{ drawBuffers, texels \}/);
     await assert.rejects(webgl.createDevice({ "resource": "x", "options": { "texels": "half" } }), /texels "floats" or "bytes"/);
     // Only WebGL 1 has a choice of texels.

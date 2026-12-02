@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
-import webgpu from "../src/backend/webgpu/index.js";
 import { Random } from "../src/core/random.js";
 import { assertClose } from "./helpers.js";
 import { arrayDataset } from "./models.js";
@@ -535,8 +534,6 @@ test("what is not implemented yet says so", async () => {
     const wasm = await gw.backend.addResource({ "backend": "wasm" });
     await assert.rejects(create({ "compile": { "fallback": `resource:${wasm}` } }), /Falling back to a resource of backend "wasm" is not implemented yet/);
     await gw.backend.removeResource(wasm);
-    // Choosing a GPU: refused before a GPU is looked for, so this runs on any machine.
-    await assert.rejects(webgpu.createDevice({ "resource": "stub", "device": 0 }), /Choosing a GPU with the "device" option of the "webgpu" backend is not implemented yet/);
 });
 
 test("backend resources", async () => {
@@ -558,6 +555,11 @@ test("backend resources", async () => {
     await assert.rejects(gw.backend.addResource({ "backend": "cuda" }), /Backend "cuda" is not in this version of GradWeaver, whose backends are webgpu, webgl2, webgl, wasm, js, remote\./);
     await assert.rejects(gw.backend.addResource({}), /needs a "backend"/);
     await assert.rejects(gw.backend.removeResource("unknown"), /Unknown resource/);
+    // GPUs to choose from (the device option): none for a CPU backend or an unknown name; for
+    // "webgpu", those of this machine (webgpu-cases/device.js chooses them).
+    assert.deepEqual(await gw.backend.listDevices("js"), []);
+    assert.deepEqual(await gw.backend.listDevices("cuda"), []);
+    assert.equal((await gw.backend.listDevices("webgpu")).length > 0, gpu);
 
     // A model whose resource was removed can no longer run.
     const input = new Input({ "shape": [1] });

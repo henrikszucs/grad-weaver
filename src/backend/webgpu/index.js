@@ -4,13 +4,12 @@
 // kernels (kernels/). How the GPU holds each dtype is in dtypes/; what runs on the GPU and what on
 // the host is decided by core/compiler/placement.js.
 
-import { notImplemented } from "../../errors.js";
 // The ops must exist before kernels can be registered for them, and the host work of a step
 // on this device runs on the "js" backend's kernels.
 import "../../ops/definitions/index.js";
 import "../js/index.js";
 import { WebGpuDevice } from "./device/index.js";
-import { findGPU } from "./gpu.js";
+import { adapterFor, findGPU, listAdapters } from "./gpu.js";
 import "./kernels/index.js";
 
 // Optional WebGPU features the backend uses when the adapter has them. "shader-f16" lets the
@@ -31,24 +30,22 @@ export default {
             return false;
         }
     },
+    // The GPUs it offers here (gw.backend.listDevices(), see gpu.js).
+    listDevices() {
+        return listAdapters();
+    },
     /**
-     * - device:  choosing a GPU is not implemented yet
+     * - device:  the GPU: an index into listDevices(), or a name (gpu.js); default: the
+     *            high-performance one
      * - options: { features }: the optional WebGPU features to use, of those the backend knows
      *            ("shader-f16"). Default: each one the adapter has.
      */
     async createDevice({ resource, device, options = {} }) {
-        if (device !== undefined) {
-            throw notImplemented("Choosing a GPU with the \"device\" option of the \"webgpu\" backend");
-        }
         const wanted = options?.features ?? OPTIONAL_FEATURES;
         if (!Array.isArray(wanted) || wanted.some((feature) => !OPTIONAL_FEATURES.includes(feature))) {
             throw new TypeError(`The "features" option of the "webgpu" backend must be an array of: ${OPTIONAL_FEATURES.join(", ")}.`);
         }
-        const gpu = await findGPU();
-        const adapter = await gpu?.requestAdapter({ "powerPreference": "high-performance" });
-        if (!adapter) {
-            throw new Error("WebGPU has no GPU to offer in this runtime.");
-        }
+        const { adapter, name } = await adapterFor(device);
         const features = wanted.filter((feature) => adapter.features.has(feature));
         // The adapter's own limits, not the defaults: fused kernels bind many buffers, and
         // tensors can be larger than the default binding size.
@@ -61,6 +58,6 @@ export default {
                 "maxStorageBuffersPerShaderStage": limits.maxStorageBuffersPerShaderStage
             }
         });
-        return new WebGpuDevice(resource, gpuDevice, features);
+        return new WebGpuDevice(resource, gpuDevice, features, name);
     }
 };

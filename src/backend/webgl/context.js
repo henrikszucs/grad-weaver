@@ -12,7 +12,8 @@ const VERSIONS = {
     "1": { "name": "webgl", "extensions": ["OES_texture_float", "WEBGL_color_buffer_float", "KHR_parallel_shader_compile", "WEBGL_draw_buffers"] }
 };
 
-// The context only computes: nothing of it is shown.
+// The context only computes: nothing of it is shown. Its power preference is the resource's
+// (listContexts()), high-performance by default.
 const ATTRIBUTES = {
     "alpha": false,
     "antialias": false,
@@ -47,13 +48,13 @@ export function closeContext(gl) {
  * maxTextureUnits, maxDrawBuffers } }. `extensions` maps the name of each one it has of those the
  * backend uses to its object; `rendersFloats` is true where WebGL 1 renders to float textures.
  */
-export function openContext(version) {
+export function openContext(version, powerPreference = "high-performance") {
     const { name, "extensions": wanted } = VERSIONS[version];
     let gl = null;
     let canvas = null;
     try {
         canvas = newCanvas();
-        gl = canvas?.getContext(name, ATTRIBUTES) ?? null;
+        gl = canvas?.getContext(name, { ...ATTRIBUTES, powerPreference }) ?? null;
     } catch {
         return null;
     }
@@ -112,4 +113,27 @@ export function probeContext(version) {
         }
     }
     return probed.get(version);
+}
+
+// The vendor in a renderer's name, as ANGLE writes it: "ANGLE (AMD, AMD Radeon(TM) ...)".
+const VENDOR = /^ANGLE \(([^,]+),/;
+
+/**
+ * The GPUs WebGL can be asked for here, as gw.backend.listDevices() gives them: a context of each
+ * power preference, high-performance first, the distinct ones by renderer; { index, name, vendor,
+ * powerPreference }. The browser may give one GPU for both (Windows chooses a browser's GPU).
+ */
+export function listContexts(version) {
+    const found = [];
+    for (const powerPreference of ["high-performance", "low-power"]) {
+        const context = openContext(version, powerPreference);
+        if (context === null) {
+            continue;
+        }
+        closeContext(context.gl);
+        if (!found.some((each) => each.name === context.renderer)) {
+            found.push({ "name": context.renderer, "vendor": VENDOR.exec(context.renderer)?.[1] ?? "", powerPreference });
+        }
+    }
+    return found.map((each, index) => ({ index, ...each }));
 }

@@ -109,12 +109,26 @@ export async function removeResource(id) {
     resource.device.destroy();
 }
 
+/**
+ * The GPUs a backend can run on here, which a resource's `device` option chooses by index or name
+ * (backend/devices.js): [{ index, name, vendor, powerPreference }]. Empty for a backend without a
+ * choice (the CPU backends, "remote"), one that is not available, or an unknown name.
+ */
+export async function listDevices(backend) {
+    const module = BACKENDS.get(backend);
+    if (!module?.listDevices || !(await isAvailable(backend))) {
+        return [];
+    }
+    return module.listDevices();
+}
+
 // `dtypes` are those the device calculates in itself; a step can use others, which then run
-// on the host (see core/compiler/placement.js).
+// on the host (see core/compiler/placement.js). `device` is the GPU's name, where it has one.
 export function listResources() {
     return [...resources.values()].filter((resource) => resource.device).map(({ id, backend, device }) => ({
         id,
         backend,
+        ...(typeof device.name === "string" ? { "device": device.name } : {}),
         "features": [...device.features],
         "dtypes": device.dtypes ? [...device.dtypes] : listDTypes(),
         ...(device.threads === undefined ? {} : { "threads": device.threads })

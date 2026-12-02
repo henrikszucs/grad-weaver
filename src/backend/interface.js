@@ -13,7 +13,8 @@ export const INTERFACE_VERSION = 1;
 // resolving to true where this runtime can use it (`auto` is true when "auto" asks, which a
 // backend can refuse where another is faster, as WebGL on a software renderer does),
 // createDevice({ resource, device, options }) resolving to its device, and runsKernels: false
-// where it runs no kernels here (as "remote") }.
+// where it runs no kernels here (as "remote") }; a GPU backend also has listDevices(), resolving
+// to the GPUs `device` chooses from (backend/devices.js), and its device a `name`.
 //
 // Every device:
 // - hostMemory: true if its buffers are host memory, which kernels read as typed arrays ("js",

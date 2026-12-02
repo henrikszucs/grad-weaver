@@ -24,7 +24,15 @@ export namespace backend {
          * decided with their design.)
          */
         backend: BackendName | "auto";
-        /** GPU index or adapter name. */
+        /**
+         * The GPU, for "webgpu", "webgl2" and "webgl": an index into `listDevices(backend)`, or a
+         * name, which a listed GPU's name or vendor holds, compared without case, spaces or
+         * punctuation ("amd", "Radeon"; several GPUs of that name reject). In Node, a "webgpu"
+         * name that no listed GPU holds goes to Dawn's `adapter=` option, which can reach any GPU
+         * Dawn sees. Default: the high-performance GPU. WebGL asks its context for the chosen
+         * GPU's power preference, which a browser may ignore (on Windows the system chooses a
+         * browser's GPU). The CPU backends take no `device`.
+         */
         device?: number | string;
         /**
          * Backend-specific settings. For "remote": `{ channel, resource }`, a `Channel` to the
@@ -53,6 +61,8 @@ export namespace backend {
         id: string;
         /** The backend in use; for "auto", the one that was picked. */
         backend: BackendName;
+        /** The GPU it runs on, as `listDevices()` names it ("webgpu", "webgl2", "webgl"). */
+        device?: string;
         /** Device features that kernels can require, such as "shader-f16". */
         features: string[];
         /**
@@ -122,6 +132,30 @@ export namespace backend {
 
     /** True if this runtime can use the backend. */
     export function isAvailable(backend: BackendName): Promise<boolean>;
+
+    /** A GPU that a backend can run on here (`listDevices()`). */
+    export interface DeviceInfo {
+        /** Its place in the list, which a resource's `device` option takes. */
+        index: number;
+        /**
+         * Its name, as the runtime gives it: for "webgpu" in Node, Dawn's
+         * ("nvidia-geforce-gtx-1660-ti"); in a browser, what the adapter says (often its vendor
+         * and architecture); for WebGL, its renderer ("ANGLE (AMD, AMD Radeon(TM) ...)").
+         */
+        name: string;
+        /** Its vendor ("nvidia", "amd"), or "" where the runtime does not say. */
+        vendor: string;
+        /** The power preference that reaches it, which is how browsers ask for a GPU. */
+        powerPreference: "high-performance" | "low-power";
+    }
+
+    /**
+     * The GPUs a backend can tell apart here, in order (a resource's `device` option takes an
+     * index or a name from it): those that each power preference gives, high-performance first.
+     * In Node, "webgpu" may reach more GPUs by name (Dawn's `adapter=`). Empty for the CPU
+     * backends, "remote", a backend that is not available, or an unknown name.
+     */
+    export function listDevices(backend: BackendName): Promise<DeviceInfo[]>;
 
     /** Registers a compute resource and resolves to its id. */
     export function addResource(options: ResourceOptions): Promise<string>;

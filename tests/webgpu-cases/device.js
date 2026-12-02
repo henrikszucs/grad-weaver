@@ -1,6 +1,6 @@
 // GPU cases: what runs where and how the device behaves. Ops without a GPU kernel and the
 // fallback to the host, host kernels with scratch memory, errors the device reports, float64
-// on the host, and variables and assignments.
+// on the host, variables and assignments, and choosing a GPU (the device option).
 
 import gw from "../../src/index.js";
 import { registerKernel } from "../../src/backend/kernels.js";
@@ -10,6 +10,7 @@ import { Executable } from "../../src/core/runtime/executable/index.js";
 import { defineReferenceKernel, getReferenceKernel } from "../../src/ops/reference/index.js";
 import { defineOp } from "../../src/ops/registry.js";
 import { caseList, check, same, rejects, throws, newGraph, compare, kernelsOf } from "./checks.js";
+import { arrayDataset, waveSamples } from "../models.js";
 
 export const { cases, add } = caseList();
 
@@ -143,4 +144,52 @@ add("assignments are made in place where nothing reads the old value after them,
         const { peakMemory } = kernelsOf(device, graph, { assigns });
         check(peakMemory < 262144 * 4, `the plan holds ${peakMemory} bytes`);
     }
+});
+
+// The losses of a Dense network and of a small convolutional one, trained on a resource.
+async function lossesOn(resource) {
+    const samples = waveSamples(32);
+    const losses = [];
+    for (const conv of [false, true]) {
+        const input = new gw.layers.Input({ "shape": conv ? [2, 2, 2] : [8] });
+        let last = conv
+            ? new gw.layers.Flatten().connect(new gw.layers.Conv2D({ "filters": 4, "kernelSize": 2, "padding": "same", "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 3 }) }).connect(input))
+            : new gw.layers.Dense({ "units": 16, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
+        last = new gw.layers.Dense({ "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(last);
+        const model = await gw.model.create({ "inputs": [input], "outputs": [last], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }), "resources": [resource] });
+        const dataset = conv
+            ? new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, [2, 2, 2]), "y": new gw.data.Tensor(y, [2]) }), { "batch": 8 })
+            : arrayDataset([], { "batch": 8 });
+        dataset.add(...samples);
+        const logs = await model.fit(dataset, { "epochs": 3 });
+        losses.push(...logs.map((log) => log.losses.train[0]));
+        await model.dispose();
+    }
+    return losses;
+}
+
+add("listDevices() names every GPU, and the device option chooses one by index or name, which trains as the CPU does", async () => {
+    const listed = await gw.backend.listDevices("webgpu");
+    check(listed.length >= 1 && listed.every((gpu, index) => gpu.index === index && gpu.name !== "" && ["high-performance", "low-power"].includes(gpu.powerPreference)), `the GPUs: ${JSON.stringify(listed)}`);
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const expected = await lossesOn(cpu);
+    await gw.backend.removeResource(cpu);
+    for (const gpu of listed) {
+        // By index, and by its name in capitals: a name is compared without case.
+        for (const device of [gpu.index, gpu.name.toUpperCase()]) {
+            const resource = await gw.backend.addResource({ "backend": "webgpu", device });
+            try {
+                const { "device": name } = gw.backend.listResources().find((each) => each.id === resource);
+                check(name === gpu.name, `device ${JSON.stringify(device)} runs on "${name}", not "${gpu.name}"`);
+                if (device === gpu.index) {
+                    const losses = await lossesOn(resource);
+                    check(losses.every((loss, index) => Math.abs(loss - expected[index]) <= 1e-4 * Math.max(1, Math.abs(expected[index]))), `on "${gpu.name}": ${losses} against the CPU's ${expected}`);
+                }
+            } finally {
+                await gw.backend.removeResource(resource);
+            }
+        }
+    }
+    await rejects(gw.backend.addResource({ "backend": "webgpu", "device": listed.length }), (error) => /has no GPU \d+\. Its GPUs/.test(error.message), "an index out of the list");
+    await rejects(gw.backend.addResource({ "backend": "webgpu", "device": "no such gpu here" }), (error) => /has no GPU named "no such gpu here"/.test(error.message), "a name of no GPU");
 });

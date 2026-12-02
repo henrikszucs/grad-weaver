@@ -1,10 +1,13 @@
-// WebGL cases: the kernels on float32, against the interpreter within float32 precision, and the
-// device's memory (other dtypes: dtypes.js). Each case runs on "webgl2" and on "webgl" ({ device, single, backend }: `single`
-// draws one output at a time, as WebGL 1 without WEBGL_draw_buffers does).
+// WebGL cases: the kernels on float32, against the interpreter within float32 precision, the
+// device's memory (other dtypes: dtypes.js), and choosing a GPU. Each case runs on "webgl2" and
+// on "webgl" ({ device, single, backend }: `single` draws one output at a time, as WebGL 1
+// without WEBGL_draw_buffers does).
 
+import gw from "../../src/index.js";
+import { webgl, webgl2 } from "../../src/backend/webgl/index.js";
 import { BATCH } from "../../src/core/graph/batch.js";
 import { Random } from "../../src/core/random.js";
-import { caseList, check, newGraph, compare, kernelsOf } from "../webgpu-cases/checks.js";
+import { caseList, check, newGraph, compare, kernelsOf, rejects } from "../webgpu-cases/checks.js";
 
 export const { cases, add } = caseList();
 
@@ -175,4 +178,21 @@ add("an allocation larger than the textures can be fails with OutOfMemoryError",
         failure = error;
     }
     check(failure?.name === "OutOfMemoryError", `the error: ${failure?.name}: ${failure?.message}`);
+});
+
+add("listDevices() names the GPUs WebGL can ask for, and the device option chooses one by index or name", async ({ device, backend }) => {
+    const module = { webgl2, webgl }[backend];
+    const listed = await gw.backend.listDevices(backend);
+    check(listed.length >= 1 && listed.every((gpu, index) => gpu.index === index && gpu.name !== ""), `the GPUs: ${JSON.stringify(listed)}`);
+    check(listed.some((gpu) => gpu.name === device.name), `the devices' GPU, "${device.name}", is among them`);
+    for (const gpu of listed) {
+        for (const choice of [gpu.index, gpu.name]) {
+            const made = await module.createDevice({ "resource": `chosen-${backend}`, "device": choice });
+            const { name } = made;
+            made.destroy();
+            check(name === gpu.name, `device ${JSON.stringify(choice)} runs on "${name}", not "${gpu.name}"`);
+        }
+    }
+    await rejects(module.createDevice({ "resource": "none", "device": listed.length }), (error) => /has no GPU \d+\. Its GPUs/.test(error.message), "an index out of the list");
+    await rejects(module.createDevice({ "resource": "none", "device": "no such gpu here" }), (error) => /has no GPU named "no such gpu here"/.test(error.message), "a name of no GPU");
 });

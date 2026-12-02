@@ -27,6 +27,8 @@ export class WebGlDevice {
     // rest run on the host.
     dtypes;
     features;
+    // The GPU's name, as the context's renderer gives it (gw.backend.listResources()).
+    name;
     // What shaders are written for: { version, texels, maxTextureSize, maxDrawBuffers }, `texels`
     // what a texel holds (textures.js).
     target;
@@ -56,6 +58,7 @@ export class WebGlDevice {
         const { version, limits, extensions } = context;
         this.dtypes = Object.freeze(version === 2 ? ["float32", "int32", "uint32", "bool"] : ["float32"]);
         this.features = new Set(Object.keys(extensions));
+        this.name = context.renderer;
         this.target = Object.freeze({ version, texels, "maxTextureSize": limits.maxTextureSize, "maxDrawBuffers": Math.min(limits.maxDrawBuffers, drawBuffers) });
         this.#programs = new Programs(gl, version, extensions.KHR_parallel_shader_compile ?? null);
         this.#reads = new Reads(gl, version, texels);

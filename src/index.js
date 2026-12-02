@@ -7,7 +7,7 @@
 
 import * as activationRegistry from "./activations/index.js";
 import { interfaceVersion, registerKernel } from "./backend/plugins.js";
-import { addResource, isAvailable, listResources, removeResource } from "./backend/registry.js";
+import { addResource, isAvailable, listDevices, listResources, removeResource } from "./backend/registry.js";
 import { Channel } from "./backend/remote/channel.js";
 import { createChannel } from "./backend/remote/create-channel.js";
 import { registerRewrite } from "./compiler/index.js";
@@ -31,7 +31,7 @@ import { VERSION } from "./version.js";
 
 export const version = VERSION;
 export { memory };
-export const backend = { addResource, removeResource, isAvailable, listResources, registerKernel, interfaceVersion, Channel, createChannel, offerResources };
+export const backend = { addResource, removeResource, isAvailable, listDevices, listResources, registerKernel, interfaceVersion, Channel, createChannel, offerResources };
 export const data = { Tensor, Dataset };
 export const dtypes = { DType, Integer, Float, Codebook, "list": listDTypes };
 export const ops = { BATCH, define };
