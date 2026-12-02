@@ -62,7 +62,9 @@ add("the README model trains as on the CPU, its products and updates on the GPU"
         return { input, "output": new gw.layers.Dense({ "units": 10, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 8 }) }).connect(dense) };
     };
     const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [128], "loss": () => new gw.losses.MeanSquaredError(), "epochs": 3, "batch": 32 }, 1e-4);
-    check(plan.nodes.some((node) => node.op === "matmul" && node.kernel.startsWith(`${backend}.matmul.`)), "the products run on the GPU");
+    // The weights' gradients read their transposes as they are (matmulTransposed).
+    const products = plan.nodes.filter((node) => /^(matmul|matmulTransposed)$/.test(node.op));
+    check(products.length > 0 && products.every((node) => node.kernel.startsWith(`${backend}.${node.op}.`)), `the products run on the GPU: ${products.map((node) => node.kernel).join(", ")}`);
 });
 
 add("a convolutional network with dropout and normalization trains as on the CPU", async ({ backend }) => {

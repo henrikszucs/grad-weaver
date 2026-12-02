@@ -30,7 +30,7 @@ const PACKED_INT_PRODUCT_BITS = 15;
 const FLOAT_PRODUCT_BITS = 8;
 
 // The ops whose results are long sums of products or values.
-const LONG_SUMS = new Set(["matmul", "reduceSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd"]);
+const LONG_SUMS = new Set(["matmul", "matmulTransposed", "reduceSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd"]);
 
 /**
  * The layout of a dtype on a WebGL version, or null if only the host holds it:

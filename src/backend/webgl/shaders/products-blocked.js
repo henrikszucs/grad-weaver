@@ -1,5 +1,5 @@
-// matmul and dense on WebGL in blocks of 4 rows x 4 columns a pixel, as the convolutions have them
-// (conv-blocked.js). The first draw is the packed kernels' (products-packed.js): a's rows and b's
+// matmul, dense and matmulTransposed on WebGL in blocks of 4 rows x 4 columns a pixel, as the
+// convolutions have them (conv-blocked.js). The first draw is the packed kernels' (products-packed.js): a's rows and b's
 // columns packed along the sum, four values a texel. The second draws a pixel per block (and per
 // chunk of the sum, where the blocks are too few to keep a GPU busy): for each texel of the sum,
 // the 4 texels of its columns make a mat4 and the 4 of its rows a vec4 each, and each vec4 * mat4
@@ -10,10 +10,9 @@
 // result's chunks and draws the result, with dense's bias and activation. float32, on texels of
 // words or floats, where blocks pay (blockedProductPays()) and a draw writes four textures.
 
-import { productLayout } from "../../../ops/definitions/linalg.js";
 import { Glsl } from "../glsl/index.js";
 import { matmulPackedPasses, matmulPackedPays } from "./products-packed.js";
-import { productSum } from "./products.js";
+import { productOperands, productSum } from "./products.js";
 
 // Pixels the second draw aims at, and the fewest texel pairs a chunk sums.
 const PIXELS = 32768;
@@ -21,15 +20,14 @@ const LEAST = 16;
 
 // True where blocks pay: where packing does, with 4 rows and 4 columns or more.
 export function blockedProductPays(node, device) {
-    const { rows, columns } = productLayout(node.inputs[0].shape, node.inputs[1].shape);
+    const { rows, columns } = productOperands(node);
     return matmulPackedPays(node, device) && rows >= 4 && columns >= 4;
 }
 
 // The three draws (passesKernel()) and the kernel's five textures; `pixels` and `least` as
 // matmulPackedPasses() takes them (a test makes them small, to split small products).
 export function matmulBlockedPasses(node, target, { pixels = PIXELS, least = LEAST } = {}) {
-    const [a, b] = node.inputs;
-    const { "count": products, "rows": M, "inner": K, "columns": N, batched } = productLayout(a.shape, b.shape);
+    const { "count": products, "rows": M, "inner": K, "columns": N, batched } = productOperands(node);
     const bias = node.inputs.length === 3;
     const groups = Math.ceil(K / 4);
     const rowBlocks = Math.ceil(M / 4);

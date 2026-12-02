@@ -29,7 +29,7 @@ for (const backend of ["webgl2", "webgl"]) {
         "name": `${backend}.conv2dKernelGradient.blocked-test`,
         ...passesKernel(backend, "conv2dKernelGradient", (node, target) => conv2dKernelGradientBlockedPasses(node, target, 300), { "dtypes": ["float32"], "cost": () => 100, "supports": fourOutputs })
     });
-    for (const op of ["matmul", "dense"]) {
+    for (const op of ["matmul", "dense", "matmulTransposed"]) {
         registerKernel({
             "name": `${backend}.${op}.packed-test`,
             ...passesKernel(backend, op, (node, target) => matmulPackedPasses(node, target, { "pixels": 1000, "least": 2 }), { "dtypes": ["float32"], "cost": () => 100 })
@@ -98,7 +98,8 @@ add("products with four values per texel and in blocks, as the direct kernels: m
         const kernels = Object.fromEntries(["matmul", "dense"].map((op) => [op, `${backend}.${op}.${kind}`]));
         await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, kernels });
     }
-    const productsOf = (on) => kernelsOf(on, graph, { fetches }, 2, {}, backend).nodes.filter((node) => node.op === "matmul" || node.op === "dense").map((node) => node.kernel);
+    // (The weight's gradient reads its transpose as it is: matmulTransposed.)
+    const productsOf = (on) => kernelsOf(on, graph, { fetches }, 2, {}, backend).nodes.filter((node) => /^(matmul|dense|matmulTransposed)$/.test(node.op)).map((node) => node.kernel);
     const chosen = productsOf(device);
     const kind = blocked ? ".blocked" : packed ? ".packed" : ".direct";
     check(chosen.length === 4 && chosen.every((name) => name.endsWith(kind)), `the kernels: ${chosen.join(", ")}`);
@@ -143,4 +144,50 @@ add("convolutions with four values per texel and in blocks, as the direct kernel
         refused = error;
     }
     check(/cannot run op "conv2d" here/.test(refused?.message), `a forced blocked kernel is refused: ${refused?.message}`);
+});
+
+add("products of transposes read them as they are (matmulTransposed), directly, packed and in blocks, as the transposes and products", async ({ device, single, backend }) => {
+    const random = new Random(41, "webgl transposed products");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const { graph, ops } = newGraph();
+    // Each input computed on the device first, as in a model; then transposed into a product:
+    // a (x^T g, a weight's gradient), b (g w^T), both, attention's keys (the last two of four
+    // axes), and a batch moved to the front ([1, 0, 2]).
+    const input = (name, shape) => ops.mul(ops.input(name, shape), 1.5);
+    const x = ops.reshape(input("x", [BATCH, 37, 13]), [-1, 13]);
+    const g = ops.reshape(input("g", [BATCH, 37, 6]), [-1, 6]);
+    const w = input("w", [13, 6]);
+    const p = input("p", [20, 6]);
+    const v = input("v", [13, 20]);
+    const q = input("q", [BATCH, 3, 7, 16]);
+    const k = input("k", [BATCH, 3, 9, 16]);
+    const t = input("t", [5, BATCH, 12]);
+    const u = input("u", [12, 7]);
+    const fetches = [
+        ops.matmul(ops.transpose(x, [1, 0]), g),
+        ops.matmul(g, ops.transpose(w, [1, 0])),
+        ops.matmul(ops.transpose(p, [1, 0]), ops.transpose(v, [1, 0])),
+        ops.matmul(q, ops.transpose(k, [0, 1, 3, 2])),
+        ops.matmul(ops.transpose(t, [1, 0, 2]), u)
+    ];
+    const feeds = {
+        "x": [numbers(962), [2, 37, 13]], "g": [numbers(444), [2, 37, 6]], "w": [numbers(78), [13, 6]],
+        "p": [numbers(120), [20, 6]], "v": [numbers(260), [13, 20]], "q": [numbers(672), [2, 3, 7, 16]],
+        "k": [numbers(864), [2, 3, 9, 16]], "t": [numbers(120), [5, 2, 12]], "u": [numbers(84), [12, 7]]
+    };
+    const packed = device.target.texels !== "bytes";
+    const blocked = packed && device.target.maxDrawBuffers >= 4;
+    for (const kind of [...(blocked ? ["blocked", "blocked-test"] : []), ...(packed ? ["packed", "packed-test"] : []), "direct"]) {
+        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, "kernels": { "matmulTransposed": `${backend}.matmulTransposed.${kind}` } });
+    }
+    // Without the rewrite: the transposes and products themselves.
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, "rewrites": false });
+    for (const [on, kind] of [[device, blocked ? "blocked" : packed ? "packed" : "direct"], [single, packed ? "packed" : "direct"]]) {
+        const nodes = kernelsOf(on, graph, { fetches }, 2, {}, backend).nodes;
+        check(!nodes.some((node) => node.op === "transpose"), `no transposes: ${nodes.map((node) => node.op).join(", ")}`);
+        // b of the second has 6 columns as read, 4 or more: in blocks too, where they pay.
+        const products = nodes.filter((node) => node.op === "matmulTransposed").map((node) => node.kernel);
+        check(products.length === 5 && products.every((name) => name.startsWith(`${backend}.matmulTransposed.`)), `the kernels: ${products.join(", ")}`);
+        check(products.some((name) => name.endsWith(`.${kind}`)), `${kind} among the kernels: ${products.join(", ")}`);
+    }
 });

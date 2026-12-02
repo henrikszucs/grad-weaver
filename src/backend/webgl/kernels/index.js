@@ -15,12 +15,16 @@ import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers
 // The backends whose kernels these are.
 export const WEBGL_BACKENDS = Object.keys(VERSIONS);
 
-// Where a kernel's draws write four textures at once (the blocked kernels').
-const fourOutputs = (node, device) => (device.target?.maxDrawBuffers ?? 1) >= 4;
+// Where a kernel's texels hold four values (the packed kernels': not bytes, which hold one), and
+// where its draws write four textures at once too (the blocked kernels').
+const packedTexels = (node, device) => device.target?.texels !== "bytes";
+const fourOutputs = (node, device) => packedTexels(node, device) && (device.target?.maxDrawBuffers ?? 1) >= 4;
 
-// Each op with a shader of its own, and the shader.
+// Each op with a shader of its own, and the shader. A product of transposes (matmulTransposed,
+// which ops/rewrites.js puts where a transpose feeds a matmul) reads its inputs through them.
 const SHADERS = {
     "matmul": matmulShader,
+    "matmulTransposed": matmulShader,
     "reduceSum": reduceShader,
     "reduceMean": reduceShader,
     "reduceMax": reduceShader,
@@ -83,7 +87,7 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     // enough channels: chosen over the direct kernels by cost.
     const packedCost = (node, device) => (packedPays(node, device) ? 0.5 : 2);
     for (const [op, build] of [["conv2d", conv2dPackedPasses], ["conv2dBias", conv2dPackedPasses], ["conv2dTranspose", conv2dTransposePackedPasses]]) {
-        registerKernel({ "name": `${backend}.${op}.packed`, ...passesKernel(backend, op, build, { "dtypes": ["float32"], "cost": packedCost }) });
+        registerKernel({ "name": `${backend}.${op}.packed`, ...passesKernel(backend, op, build, { "dtypes": ["float32"], "cost": packedCost, "supports": packedTexels }) });
     }
     // And in blocks of 4 positions x 4 output channels a pixel (shaders/conv-blocked.js), where a
     // draw writes four textures.
@@ -95,7 +99,7 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     // over both kernels above where it pays.
     registerKernel({
         "name": `${backend}.conv2dKernelGradient.packed`,
-        ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientPackedPasses, { "dtypes": ["float32"], "cost": (node, device) => (packedGradientPays(node, device) ? 0.25 : 2) })
+        ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientPackedPasses, { "dtypes": ["float32"], "cost": (node, device) => (packedGradientPays(node, device) ? 0.25 : 2), "supports": packedTexels })
     });
     // And in blocks of 4 x 4 elements a pixel, for images of 4 channels or more
     // (shaders/kernel-gradient-blocked.js), where a draw writes four textures.
@@ -113,13 +117,13 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     // The products with four values per texel, split into chunks where their results are few
     // (shaders/products-packed.js): chosen over the direct kernels by cost where packing pays.
     const productCost = (node, device) => (matmulPackedPays(node, device) ? 0.5 : 2);
-    for (const op of ["matmul", "dense"]) {
-        registerKernel({ "name": `${backend}.${op}.packed`, ...passesKernel(backend, op, matmulPackedPasses, { "dtypes": ["float32"], "cost": productCost }) });
+    for (const op of ["matmul", "dense", "matmulTransposed"]) {
+        registerKernel({ "name": `${backend}.${op}.packed`, ...passesKernel(backend, op, matmulPackedPasses, { "dtypes": ["float32"], "cost": productCost, "supports": packedTexels }) });
     }
     // And in blocks of 4 rows x 4 columns a pixel (shaders/products-blocked.js), where a draw
     // writes four textures.
     const blockedProductCost = (node, device) => (blockedProductPays(node, device) ? 0.4 : 2);
-    for (const op of ["matmul", "dense"]) {
+    for (const op of ["matmul", "dense", "matmulTransposed"]) {
         registerKernel({ "name": `${backend}.${op}.blocked`, ...passesKernel(backend, op, matmulBlockedPasses, { "dtypes": ["float32"], "cost": blockedProductCost, "supports": fourOutputs }) });
     }
     registerKernel({ "name": `${backend}.conv2dBias.direct`, ...shaderKernel(backend, "conv2dBias", conv2dShader, { "dtypes": ["float32"] }) });

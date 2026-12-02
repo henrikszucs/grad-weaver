@@ -1,4 +1,5 @@
-// matmul and dense on WebGL with four values per texel, as the convolutions have them (packed.js).
+// matmul, dense and matmulTransposed on WebGL with four values per texel, as the convolutions have
+// them (packed.js); matmulTransposed's pack reads its inputs through the transposes.
 // A draw packs both operands along the sum into the kernel's own texture, four of the inner
 // dimension's values in each texel: a's rows, then b's columns, each a group of the inner
 // dimension after another, so that neighbouring pixels (neighbouring columns of the result) read
@@ -10,10 +11,9 @@
 // (bytes hold one value a texel); kernel selection takes it where the sum runs over two texels or
 // more (matmulPackedPays()).
 
-import { productLayout } from "../../../ops/definitions/linalg.js";
 import { Glsl, inputsOf } from "../glsl/index.js";
 import { lanes } from "./packed.js";
-import { productSum } from "./products.js";
+import { elementOf, productOperands, productSum, stepOf } from "./products.js";
 
 const PIXELS = 131072;
 // The fewest texel pairs a chunk sums, and the inner dimension below which packing does not pay.
@@ -22,14 +22,13 @@ const INNER = 8;
 
 // True where packing pays: a sum over enough values, on a device whose texels can be packed.
 export function matmulPackedPays(node, device) {
-    return device.target?.texels !== "bytes" && node.inputs[0].shape.at(-1) >= INNER;
+    return device.target?.texels !== "bytes" && productOperands(node).inner >= INNER;
 }
 
 // The draws (passesKernel()) and the kernel's textures; `pixels` what the second draw aims at,
 // `least` the fewest texel pairs a chunk sums (a test makes both small, to split small products).
 export function matmulPackedPasses(node, target, { pixels = PIXELS, least = LEAST } = {}) {
-    const [a, b] = node.inputs;
-    const { "count": products, "rows": M, "inner": K, "columns": N, batched } = productLayout(a.shape, b.shape);
+    const { readA, readB, "count": products, "rows": M, "inner": K, "columns": N, batched } = productOperands(node);
     const bias = node.inputs.length === 3;
     const groups = Math.ceil(K / 4);
     const results = products * M * N;
@@ -51,13 +50,15 @@ export function matmulPackedPasses(node, target, { pixels = PIXELS, least = LEAS
                 `    ${at} m = ${packing.mod("i", M)};`,
                 `    ${at} g = ${packing.mod(packing.div("i", M), groups)};`,
                 `    ${at} p = ${packing.div("i", M * groups)};`,
-                `    result = ${lanes(packing, K, "g", (column) => packing.code`input0_at((p * ${M} + m) * ${K} + ${column})`)};`,
+                `    ${at} start = ${elementOf(packing, readA, packing.code`(p * ${M} + m) * ${K}`)};`,
+                `    result = ${lanes(packing, K, "g", (column) => packing.code`input0_at(start + (${column}) * ${stepOf(readA, -1)})`)};`,
                 "} else {",
                 `    ${at} u = i - ${packing.literal(aTexels)};`,
                 `    ${at} n = ${packing.mod("u", N)};`,
                 `    ${at} g = ${packing.mod(packing.div("u", N), groups)};`,
                 `    ${at} p = ${packing.div("u", N * groups)};`,
-                `    result = ${lanes(packing, K, "g", (column) => packing.code`input1_at((p * ${K} + ${column}) * ${N} + n)`)};`,
+                `    ${at} start = ${elementOf(packing, readB, packing.code`p * ${K * N} + n`)};`,
+                `    result = ${lanes(packing, K, "g", (column) => packing.code`input1_at(start + (${column}) * ${stepOf(readB, -2)})`)};`,
                 "}"
             ],
             "results": [{ "value": "result", "packed": true }]

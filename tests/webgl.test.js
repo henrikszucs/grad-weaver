@@ -142,6 +142,7 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
         [conv2dTransposeShader, node("conv2dTranspose", [[2, 4, 6, 4], [3, 3, 3, 4]], [2, 7, 6, 3], { ...conv, "size": [7, 6] })],
         [conv2dKernelGradientShader, node("conv2dKernelGradient", [[2, 7, 6, 3], [2, 4, 6, 4]], [3, 3, 3, 4], { ...conv, "size": [3, 3] })],
         [matmulShader, node("matmul", [[[3, 5], "int8"], [[5, 4], "float16"]], [[3, 4], "float16"])],
+        [matmulShader, node("matmulTransposed", [[5, 2, 3], [4, 5]], [2, 3, 4], { "axesA": [1, 2, 0], "axesB": [1, 0] })],
         [reduceShader, node("reduceMax", [[[3, 4], "int16"]], [[3], "int16"], { "axes": [1], "keepDims": false })],
         [reduceShader, node("reduceMax", [[[3, 0], "int8"]], [[3], "int8"], { "axes": [1], "keepDims": false })],
         [reduceShader, node("reduceMean", [[[3, 4], "uint8"]], [3], { "axes": [1], "keepDims": false })],
@@ -176,6 +177,7 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
                 matmulPackedPasses(node("matmul", [[2, 3, 13], [2, 13, 4]], [2, 3, 4]), target),
                 matmulPackedPasses(node("dense", [[3, 70], [70, 4], [4]], [3, 4], { "activation": "relu" }), target),
                 matmulBlockedPasses(node("matmul", [[2, 6, 13], [2, 13, 5]], [2, 6, 5]), target),
+                matmulBlockedPasses(node("matmulTransposed", [[13, 6], [5, 13]], [6, 5], { "axesA": [1, 0], "axesB": [1, 0] }), target),
                 matmulBlockedPasses(node("dense", [[6, 70], [70, 5], [5]], [6, 5], { "activation": "relu" }), target)
             ];
             sources.push(...packed.flatMap(({ passes }) => passes.map((each) => each.source)));
