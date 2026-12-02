@@ -11,7 +11,7 @@ import { webgl, webgl2 } from "../src/backend/webgl/index.js";
 import { shareScratch } from "../src/backend/webgl/device/scratch.js";
 import { textureLayout } from "../src/backend/webgl/device/textures.js";
 import { elementwiseShaders } from "../src/backend/webgl/glsl/index.js";
-import { broadcastShader, concatShader, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
+import { broadcastShader, concatShader, conv2dBlockedPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
 import { Random } from "../src/core/random.js";
 
 test("in Node, neither WebGL backend is available, and addResource() says so", async () => {
@@ -45,7 +45,7 @@ test("a texture holds every value in rows of a power-of-two width, as square as 
     }
 });
 
-test("kernels share scratch textures of a kind and width (\"webgl2\") or size (\"webgl\"), as large as the largest, a kernel's parts apart", () => {
+test("kernels share scratch textures of a kind and width (\"webgl2\") or size (\"webgl\"), all of a class as large as the largest, a kernel's parts apart", () => {
     // allocate() as a device's: a texture of byteLength's values, whose layout textureLayout() gives.
     const made = [];
     const allocateOn = (texels) => (byteLength, layout) => {
@@ -54,12 +54,13 @@ test("kernels share scratch textures of a kind and width (\"webgl2\") or size (\
         made.push(buffer);
         return buffer;
     };
-    // Words: 300 and 1,000 values have width 32; 5,000 width 128; two packed parts of 300 texels.
+    // Words: 300 and 1,000 values have width 32; 5,000 width 128; packed parts of 300 and 1,000
+    // texels (width 32 too), which a draw may write at once: all of one size.
     const requests = [
         { "byteLength": 4 * 300 },
         { "byteLength": 4 * 1000 },
         { "byteLength": 4 * 5000 },
-        { "byteLength": 4 * 1000, "layout": { "parts": [{ "byteLength": 16 * 300, "packed": true }, { "byteLength": 16 * 300, "packed": true }, { "byteLength": 4 * 900 }] } }
+        { "byteLength": 4 * 1000, "layout": { "parts": [{ "byteLength": 16 * 300, "packed": true }, { "byteLength": 16 * 1000, "packed": true }, { "byteLength": 4 * 900 }] } }
     ];
     const shared = shareScratch(requests, { "version": 2, "texels": "words", "maxTextureSize": 16384 }, allocateOn("words"));
     const [small, large, wide, { parts }] = shared.buffers;
@@ -68,10 +69,10 @@ test("kernels share scratch textures of a kind and width (\"webgl2\") or size (\
     assert.deepEqual([wide.count, wide.width], [5000, 128]);
     assert.equal(parts.length, 3);
     assert.notEqual(parts[0], parts[1]);
-    assert.deepEqual(parts.map((part) => part.kind), ["words4", "words4", "words"]);
+    assert.deepEqual(parts.map((part) => [part.kind, part.count, part.width, part.height]), [["words4", 1000, 32, 32], ["words4", 1000, 32, 32], ["words", 1000, 32, 32]]);
     assert.equal(parts[2], small);
     assert.deepEqual(shared.owned, made);
-    assert.equal(shared.bytes, 4 * 1000 + 4 * 5000 + 2 * 16 * 300);
+    assert.equal(shared.bytes, 4 * 1000 + 4 * 5000 + 2 * 16 * 1000);
     // GLSL ES 1.00 finds a texel by the height too: 300 values (32 x 10) and 1,000 (32 x 32) do
     // not share there.
     made.length = 0;
@@ -167,6 +168,10 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
                 conv2dPackedPasses(node("conv2d", [[2, 7, 6, 13], [3, 3, 13, 9]], [2, 4, 6, 9], conv), target),
                 conv2dTransposePackedPasses(node("conv2dTranspose", [[2, 4, 6, 9], [3, 3, 13, 9]], [2, 7, 6, 13], { ...conv, "size": [7, 6] }), target),
                 conv2dKernelGradientPackedPasses(node("conv2dKernelGradient", [[2, 7, 6, 13], [2, 4, 6, 9]], [3, 3, 13, 9], { ...conv, "size": [3, 3] }), target, 100),
+                // In blocks, which write four textures at once.
+                conv2dKernelGradientBlockedPasses(node("conv2dKernelGradient", [[2, 7, 6, 13], [2, 4, 6, 9]], [3, 3, 13, 9], { ...conv, "size": [3, 3] }), target, 100),
+                conv2dBlockedPasses(node("conv2dBias", [[2, 7, 6, 13], [3, 3, 13, 9], [9]], [2, 4, 6, 9], { ...conv, "activation": "relu" }), target),
+                conv2dTransposeBlockedPasses(node("conv2dTranspose", [[2, 4, 6, 9], [3, 3, 13, 9]], [2, 7, 6, 13], { ...conv, "size": [7, 6] }), target),
                 // Whole, and in chunks, with dense's bias and activation.
                 matmulPackedPasses(node("matmul", [[2, 3, 13], [2, 13, 4]], [2, 3, 4]), target),
                 matmulPackedPasses(node("dense", [[3, 70], [70, 4], [4]], [3, 4], { "activation": "relu" }), target)

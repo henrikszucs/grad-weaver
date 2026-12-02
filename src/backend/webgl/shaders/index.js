@@ -4,10 +4,12 @@
 // device.
 
 export { conv2dShader, conv2dTransposeShader } from "./conv.js";
+export { blockedConvPays, conv2dBlockedPasses, conv2dTransposeBlockedPasses } from "./conv-blocked.js";
 export { gatherShader, randomUniformShader, scatterAddShader } from "./gather.js";
 export { groupLayout, reduceMaxGradPasses, softmaxPasses } from "./groups.js";
 export { conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, splitPays } from "./kernel-gradient.js";
 export { conv2dKernelGradientPackedPasses, packedGradientPays } from "./kernel-gradient-packed.js";
+export { blockedGradientPays, conv2dKernelGradientBlockedPasses } from "./kernel-gradient-blocked.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
 export { conv2dPackedPasses, conv2dTransposePackedPasses, packedPays } from "./packed.js";
 export { matmulShader, productSum, reduceShader } from "./products.js";

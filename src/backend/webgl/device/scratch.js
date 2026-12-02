@@ -5,8 +5,9 @@
 // alone (textureLayout() in textures.js; every count that gives a width gives it, the largest of
 // them too); GLSL ES 1.00 reads at coordinates divided by the height too, so on "webgl" they share
 // a size. A kernel's textures of a class take the shared ones of that class in turn (a kernel
-// with two takes two), each as large as its largest user needs. A draw into a texture taller than
-// its results ends the extra pixels at once.
+// with two takes two), all of them as large as the class's largest user needs: a draw into
+// several textures needs them of one size (WebGL 2 keeps WebGL 1's rule there, unlike OpenGL ES
+// 3.0). A draw into a texture taller than its results ends the extra pixels at once.
 
 import { bytesPerValue, textureLayout } from "./textures.js";
 
@@ -18,7 +19,7 @@ import { bytesPerValue, textureLayout } from "./textures.js";
  * bytes: theirs }.
  */
 export function shareScratch(requests, { version, texels, maxTextureSize }, allocate) {
-    // "kind width slot" -> { kind, packed, count, buffer }
+    // "kind width slot" -> { kind, packed, size: "kind width", count, buffer }
     const shared = new Map();
     const keys = requests.map(({ byteLength, layout = {} }) => {
         const taken = new Map();
@@ -31,14 +32,19 @@ export function shareScratch(requests, { version, texels, maxTextureSize }, allo
             const slot = taken.get(kindAndSize) ?? 0;
             taken.set(kindAndSize, slot + 1);
             const key = `${kindAndSize} ${slot}`;
-            const entry = shared.get(key) ?? { kind, packed, "count": 0, "buffer": null };
+            const entry = shared.get(key) ?? { kind, packed, "size": kindAndSize, "count": 0, "buffer": null };
             entry.count = Math.max(entry.count, count);
             shared.set(key, entry);
             return key;
         });
     });
     const entries = [...shared.values()];
+    const largest = new Map();
     for (const entry of entries) {
+        largest.set(entry.size, Math.max(largest.get(entry.size) ?? 0, entry.count));
+    }
+    for (const entry of entries) {
+        entry.count = largest.get(entry.size);
         entry.buffer = allocate(entry.count * bytesPerValue(entry.kind), entry.packed ? { "packed": true } : {});
     }
     return {

@@ -206,3 +206,17 @@ The measurements after each step of the work on the CPU backends since these bas
 | `shakespeare` | 139 | 340 | 568 | 27.5 | 967 |
 
 It was made before the split kernels of reductions and kernel gradients (`"webgl2"` on `mnist-cnn` since: 113 ms), and before the benchmark measured on 256 test samples, which `"webgl"` now predicts in one batch. This laptop varies a lot from run to run; [the WebGL plan](../../docs/plans/done/2026-12-01-webgl-backends.md#benchmarks) has the measurements after those changes, and what they show.
+
+### In a browser, 2026-12-02
+
+`2026-12-02-browser-gpu.json`, from `browser.mjs` on the same laptop and browser, after [WebGL speed](../../docs/plans/done/2026-12-02-webgl-speed.md) (packed and blocked kernels: GradWeaver at the commit of its step 3). 100 steps, one timed pass; milliseconds per training step; `"wasm"` on one thread.
+
+| Benchmark | `"webgl2"` | `"webgl"` | `"webgl"`, bytes | `"webgpu"` | `"wasm"` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 3.55 | 11.7 | 12.5 | 2.81 | 12.9 |
+| `mnist-cnn` | 35.4 | 80.6 | 416 | 16.2 | 644 |
+| `fashion-mnist` | 3.65 | 12.1 | 13.3 | 2.17 | 11.9 |
+| `california-housing` | 2.79 | 4.69 | 4.94 | 2.38 | 0.87 |
+| `shakespeare` | 64.9 | 192 | 513 | 27.8 | 838 |
+
+`"webgl2"` is 1.2 to 2.3 times slower than `"webgpu"` on the same GPU, and 3 to 18 times faster than `"wasm"` on one thread but on `california-housing`, whose steps are a few draws of almost nothing. Bytes hold one value a texel, so the packed and blocked kernels do not run there, and the convolutions of `mnist-cnn` and the products of `shakespeare` stay direct. Peak memory of a training step on `"webgl2"` grew with the kernels' own textures: 109 MB on `mnist-cnn` (74 before; `"webgpu"`: 71), 99 MB on `shakespeare` (92; 105).

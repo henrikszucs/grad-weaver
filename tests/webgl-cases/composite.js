@@ -1,33 +1,14 @@
 // WebGL cases: the kernels of composite ops (softmax, logSoftmax, variance, normalize,
 // normalizeGrad, reduceMaxGrad: shaders/groups.js and normalize.js) and of a layer as one op
-// (dense, conv2dBias), split kernel gradients and reductions, packed convolutions and kernel
-// gradients, against the interpreter, on every configuration; and the ops lowered to their
-// decompositions where the kernels do not take the dtype (float16) or there is none (attention).
+// (dense, conv2dBias), split kernel gradients and reductions, against the interpreter, on every
+// configuration; and the ops lowered to their decompositions where the kernels do not take the
+// dtype (float16) or there is none (attention). Packed and blocked kernels are in packed.js.
 
-import { registerKernel } from "../../src/backend/kernels.js";
-import { passesKernel } from "../../src/backend/webgl/kernels/helpers.js";
-import { conv2dKernelGradientPackedPasses } from "../../src/backend/webgl/shaders/kernel-gradient-packed.js";
-import { matmulPackedPasses } from "../../src/backend/webgl/shaders/products-packed.js";
 import { BATCH } from "../../src/core/graph/batch.js";
 import { Random } from "../../src/core/random.js";
 import { caseList, check, compare, kernelsOf, newGraph, same, stepOf } from "../webgpu-cases/checks.js";
 
 export const { cases, add } = caseList();
-
-// The packed kernel gradient and products aiming at 1,000 pixels, for chunks at small shapes (the
-// products' of 2 texels or fewer); never chosen unless forced.
-for (const backend of ["webgl2", "webgl"]) {
-    registerKernel({
-        "name": `${backend}.conv2dKernelGradient.packed-test`,
-        ...passesKernel(backend, "conv2dKernelGradient", (node, target) => conv2dKernelGradientPackedPasses(node, target, 1000), { "dtypes": ["float32"], "cost": () => 100 })
-    });
-    for (const op of ["matmul", "dense"]) {
-        registerKernel({
-            "name": `${backend}.${op}.packed-test`,
-            ...passesKernel(backend, op, (node, target) => matmulPackedPasses(node, target, { "pixels": 1000, "least": 2 }), { "dtypes": ["float32"], "cost": () => 100 })
-        });
-    }
-}
 
 add("composite ops agree with their decompositions, and are lowered for dtypes their kernels do not take", async ({ device, backend }) => {
     const random = new Random(15, "webgl composite");
@@ -135,63 +116,6 @@ add("a kernel gradient of few elements over many positions is split into chunks,
     check(chosen.includes(`${backend}.conv2dKernelGradient.split`), `the split kernel: ${chosen.join(", ")}`);
 });
 
-add("kernel gradients with four values per texel, as the direct kernel, in chunks of one row and of several", async ({ device, backend }) => {
-    const random = new Random(31, "webgl packed kernel gradients");
-    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
-    const { graph, ops } = newGraph();
-    // 13 channels in, 9 out (a part of a texel); 2 * 5 rows of the gradient with strides [2, 1],
-    // in chunks of 3 rows and a last one of 1 where 1,000 pixels are aimed at.
-    const x = ops.mul(ops.input("x", [BATCH, 9, 11, 13]), 1.5);
-    const g = ops.input("g", [BATCH, 5, 11, 9]);
-    const h = ops.input("h", [BATCH, 4, 5, 9]);
-    const fetches = [ops.conv2dKernelGradient(x, g, [3, 3], [2, 1], "same"), ops.conv2dKernelGradient(x, h, [2, 3], [2, 2], "valid")];
-    const feeds = { "x": [numbers(2574), [2, 9, 11, 13]], "g": [numbers(990), [2, 5, 11, 9]], "h": [numbers(360), [2, 4, 5, 9]] };
-    // Bytes hold one value a texel: there the packed kernel does not run.
-    const packed = device.target.texels !== "bytes";
-    for (const kind of packed ? ["packed", "packed-test", "direct"] : ["direct"]) {
-        const kernels = { "conv2dKernelGradient": `${backend}.conv2dKernelGradient.${kind}` };
-        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, kernels });
-    }
-    const chosen = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.filter((node) => node.op === "conv2dKernelGradient").map((node) => node.kernel);
-    check(chosen.length === 2 && chosen.every((name) => !packed || name === `${backend}.conv2dKernelGradient.packed`), `the kernels: ${chosen.join(", ")}`);
-});
-
-add("products with four values per texel, as the direct kernels: matmul, batched and not, and dense, whole and in chunks", async ({ device, backend }) => {
-    const random = new Random(37, "webgl packed products");
-    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
-    const { graph, ops } = newGraph();
-    // Inner dimensions of 13 (a part of a texel) and 40, whole; a weight's gradient of 6 x 13
-    // results, each a sum over the batch's 2 x 37 rows, in two chunks of 10 and 9 texels; and
-    // every product in chunks of 2 texels or fewer where 1,000 pixels are aimed at. Each input is
-    // computed on the device first, as in a model.
-    const input = (name, shape) => ops.mul(ops.input(name, shape), 1.5);
-    const x = input("x", [BATCH, 37, 13]);
-    const w = input("w", [13, 5]);
-    const v = input("v", [13, 5]);
-    const bias = input("bias", [5]);
-    const q = input("q", [BATCH, 3, 7, 40]);
-    const k = input("k", [BATCH, 3, 40, 6]);
-    const g = input("g", [BATCH, 37, 6]);
-    const fetches = [
-        ops.matmul(x, w),
-        ops.relu(ops.add(ops.matmul(x, v), bias)),
-        ops.matmul(q, k),
-        ops.matmul(ops.transpose(ops.reshape(g, [-1, 6]), [1, 0]), ops.reshape(x, [-1, 13]))
-    ];
-    const feeds = {
-        "x": [numbers(962), [2, 37, 13]], "w": [numbers(65), [13, 5]], "v": [numbers(65), [13, 5]], "bias": [numbers(5), [5]],
-        "q": [numbers(1680), [2, 3, 7, 40]], "k": [numbers(1440), [2, 3, 40, 6]], "g": [numbers(444), [2, 37, 6]]
-    };
-    // Bytes hold one value a texel: there the direct kernels run.
-    const packed = device.target.texels !== "bytes";
-    for (const kind of packed ? ["packed", "packed-test", "direct"] : ["direct"]) {
-        const kernels = Object.fromEntries(["matmul", "dense"].map((op) => [op, `${backend}.${op}.${kind}`]));
-        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, kernels });
-    }
-    const chosen = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.filter((node) => node.op === "matmul" || node.op === "dense").map((node) => node.kernel);
-    check(chosen.length === 4 && chosen.every((name) => name.endsWith(packed ? ".packed" : ".direct")), `the kernels: ${chosen.join(", ")}`);
-});
-
 add("reductions of few long sums are split into chunks, as the direct kernel", async ({ device, backend }) => {
     const random = new Random(23, "webgl split reductions");
     const { graph, ops } = newGraph();
@@ -207,29 +131,4 @@ add("reductions of few long sums are split into chunks, as the direct kernel", a
     }
     const chosen = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.map((node) => node.kernel);
     check(["reduceSum", "reduceMean", "reduceMax"].every((op) => chosen.includes(`${backend}.${op}.split`)), `the split kernels: ${chosen.join(", ")}`);
-});
-
-add("convolutions with four values per texel, as the direct kernels: conv2d, conv2dBias, conv2dTranspose", async ({ device, backend }) => {
-    const random = new Random(29, "webgl packed convolutions");
-    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
-    const { graph, ops } = newGraph();
-    // 13 channels in, 9 out: rows that end in a part of a texel, both ways.
-    const x = ops.mul(ops.input("x", [BATCH, 9, 11, 13]), 1.5);
-    const kernel = ops.input("kernel", [3, 3, 13, 9]);
-    const g = ops.input("g", [BATCH, 5, 6, 9]);
-    const bias = ops.input("bias", [9]);
-    const fetches = [
-        ops.conv2d(x, kernel, [2, 2], "same"),
-        ops.relu(ops.add(ops.conv2d(x, kernel, [1, 1], "valid"), bias)),
-        ops.conv2dTranspose(g, kernel, [9, 11], [2, 2], "same")
-    ];
-    const feeds = { "x": [numbers(2574), [2, 9, 11, 13]], "kernel": [numbers(1053), [3, 3, 13, 9]], "g": [numbers(540), [2, 5, 6, 9]], "bias": [numbers(9), [9]] };
-    // Bytes hold one value a texel: there the direct kernels run.
-    const packed = device.target.texels !== "bytes";
-    for (const kind of packed ? ["packed", "direct"] : ["direct"]) {
-        const kernels = Object.fromEntries(["conv2d", "conv2dBias", "conv2dTranspose"].map((op) => [op, `${backend}.${op}.${kind}`]));
-        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, kernels });
-    }
-    const chosen = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.filter((node) => /conv/.test(node.op)).map((node) => node.kernel);
-    check(chosen.length === 3 && chosen.every((name) => name.endsWith(packed ? ".packed" : ".direct")), `the kernels: ${chosen.join(", ")}`);
 });

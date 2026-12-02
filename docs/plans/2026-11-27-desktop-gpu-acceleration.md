@@ -129,7 +129,7 @@ WebGL is two backends of their own: the fast fallbacks for browsers and devices 
 
 **Done when:** the README example trains with `"backend": "webgl2"` in a browser with WebGPU disabled, and with `"backend": "webgl"` in one with WebGL 2 disabled too, and the conformance suite passes on both.
 
-**Status (2026-12-02):** done, as designed in [2026-12-01-webgl-backends.md](done/2026-12-01-webgl-backends.md): both backends run every dtype they can hold on the GPU, train the same models as every other backend, and pass their cases in Edge on a GPU and on SwiftShader, and in Firefox and WebKit, `"webgl"` also where it packs values into bytes. On a laptop's integrated GPU, `"webgl2"` trains 1.4 to 5 times slower than `"webgpu"` and up to 10 times faster than `"wasm"` on one thread; `"webgl"` 2 to 4 times slower than `"webgl2"`.
+**Status (2026-12-02):** done, as designed in [2026-12-01-webgl-backends.md](done/2026-12-01-webgl-backends.md): both backends run every dtype they can hold on the GPU, train the same models as every other backend, and pass their cases in Edge on a GPU and on SwiftShader, and in Firefox and WebKit, `"webgl"` also where it packs values into bytes. On a laptop's integrated GPU, `"webgl2"` trains 1.2 to 2.3 times slower than `"webgpu"` and 3 to 18 times faster than `"wasm"` on one thread, since [WebGL speed](done/2026-12-02-webgl-speed.md) (1.4 to 5 times slower before); `"webgl"` 2 to 3 times slower than `"webgl2"`.
 
 ## Phase 2: WebGPU on the desktop
 
@@ -148,7 +148,7 @@ WebGL is two backends of their own: the fast fallbacks for browsers and devices 
 
 **Done when:** the same example trains in Node on an NVIDIA and an AMD GPU on both Windows and Linux, the conformance suite passes in Node, and the process exits cleanly after `removeResource`.
 
-**Status (2026-11-28, 2026-12-02):** works in Node on Windows with an NVIDIA GPU (D3D12), and the process exits cleanly after `removeResource`. Since 2026-12-02, `ResourceOptions.device` chooses the GPU ([2026-12-02-choosing-a-gpu.md](done/2026-12-02-choosing-a-gpu.md)): an index or a name from `gw.backend.listDevices()`, through `powerPreference` and Dawn's `adapter=`; on a laptop with an NVIDIA GTX 1660 Ti and an AMD Radeon Vega 10, a training case runs on each, so AMD on Windows is tested too. `webgpu` is an optional peer dependency of the package, and a dev dependency of this repository (for the tests). The backend constants come from the WebGPU specification, so no globals are needed. AMD, Linux and the `device` option are open.
+**Status (2026-11-28, 2026-12-02):** works in Node on Windows with an NVIDIA GPU (D3D12), and the process exits cleanly after `removeResource`. Since 2026-12-02, `ResourceOptions.device` chooses the GPU ([2026-12-02-choosing-a-gpu.md](done/2026-12-02-choosing-a-gpu.md)): an index or a name from `gw.backend.listDevices()`, through `powerPreference` and Dawn's `adapter=`; on a laptop with an NVIDIA GTX 1660 Ti and an AMD Radeon Vega 10, a training case runs on each, so AMD on Windows is tested too. `webgpu` is an optional peer dependency of the package, and a dev dependency of this repository (for the tests). The backend constants come from the WebGPU specification, so no globals are needed. Linux is open.
 
 ## Phase 3: Native CUDA / ROCm with our own kernels
 

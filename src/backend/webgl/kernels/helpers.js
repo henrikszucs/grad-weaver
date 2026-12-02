@@ -13,21 +13,24 @@ export const VERSIONS = { "webgl2": 2, "webgl": 1 };
  * A kernel of `op` on a WebGL backend that draws several fragment shaders in turn.
  * `build(node, target)` returns { passes: [{ source, inputs, output }], scratch }: each pass reads
  * the textures named in `inputs` (indices of the node's inputs, or "scratch") as its samplers
- * input0, input1, ..., and draws into `output`, "result" or "scratch"; `scratch` is how many
+ * input0, input1, ..., and draws into `output`, "result" or "scratch" (or several, an array,
+ * through draw buffers, as many as `target.maxDrawBuffers`); `scratch` is how many
  * float32 values the kernel's own texture holds, which the plan allocates (0: none), or, with
  * `packed: true`, how many texels of four float32 values (scratchLayout { packed: true }). A
  * kernel whose draws write one texture of its own and read it in the next has several:
  * `scratch` is then [{ count, packed }, ...], and passes name them "scratch0", "scratch1", ...
- * - dtypes: the dtypes it handles (default: every dtype whose result the backend calculates
- *           exactly, supports() in dtypes.js)
- * - cost:   its cost estimate for a node, for kernel selection
+ * - dtypes:   the dtypes it handles (default: every dtype whose result the backend calculates
+ *             exactly, supports() in dtypes.js)
+ * - cost:     its cost estimate for a node, for kernel selection
+ * - supports: where it can run (node, device), if not everywhere
  */
-export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(op, dtype, VERSIONS[backend]), cost } = {}) {
+export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(op, dtype, VERSIONS[backend]), cost, "supports": where } = {}) {
     return {
         op,
         backend,
         dtypes,
         ...(cost ? { cost } : {}),
+        ...(where ? { "supports": where } : {}),
         "create": (node, device) => {
             if (sizeOf(node.output.shape) === 0) {
                 return { "run": () => undefined };
@@ -52,7 +55,7 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
                         return parts ? own.parts[Number(name.slice(7))] : own;
                     };
                     for (const { program, inputs: read, output: written } of prepared) {
-                        device.draw(program, read.map(textureOf), [textureOf(written)]);
+                        device.draw(program, read.map(textureOf), (Array.isArray(written) ? written : [written]).map(textureOf));
                     }
                 },
                 ...(parts

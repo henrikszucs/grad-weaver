@@ -9,11 +9,14 @@ import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { broadcastShader, concatShader, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { blockedConvPays, blockedGradientPays, broadcastShader, concatShader, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // The backends whose kernels these are.
 export const WEBGL_BACKENDS = Object.keys(VERSIONS);
+
+// Where a kernel's draws write four textures at once (the blocked kernels').
+const fourOutputs = (node, device) => (device.target?.maxDrawBuffers ?? 1) >= 4;
 
 // Each op with a shader of its own, and the shader.
 const SHADERS = {
@@ -82,11 +85,23 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     for (const [op, build] of [["conv2d", conv2dPackedPasses], ["conv2dBias", conv2dPackedPasses], ["conv2dTranspose", conv2dTransposePackedPasses]]) {
         registerKernel({ "name": `${backend}.${op}.packed`, ...passesKernel(backend, op, build, { "dtypes": ["float32"], "cost": packedCost }) });
     }
+    // And in blocks of 4 positions x 4 output channels a pixel (shaders/conv-blocked.js), where a
+    // draw writes four textures.
+    const blockedCost = (node, device) => (blockedConvPays(node, device) ? 0.4 : 2);
+    for (const [op, build] of [["conv2d", conv2dBlockedPasses], ["conv2dBias", conv2dBlockedPasses], ["conv2dTranspose", conv2dTransposeBlockedPasses]]) {
+        registerKernel({ "name": `${backend}.${op}.blocked`, ...passesKernel(backend, op, build, { "dtypes": ["float32"], "cost": blockedCost, "supports": fourOutputs }) });
+    }
     // The kernel gradient the same way, with chunks (shaders/kernel-gradient-packed.js): chosen
     // over both kernels above where it pays.
     registerKernel({
         "name": `${backend}.conv2dKernelGradient.packed`,
         ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientPackedPasses, { "dtypes": ["float32"], "cost": (node, device) => (packedGradientPays(node, device) ? 0.25 : 2) })
+    });
+    // And in blocks of 4 x 4 elements a pixel, for images of 4 channels or more
+    // (shaders/kernel-gradient-blocked.js), where a draw writes four textures.
+    registerKernel({
+        "name": `${backend}.conv2dKernelGradient.blocked`,
+        ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientBlockedPasses, { "dtypes": ["float32"], "cost": (node, device) => (blockedGradientPays(node, device) ? 0.2 : 2), "supports": fourOutputs })
     });
     // Reductions of few long sums, split into chunks (shaders/reduce-split.js), the same way.
     for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
