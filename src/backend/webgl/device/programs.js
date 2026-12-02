@@ -25,7 +25,7 @@ export class Programs {
     // The KHR_parallel_shader_compile extension, or null.
     #parallel;
     #vertex;
-    // source -> handle: { program, fragment, inputs, source, checked }
+    // source -> handle: { program, fragment, inputs, source, label, checked }
     #handles = new Map();
     // Handles whose programs may still be compiling.
     #pending = [];
@@ -41,9 +41,10 @@ export class Programs {
 
     /**
      * The program of a fragment shader that reads `inputs` textures (samplers input0, input1, ...),
-     * compiled once: a handle, usable once compiled() has resolved.
+     * compiled once: a handle, usable once compiled() has resolved. `label` says what it draws (an
+     * op, the shape of its result, the pass), for an error.
      */
-    get(source, inputs) {
+    get(source, inputs, label = "a kernel") {
         let handle = this.#handles.get(source);
         if (handle === undefined) {
             const gl = this.#gl;
@@ -57,7 +58,7 @@ export class Programs {
                 gl.bindAttribLocation(program, 0, "corner");
             }
             gl.linkProgram(program);
-            handle = { program, fragment, inputs, source, "checked": false };
+            handle = { program, fragment, inputs, source, label, "checked": false };
             this.#handles.set(source, handle);
             this.#pending.push(handle);
         }
@@ -84,7 +85,7 @@ export class Programs {
         if (!handle.checked) {
             if (!gl.getProgramParameter(handle.program, gl.LINK_STATUS)) {
                 const log = gl.getShaderInfoLog(handle.fragment) || gl.getProgramInfoLog(handle.program);
-                throw new Error(`A WebGL shader of GradWeaver did not compile: ${log}\n${handle.source}`);
+                throw new Error(`A WebGL shader of GradWeaver, of ${handle.label}, did not compile: ${log}\n${handle.source}`);
             }
             gl.useProgram(handle.program);
             for (let unit = 0; unit < handle.inputs; unit++) {

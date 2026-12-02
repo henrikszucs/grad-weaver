@@ -105,9 +105,14 @@ export class WebGlDevice {
 
     // A texture of byteLength / byteLength(dtype, 1) values (see textures.js). `layout`:
     // { packed: true } for a kernel's scratch memory of four values per texel (on
-    // "webgl2" RGBA32UI; WebGL 1's float textures hold four already), `count` then its texels.
+    // "webgl2" RGBA32UI; WebGL 1's float textures hold four already), `count` then its texels;
+    // { parts: [{ byteLength, packed }, ...] } for scratch memory of several textures, which one
+    // draw writes and the next reads: { parts }, a buffer each.
     allocate(byteLength, layout = {}) {
         this.#requireAlive();
+        if (layout.parts) {
+            return { "parts": layout.parts.map((part) => this.allocate(part.byteLength, part)) };
+        }
         const { version, maxTextureSize } = this.target;
         const texels = layout.packed && this.target.texels === "words" ? "words4" : this.target.texels;
         const count = Math.ceil(byteLength / bytesPerValue(texels));
@@ -124,6 +129,10 @@ export class WebGlDevice {
     }
 
     free(buffer) {
+        if (buffer.parts) {
+            buffer.parts.forEach((part) => this.free(part));
+            return;
+        }
         const bytes = this.#buffers.get(buffer);
         if (bytes !== undefined) {
             this.#buffers.delete(buffer);
@@ -162,17 +171,18 @@ export class WebGlDevice {
         const key = `${count} ${source.width}`;
         let handle = this.#copies.get(key);
         if (handle === undefined) {
-            handle = this.program(new Glsl(this.target).copy(count, source.width), 1);
+            handle = this.program(new Glsl(this.target).copy(count, source.width), 1, `a copy of ${count} values`);
             this.#copies.set(key, handle);
         }
         this.draw(handle, [source], [target]);
     }
 
     // The program of a fragment shader that reads `inputs` textures, compiled once per device, in
-    // the background where the context can: usable once compiled() has resolved.
-    program(source, inputs) {
+    // the background where the context can: usable once compiled() has resolved. `label` says
+    // what it draws, for an error (programs.js).
+    program(source, inputs, label) {
         this.#requireAlive();
-        return this.#programs.get(source, inputs);
+        return this.#programs.get(source, inputs, label);
     }
 
     compiled() {

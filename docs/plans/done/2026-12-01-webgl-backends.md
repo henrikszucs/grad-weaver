@@ -153,7 +153,7 @@ Timing single ops at `mnist-cnn`'s shapes showed where `"webgl2"` lost most agai
 | `mnist-cnn`, direct | 113 | 250 | 18.4 |
 | `mnist-cnn`, packed | 88.5 | 241 | 17.8 |
 
-So `"webgl2"` trains `mnist-cnn` 21% faster, and `"webgl"`, whose time goes elsewhere (float textures four times as large, more draws), 4%. Kernel selection takes the packed kernels where the sum runs over 8 channels or more, so not for a first layer of one channel, nor on bytes. `"webgl2"` is now 1.4 to 5 times slower than `"webgpu"`. Packing the kernel gradient (a sum over positions, which would pack four output channels a pixel and so need a packed result) was not tried.
+So `"webgl2"` trains `mnist-cnn` 21% faster, and `"webgl"`, whose time goes elsewhere (float textures four times as large, more draws), 4%. Kernel selection takes the packed kernels where the sum runs over 8 channels or more, so not for a first layer of one channel, nor on bytes. `"webgl2"` is now 1.4 to 5 times slower than `"webgpu"`. Packing the kernel gradient (a sum over positions, which would pack four output channels a pixel and so need a packed result) came later, in [WebGL speed](../2026-12-02-webgl-speed.md).
 
 ## Testing
 
@@ -187,5 +187,5 @@ Made on 2026-12-02, from the benchmarks:
 
 ## Open questions
 
-1. Whether four values per texel (RGBA) pays for the products, as TensorFlow.js found. For the convolutions, yes ([Benchmarks](#benchmarks)): a fifth less time a step of `mnist-cnn` on `"webgl2"`. Not tried for `matmul` and the kernel gradient.
+1. Whether four values per texel (RGBA) pays for the products, as TensorFlow.js found. For the convolutions, yes ([Benchmarks](#benchmarks)): a fifth less time a step of `mnist-cnn` on `"webgl2"`. For the kernel gradient too, with a packed result: [WebGL speed](../2026-12-02-webgl-speed.md), where `matmul` is the next step.
 2. Whether a `WebGlDevice` should take an existing context from the application (a canvas it draws on), as WebGPU's `device` option is meant to.

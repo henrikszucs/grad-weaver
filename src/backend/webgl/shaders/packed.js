@@ -23,7 +23,7 @@ export function packedPays(node, device) {
 
 // A vec4 of four values of a row of `n` from group `group` on, read by `read(column)`: zeros past
 // the row's end, which only its last group passes.
-function lanes(glsl, n, group, read) {
+export function lanes(glsl, n, group, read) {
     return `vec4(${[0, 1, 2, 3].map((q) => {
         const value = read(glsl.code`${group} * ${4} + ${q}`);
         return n % 4 === 0 || q < n % 4 ? value : `(${group} < ${glsl.literal(Math.floor(n / 4))} ? ${value} : 0.0)`;

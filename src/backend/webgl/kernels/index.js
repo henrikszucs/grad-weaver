@@ -9,7 +9,7 @@ import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulShader, normalizeGradPasses, normalizePasses, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { broadcastShader, concatShader, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // The backends whose kernels these are.
@@ -82,6 +82,12 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     for (const [op, build] of [["conv2d", conv2dPackedPasses], ["conv2dBias", conv2dPackedPasses], ["conv2dTranspose", conv2dTransposePackedPasses]]) {
         registerKernel({ "name": `${backend}.${op}.packed`, ...passesKernel(backend, op, build, { "dtypes": ["float32"], "cost": packedCost }) });
     }
+    // The kernel gradient the same way, with chunks (shaders/kernel-gradient-packed.js): chosen
+    // over both kernels above where it pays.
+    registerKernel({
+        "name": `${backend}.conv2dKernelGradient.packed`,
+        ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientPackedPasses, { "dtypes": ["float32"], "cost": (node, device) => (packedGradientPays(node, device) ? 0.25 : 2) })
+    });
     // Reductions of few long sums, split into chunks (shaders/reduce-split.js), the same way.
     for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
         registerKernel({ "name": `${backend}.${op}.split`, ...passesKernel(backend, op, reduceSplitPasses, { "dtypes": ["float32"], "cost": (node) => (reduceSplitPays(node) ? 0.5 : 2) }) });

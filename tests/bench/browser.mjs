@@ -14,21 +14,14 @@
 //   node tests/bench/browser.mjs --json results.json        also writes the results as JSON
 //
 // It runs the built library (dist/). A benchmark whose dataset is missing is skipped. The models
-// are measured afterwards on at most TEST_SAMPLES test samples (train.mjs: 2,000), which "webgl"
-// predicts in one batch: its tensors hold at most 2^24 values, fewer than mnist-cnn's first
-// convolution makes of 2,000 images.
+// are measured afterwards on at most TEST_SAMPLES test samples (browser-server.mjs).
 
-import { readFile, writeFile } from "node:fs/promises";
-import http from "node:http";
-import path from "node:path";
-import { chromium } from "playwright";
+import { writeFile } from "node:fs/promises";
 import { isDownloaded } from "../../datasets/index.mjs";
+import { launch, payloadOf, serve } from "./browser-server.mjs";
 import { BENCHMARKS, describeResult, samplesOf, WARMUP } from "./workloads.mjs";
 
-const ROOT = path.resolve(import.meta.dirname, "../..");
-const TEST_SAMPLES = 256;
 const BACKENDS = ["webgl2", "webgl", "webgl:bytes", "webgpu", "wasm"];
-const TYPES = { ".js": "text/javascript", ".mjs": "text/javascript", ".html": "text/html", ".json": "application/json", ".wasm": "application/wasm", ".map": "application/json" };
 
 function parseOptions(args) {
     const options = { "names": [], "backends": BACKENDS, "steps": 100, "runs": 1, "swiftshader": false, "json": null };
@@ -54,74 +47,6 @@ function parseOptions(args) {
         throw new Error(`--steps must be a whole number above ${WARMUP}, and --runs one of at least 1.`);
     }
     return options;
-}
-
-/**
- * A benchmark's samples as one binary file for the page: a 4-byte header length, the header
- * (JSON: shape, outputs, kind, counts, sizes and arrays), zeros up to a multiple of 4 bytes, then
- * the training samples' x and y, and the test samples' x and y.
- */
-function payloadOf(samples, count) {
-    const train = samples.train(count);
-    const test = samples.test.slice(0, TEST_SAMPLES);
-    const kindOf = (array) => (array instanceof Int32Array ? "int32" : "float32");
-    const header = {
-        "shape": samples.shape, "outputs": samples.outputs, "kind": samples.kind,
-        "trainCount": train.length, "testCount": test.length,
-        "xSize": train[0].x.length, "ySize": train[0].y.length, "x": kindOf(train[0].x), "y": kindOf(train[0].y)
-    };
-    const text = new TextEncoder().encode(JSON.stringify(header));
-    const start = 4 + Math.ceil(text.length / 4) * 4;
-    const parts = [train.map((sample) => sample.x), train.map((sample) => sample.y), test.map((sample) => sample.x), test.map((sample) => sample.y)];
-    const bytes = new Uint8Array(start + parts.flat().reduce((sum, array) => sum + array.length * 4, 0));
-    new DataView(bytes.buffer).setUint32(0, text.length, true);
-    bytes.set(text, 4);
-    let offset = start;
-    for (const array of parts.flat()) {
-        const typed = array instanceof Int32Array ? array : Float32Array.from(array);
-        bytes.set(new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength), offset);
-        offset += typed.byteLength;
-    }
-    return bytes;
-}
-
-// Serves the repository, the benchmarks' samples (/bench-samples/<name>) and, for the datasets'
-// module, which reads files with Node, a stand-in: the page loads no dataset itself.
-async function serve(payloads) {
-    const server = http.createServer(async (request, response) => {
-        const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
-        // Cross-origin isolation, which threads (SharedArrayBuffer) need.
-        const headers = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" };
-        if (pathname.startsWith("/bench-samples/")) {
-            response.writeHead(200, { ...headers, "content-type": "application/octet-stream" }).end(payloads.get(pathname.slice(15)));
-            return;
-        }
-        if (pathname === "/datasets/index.mjs") {
-            response.writeHead(200, { ...headers, "content-type": "text/javascript" }).end("export async function load() {\n    throw new Error(\"The page loads no dataset.\");\n}\n");
-            return;
-        }
-        const file = path.resolve(ROOT, `.${pathname}`);
-        try {
-            const body = await readFile(file);
-            response.writeHead(200, { ...headers, "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(body);
-        } catch {
-            response.writeHead(404).end();
-        }
-    });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    return { "url": `http://localhost:${server.address().port}`, "close": () => server.close() };
-}
-
-// A headless browser: Playwright's Chromium, or else Microsoft Edge.
-async function launch(args) {
-    for (const channel of ["chromium", "msedge"]) {
-        try {
-            return await chromium.launch({ "headless": true, channel, args });
-        } catch {
-            // The next one.
-        }
-    }
-    throw new Error("No browser starts: install Chromium with \"npx playwright install chromium\".");
 }
 
 const options = parseOptions(process.argv.slice(2));

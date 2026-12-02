@@ -15,7 +15,9 @@ export const VERSIONS = { "webgl2": 2, "webgl": 1 };
  * the textures named in `inputs` (indices of the node's inputs, or "scratch") as its samplers
  * input0, input1, ..., and draws into `output`, "result" or "scratch"; `scratch` is how many
  * float32 values the kernel's own texture holds, which the plan allocates (0: none), or, with
- * `packed: true`, how many texels of four float32 values (scratchLayout { packed: true }).
+ * `packed: true`, how many texels of four float32 values (scratchLayout { packed: true }). A
+ * kernel whose draws write one texture of its own and read it in the next has several:
+ * `scratch` is then [{ count, packed }, ...], and passes name them "scratch0", "scratch1", ...
  * - dtypes: the dtypes it handles (default: every dtype whose result the backend calculates
  *           exactly, supports() in dtypes.js)
  * - cost:   its cost estimate for a node, for kernel selection
@@ -31,16 +33,31 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
                 return { "run": () => undefined };
             }
             const { passes, scratch, packed = false } = build(node, device.target);
-            const prepared = passes.map((pass) => ({ ...pass, "program": device.program(pass.source, pass.inputs.length) }));
+            const label = `${op} [${node.output.shape.join(", ")}]`;
+            const prepared = passes.map((pass, index) => ({
+                ...pass,
+                "program": device.program(pass.source, pass.inputs.length, passes.length === 1 ? label : `${label}, pass ${index + 1} of ${passes.length}`)
+            }));
+            const bytesOf = (part) => (part.packed ? 16 * part.count : device.byteLength("float32", part.count));
+            const parts = Array.isArray(scratch) ? scratch.map((part) => ({ "byteLength": bytesOf(part), "packed": part.packed ?? false })) : null;
             return {
                 "run": (inputs, output, own) => {
-                    const textureOf = (name) => (name === "scratch" ? own : inputs[name].data);
+                    const textureOf = (name) => {
+                        if (name === "result") {
+                            return output.data;
+                        }
+                        if (typeof name === "number") {
+                            return inputs[name].data;
+                        }
+                        return parts ? own.parts[Number(name.slice(7))] : own;
+                    };
                     for (const { program, inputs: read, output: written } of prepared) {
-                        device.draw(program, read.map(textureOf), [written === "scratch" ? own : output.data]);
+                        device.draw(program, read.map(textureOf), [textureOf(written)]);
                     }
                 },
-                "scratch": packed ? 16 * scratch : device.byteLength("float32", scratch),
-                ...(packed ? { "scratchLayout": { "packed": true } } : {})
+                ...(parts
+                    ? { "scratch": parts.reduce((sum, part) => sum + part.byteLength, 0), "scratchLayout": { parts } }
+                    : { "scratch": packed ? 16 * scratch : device.byteLength("float32", scratch), ...(packed ? { "scratchLayout": { "packed": true } } : {}) })
             };
         }
     };
@@ -64,7 +81,8 @@ export function emitElementwise(group, values, shapes, device) {
     if (count === 0) {
         return { "run": () => undefined };
     }
-    const draws = shaders.map(({ source, outputs }) => ({ "program": device.program(source, group.inputs.length), outputs }));
+    const label = `fused(${group.members.map((member) => member.op).join(", ")})`;
+    const draws = shaders.map(({ source, outputs }) => ({ "program": device.program(source, group.inputs.length, label), outputs }));
     return {
         "run": (inputs, outputs) => {
             for (const draw of draws) {

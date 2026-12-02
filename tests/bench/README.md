@@ -8,6 +8,8 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `compare.mjs` (`npm run bench:compare`) | the same models trained in GradWeaver, PyTorch, TensorFlow and TensorFlow.js |
 | `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
 | `browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
+| `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
+| `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
 
 ## The benchmarks
 
@@ -90,6 +92,19 @@ node tests/bench/browser.mjs --steps 50 --runs 3          # fewer steps, more ti
 node tests/bench/browser.mjs --swiftshader                # WebGL and WebGPU drawn on the CPU
 node tests/bench/browser.mjs --json results.json          # also writes the results
 ```
+
+Where the time of a WebGL step goes, and single WebGL kernels (from the sources, `src/`, so no build is needed; in Chromium or Edge, whose WebGL has timer queries, which Firefox and WebKit lack):
+
+```sh
+node tests/bench/browser-profile.mjs mnist-cnn              # each program's GPU time per step, by program and by op
+node tests/bench/browser-profile.mjs mnist-cnn --serial     # each draw waited for: right shares, a slower step
+node tests/bench/browser-profile.mjs shakespeare --backend webgl --top 40 --sequence --plan
+node tests/bench/browser-profile.mjs mnist-cnn --kernels conv2dKernelGradient=webgl2.conv2dKernelGradient.direct
+node tests/bench/browser-kernels.mjs                        # every case: convolutions per layer, pooling, products
+node tests/bench/browser-kernels.mjs Gradient --runs 50 --kernels conv2dKernelGradient=webgl2.conv2dKernelGradient.split
+```
+
+Two things make these numbers mislead if forgotten. A GPU runs draws that do not depend on each other side by side, and a timer query then counts part of one draw's time towards another: in a step of `mnist-cnn`, a convolution's input gradient seemed to take 30 to 40 ms and its kernel gradient 9 to 13, where alone they took 11 and 35 (the sum stays right); `--serial` waits for each draw before the next (`gl.finish()`), which gives each its own time. And a GPU may compress memory: on the AMD GPU, a kernel that read textures of zeros took 9 ms where on random values it took 23, so `browser-kernels.mjs` fills its operands with random values.
 
 ## Baselines
 

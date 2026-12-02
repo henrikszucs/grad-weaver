@@ -34,6 +34,8 @@ npm run bench       # builds first, then training speed per backend on the datas
 npm run bench:compare  # builds first, then the same models in GradWeaver, PyTorch, TensorFlow and TensorFlow.js; --devices gpu, --threads 8, --baseline <file>
 node tests/bench/kernels.mjs   # GPU time of single kernels at the shapes of cifar10-cnn; --kernels op=kernel compares variants
 node tests/bench/browser.mjs   # training speed in a browser (after npm run build): webgl2, webgl, webgl:bytes, webgpu, wasm
+node tests/bench/browser-profile.mjs mnist-cnn   # where a WebGL step's time goes, per program (GPU timer queries); --serial
+node tests/bench/browser-kernels.mjs   # GPU time of single WebGL kernels at mnist-cnn's shapes and shakespeare's; --kernels
 npm run uninstall   # removes every file git does not track (node_modules, datasets, .venvs, ...); lists them and asks first; --yes, --dry-run
 ```
 
