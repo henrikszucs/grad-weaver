@@ -55,6 +55,20 @@ export function encodeTexel(glsl, value, type) {
     }
 }
 
+// Four float32 values of a packed texel (scratchLayout { packed: true }), as a vec4: four words,
+// or four floats. Bytes hold one value a texel, and are never packed.
+export function decodeTexel4(glsl, texel) {
+    if (glsl.target.texels === "bytes") {
+        throw new Error("A texture of bytes holds one value a texel: it cannot be packed.");
+    }
+    return glsl.target.texels === "words" ? `uintBitsToFloat(${texel})` : texel;
+}
+
+// A vec4 of float32 values, as a packed texel holds them.
+export function encodeTexel4(glsl, value) {
+    return glsl.target.texels === "words" ? `floatBitsToUint(${value})` : value;
+}
+
 // A texel as it is, to be written to another texture (a copy): bytes are written as k + 0.25,
 // as encodeFloat() writes them, so that any GPU stores them as they were.
 export function copyTexel(texels, texel) {

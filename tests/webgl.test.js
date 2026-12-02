@@ -10,7 +10,7 @@ import gw from "../src/index.js";
 import { webgl, webgl2 } from "../src/backend/webgl/index.js";
 import { textureLayout } from "../src/backend/webgl/device/textures.js";
 import { elementwiseShaders } from "../src/backend/webgl/glsl/index.js";
-import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, gatherShader, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
+import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
 import { Random } from "../src/core/random.js";
 
 test("in Node, neither WebGL backend is available, and addResource() says so", async () => {
@@ -122,6 +122,14 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
             ...shaders.map(([shader, each]) => shader(each, target)),
             ...[[group, groupValues], [typedGroup, typed]].flatMap(([each, values]) => elementwiseShaders(each, values, values.map((one) => one.shape), target).shaders.map((shader) => shader.source))
         ];
+        if (texels !== "bytes") {
+            // Four values a texel: not on bytes, which hold one.
+            const packed = [
+                conv2dPackedPasses(node("conv2d", [[2, 7, 6, 13], [3, 3, 13, 9]], [2, 4, 6, 9], conv), target),
+                conv2dTransposePackedPasses(node("conv2dTranspose", [[2, 4, 6, 9], [3, 3, 13, 9]], [2, 7, 6, 13], { ...conv, "size": [7, 6] }), target)
+            ];
+            sources.push(...packed.flatMap(({ passes }) => passes.map((each) => each.source)));
+        }
         if (version === 2) {
             sources.push(randomUniformShader(node("randomUniform", [[[], "uint32"]], [5, 7], { "seed": 3, "stream": "x" }), target));
         }

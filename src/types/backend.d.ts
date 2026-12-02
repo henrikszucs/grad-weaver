@@ -165,7 +165,9 @@ export namespace backend {
 
     /**
      * What `create()` returns: `run(inputs, output, scratch)`, called for every step, and the
-     * bytes of scratch memory it needs (default 0), which the plan allocates and passes to it.
+     * bytes of scratch memory it needs (default 0), which the plan allocates and passes to it;
+     * on "webgl2" and "webgl" also the layout of that memory (`scratchLayout`: `{ packed: true }`
+     * makes a texture of four values per texel, RGBA32UI words or RGBA floats).
      * - "js" and "wasm": the data are typed arrays (the dtype's host array: float32 for narrow
      *   floats, float64 for packed integers, whose result is rounded afterwards); `output.data`
      *   is the array to write into, not zeroed. run() writes it and returns it, or returns
@@ -192,11 +194,13 @@ export namespace backend {
      *   "webgl") whose samplers input0, input1, ... read `inputs` textures, compiled once per
      *   device and source; `device.draw(program, inputs, outputs)` draws it into output textures
      *   of one size, a pixel per value. `device.target` is { version, texels, maxTextureSize,
-     *   maxDrawBuffers }. A draw cannot read the texture it writes. No scratch memory.
+     *   maxDrawBuffers }. A draw cannot read the texture it writes. Scratch
+     *   memory is a texture of the device, as `scratchLayout` asks.
      */
     export interface KernelInstance {
         run(inputs: KernelValue<any>[], output: KernelValue<any>, scratch?: any): TypedArray | void;
         scratch?: number;
+        scratchLayout?: unknown;
     }
 
     /**

@@ -11,7 +11,7 @@ import { sizeOf } from "../../../core/graph/shape.js";
 import { textureLayout } from "../device/textures.js";
 import { layoutOf } from "../dtypes.js";
 import { FUNCTIONS } from "./functions.js";
-import { copyTexel, decodeTexel, encodeTexel, fetchTexel, outputTypeOf, samplerOf, zeroTexel } from "./texels.js";
+import { copyTexel, decodeTexel, decodeTexel4, encodeTexel, encodeTexel4, fetchTexel, outputTypeOf, samplerOf, zeroTexel } from "./texels.js";
 
 const log2 = (value) => Math.round(Math.log2(value));
 
@@ -127,10 +127,20 @@ export class Glsl {
     }
 
     // The declaration of input `j`, a texture of `count` values of a dtype, and of
-    // `input{j}_at(index)`, which reads its element `index` as the type the dtype is calculated in.
-    #input(j, { count, dtype }) {
+    // `input{j}_at(index)`, which reads its element `index` as the type the dtype is calculated in;
+    // or, `packed`, a texture of `count` texels of four float32 values, and `input{j}_at4(index)`,
+    // which reads texel `index` as a vec4.
+    #input(j, { count, dtype, packed = false }) {
         const { width, height } = textureLayout(count, this.target.maxTextureSize);
         const name = `input${j}`;
+        if (packed) {
+            return [
+                `uniform highp ${samplerOf(this.target.texels)} ${name};`,
+                `vec4 ${name}_at4(${this.index} i) {`,
+                `    return ${decodeTexel4(this, fetchTexel(this.version, name, width, height))};`,
+                "}"
+            ];
+        }
         const type = this.computeOf(dtype);
         return [
             `uniform highp ${samplerOf(this.target.texels)} ${name};`,
@@ -188,15 +198,17 @@ export class Glsl {
     /**
      * The source of a fragment shader that computes `count` result elements, one per pixel of
      * its output textures, each of `count` values.
-     * - inputs:  { count, dtype } of each input texture (inputsOf())
+     * - inputs:  { count, dtype } of each input texture (inputsOf()), or { count, packed: true }
+     *            for one of four float32 values a texel (scratchLayout { packed: true })
      * - body:    lines that compute the results of element `i` (an index), which is below `count`
      * - results: { value, dtype } of each output: an expression in the type its dtype is
-     *            calculated in, already rounded to the dtype; at most target.maxDrawBuffers of them
+     *            calculated in, already rounded to the dtype; or { value, packed: true }, a vec4 of
+     *            four float32 values for a packed texel; at most target.maxDrawBuffers of them
      */
     source({ inputs, count, body, results }) {
         // Written first: decoding and encoding texels can add helper functions.
         const declarations = inputs.flatMap((input, j) => this.#input(j, input));
-        const writes = results.map(({ value, dtype }, k) => `    ${this.#output(k, results.length)} = ${encodeTexel(this, value, this.computeOf(dtype))};`);
+        const writes = results.map(({ value, dtype, packed }, k) => `    ${this.#output(k, results.length)} = ${packed ? encodeTexel4(this, value) : encodeTexel(this, value, this.computeOf(dtype))};`);
         return [
             ...this.#head(count, results.length, declarations, results.map((_, k) => `${this.#output(k, results.length)} = ${zeroTexel(this.target.texels)};`)),
             ...body.map((line) => `    ${line}`),

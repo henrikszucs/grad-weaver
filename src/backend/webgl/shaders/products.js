@@ -15,17 +15,17 @@ import { groupLayout } from "./groups.js";
  * `result` is the result for source(), rounded to the dtype. Integer sums wrap in GLSL ES 3.00,
  * as the host's do. With a third input (dense, conv2dBias), the bias of the result's `unit` (the
  * index of its last axis) is added and rounded, then the activation applied, which keeps NaN as
- * relu does.
+ * relu does; `bias` is the input that holds it, in the draw.
  */
-export function productSum(glsl, node, unit) {
+export function productSum(glsl, node, unit, bias = "input2") {
     const { dtype } = node.output;
     const type = glsl.computeOf(dtype);
-    const [left, right, bias] = node.inputs;
+    const [left, right, biases] = node.inputs;
     const [leftType, rightType] = [left, right].map((input) => glsl.computeOf(input.dtype));
     const end = [];
     let value = round(glsl, "sum", dtype);
-    if (bias) {
-        end.push(`${type} biased = ${round(glsl, `${value} + ${widen(glsl, `input2_at(${unit})`, bias.dtype, type)}`, dtype)};`);
+    if (biases) {
+        end.push(`${type} biased = ${round(glsl, `${value} + ${widen(glsl, `${bias}_at(${unit})`, biases.dtype, type)}`, dtype)};`);
         if (node.attrs.activation === "relu") {
             end.push(`biased = biased < ${ZERO[type]} ? ${ZERO[type]} : biased;`);
         }

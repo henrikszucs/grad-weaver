@@ -8,6 +8,8 @@
 //             (WebGL 1 renders to no one-channel float format).
 // - "bytes":  "webgl", where it does not (or `{ texels: "bytes" }` asks for it). RGBA8, the four
 //             bytes of a float32 value, which shaders decode and encode (glsl/texels.js).
+// - "words4": "webgl2", a kernel's own texture of four values per texel (scratchLayout
+//             { packed: true }): RGBA32UI, four words. ("webgl"'s floats hold four already.)
 // A buffer of the device is { texture, width, height, count }.
 
 /**
@@ -25,7 +27,8 @@ export function textureLayout(count, maxTextureSize) {
 const TEXELS = {
     "words": { "bytes": 4, "components": 1, "array": Uint32Array },
     "floats": { "bytes": 16, "components": 4, "array": Float32Array },
-    "bytes": { "bytes": 4, "components": 4, "array": Uint8Array }
+    "bytes": { "bytes": 4, "components": 4, "array": Uint8Array },
+    "words4": { "bytes": 16, "components": 4, "array": Uint32Array }
 };
 
 // The bytes a value takes in a texture of a kind of texels.
@@ -36,6 +39,9 @@ export const bytesPerValue = (texels) => TEXELS[texels].bytes;
 function formatsOf(gl, texels) {
     if (texels === "words") {
         return { "internal": gl.R32UI, "format": gl.RED_INTEGER, "type": gl.UNSIGNED_INT };
+    }
+    if (texels === "words4") {
+        return { "internal": gl.RGBA32UI, "format": gl.RGBA_INTEGER, "type": gl.UNSIGNED_INT };
     }
     return { "internal": gl.RGBA, "format": gl.RGBA, "type": texels === "bytes" ? gl.UNSIGNED_BYTE : gl.FLOAT };
 }
@@ -50,7 +56,7 @@ export function createTexture(gl, texels, width, height) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const { internal, format, type } = formatsOf(gl, texels);
-    if (texels === "words") {
+    if (texels === "words" || texels === "words4") {
         gl.texStorage2D(gl.TEXTURE_2D, 1, internal, width, height);
     } else {
         gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, null);

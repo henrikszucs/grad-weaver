@@ -140,17 +140,18 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
         } else {
             const output = unit.output;
             pool.take(output);
-            const { run, scratch, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer });
+            const { run, scratch, scratchLayout, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer });
             const inputs = unit.inputs.map((input) => records[input]);
             if (location === HOST) {
                 // A host kernel's scratch memory, as host plans give it (host-plan.js).
                 steps.push(hostStep(run, inputs, records[output], scratch > 0 ? { "data": new Uint8Array(scratch) } : null));
             } else {
                 // Memory a device kernel asks for, of its own (partial sums, say): kept with
-                // the plan, which counts it, and handed to every run.
+                // the plan, which counts it, and handed to every run; in the layout it asks for,
+                // where the device's memory is typed (WebGL's textures).
                 let own = null;
                 if (scratch > 0) {
-                    own = device.allocate(scratch);
+                    own = scratchLayout === undefined ? device.allocate(scratch) : device.allocate(scratch, scratchLayout);
                     buffers.push(own);
                     bytes += Math.ceil(scratch / 4) * 4;
                 }

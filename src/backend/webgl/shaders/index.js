@@ -8,6 +8,7 @@ export { gatherShader, randomUniformShader, scatterAddShader } from "./gather.js
 export { groupLayout, reduceMaxGradPasses, softmaxPasses } from "./groups.js";
 export { conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, splitPays } from "./kernel-gradient.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
+export { conv2dPackedPasses, conv2dTransposePackedPasses, packedPays } from "./packed.js";
 export { matmulShader, productSum, reduceShader } from "./products.js";
 export { reduceSplitPasses, reduceSplitPays } from "./reduce-split.js";
 export { broadcastShader, concatShader, sliceShader, transposeShader } from "./shape.js";

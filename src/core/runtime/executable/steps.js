@@ -38,12 +38,13 @@ export function kernelNode(unit, values, shapeOf) {
 }
 
 // The kernel of a unit that is neither fused nor a passthrough, on `backend` and `device`: chosen
-// for its node, and made: { run, scratch (bytes), line (its line in plan()) }.
+// for its node, and made: { run, scratch (bytes), scratchLayout (what a device of typed memory
+// makes its scratch memory as, or undefined), line (its line in plan()) }.
 export function unitKernel(unit, values, shapeOf, { backend, device, overrides, layer }) {
     const node = kernelNode(unit, values, shapeOf);
     const kernel = selectKernel(node, backend, device, overrides);
-    const { run, scratch = 0 } = kernel.create(node, device);
-    return { run, scratch, "line": describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)) };
+    const { run, scratch = 0, scratchLayout } = kernel.create(node, device);
+    return { run, scratch, scratchLayout, "line": describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)) };
 }
 
 // The step of a unit that passes its input through: its result is the input's memory.

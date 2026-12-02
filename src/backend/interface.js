@@ -38,8 +38,10 @@ export const INTERFACE_VERSION = 1;
 // submit(), which sends that work and resolves when it is done, and maxBindings, the buffers one
 // kernel may take (fused groups are split to it). Optional: storageDType(dtype), the dtype its
 // buffers hold a dtype's values in; compiled(), which resolves once the kernels' code made so far
-// is compiled; and inPlace: false where a kernel cannot write the memory it reads (WebGL), so
-// that assignments are not made in place (core/runtime/executable/in-place.js).
+// is compiled; inPlace: false where a kernel cannot write the memory it reads (WebGL), so
+// that assignments are not made in place (core/runtime/executable/in-place.js); and, where its
+// memory is typed (WebGL), allocate(bytes, layout), which makes a kernel's scratch memory in the
+// layout its KernelInstance asks for (scratchLayout).
 //
 // What kernels see of a device is in KernelInstance (src/types/backend.d.ts), by backend.
 

@@ -79,8 +79,8 @@ src/
                            device/ (WebGlDevice, with textures.js, programs.js, draws.js, reads.js, waiting.js);
                            glsl/ (dialect.js: GLSL ES 3.00 and 1.00, texels.js, functions.js, numbers.js, values.js
                            and rounding.js: values of every dtype, indexing.js, elementwise.js: the emitter);
-                           shaders/ (products.js, shape.js, conv.js, kernel-gradient.js, reduce-split.js, gather.js,
-                           groups.js and normalize.js: composite ops); kernels/ (index.js registers every kernel,
+                           shaders/ (products.js, shape.js, conv.js, packed.js, kernel-gradient.js, reduce-split.js,
+                           gather.js, groups.js and normalize.js: composite ops); kernels/ (index.js registers every kernel,
                            helpers.js: kernels of one draw or several)
         gpu/               what every GPU backend can share: formats.js (how narrow floats and codebooks round)
         remote/            index.js (the "remote" backend: a device that stands for another instance's

@@ -146,6 +146,15 @@ Timing single ops at `mnist-cnn`'s shapes showed where `"webgl2"` lost most agai
 - **`"webgl"` takes 2 to 4 times as long as `"webgl2"`**, and four times the memory with float textures; bytes take the memory of `"webgl2"` and, on large models, longer again (decoding and encoding every value).
 - **The convolutions** are what is left between `"webgl2"` and `"webgpu"` on `mnist-cnn`: direct, a pixel per result, against WebGPU's tiles in shared memory, which WebGL does not have. Four values per texel (open question 1) is the next thing to measure there.
 
+**Four values per texel, 2026-12-02.** Tried for the convolutions (`shaders/packed.js`): a first draw packs the image and the kernel into a texture of the kernel's own, four of the channels the sum runs over in each texel (RGBA32UI on `"webgl2"`, which a kernel now asks for with `scratchLayout`), and a second sums the `dot()` of texel pairs, a fetch per four values instead of one per value. Alone, at `mnist-cnn`'s shapes on `"webgl2"` (each time with the few milliseconds it takes to make the inputs): the second layer's convolution 24.5 → 17.9 ms, its input gradient 35.6 → 17.3 ms, a 64-channel layer 17.6 → 15.0 ms; the results within 2e-6 of the interpreter's. In a training step, the median of three passes:
+
+| Benchmark | `"webgl2"` | `"webgl"` | `"webgpu"` |
+| --- | ---: | ---: | ---: |
+| `mnist-cnn`, direct | 113 | 250 | 18.4 |
+| `mnist-cnn`, packed | 88.5 | 241 | 17.8 |
+
+So `"webgl2"` trains `mnist-cnn` 21% faster, and `"webgl"`, whose time goes elsewhere (float textures four times as large, more draws), 4%. Kernel selection takes the packed kernels where the sum runs over 8 channels or more, so not for a first layer of one channel, nor on bytes. `"webgl2"` is now 1.4 to 5 times slower than `"webgpu"`. Packing the kernel gradient (a sum over positions, which would pack four output channels a pixel and so need a packed result) was not tried.
+
 ## Testing
 
 WebGL exists only in browsers, so the cases are in `tests/webgl-cases/`, which uses nothing of Node, as `tests/webgpu-cases/` does, and shares its checks. `tests/browser.test.js` runs them in Chromium through Playwright on the GPU and on SwiftShader, each case on `"webgl2"` and on `"webgl"`. Where Playwright's own Chromium is not installed (as on the machine this was written on), it falls back to Microsoft Edge, so the browser tests run wherever one of them is; CI installs Chromium. In Node, a test checks that both backends say they are not available there, and that `addResource()` says why.
@@ -172,7 +181,11 @@ Made on 2026-12-01, for step 2:
 7. **WebGL 1 without float rendering is supported**, by packing float32 values into bytes.
 8. **Composite ops get WebGPU's kernels but attention's**, which stays a decomposition.
 
+Made on 2026-12-02, from the benchmarks:
+
+9. **Convolutions pack four values per texel in a texture of their own**, rather than every texture holding four: the device's memory stays one value per texel, and only the kernels that gain pack.
+
 ## Open questions
 
-1. Whether four values per texel (RGBA) pays for the products, as TensorFlow.js found. Not tried: the benchmarks show the convolutions as what is left to win on WebGL, which is where to try it.
+1. Whether four values per texel (RGBA) pays for the products, as TensorFlow.js found. For the convolutions, yes ([Benchmarks](#benchmarks)): a fifth less time a step of `mnist-cnn` on `"webgl2"`. Not tried for `matmul` and the kernel gradient.
 2. Whether a `WebGlDevice` should take an existing context from the application (a canvas it draws on), as WebGPU's `device` option is meant to.

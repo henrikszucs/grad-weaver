@@ -100,10 +100,13 @@ export class WebGlDevice {
         return count * bytesPerValue(this.target.texels);
     }
 
-    // A texture of byteLength / byteLength(dtype, 1) values (see textures.js).
-    allocate(byteLength) {
+    // A texture of byteLength / byteLength(dtype, 1) values (see textures.js). `layout`:
+    // { packed: true } for a kernel's scratch memory of four values per texel (on
+    // "webgl2" RGBA32UI; WebGL 1's float textures hold four already), `count` then its texels.
+    allocate(byteLength, layout = {}) {
         this.#requireAlive();
-        const { version, texels, maxTextureSize } = this.target;
+        const { version, maxTextureSize } = this.target;
+        const texels = layout.packed && this.target.texels === "words" ? "words4" : this.target.texels;
         const count = Math.ceil(byteLength / bytesPerValue(texels));
         const { width, height } = textureLayout(count, maxTextureSize);
         if (height > maxTextureSize || (version === 1 && count > LARGEST_WEBGL1)) {

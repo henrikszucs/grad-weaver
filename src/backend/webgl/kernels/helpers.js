@@ -14,7 +14,8 @@ export const VERSIONS = { "webgl2": 2, "webgl": 1 };
  * `build(node, target)` returns { passes: [{ source, inputs, output }], scratch }: each pass reads
  * the textures named in `inputs` (indices of the node's inputs, or "scratch") as its samplers
  * input0, input1, ..., and draws into `output`, "result" or "scratch"; `scratch` is how many
- * float32 values the kernel's own texture holds, which the plan allocates (0: none).
+ * float32 values the kernel's own texture holds, which the plan allocates (0: none), or, with
+ * `packed: true`, how many texels of four float32 values (scratchLayout { packed: true }).
  * - dtypes: the dtypes it handles (default: every dtype whose result the backend calculates
  *           exactly, supports() in dtypes.js)
  * - cost:   its cost estimate for a node, for kernel selection
@@ -29,7 +30,7 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
             if (sizeOf(node.output.shape) === 0) {
                 return { "run": () => undefined };
             }
-            const { passes, scratch } = build(node, device.target);
+            const { passes, scratch, packed = false } = build(node, device.target);
             const prepared = passes.map((pass) => ({ ...pass, "program": device.program(pass.source, pass.inputs.length) }));
             return {
                 "run": (inputs, output, own) => {
@@ -38,7 +39,8 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
                         device.draw(program, read.map(textureOf), [written === "scratch" ? own : output.data]);
                     }
                 },
-                "scratch": scratch > 0 ? device.byteLength("float32", scratch) : 0
+                "scratch": packed ? 16 * scratch : device.byteLength("float32", scratch),
+                ...(packed ? { "scratchLayout": { "packed": true } } : {})
             };
         }
     };
