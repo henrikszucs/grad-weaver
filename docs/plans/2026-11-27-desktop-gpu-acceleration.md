@@ -81,7 +81,7 @@ Extend `ResourceOptions` and add a way to remove a resource:
 export interface ResourceOptions {
     id?: string;
     backend: string;                    // "auto" | "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "rocm" | "directx" | "vulkan" | "metal" | "remote"
-    device?: number | string;           // GPU index or adapter name
+    device?: number | string | object;  // GPU index or adapter name, or the application's own device (done/2026-12-02-applications-own-devices.md)
     options?: Record<string, unknown>;  // backend-specific settings
 }
 export function removeResource(id: string): Promise<void>;

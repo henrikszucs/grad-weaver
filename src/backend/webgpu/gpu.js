@@ -40,8 +40,8 @@ export function findGPU(dawn = []) {
 }
 
 // The name of an adapter: its `device` (Dawn's: "nvidia-geforce-gtx-1660-ti"), or what else its
-// info says, where the runtime gives no `device` (browsers).
-function nameOf({ vendor, architecture, device, description }) {
+// info says, where the runtime gives no `device` (browsers). Also a GPUDevice's, by its adapterInfo.
+export function nameOf({ vendor, architecture, device, description }) {
     return device || [description, vendor, architecture].filter(Boolean).join(" ") || "GPU";
 }
 

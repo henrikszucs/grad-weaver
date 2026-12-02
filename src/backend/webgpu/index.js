@@ -9,7 +9,7 @@
 import "../../ops/definitions/index.js";
 import "../js/index.js";
 import { WebGpuDevice } from "./device/index.js";
-import { adapterFor, findGPU, listAdapters } from "./gpu.js";
+import { adapterFor, findGPU, listAdapters, nameOf } from "./gpu.js";
 import "./kernels/index.js";
 
 // Optional WebGPU features the backend uses when the adapter has them. "shader-f16" lets the
@@ -36,14 +36,23 @@ export default {
     },
     /**
      * - device:  the GPU: an index into listDevices(), or a name (gpu.js); default: the
-     *            high-performance one
+     *            high-performance one. Or the application's own GPUDevice, with the features and
+     *            limits it was made with, which the device computes on and leaves open
      * - options: { features }: the optional WebGPU features to use, of those the backend knows
-     *            ("shader-f16"). Default: each one the adapter has.
+     *            ("shader-f16"). Default: each one the adapter (or the GPUDevice) has.
      */
     async createDevice({ resource, device, options = {} }) {
         const wanted = options?.features ?? OPTIONAL_FEATURES;
         if (!Array.isArray(wanted) || wanted.some((feature) => !OPTIONAL_FEATURES.includes(feature))) {
             throw new TypeError(`The "features" option of the "webgpu" backend must be an array of: ${OPTIONAL_FEATURES.join(", ")}.`);
+        }
+        if (device !== null && typeof device === "object") {
+            // Told apart by what it has, not by instanceof, which fails across realms.
+            if (typeof device.createBuffer !== "function" || typeof device.queue !== "object" || device.queue === null) {
+                throw new TypeError("The \"device\" option of the \"webgpu\" backend is the index or the name of a GPU (gw.backend.listDevices(\"webgpu\")), or the application's GPUDevice.");
+            }
+            const name = device.adapterInfo ? nameOf(device.adapterInfo) : "GPU";
+            return new WebGpuDevice(resource, device, wanted.filter((feature) => device.features.has(feature)), name, { "own": false });
         }
         const { adapter, name } = await adapterFor(device);
         const features = wanted.filter((feature) => adapter.features.has(feature));

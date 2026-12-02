@@ -23,8 +23,7 @@ export class Pipelines {
     get(source) {
         let handle = this.#handles.get(source);
         if (!handle) {
-            this.#scopes.open();
-            const module = this.#gpu.createShaderModule({ "code": source });
+            const module = this.#scopes.run(() => this.#gpu.createShaderModule({ "code": source }));
             handle = { "pipeline": null, "error": null };
             const compiling = this.#gpu.createComputePipelineAsync({ "layout": "auto", "compute": { module, "entryPoint": "main" } }).then((pipeline) => {
                 handle.pipeline = pipeline;

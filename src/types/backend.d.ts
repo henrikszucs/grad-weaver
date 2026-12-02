@@ -33,10 +33,13 @@ export namespace backend {
          * GPU's power preference, which a browser may ignore (on Windows the system chooses a
          * browser's GPU). The CPU backends take no `device`.
          *
-         * Or the application's own device (`ApplicationDevice`), which the resource computes in
-         * rather than open one, and leaves open when it is removed: a WebGL 2 context for
-         * "webgl2", a WebGL 1 context for "webgl", or a canvas, whose context of that version it
-         * takes (or opens there). The device decides the backend: name it rather than "auto".
+         * Or the application's own device (`ApplicationDevice`), which the resource computes on
+         * rather than open one, and leaves open when it is removed: a GPUDevice for "webgpu"
+         * (with the features and limits the application made it with: WebGPU's defaults
+         * suffice), a WebGL 2 context for "webgl2", a WebGL 1 context for "webgl", or a canvas,
+         * whose context of that version it takes (or opens there). The device decides the
+         * backend: name it rather than "auto". On a GPUDevice, the resource's error scopes are
+         * pushed and popped around each of its calls, so the application's errors stay its own.
          * WebGL's state belongs to the context: the resource sets what its work relies on before
          * each draw, upload and read, and leaves its own objects bound, so the application sets
          * its own state again before it draws (three.js: `renderer.resetState()`). WebGL's errors
@@ -69,10 +72,12 @@ export namespace backend {
 
     /**
      * An application's own GPU device (`ResourceOptions.device`), described by what GradWeaver
-     * uses of it, so that no DOM types are needed: a WebGL context (`WebGL2RenderingContext`,
-     * `WebGLRenderingContext`) or a canvas (`HTMLCanvasElement`, `OffscreenCanvas`).
+     * uses of it, so that no DOM or WebGPU types are needed: a `GPUDevice`, a WebGL context
+     * (`WebGL2RenderingContext`, `WebGLRenderingContext`) or a canvas (`HTMLCanvasElement`,
+     * `OffscreenCanvas`).
      */
     export type ApplicationDevice =
+        | { queue: object; createBuffer(descriptor: any): any }
         | { drawArrays(mode: number, first: number, count: number): void; getParameter(name: number): any }
         | { getContext(contextId: string, options?: any): any };
 

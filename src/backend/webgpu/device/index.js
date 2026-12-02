@@ -1,7 +1,8 @@
 // The device of the "webgpu" backend: one GPUDevice, with the memory, transfers, pipelines and
 // dispatches that executables use. Kernels only queue work: it is recorded (commands.js) until
 // submit() sends it, checks it for errors (error-scopes.js) and resolves the reads queued since
-// the last submit. buffers.js converts values on their way into buffers and back.
+// the last submit. buffers.js converts values on their way into buffers and back. The GPUDevice
+// is the device's own, or the application's (the `device` option), which it leaves open.
 
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
@@ -32,6 +33,8 @@ export class WebGpuDevice {
     target;
     #resource;
     #gpu;
+    // True where the GPUDevice is the device's own, to destroy with it.
+    #own;
     // buffer -> its size, for gw.memory()
     #buffers = new Map();
     #destroyed = false;
@@ -46,9 +49,10 @@ export class WebGpuDevice {
     // Size -> staging buffers for reads, mapped and unmapped again, kept for the next reads.
     #staging = new Map();
 
-    constructor(resource, gpu, features, name = "GPU") {
+    constructor(resource, gpu, features, name = "GPU", { own = true } = {}) {
         this.#resource = resource;
         this.#gpu = gpu;
+        this.#own = own;
         this.name = name;
         this.features = new Set(features);
         this.target = Object.freeze({
@@ -62,7 +66,7 @@ export class WebGpuDevice {
             }
         });
         this.#commands = new Commands(gpu);
-        this.#scopes = new ErrorScopes(gpu, resource);
+        this.#scopes = new ErrorScopes(gpu, resource, !own);
         this.#pipelines = new Pipelines(gpu, this.#scopes, resource);
     }
 
@@ -97,8 +101,7 @@ export class WebGpuDevice {
         if (size > this.#gpu.limits.maxBufferSize || size > this.#gpu.limits.maxStorageBufferBindingSize) {
             throw new OutOfMemoryError(this.#resource, byteLength);
         }
-        this.#scopes.open();
-        const buffer = this.#gpu.createBuffer({ size, "usage": USAGE_STORAGE | USAGE_COPY_SRC | USAGE_COPY_DST });
+        const buffer = this.#scopes.run(() => this.#gpu.createBuffer({ size, "usage": USAGE_STORAGE | USAGE_COPY_SRC | USAGE_COPY_DST }));
         this.#buffers.set(buffer, size);
         trackBytes(this.#resource, size);
         return buffer;
@@ -122,9 +125,10 @@ export class WebGpuDevice {
             return;
         }
         const data = bytesToWrite(values, dtype, this.target);
-        this.#commands.flush();
-        this.#scopes.open();
-        this.#gpu.queue.writeBuffer(buffer, 0, data.buffer, data.byteOffset, data.byteLength);
+        this.#scopes.run(() => {
+            this.#commands.flush();
+            this.#gpu.queue.writeBuffer(buffer, 0, data.buffer, data.byteOffset, data.byteLength);
+        });
     }
 
     // Queues a read of `count` elements of a dtype. Resolves to them, in the dtype's typed
@@ -132,7 +136,7 @@ export class WebGpuDevice {
     read(buffer, dtype, count) {
         this.#requireAlive();
         const size = paddedSize(count * layoutOf(dtype, this.target).bytes);
-        const staging = this.#staging.get(size)?.pop() ?? this.#gpu.createBuffer({ size, "usage": USAGE_MAP_READ | USAGE_COPY_DST });
+        const staging = this.#staging.get(size)?.pop() ?? this.#scopes.run(() => this.#gpu.createBuffer({ size, "usage": USAGE_MAP_READ | USAGE_COPY_DST }));
         this.#commands.endPass();
         this.#scopes.open();
         this.#commands.encoder().copyBufferToBuffer(buffer, 0, staging, 0, size);
@@ -160,10 +164,10 @@ export class WebGpuDevice {
     }
 
     bindGroup(handle, buffers) {
-        return this.#gpu.createBindGroup({
+        return this.#scopes.run(() => this.#gpu.createBindGroup({
             "layout": this.#pipelines.of(handle).getBindGroupLayout(0),
             "entries": buffers.map((buffer, binding) => ({ binding, "resource": { buffer } }))
-        });
+        }));
     }
 
     // Queues a run of a pipeline (a handle from pipeline()) over a grid of workgroups.
@@ -183,7 +187,7 @@ export class WebGpuDevice {
      */
     async submit() {
         this.#requireAlive();
-        this.#commands.flush();
+        this.#scopes.run(() => this.#commands.flush());
         const reads = this.#reads;
         this.#reads = [];
         const checked = this.#scopes.close();
@@ -230,7 +234,9 @@ export class WebGpuDevice {
         this.#staging.clear();
         this.#pipelines.clear();
         this.#commands.discard();
-        this.#gpu.destroy();
+        if (this.#own) {
+            this.#gpu.destroy();
+        }
     }
 
     #requireAlive() {

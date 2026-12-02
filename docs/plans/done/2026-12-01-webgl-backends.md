@@ -188,4 +188,4 @@ Made on 2026-12-02, from the benchmarks:
 ## Open questions
 
 1. Whether four values per texel (RGBA) pays for the products, as TensorFlow.js found. For the convolutions, yes ([Benchmarks](#benchmarks)): a fifth less time a step of `mnist-cnn` on `"webgl2"`. For the kernel gradient too, with a packed result: [WebGL speed](2026-12-02-webgl-speed.md), and for `matmul` and `dense`.
-2. Whether a `WebGlDevice` should take an existing context from the application (a canvas it draws on), as WebGPU's `device` option is meant to.
+2. Whether a `WebGlDevice` should take an existing context from the application (a canvas it draws on), as WebGPU's `device` option is meant to. Yes, and `"webgpu"` a `GPUDevice`: [An application's own GPU device](2026-12-02-applications-own-devices.md).

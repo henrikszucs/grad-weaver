@@ -1,5 +1,5 @@
 // The state of a WebGL context that a device's work relies on, and its vertex array
-// (docs/plans/2026-12-02-applications-own-devices.md). Draws need no blending, depth, stencil or
+// (docs/plans/done/2026-12-02-applications-own-devices.md). Draws need no blending, depth, stencil or
 // scissor test, face culling or rasterizer discard, every color channel written, no sampler
 // object on the units they read (WebGL 2: its filtering would leave an integer texture incomplete),
 // and a vertex array of the device's own: none of the application's attributes, which may point
