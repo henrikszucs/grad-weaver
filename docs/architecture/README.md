@@ -77,7 +77,7 @@ src/
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions);
                            device/ (WebGlDevice, with textures.js, programs.js, draws.js, reads.js, waiting.js,
-                           scratch.js: kernels' shared textures);
+                           scratch.js: kernels' shared textures, state.js: the context's state its work needs);
                            glsl/ (dialect.js: GLSL ES 3.00 and 1.00, texels.js, functions.js, numbers.js, values.js
                            and rounding.js: values of every dtype, indexing.js, elementwise.js: the emitter);
                            shaders/ (products.js, products-packed.js, products-blocked.js, shape.js, conv.js, packed.js,

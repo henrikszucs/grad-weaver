@@ -3,7 +3,8 @@
 // shader into its output textures, a pixel per result element (programs.js, draws.js). Draws run
 // in the order they are made; submit() checks the context for errors and resolves the reads asked
 // for since the last one (reads.js). A draw cannot read the texture it writes, so the device
-// makes no assignment in place (`inPlace`).
+// makes no assignment in place (`inPlace`). The context is the device's own, or the application's
+// (the `device` option), whose state it sets before its work (state.js) and which it leaves open.
 
 import { getDType } from "../../../core/dtype/index.js";
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
@@ -12,9 +13,10 @@ import { closeContext } from "../context.js";
 import { computeDTypeOf, fromTexels, layoutOf, toTexels } from "../dtypes.js";
 import { Glsl } from "../glsl/dialect.js";
 import { Draws } from "./draws.js";
-import { CORNERS, Programs } from "./programs.js";
+import { Programs } from "./programs.js";
 import { Reads } from "./reads.js";
 import { shareScratch } from "./scratch.js";
+import { ContextState } from "./state.js";
 import { bytesPerValue, createTexture, texelData, textureLayout, uploadTexels } from "./textures.js";
 
 // GLSL ES 1.00 holds indices in floats, exact below 2^24: no tensor of "webgl" is larger.
@@ -45,7 +47,7 @@ export class WebGlDevice {
     #programs;
     #draws;
     #reads;
-    #corners = null;
+    #state;
     // "count width" -> the program that copies that many values from a texture of that width.
     #copies = new Map();
 
@@ -64,15 +66,12 @@ export class WebGlDevice {
         this.#programs = new Programs(gl, version, extensions.KHR_parallel_shader_compile ?? null);
         this.#reads = new Reads(gl, version, texels);
         this.#draws = new Draws(gl, version, extensions.WEBGL_draw_buffers ?? null);
-        if (version === 1) {
-            this.#corners = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.#corners);
-            gl.bufferData(gl.ARRAY_BUFFER, CORNERS, gl.STATIC_DRAW);
-            gl.enableVertexAttribArray(0);
-            gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-        }
-        context.canvas.addEventListener?.("webglcontextlost", (event) => {
-            event.preventDefault();
+        this.#state = new ContextState(gl, version, extensions, !context.own);
+        // Whether a lost context is restored is the application's decision, in its context.
+        context.canvas?.addEventListener?.("webglcontextlost", (event) => {
+            if (context.own) {
+                event.preventDefault();
+            }
             if (!this.#destroyed) {
                 this.#lost = "the WebGL context was lost";
             }
@@ -145,6 +144,7 @@ export class WebGlDevice {
         this.#requireAlive();
         if (values.length > 0) {
             const { texels } = this.target;
+            this.#state.uploads();
             uploadTexels(this.#gl, texels, buffer, texelData(toTexels(values, dtype, texels), texels), values.length);
         }
     }
@@ -156,6 +156,7 @@ export class WebGlDevice {
         if (count === 0) {
             return Promise.resolve(new (getDType(dtype).array)(0));
         }
+        this.#state.reads();
         return this.#reads.start(buffer, count).then((values) => fromTexels(values, dtype, this.target.texels));
     }
 
@@ -192,6 +193,7 @@ export class WebGlDevice {
     draw(handle, inputs, outputs) {
         this.#requireAlive();
         this.#programs.use(handle);
+        this.#state.draws(inputs.length);
         this.#draws.draw(inputs, outputs);
     }
 
@@ -209,7 +211,7 @@ export class WebGlDevice {
         if (status !== gl.NO_ERROR) {
             const failure = status === gl.OUT_OF_MEMORY
                 ? new OutOfMemoryError(this.#resource, allocated)
-                : new Error(`WebGL reported error 0x${status.toString(16)} for work of resource "${this.#resource}".`);
+                : new Error(`WebGL reported error 0x${status.toString(16)} for work of resource "${this.#resource}"${this.#context.own ? "" : ", in the application's context: the error may be the application's"}.`);
             this.#reads.fail(failure);
             throw failure;
         }
@@ -231,10 +233,10 @@ export class WebGlDevice {
         this.#reads.clear();
         this.#programs.clear();
         this.#draws.clear();
-        if (this.#corners !== null) {
-            this.#gl.deleteBuffer(this.#corners);
+        this.#state.clear();
+        if (this.#context.own) {
+            closeContext(this.#gl);
         }
-        closeContext(this.#gl);
     }
 
     #requireAlive() {

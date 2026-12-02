@@ -56,12 +56,17 @@ async function autoBackend() {
  * - id:      generated if not provided
  * - backend: "js", "wasm", "webgpu", "webgl2", "webgl", "remote" (another instance's resource,
  *            with options { channel, resource }), or "auto" for the fastest local one available
+ * - device:  the GPU (an index or a name, backend/devices.js), or the application's own: a
+ *            GPUDevice, a WebGL context or a canvas, which decides the backend
  * - options: per backend ("js" and "wasm": { threads }; "webgpu": { features })
  */
 export async function addResource(options = {}) {
-    const { id, backend } = options;
+    const { id, backend, device } = options;
     if (typeof backend !== "string") {
         throw new TypeError("addResource() needs a \"backend\", e.g. \"js\" or \"auto\".");
+    }
+    if (backend === "auto" && device !== null && typeof device === "object") {
+        throw new TypeError("An application's own device decides the backend: name it rather than \"auto\" (\"webgpu\" for a GPUDevice, \"webgl2\" or \"webgl\" for a WebGL 2 or WebGL 1 context or its canvas).");
     }
     // Only the backend that was asked for is tried: trying a GPU backend loads its runtime.
     let chosen = backend;
@@ -91,7 +96,7 @@ export async function addResource(options = {}) {
     const record = { "id": resolved, "backend": chosen, "device": null };
     resources.set(resolved, record);
     try {
-        record.device = await BACKENDS.get(chosen).createDevice({ "resource": resolved, "device": options.device, "options": options.options });
+        record.device = await BACKENDS.get(chosen).createDevice({ "resource": resolved, device, "options": options.options });
     } catch (error) {
         resources.delete(resolved);
         throw error;

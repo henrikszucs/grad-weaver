@@ -88,6 +88,7 @@ In a browser (after `npm run build`; it loads the samples in Node and serves the
 ```sh
 node tests/bench/browser.mjs                              # every benchmark on webgl2, webgl, webgl:bytes, webgpu, wasm
 node tests/bench/browser.mjs mnist --backend webgl2,wasm  # only these benchmarks and backends
+node tests/bench/browser.mjs --backend webgl2,webgl2:shared   # also in a context made as an application makes its own
 node tests/bench/browser.mjs --steps 50 --runs 3          # fewer steps, more timed passes
 node tests/bench/browser.mjs --swiftshader                # WebGL and WebGPU drawn on the CPU
 node tests/bench/browser.mjs --json results.json          # also writes the results

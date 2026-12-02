@@ -32,8 +32,18 @@ export namespace backend {
          * Dawn sees. Default: the high-performance GPU. WebGL asks its context for the chosen
          * GPU's power preference, which a browser may ignore (on Windows the system chooses a
          * browser's GPU). The CPU backends take no `device`.
+         *
+         * Or the application's own device (`ApplicationDevice`), which the resource computes in
+         * rather than open one, and leaves open when it is removed: a WebGL 2 context for
+         * "webgl2", a WebGL 1 context for "webgl", or a canvas, whose context of that version it
+         * takes (or opens there). The device decides the backend: name it rather than "auto".
+         * WebGL's state belongs to the context: the resource sets what its work relies on before
+         * each draw, upload and read, and leaves its own objects bound, so the application sets
+         * its own state again before it draws (three.js: `renderer.resetState()`). WebGL's errors
+         * are the context's too: one the application leaves pending fails the resource's next
+         * step.
          */
-        device?: number | string;
+        device?: number | string | ApplicationDevice;
         /**
          * Backend-specific settings. For "remote": `{ channel, resource }`, a `Channel` to the
          * other instance and the id of a resource it offers there (`offerResources`); addResource()
@@ -56,6 +66,15 @@ export namespace backend {
          */
         options?: Record<string, unknown>;
     }
+
+    /**
+     * An application's own GPU device (`ResourceOptions.device`), described by what GradWeaver
+     * uses of it, so that no DOM types are needed: a WebGL context (`WebGL2RenderingContext`,
+     * `WebGLRenderingContext`) or a canvas (`HTMLCanvasElement`, `OffscreenCanvas`).
+     */
+    export type ApplicationDevice =
+        | { drawArrays(mode: number, first: number, count: number): void; getParameter(name: number): any }
+        | { getContext(contextId: string, options?: any): any };
 
     export interface ResourceInfo {
         id: string;

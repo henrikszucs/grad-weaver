@@ -1,8 +1,9 @@
 // The test cases of the "webgl2" and "webgl" backends, which run only in a browser
 // (tests/browser-webgl.test.js, with Playwright, page browser/webgl.html): they import only from
 // src/ and use nothing of Node (nor `using` declarations). Each case is { name, run(devices) },
-// run on each configuration (CONFIGURATIONS), where `devices` is { device, single, backend }: two
-// devices of the backend, the second drawing one output at a time. They share the checks of the WebGPU cases
+// run on each configuration (CONFIGURATIONS), where `devices` is { device, single, backend, options }:
+// two devices of the backend, the second drawing one output at a time, and the configuration's
+// options. They share the checks of the WebGPU cases
 // (webgpu-cases/checks.js). New cases go into the file of their group.
 
 import { webgl, webgl2 } from "../../src/backend/webgl/index.js";
@@ -10,9 +11,10 @@ import { cases as composite } from "./composite.js";
 import { cases as dtypes } from "./dtypes.js";
 import { cases as kernels } from "./kernels.js";
 import { cases as packed } from "./packed.js";
+import { cases as shared } from "./shared.js";
 import { cases as training } from "./training.js";
 
-export const cases = [...kernels, ...composite, ...packed, ...dtypes, ...training];
+export const cases = [...kernels, ...composite, ...packed, ...dtypes, ...training, ...shared];
 
 // The backends the cases run on, by name.
 export const BACKENDS = { "webgl2": webgl2, "webgl": webgl };
@@ -38,6 +40,7 @@ export async function openDevices({ label, backend, options }) {
         device,
         single,
         backend,
+        options,
         close() {
             device.destroy();
             single.destroy();

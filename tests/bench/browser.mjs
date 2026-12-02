@@ -1,6 +1,7 @@
 // Measures how fast GradWeaver trains in a browser, on the backends a browser has: "webgl2",
 // "webgl" (also with its values packed into bytes, "webgl:bytes", as on WebGL 1 that cannot
-// render to float textures), "webgpu", "wasm" and "js". The models and samples are train.mjs's
+// render to float textures), "webgpu", "wasm" and "js"; on request, "webgl2:shared" and
+// "webgl:shared", in a context made as an application makes its own. The models and samples are train.mjs's
 // (workloads.mjs), timed the same way (gradweaver.mjs); the samples are loaded here and served to
 // a page (browser-page.mjs), which trains them in headless Chromium through Playwright, or else
 // Microsoft Edge, on the GPU.

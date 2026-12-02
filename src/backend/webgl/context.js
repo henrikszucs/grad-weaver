@@ -1,6 +1,7 @@
 // Finding WebGL and opening a context for a backend: WebGL 2 for "webgl2", WebGL 1 for "webgl", on
 // an OffscreenCanvas where the runtime has one (also in a worker), else on a canvas element of the
-// page. Node has neither, so there both backends say they are not available.
+// page; or taking the application's own (the `device` option). Node has neither, so there both
+// backends say they are not available.
 
 // What each version needs: float32 in fragment shaders (highp), which WebGL 1 does not promise,
 // and no extension (device/textures.js): WebGL 2's textures hold 32-bit words, which it renders
@@ -9,7 +10,7 @@
 // version uses where it has them:
 const VERSIONS = {
     "2": { "name": "webgl2", "extensions": ["KHR_parallel_shader_compile"] },
-    "1": { "name": "webgl", "extensions": ["OES_texture_float", "WEBGL_color_buffer_float", "KHR_parallel_shader_compile", "WEBGL_draw_buffers"] }
+    "1": { "name": "webgl", "extensions": ["OES_texture_float", "WEBGL_color_buffer_float", "KHR_parallel_shader_compile", "WEBGL_draw_buffers", "OES_vertex_array_object"] }
 };
 
 // The context only computes: nothing of it is shown. Its power preference is the resource's
@@ -43,24 +44,66 @@ export function closeContext(gl) {
 }
 
 /**
- * A context of a WebGL version (2 or 1) with what the backend needs, or null where there is none:
- * { gl, canvas, version, extensions, renderer, software, rendersFloats, limits: { maxTextureSize,
- * maxTextureUnits, maxDrawBuffers } }. `extensions` maps the name of each one it has of those the
- * backend uses to its object; `rendersFloats` is true where WebGL 1 renders to float textures.
+ * A context of a WebGL version (2 or 1) with what the backend needs, opened for it, or null where
+ * there is none: { gl, canvas, version, own, extensions, renderer, software, rendersFloats, limits:
+ * { maxTextureSize, maxTextureUnits, maxDrawBuffers } }. `own` is true (the context is the
+ * device's to close); `extensions` maps the name of each one it has of those the backend uses to
+ * its object; `rendersFloats` is true where WebGL 1 renders to float textures.
  */
 export function openContext(version, powerPreference = "high-performance") {
-    const { name, "extensions": wanted } = VERSIONS[version];
     let gl = null;
-    let canvas = null;
     try {
-        canvas = newCanvas();
-        gl = canvas?.getContext(name, { ...ATTRIBUTES, powerPreference }) ?? null;
+        gl = newCanvas()?.getContext(VERSIONS[version].name, { ...ATTRIBUTES, powerPreference }) ?? null;
     } catch {
         return null;
     }
     if (gl === null) {
         return null;
     }
+    const context = describe(gl, version, true);
+    if (context === null) {
+        closeContext(gl);
+    }
+    return context;
+}
+
+// The version of a WebGL context: 2 where it has vertex arrays, which WebGL 1 has only in an
+// extension. (Not by instanceof, which fails across realms.)
+const isContext = (object) => typeof object?.drawArrays === "function" && typeof object.getParameter === "function";
+const versionOf = (gl) => (typeof gl.createVertexArray === "function" ? 2 : 1);
+
+/**
+ * The application's own context for a backend (the `device` option), described as openContext()
+ * describes one, with `own` false: a WebGL context of the backend's version, or a canvas whose
+ * context of that version it takes, or opens there. Throws a TypeError for an object of another
+ * kind or version, an Error where the context lacks float32 in fragment shaders.
+ */
+export function applicationContext(object, version) {
+    const { name } = VERSIONS[version];
+    let gl = object;
+    if (typeof object?.getContext === "function") {
+        gl = object.getContext(name, ATTRIBUTES);
+        if (gl === null) {
+            throw new TypeError(`This canvas has a context other than WebGL ${version}: the "${name}" backend takes a canvas with a WebGL ${version} context, or none.`);
+        }
+    }
+    if (!isContext(gl)) {
+        throw new TypeError(`The "device" option of the "${name}" backend is the index or the name of a GPU (gw.backend.listDevices("${name}")), or the application's WebGL ${version} context or its canvas.`);
+    }
+    if (versionOf(gl) !== version) {
+        throw new TypeError(`This is a WebGL ${versionOf(gl)} context: it goes to the "${VERSIONS[versionOf(gl)].name}" backend, not "${name}".`);
+    }
+    const context = describe(gl, version, false);
+    if (context === null) {
+        throw new Error(`This WebGL ${version} context has no float32 in fragment shaders (highp), which the "${name}" backend needs.`);
+    }
+    return context;
+}
+
+// A context with what a backend of its version needs, described (see openContext()), or null
+// where its fragment shaders lack float32.
+function describe(gl, version, own) {
+    const { "extensions": wanted } = VERSIONS[version];
     const extensions = {};
     for (const extension of wanted) {
         const object = gl.getExtension(extension);
@@ -70,7 +113,6 @@ export function openContext(version, powerPreference = "high-performance") {
     }
     const high = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
     if (high === null || high.precision < 23) {
-        closeContext(gl);
         return null;
     }
     const info = gl.getExtension("WEBGL_debug_renderer_info");
@@ -84,8 +126,9 @@ export function openContext(version, powerPreference = "high-performance") {
     }
     return {
         gl,
-        canvas,
+        "canvas": gl.canvas ?? null,
         version,
+        own,
         extensions,
         renderer,
         "software": SOFTWARE.test(renderer),

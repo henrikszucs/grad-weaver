@@ -13,18 +13,23 @@ export const { cases, add } = caseList();
 const MODULES = { "webgl2": webgl2, "webgl": webgl };
 
 // Trains a model made by `layers()` on `resource` and returns its losses, an evaluation and the
-// model's predictions for the first samples.
-async function trainOn(resource, layers, samples, { shape, loss, epochs, batch }) {
+// model's predictions for the first samples. `between()` runs before each call on the model and
+// after each batch, as an application's drawing would.
+export async function trainOn(resource, layers, samples, { shape, loss, epochs, batch, between = () => {} }) {
     const { input, output } = layers();
+    between();
     const model = await gw.model.create({
         "inputs": [input], "outputs": [output], "resources": [resource],
         "losses": [loss()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
     });
     const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, shape), "y": new gw.data.Tensor(y, [y.length]) }), { batch });
     dataset.add(...samples);
-    const history = await model.fit(dataset, { epochs });
+    between();
+    const history = await model.fit(dataset, { epochs, "callbacks": { "onBatchEnd": () => between() } });
+    between();
     const evaluation = await model.evaluate(dataset);
     const probe = new gw.data.Tensor(samples.slice(0, 3).flatMap((sample) => sample.x), [3, ...shape]);
+    between();
     const predicted = await model.predict(probe);
     const predictions = Array.from(await predicted.data());
     [probe, predicted].forEach((tensor) => tensor.dispose());

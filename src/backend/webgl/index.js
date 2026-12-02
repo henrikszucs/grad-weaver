@@ -10,7 +10,7 @@ import { chooseDevice, noDeviceNamed } from "../devices.js";
 // these devices runs on the "js" backend's kernels.
 import "../../ops/definitions/index.js";
 import "../js/index.js";
-import { closeContext, listContexts, openContext, probeContext } from "./context.js";
+import { applicationContext, closeContext, listContexts, openContext, probeContext } from "./context.js";
 import { WebGlDevice } from "./device/index.js";
 import "./kernels/index.js";
 
@@ -29,7 +29,9 @@ function backendOf(name, version) {
         },
         /**
          * - device:  the GPU: an index into listDevices(), or a name, whose power preference the
-         *            context asks for (a request the browser may ignore); default: high-performance
+         *            context asks for (a request the browser may ignore); default: high-performance.
+         *            Or the application's own context of this version, or its canvas
+         *            (applicationContext()), which the device computes in and leaves open
          * - options: { drawBuffers }: the most outputs one draw writes (default: as many as the
          *            context can), which tests lower to cover WebGL 1 without WEBGL_draw_buffers;
          *            on "webgl" also { texels }: "floats" or "bytes", what a texel holds (default:
@@ -38,7 +40,8 @@ function backendOf(name, version) {
          */
         async createDevice({ resource, device, options = {} }) {
             let powerPreference = "high-performance";
-            if (device !== undefined) {
+            const given = device !== null && typeof device === "object";
+            if (device !== undefined && !given) {
                 const listed = listContexts(version);
                 const chosen = chooseDevice(listed, device, name);
                 if (chosen === null) {
@@ -55,12 +58,14 @@ function backendOf(name, version) {
                     ? `The options of the "${name}" backend are { drawBuffers, texels }: drawBuffers a whole number of at least 1, texels "floats" or "bytes".`
                     : `The options of the "${name}" backend are { drawBuffers }, a whole number of at least 1.`);
             }
-            const context = openContext(version, powerPreference);
+            const context = given ? applicationContext(device, version) : openContext(version, powerPreference);
             if (context === null) {
                 throw new Error(`WebGL ${version} with what the "${name}" backend needs is not available in this runtime.`);
             }
             if (texels === "floats" && !context.rendersFloats) {
-                closeContext(context.gl);
+                if (context.own) {
+                    closeContext(context.gl);
+                }
                 throw new Error(`This browser's WebGL 1 cannot render to float textures, so the "${name}" backend holds values in bytes: texels "floats" is not available.`);
             }
             const held = version === 2 ? "words" : (texels ?? (context.rendersFloats ? "floats" : "bytes"));
