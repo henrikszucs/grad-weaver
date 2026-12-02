@@ -118,6 +118,8 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
         }
     });
 
+    // The kernels' requests for scratch memory: { byteLength, layout, own }.
+    const scratchRequests = [];
     // The steps of the units, each in its phase and on its side.
     order.forEach((unit, position) => {
         const location = sides.locationOf(unit);
@@ -146,22 +148,37 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
                 // A host kernel's scratch memory, as host plans give it (host-plan.js).
                 steps.push(hostStep(run, inputs, records[output], scratch > 0 ? { "data": new Uint8Array(scratch) } : null));
             } else {
-                // Memory a device kernel asks for, of its own (partial sums, say): kept with
-                // the plan, which counts it, and handed to every run; in the layout it asks for,
-                // where the device's memory is typed (WebGL's textures).
-                let own = null;
+                // Memory a device kernel asks for, of its own (partial sums, say): allocated
+                // below, then handed to every run.
+                const own = { "buffer": null };
                 if (scratch > 0) {
-                    own = scratchLayout === undefined ? device.allocate(scratch) : device.allocate(scratch, scratchLayout);
-                    buffers.push(own);
-                    bytes += Math.ceil(scratch / 4) * 4;
+                    scratchRequests.push({ "byteLength": scratch, "layout": scratchLayout, own });
                 }
-                steps.push(() => run(inputs, records[output], own));
+                steps.push(() => run(inputs, records[output], own.buffer));
             }
             description.push(line);
         }
         devicePool.release(position);
         hostPool.release(position);
     });
+
+    // The kernels' scratch memory, kept with the plan, which counts it; in the layout each asks
+    // for, where the device's memory is typed (WebGL's textures). A device that shares it among
+    // kernels, which run one after another, says how (allocateScratch()); else a buffer each.
+    if (device.allocateScratch && scratchRequests.length > 0) {
+        const shared = device.allocateScratch(scratchRequests.map(({ byteLength, layout }) => ({ byteLength, layout })));
+        scratchRequests.forEach((request, k) => {
+            request.own.buffer = shared.buffers[k];
+        });
+        buffers.push(...shared.owned);
+        bytes += shared.bytes;
+    } else {
+        for (const { byteLength, layout, own } of scratchRequests) {
+            own.buffer = layout === undefined ? device.allocate(byteLength) : device.allocate(byteLength, layout);
+            buffers.push(own.buffer);
+            bytes += Math.ceil(byteLength / 4) * 4;
+        }
+    }
 
     const assignPhase = finishPhases(phases, deviceAssigns);
     const endsTurn = turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, "hostOnly": (index) => !device.canStore(values[index].dtype) });

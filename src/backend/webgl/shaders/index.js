@@ -11,5 +11,6 @@ export { conv2dKernelGradientPackedPasses, packedGradientPays } from "./kernel-g
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
 export { conv2dPackedPasses, conv2dTransposePackedPasses, packedPays } from "./packed.js";
 export { matmulShader, productSum, reduceShader } from "./products.js";
+export { matmulPackedPasses, matmulPackedPays } from "./products-packed.js";
 export { reduceSplitPasses, reduceSplitPays } from "./reduce-split.js";
 export { broadcastShader, concatShader, sliceShader, transposeShader } from "./shape.js";

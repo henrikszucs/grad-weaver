@@ -40,9 +40,11 @@ export const INTERFACE_VERSION = 1;
 // kernel may take (fused groups are split to it). Optional: storageDType(dtype), the dtype its
 // buffers hold a dtype's values in; compiled(), which resolves once the kernels' code made so far
 // is compiled; inPlace: false where a kernel cannot write the memory it reads (WebGL), so
-// that assignments are not made in place (core/runtime/executable/in-place.js); and, where its
+// that assignments are not made in place (core/runtime/executable/in-place.js); where its
 // memory is typed (WebGL), allocate(bytes, layout), which makes a kernel's scratch memory in the
-// layout its KernelInstance asks for (scratchLayout).
+// layout its KernelInstance asks for (scratchLayout); and allocateScratch(requests), which makes
+// the scratch memory of a plan's kernels at once ([{ byteLength, layout }] -> { buffers, owned,
+// bytes }), shared among them where it can be, since they run one after another (WebGL).
 //
 // What kernels see of a device is in KernelInstance (src/types/backend.d.ts), by backend.
 

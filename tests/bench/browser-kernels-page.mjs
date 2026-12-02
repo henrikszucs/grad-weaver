@@ -33,6 +33,9 @@ const CASES = [
     }),
     // The pooling of the first layer: windows of 2 x 2 as a reshape and a largest value.
     ["maxPooling 1", (ops, v) => ops.reduceMax(ops.reshape(v("x", [BATCH, 28, 28, 32]), [BATCH, 14, 2, 14, 2, 32]), [2, 4])],
+    // The bias gradients of the first convolution and of a shakespeare Dense layer: few long sums.
+    ["reduceSum [128, 28, 28, 32] to [32]", (ops, v) => ops.reduceSum(v("x", [BATCH, 28, 28, 32]), [0, 1, 2])],
+    ["reduceSum [4096, 64] to [64]", (ops, v) => ops.reduceSum(v("x", [4096, 64]), [0])],
     ["matmul [128, 3136] x [3136, 64]", (ops, v) => ops.matmul(v("a", [BATCH, 3136]), v("b", [3136, 64]))],
     ["matmul [3136, 128] x [128, 64]", (ops, v) => ops.matmul(v("a", [3136, BATCH]), v("b", [BATCH, 64]))],
     // shakespeare's: a batch of 64 windows of 64 characters, of width 64 (4 heads of 16), and its

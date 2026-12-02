@@ -76,10 +76,11 @@ src/
                            shaders/ (one file per family of ops); kernels/ (index.js registers every kernel)
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions);
-                           device/ (WebGlDevice, with textures.js, programs.js, draws.js, reads.js, waiting.js);
+                           device/ (WebGlDevice, with textures.js, programs.js, draws.js, reads.js, waiting.js,
+                           scratch.js: kernels' shared textures);
                            glsl/ (dialect.js: GLSL ES 3.00 and 1.00, texels.js, functions.js, numbers.js, values.js
                            and rounding.js: values of every dtype, indexing.js, elementwise.js: the emitter);
-                           shaders/ (products.js, shape.js, conv.js, packed.js, kernel-gradient.js,
+                           shaders/ (products.js, products-packed.js, shape.js, conv.js, packed.js, kernel-gradient.js,
                            kernel-gradient-packed.js, reduce-split.js, gather.js, groups.js and normalize.js: composite
                            ops); kernels/ (index.js registers every kernel, helpers.js: kernels of one draw or several)
         gpu/               what every GPU backend can share: formats.js (how narrow floats and codebooks round)

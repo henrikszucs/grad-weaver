@@ -10,9 +10,13 @@ import { sizeOf } from "../../../core/graph/shape.js";
 import { Glsl, inputsOf, maxOf, widen } from "../glsl/index.js";
 import { groupLayout, pass, scratchInput } from "./groups.js";
 
-// Elements a pixel of the first draw reduces, and the results below which splitting pays.
+// Elements a pixel of the first draw reduces at most, and the results below which splitting pays.
 const CHUNK = 1024;
 const FEW = 16384;
+
+// Elements a pixel of the first draw reduces: about the square root of a result's, so that the
+// first draw's loops and the second's are as long, and at least 32.
+const chunkOf = (size) => Math.min(CHUNK, Math.max(32, Math.ceil(Math.sqrt(size))));
 
 // True where the split kernel pays: few results, each of elements for several chunks.
 export function reduceSplitPays(node) {
@@ -28,7 +32,8 @@ export function reduceSplitPasses(node, target) {
     const partial = new Glsl(target);
     const groups = groupLayout(partial, x.shape, node.attrs.axes);
     const results = groups.groups;
-    const chunks = Math.ceil(groups.size / CHUNK);
+    const chunk = chunkOf(groups.size);
+    const chunks = Math.ceil(groups.size / chunk);
     const index = partial.index;
     const read = (element) => widen(partial, `input0_at(base + ${groups.element(element)})`, x.dtype, "float");
     const first = pass(partial, {
@@ -36,10 +41,10 @@ export function reduceSplitPasses(node, target) {
         "count": results * chunks,
         "body": [
             `${index} base = ${groups.base(partial.mod("i", results))};`,
-            partial.code`${index} start = ${partial.div("i", results)} * ${CHUNK};`,
+            partial.code`${index} start = ${partial.div("i", results)} * ${chunk};`,
             // The largest from the chunk's first element, which every chunk has.
             `float result = ${max ? read("start") : "0.0"};`,
-            `${partial.loop("j", CHUNK)} {`,
+            `${partial.loop("j", chunk)} {`,
             `    ${index} r = start + j;`,
             `    if (r < ${partial.literal(groups.size)}) {`,
             `        result = ${combine(partial, "result", read("r"))};`,

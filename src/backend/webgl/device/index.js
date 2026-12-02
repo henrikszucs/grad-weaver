@@ -14,6 +14,7 @@ import { Glsl } from "../glsl/dialect.js";
 import { Draws } from "./draws.js";
 import { CORNERS, Programs } from "./programs.js";
 import { Reads } from "./reads.js";
+import { shareScratch } from "./scratch.js";
 import { bytesPerValue, createTexture, texelData, textureLayout, uploadTexels } from "./textures.js";
 
 // GLSL ES 1.00 holds indices in floats, exact below 2^24: no tensor of "webgl" is larger.
@@ -105,14 +106,9 @@ export class WebGlDevice {
 
     // A texture of byteLength / byteLength(dtype, 1) values (see textures.js). `layout`:
     // { packed: true } for a kernel's scratch memory of four values per texel (on
-    // "webgl2" RGBA32UI; WebGL 1's float textures hold four already), `count` then its texels;
-    // { parts: [{ byteLength, packed }, ...] } for scratch memory of several textures, which one
-    // draw writes and the next reads: { parts }, a buffer each.
+    // "webgl2" RGBA32UI; WebGL 1's float textures hold four already), `count` then its texels.
     allocate(byteLength, layout = {}) {
         this.#requireAlive();
-        if (layout.parts) {
-            return { "parts": layout.parts.map((part) => this.allocate(part.byteLength, part)) };
-        }
         const { version, maxTextureSize } = this.target;
         const texels = layout.packed && this.target.texels === "words" ? "words4" : this.target.texels;
         const count = Math.ceil(byteLength / bytesPerValue(texels));
@@ -128,11 +124,13 @@ export class WebGlDevice {
         return buffer;
     }
 
+    // The scratch memory of a plan's kernels, shared among them (scratch.js): `requests`
+    // [{ byteLength, layout }], layout as allocate() takes it or { parts: [...] } for several.
+    allocateScratch(requests) {
+        return shareScratch(requests, this.target, (byteLength, layout) => this.allocate(byteLength, layout));
+    }
+
     free(buffer) {
-        if (buffer.parts) {
-            buffer.parts.forEach((part) => this.free(part));
-            return;
-        }
         const bytes = this.#buffers.get(buffer);
         if (bytes !== undefined) {
             this.#buffers.delete(buffer);

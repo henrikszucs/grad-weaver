@@ -1,16 +1,17 @@
 // The WebGL backends in Node, which has no WebGL: both say they are not available, and "auto"
-// passes over them. What does not need a GPU is tested here: the texture layout, the division
-// that GLSL ES 1.00 shaders make in float arithmetic, and that the shaders of each dialect use
-// only what it has. The cases that run them are in webgl-cases/, in a browser
+// passes over them. What does not need a GPU is tested here: the texture layout, how kernels
+// share their scratch textures, the division that GLSL ES 1.00 shaders make in float arithmetic,
+// and that the shaders of each dialect use only what it has. The cases that run them are in webgl-cases/, in a browser
 // (browser-webgl.test.js).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
 import { webgl, webgl2 } from "../src/backend/webgl/index.js";
+import { shareScratch } from "../src/backend/webgl/device/scratch.js";
 import { textureLayout } from "../src/backend/webgl/device/textures.js";
 import { elementwiseShaders } from "../src/backend/webgl/glsl/index.js";
-import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
+import { broadcastShader, concatShader, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
 import { Random } from "../src/core/random.js";
 
 test("in Node, neither WebGL backend is available, and addResource() says so", async () => {
@@ -42,6 +43,42 @@ test("a texture holds every value in rows of a power-of-two width, as square as 
             assert.ok(width >= Math.min(maxTextureSize, Math.sqrt(count)) && height <= Math.max(1, 2 * width) + 1, `${width} x ${height} for ${count}`);
         }
     }
+});
+
+test("kernels share scratch textures of a kind and width (\"webgl2\") or size (\"webgl\"), as large as the largest, a kernel's parts apart", () => {
+    // allocate() as a device's: a texture of byteLength's values, whose layout textureLayout() gives.
+    const made = [];
+    const allocateOn = (texels) => (byteLength, layout) => {
+        const kind = layout.packed && texels === "words" ? "words4" : texels;
+        const buffer = { kind, "count": byteLength / (kind === "words" ? 4 : 16), ...textureLayout(byteLength / (kind === "words" ? 4 : 16), 16384) };
+        made.push(buffer);
+        return buffer;
+    };
+    // Words: 300 and 1,000 values have width 32; 5,000 width 128; two packed parts of 300 texels.
+    const requests = [
+        { "byteLength": 4 * 300 },
+        { "byteLength": 4 * 1000 },
+        { "byteLength": 4 * 5000 },
+        { "byteLength": 4 * 1000, "layout": { "parts": [{ "byteLength": 16 * 300, "packed": true }, { "byteLength": 16 * 300, "packed": true }, { "byteLength": 4 * 900 }] } }
+    ];
+    const shared = shareScratch(requests, { "version": 2, "texels": "words", "maxTextureSize": 16384 }, allocateOn("words"));
+    const [small, large, wide, { parts }] = shared.buffers;
+    assert.equal(small, large);
+    assert.deepEqual([small.kind, small.count, small.width, small.height], ["words", 1000, 32, 32]);
+    assert.deepEqual([wide.count, wide.width], [5000, 128]);
+    assert.equal(parts.length, 3);
+    assert.notEqual(parts[0], parts[1]);
+    assert.deepEqual(parts.map((part) => part.kind), ["words4", "words4", "words"]);
+    assert.equal(parts[2], small);
+    assert.deepEqual(shared.owned, made);
+    assert.equal(shared.bytes, 4 * 1000 + 4 * 5000 + 2 * 16 * 300);
+    // GLSL ES 1.00 finds a texel by the height too: 300 values (32 x 10) and 1,000 (32 x 32) do
+    // not share there.
+    made.length = 0;
+    // (A float texel takes 16 bytes.)
+    const one = shareScratch([{ "byteLength": 16 * 300 }, { "byteLength": 16 * 1000 }], { "version": 1, "texels": "floats", "maxTextureSize": 16384 }, allocateOn("floats"));
+    assert.notEqual(one.buffers[0], one.buffers[1]);
+    assert.deepEqual(one.buffers.map((buffer) => [buffer.width, buffer.height]), [[32, 10], [32, 32]]);
 });
 
 test("GLSL ES 1.00's idiv() is the exact quotient below 2^24, in float32 arithmetic", () => {
@@ -128,7 +165,11 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
             // Four values a texel: not on bytes, which hold one.
             const packed = [
                 conv2dPackedPasses(node("conv2d", [[2, 7, 6, 13], [3, 3, 13, 9]], [2, 4, 6, 9], conv), target),
-                conv2dTransposePackedPasses(node("conv2dTranspose", [[2, 4, 6, 9], [3, 3, 13, 9]], [2, 7, 6, 13], { ...conv, "size": [7, 6] }), target)
+                conv2dTransposePackedPasses(node("conv2dTranspose", [[2, 4, 6, 9], [3, 3, 13, 9]], [2, 7, 6, 13], { ...conv, "size": [7, 6] }), target),
+                conv2dKernelGradientPackedPasses(node("conv2dKernelGradient", [[2, 7, 6, 13], [2, 4, 6, 9]], [3, 3, 13, 9], { ...conv, "size": [3, 3] }), target, 100),
+                // Whole, and in chunks, with dense's bias and activation.
+                matmulPackedPasses(node("matmul", [[2, 3, 13], [2, 13, 4]], [2, 3, 4]), target),
+                matmulPackedPasses(node("dense", [[3, 70], [70, 4], [4]], [3, 4], { "activation": "relu" }), target)
             ];
             sources.push(...packed.flatMap(({ passes }) => passes.map((each) => each.source)));
         }

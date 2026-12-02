@@ -9,7 +9,7 @@ import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { broadcastShader, concatShader, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { broadcastShader, concatShader, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // The backends whose kernels these are.
@@ -95,6 +95,12 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     // A Dense or Conv2D layer as one op (ops/rewrites.js): the product with the bias and the
     // activation applied as each result is drawn. float32 only; elsewhere no rewrite happens.
     registerKernel({ "name": `${backend}.dense.direct`, ...shaderKernel(backend, "dense", matmulShader, { "dtypes": ["float32"] }) });
+    // The products with four values per texel, split into chunks where their results are few
+    // (shaders/products-packed.js): chosen over the direct kernels by cost where packing pays.
+    const productCost = (node, device) => (matmulPackedPays(node, device) ? 0.5 : 2);
+    for (const op of ["matmul", "dense"]) {
+        registerKernel({ "name": `${backend}.${op}.packed`, ...passesKernel(backend, op, matmulPackedPasses, { "dtypes": ["float32"], "cost": productCost }) });
+    }
     registerKernel({ "name": `${backend}.conv2dBias.direct`, ...shaderKernel(backend, "conv2dBias", conv2dShader, { "dtypes": ["float32"] }) });
 }
 
