@@ -22,6 +22,11 @@ try {
 // The engines, by Playwright's name.
 const ENGINES = { "chromium": "Chromium", "firefox": "Firefox", "webkit": "WebKit" };
 
+// How long a page may take to load its modules and start, in milliseconds: Playwright's default,
+// 30 seconds, is too short for Firefox while the other browser tests run beside it; each test has
+// a limit of its own.
+const LOADING = 10 * 60 * 1000;
+
 // Serves the repository's files on a free port of localhost.
 async function serve() {
     const server = http.createServer(async (request, response) => {
@@ -92,8 +97,8 @@ export async function runCases(context, file, args, describe, engine = "chromium
     const server = await serve();
     try {
         const page = await browser.newPage();
-        await page.goto(`${server.url}/tests/browser/${file}`);
-        await page.waitForFunction(() => window.outcome !== undefined);
+        await page.goto(`${server.url}/tests/browser/${file}`, { "timeout": LOADING });
+        await page.waitForFunction(() => window.outcome !== undefined, null, { "timeout": LOADING });
         const outcome = await page.evaluate(() => window.outcome);
         if (outcome.error) {
             throw new Error(outcome.error);
@@ -127,7 +132,7 @@ export async function checkPage(context, file, failure, engine = "chromium") {
     const server = await serve();
     try {
         const page = await browser.newPage();
-        await page.goto(`${server.url}/tests/browser/${file}`);
+        await page.goto(`${server.url}/tests/browser/${file}`, { "timeout": LOADING });
         const outcome = await page.evaluate(() => window.outcome);
         if (outcome.error) {
             throw new Error(outcome.error);
