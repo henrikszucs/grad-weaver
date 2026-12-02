@@ -3,6 +3,7 @@
 // pass over a dataset (pass.js): an epoch of training, or an evaluation. On several resources it
 // splits each step's batch among them (parallel.js). The Model (model.js) decides what runs when.
 
+import { checkFeeds } from "../core/runtime/step.js";
 import { Tensor, VALUES } from "../core/tensor.js";
 import { BATCHES } from "../data/dataset.js";
 import { LEARNING_RATE } from "./build/index.js";
@@ -180,11 +181,14 @@ export class Runner {
         };
         let running;
         try {
+            const feeds = batchFeeds(batch, this.#built.inputNames, this.#built.targetNames);
+            // Data that does not fit fails here, as the step starts, not later when it runs: on a
+            // device, a pass starts the next step without waiting for this one, and must not.
+            checkFeeds(this.#built.graph, feeds);
             if (this.#parallel) {
                 const update = training ? { "step": this.#step, "learningRate": this.#built.optimizer.learningRateAt(this.#step) } : null;
                 running = this.#parallel.step(step, batch, stores, update);
             } else {
-                const feeds = batchFeeds(batch, this.#built.inputNames, this.#built.targetNames);
                 if (training) {
                     learningRate = new Tensor([this.#built.optimizer.learningRateAt(this.#step)], [], { "dtype": "float64" });
                     feeds[LEARNING_RATE] = learningRate;

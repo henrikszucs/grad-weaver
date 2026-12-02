@@ -117,7 +117,16 @@ export class Executable {
      */
     run({ feeds = {}, variables = null } = {}) {
         if (!this.#sides.hostMemory) {
-            return inTurn(this.#device, (release) => this.#runOnDevice(feeds, variables, release));
+            // The feeds are checked now, not when the step's turn comes: a run that waits behind
+            // others on a slow device would otherwise fail only after a caller that started the
+            // next one meanwhile (fit() does, a batch ahead) had let that one train.
+            let checked;
+            try {
+                checked = this.#checkDeviceFeeds(feeds, variables);
+            } catch (error) {
+                return Promise.reject(error);
+            }
+            return inTurn(this.#device, (release) => this.#runOnDevice(checked, variables, release));
         }
         if (this.#device.asynchronous) {
             // Its steps wait for the device's threads asynchronously, so other runs could start
@@ -151,13 +160,19 @@ export class Executable {
         return runHostPlan(plan, this.#program, outside, variables, this.#device);
     }
 
-    // On a device with memory of its own, once the step's turn has come (see inTurn()), which
-    // the run may end early with release().
-    #runOnDevice(feeds, variables, release) {
+    // On a device with memory of its own, what a run is fed, checked before its turn: { fed,
+    // batch }, the data of each input (deviceFeeds()) and the batch size.
+    #checkDeviceFeeds(feeds, variables) {
         this.#requireLive();
         this.#requireInputs(feeds);
-        const fed = deviceFeeds(this.#program, feeds, variables);
-        const plan = this.#plans.prepare(batchSize(this.#graph, feeds));
+        return { "fed": deviceFeeds(this.#program, feeds, variables), "batch": batchSize(this.#graph, feeds) };
+    }
+
+    // On a device with memory of its own, once the step's turn has come (see inTurn()), which
+    // the run may end early with release().
+    #runOnDevice({ fed, batch }, variables, release) {
+        this.#requireLive();
+        const plan = this.#plans.prepare(batch);
         return runDevicePlan(plan, this.#program, fed, variables, this.#device, release);
     }
 

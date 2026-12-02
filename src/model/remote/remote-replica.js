@@ -10,6 +10,7 @@
 
 import { getResource } from "../../backend/registry.js";
 import { serializeGraph } from "../../core/graph/serialize.js";
+import { checkFeeds } from "../../core/runtime/step.js";
 import { VariableStore } from "../../core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../../core/tensor.js";
 import { notImplemented, ResourceLostError } from "../../errors.js";
@@ -149,8 +150,12 @@ export class RemoteReplica {
     }
 
     // As a local replica's run(): the step runs on the other instance; resolves to its results.
+    // The feeds are checked here first: steps follow each other without waiting (fit()), so a
+    // step whose data does not fit must fail before the next one is sent, not when the other
+    // instance gets to it.
     async run(name, { feeds = {}, variables }, randomStep) {
         this.requireResource();
+        checkFeeds(this.#built.graph, feeds);
         const { "feeds": named, step } = withRandomStep(this.#built.graph, feeds, randomStep);
         const inputs = Object.keys(named);
         const batch = this.#built.inputNames.map((input) => named[input]?.shape[0]).find((size) => size !== undefined) ?? 1;

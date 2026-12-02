@@ -97,6 +97,21 @@ export function feedValue(node, tensor) {
     return { "data": tensor[VALUES], "shape": tensor.shape, "dtype": dtype };
 }
 
+/**
+ * Checks what is fed against the graph's inputs, as a run would, without running: each tensor fed
+ * to an input of the graph must fit it (feedValue()), and their batch sizes must agree
+ * (batchSize()). Throws the error the run would. For a run elsewhere (another instance's
+ * resource), so that data that does not fit fails before the run is sent.
+ */
+export function checkFeeds(graph, feeds) {
+    for (const [name, symbolic] of graph.inputs) {
+        if (feeds[name] !== undefined) {
+            feedValue(symbolic.node, feeds[name]);
+        }
+    }
+    batchSize(graph, feeds);
+}
+
 // The variable store of a step that reads or assigns variable `name`: throws if none was given.
 export function requireVariables(variables, name) {
     if (!variables) {

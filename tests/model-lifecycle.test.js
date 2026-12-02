@@ -363,6 +363,39 @@ test("evaluate and predict change neither the weights nor the optimizer", async 
     await model.dispose();
 });
 
+// On a device with memory of its own (here another instance's resource, over a channel in this
+// process), fit() starts a step before the one before it has run. A batch whose data does not
+// fit must still stop it before a later batch trains: where its step found out only when it ran,
+// the step after it, started meanwhile, trained (on a GPU, under load; on a remote resource,
+// always).
+test("a batch whose data does not fit stops fit() before a later batch trains, also where steps follow each other", async () => {
+    const ends = [];
+    ends.push(new gw.backend.Channel({ "send": (bytes) => setImmediate(() => ends[1].receive(bytes)) }));
+    ends.push(new gw.backend.Channel({ "send": (bytes) => setImmediate(() => ends[0].receive(bytes)) }));
+    const offered = await gw.backend.addResource({ "backend": CPU.name });
+    gw.backend.offerResources(ends[1], { "resources": [offered] });
+    const remote = await gw.backend.addResource({ "backend": "remote", "options": { "channel": ends[0], "resource": offered } });
+    // 8 batches of 4; in the fourth, x has two values instead of one.
+    const samples = line(32).map((sample, index) => (Math.floor(index / 4) === 3 ? { ...sample, "x": [...sample.x, 0] } : sample));
+    const trained = async (data) => {
+        const input = new Input({ "shape": [1] });
+        const output = new Dense({ "units": 1, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
+        const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.05 }), "resources": [remote] });
+        const failure = await model.fit(arrayDataset(data, { "batch": 4 }), { "epochs": 1 }).then(() => null, (error) => error);
+        const prediction = await predictOne(model);
+        await model.dispose();
+        return { failure, prediction };
+    };
+    try {
+        const stopped = await trained(samples);
+        assert.match(String(stopped.failure?.message), /Model input/);
+        assert.equal(stopped.prediction, (await trained(samples.slice(0, 12))).prediction);
+    } finally {
+        await gw.backend.removeResource(remote);
+        await gw.backend.removeResource(offered);
+    }
+});
+
 // --- Memory -----------------------------------------------------------------------------------
 
 test("device memory stays bounded over many batch sizes, and all of it comes back", async () => {
