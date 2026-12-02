@@ -120,16 +120,16 @@ One operation-level test suite, using `node:test`, runs against every available 
 
 WebGL is two backends of their own: the fast fallbacks for browsers and devices without WebGPU. Like every backend, they support training.
 
-- **`"webgl2"` targets WebGL 2**, with no extension: its textures hold 32-bit words (R32UI), which WebGL 2 renders to ([the WebGL plan](2026-12-01-webgl-backends.md) chose this over float textures, which need `EXT_color_buffer_float`).
+- **`"webgl2"` targets WebGL 2**, with no extension: its textures hold 32-bit words (R32UI), which WebGL 2 renders to ([the WebGL plan](done/2026-12-01-webgl-backends.md) chose this over float textures, which need `EXT_color_buffer_float`).
 - **`"webgl"` targets WebGL 1**, for the older devices (phones above all) that have no WebGL 2: float textures (`OES_texture_float`), rendered to where `WEBGL_color_buffer_float` allows it; where it does not, results are packed into the bytes of ordinary textures, which is slower. GLSL ES 1.00 has no integer textures and no loops of a length known only when it runs, so kernels are generated for each shape. `isAvailable()` is false only without float32 in fragment shaders, and `"auto"` then takes `"wasm"` or `"js"`.
 - **Shared code:** both backends live in one folder and share most of it: the texture layout, the GLSL emitter (with a dialect for each version) and the hand-tuned kernels.
 - **Kernels** are fragment shaders (GLSL ES 3.00 for `"webgl2"`, 1.00 for `"webgl"`): a tensor is a texture, and a kernel draws its output texture, computing one output element per pixel. Most come from the kernel generator through a GLSL emitter; `matmul` and convolution are hand-tuned.
-- **Dtypes:** computes in `float32`; integer and bool tensors use integer textures on `"webgl2"`, and are held as floats on `"webgl"`, which has none (exact up to 2^24; wider integers run on the host). Narrow dtypes are storage-only, as the [conversion rules](2026-11-27-core-architecture.md#data-types) allow.
+- **Dtypes:** integers and bools are 32-bit words on `"webgl2"`, calculated as integers, and floats on `"webgl"`, which has no integers (exact up to 2^24; int32 and uint32 run on the host). Narrow dtypes are held widened and rounded as the host rounds them, as the [conversion rules](2026-11-27-core-architecture.md#data-types) allow.
 - **Limits to design around:** no compute shaders and no shared memory, so tiled kernels do not apply; texture size limits, so large tensors are folded into 2D; reading results back is slow, so it happens only where the user asks for data.
 
 **Done when:** the README example trains with `"backend": "webgl2"` in a browser with WebGPU disabled, and with `"backend": "webgl"` in one with WebGL 2 disabled too, and the conformance suite passes on both.
 
-**Status (2026-12-01):** designed in [2026-12-01-webgl-backends.md](2026-12-01-webgl-backends.md), whose step 1 is implemented: both backends run float32 on the GPU (the other dtypes on the host), the README model trains on each as on the CPU, and their cases pass in Edge on a GPU and on SwiftShader. Step 2 adds the other dtypes and measures speed.
+**Status (2026-12-02):** done, as designed in [2026-12-01-webgl-backends.md](done/2026-12-01-webgl-backends.md): both backends run every dtype they can hold on the GPU, train the same models as every other backend, and pass their cases in Edge on a GPU and on SwiftShader, `"webgl"` also where it packs values into bytes. On a laptop's integrated GPU, `"webgl2"` trains 1.4 to 6 times slower than `"webgpu"` and up to 8 times faster than `"wasm"` on one thread; `"webgl"` 2 to 4 times slower than `"webgl2"`.
 
 ## Phase 2: WebGPU on the desktop
 

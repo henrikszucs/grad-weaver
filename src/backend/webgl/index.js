@@ -1,9 +1,9 @@
 // The "webgl2" and "webgl" backends: the GPU through WebGL 2 and WebGL 1, for browsers without
 // WebGPU (Phase 1b of docs/plans/2026-11-27-desktop-gpu-acceleration.md, designed in
-// docs/plans/2026-12-01-webgl-backends.md). Both are made here from one description and share the
-// rest of this folder: the context (context.js), the device (device/), the shaders in GLSL ES 3.00
-// and 1.00 (glsl/, shaders/) and the kernels (kernels/). What runs on the GPU and what on the host
-// is decided by core/compiler/placement.js.
+// docs/plans/done/2026-12-01-webgl-backends.md). Both are made here from one description and
+// share the rest of this folder: the context (context.js), the device (device/), the shaders in
+// GLSL ES 3.00 and 1.00 (glsl/, shaders/) and the kernels (kernels/). What runs on the GPU and
+// what on the host is decided by core/compiler/placement.js.
 
 import { notImplemented } from "../../errors.js";
 // The ops must exist before kernels can be registered for them, and the host work of a step on

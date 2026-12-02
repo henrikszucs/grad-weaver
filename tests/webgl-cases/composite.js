@@ -1,8 +1,8 @@
 // WebGL cases: the kernels of composite ops (softmax, logSoftmax, variance, normalize,
 // normalizeGrad, reduceMaxGrad: shaders/groups.js and normalize.js) and of a layer as one op
-// (dense, conv2dBias), against the interpreter, on every configuration; and the ops lowered to
-// their decompositions where the kernels do not take the dtype (float16) or there is none
-// (attention).
+// (dense, conv2dBias), split kernel gradients and reductions, against the interpreter, on every
+// configuration; and the ops lowered to their decompositions where the kernels do not take the
+// dtype (float16) or there is none (attention).
 
 import { BATCH } from "../../src/core/graph/batch.js";
 import { Random } from "../../src/core/random.js";
@@ -96,4 +96,37 @@ add("a layer's ops run as one kernel (rewrite rules), as the ops they replace", 
             check(chosen.includes(fused) && !chosen.some((name) => name.startsWith(`${backend}.add`)), `${fused}: ${chosen.join(", ")}`);
         }
     }
+});
+
+add("a kernel gradient of few elements over many positions is split into chunks, as the direct kernel", async ({ device, backend }) => {
+    const random = new Random(21, "webgl kernel gradient");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 64, 32, 2]);
+    const g = ops.input("g", [BATCH, 32, 32, 3]);
+    const fetches = [ops.conv2dKernelGradient(x, g, [3, 3], [2, 1], "same")];
+    // 4 * 32 * 32 positions, in four chunks, and 3 * 3 * 2 * 3 kernel elements.
+    const feeds = { "x": [numbers(16384), [4, 64, 32, 2]], "g": [numbers(12288), [4, 32, 32, 3]] };
+    for (const kernel of ["split", "direct"]) {
+        const kernels = { "conv2dKernelGradient": `${backend}.conv2dKernelGradient.${kernel}` };
+        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, kernels });
+    }
+    const chosen = kernelsOf(device, graph, { fetches }, 4, {}, backend).nodes.map((node) => node.kernel);
+    check(chosen.includes(`${backend}.conv2dKernelGradient.split`), `the split kernel: ${chosen.join(", ")}`);
+});
+
+add("reductions of few long sums are split into chunks, as the direct kernel", async ({ device, backend }) => {
+    const random = new Random(23, "webgl split reductions");
+    const { graph, ops } = newGraph();
+    // 2 * 64 * 33 elements of each of 3 channels, in five chunks; and all of them, in thirteen.
+    // Computed on the device, as in a model (small results of values on the host stay there).
+    const x = ops.mul(ops.input("x", [BATCH, 64, 33, 3]), 1.5);
+    const fetches = [ops.reduceSum(x, [0, 1, 2]), ops.reduceMean(x, [0, 1, 2], true), ops.reduceMax(x, [0, 1, 2]), ops.reduceSum(x)];
+    const feeds = { "x": [Array.from({ "length": 12672 }, () => random.normal()), [2, 64, 33, 3]] };
+    for (const kernel of ["split", "direct"]) {
+        const kernels = Object.fromEntries(["reduceSum", "reduceMean", "reduceMax"].map((op) => [op, `${backend}.${op}.${kernel}`]));
+        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, kernels });
+    }
+    const chosen = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.map((node) => node.kernel);
+    check(["reduceSum", "reduceMean", "reduceMax"].every((op) => chosen.includes(`${backend}.${op}.split`)), `the split kernels: ${chosen.join(", ")}`);
 });

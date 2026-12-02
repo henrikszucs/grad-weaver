@@ -3,6 +3,8 @@
 // compile side by side, and compiled() resolves when they are done, as WebGPU's pipelines do; a
 // program that did not compile is reported when it is first used.
 
+import { waitFor } from "./waiting.js";
+
 // One triangle that covers the whole output: (-1, -1), (3, -1) and (-1, 3). GLSL ES 3.00 makes
 // its corners from gl_VertexID; GLSL ES 1.00 reads them from a buffer (see WebGlDevice).
 const VERTEX = {
@@ -13,7 +15,8 @@ const VERTEX = {
 // The corners of the triangle, for GLSL ES 1.00, whose attribute `corner` is at location 0.
 export const CORNERS = new Float32Array([-1, -1, 3, -1, -1, 3]);
 
-// The time between two looks at whether programs have compiled, in milliseconds.
+// The time between two looks at whether programs have compiled, once a wait is long, in
+// milliseconds (waiting.js).
 const POLL = 1;
 
 export class Programs {
@@ -68,12 +71,10 @@ export class Programs {
             return;
         }
         const done = this.#parallel.COMPLETION_STATUS_KHR;
-        while (this.#pending.length > 0) {
+        await waitFor(() => {
             this.#pending = this.#pending.filter((handle) => this.#gl.isProgram(handle.program) && !this.#gl.getProgramParameter(handle.program, done));
-            if (this.#pending.length > 0) {
-                await new Promise((resolve) => setTimeout(resolve, POLL));
-            }
-        }
+            return this.#pending.length === 0;
+        }, () => null, POLL);
     }
 
     // Makes a program the current one; the first time, checks that it linked and points its

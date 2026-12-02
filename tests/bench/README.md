@@ -7,6 +7,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `train.mjs` (`npm run bench`) | GradWeaver's training speed on every backend this machine has |
 | `compare.mjs` (`npm run bench:compare`) | the same models trained in GradWeaver, PyTorch, TensorFlow and TensorFlow.js |
 | `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
+| `browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
 
 ## The benchmarks
 
@@ -80,9 +81,19 @@ npm run bench:compare -- --baseline baselines/<file>      # shows each result's 
 
 The CPU is slow for the larger models: single-threaded JavaScript (GradWeaver's `"js"` backend and TensorFlow.js's CPU backend) takes seconds per step of `cifar10-cnn`. So measure the CPU with fewer steps, for example `--devices cpu --steps 30 --runs 1`.
 
+In a browser (after `npm run build`; it loads the samples in Node and serves them to the page, `browser.html`):
+
+```sh
+node tests/bench/browser.mjs                              # every benchmark on webgl2, webgl, webgl:bytes, webgpu, wasm
+node tests/bench/browser.mjs mnist --backend webgl2,wasm  # only these benchmarks and backends
+node tests/bench/browser.mjs --steps 50 --runs 3          # fewer steps, more timed passes
+node tests/bench/browser.mjs --swiftshader                # WebGL and WebGPU drawn on the CPU
+node tests/bench/browser.mjs --json results.json          # also writes the results
+```
+
 ## Baselines
 
-`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on, under Windows and in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
+`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on, under Windows and in WSL, and of `browser.mjs` on a laptop. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
 
 ```sh
 npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
@@ -166,3 +177,17 @@ PyTorch is within 4% of its speed on Windows on four models, 14 to 25% slower on
 GradWeaver's CPU backend is 2 to 5% slower than on Windows on every benchmark. It is 26 to 49 times slower than PyTorch on one thread, and 4 times on `california-housing`. PyTorch takes 10 threads by default here, 12 on Windows.
 
 The measurements after each step of the work on the CPU backends since these baselines (the register blocks, the threads, and the `"wasm"` backend's kernels one by one) are in [the WebAssembly plan](../../docs/plans/done/2026-11-30-webassembly-backend.md#benchmark-logs), with the baseline files they made.
+
+### In a browser, 2026-12-01
+
+`2026-12-01-browser-gpu-unsplit.json`, from `browser.mjs` on another machine: a laptop with an AMD Ryzen 7 3750H and its integrated Radeon Vega 10 graphics, Windows 11, headless Microsoft Edge 158 (WebGL through ANGLE on Direct3D 11), GradWeaver at commit `007534a`. 100 steps, one timed pass; milliseconds per training step; `"wasm"` on one thread. CIFAR was not downloaded there.
+
+| Benchmark | `"webgl2"` | `"webgl"` | `"webgl"`, bytes | `"webgpu"` | `"wasm"` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 9.84 | 20.6 | 20.9 | 5.55 | 29.2 |
+| `mnist-cnn` | 217 | — | — | 18.8 | 899 |
+| `fashion-mnist` | 7.05 | 13.1 | 14.0 | 2.65 | 13.9 |
+| `california-housing` | 4.39 | 4.26 | 5.16 | 2.39 | 0.85 |
+| `shakespeare` | 139 | 340 | 568 | 27.5 | 967 |
+
+It was made before the split kernels of reductions and kernel gradients (`"webgl2"` on `mnist-cnn` since: 113 ms), and before the benchmark measured on 256 test samples, which `"webgl"` now predicts in one batch. This laptop varies a lot from run to run; [the WebGL plan](../../docs/plans/done/2026-12-01-webgl-backends.md#benchmarks) has the measurements after those changes, and what they show.

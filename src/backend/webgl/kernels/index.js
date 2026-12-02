@@ -9,7 +9,7 @@ import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader, gatherShader, matmulShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradPasses, reduceShader, scatterAddShader, sliceShader, softmaxPasses, transposeShader, variancePasses } from "../shaders/index.js";
+import { broadcastShader, concatShader, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dShader, conv2dTransposeShader, gatherShader, matmulShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // The backends whose kernels these are.
@@ -69,6 +69,16 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     }
     for (const [op, [kind, build]] of Object.entries(COMPOSITE)) {
         registerKernel({ "name": `${backend}.${op}.${kind}`, ...passesKernel(backend, op, build, { "dtypes": ["float32"] }) });
+    }
+    // A convolution's kernel gradient of few elements over many positions, split into chunks
+    // (shaders/kernel-gradient.js): chosen over the direct kernel by cost where that pays.
+    registerKernel({
+        "name": `${backend}.conv2dKernelGradient.split`,
+        ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientSplitPasses, { "dtypes": ["float32"], "cost": (node) => (splitPays(node) ? 0.5 : 2) })
+    });
+    // Reductions of few long sums, split into chunks (shaders/reduce-split.js), the same way.
+    for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
+        registerKernel({ "name": `${backend}.${op}.split`, ...passesKernel(backend, op, reduceSplitPasses, { "dtypes": ["float32"], "cost": (node) => (reduceSplitPays(node) ? 0.5 : 2) }) });
     }
     // A Dense or Conv2D layer as one op (ops/rewrites.js): the product with the bias and the
     // activation applied as each result is drawn. float32 only; elsewhere no rewrite happens.

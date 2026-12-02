@@ -6,7 +6,7 @@ Guidance for AI coding agents (such as Claude Code) working in this repository, 
 
 GradWeaver (formerly "WebDL") is a hardware-independent neural network library: a Keras-like API whose layers emit hardware-neutral ops into a graph, compiled per device. Every milestone of the core plan (`docs/plans/2026-11-27-core-architecture.md`) is implemented; its **Status** line, and the README's "Backends and platforms" tables, are where the state of things is kept: update them, not copies of them.
 
-- Backends that exist: `"js"` (the CPU, the reference), `"wasm"` (the CPU in WebAssembly SIMD, bit for bit `"js"`'s), `"webgpu"`, `"webgl2"` and `"webgl"` (WebGL 2 and 1, in progress in `docs/plans/2026-12-01-webgl-backends.md`) and `"remote"` (another GradWeaver instance's resource). The others (`"cuda"`, `"rocm"`, `"directx"`, `"vulkan"`, `"metal"`) are planned in `docs/plans/2026-11-27-desktop-gpu-acceleration.md`; `isAvailable()` resolves to false for them and `addResource()` rejects.
+- Backends that exist: `"js"` (the CPU, the reference), `"wasm"` (the CPU in WebAssembly SIMD, bit for bit `"js"`'s), `"webgpu"`, `"webgl2"` and `"webgl"` (WebGL 2 and 1) and `"remote"` (another GradWeaver instance's resource). The others (`"cuda"`, `"rocm"`, `"directx"`, `"vulkan"`, `"metal"`) are planned in `docs/plans/2026-11-27-desktop-gpu-acceleration.md`; `isAvailable()` resolves to false for them and `addResource()` rejects.
 - Declared but not implemented, each throwing an error that says "is not implemented yet" (`notImplemented()` in `src/errors.js`): compile options other than `kernels`, `fusion`, `rewrites` and `fallback`; a `fallback` to a resource that is not `"js"`; the `device` option of a `"webgpu"` resource. Replace a stub when its feature lands. Also open: storage, compute and accumulation dtypes in the kernel declarations of plugins (milestone 4).
 
 The documents, and what each is for:
@@ -33,6 +33,7 @@ npm run lint        # eslint . (config: eslint.config.mjs); npm run lint -- --fi
 npm run bench       # builds first, then training speed per backend on the datasets (tests/bench/train.mjs)
 npm run bench:compare  # builds first, then the same models in GradWeaver, PyTorch, TensorFlow and TensorFlow.js; --devices gpu, --threads 8, --baseline <file>
 node tests/bench/kernels.mjs   # GPU time of single kernels at the shapes of cifar10-cnn; --kernels op=kernel compares variants
+node tests/bench/browser.mjs   # training speed in a browser (after npm run build): webgl2, webgl, webgl:bytes, webgpu, wasm
 npm run uninstall   # removes every file git does not track (node_modules, datasets, .venvs, ...); lists them and asks first; --yes, --dry-run
 ```
 

@@ -6,9 +6,7 @@
 // and reads at once.
 
 import { readFormatOf, valuesOf } from "./textures.js";
-
-// The time between two looks at whether a fence has passed, in milliseconds.
-const POLL = 1;
+import { waitFor } from "./waiting.js";
 
 export class Reads {
     #gl;
@@ -108,16 +106,11 @@ export class Reads {
     // Resolves once a fence has passed; rejects if the device is lost meanwhile.
     async #passed(sync, alive) {
         const gl = this.#gl;
-        for (;;) {
-            const status = gl.clientWaitSync(sync, 0, 0);
-            if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
-                return;
-            }
-            if (status === gl.WAIT_FAILED || !alive()) {
-                throw new Error("The WebGL context stopped while a read waited for it.");
-            }
-            await new Promise((resolve) => setTimeout(resolve, POLL));
-        }
+        let status = null;
+        await waitFor(() => {
+            status = gl.clientWaitSync(sync, 0, 0);
+            return status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED;
+        }, () => (status === gl.WAIT_FAILED || !alive() ? new Error("The WebGL context stopped while a read waited for it.") : null));
     }
 
     #release(read) {

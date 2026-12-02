@@ -17,12 +17,14 @@ export const VERSIONS = { "webgl2": 2, "webgl": 1 };
  * float32 values the kernel's own texture holds, which the plan allocates (0: none).
  * - dtypes: the dtypes it handles (default: every dtype whose result the backend calculates
  *           exactly, supports() in dtypes.js)
+ * - cost:   its cost estimate for a node, for kernel selection
  */
-export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(op, dtype, VERSIONS[backend]) } = {}) {
+export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(op, dtype, VERSIONS[backend]), cost } = {}) {
     return {
         op,
         backend,
         dtypes,
+        ...(cost ? { cost } : {}),
         "create": (node, device) => {
             if (sizeOf(node.output.shape) === 0) {
                 return { "run": () => undefined };

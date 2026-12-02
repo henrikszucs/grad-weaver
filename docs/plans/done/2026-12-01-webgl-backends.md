@@ -1,6 +1,6 @@
 # Plan: The WebGL backends
 
-**Status:** Phase 1b of [2026-11-27-desktop-gpu-acceleration.md](2026-11-27-desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends), which sketches the two backends; this plan designs them. Step 1 is implemented (2026-12-01): both backends run float32, and their cases pass in Edge on a GPU and on SwiftShader. Step 2 is in progress, in the parts listed under [Steps](#steps).
+**Status:** Phase 1b of [2026-11-27-desktop-gpu-acceleration.md](../2026-11-27-desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends), which sketches the two backends; this plan designs them. Implemented (2026-12-01 to 2026-12-02), both steps: both backends run every dtype they can hold, train the same models as every other backend, and pass their cases in Edge on a GPU and on SwiftShader, `"webgl"` also with its values packed into bytes; [Benchmarks](#benchmarks) has their speed.
 **Date:** 2026-12-01
 
 ## Goal
@@ -115,7 +115,36 @@ As on WebGPU: results agree with the interpreter within float32 precision, and t
    2. Every dtype (see [Dtypes](#dtypes)): the emitter's table for integers and bools (with `greater`, `select`, `cast` and `quantize`), rounding to narrow dtypes in GLSL, and `gather`, `scatterAdd` and `randomUniform` (Philox in 32-bit integers) on `"webgl2"`. Done (2026-12-01): the casts, rounding and quantization are bit for bit the host's on both backends, on the GPU and on SwiftShader.
    3. [Packing into bytes](#packing-into-bytes) on WebGL 1 without float rendering (`isAvailable()` is false there in step 1). Done (2026-12-01): every case passes on bytes, on the GPU and on SwiftShader, and values keep their bits through memory.
    4. Kernels for the composite ops, as WebGPU's but attention: `softmax`, `logSoftmax`, `variance`, `normalize`, `normalizeGrad` and `reduceMaxGrad`, and the `dense` and `conv2dBias` rewrites (the product, the bias and the activation in one draw). Done (2026-12-01): without shared memory, a kernel that needs a statistic of each row or group draws it into a texture of its own first (a pixel per group), then the result (a pixel per element). Compiling takes 100 to 300 ms a program on ANGLE over Direct3D 11, more for long loops with large bodies (the tests' shapes are kept small for it); part 5 measures what that costs a model.
-   5. Benchmarks against `"wasm"` and `"webgpu"`; the README's tables and the GPU plan's Phase 1b marked done.
+   5. Benchmarks against `"wasm"` and `"webgpu"`; the README's tables and the GPU plan's Phase 1b marked done. Done (2026-12-02): a benchmark of its own, `tests/bench/browser.mjs`, which trains `train.mjs`'s models in a browser; what it found is under [Benchmarks](#benchmarks), and it led to split kernels for reductions and the kernel gradient, and to waits without the timers' delay.
+
+## Benchmarks
+
+`tests/bench/browser.mjs` on a laptop: AMD Ryzen 7 3750H with Radeon Vega 10 graphics (integrated), Windows 11, headless Microsoft Edge 158, WebGL through ANGLE on Direct3D 11. 100 steps, the first 10 not timed; milliseconds per training step. `"wasm"` runs on one thread. CIFAR was not downloaded there.
+
+Before the split kernels, one timed pass (`tests/bench/baselines/2026-12-01-browser-gpu-unsplit.json`):
+
+| Benchmark | `"webgl2"` | `"webgl"` | `"webgl"`, bytes | `"webgpu"` | `"wasm"` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 9.84 | 20.6 | 20.9 | 5.55 | 29.2 |
+| `mnist-cnn` | 217 | — | — | 18.8 | 899 |
+| `fashion-mnist` | 7.05 | 13.1 | 14.0 | 2.65 | 13.9 |
+| `california-housing` | 4.39 | 4.26 | 5.16 | 2.39 | 0.85 |
+| `shakespeare` | 139 | 340 | 568 | 27.5 | 967 |
+
+(`"webgl"` trained `mnist-cnn` but could not predict the 2,000 test images in one batch: the first convolution's result has more values than a WebGL 1 tensor may, 2^24. The benchmark now measures on 256 test samples, which every backend predicts in one batch.)
+
+Timing single ops at `mnist-cnn`'s shapes showed where `"webgl2"` lost most against `"webgpu"`: reductions of few long sums (a convolution's bias gradient, 32 sums of 100,352 values: 55 against 5 ms) and the first convolution's kernel gradient (288 sums of 100,352 products: 58 against 7 ms), each a pixel per result, which leaves most of a GPU idle. They now have split kernels (`shaders/reduce-split.js`, `shaders/kernel-gradient.js`), chosen by cost where they pay, whose first draw adds up chunks of 1,024 elements with neighbouring pixels on neighbouring results (in the order of chunks first, the split was no faster: neighbouring pixels read memory 1,024 positions apart): 11 and 16 ms. Waits on fences and compiles also stopped using `setTimeout()`, which browsers delay by 4 ms once nested (`device/waiting.js`). After both, the median of three passes:
+
+| Benchmark | `"webgl2"` | `"webgl"` | `"webgl"`, bytes | `"webgpu"` | `"wasm"` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 3.84 | 16.3 | 12.2 | 2.71 | 11.6 |
+| `mnist-cnn` | 113 | 250 | 422 | 18.4 | — |
+
+(`mnist-cnn` on bytes and `"webgpu"` from a pass made after the split kernels and before the waits; the rest of that run was cut short.) This laptop varies a lot from run to run (`"wasm"` took 29 and 11.6 ms on `mnist` in two runs), so ratios within one run say more than the numbers do. They say:
+
+- **`"webgl2"` is 1.4 to 6 times slower than `"webgpu"`** (`mnist` 1.4×, `shakespeare` 5×, `mnist-cnn` 6×), and faster than `"wasm"` on one thread on every model but the smallest (`california-housing`, where a step is a few draws of almost nothing): 3× on `mnist`, 7× on `shakespeare`, 8× on `mnist-cnn`. So `"auto"` taking WebGL before `"wasm"` on hardware holds, but for the tiniest models.
+- **`"webgl"` takes 2 to 4 times as long as `"webgl2"`**, and four times the memory with float textures; bytes take the memory of `"webgl2"` and, on large models, longer again (decoding and encoding every value).
+- **The convolutions** are what is left between `"webgl2"` and `"webgpu"` on `mnist-cnn`: direct, a pixel per result, against WebGPU's tiles in shared memory, which WebGL does not have. Four values per texel (open question 1) is the next thing to measure there.
 
 ## Testing
 
@@ -124,7 +153,7 @@ WebGL exists only in browsers, so the cases are in `tests/webgl-cases/`, which u
 ## Risks
 
 - **Driver differences.** WebGL runs on many GPUs and drivers, some with poor float support; the tests run on one GPU and on SwiftShader. A device that misbehaves can be passed over by `isAvailable()` once it is known. One showed itself in step 2: ANGLE on Direct3D 11, on the AMD GPU, treats an `int` made from a `uint` (a texel's word) as unsigned wherever both appear, and shifts it right as a uint, so `(x << 24) >> 24` and `x > 0 && uint(x) > y` gave unsigned answers there and signed ones on SwiftShader. The GLSL works around it: no signed right shifts, and signs read from the bits as uints.
-- **Draw overhead** may make small models slower on WebGL than on `"wasm"`. `"auto"` prefers WebGL anyway where it has hardware; the benchmarks of step 2 show whether that holds.
+- **Draw overhead** may make small models slower on WebGL than on `"wasm"`. `"auto"` prefers WebGL anyway where it has hardware; the benchmarks of step 2 show whether that holds. They did, but for the smallest model ([Benchmarks](#benchmarks)).
 - **WebGL 1 on old phones** is the one place where `highp` floats in fragment shaders can be missing. `isAvailable()` is false there (`getShaderPrecisionFormat`).
 
 ## Decisions
@@ -145,5 +174,5 @@ Made on 2026-12-01, for step 2:
 
 ## Open questions
 
-1. Whether four values per texel (RGBA) pays for the products, as TensorFlow.js found, once step 2 measures.
+1. Whether four values per texel (RGBA) pays for the products, as TensorFlow.js found. Not tried: the benchmarks show the convolutions as what is left to win on WebGL, which is where to try it.
 2. Whether a `WebGlDevice` should take an existing context from the application (a canvas it draws on), as WebGPU's `device` option is meant to.
