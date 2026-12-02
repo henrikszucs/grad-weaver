@@ -1,21 +1,26 @@
 // What the browser tests share (browser*.test.js): a server of the repository on localhost, a
-// headless browser (Playwright's Chromium, or else Microsoft Edge), and opening a page of
-// tests/browser/ that runs cases or checks something. Each test file opens its own browser, so
+// headless browser of an engine (Chromium: Playwright's, or else Microsoft Edge; Firefox and
+// WebKit: Playwright's), opening a page of tests/browser/ that runs cases or checks something,
+// and the pages, which pageTest() registers as tests. Each test file opens its own browser, so
 // that the test runner runs them side by side.
 
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
+import { test } from "node:test";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".map": "application/json" };
 
-let chromium = null;
+let playwright = null;
 try {
-    ({ chromium } = await import("playwright"));
+    playwright = await import("playwright");
 } catch {
     // Not installed: the tests below are skipped.
 }
+
+// The engines, by Playwright's name.
+const ENGINES = { "chromium": "Chromium", "firefox": "Firefox", "webkit": "WebKit" };
 
 // Serves the repository's files on a free port of localhost.
 async function serve() {
@@ -43,17 +48,26 @@ async function serve() {
     return { "url": `http://localhost:${server.address().port}`, "close": () => server.close() };
 }
 
-// A headless browser with `args`: Playwright's Chromium, or else Microsoft Edge; or null, having
-// skipped the test, where neither starts.
-export async function launch(context, args = []) {
-    if (!chromium) {
+// A headless browser of an engine with `args` (Chromium's command line): for Chromium,
+// Playwright's, or else Microsoft Edge; for Firefox and WebKit, Playwright's. Null, having skipped
+// the test, where none starts.
+export async function launch(context, args = [], engine = "chromium") {
+    if (!playwright) {
         context.skip("Playwright is not installed");
         return null;
+    }
+    if (engine !== "chromium") {
+        try {
+            return await playwright[engine].launch({ "headless": true, args });
+        } catch (error) {
+            context.skip(`Playwright's ${ENGINES[engine]} does not start here; install it with "npx playwright install ${engine}" (${error.message.split("\n")[0]})`);
+            return null;
+        }
     }
     const failures = [];
     for (const channel of ["chromium", "msedge"]) {
         try {
-            const browser = await chromium.launch({ "headless": true, channel, args });
+            const browser = await playwright.chromium.launch({ "headless": true, channel, args });
             if (channel !== "chromium") {
                 context.diagnostic(`Playwright's Chromium does not start here; this runs in ${channel}`);
             }
@@ -70,8 +84,8 @@ export async function launch(context, args = []) {
  * Opens a page of tests/browser/ that runs cases and reads its window.outcome: { results, ... },
  * { skipped } or { error }. Each result becomes a subtest; `describe(outcome)` says what ran them.
  */
-export async function runCases(context, file, args, describe) {
-    const browser = await launch(context, args);
+export async function runCases(context, file, args, describe, engine = "chromium") {
+    const browser = await launch(context, args, engine);
     if (!browser) {
         return;
     }
@@ -105,8 +119,8 @@ export async function runCases(context, file, args, describe) {
 // Opens a page of tests/browser/ and reads its window.outcome: { ok, losses }, { skipped } or
 // { error }. Skips the test without a browser or the page's needs; fails it with `failure` where
 // the page's results disagree.
-export async function checkPage(context, file, failure) {
-    const browser = await launch(context);
+export async function checkPage(context, file, failure, engine = "chromium") {
+    const browser = await launch(context, [], engine);
     if (!browser) {
         return;
     }
@@ -130,4 +144,40 @@ export async function checkPage(context, file, failure) {
         await browser.close();
         server.close();
     }
+}
+
+// The pages of tests/browser/, each a test: the CPU backends (threads.html, remote.html), and the
+// cases of the GPU backends (webgpu.html, webgl.html), which say what they ran on.
+const PAGES = {
+    "threads": {
+        "name": "the CPU backends, \"js\" and \"wasm\", on one thread and several in a browser train alike",
+        "failure": "The backends or numbers of threads trained differently."
+    },
+    "remote": {
+        "name": "a page trains on a resource that a Web Worker offers, as on its own, in a browser",
+        "failure": "The worker's resource trained differently from the page's."
+    },
+    "webgpu": {
+        "name": "the WebGPU cases in a browser",
+        "describe": (outcome) => `adapter: ${outcome.adapter || "unknown"}; float16 stored in 16 bits: ${outcome.f16}`
+    },
+    "webgl": {
+        "name": "the WebGL cases in a browser, on \"webgl2\" and \"webgl\"",
+        "describe": (outcome) => `renderers: ${Object.entries(outcome.renderers).map(([backend, kind]) => `${backend} ${kind}`).join(", ")}`
+    }
+};
+
+/**
+ * Registers the test of a page (a key of PAGES: "threads", "remote", "webgpu", "webgl") in an
+ * engine ("chromium", "firefox", "webkit"), with Chromium's `args`; `label` (say "SwiftShader")
+ * follows its name, and the engine's name where it is not Chromium.
+ */
+export function pageTest(key, { label = null, engine = "chromium", args = [] } = {}) {
+    const page = PAGES[key];
+    const labels = [label, engine === "chromium" ? null : ENGINES[engine]].filter(Boolean);
+    const name = labels.length > 0 ? `${page.name} (${labels.join(", ")})` : page.name;
+    const file = `${key}.html`;
+    test(name, { "timeout": (page.describe ? 15 : 5) * 60 * 1000 }, (context) => (page.describe
+        ? runCases(context, file, args, page.describe, engine)
+        : checkPage(context, file, page.failure, engine)));
 }

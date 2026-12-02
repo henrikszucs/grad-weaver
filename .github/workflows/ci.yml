@@ -27,9 +27,10 @@ jobs:
             # Downloads the datasets that the cache did not have, and fails if one cannot be
             # downloaded, rather than letting its tests be skipped.
             - run: npm run dependency -- --datasets
-            # Chromium for tests/browser*.test.js. The runner has no GPU, but Chromium's software
-            # GPU (SwiftShader) runs the WebGPU cases there.
-            - run: npx playwright install --with-deps chromium
+            # The browsers of tests/browser*.test.js. The runner has no GPU, but Chromium's software
+            # GPU (SwiftShader) runs the WebGPU cases there; Firefox and WebKit run the CPU pages
+            # and the WebGL cases, drawn in software too.
+            - run: npx playwright install --with-deps chromium firefox webkit
             - run: npm run lint
             # PyTorch (CPU; the runner has no GPU) and safetensors for tests/pytorch.test.js, which
             # runs exported models in PyTorch: npm run dependency installs them into .venvs/pytorch/,

@@ -25,7 +25,7 @@ The documents, and what each is for:
 ```sh
 npm install         # the dev tools only (rollup, uglify-js, eslint, @stylistic/eslint-plugin, webgpu, playwright); not the datasets or Python
 npm run dependency  # the datasets that are missing (about 370 MB the first time) and the Python environments in .venvs/; --datasets, --python, names (mnist iris, pytorch), --cpu, --python-path <path>, --check
-npx playwright install chromium   # once: the browser that tests/browser*.test.js drive (else Edge; skipped without both)
+npx playwright install chromium firefox webkit   # once: the browsers tests/browser*.test.js drive (Chromium, else Edge; each skipped without its browser)
 npm run build       # node ./src/build.js: bundles and minifies src/index.js into dist/
 npm test            # builds first, then node --test "tests/**/*.test.js" (10 minutes at most per test)
 npm run test:wasm   # every test again with "wasm" as the CPU backend (preloads tests/on-wasm.js); does not build
@@ -86,7 +86,7 @@ npm run uninstall   # removes every file git does not track (node_modules, datas
 
 - Tests are native `node:test`, grouped by module, and import internals from `src/`. `tests/extensions.test.js` uses only the public package, as a plugin does.
 - **A fixed bug gets its test** in a `*-edge-cases.test.js` file or `tests/model-lifecycle.test.js`.
-- GPU cases go into the file of their group in `tests/webgpu-cases/`, which runs in Node (`tests/webgpu-*.test.js`, a file per group) and in a browser (`tests/browser-webgpu.test.js`), and WebGL cases into `tests/webgl-cases/`, which runs only in a browser: keep both free of `node:` imports and of `using` declarations. The browser tests use Playwright's Chromium, or else Microsoft Edge.
+- GPU cases go into the file of their group in `tests/webgpu-cases/`, which runs in Node (`tests/webgpu-*.test.js`, a file per group) and in a browser (`tests/browser-webgpu.test.js`), and WebGL cases into `tests/webgl-cases/`, which runs only in a browser: keep both free of `node:` imports and of `using` declarations. The browser tests use Playwright's Chromium, or else Microsoft Edge, and Playwright's Firefox and WebKit (`tests/browser-firefox.test.js`, `browser-webkit.test.js`: every page, through `pageTest()` of `tests/browser-pages.js`).
 - Shared helpers: `tests/helpers.js` (comparing with the interpreter, `assertSameValues`, `untilWorkersCompute`, `CPU`, `cpuKernel`), and `tests/models.js` for models (`waveSamples`, `arrayDataset`, `exportBytes`), free of Node so that the GPU cases use it too.
 - `npm run test:wasm` makes `"wasm"` the default CPU backend: a test that means "the CPU backend" names `CPU.name`, and one that names a product's, a convolution's, attention's, normalization's or a reduction's kernel uses `cpuKernel(op)` (`tests/helpers.js`). A test that wraps a device forwards what it does not override (a Proxy).
 - What a machine lacks is skipped, not failed: a GPU, Chromium, PyTorch, a dataset. Details in [docs/architecture/testing-and-tools.md](docs/architecture/testing-and-tools.md).

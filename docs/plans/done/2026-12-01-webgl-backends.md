@@ -1,6 +1,6 @@
 # Plan: The WebGL backends
 
-**Status:** Phase 1b of [2026-11-27-desktop-gpu-acceleration.md](../2026-11-27-desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends), which sketches the two backends; this plan designs them. Implemented (2026-12-01 to 2026-12-02), both steps: both backends run every dtype they can hold, train the same models as every other backend, and pass their cases in Edge on a GPU and on SwiftShader, `"webgl"` also with its values packed into bytes; [Benchmarks](#benchmarks) has their speed.
+**Status:** Phase 1b of [2026-11-27-desktop-gpu-acceleration.md](../2026-11-27-desktop-gpu-acceleration.md#phase-1b-webgl-fallback-backends), which sketches the two backends; this plan designs them. Implemented (2026-12-01 to 2026-12-02), both steps: both backends run every dtype they can hold, train the same models as every other backend, and pass their cases in Edge on a GPU and on SwiftShader, `"webgl"` also with its values packed into bytes, and (since 2026-12-02) in Firefox and WebKit; [Benchmarks](#benchmarks) has their speed.
 **Date:** 2026-12-01
 
 ## Goal
@@ -157,7 +157,7 @@ So `"webgl2"` trains `mnist-cnn` 21% faster, and `"webgl"`, whose time goes else
 
 ## Testing
 
-WebGL exists only in browsers, so the cases are in `tests/webgl-cases/`, which uses nothing of Node, as `tests/webgpu-cases/` does, and shares its checks. `tests/browser.test.js` runs them in Chromium through Playwright on the GPU and on SwiftShader, each case on `"webgl2"` and on `"webgl"`. Where Playwright's own Chromium is not installed (as on the machine this was written on), it falls back to Microsoft Edge, so the browser tests run wherever one of them is; CI installs Chromium. In Node, a test checks that both backends say they are not available there, and that `addResource()` says why.
+WebGL exists only in browsers, so the cases are in `tests/webgl-cases/`, which uses nothing of Node, as `tests/webgpu-cases/` does, and shares its checks. `tests/browser.test.js` runs them in Chromium through Playwright on the GPU and on SwiftShader, each case on `"webgl2"` and on `"webgl"`. Where Playwright's own Chromium is not installed (as on the machine this was written on), it falls back to Microsoft Edge, so the browser tests run wherever one of them is; CI installs Chromium. Since 2026-12-02 they also run in Playwright's Firefox 159 and WebKit 27.2 (`tests/browser-firefox.test.js`, `browser-webkit.test.js`), where every case passed at the first run, on the AMD GPU (Firefox's WebGL through ANGLE on Direct3D 11 too; WebKit names its renderer only "Apple GPU"); CI installs them as well. In Node, a test checks that both backends say they are not available there, and that `addResource()` says why.
 
 ## Risks
 
