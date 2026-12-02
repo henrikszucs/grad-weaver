@@ -8,6 +8,7 @@ import { registerKernel } from "../../src/backend/kernels.js";
 import { passesKernel } from "../../src/backend/webgl/kernels/helpers.js";
 import { conv2dKernelGradientBlockedPasses } from "../../src/backend/webgl/shaders/kernel-gradient-blocked.js";
 import { conv2dKernelGradientPackedPasses } from "../../src/backend/webgl/shaders/kernel-gradient-packed.js";
+import { matmulBlockedPasses } from "../../src/backend/webgl/shaders/products-blocked.js";
 import { matmulPackedPasses } from "../../src/backend/webgl/shaders/products-packed.js";
 import { BATCH } from "../../src/core/graph/batch.js";
 import { Random } from "../../src/core/random.js";
@@ -15,9 +16,10 @@ import { caseList, check, compare, kernelsOf, newGraph } from "../webgpu-cases/c
 
 export const { cases, add } = caseList();
 
-// The packed kernel gradient and products aiming at 1,000 pixels, and the blocked kernel gradient
-// at 300, for chunks at small shapes (the products' of 2 texels or fewer); never chosen unless
-// forced.
+// The packed kernel gradient and products and the blocked products aiming at 1,000 pixels, and the
+// blocked kernel gradient at 300, for chunks at small shapes (the products' of 2 texels or fewer);
+// never chosen unless forced.
+const fourOutputs = (node, device) => device.target.maxDrawBuffers >= 4;
 for (const backend of ["webgl2", "webgl"]) {
     registerKernel({
         "name": `${backend}.conv2dKernelGradient.packed-test`,
@@ -25,12 +27,16 @@ for (const backend of ["webgl2", "webgl"]) {
     });
     registerKernel({
         "name": `${backend}.conv2dKernelGradient.blocked-test`,
-        ...passesKernel(backend, "conv2dKernelGradient", (node, target) => conv2dKernelGradientBlockedPasses(node, target, 300), { "dtypes": ["float32"], "cost": () => 100, "supports": (node, device) => device.target.maxDrawBuffers >= 4 })
+        ...passesKernel(backend, "conv2dKernelGradient", (node, target) => conv2dKernelGradientBlockedPasses(node, target, 300), { "dtypes": ["float32"], "cost": () => 100, "supports": fourOutputs })
     });
     for (const op of ["matmul", "dense"]) {
         registerKernel({
             "name": `${backend}.${op}.packed-test`,
             ...passesKernel(backend, op, (node, target) => matmulPackedPasses(node, target, { "pixels": 1000, "least": 2 }), { "dtypes": ["float32"], "cost": () => 100 })
+        });
+        registerKernel({
+            "name": `${backend}.${op}.blocked-test`,
+            ...passesKernel(backend, op, (node, target) => matmulBlockedPasses(node, target, { "pixels": 1000, "least": 2 }), { "dtypes": ["float32"], "cost": () => 100, "supports": fourOutputs })
         });
     }
 }
@@ -58,14 +64,15 @@ add("kernel gradients with four values per texel and in blocks, as the direct ke
     check(chosen.length === 2 && chosen.every((name) => !packed || name === expected), `the kernels: ${chosen.join(", ")}`);
 });
 
-add("products with four values per texel, as the direct kernels: matmul, batched and not, and dense, whole and in chunks", async ({ device, backend }) => {
+add("products with four values per texel and in blocks, as the direct kernels: matmul, batched and not, and dense, whole and in chunks", async ({ device, single, backend }) => {
     const random = new Random(37, "webgl packed products");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal());
     const { graph, ops } = newGraph();
     // Inner dimensions of 13 (a part of a texel) and 40, whole; a weight's gradient of 6 x 13
     // results, each a sum over the batch's 2 x 37 rows, in two chunks of 10 and 9 texels; and
-    // every product in chunks of 2 texels or fewer where 1,000 pixels are aimed at. Each input is
-    // computed on the device first, as in a model.
+    // every product in chunks of 2 texels or fewer where 1,000 pixels are aimed at. Blocks of 4 x 4
+    // end in part: rows of 74, 7 and 6, columns of 5, 6 and 13. Each input is computed on the
+    // device first, as in a model.
     const input = (name, shape) => ops.mul(ops.input(name, shape), 1.5);
     const x = input("x", [BATCH, 37, 13]);
     const w = input("w", [13, 5]);
@@ -84,14 +91,20 @@ add("products with four values per texel, as the direct kernels: matmul, batched
         "x": [numbers(962), [2, 37, 13]], "w": [numbers(65), [13, 5]], "v": [numbers(65), [13, 5]], "bias": [numbers(5), [5]],
         "q": [numbers(1680), [2, 3, 7, 40]], "k": [numbers(1440), [2, 3, 40, 6]], "g": [numbers(444), [2, 37, 6]]
     };
-    // Bytes hold one value a texel: there the direct kernels run.
+    // Bytes hold one value a texel: there the direct kernels run. Blocks need four draw buffers.
     const packed = device.target.texels !== "bytes";
-    for (const kind of packed ? ["packed", "packed-test", "direct"] : ["direct"]) {
+    const blocked = packed && device.target.maxDrawBuffers >= 4;
+    for (const kind of [...(blocked ? ["blocked", "blocked-test"] : []), ...(packed ? ["packed", "packed-test"] : []), "direct"]) {
         const kernels = Object.fromEntries(["matmul", "dense"].map((op) => [op, `${backend}.${op}.${kind}`]));
         await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, kernels });
     }
-    const chosen = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.filter((node) => node.op === "matmul" || node.op === "dense").map((node) => node.kernel);
-    check(chosen.length === 4 && chosen.every((name) => name.endsWith(packed ? ".packed" : ".direct")), `the kernels: ${chosen.join(", ")}`);
+    const productsOf = (on) => kernelsOf(on, graph, { fetches }, 2, {}, backend).nodes.filter((node) => node.op === "matmul" || node.op === "dense").map((node) => node.kernel);
+    const chosen = productsOf(device);
+    const kind = blocked ? ".blocked" : packed ? ".packed" : ".direct";
+    check(chosen.length === 4 && chosen.every((name) => name.endsWith(kind)), `the kernels: ${chosen.join(", ")}`);
+    // A device that draws one output at a time packs, without blocks.
+    const one = productsOf(single);
+    check(one.every((name) => name.endsWith(packed ? ".packed" : ".direct")), `the kernels drawing one output: ${one.join(", ")}`);
 });
 
 add("convolutions with four values per texel and in blocks, as the direct kernels: conv2d, conv2dBias, conv2dTranspose", async ({ device, single, backend }) => {

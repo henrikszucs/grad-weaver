@@ -11,7 +11,7 @@ import { webgl, webgl2 } from "../src/backend/webgl/index.js";
 import { shareScratch } from "../src/backend/webgl/device/scratch.js";
 import { textureLayout } from "../src/backend/webgl/device/textures.js";
 import { elementwiseShaders } from "../src/backend/webgl/glsl/index.js";
-import { broadcastShader, concatShader, conv2dBlockedPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
+import { broadcastShader, concatShader, conv2dBlockedPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulBlockedPasses, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
 import { Random } from "../src/core/random.js";
 
 test("in Node, neither WebGL backend is available, and addResource() says so", async () => {
@@ -174,7 +174,9 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
                 conv2dTransposeBlockedPasses(node("conv2dTranspose", [[2, 4, 6, 9], [3, 3, 13, 9]], [2, 7, 6, 13], { ...conv, "size": [7, 6] }), target),
                 // Whole, and in chunks, with dense's bias and activation.
                 matmulPackedPasses(node("matmul", [[2, 3, 13], [2, 13, 4]], [2, 3, 4]), target),
-                matmulPackedPasses(node("dense", [[3, 70], [70, 4], [4]], [3, 4], { "activation": "relu" }), target)
+                matmulPackedPasses(node("dense", [[3, 70], [70, 4], [4]], [3, 4], { "activation": "relu" }), target),
+                matmulBlockedPasses(node("matmul", [[2, 6, 13], [2, 13, 5]], [2, 6, 5]), target),
+                matmulBlockedPasses(node("dense", [[6, 70], [70, 5], [5]], [6, 5], { "activation": "relu" }), target)
             ];
             sources.push(...packed.flatMap(({ passes }) => passes.map((each) => each.source)));
         }

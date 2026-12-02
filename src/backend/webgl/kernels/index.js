@@ -9,7 +9,7 @@ import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { blockedConvPays, blockedGradientPays, broadcastShader, concatShader, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatShader, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // The backends whose kernels these are.
@@ -115,6 +115,12 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     const productCost = (node, device) => (matmulPackedPays(node, device) ? 0.5 : 2);
     for (const op of ["matmul", "dense"]) {
         registerKernel({ "name": `${backend}.${op}.packed`, ...passesKernel(backend, op, matmulPackedPasses, { "dtypes": ["float32"], "cost": productCost }) });
+    }
+    // And in blocks of 4 rows x 4 columns a pixel (shaders/products-blocked.js), where a draw
+    // writes four textures.
+    const blockedProductCost = (node, device) => (blockedProductPays(node, device) ? 0.4 : 2);
+    for (const op of ["matmul", "dense"]) {
+        registerKernel({ "name": `${backend}.${op}.blocked`, ...passesKernel(backend, op, matmulBlockedPasses, { "dtypes": ["float32"], "cost": blockedProductCost, "supports": fourOutputs }) });
     }
     registerKernel({ "name": `${backend}.conv2dBias.direct`, ...shaderKernel(backend, "conv2dBias", conv2dShader, { "dtypes": ["float32"] }) });
 }
