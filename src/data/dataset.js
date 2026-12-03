@@ -8,7 +8,8 @@
 
 import { Random, requireSeed } from "../core/random.js";
 import { Tensor } from "../core/tensor/index.js";
-import { describe, disposeSample, sampleBytes, tensorList, unpin } from "./sample.js";
+import { cacheLimits, SampleCache } from "./cache.js";
+import { describe, disposeSample, tensorList, unpin } from "./sample.js";
 import { stackAll } from "./stack.js";
 
 // For the model: an async iterator over the batches of one epoch.
@@ -28,7 +29,8 @@ export class Dataset {
     #options;
     // One entry per definition: { definition, sample, bytes }. `sample` is set while cached.
     #entries = [];
-    #cachedBytes = 0;
+    // The samples kept, and where (cache.js).
+    #cache;
 
     /**
      * @param loader  async (definition) => { x, y }: one sample, without a batch dimension.
@@ -36,9 +38,9 @@ export class Dataset {
      *                inputs or outputs. The dataset takes ownership of the tensors and disposes them.
      * @param options
      * - seed:          seed for `shuffle` and `split`. Default 0.
-     * - cacheMemory:   most memory, in bytes, that loaded samples may occupy, on the host or
-     *                  on the resource that holds them. Samples beyond it are loaded again
-     *                  when needed. Default 0 (no caching).
+     * - cacheMemory:   the memory loaded samples may take where kept (cache.js): a size (bytes,
+     *                  or a string such as "512MB") for each place, or { host, gpu }. Samples
+     *                  beyond it are loaded again when needed. Default 0 (no caching).
      * - batch:         samples per batch. Default 1.
      * - shuffle:       reorder the definitions before every epoch. Default false.
      * - dropRemainder: skip a last batch that is smaller than `batch`. Default false.
@@ -53,9 +55,7 @@ export class Dataset {
         }
         const { seed = 0, cacheMemory = 0, batch = 1, shuffle = false, dropRemainder = false, concurrency = 1 } = options;
         requireSeed(seed, "Dataset option \"seed\"");
-        if (typeof cacheMemory !== "number" || !(cacheMemory >= 0)) {
-            throw new TypeError("Dataset option \"cacheMemory\" must be a number of bytes, 0 or more.");
-        }
+        this.#cache = new SampleCache(cacheLimits(cacheMemory));
         this.#loader = loader;
         this.#options = Object.freeze({
             seed,
@@ -78,7 +78,7 @@ export class Dataset {
 
     add(...definitions) {
         for (const definition of definitions) {
-            this.#entries.push({ definition, "sample": null, "bytes": 0 });
+            this.#entries.push({ definition, "sample": null, "bytes": 0, "place": null });
         }
     }
 
@@ -99,8 +99,10 @@ export class Dataset {
         // Both keep their definitions in the order they were added.
         other.#entries = this.#entries.filter((_, index) => moved.has(index));
         this.#entries = this.#entries.filter((_, index) => !moved.has(index));
-        other.#cachedBytes = other.#entries.reduce((sum, entry) => sum + entry.bytes, 0);
-        this.#cachedBytes -= other.#cachedBytes;
+        for (const entry of other.#entries) {
+            this.#cache.release(entry.place, entry.bytes);
+            other.#cache.keep(entry.place, entry.bytes);
+        }
         return other;
     }
 
@@ -108,24 +110,30 @@ export class Dataset {
     // A sample that a batch is being built from right now is freed when that batch is done.
     dispose() {
         for (const entry of this.#entries) {
-            const { sample } = entry;
-            if (sample) {
-                entry.sample = null;
-                entry.bytes = 0;
-                sample.cached = false;
-                if (sample.pins === 0) {
-                    disposeSample(sample);
-                }
+            if (entry.sample) {
+                this.#drop(entry);
             }
         }
-        this.#cachedBytes = 0;
+    }
+
+    // Stops keeping an entry's sample, which is freed once no batch is built from it.
+    #drop(entry) {
+        const { sample } = entry;
+        this.#cache.release(entry.place, entry.bytes);
+        [entry.sample, entry.place, entry.bytes] = [null, null, 0];
+        sample.cached = false;
+        if (sample.pins === 0) {
+            disposeSample(sample);
+        }
     }
 
     /**
      * The batches of one epoch: { x, y, size, dispose() }, where x and y are arrays of tensors
-     * with a leading batch dimension. The caller disposes each batch.
+     * with a leading batch dimension. The caller disposes each batch. `target`: { resource,
+     * device } of the GPU of the model that runs on them, where the cache keeps samples first
+     * (cache.js), or null.
      */
-    async *[BATCHES](epoch = 0) {
+    async *[BATCHES](epoch = 0, target = null) {
         const { batch, shuffle, seed, dropRemainder } = this.#options;
         const order = [...this.#entries];
         if (shuffle) {
@@ -137,7 +145,7 @@ export class Dataset {
             if (entries.length < batch && dropRemainder) {
                 return;
             }
-            const samples = await this.#loadAll(entries);
+            const samples = await this.#loadAll(entries, target);
             let stacked;
             try {
                 stacked = await stackAll(samples);
@@ -157,7 +165,7 @@ export class Dataset {
 
     // Loads the samples of some entries, at most `concurrency` at a time, in their order.
     // Each sample is pinned for the caller, who unpins it when done.
-    async #loadAll(entries) {
+    async #loadAll(entries, target) {
         const results = new Array(entries.length);
         let next = 0;
         let failed = false;
@@ -166,7 +174,7 @@ export class Dataset {
             while (next < entries.length && !failed) {
                 const index = next++;
                 try {
-                    results[index] = await this.#load(entries[index]);
+                    results[index] = await this.#load(entries[index], target);
                 } catch (error) {
                     failed = true;
                     throw error;
@@ -185,7 +193,11 @@ export class Dataset {
         return results;
     }
 
-    async #load(entry) {
+    async #load(entry, target) {
+        if (entry.sample && !this.#cache.usable(entry)) {
+            // Kept on a GPU resource that is gone: loaded again.
+            this.#drop(entry);
+        }
         if (entry.sample) {
             entry.sample.pins++;
             return entry.sample;
@@ -219,13 +231,20 @@ export class Dataset {
             entry.sample.pins++;
             return entry.sample;
         }
-        const bytes = sampleBytes(sample);
-        if (this.#cachedBytes + bytes <= this.#options.cacheMemory) {
-            sample.cached = true;
-            entry.sample = sample;
-            entry.bytes = bytes;
-            this.#cachedBytes += bytes;
+        let kept;
+        try {
+            kept = await this.#cache.admit(sample, target);
+        } catch (error) {
+            disposeSample(sample);
+            throw error;
         }
-        return sample;
+        if (kept.place !== null && entry.sample) {
+            // Another pass kept this entry while this one moved its sample.
+            this.#cache.release(kept.place, kept.bytes);
+        } else if (kept.place !== null) {
+            kept.sample.cached = true;
+            [entry.sample, entry.place, entry.bytes] = [kept.sample, kept.place, kept.bytes];
+        }
+        return kept.sample;
     }
 }

@@ -24,7 +24,9 @@ export const INTERFACE_VERSION = 1;
 //   the dtypes it calculates in itself (undefined: every one); threads: a CPU's computing threads.
 // - alive and reason: false once it was removed or lost, and why; destroy() frees everything.
 // - allocate(bytes) gives a buffer, counted in gw.memory(), or throws OutOfMemoryError;
-//   free(buffer); byteLength(dtype, count): the bytes `count` values of `dtype` take there.
+//   free(buffer); byteLength(dtype, count): the bytes `count` values of `dtype` take there; on a
+//   device with memory of its own, allocatedBytes(buffer): what a buffer really takes (a
+//   dataset's cache counts it).
 // - canStore(dtype): false for a dtype it cannot hold exactly; placement puts work in it on the
 //   host (core/compiler/placement.js).
 //

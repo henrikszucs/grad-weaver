@@ -10,7 +10,7 @@ import { LEARNING_RATE } from "./build/index.js";
 import { batchFeeds, describeFeedError, valuesOf } from "./feeds.js";
 import { Parallel, shareSize } from "./parallel.js";
 import { runPass } from "./pass.js";
-import { placeBatch, placeTensors } from "./places.js";
+import { cacheTarget, placeBatch, placeTensors } from "./places.js";
 import { dropRemoved, makeReplicas } from "./replicas.js";
 
 export class Runner {
@@ -157,7 +157,7 @@ export class Runner {
         try {
             // The epoch number continues over calls of fit(), so that a shuffled dataset comes
             // in a new order every epoch, not in the same orders for every call.
-            return await runPass(dataset[BATCHES](training ? this.#epoch : 0), {
+            return await runPass(dataset[BATCHES](training ? this.#epoch : 0, cacheTarget(this.#parallel === null ? this.#primary : null)), {
                 "lossCount": training ? (this.#built.split?.losses ?? this.#built.train.fetches.length) : this.#built.evaluate.fetches.length,
                 // On several resources, a step waits for all of them, and the update, anyway.
                 "device": this.#parallel === null && this.#primary.onDevice,

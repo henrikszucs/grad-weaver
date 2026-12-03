@@ -4,6 +4,7 @@
 // the model's calls (and of a pass's batches), so that a step never waits inside its turn of a
 // device for another one.
 
+import { deviceOf } from "../core/tensor/device.js";
 import { PLACE, Tensor } from "../core/tensor/index.js";
 
 // True if `tensor` is a live tensor on the device `device`.
@@ -64,4 +65,23 @@ export async function placeBatch(batch, device) {
         batch.dispose();
         throw error;
     }
+}
+
+/**
+ * The GPU a dataset keeps samples on first for a pass of a model on one resource, `replica`
+ * (data/cache.js): { resource, device } where that resource is a GPU here; else, and for a model
+ * on several resources (replica null), whose batches are split on the host, null.
+ */
+export function cacheTarget(replica) {
+    if (replica === null || !replica.onDevice) {
+        return null;
+    }
+    let device;
+    try {
+        device = deviceOf(replica.resource);
+    } catch {
+        // A resource of another instance ("remote") holds no tensors here.
+        return null;
+    }
+    return device === null ? null : { "resource": replica.resource, device };
 }

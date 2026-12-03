@@ -18,6 +18,10 @@ export const VALUES = Symbol("gradweaver.tensor.values");
 // Internal: where a tensor on a resource is, { resource, device, buffer }; null on the host.
 export const PLACE = Symbol("gradweaver.tensor.place");
 
+// Internal: the bytes a tensor really takes where it is: its storage on the host, its buffer as
+// its device allocated it (a texture's whole rows, a narrow dtype held in 32 bits).
+export const BYTES = Symbol("gradweaver.tensor.bytes");
+
 // Marks the internal constructor calls made by Tensor.fromBytes() and onResource().
 const FROM_BYTES = Symbol("gradweaver.tensor.fromBytes");
 const ON_RESOURCE = Symbol("gradweaver.tensor.onResource");
@@ -207,6 +211,11 @@ export class Tensor {
 
     get [PLACE]() {
         return this.#live().place;
+    }
+
+    get [BYTES]() {
+        const { place, storage } = this.#live();
+        return place ? place.device.allocatedBytes(place.buffer) : storage.byteLength;
     }
 
     // What exchange.js needs of the tensor: where it is, its shape and dtype, and its values.

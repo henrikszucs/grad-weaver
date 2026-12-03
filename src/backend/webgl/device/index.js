@@ -19,10 +19,7 @@ import { Programs } from "./programs.js";
 import { Reads } from "./reads.js";
 import { shareScratch } from "./scratch.js";
 import { ContextState } from "./state.js";
-import { bytesPerValue, createTexture, texelData, textureLayout, uploadTexels } from "./textures.js";
-
-// GLSL ES 1.00 holds indices in floats, exact below 2^24: no tensor of "webgl" is larger.
-const LARGEST_WEBGL1 = 2 ** 24;
+import { allocateTexture, bytesPerValue, texelData, uploadTexels } from "./textures.js";
 
 export class WebGlDevice {
     // Buffers are textures, not ArrayBuffers: the executable moves values in and out.
@@ -32,7 +29,7 @@ export class WebGlDevice {
     // rest run on the host.
     dtypes;
     features;
-    // The GPU's name, as the context's renderer gives it (gw.backend.listResources()).
+    // The GPU's name, as its renderer gives it (gw.backend.listResources()).
     name;
     // Images into tensors and tensors into textures and the canvas (pixels.js); on WebGL 2,
     // tensors from and to the application's buffers (buffer-copies.js), else null.
@@ -44,7 +41,7 @@ export class WebGlDevice {
     #resource;
     #context;
     #gl;
-    // buffer -> the bytes it takes, for gw.memory()
+    // buffer -> the bytes it takes, for gw.memory() and allocatedBytes()
     #buffers = new Map();
     // Bytes allocated since the last submit, which an error there says could not be.
     #allocated = 0;
@@ -105,30 +102,29 @@ export class WebGlDevice {
         return count * bytesPerValue(this.target.texels);
     }
 
-    // A texture of byteLength / byteLength(dtype, 1) values (see textures.js). `layout`:
-    // { packed: true } for a kernel's scratch memory of four values per texel (on
-    // "webgl2" RGBA32UI; WebGL 1's float textures hold four already), `count` then its texels.
+    // A texture of byteLength / byteLength(dtype, 1) values, or of a kernel's scratch memory in
+    // `layout` (allocateTexture() in textures.js).
     allocate(byteLength, layout = {}) {
         this.#requireAlive();
-        const { version, maxTextureSize } = this.target;
-        const texels = layout.packed && this.target.texels === "words" ? "words4" : this.target.texels;
-        const count = Math.ceil(byteLength / bytesPerValue(texels));
-        const { width, height } = textureLayout(count, maxTextureSize);
-        if (height > maxTextureSize || (version === 1 && count > LARGEST_WEBGL1)) {
+        const made = allocateTexture(this.#gl, this.target, byteLength, layout);
+        if (made === null) {
             throw new OutOfMemoryError(this.#resource, byteLength);
         }
-        const buffer = { "texture": createTexture(this.#gl, texels, width, height), width, height, count };
-        const bytes = width * height * bytesPerValue(texels);
-        this.#buffers.set(buffer, bytes);
-        this.#allocated += bytes;
-        trackBytes(this.#resource, bytes);
-        return buffer;
+        this.#buffers.set(made.buffer, made.bytes);
+        this.#allocated += made.bytes;
+        trackBytes(this.#resource, made.bytes);
+        return made.buffer;
     }
 
     // The scratch memory of a plan's kernels, shared among them (scratch.js): `requests`
     // [{ byteLength, layout }], layout as allocate() takes it or { parts: [...] } for several.
     allocateScratch(requests) {
         return shareScratch(requests, this.target, (byteLength, layout) => this.allocate(byteLength, layout));
+    }
+
+    // The bytes a buffer of this device takes, as allocate() made it (a tensor's, for a cache).
+    allocatedBytes(buffer) {
+        return this.#buffers.get(buffer) ?? 0;
     }
 
     free(buffer) {

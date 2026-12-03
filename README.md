@@ -79,7 +79,7 @@ const trainDataset = new gw.data.Dataset(async (data) => {
     };
 }, {
     "seed": 42,
-    "cacheMemory": 1024 * 1024,   // bytes
+    "cacheMemory": "64MB",        // or { "host": "64MB", "gpu": "512MB" }: kept on a model's GPU first
     "batch": 32,
     "shuffle": true
 });

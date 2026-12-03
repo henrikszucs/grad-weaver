@@ -156,7 +156,7 @@ test("seeds are unsigned 32-bit integers", () => {
         assert.throws(() => new Random(seed), /integer from 0 to 4294967295/, String(seed));
     }
     assert.throws(() => new Dataset(async () => ({}), { "seed": 2 ** 40 }), /"seed" must be an integer from 0/);
-    assert.throws(() => new Dataset(async () => ({}), { "cacheMemory": "5" }), /"cacheMemory"/);
+    assert.throws(() => new Dataset(async () => ({}), { "cacheMemory": "5 apples" }), /"cacheMemory"/);
     assert.throws(() => new gw.initializers.HeNormal({ "seed": "x" }), /"seed" must be an integer from 0/);
     assert.equal(new gw.initializers.HeNormal({ "seed": 4294967295 }).seed, 4294967295);
 });

@@ -215,14 +215,28 @@ export namespace data {
         y: Tensor | Tensor[];
     }
 
+    /**
+     * A size of memory: a number of bytes, or a string of a number and a unit, which count in
+     * 1024s as memory sizes usually do: "512", "512B", "64k", "32MB", "32MiB", "1.5GB" (case does
+     * not matter; "MB" and "MiB" are both 2^20 bytes).
+     */
+    export type MemorySize = number | string;
+
     export interface DatasetOptions {
         /** Seed for `shuffle` and `split`: an integer from 0 to 4294967295. Default: 0. */
         seed?: number;
         /**
-         * Most memory, in bytes, that loaded samples may occupy, on the host or on the resource
-         * that holds them. Default: 0 (nothing is kept).
+         * The memory that loaded samples may take, kept for later passes: a size for each place,
+         * or `{ host, gpu }`, a size each (the `gpu` one per GPU resource). Samples are counted as
+         * their place really allocates them (a GPU holds an int8 in 32 bits, a texture whole
+         * rows). When a model on one GPU resource trains or evaluates on the dataset, a new sample
+         * is kept on that GPU while its budget lasts (moved there: a batch of such samples is
+         * stacked there and not uploaded again), then on the host while that budget lasts; else
+         * it is loaded again when next needed. A sample the loader put on a GPU stays there while
+         * that GPU's budget lasts, else it is read back to the host's. Samples kept on a resource
+         * that is removed are loaded again. Default: 0 (nothing is kept).
          */
-        cacheMemory?: number;
+        cacheMemory?: MemorySize | { host?: MemorySize; gpu?: MemorySize };
         /** Samples per batch. Default: 1. */
         batch?: number;
         /**
@@ -251,7 +265,8 @@ export namespace data {
         add(...definitions: Definition[]): void;
         /**
          * Moves a random share of the definitions into a new dataset and returns it. The new
-         * dataset has the same options, so each of the two may cache up to `cacheMemory` bytes.
+         * dataset has the same options, so each of the two may cache up to `cacheMemory`, and
+         * takes the samples kept of the definitions it gets.
          */
         split(ratio: number): Dataset<Definition>;
         /** Frees the samples kept by `cacheMemory`. The dataset can still be used afterwards. */

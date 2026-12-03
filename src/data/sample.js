@@ -1,8 +1,6 @@
 // The samples a Dataset loads, { x: [Tensor], y: [Tensor], pins, cached }: checking what the
-// loader returned, the bytes a sample occupies in the cache, and its lifetime.
+// loader returned, and its lifetime (what the cache keeps is cache.js's).
 
-import { getDType } from "../core/dtype/index.js";
-import { sizeOf } from "../core/graph/shape.js";
 import { Tensor } from "../core/tensor/index.js";
 
 // A sample part (x or y) as an array of tensors.
@@ -28,15 +26,6 @@ export function describe(definition) {
         return String(definition);
     }
     return text.length > 200 ? `${text.slice(0, 200)}...` : text;
-}
-
-// Host bytes a sample occupies, for the cache budget.
-export function sampleBytes(sample) {
-    let bytes = 0;
-    for (const tensor of [...sample.x, ...sample.y]) {
-        bytes += Math.ceil((sizeOf(tensor.shape) * getDType(tensor.dtype).bits) / 8);
-    }
-    return bytes;
 }
 
 export function disposeSample(sample) {

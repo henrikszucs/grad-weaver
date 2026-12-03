@@ -1,7 +1,9 @@
 // GPU cases: datasets of tensors on a resource. A copy on the device takes a range of one buffer
 // into a range of another; a batch of samples on the resource is stacked there and trains as one
 // of host samples, without uploading it; a batch of samples on different resources is stacked on
-// the host; a model on two resources takes such a dataset too; the cache keeps samples there.
+// the host; a model on two resources takes such a dataset too; the cache keeps samples there,
+// moves host samples to the model's GPU first, then the host, counted as the GPU allocates them,
+// and loads again those of a removed resource.
 // Written for any GPU backend, as tensors.js, whose helpers it shares; webgl-cases/tensors.js
 // runs them too.
 
@@ -42,16 +44,20 @@ const loaderOn = (resource, calls = { "count": 0 }) => async ({ x, y }) => {
     return { "x": await tensorOn(x, [5], resource), "y": await tensorOn(y, [2], resource) };
 };
 
-// Trains a model whose weights follow from seeds, so that every one starts alike, on the samples
-// as `loader` gives them; its losses and an evaluation.
-async function train(resources, loader, { epochs = 2, cacheMemory = 0 } = {}) {
+// A model whose weights follow from seeds, so that every one starts alike.
+function network(resources) {
     const input = new gw.layers.Input({ "shape": [5] });
     const hidden = new gw.layers.Dense({ "units": 8, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
     const output = new gw.layers.Dense({ "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(hidden);
-    const model = await gw.model.create({
+    return gw.model.create({
         "inputs": [input], "outputs": [output], resources,
         "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
     });
+}
+
+// Trains a network() on the samples as `loader` gives them; its losses and an evaluation.
+async function train(resources, loader, { epochs = 2, cacheMemory = 0 } = {}) {
+    const model = await network(resources);
     const dataset = new gw.data.Dataset(loader, { "batch": 4, cacheMemory });
     dataset.add(...SAMPLES);
     const history = await model.fit(dataset, { epochs });
@@ -160,4 +166,75 @@ shared("the cache keeps samples on the resource between epochs, and gives their 
         const after = gw.memory();
         check(after.tensors === before.tensors && (after.bytes[resource] ?? 0) === (before.bytes[resource] ?? 0), `the memory is given back: ${JSON.stringify(after)}`);
     });
+});
+
+// The bytes a sample of SAMPLES (x: 5 float32, y: 2) takes on a device, as it allocates them.
+function sampleBytes(device) {
+    return [5, 2].reduce((sum, count) => {
+        const buffer = device.allocate(device.byteLength("float32", count));
+        const bytes = device.allocatedBytes(buffer);
+        device.free(buffer);
+        return sum + bytes;
+    }, 0);
+}
+
+shared("the cache keeps samples on the model's GPU first, counted as it allocates them, then on the host", async (configuration) => {
+    await onResource(configuration, async (resource) => {
+        const { device } = getResource(resource);
+        const one = sampleBytes(device);
+        // Counts the writes of a batch's inputs (4 samples of 5 values) and of single samples (5).
+        const writes = { "batches": 0, "samples": 0 };
+        device.write = function (buffer, values, dtype) {
+            writes.batches += values.length === 20 ? 1 : 0;
+            writes.samples += values.length === 5 ? 1 : 0;
+            return Object.getPrototypeOf(this).write.call(this, buffer, values, dtype);
+        };
+        try {
+            const reference = await train([resource], loaderOn("host"));
+            // Room for every sample on the GPU: each loaded and uploaded once, no batch uploaded.
+            const all = { "count": 0 };
+            [writes.batches, writes.samples] = [0, 0];
+            const cached = await train([resource], loaderOn("host", all), { "cacheMemory": { "gpu": one * SAMPLES.length } });
+            check(all.count === SAMPLES.length && writes.samples === SAMPLES.length && writes.batches === 0,
+                `kept on the GPU: ${all.count} loads, ${writes.samples} samples and ${writes.batches} batches uploaded`);
+            same(cached, reference, "the same losses and evaluation");
+            // Room for 10 on the GPU (exactly: a sample's bytes as the device allocates them).
+            const some = { "count": 0 };
+            await train([resource], loaderOn("host", some), { "cacheMemory": { "gpu": one * 10 } });
+            check(some.count === SAMPLES.length + 2 * (SAMPLES.length - 10), `10 kept on the GPU, the rest loaded again: ${some.count} loads`);
+            // Room for 10 on the GPU, the rest on the host.
+            const both = { "count": 0 };
+            const split = await train([resource], loaderOn("host", both), { "cacheMemory": { "gpu": one * 10, "host": "1MB" } });
+            check(both.count === SAMPLES.length, `10 on the GPU and 11 on the host: ${both.count} loads`);
+            same(split, reference, "the same losses and evaluation");
+            // Samples the loader put on the GPU count against its budget there.
+            const theirs = { "count": 0 };
+            await train([resource], loaderOn(resource, theirs), { "cacheMemory": "1MB" });
+            check(theirs.count === SAMPLES.length, `the loader's GPU samples kept: ${theirs.count} loads`);
+        } finally {
+            delete device.write;
+        }
+    });
+});
+
+shared("samples kept on a removed resource are loaded again", async (configuration) => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    try {
+        const calls = { "count": 0 };
+        const dataset = new gw.data.Dataset(loaderOn("host", calls), { "batch": 4, "cacheMemory": { "gpu": "1MB" } });
+        dataset.add(...SAMPLES);
+        await onResource(configuration, async (resource) => {
+            const model = await network([resource]);
+            await model.fit(dataset, { "epochs": 2 });
+            await model.dispose();
+            check(calls.count === SAMPLES.length, `kept on the GPU: ${calls.count} loads`);
+        });
+        const model = await network([cpu]);
+        const history = await model.fit(dataset, { "epochs": 1 });
+        check(calls.count === 2 * SAMPLES.length && Number.isFinite(history[0].losses.train[0]), `the GPU gone, loaded again: ${calls.count} loads`);
+        await model.dispose();
+        dataset.dispose();
+    } finally {
+        await gw.backend.removeResource(cpu);
+    }
 });

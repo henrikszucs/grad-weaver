@@ -116,7 +116,8 @@ src/
                            add.js, attention.js (MultiHeadAttention), mask.js (PaddingMask)
     metrics/               metric.js (Metric), accuracy.js, regression.js
     optimizers/            optimizer.js (Optimizer), adam.js, adamw.js, settings.js (saving built-in optimizers)
-    data/                  dataset.js (Dataset), sample.js (a loaded sample's life), stack.js (batches)
+    data/                  dataset.js (Dataset), sample.js (a loaded sample's life), stack.js (batches),
+                           cache.js (the samples kept, on a GPU and the host), memory-size.js ("32MB")
     losses/                index.js (Loss and the built-in losses), classes.js (class numbers as targets)
     compiler/              index.js: gw.compiler (registerRewrite; the compiler itself is core/compiler/)
     precision/             gw.precision: index.js (planOf, apply), tensors.js (a saved model's weights and layer

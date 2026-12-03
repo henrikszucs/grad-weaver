@@ -110,6 +110,11 @@ export class WebGpuDevice {
         return buffer;
     }
 
+    // The bytes a buffer of this device takes, as allocate() made it (a tensor's, for a cache).
+    allocatedBytes(buffer) {
+        return this.#buffers.get(buffer) ?? 0;
+    }
+
     free(buffer) {
         const size = this.#buffers.get(buffer);
         if (size !== undefined) {

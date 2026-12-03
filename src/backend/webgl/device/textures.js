@@ -64,6 +64,27 @@ export function createTexture(gl, texels, width, height) {
     return texture;
 }
 
+// GLSL ES 1.00 holds indices in floats, exact below 2^24: no tensor of "webgl" is larger.
+const LARGEST_WEBGL1 = 2 ** 24;
+
+/**
+ * A buffer of a device of `target` (WebGlDevice.target) for `byteLength` bytes: { buffer, bytes },
+ * the buffer { texture, width, height, count } and the bytes its texture takes; null where it
+ * would be larger than the textures can be. `layout`: { packed: true } for a kernel's scratch
+ * memory of four values a texel (on "webgl2" RGBA32UI; WebGL 1's float textures hold four
+ * already), `count` then its texels.
+ */
+export function allocateTexture(gl, target, byteLength, layout = {}) {
+    const { version, maxTextureSize } = target;
+    const texels = layout.packed && target.texels === "words" ? "words4" : target.texels;
+    const count = Math.ceil(byteLength / bytesPerValue(texels));
+    const { width, height } = textureLayout(count, maxTextureSize);
+    if (height > maxTextureSize || (version === 1 && count > LARGEST_WEBGL1)) {
+        return null;
+    }
+    return { "buffer": { "texture": createTexture(gl, texels, width, height), width, height, count }, "bytes": width * height * bytesPerValue(texels) };
+}
+
 /**
  * The data that uploads values into texels of a kind: `values` as the device holds them (a
  * Uint32Array of words, or a Float32Array of floats), in the components of each texel.
