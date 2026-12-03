@@ -1,5 +1,5 @@
-// Pixels on a WebGL device (core/tensor/pixels.js; docs/plans/2026-12-03-tensors-on-resources.md):
-// images into a tensor's texture, and a tensor's texture into the application's texture or the
+// Pixels on a WebGL device (core/tensor/pixels.js; the plan:
+// docs/plans/done/2026-12-03-tensors-on-resources.md): images into a tensor's texture, and a tensor's texture into the application's texture or the
 // context's canvas, each by a draw (glsl/pixels.js). An image that is not a texture of the context
 // (a video, a canvas, an ImageBitmap, an ImageData) is uploaded into a texture of its own first,
 // with the context's state for uploads. The application's texture is read with nearest

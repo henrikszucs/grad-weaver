@@ -69,5 +69,6 @@ jobs:
             - run: node examples/image/denoising/main.mjs
             - run: node examples/video/motion/main.mjs
             - run: node examples/video/slow-motion/main.mjs
+            - run: node examples/video/live-filter/main.mjs
             - run: node examples/nlp/sentiment/main.mjs
             - run: node examples/nlp/text-generation/main.mjs

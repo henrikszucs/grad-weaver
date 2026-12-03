@@ -1,6 +1,6 @@
 # Plan: An application's own GPU device
 
-**Status:** implemented (2026-12-02), both steps. Open: tensors from and to the application's textures and buffers, the next step.
+**Status:** implemented (2026-12-02), both steps. Its open question, tensors from and to the application's textures and buffers, is answered by [the plan of tensors on a resource](2026-12-03-tensors-on-resources.md) (2026-12-03).
 **Date:** 2026-12-02
 
 ## Goal
@@ -53,4 +53,4 @@ Made on 2026-12-02, before the work:
 
 ## Open questions
 
-1. Tensors from and to the application's textures and buffers (decision 3).
+1. Tensors from and to the application's textures and buffers (decision 3): done in [2026-12-03-tensors-on-resources.md](2026-12-03-tensors-on-resources.md).

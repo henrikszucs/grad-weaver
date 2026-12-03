@@ -6,5 +6,6 @@ Tasks with clips of several frames as input, one folder each. A clip is a tensor
 |---|---|---|
 | [motion/](motion/) | Classification | which way a square moves; the same network trained on 1, 2 and 4 frames, to show why one frame is not enough |
 | [slow-motion/](slow-motion/) | Regression | making up the frame between two frames (frame interpolation) with a small network slid over the frames; two simple methods to beat |
+| [live-filter/](live-filter/) | Regression | a colour filter learned from single pixels, run on every frame of a video: images in and out of tensors, and in a browser, frames that never leave the GPU |
 
-Run one with `node examples/video/<task>/main.mjs`. Both draw their clips themselves, so they need no download.
+Run one with `node examples/video/<task>/main.mjs`. They draw their clips themselves, so they need no download; `live-filter/` also has a browser page, for a camera's video.

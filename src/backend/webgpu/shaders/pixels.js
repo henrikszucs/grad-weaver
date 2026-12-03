@@ -1,5 +1,5 @@
-// The shaders between pixels and values on WebGPU (device/pixels.js; docs/plans/2026-12-03-
-// tensors-on-resources.md): a compute shader that writes an image's pixels into a tensor's
+// The shaders between pixels and values on WebGPU (device/pixels.js; the plan:
+// docs/plans/done/2026-12-03-tensors-on-resources.md): a compute shader that writes an image's pixels into a tensor's
 // buffer, and a render shader that draws a tensor's values into a texture. A pixel's channels are
 // its stored numbers: an 8-bit format's 0 to 255 (a loaded value times 255, rounded), a float
 // format's values as they are.

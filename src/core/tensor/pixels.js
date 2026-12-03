@@ -1,5 +1,5 @@
 // Tensors from and to pixels (Tensor.fromPixels(), tensor.toPixels(); see
-// docs/plans/2026-12-03-tensors-on-resources.md): what an image source or a target is, told
+// docs/plans/done/2026-12-03-tensors-on-resources.md): what an image source or a target is, told
 // apart by what it has; and the host's way, through a 2D canvas or an ImageData. A GPU resource's
 // device converts on the GPU (its `pixels`, as webgl/device/pixels.js). A pixel's channels are
 // its stored numbers: 0 to 255 for 8-bit formats, the values themselves for float formats.

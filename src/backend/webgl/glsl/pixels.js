@@ -1,6 +1,6 @@
-// The shaders between pixels and values (device/pixels.js; docs/plans/2026-12-03-tensors-on-
-// resources.md): an image's pixels into a tensor's values, and a tensor's values into the pixels
-// of a texture or a canvas. A pixel's channels are its stored numbers: an 8-bit format's 0 to 255
+// The shaders between pixels and values (device/pixels.js; the plan:
+// docs/plans/done/2026-12-03-tensors-on-resources.md): an image's pixels into a tensor's values,
+// and a tensor's values into the pixels of a texture or a canvas. A pixel's channels are its stored numbers: an 8-bit format's 0 to 255
 // (a sampled value times 255, rounded), a float format's values as they are.
 
 import { outputOf, prologue, valueIndex } from "./heads.js";

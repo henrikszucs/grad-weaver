@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GradWeaver: a live filter on the GPU</title>
+    <!--
+        A browser does not look up packages by name, so an import map says where "gradweaver"
+        is: here, this repository's build. In your own project, give the address you serve
+        dist/gradweaver.mjs from.
+    -->
+    <script type="importmap">
+        {
+            "imports": {
+                "gradweaver": "/dist/gradweaver.mjs"
+            }
+        }
+    </script>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 2em; max-width: 50em; }
+        canvas { display: block; margin: 1em 0; max-width: 100%; background: #222; }
+        pre { background: #f4f4f4; padding: 1em; white-space: pre-wrap; }
+    </style>
+    <script type="module" src="page.mjs"></script>
+</head>
+<body>
+    <h1>A live filter on the GPU</h1>
+    <p>
+        A small network learns a film look from 2000 colours, then filters every frame of a
+        video: the frame goes into the GPU's memory, through the network and onto the canvas
+        there, without coming back to JavaScript. It starts on an animation;
+        <button id="camera" type="button" disabled>use the camera</button> instead.
+    </p>
+    <canvas id="output" width="320" height="240"></canvas>
+    <pre id="log"></pre>
+</body>
+</html>

@@ -1,4 +1,4 @@
-// Where the tensors a model runs on are (see docs/plans/2026-12-03-tensors-on-resources.md): a
+// Where the tensors a model runs on are (see docs/plans/done/2026-12-03-tensors-on-resources.md): a
 // step on a GPU resource takes those on that resource as they are, and the others from the host;
 // a tensor on another resource is read back first. Done before the step starts, in the order of
 // the model's calls (and of a pass's batches), so that a step never waits inside its turn of a

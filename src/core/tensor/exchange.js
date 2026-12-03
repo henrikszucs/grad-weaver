@@ -1,6 +1,6 @@
 // What a tensor exchanges with images, textures and the application's GPU buffers
 // (Tensor.fromPixels() and toPixels(), fromBuffer() and toBuffer(); see
-// docs/plans/2026-12-03-tensors-on-resources.md): on the host (pixels.js), or on the device of
+// docs/plans/done/2026-12-03-tensors-on-resources.md): on the host (pixels.js), or on the device of
 // its resource, which converts on the GPU (its `pixels`), each in a turn of the device. `make`
 // is how the Tensor class makes a tensor: { host(values, shape, dtype), onResource(place, shape,
 // dtype) }, so that this module does not import it.

@@ -33,6 +33,7 @@ The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, t
 | [image/denoising/](image/denoising/) | Image, Regression | a small network slid over an image, new noise in every epoch, PSNR, a blur to beat |
 | [video/motion/](video/motion/) | Video, Classification | clips as input, why one frame is not enough |
 | [video/slow-motion/](video/slow-motion/) | Video, Regression | making up the frame between two frames, two simple methods to beat |
+| [video/live-filter/](video/live-filter/) | Video, Regression | images in and out of tensors, a filter learned from pixels and run on frames, a browser page whose frames never leave the GPU |
 | [nlp/sentiment/](nlp/sentiment/) | NLP, Classification | text to numbers, a bag of words with word pairs, binary cross-entropy |
 | [nlp/shakespeare/](nlp/shakespeare/) | NLP | a small Transformer: attention with a causal mask, positions, residual connections, a loss at every position, AdamW |
 | [nlp/text-generation/](nlp/text-generation/) | NLP | characters as input, an Embedding layer, writing with a trained network, temperature |

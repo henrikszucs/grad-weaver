@@ -1,5 +1,5 @@
-// Pixels on a WebGPU device (core/tensor/pixels.js; docs/plans/2026-12-03-tensors-on-resources.md):
-// images into a tensor's buffer, a dispatch each (shaders/pixels.js); a tensor's buffer into the
+// Pixels on a WebGPU device (core/tensor/pixels.js; the plan:
+// docs/plans/done/2026-12-03-tensors-on-resources.md): images into a tensor's buffer, a dispatch each (shaders/pixels.js); a tensor's buffer into the
 // application's GPUTexture, the canvas's current one included, by a render pass, so that any
 // format it can render into works (a canvas's is bgra8unorm); and the checks of the application's
 // GPUBuffers that tensors are copied from and to (core/tensor/buffers.js). An image that is not a

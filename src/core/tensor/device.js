@@ -3,7 +3,7 @@
 // device, in the layout the device keeps its dtype in. Each piece of work runs in a turn of the
 // device (../runtime/turns.js), so that it neither falls between a step's phases nor takes the
 // reads of a step, and is sent at once, so that its errors are its own. See
-// docs/plans/2026-12-03-tensors-on-resources.md.
+// docs/plans/done/2026-12-03-tensors-on-resources.md.
 
 import { getResource } from "../../backend/resources.js";
 import { getDType } from "../dtype/index.js";
