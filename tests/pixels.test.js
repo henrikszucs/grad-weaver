@@ -78,3 +78,54 @@ test("pixels go in and out as they were", async () => {
     await tensor.toPixels(copy);
     assert.deepEqual(copy.data, source.data);
 });
+
+// An ImageData of `width` by `height` whose red channel is `reds`, row by row; green 0, blue 7,
+// alpha 255.
+function redImage(reds, width, height) {
+    const data = new Uint8ClampedArray(width * height * 4);
+    reds.forEach((red, p) => data.set([red, 0, 7, 255], p * 4));
+    return { data, width, height };
+}
+
+test("fromPixels() resizes bilinearly with half-pixel centres: a 2 by 2 image made 4 by 4", async () => {
+    const image = redImage([0, 100, 200, 40], 2, 2);
+    using floats = await Tensor.fromPixels(image, { "channels": 1, "size": [4, 4] });
+    assert.deepEqual(floats.shape, [4, 4, 1]);
+    assert.deepEqual(Array.from(await floats.data()), [
+        0, 25, 75, 100,
+        50, 58.75, 76.25, 85,
+        150, 126.25, 78.75, 55,
+        200, 160, 80, 40
+    ]);
+    using bytes = await Tensor.fromPixels(image, { "channels": 1, "size": [4, 4], "dtype": "uint8" });
+    assert.deepEqual(Array.from(await bytes.data()).slice(4, 12), [50, 59, 76, 85, 150, 126, 79, 55], "integers: the nearest, half up");
+    using smaller = await Tensor.fromPixels(redImage([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150], 4, 4), { "channels": 1, "size": [2, 2] });
+    assert.deepEqual(Array.from(await smaller.data()), [25, 45, 105, 125], "halved: the mean of each 2 by 2 block");
+});
+
+test("fromPixels()'s fit: fill stretches, cover keeps the middle, contain pads with 0", async () => {
+    // 4 by 2, wide.
+    const image = redImage([10, 20, 30, 40, 50, 60, 70, 80], 4, 2);
+    using covered = await Tensor.fromPixels(image, { "channels": 1, "size": [2, 2], "fit": "cover" });
+    assert.deepEqual(Array.from(await covered.data()), [20, 30, 60, 70], "cover: the middle two columns");
+    using contained = await Tensor.fromPixels(image, { "channels": 4, "size": [4, 4], "fit": "contain" });
+    const values = Array.from(await contained.data());
+    assert.deepEqual(values.slice(0, 16), new Array(16).fill(0), "contain: a row of 0 above");
+    assert.deepEqual(values.slice(16, 32), [10, 0, 7, 255, 20, 0, 7, 255, 30, 0, 7, 255, 40, 0, 7, 255], "then the image");
+    assert.deepEqual(values.slice(48, 64), new Array(16).fill(0), "and a row of 0 below");
+    using filled = await Tensor.fromPixels(image, { "channels": 1, "size": [2, 2] });
+    assert.deepEqual(Array.from(await filled.data()), [15, 35, 55, 75], "fill: each pair of columns");
+    for (const fit of ["fill", "cover", "contain"]) {
+        using same = await Tensor.fromPixels(image, { "size": [2, 4], fit });
+        using plain = await Tensor.fromPixels(image);
+        assert.deepEqual(await same.data(), await plain.data(), `the image's own size, "${fit}"`);
+    }
+});
+
+test("fromPixels() refuses a size or a fit it does not know", async () => {
+    const image = redImage([1], 1, 1);
+    for (const size of [[2], [0, 2], [2, 1.5], "2x2"]) {
+        await assert.rejects(Tensor.fromPixels(image, { size }), /"size" is \[height, width\]/);
+    }
+    await assert.rejects(Tensor.fromPixels(image, { "size": [2, 2], "fit": "scale-down" }), /"fit" is "fill", "cover" or "contain"/);
+});

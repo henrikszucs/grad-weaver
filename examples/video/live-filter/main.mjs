@@ -61,6 +61,12 @@ console.log(`\nThe frame, filtered: input ${input.shape.join(" x ")}, output ${f
 console.log(`The pixel at the top left: [${Array.from(frame.data.subarray(0, 3))}] became [${Array.from(result.data.subarray(0, 3))}] (the filter: [${filmLook(Array.from(frame.data.subarray(0, 3))).map(Math.round)}]).`);
 console.log(`At most ${largest} levels of 255 from the filter itself, over all ${WIDTH * HEIGHT} pixels.`);
 [input, filtered].forEach((tensor) => tensor.dispose());
+
+// A network takes one size, and a camera's frames rarely have it: `size` resizes as the frame
+// goes in, and `fit` says what to do where the shapes differ ("cover" keeps the middle).
+const square = await gw.data.Tensor.fromPixels([frame], { "size": [32, 32], "fit": "cover" });
+console.log(`Resized as it goes in: ${square.shape.join(" x ")}, the middle of the frame.`);
+square.dispose();
 await network.dispose();
 
 // --- On the GPU ------------------------------------------------------------------------------

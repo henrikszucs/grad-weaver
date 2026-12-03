@@ -27,7 +27,7 @@ src/
         packed/            codecs of packed dtypes: integer.js, float.js, table.js; packing.js (createPacked)
         tensor/            index.js (Tensor), storage.js (in host memory), device.js (on a GPU resource),
                            exchange.js (pixels and GPU buffers in and out), pixels.js (images and targets,
-                           and the host's way)
+                           and the host's way), resize.js (fromPixels()'s size and fit)
         random.js, memory.js, naming.js
         graph/             graph.js (Graph, SymbolicTensor, Variable), builder.js (the op builder), shape.js,
                            batch.js; serialize.js with encoding.js and codebooks.js

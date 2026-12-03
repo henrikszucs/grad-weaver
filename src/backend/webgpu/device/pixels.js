@@ -59,20 +59,22 @@ export class Pixels {
 
     /**
      * Writes `images` (imagesOf() in core/tensor/pixels.js) into `buffer`, their values
-     * [n, height, width, channels] of `dtype`, one dispatch each; sends the work.
+     * [n, height, width, channels] of `dtype`, of the size `resize` gives (core/tensor/resize.js),
+     * one dispatch each; `round` for an integer dtype; sends the work.
      */
-    async read(images, { channels, dtype }, buffer) {
+    async read(images, { channels, dtype, resize, round }, buffer) {
         const [{ width, height }] = images;
+        const size = resize.width * resize.height * channels;
         const made = [];
         try {
             for (const [k, image] of images.entries()) {
                 const { texture, normalized } = this.#textureOf(image, made);
-                const { source, workgroups } = fromPixelsShader(this.#target, { width, height, channels, normalized, dtype });
+                const { source, workgroups } = fromPixelsShader(this.#target, { width, height, channels, normalized, dtype, resize, round });
                 const handle = this.#pipelines.get(source);
                 await this.#pipelines.compiled();
                 const range = this.#scopes.run(() => this.#gpu.createBuffer({ "size": 16, "usage": BUFFER_UNIFORM | USAGE_COPY_DST }));
                 made.push(range);
-                this.#gpu.queue.writeBuffer(range, 0, new Uint32Array([k * width * height * channels, 0, 0, 0]));
+                this.#gpu.queue.writeBuffer(range, 0, new Uint32Array([k * size, 0, 0, 0]));
                 const group = this.#scopes.run(() => this.#gpu.createBindGroup({
                     "layout": this.#pipelines.of(handle).getBindGroupLayout(0),
                     "entries": [{ "binding": 0, "resource": texture.createView() }, { "binding": 1, "resource": { buffer } }, { "binding": 2, "resource": { "buffer": range } }]

@@ -4,6 +4,7 @@ A small network learns a colour filter, a film look (warm tones, a gentle S-curv
 
 - **Images in and out of tensors.** `gw.data.Tensor.fromPixels([frame])` makes a tensor of a frame's colours, `[1, height, width, 3]`, three numbers from 0 to 255 a pixel, as a canvas stores them; `tensor.toPixels(target)` writes a result back into pixels. The network divides by 255 first and multiplies by 255 last.
 - **Training on pixels, running on frames.** A Dense layer works on the last axis, a pixel's three colours, whatever comes before it. The network is trained on single pixels (`[3]`), and a second network of the same named layers, for whole frames (`[height, width, 3]`), takes its weights with `loadWeights()`.
+- **Resizing as it goes in.** `fromPixels(frame, { "size": [240, 320], "fit": "cover" })` makes any frame the size a network takes, bilinear, its middle kept where the shapes differ; the page makes the camera's frames 320 by 240 this way, so one network serves every source.
 - **A frame that never leaves the GPU.** On a GPU resource, `fromPixels()` puts the frame into the GPU's memory, `predict()` leaves its result there since its input is there, and `toPixels()` draws it into the canvas there. In the browser page, the resource computes on the canvas's own GPU device (WebGPU) or context (WebGL), so nothing comes back to JavaScript.
 
 ## Run it

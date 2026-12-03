@@ -5,7 +5,8 @@
 // host draws into an ImageData; and what does not go.
 
 import gw from "../../src/index.js";
-import { caseList, check, rejects, same } from "../webgpu-cases/checks.js";
+import { resizing, sampleImage } from "../../src/core/tensor/resize.js";
+import { caseList, check, closeEnough, rejects, same } from "../webgpu-cases/checks.js";
 
 export const { cases, add } = caseList();
 
@@ -131,6 +132,38 @@ add("an ImageData, a canvas, an ImageBitmap, a VideoFrame and a video become on 
         same(onHost.values.slice(0, 6), [0, 50, 255, 37, 61, 252], "the host's: the stored numbers, from the top left");
         sources["a VideoFrame"]?.close();
         video?.pause();
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});
+
+add("an image is resized on the GPU as on the host: fill, cover and contain, larger and smaller, 8-bit and float", async (configuration) => {
+    const { gl, resource } = await sharedContext(configuration);
+    try {
+        const image = picture();
+        const sources = { "an ImageData": image, "a canvas": canvasOf(image), "a texture": { "texture": appTexture(gl, WIDTH, HEIGHT, new Uint8Array(image.data.buffer)), "width": WIDTH, "height": HEIGHT } };
+        for (const fit of ["fill", "cover", "contain"]) {
+            for (const size of [[7, 11], [2, 3], [HEIGHT, WIDTH], [4, 4]]) {
+                for (const [label, source] of Object.entries(sources)) {
+                    for (const dtype of ["float32", "uint8"]) {
+                        const options = { "channels": 4, size, fit, dtype };
+                        const [onGpu, onHost] = [await gw.data.Tensor.fromPixels(source, { ...options, resource }), await gw.data.Tensor.fromPixels(image, options)];
+                        same(onGpu.shape, [...size, 4], `${label}, ${fit} to [${size}]: shape`);
+                        closeEnough(Array.from(await onGpu.data()), Array.from(await onHost.data()), dtype, `${label}, ${fit} to [${size}], ${dtype}`);
+                        [onGpu, onHost].forEach((tensor) => tensor.dispose());
+                    }
+                }
+            }
+        }
+        if (configuration.backend === "webgl2" || gl.getExtension("OES_texture_float")) {
+            const floats = new Float32Array([-1.5, 1000.25, 0.125, 3, 2 ** -20, -7, 65504.5, 0.1]);
+            const texture = appTexture(gl, 2, 1, floats, true);
+            const expected = new Float64Array(3 * 5 * 4);
+            sampleImage((x, y, c) => floats[x * 4 + c], 2, 1, resizing(2, 1, [3, 5], "fill"), 4, expected, 0, false);
+            const tensor = await gw.data.Tensor.fromPixels({ texture, "width": 2, "height": 1, "format": "rgba32float" }, { resource, "channels": 4, "size": [3, 5] });
+            closeEnough(Array.from(await tensor.data()), Array.from(expected), "float32", "rgba32float, made 5 by 3");
+            tensor.dispose();
+        }
     } finally {
         await gw.backend.removeResource(resource);
     }

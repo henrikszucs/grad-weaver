@@ -87,36 +87,23 @@ log(`Learned: off by ${error.toFixed(1)} levels of 255, on average.`);
 const { resource, backend, target } = await canvasResource();
 log(`Filtering on "${backend}".`);
 
-// The network for frames of a source's size, the canvas made that size.
-/** @param {HTMLCanvasElement | HTMLVideoElement} next */
-async function filterFor(next) {
-    const [width, height] = "videoWidth" in next ? [next.videoWidth, next.videoHeight] : [next.width, next.height];
-    [canvas.width, canvas.height] = [width, height];
-    log(`${width} x ${height} pixels a frame.`);
-    log("");
-    return frameFilter(width, height, bytes, [resource]);
-}
+// Every frame is made 320 x 240 as it goes in (`size`), whatever the source's size, its middle
+// kept where its shape differs ("cover"): one network, and a canvas of that size.
+const [WIDTH, HEIGHT] = [320, 240];
+[canvas.width, canvas.height] = [WIDTH, HEIGHT];
+const network = await frameFilter(WIDTH, HEIGHT, bytes, [resource]);
+log(`${WIDTH} x ${HEIGHT} pixels a frame.`);
+log("");
 
-// The source of the frames, and the network for its size; `wanted`, a source to change to at the
-// next frame, between two.
+// The source of the frames: the animation, or the camera once it plays.
 /** @type {HTMLCanvasElement | HTMLVideoElement} */
 let source = animation();
-let network = await filterFor(source);
-/** @type {HTMLVideoElement | null} */
-let wanted = null;
 
 let frames = 0;
 let since = performance.now();
 async function step() {
-    if (wanted !== null) {
-        const next = wanted;
-        wanted = null;
-        const made = await filterFor(next);
-        await network.dispose();
-        [source, network] = [next, made];
-    }
-    // An array of one frame: [1, height, width, 3], a batch of one, as predict() takes it.
-    const frame = await gw.data.Tensor.fromPixels([source], { resource });
+    // An array of one frame: [1, 240, 320, 3], a batch of one, as predict() takes it.
+    const frame = await gw.data.Tensor.fromPixels([source], { resource, "size": [HEIGHT, WIDTH], "fit": "cover" });
     const filtered = await network.predict(frame);
     await filtered.toPixels(target());
     frame.dispose();
@@ -136,7 +123,7 @@ button.disabled = !navigator.mediaDevices?.getUserMedia;
 button.addEventListener("click", async () => {
     button.disabled = true;
     try {
-        wanted = await camera();
+        source = await camera();
     } catch (failure) {
         log(`No camera: ${failure instanceof Error ? failure.message : failure}`);
         log("");

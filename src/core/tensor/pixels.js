@@ -4,6 +4,8 @@
 // device converts on the GPU (its `pixels`, as webgl/device/pixels.js). A pixel's channels are
 // its stored numbers: 0 to 255 for 8-bit formats, the values themselves for float formats.
 
+import { sampleImage } from "./resize.js";
+
 // The formats of the application's textures that pixels are read from and written to, in
 // WebGPU's names: true for an 8-bit format, whose stored numbers are 0 to 255.
 export const FORMATS = Object.freeze({
@@ -102,18 +104,15 @@ async function rgbaOf(image) {
     return context.getImageData(0, 0, image.width, image.height).data;
 }
 
-// The values of images on the host: [n, height, width, channels], 0 to 255.
-export async function valuesOfImages(images, channels) {
-    const [{ width, height }] = images;
-    const pixels = width * height;
-    const values = new Float32Array(images.length * pixels * channels);
+// The values of images on the host: [n, height, width, channels] of the size `resize` gives
+// (resize.js), 0 to 255; `round` for an integer dtype.
+export async function valuesOfImages(images, channels, resize, round) {
+    const [{ width }] = images;
+    const size = resize.width * resize.height * channels;
+    const values = new Float64Array(images.length * size);
     for (const [k, image] of images.entries()) {
         const rgba = await rgbaOf(image);
-        for (let p = 0; p < pixels; p++) {
-            for (let c = 0; c < channels; c++) {
-                values[(k * pixels + p) * channels + c] = rgba[p * 4 + c];
-            }
-        }
+        sampleImage((x, y, c) => rgba[(y * width + x) * 4 + c], width, image.height, resize, channels, values, k * size, round);
     }
     return values;
 }

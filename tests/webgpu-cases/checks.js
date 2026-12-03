@@ -94,6 +94,16 @@ export function agree(actual, expected, dtype, tolerance, label) {
     }
 }
 
+// Checks resized pixels of a GPU against the host's (fromPixels()'s `size`): within float32,
+// integers within one, where the two round a value near a half differently.
+export function closeEnough(actual, expected, dtype, label) {
+    if (dtype === "float32") {
+        agree(actual, expected, "float32", 1e-5, label);
+        return;
+    }
+    check(actual.length === expected.length && actual.every((value, k) => Math.abs(value - expected[k]) <= 1), `${label}: ${actual} is not within one of ${expected}`);
+}
+
 export function newGraph() {
     const graph = new Graph();
     return { graph, "ops": createBuilder(graph) };

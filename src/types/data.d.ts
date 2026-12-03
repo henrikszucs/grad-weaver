@@ -97,8 +97,22 @@ export namespace data {
         resource?: string;
         /** The first `channels` of R, G, B and A. Default: 3. */
         channels?: 1 | 2 | 3 | 4;
-        /** Default: "float32". */
+        /** Default: "float32". An integer dtype takes the nearest integer of a value (half up). */
         dtype?: DTypeLike;
+        /**
+         * The tensor's [height, width], the image resized to it as `fit` says: bilinear, with
+         * half-pixel centres (as PyTorch's `interpolate(align_corners=False)` and TensorFlow 2's
+         * `resize`), each channel on its own, the edges clamped; computed alike on the GPU and
+         * the host, within float32. Default: the image's own size.
+         */
+        size?: [number, number];
+        /**
+         * How the image fills `size` where their aspects differ, as CSS's `object-fit`: "fill"
+         * (the default) stretches it; "cover" scales it to cover the size, the middle kept and
+         * the rest of the longer side cut off; "contain" scales it to fit inside, in the middle,
+         * the rest 0 (every channel).
+         */
+        fit?: "fill" | "cover" | "contain";
     }
 
     export class Tensor {

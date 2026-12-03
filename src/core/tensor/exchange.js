@@ -10,25 +10,28 @@ import { sizeOf, validateShape } from "../graph/shape.js";
 import { inTurn } from "../runtime/turns.js";
 import { deviceOf, drawOnDevice, requireStorable, withBuffer } from "./device.js";
 import { drawOnHost, imagesOf, pixelShape, requireChannels, targetOf, valuesOfImages } from "./pixels.js";
+import { resizing } from "./resize.js";
 
 // The dtypes a GPUBuffer holds as they are, 4 bytes a value (bool as 0 or 1).
 const RAW = new Set(["float32", "int32", "uint32", "bool"]);
 // GPUBufferUsage's COPY_SRC and COPY_DST.
 const [COPY_SRC, COPY_DST] = [0x04, 0x08];
 
-// A tensor of the pixels of images (Tensor.fromPixels()).
-export async function fromPixels(source, { resource = "host", channels = 3, dtype = "float32" } = {}, make) {
+// A tensor of the pixels of images (Tensor.fromPixels()), resized to `size` as `fit` asks
+// (resize.js); an integer dtype takes the nearest integer of a value.
+export async function fromPixels(source, { resource = "host", channels = 3, dtype = "float32", size, fit } = {}, make) {
     requireChannels(channels);
     const name = getDType(dtype).name;
+    const round = getDType(name).kind === "int";
     const images = imagesOf(source);
-    const [{ width, height }] = images;
-    const shape = [...(Array.isArray(source) ? [images.length] : []), height, width, channels];
+    const resize = resizing(images[0].width, images[0].height, size, fit);
+    const shape = [...(Array.isArray(source) ? [images.length] : []), resize.height, resize.width, channels];
     const device = deviceOf(resource);
     if (device === null) {
-        return make.host(await valuesOfImages(images, channels), shape, name);
+        return make.host(await valuesOfImages(images, channels, resize, round), shape, name);
     }
     requireStorable(device, resource, name);
-    const buffer = await withBuffer(device, name, sizeOf(shape), (target) => device.pixels.read(images, { channels, "dtype": name }, target));
+    const buffer = await withBuffer(device, name, sizeOf(shape), (target) => device.pixels.read(images, { channels, "dtype": name, resize, round }, target));
     return make.onResource({ resource, device, buffer }, shape, name);
 }
 

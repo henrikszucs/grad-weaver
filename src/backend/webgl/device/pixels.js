@@ -40,17 +40,19 @@ export class Pixels {
 
     /**
      * Draws `images` (imagesOf() in core/tensor/pixels.js) into `buffer`, a texture of their
-     * values, [n, height, width, channels] of `dtype`, one draw each.
+     * values, [n, height, width, channels] of `dtype`, of the size `resize` gives
+     * (core/tensor/resize.js), one draw each; `round` for an integer dtype.
      */
-    async read(images, { channels, dtype }, buffer) {
+    async read(images, { channels, dtype, resize, round }, buffer) {
         const [{ width, height, normalized }] = images;
-        const size = width * height * channels;
+        const size = resize.width * resize.height * channels;
+        const { sx, sy, bx, by, padded } = resize;
         for (const [k, image] of images.entries()) {
             if (image.kind !== "image" && image.kind !== "data" && !(image.kind === "texture" && this.#gl.isTexture(image.texture))) {
                 throw new TypeError("A texture is read on the resource of its context or device: this is not a texture of the resource's context.");
             }
-            const handle = this.#handleOf(`from ${buffer.count} ${width} ${height} ${channels} ${image.normalized} ${dtype}`,
-                (glsl) => fromPixelsSource(glsl, { "count": buffer.count, width, height, channels, "normalized": image.normalized ?? normalized, dtype }), "pixels into values");
+            const key = `from ${buffer.count} ${width} ${height} ${channels} ${image.normalized} ${dtype} ${round} ${[resize.width, resize.height, sx, sy, bx, by, padded]}`;
+            const handle = this.#handleOf(key, (glsl) => fromPixelsSource(glsl, { "count": buffer.count, width, height, channels, "normalized": image.normalized ?? normalized, dtype, resize, round }), "pixels into values");
             const { texture, done } = image.kind === "texture" ? this.#borrow(image.texture) : await this.#upload(image);
             const start = k * size;
             const first = Math.floor(start / buffer.width);

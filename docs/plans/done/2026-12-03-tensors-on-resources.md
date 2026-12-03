@@ -75,6 +75,6 @@ Made on 2026-12-03, before the work:
 
 ## Open questions
 
-1. Resizing while converting (`fromPixels(video, { size: [224, 224] })`); until then a canvas's `drawImage()` scales.
+1. Resizing while converting (`fromPixels(video, { size: [224, 224] })`): done in [2026-12-03-resizing-pixels.md](2026-12-03-resizing-pixels.md).
 2. WebGL 2's pixel buffers as `fromBuffer()` and `toBuffer()` there.
 3. A step that reads its inputs from the tensor's memory rather than a copy of it.

@@ -1,7 +1,8 @@
-// The shaders between pixels and values (device/pixels.js; the plan:
-// docs/plans/done/2026-12-03-tensors-on-resources.md): an image's pixels into a tensor's values,
-// and a tensor's values into the pixels of a texture or a canvas. A pixel's channels are its stored numbers: an 8-bit format's 0 to 255
-// (a sampled value times 255, rounded), a float format's values as they are.
+// The shaders between pixels and values (device/pixels.js; the plans:
+// docs/plans/done/2026-12-03-tensors-on-resources.md and done/2026-12-03-resizing-pixels.md):
+// an image's pixels into a tensor's values, resized where asked, and a tensor's values into the
+// pixels of a texture or a canvas. A pixel's channels are its stored numbers: an 8-bit format's 0
+// to 255 (a sampled value times 255, rounded), a float format's values as they are.
 
 import { outputOf, prologue, valueIndex } from "./heads.js";
 import { encodeTexel, outputTypeOf, zeroTexel } from "./texels.js";
@@ -9,20 +10,72 @@ import { convert, widen } from "./values.js";
 
 const CHANNELS = ["r", "g", "b", "a"];
 
+// A number as a GLSL float literal.
+const real = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
+
+// a and b weighted: a itself where the weight is 0, whatever b is (core/tensor/resize.js lerp).
+const LERP = "float pixelLerp(float a, float b, float w) {\n    return w > 0.0 ? a + (b - a) * w : a;\n}";
+
+// The function that reads channel c of the image's pixel (x, y) as its stored number, after the
+// declaration of input0, which it reads.
+function tapFunction(glsl, { width, height, channels, normalized }) {
+    const channel = (k) => (k === channels - 1 ? `texel.${CHANNELS[k]}` : `(c == ${glsl.literal(k)} ? texel.${CHANNELS[k]} : ${channel(k + 1)})`);
+    const [type, fetch] = glsl.version === 2
+        ? ["int", "texelFetch(input0, ivec2(x, y), 0)"]
+        : ["float", `texture2D(input0, vec2((x + 0.5) / ${real(width)}, (y + 0.5) / ${real(height)}))`];
+    return [
+        `float tap(${type} x, ${type} y, ${type} c) {`,
+        `    vec4 texel = ${fetch};`,
+        `    float value = ${channel(0)};`,
+        `    return ${normalized ? "floor(value * 255.0 + 0.5)" : "value"};`,
+        "}"
+    ];
+}
+
+// The lines that give `value`, channel c of target pixel (tx, ty), resized as `resize` says
+// (core/tensor/resize.js): the image's own pixel, or four of them weighted, or 0 outside the
+// image ("contain").
+function sampleLines(glsl, { width, height }, resize) {
+    const { sx, sy, bx, by, padded } = resize;
+    if (sx === 1 && sy === 1 && bx === 0 && by === 0 && !padded && resize.width === width && resize.height === height) {
+        return ["    float value = tap(tx, ty, c);"];
+    }
+    const lerp = glsl.helper("pixelLerp", () => LERP);
+    const v2 = glsl.version === 2;
+    const toFloat = (name) => (v2 ? `float(${name})` : name);
+    const clamped = (name, plus, last) => (v2 ? `clamp(int(${name})${plus ? " + 1" : ""}, 0, ${last})` : `clamp(${name}${plus ? " + 1.0" : ""}, 0.0, ${real(last)})`);
+    const index = glsl.index;
+    const interpolate = [
+        "float xa = floor(px);",
+        "float ya = floor(py);",
+        "float fx = px - xa;",
+        "float fy = py - ya;",
+        `${index} x1 = ${clamped("xa", false, width - 1)};`,
+        `${index} x2 = ${clamped("xa", true, width - 1)};`,
+        `${index} y1 = ${clamped("ya", false, height - 1)};`,
+        `${index} y2 = ${clamped("ya", true, height - 1)};`,
+        `value = ${lerp}(${lerp}(tap(x1, y1, c), tap(x2, y1, c), fx), ${lerp}(tap(x1, y2, c), tap(x2, y2, c), fx), fy);`
+    ];
+    const outside = `px < -0.5 || px >= ${real(width - 0.5)} || py < -0.5 || py >= ${real(height - 0.5)}`;
+    return [
+        `    float px = ${toFloat("tx")} * ${real(sx)} + ${real(bx)};`,
+        `    float py = ${toFloat("ty")} * ${real(sy)} + ${real(by)};`,
+        "    float value = 0.0;",
+        ...(padded ? [`    if (!(${outside})) {`, ...interpolate.map((line) => `        ${line}`), "    }"] : interpolate.map((line) => `    ${line}`))
+    ];
+}
+
 /**
- * The source of a fragment shader that writes the values of an image, [height, width, channels],
- * into a tensor's texture of `count` values of `dtype`, at its values [pixelsStart, pixelsEnd)
- * (uniforms); it discards the others. The image is a texture of `width` by `height` pixels
- * (input0), whose channels R, G, B and A are the first `channels` values of a pixel;
- * `normalized` for an 8-bit format, whose sampled values are times 255.
+ * The source of a fragment shader that writes the values of an image into a tensor's texture of
+ * `count` values of `dtype`, [height, width, channels] of the size `resize` gives (resize.js), at
+ * its values [pixelsStart, pixelsEnd) (uniforms); it discards the others. The image is a texture
+ * of `width` by `height` pixels (input0), whose channels R, G, B and A are the first `channels`
+ * values of a pixel; `normalized` for an 8-bit format, whose sampled values are times 255;
+ * `round` for an integer dtype, which takes the nearest integer.
  */
-export function fromPixelsSource(glsl, { count, width, height, channels, normalized, dtype }) {
+export function fromPixelsSource(glsl, { count, width, height, channels, normalized, dtype, resize, round }) {
     const { index } = glsl;
     const output = outputOf(glsl);
-    const fetch = glsl.version === 2
-        ? "texelFetch(input0, ivec2(x, y), 0)"
-        : `texture2D(input0, vec2((x + 0.5) / ${glsl.literal(width)}, (y + 0.5) / ${glsl.literal(height)}))`;
-    const channel = (k) => (k === channels - 1 ? `texel.${CHANNELS[k]}` : `(c == ${glsl.literal(k)} ? texel.${CHANNELS[k]} : ${channel(k + 1)})`);
     const body = [
         "    if (i < pixelsStart || i >= pixelsEnd) {",
         "        discard;",
@@ -30,15 +83,18 @@ export function fromPixelsSource(glsl, { count, width, height, channels, normali
         `    ${index} j = i - pixelsStart;`,
         `    ${index} p = ${glsl.div("j", channels)};`,
         `    ${index} c = j - p * ${glsl.literal(channels)};`,
-        `    ${index} y = ${glsl.div("p", width)};`,
-        `    ${index} x = p - y * ${glsl.literal(width)};`,
-        `    vec4 texel = ${fetch};`,
-        `    float value = ${channel(0)};`,
-        ...(normalized ? ["    value = floor(value * 255.0 + 0.5);"] : []),
+        `    ${index} ty = ${glsl.div("p", resize.width)};`,
+        `    ${index} tx = p - ty * ${glsl.literal(resize.width)};`,
+        ...sampleLines(glsl, { width, height }, resize),
+        ...(round ? ["    value = floor(value + 0.5);"] : []),
         `    ${output} = ${encodeTexel(glsl, convert(glsl, "value", "float32", dtype), glsl.computeOf(dtype))};`
     ];
     // After the body, whose conversions add helpers.
-    const declarations = ["uniform highp sampler2D input0;", ...["pixelsStart", "pixelsEnd"].map((name) => `uniform highp ${index} ${name};`)];
+    const declarations = [
+        "uniform highp sampler2D input0;",
+        ...["pixelsStart", "pixelsEnd"].map((name) => `uniform highp ${index} ${name};`),
+        ...tapFunction(glsl, { width, height, channels, normalized })
+    ];
     return [
         ...prologue(glsl, declarations, `highp ${outputTypeOf(glsl.target.texels)} result0`),
         "void main() {",

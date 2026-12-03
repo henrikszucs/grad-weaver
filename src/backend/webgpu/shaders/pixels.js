@@ -1,7 +1,8 @@
-// The shaders between pixels and values on WebGPU (device/pixels.js; the plan:
-// docs/plans/done/2026-12-03-tensors-on-resources.md): a compute shader that writes an image's pixels into a tensor's
-// buffer, and a render shader that draws a tensor's values into a texture. A pixel's channels are
-// its stored numbers: an 8-bit format's 0 to 255 (a loaded value times 255, rounded), a float
+// The shaders between pixels and values on WebGPU (device/pixels.js; the plans:
+// docs/plans/done/2026-12-03-tensors-on-resources.md and done/2026-12-03-resizing-pixels.md):
+// a compute shader that writes an image's pixels into a tensor's buffer, resized where asked,
+// and a render shader that draws a tensor's values into a texture. A pixel's channels are its
+// stored numbers: an 8-bit format's 0 to 255 (a loaded value times 255, rounded), a float
 // format's values as they are.
 
 import { gridFor } from "../wgsl/indexing.js";
@@ -17,22 +18,62 @@ const PIXEL_BYTE = [
     "}"
 ].join("\n");
 
+// A number as a WGSL float literal.
+const real = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
+
+// The lines that give `value`, channel c of target pixel (tx, ty), resized as `resize` says
+// (core/tensor/resize.js): the image's own pixel, or four of them weighted (as the host weighs
+// them), or 0 outside the image ("contain").
+function sampleLines({ width, height }, resize) {
+    const { sx, sy, bx, by, padded } = resize;
+    if (sx === 1 && sy === 1 && bx === 0 && by === 0 && !padded && resize.width === width && resize.height === height) {
+        return ["    var value = tap(i32(tx), i32(ty), c);"];
+    }
+    const interpolate = [
+        "let xa = floor(px);",
+        "let ya = floor(py);",
+        `let x1 = clamp(i32(xa), 0i, ${width - 1}i);`,
+        `let x2 = clamp(i32(xa) + 1i, 0i, ${width - 1}i);`,
+        `let y1 = clamp(i32(ya), 0i, ${height - 1}i);`,
+        `let y2 = clamp(i32(ya) + 1i, 0i, ${height - 1}i);`,
+        "value = pixelLerp(pixelLerp(tap(x1, y1, c), tap(x2, y1, c), px - xa), pixelLerp(tap(x1, y2, c), tap(x2, y2, c), px - xa), py - ya);"
+    ];
+    const outside = `px < -0.5 || px >= ${real(width - 0.5)} || py < -0.5 || py >= ${real(height - 0.5)}`;
+    return [
+        `    let px = f32(tx) * ${real(sx)} + ${real(bx)};`,
+        `    let py = f32(ty) * ${real(sy)} + ${real(by)};`,
+        "    var value = 0.0;",
+        ...(padded ? [`    if (!(${outside})) {`, ...interpolate.map((line) => `        ${line}`), "    }"] : interpolate.map((line) => `    ${line}`))
+    ];
+}
+
 /**
- * The source of a compute shader that writes the values of an image, [height, width, channels],
- * into a tensor's buffer of `dtype` (output0), from its value `start` on (the uniform `range.x`),
- * and the workgroups to dispatch. The image is a texture of `width` by `height` (image), whose
- * channels R, G, B and A are the first `channels` values of a pixel; `normalized` for an 8-bit
- * format, whose loaded values are times 255.
+ * The source of a compute shader that writes the values of an image into a tensor's buffer of
+ * `dtype` (output0), [height, width, channels] of the size `resize` gives (resize.js), from its
+ * value `start` on (the uniform `range.x`), and the workgroups to dispatch. The image is a
+ * texture of `width` by `height` (image), whose channels R, G, B and A are the first `channels`
+ * values of a pixel; `normalized` for an 8-bit format, whose loaded values are times 255; `round`
+ * for an integer dtype, which takes the nearest integer.
  */
-export function fromPixelsShader(target, { width, height, channels, normalized, dtype }) {
+export function fromPixelsShader(target, { width, height, channels, normalized, dtype, resize, round }) {
     const shader = new Shader(target);
-    const size = width * height * channels;
+    const size = resize.width * resize.height * channels;
     const { workgroups, stride } = gridFor(size, WORKGROUP, shader.maxWorkgroups);
     const value = shader.store(shader.convert("value", "float32", dtype), dtype);
     const lines = [
         "@group(0) @binding(0) var image: texture_2d<f32>;",
         `@group(0) @binding(1) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`,
         "@group(0) @binding(2) var<uniform> range: vec4<u32>;",
+        "",
+        "// Channel c of the image's pixel (x, y), as its stored number.",
+        "fn tap(x: i32, y: i32, c: u32) -> f32 {",
+        `    return ${normalized ? "floor(textureLoad(image, vec2<i32>(x, y), 0)[c] * 255.0 + 0.5)" : "textureLoad(image, vec2<i32>(x, y), 0)[c]"};`,
+        "}",
+        "",
+        "// a and b weighted: a itself where the weight is 0, whatever b is.",
+        "fn pixelLerp(a: f32, b: f32, w: f32) -> f32 {",
+        "    return select(a, a + (b - a) * w, w > 0.0);",
+        "}",
         "",
         `@compute @workgroup_size(${WORKGROUP})`,
         "fn main(@builtin(global_invocation_id) id: vec3<u32>) {",
@@ -41,9 +82,11 @@ export function fromPixelsShader(target, { width, height, channels, normalized, 
         "        return;",
         "    }",
         `    let p = j / ${channels}u;`,
-        `    let y = p / ${width}u;`,
-        `    let texel = textureLoad(image, vec2<u32>(p - y * ${width}u, y), 0);`,
-        `    let value = ${normalized ? `floor(texel[j - p * ${channels}u] * 255.0 + 0.5)` : `texel[j - p * ${channels}u]`};`,
+        `    let c = j - p * ${channels}u;`,
+        `    let ty = p / ${resize.width}u;`,
+        `    let tx = p - ty * ${resize.width}u;`,
+        ...sampleLines({ width, height }, resize),
+        ...(round ? ["    value = floor(value + 0.5);"] : []),
         `    output0[range.x + j] = ${value};`,
         "}"
     ];
