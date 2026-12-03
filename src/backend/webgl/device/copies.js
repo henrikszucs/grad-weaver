@@ -4,6 +4,7 @@
 // outside it, so that they keep their values. The range's bounds are uniforms, so that one
 // program copies any range between textures of two sizes.
 
+import { copyRangeSource, copySource } from "../glsl/copies.js";
 import { Glsl } from "../glsl/dialect.js";
 
 export class Copies {
@@ -27,12 +28,12 @@ export class Copies {
             return;
         }
         if (from === 0 && to === 0 && count === target.count) {
-            const handle = this.#handleOf(`all ${count} ${source.width}`, () => new Glsl(this.#target).copy(count, source.width), `a copy of ${count} values`);
+            const handle = this.#handleOf(`all ${count} ${source.width}`, () => copySource(new Glsl(this.#target), count, source.width), `a copy of ${count} values`);
             this.#draw(handle, [source], [target]);
             return;
         }
         const handle = this.#handleOf(`range ${target.count} ${source.width} ${source.height}`,
-            () => new Glsl(this.#target).copyRange(target.count, source.width, source.height), `a copy of values into a texture of ${target.count}`);
+            () => copyRangeSource(new Glsl(this.#target), target.count, source.width, source.height), `a copy of values into a texture of ${target.count}`);
         const first = Math.floor(to / target.width);
         const last = Math.floor((to + count - 1) / target.width);
         this.#draw(handle, [source], [target], {

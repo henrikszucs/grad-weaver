@@ -13,6 +13,7 @@ import { closeContext } from "../context.js";
 import { computeDTypeOf, fromTexels, layoutOf, toTexels } from "../dtypes.js";
 import { Copies } from "./copies.js";
 import { Draws } from "./draws.js";
+import { Pixels } from "./pixels.js";
 import { Programs } from "./programs.js";
 import { Reads } from "./reads.js";
 import { shareScratch } from "./scratch.js";
@@ -32,6 +33,8 @@ export class WebGlDevice {
     features;
     // The GPU's name, as the context's renderer gives it (gw.backend.listResources()).
     name;
+    // Images into tensors and tensors into textures and the canvas (pixels.js).
+    pixels;
     // What shaders are written for: { version, texels, maxTextureSize, maxDrawBuffers }, `texels`
     // what a texel holds (textures.js).
     target;
@@ -67,6 +70,7 @@ export class WebGlDevice {
         this.#draws = new Draws(gl, version, extensions.WEBGL_draw_buffers ?? null);
         this.#state = new ContextState(gl, version, extensions, !context.own);
         this.#copies = new Copies(this.target, (source, inputs, label) => this.program(source, inputs, label), (...draw) => this.draw(...draw));
+        this.pixels = new Pixels(gl, this.target, context.canvas ?? null, { "program": (...made) => this.program(...made), "draw": (...draw) => this.draw(...draw), "uploads": () => this.#state.uploads() });
         // Whether a lost context is restored is the application's decision, in its context.
         context.canvas?.addEventListener?.("webglcontextlost", (event) => {
             if (context.own) {

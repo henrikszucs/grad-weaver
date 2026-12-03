@@ -6,7 +6,8 @@
 import { castValues, getDType } from "../dtype/index.js";
 import { sizeOf, validateShape } from "../graph/shape.js";
 import { trackTensor, untrackTensor } from "../memory.js";
-import { copyOnDevice, deviceOf, readBack, requireStorable, upload } from "./device.js";
+import { copyOnDevice, deviceOf, drawOnDevice, readBack, requireStorable, upload, withBuffer } from "./device.js";
+import { drawOnHost, imagesOf, pixelShape, requireChannels, targetOf, valuesOfImages } from "./pixels.js";
 import { bytesOf, storageFromBytes, storageFromValues, valuesOf } from "./storage.js";
 
 // Internal access to a tensor's values as numbers that kernels can calculate with.
@@ -88,6 +89,29 @@ export class Tensor {
         return new Tensor(bytes, shape, { dtype, [FROM_BYTES]: true });
     }
 
+    /**
+     * Resolves to a tensor of the pixels of an image, [height, width, channels], or of an array
+     * of images of one size, [n, height, width, channels] (pixels.js): on the host, or on a GPU
+     * resource, which converts them there. `options`: { resource, channels, dtype }.
+     */
+    static async fromPixels(source, { resource = "host", channels = 3, dtype = "float32" } = {}) {
+        requireChannels(channels);
+        const name = getDType(dtype).name;
+        const images = imagesOf(source);
+        const [{ width, height }] = images;
+        const shape = [...(Array.isArray(source) ? [images.length] : []), height, width, channels];
+        const device = deviceOf(resource);
+        if (device === null) {
+            return new Tensor(await valuesOfImages(images, channels), shape, { "dtype": name });
+        }
+        requireStorable(device, resource, name);
+        if (!device.pixels) {
+            throw new TypeError(`Resource "${resource}" reads no pixels yet: make the tensor on the host, and move it with to().`);
+        }
+        const buffer = await withBuffer(device, name, sizeOf(shape), (target) => device.pixels.read(images, { channels, "dtype": name }, target));
+        return onResource({ resource, device, buffer }, shape, name);
+    }
+
     get shape() {
         return this.#shape;
     }
@@ -152,6 +176,24 @@ export class Tensor {
             buffer = await upload(target, place ? await this.#readBack() : this[VALUES], dtype);
         }
         return onResource({ resource, "device": target, buffer }, shape, dtype);
+    }
+
+    // Draws the tensor, [height, width, channels] or [1, height, width, channels], into a target
+    // of that size (pixels.js): on its GPU, where the target is there; else from its values.
+    async toPixels(target) {
+        const { place } = this.#live();
+        const [height, width, channels] = pixelShape(this.#shape);
+        const where = targetOf(target);
+        if (where.width !== width || where.height !== height) {
+            throw new RangeError(`The target is ${where.width} by ${where.height} pixels, the tensor ${width} by ${height}.`);
+        }
+        if (place?.device.pixels?.draws(where)) {
+            await drawOnDevice(place, { "count": sizeOf(this.#shape), "dtype": this.#dtype.name, width, height, channels }, where);
+        } else if (where.kind === "texture" || where.kind === "gpuTexture") {
+            throw new TypeError("A texture is drawn into from a tensor on the resource that holds it: move the tensor there with to().");
+        } else {
+            drawOnHost(await this.data(), [height, width, channels], where);
+        }
     }
 
     // Frees the tensor's memory, on the host or on its resource. Safe to call more than once.

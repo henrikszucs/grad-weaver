@@ -71,15 +71,15 @@ export function copyOnDevice({ device, buffer }, dtype, count) {
 
 /**
  * Resolves to a new buffer of `count` values of `dtype` on the device, after `fill(buffer)` has
- * queued the work that gives it its values, and the device has done it; the buffer is freed if
- * either fails. In a turn of the device.
+ * queued the work that gives it its values (and what it returns has resolved), and the device has
+ * done it; the buffer is freed if either fails. In a turn of the device.
  */
 export function withBuffer(device, dtype, count, fill) {
     return inTurn(device, async () => {
         const buffer = allocateFor(device, dtype, count);
         try {
             if (count > 0) {
-                fill(buffer);
+                await fill(buffer);
             }
             await device.submit();
         } catch (error) {
@@ -87,5 +87,14 @@ export function withBuffer(device, dtype, count, fill) {
             throw error;
         }
         return buffer;
+    });
+}
+
+// Draws a tensor on a device ({ device, buffer }) into a target there (its device's
+// pixels.write(), core/tensor/pixels.js targetOf()), in a turn of the device.
+export function drawOnDevice({ device, buffer }, layout, target) {
+    return inTurn(device, async () => {
+        device.pixels.write(buffer, layout, target);
+        await device.submit();
     });
 }

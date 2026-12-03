@@ -54,7 +54,8 @@ async function main() {
             results.push({ name, "ok": true, "skipped": outcome?.skipped ?? null });
             log(`ok: ${name}`);
         } catch (error) {
-            results.push({ name, "ok": false, "error": String(error?.stack ?? error) });
+            // WebKit's stack holds no message: both.
+            results.push({ name, "ok": false, "error": `${error}\n${error?.stack ?? ""}` });
             log(`FAILED: ${name}: ${error?.message}`);
         }
     }

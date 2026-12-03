@@ -11,7 +11,7 @@ import { sizeOf } from "../../../core/graph/shape.js";
 import { textureLayout } from "../device/textures.js";
 import { layoutOf } from "../dtypes.js";
 import { FUNCTIONS } from "./functions.js";
-import { copyTexel, decodeTexel, decodeTexel4, encodeTexel, encodeTexel4, fetchTexel, outputTypeOf, samplerOf, zeroTexel } from "./texels.js";
+import { decodeTexel, decodeTexel4, encodeTexel, encodeTexel4, fetchTexel, outputTypeOf, samplerOf, zeroTexel } from "./texels.js";
 
 const log2 = (value) => Math.round(Math.log2(value));
 
@@ -30,6 +30,11 @@ export class Glsl {
     constructor(target) {
         this.target = target;
         this.version = target.version;
+    }
+
+    // The helper functions the shader has used so far, in order: for its first lines.
+    get helpers() {
+        return [...this.#functions.values()];
     }
 
     // The type of indices.
@@ -130,7 +135,7 @@ export class Glsl {
     // `input{j}_at(index)`, which reads its element `index` as the type the dtype is calculated in;
     // or, `packed`, a texture of `count` texels of four float32 values, and `input{j}_at4(index)`,
     // which reads texel `index` as a vec4.
-    #input(j, { count, dtype, packed = false }) {
+    input(j, { count, dtype, packed = false }) {
         const { width, height } = textureLayout(count, this.target.maxTextureSize);
         const name = `input${j}`;
         if (packed) {
@@ -207,42 +212,12 @@ export class Glsl {
      */
     source({ inputs, count, body, results }) {
         // Written first: decoding and encoding texels can add helper functions.
-        const declarations = inputs.flatMap((input, j) => this.#input(j, input));
+        const declarations = inputs.flatMap((input, j) => this.input(j, input));
         const writes = results.map(({ value, dtype, packed }, k) => `    ${this.#output(k, results.length)} = ${packed ? encodeTexel4(this, value) : encodeTexel(this, value, this.computeOf(dtype))};`);
         return [
             ...this.#head(count, results.length, declarations, results.map((_, k) => `${this.#output(k, results.length)} = ${zeroTexel(this.target.texels)};`)),
             ...body.map((line) => `    ${line}`),
             ...writes,
-            "}"
-        ].join("\n");
-    }
-
-    // The source of a fragment shader that copies the first `count` texels of a texture of
-    // `width` texels a row into one laid out for `count` values, as they are.
-    copy(count, width) {
-        const height = Math.ceil(count / width);
-        const declarations = [`uniform highp ${samplerOf(this.target.texels)} input0;`];
-        return [
-            ...this.#head(count, 1, declarations, [`${this.#output(0, 1)} = ${zeroTexel(this.target.texels)};`]),
-            `    ${this.#output(0, 1)} = ${copyTexel(this.target.texels, fetchTexel(this.version, "input0", width, height))};`,
-            "}"
-        ].join("\n");
-    }
-
-    // The source of a fragment shader that copies a range of texels of a texture of `width` by
-    // `height` texels into one laid out for `count` values: texels [copyStart, copyEnd) of the
-    // output (uniforms) from the texels `copyShift` before them; it discards the others, which
-    // keep their values (device/copies.js).
-    copyRange(count, width, height) {
-        const type = this.version === 2 ? "int" : "float";
-        const declarations = [`uniform highp ${samplerOf(this.target.texels)} input0;`, ...["copyStart", "copyEnd", "copyShift"].map((name) => `uniform highp ${type} ${name};`)];
-        return [
-            ...this.#head(count, 1, declarations, ["discard;"]),
-            "    if (i < copyStart || i >= copyEnd) {",
-            "        discard;",
-            "    }",
-            "    i -= copyShift;",
-            `    ${this.#output(0, 1)} = ${copyTexel(this.target.texels, fetchTexel(this.version, "input0", width, height))};`,
             "}"
         ].join("\n");
     }

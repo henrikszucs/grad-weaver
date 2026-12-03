@@ -27,7 +27,8 @@ async function main() {
                 results.push({ "name": label, "ok": true, "skipped": outcome?.skipped ?? null });
                 log(`ok: ${label}`);
             } catch (error) {
-                results.push({ "name": label, "ok": false, "error": String(error?.stack ?? error) });
+                // WebKit's stack holds no message: both.
+                results.push({ "name": label, "ok": false, "error": `${error}\n${error?.stack ?? ""}` });
                 log(`FAILED: ${label}: ${error?.message}`);
             }
         }

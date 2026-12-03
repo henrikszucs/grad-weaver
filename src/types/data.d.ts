@@ -10,6 +10,67 @@ export namespace data {
         dtype?: DTypeLike;
     }
 
+    /**
+     * The format of the application's texture, in WebGPU's names. An 8-bit one holds the numbers
+     * 0 to 255 (a WebGL texture of RGBA and UNSIGNED_BYTE is "rgba8unorm"); a float one, the
+     * values themselves.
+     */
+    export type PixelFormat =
+        | "rgba8unorm" | "rg8unorm" | "r8unorm"
+        | "rgba16float" | "rg16float" | "r16float"
+        | "rgba32float" | "rg32float" | "r32float";
+
+    /**
+     * The application's WebGL texture, of the context of a "webgl2" or "webgl" resource,
+     * described as WebGL cannot tell: its size, and its format (default "rgba8unorm").
+     */
+    export interface WebGlTexture {
+        texture: object;
+        width: number;
+        height: number;
+        format?: PixelFormat;
+    }
+
+    /** RGBA bytes, four a pixel, row by row from the top: an `ImageData`, or an object of its shape. */
+    export interface PixelData {
+        data: Uint8ClampedArray | Uint8Array;
+        width: number;
+        height: number;
+    }
+
+    /**
+     * An image that a canvas draws, by what it has: an image, a video (its current frame), a
+     * canvas, an `ImageBitmap` or a `VideoFrame`.
+     */
+    export type PixelImage =
+        | { naturalWidth: number; naturalHeight: number }
+        | { videoWidth: number; videoHeight: number }
+        | { displayWidth: number; displayHeight: number }
+        | { width: number; height: number };
+
+    /**
+     * What `Tensor.fromPixels()` reads: an image (`PixelImage`), an `ImageData` (`PixelData`,
+     * the one source without a browser), or the application's WebGL texture of the resource's
+     * context (`WebGlTexture`).
+     */
+    export type PixelSource = PixelData | WebGlTexture | PixelImage;
+
+    /**
+     * What `toPixels()` draws into: an `ImageData` (`PixelData`, filled in place); a canvas, a 2D
+     * one from any tensor, or the WebGL canvas of the tensor's resource from a tensor there; or
+     * the application's texture of the tensor's resource, one it can render into.
+     */
+    export type PixelTarget = PixelData | WebGlTexture | { getContext(contextId: string, options?: any): any; width: number; height: number };
+
+    export interface PixelOptions {
+        /** Where the tensor is made: "host" (the default) or a resource id, as `Tensor.to()`. */
+        resource?: string;
+        /** The first `channels` of R, G, B and A. Default: 3. */
+        channels?: 1 | 2 | 3 | 4;
+        /** Default: "float32". */
+        dtype?: DTypeLike;
+    }
+
     export class Tensor {
         /**
          * For a packed dtype, the values are rounded to the nearest ones it can hold.
@@ -50,6 +111,25 @@ export namespace data {
          * none. This tensor stays as it is.
          */
         to(resource: string): Promise<Tensor>;
+        /**
+         * A tensor of the pixels of an image, [height, width, channels], or of an array of images
+         * of one size, [n, height, width, channels] (what `predict()` takes): their stored
+         * numbers, 0 to 255 for 8-bit formats (images, video, canvases), the values for float
+         * formats, rows from the top of an image (row 0 of a texture first); alpha as stored, not
+         * premultiplied. On a GPU resource the image is uploaded and converted there, without the
+         * host; on the host it is drawn into a 2D canvas and read (an `ImageData` is taken as it
+         * is). A pixel that is not opaque may differ by a rounding between the two.
+         */
+        static fromPixels(source: PixelSource | PixelSource[], options?: PixelOptions): Promise<Tensor>;
+        /**
+         * Draws this tensor, [height, width, channels] or [1, height, width, channels], into a
+         * target of that size: 1 channel as gray, 2 as gray and alpha, 3 as color, 4 as color
+         * and alpha, an absent alpha opaque; the first row at the top of a canvas, in row 0 of a
+         * texture. An 8-bit target stores each value rounded and kept within 0 to 255 (NaN as 0);
+         * a float target, the value. A tensor on a GPU draws into its resource's texture or canvas
+         * there, without the host; otherwise the values are read back.
+         */
+        toPixels(target: PixelTarget): Promise<void>;
         /** Frees host and device memory. Safe to call more than once. */
         dispose(): void;
         [Symbol.dispose](): void;

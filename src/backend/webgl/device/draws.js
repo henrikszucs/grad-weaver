@@ -19,13 +19,20 @@ export class Draws {
     }
 
     // Draws the current program into `outputs`, which hold the same number of values: all their
-    // rows, or `rows`, [first, count] (gl_FragCoord stays the texture's own).
+    // rows, or `rows`, [first, count] (gl_FragCoord stays the texture's own). An output
+    // { canvas: true, width, height } is the context's canvas (its default framebuffer).
     draw(inputs, outputs, rows = null) {
         const gl = this.#gl;
         inputs.forEach((buffer, unit) => {
             gl.activeTexture(gl.TEXTURE0 + unit);
             gl.bindTexture(gl.TEXTURE_2D, buffer.texture);
         });
+        if (outputs[0].canvas) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(0, 0, outputs[0].width, outputs[0].height);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            return;
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.#framebuffer);
         const attachments = outputs.map((_, k) => this.#attachment(k));
         outputs.forEach((buffer, k) => gl.framebufferTexture2D(gl.FRAMEBUFFER, attachments[k], gl.TEXTURE_2D, buffer.texture, 0));

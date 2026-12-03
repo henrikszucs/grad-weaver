@@ -5,9 +5,9 @@ import stylistic from "@stylistic/eslint-plugin";
 // JavaScript's own, which ESLint knows: the ones the code uses, so that a name used without its
 // import is an error.
 const PLATFORM = [
-    "AbortController", "AbortSignal", "Buffer", "MessageChannel", "OffscreenCanvas", "ReadableStream", "TextDecoder", "TextEncoder", "URL", "WebAssembly",
-    "WebSocket", "Worker", "atob", "btoa", "console", "document", "fetch", "navigator", "performance", "postMessage",
-    "process", "requestAnimationFrame", "self", "setImmediate", "setTimeout", "structuredClone", "window"
+    "AbortController", "AbortSignal", "Buffer", "ImageData", "MessageChannel", "OffscreenCanvas", "ReadableStream", "TextDecoder", "TextEncoder", "URL", "VideoFrame",
+    "WebAssembly", "WebSocket", "Worker", "atob", "btoa", "console", "createImageBitmap", "document", "fetch", "navigator", "performance",
+    "postMessage", "process", "requestAnimationFrame", "self", "setImmediate", "setTimeout", "structuredClone", "window"
 ];
 
 export default [

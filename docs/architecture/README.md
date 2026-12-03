@@ -25,7 +25,8 @@ src/
         dtype/             dtypes: registry.js (define, find, list), names.js (layouts in names such as int5),
                            build.js (dtypes from definitions), promote.js, values.js (casting), builtin.js
         packed/            codecs of packed dtypes: integer.js, float.js, table.js; packing.js (createPacked)
-        tensor/            index.js (Tensor), storage.js (in host memory), device.js (on a GPU resource)
+        tensor/            index.js (Tensor), storage.js (in host memory), device.js (on a GPU resource),
+                           pixels.js (images in, pixels out)
         random.js, memory.js, naming.js
         graph/             graph.js (Graph, SymbolicTensor, Variable), builder.js (the op builder), shape.js,
                            batch.js; serialize.js with encoding.js and codebooks.js
@@ -78,10 +79,11 @@ src/
                            shaders/ (one file per family of ops); kernels/ (index.js registers every kernel)
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions);
-                           device/ (WebGlDevice, with textures.js, programs.js, draws.js, copies.js, reads.js,
-                           waiting.js, scratch.js: kernels' shared textures, state.js: the context's state its work
-                           needs);
-                           glsl/ (dialect.js: GLSL ES 3.00 and 1.00, texels.js, functions.js, numbers.js, values.js
+                           device/ (WebGlDevice, with textures.js, programs.js, draws.js, copies.js, pixels.js,
+                           reads.js, waiting.js, scratch.js: kernels' shared textures, state.js: the context's state
+                           its work needs);
+                           glsl/ (dialect.js: GLSL ES 3.00 and 1.00, heads.js, copies.js and pixels.js: shaders
+                           outside its source(), texels.js, functions.js, numbers.js, values.js
                            and rounding.js: values of every dtype, indexing.js, elementwise.js: the emitter);
                            shaders/ (products.js, products-packed.js, products-blocked.js, shape.js, conv.js, packed.js,
                            conv-blocked.js, kernel-gradient.js, kernel-gradient-packed.js, kernel-gradient-blocked.js,

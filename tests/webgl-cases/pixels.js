@@ -1,0 +1,202 @@
+// WebGL cases: tensors from and to pixels on the GPU (Tensor.fromPixels(), tensor.toPixels()).
+// An ImageData, a canvas, an ImageBitmap, a VideoFrame and a video become the tensor the host
+// makes of them; the application's texture too, in an 8-bit and a float format, its parameters
+// left as they were; a tensor draws into the application's texture and into the canvas as the
+// host draws into an ImageData; and what does not go.
+
+import gw from "../../src/index.js";
+import { caseList, check, rejects, same } from "../webgpu-cases/checks.js";
+
+export const { cases, add } = caseList();
+
+const NAMES = { "webgl2": "webgl2", "webgl": "webgl" };
+const [WIDTH, HEIGHT] = [7, 5];
+
+// An ImageData of WIDTH by HEIGHT opaque pixels, each of its own color.
+function picture() {
+    const data = new Uint8ClampedArray(WIDTH * HEIGHT * 4);
+    for (let p = 0; p < WIDTH * HEIGHT; p++) {
+        data.set([(p * 37) % 256, (p * 11 + 50) % 256, 255 - p * 3, 255], p * 4);
+    }
+    return new ImageData(data, WIDTH, HEIGHT);
+}
+
+// A canvas of `width` by `height`: a page's where there is one (a video can capture it), else an
+// OffscreenCanvas.
+function newCanvas(width, height) {
+    const canvas = typeof document === "object" ? document.createElement("canvas") : new OffscreenCanvas(width, height);
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+}
+
+// A canvas of the picture.
+function canvasOf(image) {
+    const canvas = newCanvas(image.width, image.height);
+    canvas.getContext("2d").putImageData(image, 0, 0);
+    return canvas;
+}
+
+// A video of the canvas (captureStream()), once it shows a frame; null where none comes.
+async function videoOf(canvas) {
+    if (typeof canvas.captureStream !== "function" || typeof document !== "object") {
+        return null;
+    }
+    const video = document.createElement("video");
+    video.muted = true;
+    video.srcObject = canvas.captureStream();
+    await video.play().catch(() => {});
+    const started = performance.now();
+    while (video.videoWidth === 0 && performance.now() - started < 3000) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return video.videoWidth === canvas.width ? video : null;
+}
+
+// A WebGL context of the backend's version on a canvas of its own, with a resource in it.
+async function sharedContext({ backend, options }, size = [1, 1]) {
+    const canvas = newCanvas(...size);
+    const gl = canvas.getContext(NAMES[backend], { "preserveDrawingBuffer": true });
+    const resource = await gw.backend.addResource({ backend, "device": gl, options });
+    return { gl, canvas, resource };
+}
+
+// A texture of the application, of `width` by `height`, its pixels `pixels` (RGBA bytes, or
+// floats with `float`), with linear filtering and repeated edges.
+function appTexture(gl, width, height, pixels, float = false) {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    if (typeof gl.createVertexArray === "function") {
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+    }
+    const format = float && typeof gl.createVertexArray === "function" ? gl.RGBA32F : gl.RGBA;
+    gl.texImage2D(gl.TEXTURE_2D, 0, format, width, height, 0, gl.RGBA, float ? gl.FLOAT : gl.UNSIGNED_BYTE, pixels);
+    return texture;
+}
+
+// The pixels of a texture of the application, or of the canvas (`texture` null), as it reads
+// them: RGBA bytes, or floats; rows from the bottom.
+function readPixels(gl, texture, width, height, float = false) {
+    if (typeof gl.createVertexArray === "function") {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    }
+    const framebuffer = texture === null ? null : gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    if (texture !== null) {
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    }
+    const pixels = float ? new Float32Array(width * height * 4) : new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, float ? gl.FLOAT : gl.UNSIGNED_BYTE, pixels);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(framebuffer);
+    return Array.from(pixels);
+}
+
+// The values of a tensor made of `source` on `resource` and on the host, read back.
+async function bothWays(source, resource, options) {
+    const tensors = [await gw.data.Tensor.fromPixels(source, { ...options, resource }), await gw.data.Tensor.fromPixels(source, options)];
+    const [onGpu, onHost] = await Promise.all(tensors.map(async (tensor) => ({ "where": tensor.resource, "shape": tensor.shape, "values": Array.from(await tensor.data()) })));
+    tensors.forEach((tensor) => tensor.dispose());
+    return { onGpu, onHost };
+}
+
+add("an ImageData, a canvas, an ImageBitmap, a VideoFrame and a video become on the GPU the tensor the host makes of them", async ({ backend, options }) => {
+    const resource = await gw.backend.addResource({ backend, options });
+    try {
+        const image = picture();
+        const canvas = canvasOf(image);
+        const sources = { "an ImageData": image, "a canvas": canvas, "an ImageBitmap": await createImageBitmap(image) };
+        if (typeof VideoFrame === "function") {
+            sources["a VideoFrame"] = new VideoFrame(canvas, { "timestamp": 0 });
+        }
+        const video = await videoOf(canvas);
+        if (video !== null) {
+            sources["a video"] = video;
+        }
+        for (const [name, source] of Object.entries(sources)) {
+            for (const [channels, dtype] of [[3, "float32"], [1, "uint8"], [4, "float32"], [2, "int16"]]) {
+                const { onGpu, onHost } = await bothWays(source, resource, { channels, dtype });
+                check(onGpu.where === resource && onHost.where === "host", `${name}: where the tensors are`);
+                same(onGpu.shape, [HEIGHT, WIDTH, channels], `${name}: shape`);
+                same(onGpu.values, onHost.values, `${name}, ${channels} channels, ${dtype}`);
+            }
+        }
+        const { onGpu, onHost } = await bothWays([image, canvas, image], resource, { "channels": 3 });
+        same(onGpu.shape, [3, HEIGHT, WIDTH, 3], "three images: shape");
+        same(onGpu.values, onHost.values, "three images");
+        same(onHost.values.slice(0, 6), [0, 50, 255, 37, 61, 252], "the host's: the stored numbers, from the top left");
+        sources["a VideoFrame"]?.close();
+        video?.pause();
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});
+
+add("the application's texture becomes a tensor, 8-bit and float, its filtering and edges left as they were", async (configuration) => {
+    const { gl, resource } = await sharedContext(configuration);
+    try {
+        const bytes = new Uint8Array(Array.from({ "length": 3 * 2 * 4 }, (_, k) => (k * 23) % 256));
+        const texture = appTexture(gl, 3, 2, bytes);
+        const tensor = await gw.data.Tensor.fromPixels({ texture, "width": 3, "height": 2 }, { resource, "channels": 4 });
+        same(Array.from(await tensor.data()), Array.from(bytes), "rgba8unorm: its bytes");
+        tensor.dispose();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        same([gl.TEXTURE_MIN_FILTER, gl.TEXTURE_WRAP_S].map((name) => gl.getTexParameter(gl.TEXTURE_2D, name)), [gl.LINEAR, gl.REPEAT], "its parameters");
+        if (configuration.backend === "webgl2" || gl.getExtension("OES_texture_float")) {
+            const floats = new Float32Array([-1.5, 1000.25, 0.125, 3, 2 ** -20, -7, 65504.5, 0.1]);
+            const floatTexture = appTexture(gl, 2, 1, floats, true);
+            const values = await gw.data.Tensor.fromPixels({ "texture": floatTexture, "width": 2, "height": 1, "format": "rgba32float" }, { resource, "channels": 4 });
+            same(Array.from(await values.data()), Array.from(floats), "rgba32float: its values");
+            values.dispose();
+        }
+        const other = newCanvas(1, 1).getContext(NAMES[configuration.backend]);
+        await rejects(gw.data.Tensor.fromPixels({ "texture": appTexture(other, 1, 1, new Uint8Array(4)), "width": 1, "height": 1 }, { resource }),
+            (error) => error instanceof TypeError && /not a texture of the resource's context/.test(error.message), "a texture of another context");
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});
+
+add("a tensor on the GPU draws into the application's texture and the canvas as the host draws into an ImageData", async (configuration) => {
+    const { gl, canvas, resource } = await sharedContext(configuration, [4, 3]);
+    try {
+        const nan = configuration.backend === "webgl2" ? NaN : 0;
+        for (const channels of [1, 2, 3, 4]) {
+            const values = Array.from({ "length": 3 * 4 * channels }, (_, k) => [k * 20.4, -5, 300, nan, 127.5][k % 5]);
+            const host = new gw.data.Tensor(values, [3, 4, channels]);
+            const onGpu = await host.to(resource);
+            const expected = { "data": new Uint8ClampedArray(4 * 3 * 4), "width": 4, "height": 3 };
+            await host.toPixels(expected);
+            const texture = appTexture(gl, 4, 3, null);
+            await onGpu.toPixels({ texture, "width": 4, "height": 3 });
+            same(readPixels(gl, texture, 4, 3), Array.from(expected.data), `${channels} channels into a texture`);
+            await onGpu.toPixels(canvas);
+            const rows = readPixels(gl, null, 4, 3);
+            const flipped = [2, 1, 0].flatMap((row) => rows.slice(row * 16, row * 16 + 16));
+            same(flipped, Array.from(expected.data), `${channels} channels into the canvas, the first row at the top`);
+            [host, onGpu].forEach((tensor) => tensor.dispose());
+        }
+        if (configuration.backend === "webgl2" && gl.getExtension("EXT_color_buffer_float")) {
+            const values = [-1.5, 1000.25, 0.125, 3, 2, -7, 65504.5, 0.1];
+            const onGpu = await new gw.data.Tensor(values, [1, 2, 4]).to(resource);
+            const texture = appTexture(gl, 2, 1, null, true);
+            await onGpu.toPixels({ texture, "width": 2, "height": 1, "format": "rgba32float" });
+            same(readPixels(gl, texture, 2, 1, true), values.map(Math.fround), "rgba32float: the values");
+            onGpu.dispose();
+        }
+        const host = new gw.data.Tensor(new Float32Array(12), [3, 4, 1]);
+        await rejects(host.toPixels(canvas), (error) => error instanceof TypeError && /has a WebGL or WebGPU context/.test(error.message), "a host tensor into the WebGL canvas");
+        const onGpu = await host.to(resource);
+        const flat = canvasOf(new ImageData(4, 3));
+        await onGpu.toPixels(flat);
+        same(Array.from(flat.getContext("2d").getImageData(0, 0, 1, 1).data), [0, 0, 0, 255], "a tensor on the GPU into a 2D canvas, read back");
+        await rejects(onGpu.toPixels({ "data": new Uint8ClampedArray(4), "width": 1, "height": 1 }), (error) => error instanceof RangeError, "a target of another size");
+        [host, onGpu].forEach((tensor) => tensor.dispose());
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});

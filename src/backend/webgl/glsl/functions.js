@@ -123,6 +123,19 @@ export const FUNCTIONS = {
         "2": "float negativeInfinity() {\n    return uintBitsToFloat(0xff800000u);\n}",
         "1": "float negativeInfinity() {\n    return -infinity();\n}"
     },
+    // A value as an 8-bit pixel stores it, for a draw into one (pixels.js): rounded, 0 to 255,
+    // NaN as 0 (on GLSL ES 1.00, as the GPU's clamp() gives it), divided by 255.
+    "pixelByte": {
+        "2": [
+            "float pixelByte(float v) {",
+            "    if ((floatBitsToUint(v) & 0x7fffffffu) > 0x7f800000u) {",
+            "        return 0.0;",
+            "    }",
+            "    return floor(clamp(v, 0.0, 255.0) + 0.5) / 255.0;",
+            "}"
+        ].join("\n"),
+        "1": "float pixelByte(float v) {\n    return floor(clamp(v, 0.0, 255.0) + 0.5) / 255.0;\n}"
+    },
     // NaN: what reduceMean of nothing gives, 0 / 0 on the host.
     "notANumber": {
         "2": "float notANumber() {\n    return uintBitsToFloat(0x7fc00000u);\n}",
