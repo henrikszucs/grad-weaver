@@ -6,7 +6,9 @@
 // "shader-f16"), the second with none (everything in 32 bits). New cases go into the file of
 // their group.
 
+import { cases as applicationDevice } from "./application-device.js";
 import { cases as device } from "./device.js";
+import { cases as edgeCases } from "./edge-cases.js";
 import { cases as elementwise } from "./elementwise.js";
 import { cases as kernels } from "./kernels.js";
 import { cases as pixels } from "./pixels.js";
@@ -16,4 +18,4 @@ import { cases as training } from "./training.js";
 
 export { openDevices } from "./checks.js";
 
-export const cases = [...elementwise, ...kernels, ...device, ...training, ...tensors, ...tensorDatasets, ...pixels];
+export const cases = [...elementwise, ...kernels, ...device, ...training, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases];

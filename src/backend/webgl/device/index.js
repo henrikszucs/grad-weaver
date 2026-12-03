@@ -148,14 +148,16 @@ export class WebGlDevice {
     }
 
     // The first `count` values of a buffer as they are now, in the dtype's typed array, after the
-    // next submit().
+    // next submit(); a failed submit's error, marked handled (see webgpu/device/reads.js start()).
     read(buffer, dtype, count) {
         this.#requireAlive();
         if (count === 0) {
             return Promise.resolve(new (getDType(dtype).array)(0));
         }
         this.#state.reads();
-        return this.#reads.start(buffer, count).then((values) => fromTexels(values, dtype, this.target.texels));
+        const values = this.#reads.start(buffer, count).then((texels) => fromTexels(texels, dtype, this.target.texels));
+        values.catch(() => {});
+        return values;
     }
 
     // Copies byteLength's worth of values of one buffer into another, from `sourceOffset` and

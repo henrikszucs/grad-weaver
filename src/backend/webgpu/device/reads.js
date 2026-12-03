@@ -29,14 +29,18 @@ export class Reads {
     }
 
     // Queues a read of `count` elements of a dtype. Resolves to them, in the dtype's typed
-    // array, after the next submit.
+    // array, after the next submit; rejects with the submit's error where it fails, which the
+    // caller has from the submit already: the rejection is marked handled, so that a caller that
+    // stops at the failed submit (a step whose resource is removed) leaves none unhandled.
     start(buffer, dtype, count) {
         const size = paddedSize(count * layoutOf(dtype, this.#target).bytes);
         const staging = this.#staging.get(size)?.pop() ?? this.#scopes.run(() => this.#gpu.createBuffer({ size, "usage": USAGE_MAP_READ | USAGE_COPY_DST }));
         this.#commands.endPass();
         this.#scopes.open();
         this.#commands.encoder().copyBufferToBuffer(buffer, 0, staging, 0, size);
-        return new Promise((resolve, reject) => this.#queued.push({ staging, size, dtype, count, resolve, reject }));
+        const values = new Promise((resolve, reject) => this.#queued.push({ staging, size, dtype, count, resolve, reject }));
+        values.catch(() => {});
+        return values;
     }
 
     // At a submit, once the work is sent: the reads queued since the last, and a Promise of each
