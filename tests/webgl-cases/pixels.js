@@ -5,6 +5,7 @@
 // host draws into an ImageData; and what does not go.
 
 import gw from "../../src/index.js";
+import { Random } from "../../src/core/random.js";
 import { resizing, sampleImage } from "../../src/core/tensor/resize.js";
 import { caseList, check, closeEnough, rejects, same } from "../webgpu-cases/checks.js";
 
@@ -207,7 +208,7 @@ add("the application's texture becomes a tensor, 8-bit and float, its filtering 
             values.dispose();
         }
         await rejects(gw.data.Tensor.fromBuffer({ "size": 16, "usage": 4, "mapAsync": () => {} }, [2], { resource }),
-            (error) => error instanceof TypeError && /"webgpu" resource/.test(error.message), "a GPUBuffer on WebGL");
+            (error) => error instanceof TypeError && (configuration.backend === "webgl2" ? /WebGLBuffer of its resource's context/ : /"webgl2" resource/).test(error.message), "a GPUBuffer on WebGL");
         const other = newCanvas(1, 1).getContext(NAMES[configuration.backend]);
         await rejects(gw.data.Tensor.fromPixels({ "texture": appTexture(other, 1, 1, new Uint8Array(4)), "width": 1, "height": 1 }, { resource }),
             (error) => error instanceof TypeError && /not a texture of the resource's context/.test(error.message), "a texture of another context");
@@ -251,6 +252,62 @@ add("a tensor on the GPU draws into the application's texture and the canvas as 
         same(Array.from(flat.getContext("2d").getImageData(0, 0, 1, 1).data), [0, 0, 0, 255], "a tensor on the GPU into a 2D canvas, read back");
         await rejects(onGpu.toPixels({ "data": new Uint8ClampedArray(4), "width": 1, "height": 1 }), (error) => error instanceof RangeError, "a target of another size");
         [host, onGpu].forEach((tensor) => tensor.dispose());
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});
+
+// The words of a WebGLBuffer of the application, as it reads them back.
+function bufferWords(gl, buffer, size) {
+    const words = new Uint8Array(size);
+    gl.bindBuffer(gl.COPY_READ_BUFFER, buffer);
+    gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, words);
+    gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+    return words;
+}
+
+add("a tensor on \"webgl2\" copies from and to the application's WebGLBuffer, at offsets, across texture rows", async (configuration) => {
+    const { gl, resource } = await sharedContext(configuration);
+    try {
+        if (configuration.backend !== "webgl2") {
+            await rejects(gw.data.Tensor.fromBuffer({}, [2], { resource }), (error) => error instanceof TypeError && /"webgl2" resource/.test(error.message), "WebGL 1 has no buffers to copy");
+            return;
+        }
+        const buffer = gl.createBuffer();
+        // Left bound as the application's vertex data, which transform feedback must not meet.
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, 8 + 35 * 4 + 16, gl.DYNAMIC_COPY);
+        const random = new Random(9, "words");
+        const cases = [
+            ["float32", Array.from({ "length": 35 }, () => random.uniform() * 200 - 100).concat([NaN, -0]).slice(2)],
+            ["int32", Array.from({ "length": 35 }, (_, k) => (k * 2654435761) | 0)],
+            ["uint32", Array.from({ "length": 35 }, (_, k) => (k * 2654435761) >>> 0)],
+            ["bool", Array.from({ "length": 35 }, (_, k) => k % 3 === 0 ? 1 : 0)]
+        ];
+        for (const [dtype, values] of cases) {
+            const host = new gw.data.Tensor(values, [5, 7], { dtype });
+            const bytes = await host.bytes();
+            const words = dtype === "bool" ? new Uint8Array(new Uint32Array(Array.from(bytes)).buffer) : bytes;
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 8, words);
+            gl.enable(gl.RASTERIZER_DISCARD);
+            const tensor = await gw.data.Tensor.fromBuffer(buffer, [5, 7], { resource, dtype, "offset": 8 });
+            check(tensor.resource === resource && tensor.dtype === dtype, `${dtype}: where the tensor is`);
+            same(Array.from(await tensor.data()), Array.from(await host.data()), `${dtype}: from offset 8`);
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            await tensor.toBuffer(buffer, { "offset": 24 });
+            same(Array.from(bufferWords(gl, buffer, 24 + 35 * 4).subarray(24)), Array.from(words), `${dtype}: into offset 24`);
+            [host, tensor].forEach((each) => each.dispose());
+        }
+        gl.disable(gl.RASTERIZER_DISCARD);
+        await rejects(gw.data.Tensor.fromBuffer(buffer, [2], { resource, "offset": 6 }), (error) => error instanceof RangeError, "an offset not a multiple of 4");
+        await rejects(gw.data.Tensor.fromBuffer(buffer, [100], { resource }), (error) => error instanceof RangeError, "more than the buffer holds");
+        await rejects(gw.data.Tensor.fromBuffer(buffer, [2], { resource, "dtype": "int8" }), (error) => error instanceof TypeError && /as they are/.test(error.message), "int8");
+        const other = newCanvas(1, 1).getContext("webgl2");
+        await rejects(gw.data.Tensor.fromBuffer(other.createBuffer(), [2], { resource }), (error) => error instanceof TypeError && /WebGLBuffer of its resource's context/.test(error.message), "a buffer of another context");
+        const onHost = new gw.data.Tensor([1, 2], [2]);
+        await rejects(onHost.toBuffer(buffer), (error) => error instanceof TypeError && /move the tensor there/.test(error.message), "a tensor on the host");
+        onHost.dispose();
     } finally {
         await gw.backend.removeResource(resource);
     }

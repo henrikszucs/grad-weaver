@@ -12,10 +12,8 @@ import { deviceOf, drawOnDevice, requireStorable, withBuffer } from "./device.js
 import { drawOnHost, imagesOf, pixelShape, requireChannels, targetOf, valuesOfImages } from "./pixels.js";
 import { resizing } from "./resize.js";
 
-// The dtypes a GPUBuffer holds as they are, 4 bytes a value (bool as 0 or 1).
+// The dtypes a GPU buffer holds as they are, 4 bytes a value (bool as 0 or 1).
 const RAW = new Set(["float32", "int32", "uint32", "bool"]);
-// GPUBufferUsage's COPY_SRC and COPY_DST.
-const [COPY_SRC, COPY_DST] = [0x04, 0x08];
 
 // A tensor of the pixels of images (Tensor.fromPixels()), resized to `size` as `fit` and
 // `interpolation` ask (resize.js); an integer dtype takes the nearest integer of a value.
@@ -51,42 +49,45 @@ export async function toPixels({ place, shape, dtype, data }, target) {
     }
 }
 
-// Throws unless a GPUBuffer holds the values of `dtype` as they are.
+// Throws unless a GPU buffer holds the values of `dtype` as they are.
 function requireRaw(dtype) {
     if (!RAW.has(dtype)) {
-        throw new TypeError(`A GPUBuffer holds float32, int32, uint32 or bool (0 or 1) values as they are, 4 bytes each, not ${dtype}.`);
+        throw new TypeError(`A GPU buffer holds float32, int32, uint32 or bool (0 or 1) values as they are, 4 bytes each, not ${dtype}.`);
     }
 }
 
-// A tensor on a "webgpu" resource of the values in the application's GPUBuffer of its device
-// (Tensor.fromBuffer()), copied on the device.
+// A tensor of the values in the application's buffer (Tensor.fromBuffer()): a GPUBuffer of a
+// "webgpu" resource's device, or a WebGLBuffer of a "webgl2" resource's context, copied there
+// (the device's `bufferCopies`).
 export async function fromBuffer(buffer, shape, { resource, dtype = "float32", offset = 0 } = {}, make) {
     const name = getDType(dtype).name;
     const dimensions = validateShape(shape);
     const device = typeof resource === "string" ? deviceOf(resource) : null;
-    if (typeof device?.pixels?.requireBuffer !== "function") {
-        throw new TypeError("fromBuffer() copies a GPUBuffer on the \"webgpu\" resource of its device, whose id is its \"resource\" option.");
+    const copies = device?.bufferCopies ?? null;
+    if (copies === null) {
+        throw new TypeError("fromBuffer() copies a GPUBuffer on the \"webgpu\" resource of its device, or a WebGLBuffer on the \"webgl2\" resource of its context, whose id is its \"resource\" option.");
     }
     requireRaw(name);
     const count = sizeOf(dimensions);
-    device.pixels.requireBuffer(buffer, COPY_SRC, count * 4, offset);
-    const target = await withBuffer(device, name, count, (into) => device.copy(buffer, into, count * 4, offset, 0));
+    copies.require(buffer, count * 4, offset, false);
+    const target = await withBuffer(device, name, count, (into) => copies.from(buffer, into, count, offset));
     return make.onResource({ resource, device, "buffer": target }, [...dimensions], name);
 }
 
-// Copies a tensor ({ place, shape, dtype }) on a "webgpu" resource into the application's
-// GPUBuffer of its device (tensor.toBuffer()).
+// Copies a tensor ({ place, shape, dtype }) on a "webgpu" or "webgl2" resource into the
+// application's buffer of its device or context (tensor.toBuffer()).
 export async function toBuffer({ place, shape, dtype }, buffer, { offset = 0 } = {}) {
     const device = place?.device;
-    if (typeof device?.pixels?.requireBuffer !== "function") {
-        throw new TypeError("toBuffer() copies a tensor on a \"webgpu\" resource into a GPUBuffer of its device: move the tensor there with to().");
+    const copies = device?.bufferCopies ?? null;
+    if (copies === null) {
+        throw new TypeError("toBuffer() copies a tensor on a \"webgpu\" or \"webgl2\" resource into a buffer of its device or context: move the tensor there with to().");
     }
     requireRaw(dtype);
     const count = sizeOf(shape);
-    device.pixels.requireBuffer(buffer, COPY_DST, count * 4, offset);
+    copies.require(buffer, count * 4, offset, true);
     if (count > 0) {
         await inTurn(device, async () => {
-            device.copy(place.buffer, buffer, count * 4, 0, offset);
+            copies.to(place.buffer, buffer, count, offset);
             await device.submit();
         });
     }

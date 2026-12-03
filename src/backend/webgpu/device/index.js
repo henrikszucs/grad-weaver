@@ -7,6 +7,7 @@
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
 import { layoutOf, NATIVE, storageDTypeOf } from "../dtypes/index.js";
+import { BufferCopies } from "./buffer-copies.js";
 import { bytesToWrite, paddedSize, USAGE_COPY_DST, USAGE_COPY_SRC, USAGE_STORAGE } from "./buffers.js";
 import { Commands } from "./commands.js";
 import { ErrorScopes } from "./error-scopes.js";
@@ -26,8 +27,10 @@ export class WebGpuDevice {
     features;
     // The GPU's name, as its adapter gives it (gw.backend.listResources()).
     name;
-    // Images into tensors, tensors into textures, and the checks of GPUBuffers (pixels.js).
+    // Images into tensors and tensors into textures (pixels.js); tensors from and to the
+    // application's GPUBuffers (buffer-copies.js).
     pixels;
+    bufferCopies;
     // What shaders are built for: { f16, maxWorkgroups, parallelWorkgroups }.
     target;
     #resource;
@@ -67,6 +70,7 @@ export class WebGpuDevice {
         this.#pipelines = new Pipelines(gpu, this.#scopes, resource);
         this.#reads = new Reads(gpu, this.#commands, this.#scopes, this.target);
         this.pixels = new Pixels(gpu, { "commands": this.#commands, "scopes": this.#scopes, "pipelines": this.#pipelines, "target": this.target });
+        this.bufferCopies = new BufferCopies((...copy) => this.copy(...copy));
     }
 
     // False once the resource was removed or the device was lost.

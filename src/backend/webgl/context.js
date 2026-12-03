@@ -43,6 +43,18 @@ export function closeContext(gl) {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
 }
 
+// Calls `lost()` when the context of `context` (openContext(), applicationContext()) is lost. A
+// lost context of the device's own is to be restored; whether one of the application's is, is
+// the application's decision.
+export function onContextLost(context, lost) {
+    context.canvas?.addEventListener?.("webglcontextlost", (event) => {
+        if (context.own) {
+            event.preventDefault();
+        }
+        lost();
+    });
+}
+
 /**
  * A context of a WebGL version (2 or 1) with what the backend needs, opened for it, or null where
  * there is none: { gl, canvas, version, own, extensions, renderer, software, rendersFloats, limits:

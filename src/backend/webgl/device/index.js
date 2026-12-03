@@ -9,8 +9,9 @@
 import { getDType } from "../../../core/dtype/index.js";
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
-import { closeContext } from "../context.js";
+import { closeContext, onContextLost } from "../context.js";
 import { computeDTypeOf, fromTexels, layoutOf, toTexels } from "../dtypes.js";
+import { BufferCopies } from "./buffer-copies.js";
 import { Copies } from "./copies.js";
 import { Draws } from "./draws.js";
 import { Pixels } from "./pixels.js";
@@ -33,8 +34,10 @@ export class WebGlDevice {
     features;
     // The GPU's name, as the context's renderer gives it (gw.backend.listResources()).
     name;
-    // Images into tensors and tensors into textures and the canvas (pixels.js).
+    // Images into tensors and tensors into textures and the canvas (pixels.js); on WebGL 2,
+    // tensors from and to the application's buffers (buffer-copies.js), else null.
     pixels;
+    bufferCopies;
     // What shaders are written for: { version, texels, maxTextureSize, maxDrawBuffers }, `texels`
     // what a texel holds (textures.js).
     target;
@@ -71,14 +74,9 @@ export class WebGlDevice {
         this.#state = new ContextState(gl, version, extensions, !context.own);
         this.#copies = new Copies(this.target, (source, inputs, label) => this.program(source, inputs, label), (...draw) => this.draw(...draw));
         this.pixels = new Pixels(gl, this.target, context.canvas ?? null, { "program": (...made) => this.program(...made), "draw": (...draw) => this.draw(...draw), "uploads": () => this.#state.uploads() });
-        // Whether a lost context is restored is the application's decision, in its context.
-        context.canvas?.addEventListener?.("webglcontextlost", (event) => {
-            if (context.own) {
-                event.preventDefault();
-            }
-            if (!this.#destroyed) {
-                this.#lost = "the WebGL context was lost";
-            }
+        this.bufferCopies = version === 2 ? new BufferCopies(gl, this.#state) : null;
+        onContextLost(context, () => {
+            this.#lost = this.#destroyed ? null : "the WebGL context was lost";
         });
     }
 
@@ -233,6 +231,7 @@ export class WebGlDevice {
         this.#programs.clear();
         this.#draws.clear();
         this.#copies.clear();
+        this.bufferCopies?.clear();
         this.#state.clear();
         if (this.#context.own) {
             closeContext(this.#gl);

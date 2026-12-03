@@ -75,13 +75,14 @@ src/
                            normalize-text.js and lanes-text.js: normalization; reduce.js with
                            reduce-text.js: the reductions and max pooling's gradient)
         webgpu/            index.js (the backend), gpu.js (finding WebGPU); device/ (WebGpuDevice, with
-                           buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js);
+                           buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js, buffer-copies.js);
                            dtypes/index.js; wgsl/ (shader.js, rounding.js, functions.js, indexing.js,
                            elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
                            kernels/ (index.js registers every kernel)
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions);
                            device/ (WebGlDevice, with textures.js, programs.js, draws.js, copies.js, pixels.js,
+                           buffer-copies.js,
                            reads.js, waiting.js, scratch.js: kernels' shared textures, state.js: the context's state
                            its work needs);
                            glsl/ (dialect.js: GLSL ES 3.00 and 1.00, heads.js, copies.js and pixels.js: shaders

@@ -68,8 +68,15 @@ export namespace data {
         mapAsync(mode: number, offset?: number, size?: number): Promise<void>;
     }
 
+    /**
+     * A buffer of the application that a tensor is copied from and to: a GPUBuffer (`GpuBuffer`)
+     * of a "webgpu" resource's device, or a WebGLBuffer of a "webgl2" resource's context (the
+     * application's, `device: gl`), not one bound as an index buffer.
+     */
+    export type ApplicationBuffer = GpuBuffer | object;
+
     export interface BufferOptions {
-        /** The "webgpu" resource of the buffer's device. */
+        /** The "webgpu" resource of the buffer's device, or the "webgl2" resource of its context. */
         resource: string;
         /** "float32" (the default), "int32", "uint32" or "bool" (0 or 1): 4 bytes a value. */
         dtype?: "float32" | "int32" | "uint32" | "bool";
@@ -182,17 +189,19 @@ export namespace data {
          */
         toPixels(target: PixelTarget): Promise<void>;
         /**
-         * A tensor on a "webgpu" resource of the values in the application's GPUBuffer of its
-         * device (with the usage COPY_SRC), as they are, from `offset` on, copied there without
-         * the host.
+         * A tensor on a "webgpu" or "webgl2" resource of the values in the application's buffer
+         * there (`ApplicationBuffer`; a GPUBuffer with the usage COPY_SRC), as they are, from
+         * `offset` on, copied there without the host.
          */
-        static fromBuffer(buffer: GpuBuffer, shape: Shape, options: BufferOptions): Promise<Tensor>;
+        static fromBuffer(buffer: ApplicationBuffer, shape: Shape, options: BufferOptions): Promise<Tensor>;
         /**
-         * Copies this tensor, on a "webgpu" resource, into the application's GPUBuffer of its
-         * device (with the usage COPY_DST), its values as they are (float32, int32, uint32, or
-         * bool as 0 or 1: 4 bytes each), from `offset` on (a multiple of 4).
+         * Copies this tensor, on a "webgpu" or "webgl2" resource, into the application's buffer
+         * there (`ApplicationBuffer`; a GPUBuffer with the usage COPY_DST), its values as they are
+         * (float32, int32, uint32, or bool as 0 or 1: 4 bytes each), from `offset` on (a multiple
+         * of 4). On "webgl2", by transform feedback: the resource unbinds the buffer from the
+         * context's other targets first, and the application binds it again.
          */
-        toBuffer(buffer: GpuBuffer, options?: { offset?: number }): Promise<void>;
+        toBuffer(buffer: ApplicationBuffer, options?: { offset?: number }): Promise<void>;
         /** Frees host and device memory. Safe to call more than once. */
         dispose(): void;
         [Symbol.dispose](): void;

@@ -1,13 +1,12 @@
 // Pixels on a WebGPU device (core/tensor/pixels.js; the plan:
 // docs/plans/done/2026-12-03-tensors-on-resources.md): images into a tensor's buffer, a dispatch each (shaders/pixels.js); a tensor's buffer into the
 // application's GPUTexture, the canvas's current one included, by a render pass, so that any
-// format it can render into works (a canvas's is bgra8unorm); and the checks of the application's
-// GPUBuffers that tensors are copied from and to (core/tensor/buffers.js). An image that is not a
+// format it can render into works (a canvas's is bgra8unorm). An image that is not a
 // GPUTexture is copied into one of its own first (copyExternalImageToTexture, or writeTexture for
 // an ImageData), which is destroyed once the work is sent.
 
 import { fromPixelsShader, toPixelsShader } from "../shaders/pixels.js";
-import { USAGE_COPY_DST, USAGE_COPY_SRC } from "./buffers.js";
+import { USAGE_COPY_DST } from "./buffers.js";
 
 // GPUTextureUsage and GPUBufferUsage flags, which Node has no globals of.
 const TEXTURE_COPY_DST = 0x02;
@@ -41,20 +40,6 @@ export class Pixels {
     // True where toPixels() can draw into `target` (targetOf() in core/tensor/pixels.js) here.
     draws(target) {
         return target.kind === "gpuTexture";
-    }
-
-    // Throws unless `buffer` is a GPUBuffer with `usage` (COPY_SRC or COPY_DST) that holds
-    // `byteLength` bytes from `offset` on, a multiple of 4.
-    requireBuffer(buffer, usage, byteLength, offset) {
-        if (buffer === null || typeof buffer !== "object" || typeof buffer.mapAsync !== "function" || typeof buffer.usage !== "number") {
-            throw new TypeError("A tensor is copied from and to a GPUBuffer of its resource's device.");
-        }
-        if ((buffer.usage & usage) === 0) {
-            throw new TypeError(`The GPUBuffer needs the usage ${usage === USAGE_COPY_SRC ? "COPY_SRC" : "COPY_DST"} for the copy.`);
-        }
-        if (!Number.isInteger(offset) || offset < 0 || offset % 4 !== 0 || offset + byteLength > buffer.size) {
-            throw new RangeError(`${byteLength} bytes from offset ${offset} (a multiple of 4) do not fit a GPUBuffer of ${buffer.size} bytes.`);
-        }
     }
 
     /**
