@@ -164,7 +164,7 @@ export function drawOnHost(values, [height, width, channels], target) {
     if (target.kind === "canvas") {
         const context = target.canvas.getContext("2d");
         if (context === null) {
-            throw new TypeError("This canvas has a WebGL or WebGPU context: draw a tensor on the resource of that context.");
+            throw new TypeError("This canvas has a WebGL or WebGPU context: draw into it a tensor on the resource of its WebGL context, or into its current GPUTexture one on its WebGPU device's.");
         }
         context.putImageData(new ImageData(rgba, width, height), 0, 0);
     }

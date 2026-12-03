@@ -7,14 +7,12 @@
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
 import { layoutOf, NATIVE, storageDTypeOf } from "../dtypes/index.js";
-import { bytesToWrite, finishRead, MAP_MODE_READ, paddedSize, USAGE_COPY_DST, USAGE_COPY_SRC, USAGE_MAP_READ, USAGE_STORAGE } from "./buffers.js";
+import { bytesToWrite, paddedSize, USAGE_COPY_DST, USAGE_COPY_SRC, USAGE_STORAGE } from "./buffers.js";
 import { Commands } from "./commands.js";
 import { ErrorScopes } from "./error-scopes.js";
 import { Pipelines } from "./pipelines.js";
-
-// Staging buffers of one size that the device keeps for reads, at most: enough for the reads of
-// two steps in flight.
-const KEPT_STAGING = 4;
+import { Pixels } from "./pixels.js";
+import { Reads } from "./reads.js";
 
 // Products are spread over at least this many workgroups where their sizes allow (shaders/
 // tiled.js), enough to keep a large GPU busy: WebGPU does not tell how many a GPU runs at once.
@@ -28,6 +26,8 @@ export class WebGpuDevice {
     features;
     // The GPU's name, as its adapter gives it (gw.backend.listResources()).
     name;
+    // Images into tensors, tensors into textures, and the checks of GPUBuffers (pixels.js).
+    pixels;
     // What shaders are built for: { f16, maxWorkgroups, parallelWorkgroups }.
     target;
     #resource;
@@ -41,12 +41,10 @@ export class WebGpuDevice {
     // The work recorded since the last submit, and the error scopes that check it.
     #commands;
     #scopes;
-    // Reads queued since the last submit: { staging, dtype, count, resolve, reject }.
-    #reads = [];
+    // The reads queued since the last submit, and their staging buffers (reads.js).
+    #reads;
     // The compute pipelines, by their source (pipelines.js).
     #pipelines;
-    // Size -> staging buffers for reads, mapped and unmapped again, kept for the next reads.
-    #staging = new Map();
 
     constructor(resource, gpu, features, name = "GPU", { own = true } = {}) {
         this.#resource = resource;
@@ -67,6 +65,8 @@ export class WebGpuDevice {
         this.#commands = new Commands(gpu);
         this.#scopes = new ErrorScopes(gpu, resource, !own);
         this.#pipelines = new Pipelines(gpu, this.#scopes, resource);
+        this.#reads = new Reads(gpu, this.#commands, this.#scopes, this.target);
+        this.pixels = new Pixels(gpu, { "commands": this.#commands, "scopes": this.#scopes, "pipelines": this.#pipelines, "target": this.target });
     }
 
     // False once the resource was removed or the device was lost.
@@ -134,12 +134,7 @@ export class WebGpuDevice {
     // array, after the next submit().
     read(buffer, dtype, count) {
         this.#requireAlive();
-        const size = paddedSize(count * layoutOf(dtype, this.target).bytes);
-        const staging = this.#staging.get(size)?.pop() ?? this.#scopes.run(() => this.#gpu.createBuffer({ size, "usage": USAGE_MAP_READ | USAGE_COPY_DST }));
-        this.#commands.endPass();
-        this.#scopes.open();
-        this.#commands.encoder().copyBufferToBuffer(buffer, 0, staging, 0, size);
-        return new Promise((resolve, reject) => this.#reads.push({ staging, size, dtype, count, resolve, reject }));
+        return this.#reads.start(buffer, dtype, count);
     }
 
     // Queues a copy of `byteLength` bytes from one buffer, from `sourceOffset` on, to another,
@@ -188,21 +183,8 @@ export class WebGpuDevice {
     async submit() {
         this.#requireAlive();
         this.#scopes.run(() => this.#commands.flush());
-        const reads = this.#reads;
-        this.#reads = [];
+        const { reads, mapped } = this.#reads.take();
         const checked = this.#scopes.close();
-        const mapped = reads.map((read) => read.staging.mapAsync(MAP_MODE_READ).then(() => {
-            try {
-                finishRead(read, this.target);
-            } catch (error) {
-                read.staging.destroy();
-                throw error;
-            }
-            this.#keepStaging(read);
-        }, (error) => {
-            read.staging.destroy();
-            throw error;
-        }));
         try {
             await Promise.all([checked, ...mapped]);
         } catch (error) {
@@ -212,27 +194,14 @@ export class WebGpuDevice {
         }
     }
 
-    // Keeps the staging buffer of a finished read for another read, or destroys it.
-    #keepStaging({ staging, size }) {
-        const kept = this.#staging.get(size) ?? [];
-        if (this.#destroyed || kept.length >= KEPT_STAGING) {
-            staging.destroy();
-            return;
-        }
-        kept.push(staging);
-        this.#staging.set(size, kept);
-    }
-
     destroy() {
         this.#destroyed = true;
         for (const buffer of [...this.#buffers.keys()]) {
             this.free(buffer);
         }
-        this.#reads.forEach((read) => read.reject(new ResourceLostError(this.#resource, "it was removed")));
-        this.#reads = [];
-        [...this.#staging.values()].flat().forEach((staging) => staging.destroy());
-        this.#staging.clear();
+        this.#reads.clear(new ResourceLostError(this.#resource, "it was removed"));
         this.#pipelines.clear();
+        this.pixels.clear();
         this.#commands.discard();
         if (this.#own) {
             this.#gpu.destroy();

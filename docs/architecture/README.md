@@ -26,7 +26,8 @@ src/
                            build.js (dtypes from definitions), promote.js, values.js (casting), builtin.js
         packed/            codecs of packed dtypes: integer.js, float.js, table.js; packing.js (createPacked)
         tensor/            index.js (Tensor), storage.js (in host memory), device.js (on a GPU resource),
-                           pixels.js (images in, pixels out)
+                           exchange.js (pixels and GPU buffers in and out), pixels.js (images and targets,
+                           and the host's way)
         random.js, memory.js, naming.js
         graph/             graph.js (Graph, SymbolicTensor, Variable), builder.js (the op builder), shape.js,
                            batch.js; serialize.js with encoding.js and codebooks.js
@@ -74,9 +75,10 @@ src/
                            normalize-text.js and lanes-text.js: normalization; reduce.js with
                            reduce-text.js: the reductions and max pooling's gradient)
         webgpu/            index.js (the backend), gpu.js (finding WebGPU); device/ (WebGpuDevice, with
-                           buffers.js, commands.js, error-scopes.js, pipelines.js); dtypes/index.js; wgsl/
-                           (shader.js, rounding.js, functions.js, indexing.js, elementwise.js: the emitter);
-                           shaders/ (one file per family of ops); kernels/ (index.js registers every kernel)
+                           buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js);
+                           dtypes/index.js; wgsl/ (shader.js, rounding.js, functions.js, indexing.js,
+                           elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
+                           kernels/ (index.js registers every kernel)
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions);
                            device/ (WebGlDevice, with textures.js, programs.js, draws.js, copies.js, pixels.js,

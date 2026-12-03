@@ -153,6 +153,8 @@ add("the application's texture becomes a tensor, 8-bit and float, its filtering 
             same(Array.from(await values.data()), Array.from(floats), "rgba32float: its values");
             values.dispose();
         }
+        await rejects(gw.data.Tensor.fromBuffer({ "size": 16, "usage": 4, "mapAsync": () => {} }, [2], { resource }),
+            (error) => error instanceof TypeError && /"webgpu" resource/.test(error.message), "a GPUBuffer on WebGL");
         const other = newCanvas(1, 1).getContext(NAMES[configuration.backend]);
         await rejects(gw.data.Tensor.fromPixels({ "texture": appTexture(other, 1, 1, new Uint8Array(4)), "width": 1, "height": 1 }, { resource }),
             (error) => error instanceof TypeError && /not a texture of the resource's context/.test(error.message), "a texture of another context");

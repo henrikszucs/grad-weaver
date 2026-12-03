@@ -49,18 +49,48 @@ export namespace data {
         | { width: number; height: number };
 
     /**
-     * What `Tensor.fromPixels()` reads: an image (`PixelImage`), an `ImageData` (`PixelData`,
-     * the one source without a browser), or the application's WebGL texture of the resource's
-     * context (`WebGlTexture`).
+     * The application's GPUTexture, of the device of a "webgpu" resource, by what it has. One a
+     * tensor reads has the usage TEXTURE_BINDING; one it draws into, RENDER_ATTACHMENT (as a
+     * canvas's current texture has, of "bgra8unorm" or "rgba8unorm").
      */
-    export type PixelSource = PixelData | WebGlTexture | PixelImage;
+    export interface GpuTexture {
+        createView(descriptor?: any): any;
+        width: number;
+        height: number;
+        format: PixelFormat | "bgra8unorm" | (string & {});
+        usage: number;
+    }
+
+    /** The application's GPUBuffer, of the device of a "webgpu" resource, by what it has. */
+    export interface GpuBuffer {
+        size: number;
+        usage: number;
+        mapAsync(mode: number, offset?: number, size?: number): Promise<void>;
+    }
+
+    export interface BufferOptions {
+        /** The "webgpu" resource of the buffer's device. */
+        resource: string;
+        /** "float32" (the default), "int32", "uint32" or "bool" (0 or 1): 4 bytes a value. */
+        dtype?: "float32" | "int32" | "uint32" | "bool";
+        /** Where the values start in the buffer, in bytes: a multiple of 4. Default: 0. */
+        offset?: number;
+    }
+
+    /**
+     * What `Tensor.fromPixels()` reads: an image (`PixelImage`), an `ImageData` (`PixelData`,
+     * the one source without a browser), or a texture of the resource: the application's WebGL
+     * texture of its context (`WebGlTexture`), or its GPUTexture of its device (`GpuTexture`).
+     */
+    export type PixelSource = PixelData | WebGlTexture | GpuTexture | PixelImage;
 
     /**
      * What `toPixels()` draws into: an `ImageData` (`PixelData`, filled in place); a canvas, a 2D
      * one from any tensor, or the WebGL canvas of the tensor's resource from a tensor there; or
-     * the application's texture of the tensor's resource, one it can render into.
+     * the application's texture of the tensor's resource, one it can render into: a WebGL
+     * texture, or a GPUTexture (a WebGPU canvas's current texture, say).
      */
-    export type PixelTarget = PixelData | WebGlTexture | { getContext(contextId: string, options?: any): any; width: number; height: number };
+    export type PixelTarget = PixelData | WebGlTexture | GpuTexture | { getContext(contextId: string, options?: any): any; width: number; height: number };
 
     export interface PixelOptions {
         /** Where the tensor is made: "host" (the default) or a resource id, as `Tensor.to()`. */
@@ -130,6 +160,18 @@ export namespace data {
          * there, without the host; otherwise the values are read back.
          */
         toPixels(target: PixelTarget): Promise<void>;
+        /**
+         * A tensor on a "webgpu" resource of the values in the application's GPUBuffer of its
+         * device (with the usage COPY_SRC), as they are, from `offset` on, copied there without
+         * the host.
+         */
+        static fromBuffer(buffer: GpuBuffer, shape: Shape, options: BufferOptions): Promise<Tensor>;
+        /**
+         * Copies this tensor, on a "webgpu" resource, into the application's GPUBuffer of its
+         * device (with the usage COPY_DST), its values as they are (float32, int32, uint32, or
+         * bool as 0 or 1: 4 bytes each), from `offset` on (a multiple of 4).
+         */
+        toBuffer(buffer: GpuBuffer, options?: { offset?: number }): Promise<void>;
         /** Frees host and device memory. Safe to call more than once. */
         dispose(): void;
         [Symbol.dispose](): void;
