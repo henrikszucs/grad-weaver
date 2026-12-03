@@ -1,31 +1,33 @@
 // Resizing in fromPixels() (`size`, `fit` and `interpolation`; the plans:
-// docs/plans/done/2026-12-03-resizing-pixels.md and done/2026-12-03-nearest-pixels.md): where each
+// docs/plans/done/2026-12-03-resizing-pixels.md, -nearest-pixels.md and -area-pixels.md): where each
 // pixel of the tensor samples the image, for the host (pixels.js) and the GPUs' shaders, which take
 // these numbers as literals. Half-pixel centres: target pixel (x, y) samples the source at
 // (x * sx + bx, y * sy + by), in source pixels whose centres are whole numbers. Bilinear weighs the
 // four nearest by distance, the edges clamped; nearest takes the pixel under the centre, its index
 // worked out in whole numbers (nearestIndex()), so that a GPU's float32 and the host's float64
-// cannot round a centre on an edge to different sides.
+// cannot round a centre on an edge to different sides; area takes the mean of the pixels that the
+// target pixel's square, [x * sx + x0, (x + 1) * sx + x0), covers, weighted by how much of each.
 
 const FITS = ["fill", "cover", "contain"];
-const INTERPOLATIONS = ["bilinear", "nearest"];
+const INTERPOLATIONS = ["bilinear", "nearest", "area"];
 
 /**
  * How an image of `width` by `height` becomes one of `size` ([height, width]) as `fit` and
- * `interpolation` ask: { width, height, sx, sy, bx, by, padded, nearest, scales }, the tensor's
- * size, the source pixels per target pixel and the offsets of the sampling, whether target pixels
- * outside the image are 0 ("contain"), whether nearest, and each axis's scale as whole numbers
- * [A, B] (s = A / B) for nearestIndex(). Without `size`, the image's own size and pixels.
+ * `interpolation` ask: { width, height, sx, sy, bx, by, x0, y0, padded, interpolation, scales },
+ * the tensor's size, the source pixels per target pixel, the offsets of the sampling and the
+ * corner of the region the target covers, whether target pixels outside the image are 0
+ * ("contain"), the interpolation, and each axis's scale as whole numbers [A, B] (s = A / B) for
+ * nearestIndex(). Without `size`, the image's own size and pixels.
  */
 export function resizing(width, height, size, fit = "fill", interpolation = "bilinear") {
     if (!FITS.includes(fit)) {
         throw new TypeError(`"fit" is "fill", "cover" or "contain", not ${JSON.stringify(fit)}.`);
     }
     if (!INTERPOLATIONS.includes(interpolation)) {
-        throw new TypeError(`"interpolation" is "bilinear" or "nearest", not ${JSON.stringify(interpolation)}.`);
+        throw new TypeError(`"interpolation" is "bilinear", "nearest" or "area", not ${JSON.stringify(interpolation)}.`);
     }
     if (size === undefined) {
-        return { width, height, "sx": 1, "sy": 1, "bx": 0, "by": 0, "padded": false, "nearest": false, "scales": [[width, width], [height, height]] };
+        return { width, height, "sx": 1, "sy": 1, "bx": 0, "by": 0, "x0": 0, "y0": 0, "padded": false, interpolation, "scales": [[width, width], [height, height]] };
     }
     if (!Array.isArray(size) || size.length !== 2 || !size.every((side) => Number.isInteger(side) && side > 0)) {
         throw new TypeError(`"size" is [height, width], two whole numbers of 1 or more, not ${JSON.stringify(size)}.`);
@@ -43,8 +45,8 @@ export function resizing(width, height, size, fit = "fill", interpolation = "bil
     // it (a margin) for "contain".
     const [x0, y0] = [(width - targetWidth * sx) / 2, (height - targetHeight * sy) / 2];
     return {
-        "width": targetWidth, "height": targetHeight, sx, sy, "bx": x0 + sx / 2 - 0.5, "by": y0 + sy / 2 - 0.5,
-        "padded": fit === "contain", "nearest": interpolation === "nearest", scales
+        "width": targetWidth, "height": targetHeight, sx, sy, "bx": x0 + sx / 2 - 0.5, "by": y0 + sy / 2 - 0.5, x0, y0,
+        "padded": fit === "contain", interpolation, scales
     };
 }
 
@@ -67,8 +69,12 @@ export function sampleImage(read, sourceWidth, sourceHeight, resize, channels, v
     const { width, height, sx, sy, bx, by, padded } = resize;
     const clampX = (x) => Math.min(Math.max(x, 0), sourceWidth - 1);
     const clampY = (y) => Math.min(Math.max(y, 0), sourceHeight - 1);
-    if (resize.nearest) {
+    if (resize.interpolation === "nearest") {
         sampleNearest(read, sourceWidth, sourceHeight, resize, channels, values, start, round);
+        return;
+    }
+    if (resize.interpolation === "area") {
+        sampleArea(read, sourceWidth, sourceHeight, resize, channels, values, start, round);
         return;
     }
     for (let y = 0; y < height; y++) {
@@ -105,6 +111,37 @@ function sampleNearest(read, sourceWidth, sourceHeight, { width, height, padded,
             for (let c = 0; c < channels; c++) {
                 const value = padded && outside ? 0 : read(Math.min(Math.max(sourceX, 0), sourceWidth - 1), Math.min(Math.max(sourceY, 0), sourceHeight - 1), c);
                 values[at + c] = round ? Math.floor(value + 0.5) : value;
+            }
+        }
+    }
+}
+
+// sampleImage() with area: each target pixel the mean of the source pixels its square covers,
+// clipped to the image, each weighted by the part covered, added in the order the shaders add.
+function sampleArea(read, sourceWidth, sourceHeight, { width, height, sx, sy, x0, y0, padded }, channels, values, start, round) {
+    for (let y = 0; y < height; y++) {
+        const top = y * sy + y0;
+        const [low, high] = [Math.max(top, 0), Math.min(top + sy, sourceHeight)];
+        for (let x = 0; x < width; x++) {
+            const left = x * sx + x0;
+            const [first, last] = [Math.max(left, 0), Math.min(left + sx, sourceWidth)];
+            const at = start + (y * width + x) * channels;
+            const centre = [left + sx / 2, top + sy / 2];
+            if (padded && (centre[0] < 0 || centre[0] >= sourceWidth || centre[1] < 0 || centre[1] >= sourceHeight)) {
+                values.fill(0, at, at + channels);
+                continue;
+            }
+            for (let c = 0; c < channels; c++) {
+                let [sum, area] = [0, 0];
+                for (let row = Math.floor(low); row < high; row++) {
+                    const tall = Math.min(high, row + 1) - Math.max(low, row);
+                    for (let column = Math.floor(first); column < last; column++) {
+                        const weight = (Math.min(last, column + 1) - Math.max(first, column)) * tall;
+                        sum += read(column, row, c) * weight;
+                        area += weight;
+                    }
+                }
+                values[at + c] = round ? Math.floor(sum / area + 0.5) : sum / area;
             }
         }
     }

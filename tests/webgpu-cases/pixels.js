@@ -101,12 +101,12 @@ add("an ImageData and GPUTextures become on the GPU the tensor the host makes of
     });
 });
 
-add("an image is resized on the GPU as on the host: fill, cover and contain, larger and smaller, bilinear and nearest, 8-bit and float", async () => {
+add("an image is resized on the GPU as on the host: fill, cover and contain, larger and smaller, bilinear, nearest and area, 8-bit and float", async () => {
     await onApplicationDevice(async (device, resource) => {
         const bytes = pictureBytes();
         const data = { "data": bytes, "width": WIDTH, "height": HEIGHT };
         const rgba = textureOf(device, "rgba8unorm", WIDTH, HEIGHT, bytes, 4);
-        for (const interpolation of ["bilinear", "nearest"]) {
+        for (const interpolation of ["bilinear", "nearest", "area"]) {
             for (const fit of ["fill", "cover", "contain"]) {
                 // [2, 3] with "cover" puts centres on edges: nearest takes the later pixel.
                 for (const size of [[7, 11], [2, 3], [HEIGHT, WIDTH], [4, 4]]) {
@@ -125,6 +125,12 @@ add("an image is resized on the GPU as on the host: fill, cover and contain, lar
                 }
             }
         }
+        // Area shrinking by 8: 64 or more pixels a value.
+        const large = { "data": Uint8Array.from({ "length": 40 * 24 * 4 }, (_, k) => (k * 53 + (k >> 6)) % 256), "width": 40, "height": 24 };
+        for (const fit of ["fill", "cover", "contain"]) {
+            const { onGpu, onHost } = await bothWays(large, large, resource, { "channels": 3, "size": [3, 5], fit, "interpolation": "area" });
+            closeEnough(onGpu.values, onHost.values, "float32", `40 by 24 made 5 by 3, area, ${fit}`);
+        }
         // Widths at which float32 rounds a centre on an edge to the earlier pixel, with or
         // without a fused multiply-add: whole numbers take the later one, as the host does.
         const strip = { "data": Uint8Array.from({ "length": 14 * 2 * 4 }, (_, k) => (k * 37) % 256), "width": 14, "height": 2 };
@@ -134,7 +140,7 @@ add("an image is resized on the GPU as on the host: fill, cover and contain, lar
         }
         const floats = new Float32Array([-1.5, 1000.25, 0.125, 3, 2 ** -20, -7, 65504.5, 0.1]);
         const wide = textureOf(device, "rgba32float", 2, 1, floats, 16);
-        for (const interpolation of ["bilinear", "nearest"]) {
+        for (const interpolation of ["bilinear", "nearest", "area"]) {
             const expected = new Float64Array(3 * 5 * 4);
             sampleImage((x, y, c) => floats[x * 4 + c], 2, 1, resizing(2, 1, [3, 5], "fill", interpolation), 4, expected, 0, false);
             const tensor = await gw.data.Tensor.fromPixels(wide, { resource, "channels": 4, "size": [3, 5], interpolation });

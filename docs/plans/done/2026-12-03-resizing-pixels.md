@@ -37,6 +37,6 @@ Made on 2026-12-03, before the work:
 
 ## Open questions
 
-1. Nearest (masks, labels): done in [2026-12-03-nearest-pixels.md](2026-12-03-nearest-pixels.md). Area averaging (shrinking much without aliasing): open.
+1. Nearest (masks, labels): done in [2026-12-03-nearest-pixels.md](2026-12-03-nearest-pixels.md). Area averaging (shrinking much without aliasing): done in [2026-12-03-area-pixels.md](2026-12-03-area-pixels.md).
 2. A crop rectangle of the source (a region of interest).
 3. Resizing in `toPixels()`.

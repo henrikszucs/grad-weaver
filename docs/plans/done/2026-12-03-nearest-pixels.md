@@ -32,5 +32,5 @@ Made on 2026-12-03, before the work:
 
 ## Open questions
 
-1. Area averaging, for shrinking much without aliasing.
+1. Area averaging, for shrinking much without aliasing: done in [2026-12-03-area-pixels.md](2026-12-03-area-pixels.md).
 2. PyTorch's legacy `"nearest"`, if a model trained with it needs its exact pixels.

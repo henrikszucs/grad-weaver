@@ -42,16 +42,61 @@ function nearestLines({ width, height }, { width: targetWidth, height: targetHei
     ];
 }
 
+// The lines that give `value` with area: the mean of the source pixels that the square of target
+// pixel (tx, ty) covers, clipped to the image, each weighted by the part covered, in the order the
+// host adds them (core/tensor/resize.js sampleArea()); 0 where its centre is outside ("contain").
+function areaLines({ width, height }, { sx, sy, x0, y0, padded }) {
+    const sum = [
+        "let areaLow = max(areaTop, 0.0);",
+        `let areaHigh = min(areaTop + ${real(sy)}, ${real(height)});`,
+        "let areaFirst = max(areaLeft, 0.0);",
+        `let areaLast = min(areaLeft + ${real(sx)}, ${real(width)});`,
+        "var areaSum = 0.0;",
+        "var areaCovered = 0.0;",
+        "let areaRow0 = i32(floor(areaLow));",
+        "let areaColumn0 = i32(floor(areaFirst));",
+        `for (var areaJ = 0i; areaJ < ${Math.ceil(sy) + 1}i; areaJ++) {`,
+        "    let areaRow = f32(areaRow0 + areaJ);",
+        "    if (areaRow >= areaHigh) {",
+        "        break;",
+        "    }",
+        "    let areaTall = min(areaHigh, areaRow + 1.0) - max(areaLow, areaRow);",
+        `    for (var areaK = 0i; areaK < ${Math.ceil(sx) + 1}i; areaK++) {`,
+        "        let areaColumn = f32(areaColumn0 + areaK);",
+        "        if (areaColumn >= areaLast) {",
+        "            break;",
+        "        }",
+        "        let areaWeight = (min(areaLast, areaColumn + 1.0) - max(areaFirst, areaColumn)) * areaTall;",
+        "        areaSum += tap(areaColumn0 + areaK, areaRow0 + areaJ, c) * areaWeight;",
+        "        areaCovered += areaWeight;",
+        "    }",
+        "}",
+        "value = areaSum / areaCovered;"
+    ];
+    const [centreX, centreY] = [`areaLeft + ${real(sx / 2)}`, `areaTop + ${real(sy / 2)}`];
+    const outside = `${centreX} < 0.0 || ${centreX} >= ${real(width)} || ${centreY} < 0.0 || ${centreY} >= ${real(height)}`;
+    return [
+        `    let areaLeft = f32(tx) * ${real(sx)} + ${real(x0)};`,
+        `    let areaTop = f32(ty) * ${real(sy)} + ${real(y0)};`,
+        "    var value = 0.0;",
+        ...(padded ? [`    if (!(${outside})) {`, ...sum.map((line) => `        ${line}`), "    }"] : sum.map((line) => `    ${line}`))
+    ];
+}
+
 // The lines that give `value`, channel c of target pixel (tx, ty), resized as `resize` says
 // (core/tensor/resize.js): the image's own pixel, or four of them weighted (as the host weighs
-// them), or the one under the centre (nearest), or 0 outside the image ("contain").
+// them), or the one under the centre (nearest), or the mean of those its square covers (area), or
+// 0 outside the image ("contain").
 function sampleLines({ width, height }, resize) {
     const { sx, sy, bx, by, padded } = resize;
     if (sx === 1 && sy === 1 && bx === 0 && by === 0 && !padded && resize.width === width && resize.height === height) {
         return ["    var value = tap(i32(tx), i32(ty), c);"];
     }
-    if (resize.nearest) {
+    if (resize.interpolation === "nearest") {
         return nearestLines({ width, height }, resize);
+    }
+    if (resize.interpolation === "area") {
+        return areaLines({ width, height }, resize);
     }
     const interpolate = [
         "let xa = floor(px);",

@@ -124,9 +124,11 @@ export namespace data {
          * How `size` is reached: "bilinear" (the default) weighs the four nearest pixels;
          * "nearest" takes the pixel under each target pixel's centre (the later one where a
          * centre is on an edge, as PyTorch's "nearest-exact"), so that every value is one the
-         * image has: for masks and labels. Exactly alike on the GPU and the host.
+         * image has, for masks and labels, exactly alike on the GPU and the host; "area" takes
+         * the mean of the pixels each target pixel's square covers, each weighted by the part
+         * covered (as TensorFlow's "area"), which does not alias when shrinking much.
          */
-        interpolation?: "bilinear" | "nearest";
+        interpolation?: "bilinear" | "nearest" | "area";
     }
 
     export class Tensor {

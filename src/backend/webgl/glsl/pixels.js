@@ -74,16 +74,64 @@ function nearestLines(glsl, { width, height }, { width: targetWidth, height: tar
     ];
 }
 
+// The lines that give `value` with area: the mean of the source pixels that the square of target
+// pixel (tx, ty) covers, clipped to the image, each weighted by the part covered, in the order the
+// host adds them (core/tensor/resize.js sampleArea()); 0 where its centre is outside ("contain").
+function areaLines(glsl, { width, height }, { sx, sy, x0, y0, padded }) {
+    const v2 = glsl.version === 2;
+    const toFloat = (name) => (v2 ? `float(${name})` : name);
+    const whole = (name) => (v2 ? `int(${name})` : name);
+    const { index } = glsl;
+    const sum = [
+        "float areaLow = max(areaTop, 0.0);",
+        `float areaHigh = min(areaTop + ${real(sy)}, ${real(height)});`,
+        "float areaFirst = max(areaLeft, 0.0);",
+        `float areaLast = min(areaLeft + ${real(sx)}, ${real(width)});`,
+        "float areaSum = 0.0;",
+        "float areaCovered = 0.0;",
+        `${index} areaRow0 = ${whole("floor(areaLow)")};`,
+        `${index} areaColumn0 = ${whole("floor(areaFirst)")};`,
+        `${glsl.loop("areaJ", Math.ceil(sy) + 1)} {`,
+        `    float areaRow = ${toFloat("areaRow0 + areaJ")};`,
+        "    if (areaRow >= areaHigh) {",
+        "        break;",
+        "    }",
+        "    float areaTall = min(areaHigh, areaRow + 1.0) - max(areaLow, areaRow);",
+        `    ${glsl.loop("areaK", Math.ceil(sx) + 1)} {`,
+        `        float areaColumn = ${toFloat("areaColumn0 + areaK")};`,
+        "        if (areaColumn >= areaLast) {",
+        "            break;",
+        "        }",
+        "        float areaWeight = (min(areaLast, areaColumn + 1.0) - max(areaFirst, areaColumn)) * areaTall;",
+        "        areaSum += tap(areaColumn0 + areaK, areaRow0 + areaJ, c) * areaWeight;",
+        "        areaCovered += areaWeight;",
+        "    }",
+        "}",
+        "value = areaSum / areaCovered;"
+    ];
+    const [centreX, centreY] = [`areaLeft + ${real(sx / 2)}`, `areaTop + ${real(sy / 2)}`];
+    const outside = `${centreX} < 0.0 || ${centreX} >= ${real(width)} || ${centreY} < 0.0 || ${centreY} >= ${real(height)}`;
+    return [
+        `    float areaLeft = ${toFloat("tx")} * ${real(sx)} + ${real(x0)};`,
+        `    float areaTop = ${toFloat("ty")} * ${real(sy)} + ${real(y0)};`,
+        "    float value = 0.0;",
+        ...(padded ? [`    if (!(${outside})) {`, ...sum.map((line) => `        ${line}`), "    }"] : sum.map((line) => `    ${line}`))
+    ];
+}
+
 // The lines that give `value`, channel c of target pixel (tx, ty), resized as `resize` says
 // (core/tensor/resize.js): the image's own pixel, or four of them weighted, or the one under the
-// centre (nearest), or 0 outside the image ("contain").
+// centre (nearest), or the mean of those its square covers (area), or 0 outside the image.
 function sampleLines(glsl, { width, height }, resize) {
     const { sx, sy, bx, by, padded } = resize;
     if (sx === 1 && sy === 1 && bx === 0 && by === 0 && !padded && resize.width === width && resize.height === height) {
         return ["    float value = tap(tx, ty, c);"];
     }
-    if (resize.nearest) {
+    if (resize.interpolation === "nearest") {
         return nearestLines(glsl, { width, height }, resize);
+    }
+    if (resize.interpolation === "area") {
+        return areaLines(glsl, { width, height }, resize);
     }
     const lerp = glsl.helper("pixelLerp", () => LERP);
     const v2 = glsl.version === 2;

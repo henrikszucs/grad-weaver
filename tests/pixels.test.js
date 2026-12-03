@@ -148,5 +148,26 @@ test("fromPixels() with nearest takes the pixel under each centre, the later one
         using plain = await Tensor.fromPixels(wide, { "channels": 4 });
         assert.deepEqual(await same.data(), await plain.data(), `the image's own size, "${fit}"`);
     }
-    await assert.rejects(Tensor.fromPixels(wide, { "size": [2, 2], "interpolation": "bicubic" }), /"interpolation" is "bilinear" or "nearest"/);
+    await assert.rejects(Tensor.fromPixels(wide, { "size": [2, 2], "interpolation": "bicubic" }), /"interpolation" is "bilinear", "nearest" or "area"/);
+});
+
+test("fromPixels() with area takes the mean of the pixels each square covers, weighted by the part covered", async () => {
+    const area = (image, size, fit = "fill", channels = 1, dtype = "float32") => Tensor.fromPixels(image, { channels, size, fit, dtype, "interpolation": "area" });
+    const close = (actual, expected, label) => assert.ok(actual.length === expected.length && actual.every((value, k) => Math.abs(value - expected[k]) < 1e-9), `${label}: ${actual} is not ${expected}`);
+    using thirds = await area(redImage([0, 30, 60, 90], 4, 1), [1, 3]);
+    close(Array.from(await thirds.data(), Number), [7.5, 45, 82.5], "4 pixels to 3: a whole one and a third, two thirds each, a third and a whole one");
+    using softer = await area(redImage([0, 90], 2, 1), [1, 3], "fill", 1, "uint8");
+    assert.deepEqual(Array.from(await softer.data()), [0, 45, 90], "2 pixels to 3: the middle one across the edge, half of each");
+    using repeated = await area(redImage([0, 90], 2, 1), [1, 4]);
+    assert.deepEqual(Array.from(await repeated.data()), [0, 0, 90, 90], "2 pixels to 4: each inside one");
+    using blocks = await area(redImage([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150], 4, 4), [2, 2]);
+    assert.deepEqual(Array.from(await blocks.data()), [25, 45, 105, 125], "halved: the mean of each 2 by 2 block");
+    const wide = redImage([10, 20, 30, 40, 50, 60, 70, 80], 4, 2);
+    using contained = await area(wide, [4, 4], "contain", 2);
+    assert.deepEqual(Array.from(await contained.data()), [0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 20, 0, 30, 0, 40, 0, 50, 0, 60, 0, 70, 0, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0], "contain: 0 above and below");
+    for (const fit of ["fill", "cover", "contain"]) {
+        using same = await area(wide, [2, 4], fit, 4);
+        using plain = await Tensor.fromPixels(wide, { "channels": 4 });
+        assert.deepEqual(await same.data(), await plain.data(), `the image's own size, "${fit}"`);
+    }
 });
