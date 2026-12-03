@@ -47,7 +47,7 @@ async function checkFreeThread() {
     const { run } = await import("/src/core/runtime/interpreter.js");
     const { createBuilder } = await import("/src/core/graph/builder.js");
     const { Graph } = await import("/src/core/graph/graph.js");
-    const { Tensor, VALUES } = await import("/src/core/tensor.js");
+    const { Tensor, VALUES } = await import("/src/core/tensor/index.js");
     const device = await wasm.createDevice({ "resource": "page", "options": { "threads": 3 } });
     const graph = new Graph();
     const ops = createBuilder(graph);

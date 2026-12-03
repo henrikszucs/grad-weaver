@@ -6,7 +6,7 @@ import gw from "../src/index.js";
 import { castValues, getDType, hasDType, inferDType, listDTypes, promote } from "../src/core/dtype/index.js";
 import { hashString, philox, Random } from "../src/core/random.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
-import { Tensor } from "../src/core/tensor.js";
+import { Tensor } from "../src/core/tensor/index.js";
 import { BATCHES } from "../src/data/dataset.js";
 import { describe } from "../src/data/sample.js";
 import { evaluate, newGraph } from "./helpers.js";

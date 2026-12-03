@@ -8,7 +8,7 @@ import gw from "../src/index.js";
 import { Random } from "../src/core/random.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
-import { Tensor, VALUES } from "../src/core/tensor.js";
+import { Tensor, VALUES } from "../src/core/tensor/index.js";
 import { buildModel, RANDOM_STEP } from "../src/model/build/index.js";
 import { assertClose } from "./helpers.js";
 

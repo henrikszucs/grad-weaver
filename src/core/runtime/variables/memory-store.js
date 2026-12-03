@@ -5,7 +5,7 @@
 
 import { getDType } from "../../dtype/index.js";
 import { sizeOf } from "../../graph/shape.js";
-import { Tensor } from "../../tensor.js";
+import { Tensor } from "../../tensor/index.js";
 import { LocalVariables } from "./local.js";
 import { initialValues, requireFit } from "./values.js";
 

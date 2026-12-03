@@ -3,7 +3,7 @@
 
 import { getDType } from "../core/dtype/index.js";
 import { sizeOf } from "../core/graph/shape.js";
-import { Tensor } from "../core/tensor.js";
+import { Tensor } from "../core/tensor/index.js";
 
 // A sample part (x or y) as an array of tensors.
 export function tensorList(value, part, definition) {

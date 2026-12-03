@@ -112,7 +112,8 @@ await myModel.fit(trainDataset, {
 const logs = await myModel.evaluate(valDataset);
 console.log(`Final evaluation loss: ${logs.losses[0]}, PSNR: ${logs.metrics[0]}`);
 
-// Inference (inputs include the batch dimension)
+// Inference (inputs include the batch dimension). The outputs are where the inputs are: here on
+// the host; an input put on a GPU resource with `await tensor.to(resourceId)` gives them there.
 const prediction = await myModel.predict(new gw.data.Tensor(new Float32Array(128), [1, 128]));
 console.log(await prediction.data());
 prediction.dispose();
@@ -129,7 +130,7 @@ await myModel.dispose();
 
 ## Backends and platforms
 
-A model trains and runs on a *resource*: a device of one backend, added by name with `gw.backend.addResource({ "backend": "webgpu" })`, or with `"backend": "auto"`, which picks the fastest one available (today `"webgpu"` where WebGPU is, `"webgl2"` or `"webgl"` where a browser has only WebGL on a GPU, and `"wasm"` otherwise). The model code is the same on every backend; the backend only decides where it runs, and how fast. On a machine with several GPUs, `gw.backend.listDevices("webgpu")` lists them, and `"device"` chooses one by its index or name: `gw.backend.addResource({ "backend": "webgpu", "device": "amd" })`. An application that already has a GPU device can hand it over, and the resource computes on it rather than opening one of its own: a `GPUDevice` (`"device": gpuDevice` with `"backend": "webgpu"`), or a WebGL context or its canvas (`gw.backend.addResource({ "backend": "webgl2", "device": gl })`). Removing the resource leaves the device open. GradWeaver sets the WebGL state it needs before its own draws and leaves it changed, so the application sets its state again before it draws (three.js: `renderer.resetState()`).
+A model trains and runs on a *resource*: a device of one backend, added by name with `gw.backend.addResource({ "backend": "webgpu" })`, or with `"backend": "auto"`, which picks the fastest one available (today `"webgpu"` where WebGPU is, `"webgl2"` or `"webgl"` where a browser has only WebGL on a GPU, and `"wasm"` otherwise). The model code is the same on every backend; the backend only decides where it runs, and how fast. On a machine with several GPUs, `gw.backend.listDevices("webgpu")` lists them, and `"device"` chooses one by its index or name: `gw.backend.addResource({ "backend": "webgpu", "device": "amd" })`. An application that already has a GPU device can hand it over, and the resource computes on it rather than opening one of its own: a `GPUDevice` (`"device": gpuDevice` with `"backend": "webgpu"`), or a WebGL context or its canvas (`gw.backend.addResource({ "backend": "webgl2", "device": gl })`). Removing the resource leaves the device open. GradWeaver sets the WebGL state it needs before its own draws and leaves it changed, so the application sets its state again before it draws (three.js: `renderer.resetState()`). A tensor can live on a GPU resource too: `await tensor.to(resource)` copies it there, `predict()` on inputs there gives its outputs there without a trip through the host, so models chain on the GPU, and `data()` reads a tensor back.
 
 | Backend | Speed | Hardware | Technology | Runs in | State |
 | --- | --- | --- | --- | --- | --- |

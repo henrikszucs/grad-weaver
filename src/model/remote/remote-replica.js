@@ -12,7 +12,7 @@ import { getResource } from "../../backend/registry.js";
 import { serializeGraph } from "../../core/graph/serialize.js";
 import { checkFeeds } from "../../core/runtime/step.js";
 import { VariableStore } from "../../core/runtime/variables/index.js";
-import { Tensor, VALUES } from "../../core/tensor.js";
+import { Tensor, VALUES } from "../../core/tensor/index.js";
 import { notImplemented, ResourceLostError } from "../../errors.js";
 import { stepsOf } from "../compile.js";
 import { withRandomStep } from "../replica.js";

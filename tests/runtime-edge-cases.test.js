@@ -12,7 +12,7 @@ import { buildProgram } from "../src/core/compiler/program/index.js";
 import { BATCH, batchTimes } from "../src/core/graph/batch.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
-import { Tensor, VALUES } from "../src/core/tensor.js";
+import { Tensor, VALUES } from "../src/core/tensor/index.js";
 import { CPU, newGraph } from "./helpers.js";
 
 const RESOURCE = "runtime-edge-cases";

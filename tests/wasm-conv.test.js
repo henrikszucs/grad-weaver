@@ -11,7 +11,7 @@ import wasm from "../src/backend/wasm/index.js";
 import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
-import { Tensor, VALUES } from "../src/core/tensor.js";
+import { Tensor, VALUES } from "../src/core/tensor/index.js";
 import { assertSameValues, newGraph } from "./helpers.js";
 
 const device = await wasm.createDevice({ "resource": "wasm-conv" });

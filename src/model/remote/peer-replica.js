@@ -8,7 +8,7 @@
 import { getResource } from "../../backend/registry.js";
 import { Variable } from "../../core/graph/graph.js";
 import { deserializeGraph } from "../../core/graph/serialize.js";
-import { Tensor, VALUES } from "../../core/tensor.js";
+import { Tensor, VALUES } from "../../core/tensor/index.js";
 import { compileExecutables, executableOptions } from "../compile.js";
 import { storeFor } from "../replica.js";
 

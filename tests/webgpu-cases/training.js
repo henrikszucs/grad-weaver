@@ -10,7 +10,7 @@ import { summarize } from "../../src/core/compiler/diagnostics.js";
 import { BATCH } from "../../src/core/graph/batch.js";
 import { Random } from "../../src/core/random.js";
 import { Executable } from "../../src/core/runtime/executable/index.js";
-import { Tensor } from "../../src/core/tensor.js";
+import { Tensor } from "../../src/core/tensor/index.js";
 import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
 import { arrayDataset, exportBytes, waveSamples } from "../models.js";
 

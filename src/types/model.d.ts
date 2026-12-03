@@ -242,7 +242,10 @@ export namespace model {
         evaluate(dataset: data.Dataset, options?: WeightsOptions): Promise<EvaluationLogs>;
         /**
          * Inputs include the batch dimension. Pass and receive arrays for several inputs or
-         * outputs. `options` as for `evaluate`.
+         * outputs. `options` as for `evaluate`. The outputs are where the inputs are: on the
+         * primary resource when it is a GPU and every input is on it (`data.Tensor.to()`), with
+         * no copy through the host either way; else on the host, and an input on another
+         * resource is read back first.
          */
         predict(input: data.Tensor, options?: WeightsOptions): Promise<data.Tensor>;
         predict(inputs: data.Tensor[], options?: WeightsOptions): Promise<data.Tensor[]>;

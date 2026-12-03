@@ -14,7 +14,7 @@ import { registerRewrite } from "./compiler/index.js";
 import { listDTypes } from "./core/dtype/index.js";
 import { BATCH } from "./core/graph/batch.js";
 import { memory } from "./core/memory.js";
-import { Tensor } from "./core/tensor.js";
+import { Tensor } from "./core/tensor/index.js";
 import { Dataset } from "./data/dataset.js";
 import { Codebook, DType, Float, Integer } from "./dtypes/index.js";
 import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } from "./errors.js";

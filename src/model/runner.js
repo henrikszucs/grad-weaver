@@ -4,12 +4,13 @@
 // splits each step's batch among them (parallel.js). The Model (model.js) decides what runs when.
 
 import { checkFeeds } from "../core/runtime/step.js";
-import { Tensor, VALUES } from "../core/tensor.js";
+import { Tensor, VALUES } from "../core/tensor/index.js";
 import { BATCHES } from "../data/dataset.js";
 import { LEARNING_RATE } from "./build/index.js";
 import { batchFeeds, describeFeedError } from "./feeds.js";
 import { Parallel, shareSize } from "./parallel.js";
 import { runPass } from "./pass.js";
+import { placeTensors } from "./places.js";
 import { dropRemoved, makeReplicas } from "./replicas.js";
 
 export class Runner {
@@ -118,13 +119,17 @@ export class Runner {
     }
 
     // Runs a prediction step (on the primary) on one tensor per model input. Resolves to one
-    // tensor per output.
+    // tensor per output: on the primary's GPU where every input is there, else on the host
+    // (places.js).
     async predict(step, inputs) {
-        const feeds = Object.fromEntries(this.#built.inputNames.map((name, index) => [name, inputs[index]]));
+        const placed = await placeTensors(inputs, this.#primary);
+        const feeds = Object.fromEntries(this.#built.inputNames.map((name, index) => [name, placed.tensors[index]]));
         try {
-            return await this.#primary.run(step, { feeds, "variables": this.#primary.variables }, this.#step);
+            return await this.#primary.run(step, { feeds, "variables": this.#primary.variables, "keep": placed.keep }, this.#step);
         } catch (error) {
             throw describeFeedError(error);
+        } finally {
+            placed.dispose();
         }
     }
 

@@ -12,7 +12,7 @@ import { windowsOf } from "../src/backend/wasm/kernels/reduce.js";
 import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
-import { Tensor, VALUES } from "../src/core/tensor.js";
+import { Tensor, VALUES } from "../src/core/tensor/index.js";
 import { assertSameValues, newGraph, sizeOf, untilWorkersCompute } from "./helpers.js";
 
 const random = new Random(31, "wasm-reduce");

@@ -11,7 +11,7 @@ import { getDType } from "../dtype/index.js";
 import { buildDecomposition } from "../graph/decomposition.js";
 import { SymbolicTensor } from "../graph/graph.js";
 import { resolveShape } from "../graph/shape.js";
-import { Tensor } from "../tensor.js";
+import { Tensor } from "../tensor/index.js";
 import { assignNodes, batchSize, feedValue, neededNodes, requireVariables } from "./step.js";
 
 

@@ -22,6 +22,15 @@ export namespace data {
         readonly dtype: DType;
         readonly disposed: boolean;
         /**
+         * Where the values are: "host" (JavaScript memory, where the constructor puts them), or
+         * the id of a GPU resource ("webgpu", "webgl2", "webgl") whose memory holds them. A
+         * tensor on a resource is a model's input there without being uploaded, and `predict()`
+         * gives its outputs there when every input is there; `data()` and `bytes()` read it
+         * back. When the resource is removed, the tensor's calls reject with a
+         * `ResourceLostError`, except `dispose()`.
+         */
+        readonly resource: string;
+        /**
          * Creates a tensor from its stored bytes, as returned by `bytes()`: the typed array's
          * bytes for a native dtype, the packed codes for a packed dtype. The bytes are copied.
          */
@@ -34,6 +43,13 @@ export namespace data {
         data(dtype?: DTypeLike): Promise<TypedArray>;
         /** Reads the stored bytes: the compact form, for saving or sending. */
         bytes(): Promise<Uint8Array>;
+        /**
+         * A new tensor with the same values on a resource: "host", or a resource id. A CPU
+         * resource ("js", "wasm") computes in host memory, so a tensor for it is on the host; a
+         * GPU resource must be able to hold the dtype (not "float64"), and a "remote" one holds
+         * none. This tensor stays as it is.
+         */
+        to(resource: string): Promise<Tensor>;
         /** Frees host and device memory. Safe to call more than once. */
         dispose(): void;
         [Symbol.dispose](): void;

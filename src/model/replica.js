@@ -5,7 +5,7 @@
 
 import { getResource } from "../backend/registry.js";
 import { DeviceVariableStore, MemoryVariableStore, VariableStore } from "../core/runtime/variables/index.js";
-import { Tensor } from "../core/tensor.js";
+import { Tensor } from "../core/tensor/index.js";
 import { ResourceLostError } from "../errors.js";
 import { RANDOM_STEP } from "./build/index.js";
 import { compileSteps } from "./compile.js";

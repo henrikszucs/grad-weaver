@@ -13,7 +13,7 @@ import { setWaiting } from "../src/backend/js/threads/start.js";
 import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
-import { Tensor, VALUES } from "../src/core/tensor.js";
+import { Tensor, VALUES } from "../src/core/tensor/index.js";
 import { assertSameValues, CPU, newGraph, sizeOf } from "./helpers.js";
 
 const execFile = promisify(execFileCallback);
@@ -161,7 +161,7 @@ test("a Node.js process stays alive while a step waits for its threads", async (
         import { Executable } from "${source}core/runtime/executable/index.js";
         import { createBuilder } from "${source}core/graph/builder.js";
         import { Graph } from "${source}core/graph/graph.js";
-        import { Tensor, VALUES } from "${source}core/tensor.js";
+        import { Tensor, VALUES } from "${source}core/tensor/index.js";
         setWaiting("async");
         const device = await backend.createDevice({ "resource": "alive", "options": { "threads": 2 } });
         const graph = new Graph();

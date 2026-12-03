@@ -6,7 +6,7 @@
 // loaded when a batch needs them, and stacked into tensors with a leading batch dimension.
 
 import { Random, requireSeed } from "../core/random.js";
-import { Tensor } from "../core/tensor.js";
+import { Tensor } from "../core/tensor/index.js";
 import { describe, disposeSample, sampleBytes, tensorList, unpin } from "./sample.js";
 import { stackAll } from "./stack.js";
 

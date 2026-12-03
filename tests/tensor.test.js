@@ -123,3 +123,32 @@ test("the snapshot from gw.memory() cannot change the counters", () => {
     assert.notEqual(gw.memory().tensors, 1000);
     assert.notEqual(gw.memory().bytes.host, 1000);
 });
+
+test("a tensor is on the host; to() gives a copy on the host, which a CPU resource's memory is", async () => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    try {
+        using tensor = new Tensor([1.5, -2, 3], [3], { "dtype": "fp8_e4m3" });
+        assert.equal(tensor.resource, "host");
+        for (const where of ["host", cpu]) {
+            using copy = await tensor.to(where);
+            assert.equal(copy.resource, "host");
+            assert.equal(copy.dtype, "fp8_e4m3");
+            assert.deepEqual(copy.shape, [3]);
+            assert.notEqual(copy, tensor);
+            assert.deepEqual(await copy.bytes(), await tensor.bytes());
+        }
+        using bools = new Tensor([0, 1, 1], [3], { "dtype": "bool" });
+        using copied = await bools.to("host");
+        assert.deepEqual(Array.from(await copied.data()), [0, 1, 1]);
+    } finally {
+        await gw.backend.removeResource(cpu);
+    }
+});
+
+test("to() refuses an unknown resource, something that is not one, and a disposed tensor", async () => {
+    const tensor = new Tensor([1, 2], [2]);
+    await assert.rejects(tensor.to("nowhere"), /Unknown resource "nowhere"/);
+    await assert.rejects(tensor.to(3), TypeError);
+    tensor.dispose();
+    await assert.rejects(tensor.to("host"), /disposed/);
+});

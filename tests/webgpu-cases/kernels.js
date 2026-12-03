@@ -9,7 +9,7 @@ import { BATCH } from "../../src/core/graph/batch.js";
 import { Random } from "../../src/core/random.js";
 import { Executable } from "../../src/core/runtime/executable/index.js";
 import { run } from "../../src/core/runtime/interpreter.js";
-import { Tensor, VALUES } from "../../src/core/tensor.js";
+import { Tensor, VALUES } from "../../src/core/tensor/index.js";
 import { caseList, check, same, throws, stepOf, newGraph, compare, kernelsOf } from "./checks.js";
 
 export const { cases, add } = caseList();

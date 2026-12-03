@@ -9,9 +9,10 @@ import "../../../ops/rewrites.js";
 import { hasBatch } from "../../graph/batch.js";
 import { SymbolicTensor } from "../../graph/graph.js";
 import { assignNodes, batchSize } from "../step.js";
+import { inTurn } from "../turns.js";
 import { checkCoverage } from "./coverage.js";
 import { buildDevicePlan } from "./device-plan.js";
-import { deviceFeeds, inTurn, runDevicePlan } from "./device-run.js";
+import { deviceFeeds, runDevicePlan } from "./device-run.js";
 import { buildHostPlan, outsideValues, runHostPlan } from "./host-plan.js";
 import { findNotes } from "./notes.js";
 import { PreparedPlans } from "./prepared-plans.js";
@@ -51,6 +52,8 @@ export class Executable {
     // Where the step's work runs (sides.js).
     #sides;
     #program;
+    // The resource id, which tensors kept on the device name.
+    #resource;
     // The prepared plans, per batch size.
     #plans;
     #disposed = false;
@@ -83,6 +86,7 @@ export class Executable {
         this.#graph = graph;
         this.#device = device;
         this.#overrides = kernels;
+        this.#resource = resource;
         const sides = new Sides({ backend, device, "overrides": kernels, fusion });
         this.#sides = sides;
         let program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) }, { "lower": (description) => !sides.keepsComposite(description) });
@@ -96,7 +100,7 @@ export class Executable {
         this.#program = sides.fuseProgram(program);
         // True if any shape of the step depends on the batch size.
         const batched = this.#program.values.some((value) => hasBatch(value.shape));
-        this.#plans = new PreparedPlans(batched, (batch) => this.#build(batch), (plan) => this.#free(plan));
+        this.#plans = new PreparedPlans(batched, (batch, keep) => this.#build(batch, keep), (plan) => this.#free(plan));
         checkCoverage(this.#program, sides, { "overrides": kernels, fallback, resource });
         this.#notes = findNotes(this.#program, sides, kernels);
     }
@@ -112,10 +116,12 @@ export class Executable {
     /**
      * Runs the step. See the interpreter's run() for the arguments and the result. On a
      * device with memory of its own, returns a Promise of the results, and `variables` must be
-     * a DeviceVariableStore (or a store made from one with withOwn()). On a CPU device whose
-     * threads are waited for asynchronously (`device.asynchronous`), returns a Promise too.
+     * a DeviceVariableStore (or a store made from one with withOwn()); it may be fed tensors on
+     * the device, and with `keep: true` gives its results there, as tensors on the resource
+     * (those whose dtype the device can hold). On a CPU device whose threads are waited for
+     * asynchronously (`device.asynchronous`), returns a Promise too.
      */
-    run({ feeds = {}, variables = null } = {}) {
+    run({ feeds = {}, variables = null, keep = false } = {}) {
         if (!this.#sides.hostMemory) {
             // The feeds are checked now, not when the step's turn comes: a run that waits behind
             // others on a slow device would otherwise fail only after a caller that started the
@@ -126,7 +132,7 @@ export class Executable {
             } catch (error) {
                 return Promise.reject(error);
             }
-            return inTurn(this.#device, (release) => this.#runOnDevice(checked, variables, release));
+            return inTurn(this.#device, (release) => this.#runOnDevice(checked, variables, keep, release));
         }
         if (this.#device.asynchronous) {
             // Its steps wait for the device's threads asynchronously, so other runs could start
@@ -165,15 +171,15 @@ export class Executable {
     #checkDeviceFeeds(feeds, variables) {
         this.#requireLive();
         this.#requireInputs(feeds);
-        return { "fed": deviceFeeds(this.#program, feeds, variables), "batch": batchSize(this.#graph, feeds) };
+        return { "fed": deviceFeeds(this.#program, feeds, variables, this.#device), "batch": batchSize(this.#graph, feeds) };
     }
 
     // On a device with memory of its own, once the step's turn has come (see inTurn()), which
     // the run may end early with release().
-    #runOnDevice({ fed, batch }, variables, release) {
+    #runOnDevice({ fed, batch }, variables, keep, release) {
         this.#requireLive();
-        const plan = this.#plans.prepare(batch);
-        return runDevicePlan(plan, this.#program, fed, variables, this.#device, release);
+        const plan = this.#plans.prepare(batch, keep);
+        return runDevicePlan(plan, this.#program, fed, variables, { "device": this.#device, "resource": this.#resource }, release);
     }
 
     #requireLive() {
@@ -191,12 +197,12 @@ export class Executable {
     }
 
     // Prepares the plan of a batch size (see PreparedPlans).
-    #build(batch) {
+    #build(batch, keep) {
         const buffers = [];
         try {
             return this.#sides.hostMemory
                 ? buildHostPlan(this.#program, batch, this.#sides.onHost, this.#overrides, buffers)
-                : buildDevicePlan(this.#program, batch, this.#sides, this.#overrides, buffers);
+                : buildDevicePlan(this.#program, batch, this.#sides, this.#overrides, buffers, keep);
         } catch (error) {
             // Nothing that was allocated for a plan that could not be finished stays behind.
             buffers.forEach((buffer) => this.#device.free(buffer));

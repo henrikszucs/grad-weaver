@@ -57,6 +57,7 @@ npm run uninstall   # removes every file git does not track (node_modules, datas
 
 - `dist/` is committed, so that the repository works right after cloning: **rebuild with every change to `src/` and commit `dist/` with it** (`npm test` builds too). The build is reproducible; CI rebuilds and warns if the result differs. `.gitattributes` marks `dist/` as generated.
 - The package is `"type": "module"`: every `.js` file in `src/` and `tests/` is an ES module, with relative imports ending in `.js`. The library uses private class fields; check the build after adding newer syntax.
+- UglifyJS inlines only functions without variables of their own (`inline: 2` in `src/build.js`): one inlined with variables into a loop leaves `x = void 0` resets of `var`s, which WebKit's optimizing compiler got wrong (the "js" products gave NaN in WebKit); `tests/dist.test.js` fails on such a reset.
 - The build shortens class names: nothing in `src/` may rely on the `constructor.name` of a built-in class. Built-in layers, losses and metrics set `static typeName`; errors set `this.name`. `tests/dist.test.js` trains through both bundles to catch this.
 
 ### Source shape
@@ -111,7 +112,7 @@ src/
     errors.js, version.js   the error classes; the version
     build.js, dependency.js, uninstall.js    tools: npm run build, dependency, uninstall
     icons/                  the project icons (icon.svg, icon-256.png, origin.jpg)
-    core/                   internals: dtype/ and packed/ (dtypes), tensor.js, random.js, memory.js, naming.js,
+    core/                   internals: dtype/ and packed/ (dtypes), tensor/, random.js, memory.js, naming.js,
                             graph/ (Graph, the op builder, shapes, the batch dimension, serialization),
                             compiler/ (autodiff, program building and simplification, lowering, rewrites,
                             fusion, placement, diagnostics), runtime/ (the interpreter, executable/: compiled

@@ -8,7 +8,7 @@ import { Graph } from "../src/core/graph/graph.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
-import { Tensor, VALUES } from "../src/core/tensor.js";
+import { Tensor, VALUES } from "../src/core/tensor/index.js";
 
 export { sizeOf } from "../src/core/graph/shape.js";
 

@@ -1,7 +1,7 @@
 // The variable store of host memory: holds the current values of a graph's variables between
 // steps. Interpreter runs and executables on host-memory devices ("js") use it.
 
-import { Tensor } from "../../tensor.js";
+import { Tensor } from "../../tensor/index.js";
 import { LocalVariables } from "./local.js";
 import { initialValues, requireFit } from "./values.js";
 

@@ -53,17 +53,23 @@ export function planPhases(units, origin, sides) {
  * uploaded in the phase that computes it (an input: the first phase), or read back at the end
  * of that phase; constants are written once, when the plan is prepared. Adds the uploads and
  * the downloads to the phases (see planPhases()).
- * Returns { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written }:
+ * The fetches go to the host, or, with `keep`, stay on the device where it can hold them
+ * (device-run.js copies them into tensors of their own).
+ * Returns { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs,
+ * kept }:
  * - the assignments on each side, { variable, index, staging: null }: each takes its value from
  *   the side that computed it
  * - the variables read on each side
  * - written: the values written to the device (constants, inputs and results of the host)
+ * - hostInputs: the inputs that the host reads
+ * - kept: the fetches that stay on the device
  */
-export function planTransfers(program, units, origin, { phases, ready }, sides) {
+export function planTransfers(program, units, origin, { phases, ready }, sides, keep = false) {
     const { values, fetches, assigns } = program;
     const { device } = sides.onDevice;
-    const needHost = new Set(fetches);
-    const needDevice = new Set();
+    const kept = new Set(keep ? fetches.filter((index) => device.canStore(values[index].dtype)) : []);
+    const needHost = new Set(fetches.filter((index) => !kept.has(index)));
+    const needDevice = new Set(kept);
     for (const unit of units) {
         unit.inputs.forEach((input) => (sides.locationOf(unit) === HOST ? needHost : needDevice).add(input));
     }
@@ -97,7 +103,8 @@ export function planTransfers(program, units, origin, { phases, ready }, sides) 
             phases[ready[index]].downloads.push(index);
         }
     });
-    return { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written };
+    const hostInputs = new Set([...needHost].filter((index) => origin[index] === "input"));
+    return { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept };
 }
 
 // Assignments on the device go with the last phase that has device work, so that host work at
@@ -113,7 +120,7 @@ export function finishPhases(phases, deviceAssigns) {
 }
 
 /**
- * Where a run of the plan may end its turn on the device early (see inTurn() in device-run.js):
+ * Where a run of the plan may end its turn on the device early (see inTurn() in ../turns.js):
  * at the submit of the plan's one phase that sends work, if the host work after it reads only
  * values read back at that submit, values that host work computes, constants, and variables
  * that only the host holds and only that host work reads (a metric's float64 sums), which the

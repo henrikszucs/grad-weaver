@@ -25,13 +25,15 @@ src/
         dtype/             dtypes: registry.js (define, find, list), names.js (layouts in names such as int5),
                            build.js (dtypes from definitions), promote.js, values.js (casting), builtin.js
         packed/            codecs of packed dtypes: integer.js, float.js, table.js; packing.js (createPacked)
-        tensor.js, random.js, memory.js, naming.js
+        tensor/            index.js (Tensor), storage.js (in host memory), device.js (on a GPU resource)
+        random.js, memory.js, naming.js
         graph/             graph.js (Graph, SymbolicTensor, Variable), builder.js (the op builder), shape.js,
                            batch.js; serialize.js with encoding.js and codebooks.js
         compiler/          autodiff.js, fusion.js, placement.js, rewrite.js, diagnostics.js; program/: a graph
                            as a program (build-program.js, program-builder.js, simplify.js: the exact
                            simplifications, fold.js: constant folding, lower.js: composite ops lowered)
-        runtime/           interpreter.js (the reference), step.js (what a step needs and is fed)
+        runtime/           interpreter.js (the reference), step.js (what a step needs and is fed), turns.js
+                           (the turns of a device's work)
             executable/    index.js (Executable: compile, run, plan), sides.js (where work runs: device or host),
                            coverage.js, notes.js, prepared-plans.js (per batch size), memory.js, steps.js,
                            host-plan.js with host-memory.js (operands in a "wasm" memory, arrays after
@@ -48,7 +50,7 @@ src/
         reference/         the reference kernels, one file per family, named as its definitions file;
                            registry.js, util.js; index.js registers them all
     backend/
-        registry.js        gw.backend: backends and resources
+        registry.js        gw.backend: backends and resources; resources.js: the resources, by id
         interface.js       the backend interface version; plugins.js: gw.backend.registerKernel
         kernels.js         the kernel registry and kernel selection
         js/                index.js (the backend), device.js, cpu-device.js (what the "js" and "wasm" devices
@@ -92,7 +94,8 @@ src/
                            order of calls), runner.js (steps, counters), replicas.js (making a model's
                            replicas, dropping removed ones), replica.js (a resource's steps and variables),
                            parallel.js (several resources), pass.js (a pass over a dataset), batches.js (a
-                           pass's batches), compile.js, feeds.js, checks.js, save.js, load.js, quantize.js
+                           pass's batches), places.js (where the tensors a step takes are), compile.js, feeds.js,
+                           checks.js, save.js, load.js, quantize.js
         remote/            remote peers: remote-replica.js (a replica whose steps run on another instance),
                            peer.js (offerResources: answering that instance), peer-replica.js (its replica here)
         build/             the model's graph: index.js (buildModel), layers.js, forward.js (the passes through

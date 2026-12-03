@@ -12,7 +12,7 @@
 
 import { getDType } from "../../dtype/index.js";
 import { resolveShape, sizeOf } from "../../graph/shape.js";
-import { Tensor } from "../../tensor.js";
+import { Tensor } from "../../tensor/index.js";
 import { feedValue, requireVariables } from "../step.js";
 import { needsOperandsInMemory, stageOperands, takeExternal } from "./host-memory.js";
 import { BufferPool, lastUses } from "./memory.js";

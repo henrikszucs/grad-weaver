@@ -17,14 +17,17 @@ import { describe, generatedStep, hostArrayKey, hostStep, outputsOf, passthrough
  * - sides:     where each unit runs (sides.js)
  * - overrides: op -> kernel name, forced
  * - buffers:   collects the buffers that the plan allocates on the device
+ * - keepResults: true where the results stay on the device (planTransfers())
  * Returns { host, device, phases, assignPhase, endsTurn, inPlace, variablesOnHost,
- * variablesOnDevice, deviceAssigns, hostAssigns, buffers, bytes, description }: a record per
- * value on each side, the phases with their steps and transfers, the phase of the assignments on
- * the device, where a run may end its turn early (turnEndOf()), the assignments made in place
- * (in-place.js), the variables read on each side, the assignments on each side, the plan's
- * device memory and its size, and a line per unit for plan().
+ * variablesOnDevice, deviceAssigns, hostAssigns, hostInputs, kept, buffers, bytes, description }:
+ * a record per value on each side, the phases with their steps and transfers, the phase of the
+ * assignments on the device, where a run may end its turn early (turnEndOf(); not where results
+ * stay on the device, which are copied at the end), the assignments made in place (in-place.js),
+ * the variables read on each side, the assignments on each side, the inputs the host reads, the
+ * results that stay on the device, the plan's device memory and its size, and a line per unit
+ * for plan().
  */
-export function buildDevicePlan(program, batch, sides, overrides, buffers) {
+export function buildDevicePlan(program, batch, sides, overrides, buffers, keepResults = false) {
     const { values, instructions, fetches, assigns } = program;
     const { device } = sides.onDevice;
 
@@ -69,7 +72,7 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
     }));
     const schedule = planPhases(units, origin, sides);
     const { phases, phaseOf, order, endOf } = schedule;
-    const { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written } = planTransfers(program, units, origin, schedule, sides);
+    const { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept } = planTransfers(program, units, origin, schedule, sides, keepResults);
 
     let bytes = 0;
     // Memory that only this value uses, for the whole step.
@@ -181,6 +184,6 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers) {
     }
 
     const assignPhase = finishPhases(phases, deviceAssigns);
-    const endsTurn = turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, "hostOnly": (index) => !device.canStore(values[index].dtype) });
-    return { host, "device": onDevice, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice, deviceAssigns, hostAssigns, buffers, bytes, description };
+    const endsTurn = keepResults ? null : turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, "hostOnly": (index) => !device.canStore(values[index].dtype) });
+    return { host, "device": onDevice, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice, deviceAssigns, hostAssigns, hostInputs, kept, buffers, bytes, description };
 }

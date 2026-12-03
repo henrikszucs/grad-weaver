@@ -13,7 +13,7 @@ import { BATCH } from "../src/core/graph/batch.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { MemoryVariableStore, VariableStore } from "../src/core/runtime/variables/index.js";
-import { Tensor, VALUES } from "../src/core/tensor.js";
+import { Tensor, VALUES } from "../src/core/tensor/index.js";
 import { assertSameValues, newGraph } from "./helpers.js";
 
 const PAGE = 65536;

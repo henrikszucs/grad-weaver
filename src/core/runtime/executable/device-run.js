@@ -5,39 +5,11 @@
 // step's results are read back.
 
 import { sizeOf } from "../../graph/shape.js";
-import { Tensor } from "../../tensor.js";
+import { allocateFor } from "../../tensor/device.js";
+import { onResource, Tensor } from "../../tensor/index.js";
 import { feedValue } from "../step.js";
+import { takeTurn } from "../turns.js";
 import { requireDeviceVariables } from "./steps.js";
-
-// Device -> the turn of the last step started on it. Steps on a device with memory of its own
-// take turns: a step that waits for the device between two phases must not let another step
-// change the variables it is reading. So do steps on a CPU device whose threads are waited for
-// asynchronously (index.js run()); on any other CPU device, a step runs from start to end
-// without waiting.
-const turns = new WeakMap();
-
-// Device -> the last turn taken in a chain of turns on it (`turns`, or `tails` below).
-function takeTurn(chain, device) {
-    const previous = chain.get(device) ?? Promise.resolve();
-    let done;
-    chain.set(device, new Promise((resolve) => {
-        done = resolve;
-    }));
-    return { previous, done };
-}
-
-// Runs `work(release)` once the steps started earlier on the device have ended their turns, and
-// returns what it returns. Its turn ends when it ends, or earlier, when it calls release(). That
-// also keeps two runs of one executable from using its buffers at the same time.
-export async function inTurn(device, work) {
-    const { previous, done } = takeTurn(turns, device);
-    try {
-        await previous;
-        return await work(done);
-    } finally {
-        done();
-    }
-}
 
 // Device -> the last of the steps that ended their turns early: what each does after its turn
 // (read back its results, host work, its variables on the host) runs after the step before it
@@ -45,13 +17,15 @@ export async function inTurn(device, work) {
 // step waits for variables that it reads after its turn.
 const tails = new WeakMap();
 
-// The data fed to the step's inputs, by value. Checked before anything is prepared, so that a
-// missing or misshapen input is reported as such; so is the variable store.
-export function deviceFeeds(program, feeds, variables) {
+// The data fed to the step's inputs, by value: { data, place }, the values on the host, or where
+// a tensor on the device is (feedValue()). Checked before anything is prepared, so that a missing
+// or misshapen input is reported as such; so is the variable store.
+export function deviceFeeds(program, feeds, variables, device) {
     const fed = new Map();
     program.values.forEach((value, index) => {
         if (value.kind === "input") {
-            fed.set(index, feedValue({ "attrs": value }, feeds[value.name]).data);
+            const { data, place } = feedValue({ "attrs": value }, feeds[value.name], device);
+            fed.set(index, { data, place });
         } else if (value.kind === "variable") {
             requireDeviceVariables(variables, value.name);
         }
@@ -64,14 +38,16 @@ export function deviceFeeds(program, feeds, variables) {
 
 /**
  * Runs a prepared plan with the data fed to it (see deviceFeeds()). Returns a Promise of one new
- * Tensor per fetch, and gives the assigned variables their new values.
+ * Tensor per fetch, and gives the assigned variables their new values. An input on the device is
+ * copied into the plan's memory, or read back where the host reads it; a result that the plan
+ * keeps on the device (plan.kept) is copied into a tensor on `resource`.
  * - variables: a DeviceVariableStore, or a store made from one with withOwn()
  * - release(): ends the step's turn (see inTurn()) at the submit where the plan allows it
  *   (plan.endsTurn): the results that the host has by then are copied, the variables on the host
  *   whose new values it has take them, and the plan lets go of everything but the values it sets
  *   afterwards. The variables that only later host work reads are read after the submit.
  */
-export async function runDevicePlan(plan, program, fed, variables, device, release = () => {}) {
+export async function runDevicePlan(plan, program, fed, variables, { device, resource }, release = () => {}) {
     const { values, fetches } = program;
     const { host, phases, endsTurn } = plan;
     const onDevice = plan.device;
@@ -101,9 +77,10 @@ export async function runDevicePlan(plan, program, fed, variables, device, relea
     try {
         // The device compiles the kernels of a new plan side by side (see the webgpu device).
         await device.compiled?.();
-        for (const [index, data] of fed) {
+        for (const [index, { data }] of fed) {
             host[index].data = data;
         }
+        await readInputsBack(plan, fed, values, device);
         for (const index of plan.variablesOnDevice) {
             onDevice[index].data = variables.deviceData(values[index].name);
         }
@@ -119,7 +96,12 @@ export async function runDevicePlan(plan, program, fed, variables, device, relea
             const phase = phases[position];
             phase.host.forEach((step) => step());
             for (const index of phase.uploads) {
-                device.write(onDevice[index].data, host[index].data, values[index].dtype);
+                const place = fed.get(index)?.place;
+                if (place) {
+                    device.copy(place.buffer, onDevice[index].data, device.byteLength(values[index].dtype, sizeOf(host[index].shape)));
+                } else {
+                    device.write(onDevice[index].data, host[index].data, values[index].dtype);
+                }
             }
             phase.device.forEach((step) => step());
             if (position === plan.assignPhase) {
@@ -158,8 +140,12 @@ export async function runDevicePlan(plan, program, fed, variables, device, relea
                 }
             }
         }
+        const buffers = await keepResults(plan, program, device);
         const results = fetches.map((index, position) => {
             const { data, shape, dtype } = host[index];
+            if (buffers[position] !== null) {
+                return onResource({ resource, device, "buffer": buffers[position] }, [...shape], dtype);
+            }
             return new Tensor(early?.[position] ?? data.slice(), [...shape], { dtype });
         });
         assignOnHost(plan, variables, host, early === null ? () => true : (index) => later.has(index));
@@ -178,4 +164,46 @@ function assignOnHost(plan, variables, host, which) {
             variables.setHost(variable, host[index].data.slice());
         }
     }
+}
+
+// Reads back the inputs on the device that host work of the plan reads (plan.hostInputs), into
+// their host records.
+async function readInputsBack(plan, fed, values, device) {
+    const wanted = [...fed].filter(([index, { place }]) => place && plan.hostInputs.has(index)).map(([index]) => index);
+    if (wanted.length === 0) {
+        return;
+    }
+    const reads = wanted.map((index) => device.read(fed.get(index).place.buffer, values[index].dtype, sizeOf(plan.host[index].shape)));
+    await device.submit();
+    const arrays = await Promise.all(reads);
+    wanted.forEach((index, k) => {
+        plan.host[index].data = arrays[k];
+    });
+}
+
+// Copies the results that the plan keeps on the device (plan.kept) into buffers of their own,
+// after its last work, and waits for the device: one buffer per fetch, null for a result on the
+// host. Frees them again if the copies fail.
+async function keepResults(plan, program, device) {
+    const { values, fetches } = program;
+    if (plan.kept.size === 0) {
+        return fetches.map(() => null);
+    }
+    const buffers = [];
+    try {
+        for (const index of fetches) {
+            const { dtype } = values[index];
+            const count = sizeOf(plan.host[index].shape);
+            const buffer = plan.kept.has(index) ? allocateFor(device, dtype, count) : null;
+            buffers.push(buffer);
+            if (buffer !== null && count > 0) {
+                device.copy(plan.device[index].data, buffer, device.byteLength(dtype, count));
+            }
+        }
+        await device.submit();
+    } catch (error) {
+        buffers.filter((buffer) => buffer !== null).forEach((buffer) => device.free(buffer));
+        throw error;
+    }
+    return buffers;
 }

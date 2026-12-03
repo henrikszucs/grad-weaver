@@ -13,7 +13,7 @@ import { Random } from "../../src/core/random.js";
 import { Executable } from "../../src/core/runtime/executable/index.js";
 import { run } from "../../src/core/runtime/interpreter.js";
 import { DeviceVariableStore, VariableStore } from "../../src/core/runtime/variables/index.js";
-import { Tensor, VALUES } from "../../src/core/tensor.js";
+import { Tensor, VALUES } from "../../src/core/tensor/index.js";
 
 // Two devices of the GPU, or null where there is none.
 export async function openDevices() {

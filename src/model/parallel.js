@@ -10,7 +10,7 @@
 // added up on the primary. The losses of a step are sums over its samples, so the shares' add up.
 
 import { getDType } from "../core/dtype/index.js";
-import { Tensor, VALUES } from "../core/tensor.js";
+import { Tensor, VALUES } from "../core/tensor/index.js";
 import { LEARNING_RATE } from "./build/index.js";
 import { batchFeeds } from "./feeds.js";
 

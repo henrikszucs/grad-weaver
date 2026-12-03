@@ -15,7 +15,7 @@ import { BATCH } from "../src/core/graph/batch.js";
 import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
-import { Tensor, VALUES } from "../src/core/tensor.js";
+import { Tensor, VALUES } from "../src/core/tensor/index.js";
 import { compareWithInterpreter, CPU, cpuKernel, newGraph } from "./helpers.js";
 
 const device = await CPU.module.createDevice({ "resource": "test-device" });

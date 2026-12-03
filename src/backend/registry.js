@@ -8,8 +8,12 @@ import { requireInterfaceVersion } from "./interface.js";
 import js from "./js/index.js";
 import remote from "./remote/index.js";
 import wasm from "./wasm/index.js";
+import { getResource, resources } from "./resources.js";
 import { webgl, webgl2 } from "./webgl/index.js";
 import webgpu from "./webgpu/index.js";
+
+// For the model: the resource with this id (resources.js holds them).
+export { getResource };
 
 // The backend modules that exist in this version, by name: the local ones fastest first, then
 // "remote", which "auto" never picks. Each implements the backend interface of this version
@@ -27,8 +31,6 @@ export function kernelBackends() {
     return [...BACKENDS.values()].filter((backend) => backend.runsKernels !== false).map((backend) => backend.name);
 }
 
-// id -> { id, backend, device }. `device` is null while the device is being created.
-const resources = new Map();
 // The backend of the resource that a model gets when it names none (see defaultResource()).
 let defaultBackend = "js";
 let generated = 0;
@@ -138,15 +140,6 @@ export function listResources() {
         "dtypes": device.dtypes ? [...device.dtypes] : listDTypes(),
         ...(device.threads === undefined ? {} : { "threads": device.threads })
     }));
-}
-
-// For the model: the resource with this id.
-export function getResource(id) {
-    const resource = resources.get(id);
-    if (!resource?.device) {
-        throw new Error(`Unknown resource "${id}". Add it first with gw.backend.addResource().`);
-    }
-    return resource;
 }
 
 // For the model: the id of a resource of the default backend ("js"), adding one if there is none.

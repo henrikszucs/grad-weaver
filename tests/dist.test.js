@@ -5,7 +5,7 @@
 // repository holds too; it is skipped only if they are missing.
 
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
@@ -117,6 +117,16 @@ test("the ES module bundle trains a model", { skip }, async () => {
 test("the CommonJS bundle trains a model", { skip }, async () => {
     const gw = createRequire(import.meta.url)(cjsUrl.pathname.replace(/^\/([A-Za-z]:)/, "$1"));
     check(await exercise(gw));
+});
+
+// The build inlines no function with variables of its own (src/build.js): inlined into a loop, its
+// variables become `var`s that the loop resets first, which WebKit's optimizing compiler gets
+// wrong where a top-level `let` has the same mangled name (the "js" products gave NaN there).
+test("the bundles reset no variables of an inlined function", { skip }, () => {
+    for (const url of [esmUrl, cjsUrl]) {
+        const resets = readFileSync(url, "utf8").match(/[A-Za-z_$][\w$]*=void 0[;,]/g) ?? [];
+        assert.deepEqual(resets, [], `${url.pathname.split("/").pop()} resets variables of an inlined function`);
+    }
 });
 
 // Trains a model whose products are large enough for threads to share (THREAD_WORK in

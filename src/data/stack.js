@@ -2,7 +2,7 @@
 
 import { sameDType } from "../core/dtype/index.js";
 import { formatShape, sameShape, sizeOf } from "../core/graph/shape.js";
-import { Tensor, VALUES } from "../core/tensor.js";
+import { Tensor, VALUES } from "../core/tensor/index.js";
 
 // Stacks the k-th tensor of every sample into one tensor with a leading batch dimension.
 function stack(samples, part, index) {

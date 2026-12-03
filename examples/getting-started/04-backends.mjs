@@ -3,7 +3,7 @@
 // implemented yet; and the dataset holds no samples, so the file does not run as it is.
 //
 // Use the fastest backend that is available, train on two GPUs, look at what the compiler
-// chose, stop training early, and handle device errors.
+// chose, stop training early, handle device errors, and keep values on the GPU.
 
 import gw from "gradweaver";
 
@@ -69,6 +69,16 @@ try {
         throw error;
     }
 }
+
+// --- Keep values on the GPU ----------------------------------------------------------------
+
+// A tensor is made on the host; to() copies it onto a resource. predict() on inputs there gives
+// its outputs there too, without a trip through the host, and data() reads them back.
+const probe = new gw.data.Tensor(new Float32Array(784), [1, 784]);
+const onDevice = await probe.to(resource);
+const scores = await model.predict(onDevice);
+console.log(scores.resource, await scores.data());   // the resource's id, then the values
+[probe, onDevice, scores].forEach((tensor) => tensor.dispose());
 
 // --- Check for leaks, then clean up ---------------------------------------------------------
 

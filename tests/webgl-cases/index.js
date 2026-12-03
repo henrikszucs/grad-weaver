@@ -12,9 +12,10 @@ import { cases as dtypes } from "./dtypes.js";
 import { cases as kernels } from "./kernels.js";
 import { cases as packed } from "./packed.js";
 import { cases as shared } from "./shared.js";
+import { cases as tensors } from "./tensors.js";
 import { cases as training } from "./training.js";
 
-export const cases = [...kernels, ...composite, ...packed, ...dtypes, ...training, ...shared];
+export const cases = [...kernels, ...composite, ...packed, ...dtypes, ...training, ...shared, ...tensors];
 
 // The backends the cases run on, by name.
 export const BACKENDS = { "webgl2": webgl2, "webgl": webgl };

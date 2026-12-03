@@ -5,7 +5,7 @@
 import { sameDType } from "../dtype/index.js";
 import { BATCH, isBatch } from "../graph/batch.js";
 import { formatShape } from "../graph/shape.js";
-import { Tensor, VALUES } from "../tensor.js";
+import { PLACE, Tensor, VALUES } from "../tensor/index.js";
 
 // The "assign" nodes that take effect in this run. No variable may be assigned twice:
 // assignments are applied together at the end of the step, so the result would be ambiguous.
@@ -70,9 +70,16 @@ function feedError(ErrorType, message, feed) {
     return Object.assign(new ErrorType(message), { feed });
 }
 
-// The value of an "input" node from the tensor fed to it: { data, shape, dtype }. Throws if the
-// tensor does not fit the input.
-export function feedValue(node, tensor) {
+// For feedValue(): a tensor fed may be on any resource (a check that does not run).
+export const ANYWHERE = Symbol("gradweaver.step.anywhere");
+
+/**
+ * The value of an "input" node from the tensor fed to it: { data, shape, dtype, place }, `data`
+ * its values on the host, or `place` where it is on `device` ({ resource, device, buffer }, see
+ * core/tensor/), the device of the run, which a tensor on a resource must be on (or ANYWHERE).
+ * Throws if the tensor does not fit the input.
+ */
+export function feedValue(node, tensor, device = null) {
     const { name, shape, dtype } = node.attrs;
     if (!(tensor instanceof Tensor)) {
         throw feedError(TypeError, `Input "${name}" needs a Tensor.`, { name, "what": "tensor" });
@@ -94,7 +101,14 @@ export function feedValue(node, tensor) {
         throw feedError(TypeError, `Input "${name}" expects dtype ${dtype}, but got ${tensor.dtype}.`,
             { name, "what": "dtype", "expected": dtype, "actual": tensor.dtype });
     }
-    return { "data": tensor[VALUES], "shape": tensor.shape, "dtype": dtype };
+    const place = tensor[PLACE];
+    if (place === null) {
+        return { "data": tensor[VALUES], "shape": tensor.shape, dtype, place };
+    }
+    if (device !== ANYWHERE && place.device !== device) {
+        throw new TypeError(`Input "${name}" is a tensor on resource "${place.resource}", which this step does not run on: move it with to() first.`);
+    }
+    return { "data": null, "shape": tensor.shape, dtype, place };
 }
 
 /**
@@ -106,7 +120,7 @@ export function feedValue(node, tensor) {
 export function checkFeeds(graph, feeds) {
     for (const [name, symbolic] of graph.inputs) {
         if (feeds[name] !== undefined) {
-            feedValue(symbolic.node, feeds[name]);
+            feedValue(symbolic.node, feeds[name], ANYWHERE);
         }
     }
     batchSize(graph, feeds);

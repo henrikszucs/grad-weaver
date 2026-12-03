@@ -6,7 +6,7 @@
 // tensors, { dtype, shape, length } each. A message from the other side is checked as a file is:
 // it may not be what it claims.
 
-import { Tensor } from "../../core/tensor.js";
+import { Tensor } from "../../core/tensor/index.js";
 
 // The version of the protocol: raised whenever a message changes. Both sides must speak the same.
 export const PROTOCOL = 1;

@@ -12,11 +12,18 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const ENTRY = path.join(ROOT, "src", "index.js");
 const DIST = path.join(ROOT, "dist");
 
+// Functions are inlined only where they have no variables of their own (`inline: 2`, not 3).
+// Inlining one with variables into a loop declares them with `var` in the loop and resets them
+// first (`x = void 0`), and WebKit's optimizing compiler (FTL) gets such a variable wrong where
+// its mangled name is also a top-level `let` of the bundle: the "js" products, whose 4 by 4 block
+// was inlined, gave NaN in WebKit after a few steps (tests/dist.test.js checks for the pattern).
+const COMPRESS = { "inline": 2 };
+
 const TARGETS = [
     // `module: true` lets UglifyJS treat the input as an ES module (implies strict mode and top-level scope).
-    { file: "gradweaver.mjs", format: "es", uglify: { module: true } },
+    { file: "gradweaver.mjs", format: "es", uglify: { module: true, compress: COMPRESS } },
     // CommonJS keeps Rollup's "use strict" directive; Node wraps the file in a function, so top-level names are local.
-    { file: "gradweaver.cjs", format: "cjs", uglify: { module: false, toplevel: true } }
+    { file: "gradweaver.cjs", format: "cjs", uglify: { module: false, toplevel: true, compress: COMPRESS } }
 ];
 
 async function build() {

@@ -9,7 +9,7 @@ import { BATCH } from "../src/core/graph/batch.js";
 import { deserializeGraph, hashGraph, serializeGraph } from "../src/core/graph/serialize.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
-import { Tensor, VALUES } from "../src/core/tensor.js";
+import { Tensor, VALUES } from "../src/core/tensor/index.js";
 import { buildModel } from "../src/model/build/index.js";
 import { newGraph } from "./helpers.js";
 
