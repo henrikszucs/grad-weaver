@@ -101,30 +101,46 @@ add("an ImageData and GPUTextures become on the GPU the tensor the host makes of
     });
 });
 
-add("an image is resized on the GPU as on the host: fill, cover and contain, larger and smaller, 8-bit and float", async () => {
+add("an image is resized on the GPU as on the host: fill, cover and contain, larger and smaller, bilinear and nearest, 8-bit and float", async () => {
     await onApplicationDevice(async (device, resource) => {
         const bytes = pictureBytes();
         const data = { "data": bytes, "width": WIDTH, "height": HEIGHT };
         const rgba = textureOf(device, "rgba8unorm", WIDTH, HEIGHT, bytes, 4);
-        for (const fit of ["fill", "cover", "contain"]) {
-            for (const size of [[7, 11], [2, 3], [HEIGHT, WIDTH], [4, 4]]) {
-                for (const [label, source] of [["an ImageData", data], ["a texture", rgba]]) {
-                    for (const dtype of ["float32", "uint8"]) {
-                        const { onGpu, onHost } = await bothWays(source, data, resource, { "channels": 4, size, fit, dtype });
-                        same(onGpu.shape, [...size, 4], `${label}, ${fit} to [${size}]: shape`);
-                        closeEnough(onGpu.values, onHost.values, dtype, `${label}, ${fit} to [${size}], ${dtype}`);
+        for (const interpolation of ["bilinear", "nearest"]) {
+            for (const fit of ["fill", "cover", "contain"]) {
+                // [2, 3] with "cover" puts centres on edges: nearest takes the later pixel.
+                for (const size of [[7, 11], [2, 3], [HEIGHT, WIDTH], [4, 4]]) {
+                    for (const [label, source] of [["an ImageData", data], ["a texture", rgba]]) {
+                        for (const dtype of ["float32", "uint8"]) {
+                            const what = `${label}, ${interpolation}, ${fit} to [${size}], ${dtype}`;
+                            const { onGpu, onHost } = await bothWays(source, data, resource, { "channels": 4, size, fit, interpolation, dtype });
+                            same(onGpu.shape, [...size, 4], `${what}: shape`);
+                            if (interpolation === "nearest") {
+                                same(onGpu.values, onHost.values, what);
+                            } else {
+                                closeEnough(onGpu.values, onHost.values, dtype, what);
+                            }
+                        }
                     }
                 }
             }
         }
+        // Widths at which float32 rounds a centre on an edge to the earlier pixel, with or
+        // without a fused multiply-add: whole numbers take the later one, as the host does.
+        const strip = { "data": Uint8Array.from({ "length": 14 * 2 * 4 }, (_, k) => (k * 37) % 256), "width": 14, "height": 2 };
+        for (const width of [11, 23, 31]) {
+            const { onGpu, onHost } = await bothWays(strip, strip, resource, { "channels": 4, "size": [2, width], "interpolation": "nearest" });
+            same(onGpu.values, onHost.values, `14 pixels to ${width}, nearest`);
+        }
         const floats = new Float32Array([-1.5, 1000.25, 0.125, 3, 2 ** -20, -7, 65504.5, 0.1]);
         const wide = textureOf(device, "rgba32float", 2, 1, floats, 16);
-        const resize = resizing(2, 1, [3, 5], "fill");
-        const expected = new Float64Array(3 * 5 * 4);
-        sampleImage((x, y, c) => floats[x * 4 + c], 2, 1, resize, 4, expected, 0, false);
-        const tensor = await gw.data.Tensor.fromPixels(wide, { resource, "channels": 4, "size": [3, 5] });
-        closeEnough(Array.from(await tensor.data()), Array.from(expected), "float32", "rgba32float, made 5 by 3");
-        tensor.dispose();
+        for (const interpolation of ["bilinear", "nearest"]) {
+            const expected = new Float64Array(3 * 5 * 4);
+            sampleImage((x, y, c) => floats[x * 4 + c], 2, 1, resizing(2, 1, [3, 5], "fill", interpolation), 4, expected, 0, false);
+            const tensor = await gw.data.Tensor.fromPixels(wide, { resource, "channels": 4, "size": [3, 5], interpolation });
+            closeEnough(Array.from(await tensor.data()), Array.from(expected), "float32", `rgba32float, made 5 by 3, ${interpolation}`);
+            tensor.dispose();
+        }
     });
 });
 

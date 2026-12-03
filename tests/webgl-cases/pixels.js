@@ -137,32 +137,52 @@ add("an ImageData, a canvas, an ImageBitmap, a VideoFrame and a video become on 
     }
 });
 
-add("an image is resized on the GPU as on the host: fill, cover and contain, larger and smaller, 8-bit and float", async (configuration) => {
+add("an image is resized on the GPU as on the host: fill, cover and contain, larger and smaller, bilinear and nearest, 8-bit and float", async (configuration) => {
     const { gl, resource } = await sharedContext(configuration);
     try {
         const image = picture();
         const sources = { "an ImageData": image, "a canvas": canvasOf(image), "a texture": { "texture": appTexture(gl, WIDTH, HEIGHT, new Uint8Array(image.data.buffer)), "width": WIDTH, "height": HEIGHT } };
-        for (const fit of ["fill", "cover", "contain"]) {
-            for (const size of [[7, 11], [2, 3], [HEIGHT, WIDTH], [4, 4]]) {
-                for (const [label, source] of Object.entries(sources)) {
-                    for (const dtype of ["float32", "uint8"]) {
-                        const options = { "channels": 4, size, fit, dtype };
-                        const [onGpu, onHost] = [await gw.data.Tensor.fromPixels(source, { ...options, resource }), await gw.data.Tensor.fromPixels(image, options)];
-                        same(onGpu.shape, [...size, 4], `${label}, ${fit} to [${size}]: shape`);
-                        closeEnough(Array.from(await onGpu.data()), Array.from(await onHost.data()), dtype, `${label}, ${fit} to [${size}], ${dtype}`);
-                        [onGpu, onHost].forEach((tensor) => tensor.dispose());
+        for (const interpolation of ["bilinear", "nearest"]) {
+            for (const fit of ["fill", "cover", "contain"]) {
+                // [3, 4] with "cover" puts centres on edges: nearest takes the later pixel.
+                for (const size of [[7, 11], [3, 4], [HEIGHT, WIDTH], [4, 4]]) {
+                    for (const [label, source] of Object.entries(sources)) {
+                        for (const dtype of ["float32", "uint8"]) {
+                            const what = `${label}, ${interpolation}, ${fit} to [${size}], ${dtype}`;
+                            const options = { "channels": 4, size, fit, interpolation, dtype };
+                            const [onGpu, onHost] = [await gw.data.Tensor.fromPixels(source, { ...options, resource }), await gw.data.Tensor.fromPixels(image, options)];
+                            same(onGpu.shape, [...size, 4], `${what}: shape`);
+                            const [gpuValues, hostValues] = [Array.from(await onGpu.data()), Array.from(await onHost.data())];
+                            if (interpolation === "nearest") {
+                                same(gpuValues, hostValues, what);
+                            } else {
+                                closeEnough(gpuValues, hostValues, dtype, what);
+                            }
+                            [onGpu, onHost].forEach((tensor) => tensor.dispose());
+                        }
                     }
                 }
             }
         }
+        // Widths at which float32 rounds a centre on an edge to the earlier pixel, with or without
+        // a fused multiply-add: whole numbers take the later one, as the host does.
+        const strip = { "data": Uint8Array.from({ "length": 14 * 2 * 4 }, (_, k) => (k * 37) % 256), "width": 14, "height": 2 };
+        for (const width of [11, 23, 31]) {
+            const options = { "channels": 4, "size": [2, width], "interpolation": "nearest" };
+            const [onGpu, onHost] = [await gw.data.Tensor.fromPixels(strip, { ...options, resource }), await gw.data.Tensor.fromPixels(strip, options)];
+            same(Array.from(await onGpu.data()), Array.from(await onHost.data()), `14 pixels to ${width}, nearest`);
+            [onGpu, onHost].forEach((tensor) => tensor.dispose());
+        }
         if (configuration.backend === "webgl2" || gl.getExtension("OES_texture_float")) {
             const floats = new Float32Array([-1.5, 1000.25, 0.125, 3, 2 ** -20, -7, 65504.5, 0.1]);
             const texture = appTexture(gl, 2, 1, floats, true);
-            const expected = new Float64Array(3 * 5 * 4);
-            sampleImage((x, y, c) => floats[x * 4 + c], 2, 1, resizing(2, 1, [3, 5], "fill"), 4, expected, 0, false);
-            const tensor = await gw.data.Tensor.fromPixels({ texture, "width": 2, "height": 1, "format": "rgba32float" }, { resource, "channels": 4, "size": [3, 5] });
-            closeEnough(Array.from(await tensor.data()), Array.from(expected), "float32", "rgba32float, made 5 by 3");
-            tensor.dispose();
+            for (const interpolation of ["bilinear", "nearest"]) {
+                const expected = new Float64Array(3 * 5 * 4);
+                sampleImage((x, y, c) => floats[x * 4 + c], 2, 1, resizing(2, 1, [3, 5], "fill", interpolation), 4, expected, 0, false);
+                const tensor = await gw.data.Tensor.fromPixels({ texture, "width": 2, "height": 1, "format": "rgba32float" }, { resource, "channels": 4, "size": [3, 5], interpolation });
+                closeEnough(Array.from(await tensor.data()), Array.from(expected), "float32", `rgba32float, made 5 by 3, ${interpolation}`);
+                tensor.dispose();
+            }
         }
     } finally {
         await gw.backend.removeResource(resource);

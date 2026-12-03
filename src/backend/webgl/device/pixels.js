@@ -51,7 +51,7 @@ export class Pixels {
             if (image.kind !== "image" && image.kind !== "data" && !(image.kind === "texture" && this.#gl.isTexture(image.texture))) {
                 throw new TypeError("A texture is read on the resource of its context or device: this is not a texture of the resource's context.");
             }
-            const key = `from ${buffer.count} ${width} ${height} ${channels} ${image.normalized} ${dtype} ${round} ${[resize.width, resize.height, sx, sy, bx, by, padded]}`;
+            const key = `from ${buffer.count} ${width} ${height} ${channels} ${image.normalized} ${dtype} ${round} ${[resize.width, resize.height, sx, sy, bx, by, padded, resize.nearest, resize.scales.flat()]}`;
             const handle = this.#handleOf(key, (glsl) => fromPixelsSource(glsl, { "count": buffer.count, width, height, channels, "normalized": image.normalized ?? normalized, dtype, resize, round }), "pixels into values");
             const { texture, done } = image.kind === "texture" ? this.#borrow(image.texture) : await this.#upload(image);
             const start = k * size;

@@ -113,6 +113,13 @@ export namespace data {
          * the rest 0 (every channel).
          */
         fit?: "fill" | "cover" | "contain";
+        /**
+         * How `size` is reached: "bilinear" (the default) weighs the four nearest pixels;
+         * "nearest" takes the pixel under each target pixel's centre (the later one where a
+         * centre is on an edge, as PyTorch's "nearest-exact"), so that every value is one the
+         * image has: for masks and labels. Exactly alike on the GPU and the host.
+         */
+        interpolation?: "bilinear" | "nearest";
     }
 
     export class Tensor {

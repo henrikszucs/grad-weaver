@@ -32,13 +32,58 @@ function tapFunction(glsl, { width, height, channels, normalized }) {
     ];
 }
 
+// The floor of a whole-number quotient, for nearest's index (core/tensor/resize.js
+// nearestIndex()): in ints on GLSL ES 3.00, in floats on 1.00, exact below 2^24.
+const FLOOR_DIVIDE = {
+    "2": "int pixelFloorDivide(int n, int d) {\n    return n >= 0 ? n / d : -((d - 1 - n) / d);\n}",
+    "1": [
+        "float pixelFloorDivide(float n, float d) {",
+        "    float q = floor(n / d);",
+        "    float r = n - q * d;",
+        "    if (r < 0.0) {",
+        "        q -= 1.0;",
+        "    } else if (r >= d) {",
+        "        q += 1.0;",
+        "    }",
+        "    return q;",
+        "}"
+    ].join("\n")
+};
+
+// The lines that give `value` with nearest: the source pixel under the centre of target pixel
+// (tx, ty), its index in whole numbers (nearestIndex()), or 0 outside the image ("contain").
+function nearestLines(glsl, { width, height }, { width: targetWidth, height: targetHeight, padded, scales }) {
+    const divide = glsl.helper("pixelFloorDivide", () => FLOOR_DIVIDE[glsl.version]);
+    const { index } = glsl;
+    const n = (value) => (glsl.version === 2 ? String(value) : real(value));
+    const axis = (t, target, source, [a, b]) => `${divide}((${n(2)} * ${t} + (${n(1 - target)})) * ${n(a)} + ${n(source * b)}, ${n(2 * b)})`;
+    const clamp = (name, last) => `clamp(${name}, ${n(0)}, ${n(last)})`;
+    const lines = [
+        `    ${index} ix = ${axis("tx", targetWidth, width, scales[0])};`,
+        `    ${index} iy = ${axis("ty", targetHeight, height, scales[1])};`
+    ];
+    if (!padded) {
+        return [...lines, `    float value = tap(${clamp("ix", width - 1)}, ${clamp("iy", height - 1)}, c);`];
+    }
+    return [
+        ...lines,
+        "    float value = 0.0;",
+        `    if (ix >= ${n(0)} && ix < ${n(width)} && iy >= ${n(0)} && iy < ${n(height)}) {`,
+        "        value = tap(ix, iy, c);",
+        "    }"
+    ];
+}
+
 // The lines that give `value`, channel c of target pixel (tx, ty), resized as `resize` says
-// (core/tensor/resize.js): the image's own pixel, or four of them weighted, or 0 outside the
-// image ("contain").
+// (core/tensor/resize.js): the image's own pixel, or four of them weighted, or the one under the
+// centre (nearest), or 0 outside the image ("contain").
 function sampleLines(glsl, { width, height }, resize) {
     const { sx, sy, bx, by, padded } = resize;
     if (sx === 1 && sy === 1 && bx === 0 && by === 0 && !padded && resize.width === width && resize.height === height) {
         return ["    float value = tap(tx, ty, c);"];
+    }
+    if (resize.nearest) {
+        return nearestLines(glsl, { width, height }, resize);
     }
     const lerp = glsl.helper("pixelLerp", () => LERP);
     const v2 = glsl.version === 2;

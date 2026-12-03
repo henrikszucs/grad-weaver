@@ -129,3 +129,24 @@ test("fromPixels() refuses a size or a fit it does not know", async () => {
     }
     await assert.rejects(Tensor.fromPixels(image, { "size": [2, 2], "fit": "scale-down" }), /"fit" is "fill", "cover" or "contain"/);
 });
+
+test("fromPixels() with nearest takes the pixel under each centre, the later one on an edge", async () => {
+    const nearest = (image, size, fit = "fill", channels = 1) => Tensor.fromPixels(image, { channels, size, fit, "interpolation": "nearest" });
+    using larger = await nearest(redImage([0, 100, 200, 40], 2, 2), [4, 4]);
+    assert.deepEqual(Array.from(await larger.data()), [0, 0, 100, 100, 0, 0, 100, 100, 200, 200, 40, 40, 200, 200, 40, 40], "each pixel repeated");
+    using halved = await nearest(redImage([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150], 4, 4), [2, 2]);
+    assert.deepEqual(Array.from(await halved.data()), [50, 70, 130, 150], "halved: the later pixel of each pair, whose edge the centre is on");
+    using fourToThree = await nearest(redImage([10, 20, 30, 40], 4, 1), [1, 3]);
+    assert.deepEqual(Array.from(await fourToThree.data()), [10, 30, 40], "4 to 3: the second centre at 2.0 exactly, the later pixel");
+    const wide = redImage([10, 20, 30, 40, 50, 60, 70, 80], 4, 2);
+    using covered = await nearest(wide, [2, 2], "cover");
+    assert.deepEqual(Array.from(await covered.data()), [20, 30, 60, 70], "cover: the middle two columns");
+    using contained = await nearest(wide, [4, 4], "contain", 2);
+    assert.deepEqual(Array.from(await contained.data()), [0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 20, 0, 30, 0, 40, 0, 50, 0, 60, 0, 70, 0, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0], "contain: 0 above and below");
+    for (const fit of ["fill", "cover", "contain"]) {
+        using same = await nearest(wide, [2, 4], fit, 4);
+        using plain = await Tensor.fromPixels(wide, { "channels": 4 });
+        assert.deepEqual(await same.data(), await plain.data(), `the image's own size, "${fit}"`);
+    }
+    await assert.rejects(Tensor.fromPixels(wide, { "size": [2, 2], "interpolation": "bicubic" }), /"interpolation" is "bilinear" or "nearest"/);
+});

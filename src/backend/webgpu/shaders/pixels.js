@@ -21,13 +21,37 @@ const PIXEL_BYTE = [
 // A number as a WGSL float literal.
 const real = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
 
+// The lines that give `value` with nearest: the source pixel under the centre of target pixel
+// (tx, ty), its index in whole numbers (core/tensor/resize.js nearestIndex()), or 0 outside the
+// image ("contain").
+function nearestLines({ width, height }, { width: targetWidth, height: targetHeight, padded, scales }) {
+    const axis = (t, target, source, [a, b]) => `pixelFloorDivide((2i * i32(${t}) + (${1 - target}i)) * ${a}i + ${source * b}i, ${2 * b}i)`;
+    const lines = [
+        `    let ix = ${axis("tx", targetWidth, width, scales[0])};`,
+        `    let iy = ${axis("ty", targetHeight, height, scales[1])};`
+    ];
+    if (!padded) {
+        return [...lines, `    var value = tap(clamp(ix, 0i, ${width - 1}i), clamp(iy, 0i, ${height - 1}i), c);`];
+    }
+    return [
+        ...lines,
+        "    var value = 0.0;",
+        `    if (ix >= 0i && ix < ${width}i && iy >= 0i && iy < ${height}i) {`,
+        "        value = tap(ix, iy, c);",
+        "    }"
+    ];
+}
+
 // The lines that give `value`, channel c of target pixel (tx, ty), resized as `resize` says
 // (core/tensor/resize.js): the image's own pixel, or four of them weighted (as the host weighs
-// them), or 0 outside the image ("contain").
+// them), or the one under the centre (nearest), or 0 outside the image ("contain").
 function sampleLines({ width, height }, resize) {
     const { sx, sy, bx, by, padded } = resize;
     if (sx === 1 && sy === 1 && bx === 0 && by === 0 && !padded && resize.width === width && resize.height === height) {
         return ["    var value = tap(i32(tx), i32(ty), c);"];
+    }
+    if (resize.nearest) {
+        return nearestLines({ width, height }, resize);
     }
     const interpolate = [
         "let xa = floor(px);",
@@ -68,6 +92,11 @@ export function fromPixelsShader(target, { width, height, channels, normalized, 
         "// Channel c of the image's pixel (x, y), as its stored number.",
         "fn tap(x: i32, y: i32, c: u32) -> f32 {",
         `    return ${normalized ? "floor(textureLoad(image, vec2<i32>(x, y), 0)[c] * 255.0 + 0.5)" : "textureLoad(image, vec2<i32>(x, y), 0)[c]"};`,
+        "}",
+        "",
+        "// The floor of a whole-number quotient, for nearest's index.",
+        "fn pixelFloorDivide(n: i32, d: i32) -> i32 {",
+        "    return select(-((d - 1i - n) / d), n / d, n >= 0i);",
         "}",
         "",
         "// a and b weighted: a itself where the weight is 0, whatever b is.",
