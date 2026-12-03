@@ -20,14 +20,15 @@ let lastPause = 0;
  * - iterator:     the batches of the pass (dataset[BATCHES])
  * - lossCount:    the losses a step gives
  * - device:       true where steps run on a device with memory of its own
+ * - place(batch): resolves to a batch as the steps take it (placeBatch() in places.js)
  * - start(batch): starts a step on a batch and takes the batch: { losses, size, failed }, where
  *                 `losses` resolves to the step's losses once it has run, and `failed` is true
  *                 once it has failed
  * - metrics():    resolves to the metrics of the pass so far
  * - stopped, onBatchEnd, callback: see Runner.pass()
  */
-export async function runPass(iterator, { lossCount, device, start, metrics, stopped, onBatchEnd, callback }) {
-    const batches = batchesOf(iterator, device);
+export async function runPass(iterator, { lossCount, device, place, start, metrics, stopped, onBatchEnd, callback }) {
+    const batches = batchesOf(iterator, device, place);
     // A callback after a batch is given its losses and the metrics so far, and sees the model as
     // that batch left it, so then every step waits for its results.
     const overlap = device && !onBatchEnd;

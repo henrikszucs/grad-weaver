@@ -100,6 +100,24 @@ export class Programs {
         gl.useProgram(handle.program);
     }
 
+    // Sets uniforms of the current program (`handle`, made current by use()): { name: value },
+    // an int on WebGL 2, a float on WebGL 1, as the dialect declares indices.
+    setUniforms(handle, values) {
+        const gl = this.#gl;
+        handle.locations ??= new Map();
+        for (const [name, value] of Object.entries(values)) {
+            if (!handle.locations.has(name)) {
+                handle.locations.set(name, gl.getUniformLocation(handle.program, name));
+            }
+            const location = handle.locations.get(name);
+            if (this.#version === 2) {
+                gl.uniform1i(location, value);
+            } else {
+                gl.uniform1f(location, value);
+            }
+        }
+    }
+
     clear() {
         const gl = this.#gl;
         for (const { program, fragment } of this.#handles.values()) {

@@ -4,15 +4,16 @@
 // nothing would overlap, and batches are asked for when they are due.
 
 /**
- * Wraps a dataset's iterator of batches (dataset[BATCHES]).
+ * Wraps a dataset's iterator of batches (dataset[BATCHES]), each batch placed for the steps by
+ * `place(batch)` (places.js), which resolves to it.
  * - next():  resolves to the next batch, or null at the end of the pass
  * - ahead(): asks for the batch after this one now, if `early` (once a step has started)
  * - close(): frees a batch that was asked for and is not used, and ends the iterator
  */
-export function batchesOf(iterator, early) {
+export function batchesOf(iterator, early, place = async (batch) => batch) {
     let asked = null;
     const ask = () => {
-        const promise = iterator.next();
+        const promise = iterator.next().then(async (result) => (result.done ? result : { "done": false, "value": await place(result.value) }));
         // Handled at once, so that a loader failing while a step runs is no unhandled rejection;
         // next() throws its error when its batch is due.
         promise.catch(() => {});

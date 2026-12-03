@@ -17,8 +17,7 @@ import { Pipelines } from "./pipelines.js";
 const KEPT_STAGING = 4;
 
 // Products are spread over at least this many workgroups where their sizes allow (shaders/
-// tiled.js): enough to keep a large GPU busy, since WebGPU does not tell how many a GPU runs at
-// once.
+// tiled.js), enough to keep a large GPU busy: WebGPU does not tell how many a GPU runs at once.
 const PARALLEL_WORKGROUPS = 256;
 
 export class WebGpuDevice {
@@ -143,12 +142,13 @@ export class WebGpuDevice {
         return new Promise((resolve, reject) => this.#reads.push({ staging, size, dtype, count, resolve, reject }));
     }
 
-    // Queues a copy of `byteLength` bytes from one buffer to another.
-    copy(source, target, byteLength) {
+    // Queues a copy of `byteLength` bytes from one buffer, from `sourceOffset` on, to another,
+    // from `targetOffset` on; with offsets, all three are multiples of 4.
+    copy(source, target, byteLength, sourceOffset = 0, targetOffset = 0) {
         this.#requireAlive();
         this.#commands.endPass();
         this.#scopes.open();
-        this.#commands.encoder().copyBufferToBuffer(source, 0, target, 0, paddedSize(byteLength));
+        this.#commands.encoder().copyBufferToBuffer(source, sourceOffset, target, targetOffset, sourceOffset + targetOffset === 0 ? paddedSize(byteLength) : byteLength);
     }
 
     // The compute pipeline of a WGSL source, compiled once per device, in the background: a

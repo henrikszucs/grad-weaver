@@ -4,13 +4,13 @@
 // splits each step's batch among them (parallel.js). The Model (model.js) decides what runs when.
 
 import { checkFeeds } from "../core/runtime/step.js";
-import { Tensor, VALUES } from "../core/tensor/index.js";
+import { Tensor } from "../core/tensor/index.js";
 import { BATCHES } from "../data/dataset.js";
 import { LEARNING_RATE } from "./build/index.js";
-import { batchFeeds, describeFeedError } from "./feeds.js";
+import { batchFeeds, describeFeedError, valuesOf } from "./feeds.js";
 import { Parallel, shareSize } from "./parallel.js";
 import { runPass } from "./pass.js";
-import { placeTensors } from "./places.js";
+import { placeBatch, placeTensors } from "./places.js";
 import { dropRemoved, makeReplicas } from "./replicas.js";
 
 export class Runner {
@@ -161,6 +161,8 @@ export class Runner {
                 "lossCount": training ? (this.#built.split?.losses ?? this.#built.train.fetches.length) : this.#built.evaluate.fetches.length,
                 // On several resources, a step waits for all of them, and the update, anyway.
                 "device": this.#parallel === null && this.#primary.onDevice,
+                // A batch stays on the GPU of a model on one resource; on several, it is split on the host.
+                "place": (batch) => placeBatch(batch, this.#parallel === null && this.#primary.onDevice ? this.#primary.device : null),
                 "start": (batch) => this.#start(step, batch, stores, training),
                 "metrics": () => this.#metrics(stores),
                 stopped,
@@ -244,13 +246,4 @@ export class Runner {
     #replicaOn(resource) {
         return this.#replicas.find((replica) => replica.resource === resource);
     }
-}
-
-// Reads scalar results as numbers and frees their tensors.
-function valuesOf(tensors) {
-    return tensors.map((tensor) => {
-        const value = tensor[VALUES][0];
-        tensor.dispose();
-        return value;
-    });
 }

@@ -228,4 +228,22 @@ export class Glsl {
             "}"
         ].join("\n");
     }
+
+    // The source of a fragment shader that copies a range of texels of a texture of `width` by
+    // `height` texels into one laid out for `count` values: texels [copyStart, copyEnd) of the
+    // output (uniforms) from the texels `copyShift` before them; it discards the others, which
+    // keep their values (device/copies.js).
+    copyRange(count, width, height) {
+        const type = this.version === 2 ? "int" : "float";
+        const declarations = [`uniform highp ${samplerOf(this.target.texels)} input0;`, ...["copyStart", "copyEnd", "copyShift"].map((name) => `uniform highp ${type} ${name};`)];
+        return [
+            ...this.#head(count, 1, declarations, ["discard;"]),
+            "    if (i < copyStart || i >= copyEnd) {",
+            "        discard;",
+            "    }",
+            "    i -= copyShift;",
+            `    ${this.#output(0, 1)} = ${copyTexel(this.target.texels, fetchTexel(this.version, "input0", width, height))};`,
+            "}"
+        ].join("\n");
+    }
 }

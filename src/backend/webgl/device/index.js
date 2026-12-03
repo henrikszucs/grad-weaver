@@ -11,7 +11,7 @@ import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
 import { closeContext } from "../context.js";
 import { computeDTypeOf, fromTexels, layoutOf, toTexels } from "../dtypes.js";
-import { Glsl } from "../glsl/dialect.js";
+import { Copies } from "./copies.js";
 import { Draws } from "./draws.js";
 import { Programs } from "./programs.js";
 import { Reads } from "./reads.js";
@@ -48,8 +48,7 @@ export class WebGlDevice {
     #draws;
     #reads;
     #state;
-    // "count width" -> the program that copies that many values from a texture of that width.
-    #copies = new Map();
+    #copies;
 
     // `drawBuffers`: the most outputs a draw writes, at most what the context can; `texels`: what
     // a texel holds, "words" on WebGL 2, "floats" or "bytes" on WebGL 1 (textures.js).
@@ -67,6 +66,7 @@ export class WebGlDevice {
         this.#reads = new Reads(gl, version, texels);
         this.#draws = new Draws(gl, version, extensions.WEBGL_draw_buffers ?? null);
         this.#state = new ContextState(gl, version, extensions, !context.own);
+        this.#copies = new Copies(this.target, (source, inputs, label) => this.program(source, inputs, label), (...draw) => this.draw(...draw));
         // Whether a lost context is restored is the application's decision, in its context.
         context.canvas?.addEventListener?.("webglcontextlost", (event) => {
             if (context.own) {
@@ -160,20 +160,11 @@ export class WebGlDevice {
         return this.#reads.start(buffer, count).then((values) => fromTexels(values, dtype, this.target.texels));
     }
 
-    // Copies the first values of one buffer (byteLength's worth) into another, texel by texel, by
-    // a draw.
-    copy(source, target, byteLength) {
-        const count = Math.ceil(byteLength / bytesPerValue(this.target.texels));
-        if (count === 0) {
-            return;
-        }
-        const key = `${count} ${source.width}`;
-        let handle = this.#copies.get(key);
-        if (handle === undefined) {
-            handle = this.program(new Glsl(this.target).copy(count, source.width), 1, `a copy of ${count} values`);
-            this.#copies.set(key, handle);
-        }
-        this.draw(handle, [source], [target]);
+    // Copies byteLength's worth of values of one buffer into another, from `sourceOffset` and
+    // into `targetOffset` (bytes, whole values), texel by texel, by a draw (copies.js).
+    copy(source, target, byteLength, sourceOffset = 0, targetOffset = 0) {
+        const bytes = bytesPerValue(this.target.texels);
+        this.#copies.copy(source, target, Math.ceil(byteLength / bytes), sourceOffset / bytes, targetOffset / bytes);
     }
 
     // The program of a fragment shader that reads `inputs` textures, compiled once per device, in
@@ -189,12 +180,16 @@ export class WebGlDevice {
     }
 
     // Draws a program (a handle from program()) into `outputs`, which hold the same number of
-    // values, with `inputs` bound to its samplers in order.
-    draw(handle, inputs, outputs) {
+    // values, with `inputs` bound to its samplers in order; `uniforms` ({ name: value }) and
+    // `rows` ([first, count], the rows of the outputs drawn) where the program has them.
+    draw(handle, inputs, outputs, { uniforms = null, rows = null } = {}) {
         this.#requireAlive();
         this.#programs.use(handle);
+        if (uniforms !== null) {
+            this.#programs.setUniforms(handle, uniforms);
+        }
         this.#state.draws(inputs.length);
-        this.#draws.draw(inputs, outputs);
+        this.#draws.draw(inputs, outputs, rows);
     }
 
     /**
@@ -233,6 +228,7 @@ export class WebGlDevice {
         this.#reads.clear();
         this.#programs.clear();
         this.#draws.clear();
+        this.#copies.clear();
         this.#state.clear();
         if (this.#context.own) {
             closeContext(this.#gl);

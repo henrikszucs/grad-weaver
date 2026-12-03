@@ -9,9 +9,10 @@
 import { cases as device } from "./device.js";
 import { cases as elementwise } from "./elementwise.js";
 import { cases as kernels } from "./kernels.js";
+import { cases as tensorDatasets } from "./tensor-datasets.js";
 import { cases as tensors } from "./tensors.js";
 import { cases as training } from "./training.js";
 
 export { openDevices } from "./checks.js";
 
-export const cases = [...elementwise, ...kernels, ...device, ...training, ...tensors];
+export const cases = [...elementwise, ...kernels, ...device, ...training, ...tensors, ...tensorDatasets];

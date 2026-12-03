@@ -3,7 +3,8 @@
 //
 // A dataset holds *definitions* (anything: a file name, an object, ...) and a *loader* that
 // turns one definition into one sample { x, y }, without a batch dimension. Samples are
-// loaded when a batch needs them, and stacked into tensors with a leading batch dimension.
+// loaded when a batch needs them, and stacked into tensors with a leading batch dimension:
+// on the GPU resource that holds them all, or on the host (stack.js).
 
 import { Random, requireSeed } from "../core/random.js";
 import { Tensor } from "../core/tensor/index.js";
@@ -35,8 +36,9 @@ export class Dataset {
      *                inputs or outputs. The dataset takes ownership of the tensors and disposes them.
      * @param options
      * - seed:          seed for `shuffle` and `split`. Default 0.
-     * - cacheMemory:   most host memory, in bytes, that loaded samples may occupy. Samples
-     *                  beyond it are loaded again when needed. Default 0 (no caching).
+     * - cacheMemory:   most memory, in bytes, that loaded samples may occupy, on the host or
+     *                  on the resource that holds them. Samples beyond it are loaded again
+     *                  when needed. Default 0 (no caching).
      * - batch:         samples per batch. Default 1.
      * - shuffle:       reorder the definitions before every epoch. Default false.
      * - dropRemainder: skip a last batch that is smaller than `batch`. Default false.
@@ -138,7 +140,7 @@ export class Dataset {
             const samples = await this.#loadAll(entries);
             let stacked;
             try {
-                stacked = stackAll(samples);
+                stacked = await stackAll(samples);
             } finally {
                 // Samples are only needed until they are stacked; the cache keeps its own.
                 samples.forEach(unpin);

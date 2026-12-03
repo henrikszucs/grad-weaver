@@ -18,8 +18,9 @@ export class Draws {
         this.#framebuffer = gl.createFramebuffer();
     }
 
-    // Draws the current program into `outputs`, which hold the same number of values.
-    draw(inputs, outputs) {
+    // Draws the current program into `outputs`, which hold the same number of values: all their
+    // rows, or `rows`, [first, count] (gl_FragCoord stays the texture's own).
+    draw(inputs, outputs, rows = null) {
         const gl = this.#gl;
         inputs.forEach((buffer, unit) => {
             gl.activeTexture(gl.TEXTURE0 + unit);
@@ -41,7 +42,11 @@ export class Draws {
             }
             this.#attached = outputs.length;
         }
-        gl.viewport(0, 0, outputs[0].width, outputs[0].height);
+        if (rows === null) {
+            gl.viewport(0, 0, outputs[0].width, outputs[0].height);
+        } else {
+            gl.viewport(0, rows[0], outputs[0].width, rows[1]);
+        }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 

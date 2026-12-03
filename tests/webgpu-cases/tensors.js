@@ -2,7 +2,8 @@
 // back in every dtype it holds; predict() on inputs there gives its outputs there, as on the
 // host, chained models included; an input that host work reads is read back; what a removed
 // resource leaves. Written for any GPU backend (`{ backend, options }`), so that the WebGL cases
-// (webgl-cases/tensors.js) run them too; this group runs them on "webgpu".
+// (webgl-cases/tensors.js) run them too; this group runs them on "webgpu". Datasets of such
+// tensors are in tensor-datasets.js.
 
 import gw from "../../src/index.js";
 import { getResource } from "../../src/backend/resources.js";
@@ -14,16 +15,22 @@ import { caseList, check, newGraph, rejects, same } from "./checks.js";
 
 export const { cases, add } = caseList();
 
-// The cases, as { name, run({ backend, options }) }, for the GPU groups to add.
+// The cases, as { name, run({ backend, options }) }, for the GPU groups to add (those of
+// tensor-datasets.js too).
 export const tensorCases = [];
 
-function shared(name, run) {
-    tensorCases.push({ name, run });
-    add(name, () => run({ "backend": "webgpu", "options": {} }));
+// add(name, run) for a case of any GPU backend: one of `list`, and of `add`'s group on "webgpu".
+export function sharedWith(list, addCase) {
+    return (name, run) => {
+        list.push({ name, run });
+        addCase(name, () => run({ "backend": "webgpu", "options": {} }));
+    };
 }
 
+const shared = sharedWith(tensorCases, add);
+
 // Runs `work(resource)` on a new resource of the backend, removed afterwards.
-async function onResource({ backend, options }, work) {
+export async function onResource({ backend, options }, work) {
     const resource = await gw.backend.addResource({ backend, options });
     try {
         return await work(resource);

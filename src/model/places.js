@@ -1,7 +1,8 @@
 // Where the tensors a model runs on are (see docs/plans/2026-12-03-tensors-on-resources.md): a
 // step on a GPU resource takes those on that resource as they are, and the others from the host;
 // a tensor on another resource is read back first. Done before the step starts, in the order of
-// the model's calls, so that a step never waits inside its turn of a device for another one.
+// the model's calls (and of a pass's batches), so that a step never waits inside its turn of a
+// device for another one.
 
 import { PLACE, Tensor } from "../core/tensor/index.js";
 
@@ -39,4 +40,28 @@ export async function placeTensors(tensors, replica) {
         "keep": local && tensors.length > 0 && tensors.every((tensor) => isOn(tensor, device)),
         "dispose": () => made.forEach((tensor) => tensor.dispose())
     };
+}
+
+/**
+ * A batch of a pass ({ x, y, size, dispose() }) as its steps take it: its tensors on `device`
+ * (the GPU of a model on one resource, or null) stay there, the others go to the host, read back
+ * from another resource, whose copies are freed at once. Changes the batch's tensors in place,
+ * so that its dispose() frees what it holds; frees the batch if a read fails.
+ */
+export async function placeBatch(batch, device) {
+    try {
+        for (const tensors of [batch.x, batch.y]) {
+            for (let position = 0; position < tensors.length; position++) {
+                const tensor = tensors[position];
+                if (tensor.resource !== "host" && !(device !== null && isOn(tensor, device))) {
+                    tensors[position] = await tensor.to("host");
+                    tensor.dispose();
+                }
+            }
+        }
+        return batch;
+    } catch (error) {
+        batch.dispose();
+        throw error;
+    }
 }

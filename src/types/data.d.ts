@@ -64,7 +64,10 @@ export namespace data {
     export interface DatasetOptions {
         /** Seed for `shuffle` and `split`: an integer from 0 to 4294967295. Default: 0. */
         seed?: number;
-        /** Most host memory, in bytes, that loaded samples may occupy. Default: 0 (nothing is kept). */
+        /**
+         * Most memory, in bytes, that loaded samples may occupy, on the host or on the resource
+         * that holds them. Default: 0 (nothing is kept).
+         */
         cacheMemory?: number;
         /** Samples per batch. Default: 1. */
         batch?: number;
@@ -81,7 +84,13 @@ export namespace data {
     }
 
     export class Dataset<Definition = any> {
-        /** The dataset takes ownership of the tensors a loader returns, and disposes them. */
+        /**
+         * The dataset takes ownership of the tensors a loader returns, and disposes them. A
+         * loader may return tensors on a GPU resource (`Tensor.to()`): where every sample's
+         * tensor of a batch is on one resource, the batch is stacked there, and a model on that
+         * resource alone trains on it without a copy through the host; otherwise the batch is
+         * stacked on the host.
+         */
         constructor(loader: (definition: Definition) => Promise<Sample>, options?: DatasetOptions);
         /** Number of definitions. */
         readonly size: number;

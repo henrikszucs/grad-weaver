@@ -34,7 +34,8 @@ export const INTERFACE_VERSION = 1;
 // array is in it; `generation`, raised each time it grows (arrays over it are made again); and
 // holdsVariables, which keeps a model's variables in it.
 //
-// A device with memory of its own also has write(buffer, data, dtype), copy(from, to, bytes),
+// A device with memory of its own also has write(buffer, data, dtype), copy(from, to, bytes,
+// fromOffset, toOffset) (offsets in bytes, of whole values; 0 by default),
 // read(buffer, dtype, count), which resolves to the values once the work recorded so far has run,
 // submit(), which sends that work and resolves when it is done, and maxBindings, the buffers one
 // kernel may take (fused groups are split to it). Optional: storageDType(dtype), the dtype its

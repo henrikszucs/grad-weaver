@@ -1,6 +1,8 @@
 // The feeds of a model's steps: the tensors of a batch for the graph inputs of the model inputs
-// and targets, and the runtime's errors about such inputs, told in the model's terms. Used by
-// the runner (runner.js).
+// and targets, and the runtime's errors about such inputs, told in the model's terms; and the
+// scalars that steps give back. Used by the runner (runner.js).
+
+import { VALUES } from "../core/tensor/index.js";
 
 // The feeds of a batch: its "x" tensors for the model inputs, its "y" tensors for the targets.
 export function batchFeeds(batch, inputNames, targetNames) {
@@ -31,4 +33,13 @@ export function describeFeedError(error) {
         ? `${subject} needs a Tensor.`
         : `${subject} expects ${feed.what} ${feed.expected} (with the batch dimension), but the data has ${feed.actual}.`;
     return new error.constructor(message, { "cause": error });
+}
+
+// Reads scalar results (tensors on the host) as numbers and frees their tensors.
+export function valuesOf(tensors) {
+    return tensors.map((tensor) => {
+        const value = tensor[VALUES][0];
+        tensor.dispose();
+        return value;
+    });
 }
