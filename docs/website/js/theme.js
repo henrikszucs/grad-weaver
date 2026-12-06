@@ -8,15 +8,17 @@
 
 const KEY = "gradweaver-site-appearance";
 
-// The colours offered. "Default" is beercss's own palette, in its stylesheet; the others are made.
+// The colours offered. Blue is the default, whose palette css/palette.css holds (made from BLUE
+// as the others are made here); the others are made when chosen.
+const BLUE = "#1565c0";
 const COLORS = [
-    { "name": "Default", "value": null, "swatch": "#6750a4" },
-    { "name": "Blue", "value": "#1565c0" },
+    { "name": "Blue", "value": null, "swatch": BLUE },
     { "name": "Teal", "value": "#00796b" },
     { "name": "Green", "value": "#2e7d32" },
     { "name": "Amber", "value": "#c77700" },
     { "name": "Red", "value": "#c62828" },
-    { "name": "Pink", "value": "#ad1457" }
+    { "name": "Pink", "value": "#ad1457" },
+    { "name": "Purple", "value": "#6750a4" }
 ];
 
 const media = matchMedia("(prefers-color-scheme: dark)");
@@ -28,7 +30,9 @@ function read() {
     try {
         const saved = JSON.parse(localStorage.getItem(KEY));
         if (saved && ["light", "dark", "auto"].includes(saved.mode)) {
-            return { "mode": saved.mode, "color": saved.color ?? null, "palette": saved.palette ?? null };
+            // Blue chosen when it was not the default is the default now.
+            const color = saved.color === BLUE ? null : saved.color ?? null;
+            return { "mode": saved.mode, color, "palette": color === null ? null : saved.palette ?? null };
         }
     } catch {
         // Nothing kept, or storage is blocked: the defaults.
@@ -81,9 +85,6 @@ function showChoice() {
         const active = swatch.classList.contains("custom") ? !preset : swatch.dataset.color === String(state.color);
         swatch.classList.toggle("active", active);
         swatch.setAttribute("aria-pressed", String(active));
-        if (swatch.classList.contains("custom") && !preset) {
-            swatch.style.setProperty("--swatch", state.color);
-        }
     }
 }
 
@@ -109,9 +110,9 @@ function swatches() {
         <button class="circle swatch" style="--swatch:${color.swatch ?? color.value}" data-color="${color.value}"
             aria-label="${color.name}" title="${color.name}"><i>check</i></button>`);
     const custom = `
-        <label class="button circle swatch custom" style="--swatch:var(--surface-container-highest)" title="A colour of your own">
+        <label class="button circle swatch custom" title="A colour of your own">
             <i>colorize</i>
-            <input type="color" value="#6750a4" aria-label="A colour of your own">
+            <input type="color" value="${BLUE}" aria-label="A colour of your own">
         </label>`;
     return presets.join("") + custom;
 }

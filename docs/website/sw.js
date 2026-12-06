@@ -16,6 +16,7 @@ const PRECACHE = [
     "./",
     "index.html",
     "manifest.webmanifest",
+    "css/palette.css",
     "css/site.css",
     "css/content.css",
     "js/app.js",

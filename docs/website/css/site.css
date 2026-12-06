@@ -226,6 +226,18 @@ main.responsive {
     visibility: visible;
 }
 
+/* A colour of one's own: the pipette in the palette's colour, and once chosen, the palette made
+   from it as the swatch. */
+.swatch.custom {
+    background-color: var(--surface-container-highest) !important;
+    color: var(--primary) !important;
+}
+
+.swatch.custom.active {
+    background-color: var(--primary) !important;
+    color: var(--on-primary) !important;
+}
+
 .swatch.custom input[type="color"] {
     position: absolute;
     inset: 0;

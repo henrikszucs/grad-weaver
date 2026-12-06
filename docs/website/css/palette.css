@@ -1,0 +1,85 @@
+/*
+ * The default palette: Material dynamic colour made from blue (#1565c0), as js/theme.js makes the
+ * palette of a colour chosen (vendor/material-dynamic-colors gave these values), in place of
+ * beercss's own purple. Loaded after beer.min.css, which puts its palette on the same selectors;
+ * a colour chosen puts its palette on the body itself, which wins over both.
+ */
+
+:root,
+body.light {
+    --primary: #005db7;
+    --on-primary: #ffffff;
+    --primary-container: #d6e3ff;
+    --on-primary-container: #001b3d;
+    --secondary: #555f71;
+    --on-secondary: #ffffff;
+    --secondary-container: #dae2f9;
+    --on-secondary-container: #121c2b;
+    --tertiary: #6f5575;
+    --on-tertiary: #ffffff;
+    --tertiary-container: #f9d8fd;
+    --on-tertiary-container: #28132f;
+    --error: #ba1a1a;
+    --on-error: #ffffff;
+    --error-container: #ffdad6;
+    --on-error-container: #410002;
+    --background: #fdfbff;
+    --on-background: #1a1b1e;
+    --surface: #faf9fd;
+    --on-surface: #1a1b1e;
+    --surface-variant: #e0e2ec;
+    --on-surface-variant: #44474e;
+    --outline: #74777f;
+    --outline-variant: #c4c6cf;
+    --shadow: #000000;
+    --scrim: #000000;
+    --inverse-surface: #2f3033;
+    --inverse-on-surface: #f1f0f4;
+    --inverse-primary: #a9c7ff;
+    --surface-dim: #dad9dd;
+    --surface-bright: #faf9fd;
+    --surface-container-lowest: #ffffff;
+    --surface-container-low: #f4f3f7;
+    --surface-container: #efedf1;
+    --surface-container-high: #e9e7ec;
+    --surface-container-highest: #e3e2e6;
+}
+
+body.dark {
+    --primary: #a9c7ff;
+    --on-primary: #003063;
+    --primary-container: #00468c;
+    --on-primary-container: #d6e3ff;
+    --secondary: #bdc7dc;
+    --on-secondary: #283141;
+    --secondary-container: #3e4758;
+    --on-secondary-container: #dae2f9;
+    --tertiary: #dcbce1;
+    --on-tertiary: #3f2845;
+    --tertiary-container: #563e5c;
+    --on-tertiary-container: #f9d8fd;
+    --error: #ffb4ab;
+    --on-error: #690005;
+    --error-container: #93000a;
+    --on-error-container: #ffb4ab;
+    --background: #1a1b1e;
+    --on-background: #e3e2e6;
+    --surface: #121316;
+    --on-surface: #e3e2e6;
+    --surface-variant: #44474e;
+    --on-surface-variant: #c4c6cf;
+    --outline: #8e9099;
+    --outline-variant: #44474e;
+    --shadow: #000000;
+    --scrim: #000000;
+    --inverse-surface: #e3e2e6;
+    --inverse-on-surface: #2f3033;
+    --inverse-primary: #005db7;
+    --surface-dim: #121316;
+    --surface-bright: #38393c;
+    --surface-container-lowest: #0d0e11;
+    --surface-container-low: #1a1b1e;
+    --surface-container: #1e2023;
+    --surface-container-high: #292a2d;
+    --surface-container-highest: #343538;
+}
