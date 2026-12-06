@@ -14,7 +14,8 @@
 //   node tests/bench/quantized.mjs --threads 8           threads of the backend (default 8)
 //   node tests/bench/quantized.mjs --json results.json   also writes the results as JSON
 //   node tests/bench/quantized.mjs --finetune 2          also fine-tunes for 2 epochs with each plan: every kernel
-//                                                       in int8, in int4, and "mixed" (the first in int8, the rest int4)
+//                                                       in int8, in int4, and "mixed" (the first in int8, the rest int4),
+//                                                       and float32 (no plan) as the control
 //   node tests/bench/quantized.mjs --finetune 2 --rate 0.1   at 0.1 times the training's learning rate (the default)
 //
 // It runs the built library (dist/). "tutorial" is the classifier of
@@ -210,13 +211,13 @@ async function bytesOf(model, options) {
 // The learning rate of fine-tuning: --rate times the training's.
 const rateOf = (workload) => Number((workload.learningRate * options.rate).toPrecision(6));
 
-// The plans fine-tuned (--finetune): every kernel, the weights of two dimensions or more, in int8;
-// in int4; and "mixed", the first in int8 and the others in int4, which step 1 found best of the
-// plans without training.
+// The plans fine-tuned (--finetune): none, the control, which the same fine-tuning in float32 gives;
+// every kernel, the weights of two dimensions or more, in int8; in int4; and "mixed", the first in
+// int8 and the others in int4, which step 1 found best of the plans without training.
 function plansOf(model) {
     const kernels = Object.keys(gw.precision.planOf(model).weights).filter((name) => name.endsWith("/kernel"));
     const all = (dtype) => Object.fromEntries(kernels.map((name) => [name, dtype]));
-    return { "int8": all("int8"), "int4": all("int4"), "mixed": { ...all("int4"), [kernels[0]]: "int8" } };
+    return { "float32": {}, "int8": all("int8"), "int4": all("int4"), "mixed": { ...all("int4"), [kernels[0]]: "int8" } };
 }
 
 // The trained model `model` with each plan, measured before and after fine-tuning (its file, saved
@@ -279,7 +280,7 @@ for (const name of names) {
             entry.finetuned = { "epochs": options.finetune, "learningRate": rateOf(workload), "plans": await finetunedOf(model, workload, seed, float32.classes) };
             console.log(`    fine-tuned ${options.finetune} epoch(s) at a learning rate of ${entry.finetuned.learningRate} (training: ${(seconds / epochs).toFixed(1)} s an epoch): before, then after`);
             for (const [plan, { before, after, "seconds": time, bytes }] of Object.entries(entry.finetuned.plans)) {
-                console.log(`      ${plan.padEnd(5)} ${cell(before, before.changed)}   ${cell(after, after.changed)}   (${(time / options.finetune).toFixed(1)} s an epoch, ${bytes} bytes)`);
+                console.log(`      ${plan.padEnd(7)} ${cell(before, before.changed)}   ${cell(after, after.changed)}   (${(time / options.finetune).toFixed(1)} s an epoch, ${bytes} bytes)`);
             }
         }
         await model.dispose();

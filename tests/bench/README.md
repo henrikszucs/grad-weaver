@@ -119,7 +119,7 @@ node tests/bench/quantized.mjs --finetune 2               # also fine-tunes each
 node tests/bench/quantized.mjs --finetune 2 --rate 1      # at the training's learning rate (default: 0.1 times it)
 ```
 
-With `--finetune`, each float32 model also gets three precision plans (`gw.precision.apply()`): every kernel in int8, every kernel in int4, and "mixed" (the first kernel in int8, the others in int4). Each is measured as applied (the same rounding as the export's), fine-tuned with a new Adam, saved and loaded, and measured again; the time of an epoch is reported beside the float32 training's.
+With `--finetune`, each float32 model also gets precision plans (`gw.precision.apply()`): every kernel in int8, every kernel in int4, and "mixed" (the first kernel in int8, the others in int4), and an empty one, `float32`, the control: what the same fine-tuning gives without rounding. Each is measured as applied (the same rounding as the export's), fine-tuned with a new Adam, saved and loaded, and measured again; the time of an epoch is reported beside the float32 training's.
 
 ## Baselines
 
