@@ -32,7 +32,7 @@ export function bytesToWrite(values, dtype, target) {
 }
 
 // Resolves a queued read ({ staging, dtype, count, resolve }) once its staging buffer is mapped,
-// and destroys the staging buffer.
+// and unmaps the staging buffer, which reads.js keeps for another read or destroys.
 export function finishRead(read, target) {
     const layout = layoutOf(read.dtype, target);
     const stored = new layout.array(read.staging.getMappedRange().slice(0, read.count * layout.bytes));

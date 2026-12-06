@@ -3,7 +3,7 @@
 // for them asynchronously (Atomics.waitAsync), so that a step returns a Promise and the page is
 // free while they compute; "wasm" keeps everything in a WebAssembly memory, shared with the
 // workers. A model trains alike on all four. Then, from the sources, that a step on threads lets
-// other work of the page run while it computes. Leaves { ok, losses } or { skipped } or { error }
+// other work of the page run while it computes, and that the workers start on a workerUrl. Leaves { ok, losses } or { skipped } or { error }
 // in window.outcome for tests/browser.test.js.
 
 // A small model of Dense layers, large enough for the threads to share its products, trained on
@@ -75,6 +75,24 @@ async function checkFreeThread() {
     device.destroy();
 }
 
+// From the sources: the workerUrl option, a URL relative to the page, names the module that the
+// workers start on, and a job runs on them; a module that is not the library is refused.
+async function checkWorkerUrl() {
+    const { "default": js } = await import("/src/backend/js/index.js");
+    const device = await js.createDevice({ "resource": "worker-url", "options": { "threads": 2, "workerUrl": "/src/index.js" } });
+    const x = new Float32Array(new SharedArrayBuffer(4 * 4096)).fill(1);
+    const output = new Float32Array(new SharedArrayBuffer(4 * 64));
+    await device.pool.run("reduce", { "op": "sum", "x": { "data": x, "shape": [64, 64] }, "axes": [1], "dtype": "float32", "split": "slices", "count": 64, output }, output);
+    device.destroy();
+    if (device.threads !== 1 || !output.every((sum) => sum === 64)) {
+        throw new Error("The workers that started on the workerUrl did not compute a job.");
+    }
+    const refused = await js.createDevice({ "resource": "worker-url", "options": { "threads": 2, "workerUrl": 5 } }).then(() => null, (error) => error);
+    if (!(refused instanceof TypeError) || !refused.message.includes("workerUrl")) {
+        throw new Error(`A workerUrl that is no URL was not refused: ${refused}.`);
+    }
+}
+
 window.outcome = (async () => {
     try {
         if (!(await fetch("/dist/gradweaver.mjs", { "method": "HEAD" })).ok) {
@@ -92,6 +110,7 @@ window.outcome = (async () => {
         }
         document.getElementById("log").textContent = Object.entries(losses).map(([name, values]) => `${name}: ${values.join(", ")}`).join("\n");
         await checkFreeThread();
+        await checkWorkerUrl();
         const [first, ...others] = Object.values(losses);
         return { "ok": others.every((values) => values.every((loss, epoch) => Object.is(loss, first[epoch]))), losses };
     } catch (error) {

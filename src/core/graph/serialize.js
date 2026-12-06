@@ -19,6 +19,9 @@ import { Graph } from "./graph.js";
 export const GRAPH_FORMAT = 4;
 const READABLE_FORMATS = [3, 4];
 
+// Anything below U+0020, and U+007F.
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
 /**
  * The graph as plain data:
  * { format, dtypes: [{ name, bits, levels: { bytes } }], variables: [{ name, shape, dtype, masterDType, trainable }],
@@ -93,6 +96,9 @@ export function deserializeGraph(data) {
         throw new Error(`Unknown graph format ${String(data?.format)}; this version reads formats ${READABLE_FORMATS.join(" and ")}.`);
     }
     defineCodebooks(data.dtypes ?? []);
+    if (!Array.isArray(data.nodes) || !Array.isArray(data.variables)) {
+        throw new TypeError("A graph must be stored with an array of nodes and an array of variables.");
+    }
     const graph = new Graph();
     for (const { name, shape, dtype, masterDType, trainable } of data.variables) {
         if (typeof dtype !== "string" || typeof masterDType !== "string") {
@@ -101,6 +107,12 @@ export function deserializeGraph(data) {
         graph.addVariable(name, shape, { dtype, masterDType, trainable });
     }
     for (const [index, node] of data.nodes.entries()) {
+        // Data from a file or a peer: what is not a node is damage, said so, not a TypeError of
+        // the code below.
+        const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+        if (!isObject(node) || !Array.isArray(node.inputs) || !node.inputs.every(Array.isArray) || !isObject(node.attrs)) {
+            throw new TypeError(`Node ${index} ("${String(node?.op)}") is damaged: a node is stored as an object, with its inputs as an array of pairs and its attributes as an object.`);
+        }
         // Older versions of an op stay registered, so that graphs saved with them still load.
         if (!Number.isInteger(node.version)) {
             throw new TypeError(`Node ${index} ("${String(node.op)}") has no op version.`);
@@ -111,6 +123,11 @@ export function deserializeGraph(data) {
         const op = getOp(node.op, node.version);
         if (node.scope !== null && node.scope !== undefined && typeof node.scope !== "string") {
             throw new TypeError(`Node ${index} ("${node.op}"): the scope must be a string.`);
+        }
+        // A scope is a layer's name, which tools show and exports write: no line breaks or other
+        // control characters, wherever the data comes from.
+        if (typeof node.scope === "string" && CONTROL_CHARACTER.test(node.scope)) {
+            throw new TypeError(`Node ${index} ("${node.op}"): the scope must not hold control characters.`);
         }
         const inputs = node.inputs.map(([source, output]) => {
             const produced = source < index ? graph.nodes[source]?.outputs[output] : undefined;

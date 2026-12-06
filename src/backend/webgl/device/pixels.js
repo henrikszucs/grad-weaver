@@ -3,35 +3,43 @@
 // context's canvas, each by a draw (glsl/pixels.js). An image that is not a texture of the context
 // (a video, a canvas, an ImageBitmap, an ImageData) is uploaded into a texture of its own first,
 // with the context's state for uploads. The application's texture is read with nearest
-// filtering and clamped edges, which the draw sets and then sets back.
+// filtering and clamped edges, which the draw sets and then sets back. On WebGL 1, nearest's
+// indices of a large resize come from tables of the host's (glsl/sampling.js), textures of
+// their own for the draws of one call.
 
 import { Glsl } from "../glsl/dialect.js";
 import { fromPixelsSource, toPixelsSource } from "../glsl/pixels.js";
+import { tablesOf } from "../glsl/sampling.js";
 
 export class Pixels {
     #gl;
     #target;
     #canvas;
     // (source, inputs, label) -> a program's handle; (handle, inputs, outputs, options) -> draws;
-    // () -> sets the state of the context that uploads rely on.
+    // () -> sets the state of the context that uploads rely on; () -> throws ResourceLostError
+    // where the device is lost or removed.
     #program;
     #draw;
     #uploads;
+    #requireAlive;
     // A key of the shader's parameters -> its program's handle.
     #handles = new Map();
 
-    constructor(gl, target, canvas, { program, draw, uploads }) {
+    constructor(gl, target, canvas, { program, draw, uploads, requireAlive }) {
         this.#gl = gl;
         this.#target = target;
         this.#canvas = canvas;
         this.#program = program;
         this.#draw = draw;
         this.#uploads = uploads;
+        this.#requireAlive = requireAlive;
     }
 
     // True where toPixels() can draw into `target` (core/tensor/pixels.js targetOf()) here: a
-    // texture of the context, or its canvas.
+    // texture of the context, or its canvas. (A lost context knows none of its textures: that is
+    // a ResourceLostError, not a texture of another context.)
     draws(target) {
+        this.#requireAlive();
         if (target.kind === "canvas") {
             return target.canvas === this.#canvas;
         }
@@ -44,6 +52,18 @@ export class Pixels {
      * (core/tensor/resize.js), one draw each; `round` for an integer dtype.
      */
     async read(images, { channels, dtype, resize, round }, buffer) {
+        this.#requireAlive();
+        const [{ width, height }] = images;
+        const tables = tablesOf(this.#target, { width, height }, resize).map((table) => ({ ...table, "texture": this.#uploadBytes(table) }));
+        try {
+            await this.#readInto(images, { channels, dtype, resize, round }, tables, buffer);
+        } finally {
+            tables.forEach(({ texture }) => this.#gl.deleteTexture(texture));
+        }
+    }
+
+    // read(), with nearest's tables uploaded.
+    async #readInto(images, { channels, dtype, resize, round }, tables, buffer) {
         const [{ width, height, normalized }] = images;
         const size = resize.width * resize.height * channels;
         const { sx, sy, bx, by, padded } = resize;
@@ -52,12 +72,12 @@ export class Pixels {
                 throw new TypeError("A texture is read on the resource of its context or device: this is not a texture of the resource's context.");
             }
             const key = `from ${buffer.count} ${width} ${height} ${channels} ${image.normalized} ${dtype} ${round} ${[resize.width, resize.height, sx, sy, bx, by, padded, resize.interpolation, resize.scales.flat()]}`;
-            const handle = this.#handleOf(key, (glsl) => fromPixelsSource(glsl, { "count": buffer.count, width, height, channels, "normalized": image.normalized ?? normalized, dtype, resize, round }), "pixels into values");
+            const handle = this.#handleOf(key, (glsl) => fromPixelsSource(glsl, { "count": buffer.count, width, height, channels, "normalized": image.normalized ?? normalized, dtype, resize, round }), "pixels into values", 1 + tables.length);
             const { texture, done } = image.kind === "texture" ? this.#borrow(image.texture) : await this.#upload(image);
             const start = k * size;
             const first = Math.floor(start / buffer.width);
             try {
-                this.#draw(handle, [{ texture, width, height }], [buffer], {
+                this.#draw(handle, [{ texture, width, height }, ...tables], [buffer], {
                     "uniforms": { "pixelsStart": start, "pixelsEnd": start + size },
                     "rows": [first, Math.floor((start + size - 1) / buffer.width) - first + 1]
                 });
@@ -93,10 +113,10 @@ export class Pixels {
         this.#handles.clear();
     }
 
-    #handleOf(key, source, label) {
+    #handleOf(key, source, label, inputs = 1) {
         let handle = this.#handles.get(key);
         if (handle === undefined) {
-            handle = this.#program(source(new Glsl(this.#target)), 1, label);
+            handle = this.#program(source(new Glsl(this.#target)), inputs, label);
             this.#handles.set(key, handle);
         }
         return handle;
@@ -120,15 +140,31 @@ export class Pixels {
         };
     }
 
-    // Uploads an image (kind "image" or "data") into a texture of its own: { texture, done() },
-    // done() deleting it once drawn (the context keeps it while the draw needs it).
-    async #upload(image) {
+    // A texture of the device's own for RGBA bytes, read texel by texel, bound, with the context's
+    // state for uploads.
+    #newTexture() {
         const gl = this.#gl;
         const texture = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, texture);
         [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]
             .forEach(([name, value]) => gl.texParameteri(gl.TEXTURE_2D, name, value));
         this.#uploads();
+        return texture;
+    }
+
+    // A texture of `width` by `height` RGBA bytes `data` (a table of glsl/sampling.js).
+    #uploadBytes({ data, width, height }) {
+        const gl = this.#gl;
+        const texture = this.#newTexture();
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        return texture;
+    }
+
+    // Uploads an image (kind "image" or "data") into a texture of its own: { texture, done() },
+    // done() deleting it once drawn (the context keeps it while the draw needs it).
+    async #upload(image) {
+        const gl = this.#gl;
+        const texture = this.#newTexture();
         try {
             if (image.kind === "data") {
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, image.width, image.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, image.data);

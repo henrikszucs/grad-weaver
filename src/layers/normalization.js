@@ -5,7 +5,7 @@
 import { getDType } from "../core/dtype/index.js";
 import { normalizeAxis } from "../core/graph/shape.js";
 import { Ones, Zeros } from "../initializers/index.js";
-import { Layer } from "./layer.js";
+import { Layer, layerState } from "./layer.js";
 
 // The axis of a normalization layer, given over the whole input with the batch dimension first
 // (as in Keras: -1 is the last axis), as an axis of an input of `rank` dimensions.
@@ -40,9 +40,16 @@ function parameterOf(ops, variable, fallback, dtype, shape) {
  * trains, the mean and variance are those of the batch, over every other axis, and running
  * averages of them are kept. Otherwise those averages are used, so that a sample's result does
  * not depend on the rest of its batch.
+ *
+ * A frozen layer (`trainable: false`) uses its averages in the training pass too and never
+ * updates them, as Keras does: a pretrained part of a model stays what it was. A layer that is
+ * not frozen cannot be shared (share()): each of its nodes would update the same averages, and
+ * a variable is assigned once in a step.
  */
 export class BatchNormalization extends Layer {
     static typeName = "batchNormalization";
+    static className = "BatchNormalization";
+    static options = ["axis", "momentum", "epsilon", "center", "scale"];
     static inputCount = 1;
 
     /**
@@ -90,7 +97,11 @@ export class BatchNormalization extends Layer {
         const perFeature = [x.shape[along], ...new Array(rank - 1 - along).fill(1)];
         const scale = parameterOf(ops, this.gamma, 1, dtype, perFeature);
         const offset = parameterOf(ops, this.beta, 0, dtype, perFeature);
-        if (context.training) {
+        // A frozen layer keeps its averages: it normalizes with them in both passes.
+        if (context.training && this.trainable) {
+            if (layerState(this).original !== this) {
+                throw new TypeError(`Layer "${this.name}" shares the BatchNormalization layer "${layerState(this).original.name}" (share()), which cannot be shared while it trains: each of its nodes would update the same running averages. Use a layer of its own for each place, or freeze the layer ("trainable": false), which then normalizes with its averages.`);
+            }
             const others = x.shape.map((_, axis) => axis).filter((axis) => axis !== along);
             // The running averages of the statistics of the batch, updated when the step ends.
             for (const [variable, value] of [[this.movingMean, ops.reduceMean(input, others)], [this.movingVariance, ops.variance(input, others)]]) {
@@ -113,6 +124,8 @@ export class BatchNormalization extends Layer {
  */
 export class LayerNormalization extends Layer {
     static typeName = "layerNormalization";
+    static className = "LayerNormalization";
+    static options = ["axis", "epsilon", "center", "scale"];
     static inputCount = 1;
 
     /**

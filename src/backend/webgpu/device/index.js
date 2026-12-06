@@ -1,14 +1,15 @@
 // The device of the "webgpu" backend: one GPUDevice, with the memory, transfers, pipelines and
 // dispatches that executables use. Kernels only queue work: it is recorded (commands.js) until
 // submit() sends it, checks it for errors (error-scopes.js) and resolves the reads queued since
-// the last submit. buffers.js converts values on their way into buffers and back. The GPUDevice
-// is the device's own, or the application's (the `device` option), which it leaves open.
+// the last submit. buffers.js converts values on their way into buffers and back; allocations.js
+// keeps the buffers. The GPUDevice is the device's own, or the application's (the `device`
+// option), which it leaves open.
 
-import { trackBytes, untrackBytes } from "../../../core/memory.js";
-import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
+import { ResourceLostError } from "../../../errors.js";
 import { layoutOf, NATIVE, storageDTypeOf } from "../dtypes/index.js";
+import { Allocations } from "./allocations.js";
 import { BufferCopies } from "./buffer-copies.js";
-import { bytesToWrite, paddedSize, USAGE_COPY_DST, USAGE_COPY_SRC, USAGE_STORAGE } from "./buffers.js";
+import { bytesToWrite, paddedSize } from "./buffers.js";
 import { Commands } from "./commands.js";
 import { ErrorScopes } from "./error-scopes.js";
 import { Pipelines } from "./pipelines.js";
@@ -37,8 +38,8 @@ export class WebGpuDevice {
     #gpu;
     // True where the GPUDevice is the device's own, to destroy with it.
     #own;
-    // buffer -> its size, for gw.memory()
-    #buffers = new Map();
+    // The buffers allocated, and those freed (allocations.js).
+    #buffers;
     #destroyed = false;
     #lost = null;
     // The work recorded since the last submit, and the error scopes that check it.
@@ -67,6 +68,7 @@ export class WebGpuDevice {
         });
         this.#commands = new Commands(gpu);
         this.#scopes = new ErrorScopes(gpu, resource, !own);
+        this.#buffers = new Allocations(gpu, resource, { "scopes": this.#scopes, "commands": this.#commands });
         this.#pipelines = new Pipelines(gpu, this.#scopes, resource);
         this.#reads = new Reads(gpu, this.#commands, this.#scopes, this.target);
         this.pixels = new Pixels(gpu, { "commands": this.#commands, "scopes": this.#scopes, "pipelines": this.#pipelines, "target": this.target });
@@ -100,28 +102,18 @@ export class WebGpuDevice {
 
     allocate(byteLength) {
         this.#requireAlive();
-        const size = paddedSize(byteLength);
-        if (size > this.#gpu.limits.maxBufferSize || size > this.#gpu.limits.maxStorageBufferBindingSize) {
-            throw new OutOfMemoryError(this.#resource, byteLength);
-        }
-        const buffer = this.#scopes.run(() => this.#gpu.createBuffer({ size, "usage": USAGE_STORAGE | USAGE_COPY_SRC | USAGE_COPY_DST }));
-        this.#buffers.set(buffer, size);
-        trackBytes(this.#resource, size);
-        return buffer;
+        return this.#buffers.allocate(byteLength);
     }
 
     // The bytes a buffer of this device takes, as allocate() made it (a tensor's, for a cache).
     allocatedBytes(buffer) {
-        return this.#buffers.get(buffer) ?? 0;
+        return this.#buffers.bytesOf(buffer);
     }
 
+    // Frees a buffer. Work recorded before may use it: it is destroyed once that is sent. Work
+    // on it afterwards (write(), read(), copy()) throws.
     free(buffer) {
-        const size = this.#buffers.get(buffer);
-        if (size !== undefined) {
-            this.#buffers.delete(buffer);
-            untrackBytes(this.#resource, size);
-            buffer.destroy();
-        }
+        this.#buffers.free(buffer);
     }
 
     // Writes host values of a dtype (its typed array) into a buffer, in the type the device
@@ -129,6 +121,7 @@ export class WebGpuDevice {
     // later, so work queued but not yet sent is sent first.
     write(buffer, values, dtype) {
         this.#requireAlive();
+        this.#buffers.requireLive(buffer);
         if (values.length === 0) {
             return;
         }
@@ -143,6 +136,7 @@ export class WebGpuDevice {
     // array, after the next submit().
     read(buffer, dtype, count) {
         this.#requireAlive();
+        this.#buffers.requireLive(buffer);
         return this.#reads.start(buffer, dtype, count);
     }
 
@@ -150,6 +144,7 @@ export class WebGpuDevice {
     // from `targetOffset` on; with offsets, all three are multiples of 4.
     copy(source, target, byteLength, sourceOffset = 0, targetOffset = 0) {
         this.#requireAlive();
+        this.#buffers.requireLive(source, target);
         this.#commands.endPass();
         this.#scopes.open();
         this.#commands.encoder().copyBufferToBuffer(source, sourceOffset, target, targetOffset, sourceOffset + targetOffset === 0 ? paddedSize(byteLength) : byteLength);
@@ -186,8 +181,9 @@ export class WebGpuDevice {
     }
 
     /**
-     * Sends the queued work. Resolves when the device has run it and every queued read has
-     * its values; rejects with the first error the device reported for the work.
+     * Sends the queued work. Resolves when the device has checked it and every queued read has
+     * its values; rejects with the first error the device reported for the work. Without a read,
+     * that is before the GPU has run the work: only a read waits for it.
      */
     async submit() {
         this.#requireAlive();
@@ -203,11 +199,22 @@ export class WebGpuDevice {
         }
     }
 
+    /**
+     * Gives up the work recorded since the last submit, unsent, after a failure in the middle of
+     * it (`reason`, which its queued reads reject with): what it reported so far is dropped with
+     * it, so that the next work on the device starts clean and gets only its own errors.
+     */
+    abandon(reason = new Error(`Work on resource "${this.#resource}" was given up before it was sent.`)) {
+        this.#commands.discard();
+        this.#reads.abandon(reason);
+        if (this.alive) {
+            this.#scopes.close().catch(() => {});
+        }
+    }
+
     destroy() {
         this.#destroyed = true;
-        for (const buffer of [...this.#buffers.keys()]) {
-            this.free(buffer);
-        }
+        this.#buffers.freeAll();
         this.#reads.clear(new ResourceLostError(this.#resource, "it was removed"));
         this.#pipelines.clear();
         this.pixels.clear();

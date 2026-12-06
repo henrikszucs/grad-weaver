@@ -14,8 +14,10 @@ import { DEVICE } from "../../compiler/placement.js";
  * - order:         the units in the order in which they run; sides: where each runs (sides.js)
  * - deviceAssigns: the assignments on the device, { variable, index, staging }
  * - rootOf(index): the value whose memory a value shares (see lastUses() in memory.js)
+ * - kept:          the fetches that stay on the device, copied at the end of the step: a
+ *                  variable's read among them keeps the variable's buffer as it was until then
  */
-export function inPlaceAssigns(program, order, sides, deviceAssigns, rootOf) {
+export function inPlaceAssigns(program, order, sides, deviceAssigns, rootOf, kept) {
     const { values } = program;
     const assigned = deviceAssigns.map(({ index }) => index);
     // Reads of variables that another assignment copies aside at the end of the step (a swap),
@@ -37,7 +39,7 @@ export function inPlaceAssigns(program, order, sides, deviceAssigns, rootOf) {
         // it element by element.
         const read = values.findIndex((value) => value.kind === "variable" && value.name === variable);
         const late = order.some((other, at) => other.inputs.includes(read) && (at > position || other.passthrough));
-        if (read >= 0 && (late || copied.has(read))) {
+        if (read >= 0 && (late || copied.has(read) || kept.has(read))) {
             continue;
         }
         result.push({ variable, index, unit, read });

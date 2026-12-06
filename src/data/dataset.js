@@ -7,9 +7,9 @@
 // on the GPU resource that holds them all, or on the host (stack.js).
 
 import { Random, requireSeed } from "../core/random.js";
-import { Tensor } from "../core/tensor/index.js";
 import { cacheLimits, SampleCache } from "./cache.js";
-import { describe, disposeSample, tensorList, unpin } from "./sample.js";
+import { requireOptions } from "../core/options.js";
+import { describe, disposeSample, sampleOf, unpin } from "./sample.js";
 import { stackAll } from "./stack.js";
 
 // For the model: an async iterator over the batches of one epoch.
@@ -27,7 +27,8 @@ function positiveInteger(value, name) {
 export class Dataset {
     #loader;
     #options;
-    // One entry per definition: { definition, sample, bytes }. `sample` is set while cached.
+    // One entry per definition: { definition, sample, place, bytes, cache }. `sample` is set while
+    // cached, and `cache` is the cache of the dataset the definition belongs to (split() moves it).
     #entries = [];
     // The samples kept, and where (cache.js).
     #cache;
@@ -50,10 +51,8 @@ export class Dataset {
         if (typeof loader !== "function") {
             throw new TypeError("A Dataset needs a loader function: async (definition) => ({ x, y }).");
         }
-        if (options === null || typeof options !== "object") {
-            throw new TypeError("Dataset options must be an object.");
-        }
-        const { seed = 0, cacheMemory = 0, batch = 1, shuffle = false, dropRemainder = false, concurrency = 1 } = options;
+        const { seed = 0, cacheMemory = 0, batch = 1, shuffle = false, dropRemainder = false, concurrency = 1 }
+            = requireOptions(options, ["seed", "cacheMemory", "batch", "shuffle", "dropRemainder", "concurrency"], "Dataset options");
         requireSeed(seed, "Dataset option \"seed\"");
         this.#cache = new SampleCache(cacheLimits(cacheMemory));
         this.#loader = loader;
@@ -78,14 +77,15 @@ export class Dataset {
 
     add(...definitions) {
         for (const definition of definitions) {
-            this.#entries.push({ definition, "sample": null, "bytes": 0, "place": null });
+            this.#entries.push({ definition, "sample": null, "bytes": 0, "place": null, "cache": this.#cache });
         }
     }
 
     /**
      * Moves a random share of the definitions added so far into a new dataset and returns it.
      * The choice follows the seed. The new dataset has the same loader and options, so each
-     * of the two may cache up to `cacheMemory` bytes.
+     * of the two may cache up to `cacheMemory` bytes. A pass that is running goes on over the
+     * definitions it started with; what it keeps of a moved one counts in the new dataset's cache.
      */
     split(ratio) {
         if (!(ratio >= 0 && ratio <= 1)) {
@@ -102,6 +102,7 @@ export class Dataset {
         for (const entry of other.#entries) {
             this.#cache.release(entry.place, entry.bytes);
             other.#cache.keep(entry.place, entry.bytes);
+            entry.cache = other.#cache;
         }
         return other;
     }
@@ -119,7 +120,7 @@ export class Dataset {
     // Stops keeping an entry's sample, which is freed once no batch is built from it.
     #drop(entry) {
         const { sample } = entry;
-        this.#cache.release(entry.place, entry.bytes);
+        entry.cache.release(entry.place, entry.bytes);
         [entry.sample, entry.place, entry.bytes] = [null, null, 0];
         sample.cached = false;
         if (sample.pins === 0) {
@@ -210,38 +211,32 @@ export class Dataset {
         } catch (error) {
             throw new Error(`The dataset loader failed for definition ${describe(entry.definition)}: ${error?.message ?? error}`, { "cause": error });
         }
-        if (raw === null || typeof raw !== "object") {
-            throw new TypeError(`The loader must return { x, y }, but returned ${String(raw)} (definition: ${describe(entry.definition)}).`);
-        }
-        let sample;
-        try {
-            sample = { "x": tensorList(raw.x, "x", entry.definition), "y": tensorList(raw.y, "y", entry.definition), "pins": 1, "cached": false };
-        } catch (error) {
-            // The dataset owns what the loader returned, also when it cannot use it.
-            [raw.x, raw.y].flat().forEach((item) => {
-                if (item instanceof Tensor) {
-                    item.dispose();
-                }
-            });
-            throw error;
-        }
+        const sample = sampleOf(raw, entry.definition);
         if (entry.sample) {
             // Another pass over the dataset loaded and cached this entry in the meantime.
             disposeSample(sample);
             entry.sample.pins++;
             return entry.sample;
         }
+        // The cache of the dataset the entry belongs to: after split(), another one's than this
+        // pass's dataset.
+        const { cache } = entry;
         let kept;
         try {
-            kept = await this.#cache.admit(sample, target);
+            kept = await cache.admit(sample, target);
         } catch (error) {
             disposeSample(sample);
             throw error;
         }
         if (kept.place !== null && entry.sample) {
             // Another pass kept this entry while this one moved its sample.
-            this.#cache.release(kept.place, kept.bytes);
+            cache.release(kept.place, kept.bytes);
         } else if (kept.place !== null) {
+            if (entry.cache !== cache) {
+                // split() moved the entry meanwhile: its bytes count where it is now.
+                cache.release(kept.place, kept.bytes);
+                entry.cache.keep(kept.place, kept.bytes);
+            }
             kept.sample.cached = true;
             [entry.sample, entry.place, entry.bytes] = [kept.sample, kept.place, kept.bytes];
         }

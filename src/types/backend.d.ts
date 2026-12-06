@@ -65,7 +65,16 @@ export namespace backend {
          * Atomics.waitAsync). More than 1 needs SharedArrayBuffer, which
          * Node.js, Deno and Bun have, and a browser only on a page that is cross-origin isolated
          * (Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers); without it,
-         * addResource() rejects.
+         * addResource() rejects. The threads are workers that start on the library's own
+         * module file and load the library there. An application whose bundler has put the
+         * library into the application's own file names the library's file with
+         * `{ threads, workerUrl }`: the URL (a `URL` or its text) of `dist/gradweaver.mjs` of
+         * this version, as the application serves or installs it (in Node.js a `file:` URL;
+         * in a browser it may be relative to the page). Without it, the workers of such an
+         * application load the application's file and run its code again; a resource with
+         * threads that this code adds there is refused, with an error that says so. A worker
+         * that ends by itself ends the resource's threads: its steps then fail with the
+         * reason, until the resource is removed and added again.
          */
         options?: Record<string, unknown>;
     }
@@ -121,6 +130,10 @@ export namespace backend {
      * does no networking itself: the application opens the connection, tells the channel how
      * to send, and hands it every message that arrives.
      * Messages must arrive complete and in order.
+     * A request to the other instance has no time limit: while the connection stays open, a
+     * model's call (`fit`, a step of it) waits for the answer however long it takes. `close()`
+     * is the way out: it ends the channel, and every call that waits rejects with a
+     * `ResourceLostError`.
      */
     export class Channel {
         constructor(options: ChannelOptions);
@@ -149,7 +162,8 @@ export namespace backend {
 
     /**
      * Shortcut that builds a `Channel` for a common connection type: it sets `send`, forwards
-     * incoming messages to `receive`, and closes the channel when the connection ends.
+     * incoming messages to `receive`, and closes the channel when the connection ends or
+     * reports an error (its "close", "exit" and "error" events).
      * The connection may still be opening; messages wait until it is open.
      */
     export function createChannel(source: ChannelSource): Channel;
@@ -307,8 +321,10 @@ export namespace backend {
      * until the channel closes: it adds one as a "remote" resource, and models there compile and
      * run their steps here, with their variables here. Nothing it sends runs as code (graphs are
      * data, ops are found by name), so an op of a model there that is not built in must be defined
-     * here too (`ops.define`) before this is called, or that model is refused. Who may connect,
-     * and with what, is the application's decision.
+     * here too (`ops.define`) before this is called, or that model is refused. But it computes
+     * and allocates what the other instance asks for, without a limit: a graph of a few bytes can
+     * name variables and results of any size. Who may connect, and with what, is the
+     * application's decision.
      */
     export function offerResources(channel: Channel, options: { resources: string[] }): void;
 }

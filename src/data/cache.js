@@ -36,6 +36,19 @@ function deviceOf(sample) {
 // The bytes a sample's tensors take where they are.
 const bytesOfSample = (sample) => tensorsOf(sample).reduce((sum, tensor) => sum + tensor[BYTES], 0);
 
+// Copies of a sample's tensors on `resource` ("host", or a GPU's id): { x, y }. If one cannot be
+// made, those made are freed, after every copy has ended.
+async function copies(sample, resource) {
+    const outcomes = await Promise.allSettled(tensorsOf(sample).map((tensor) => tensor.to(resource)));
+    const failed = outcomes.find((outcome) => outcome.status === "rejected");
+    if (failed) {
+        outcomes.forEach((outcome) => outcome.value?.dispose());
+        throw failed.reason;
+    }
+    const made = outcomes.map((outcome) => outcome.value);
+    return { "x": made.slice(0, sample.x.length), "y": made.slice(sample.x.length) };
+}
+
 export class SampleCache {
     #limits;
     // Bytes kept on the host, and on each GPU device (device -> bytes).
@@ -120,7 +133,7 @@ export class SampleCache {
         }
         let moved;
         try {
-            moved = { "x": await Promise.all(sample.x.map((tensor) => tensor.to(resource))), "y": await Promise.all(sample.y.map((tensor) => tensor.to(resource))) };
+            moved = await copies(sample, resource);
         } catch (error) {
             this.release(device, reserved);
             throw error;
@@ -137,7 +150,7 @@ export class SampleCache {
 
     // A sample with its tensors read back to the host, the GPU's disposed.
     async #toHost(sample) {
-        const back = { "x": await Promise.all(sample.x.map((tensor) => tensor.to("host"))), "y": await Promise.all(sample.y.map((tensor) => tensor.to("host"))) };
+        const back = await copies(sample, "host");
         tensorsOf(sample).forEach((tensor) => tensor.dispose());
         return { ...sample, ...back };
     }

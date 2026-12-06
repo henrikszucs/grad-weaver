@@ -8,8 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
-import { deserializeGraph, serializeGraph } from "../src/core/graph/serialize.js";
-import { CPU, newGraph } from "./helpers.js";
+import { CPU } from "./helpers.js";
 import { exportBytes, waveSamples } from "./models.js";
 
 const { Layer, Input, Dense } = gw.layers;
@@ -275,14 +274,6 @@ test("a model with ops of one's own saves, loads and exports to PyTorch", async 
     composite.model.dispose();
     await gw.backend.removeResource(composite.resource);
     await gw.backend.removeResource(trained.resource);
-});
-
-test("a saved graph with an op this process does not know says to define it", () => {
-    const { graph, ops } = newGraph();
-    ops.softsign(ops.input("x", [2]));
-    const data = serializeGraph(graph);
-    data.nodes = data.nodes.map((node) => (node.op === "softsign" ? { ...node, "op": "notDefinedHere" } : node));
-    assert.throws(() => deserializeGraph(data), /Unknown op "notDefinedHere" \(node \d+\): this process does not know it\. An op of your own or of a plugin is defined with gw\.ops\.define\(\)/);
 });
 
 // Last in this file: the rule applies to every model compiled afterwards in this process.

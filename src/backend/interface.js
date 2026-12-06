@@ -22,25 +22,28 @@ export const INTERFACE_VERSION = 1;
 //   runs return Promises (a GPU; "remote").
 // - features: a Set of the optional features kernels may require (such as "shader-f16"); dtypes:
 //   the dtypes it calculates in itself (undefined: every one); threads: a CPU's computing threads.
-// - alive and reason: false once it was removed or lost, and why; destroy() frees everything.
+// - alive: false once it was removed or lost; destroy() frees everything.
 // - allocate(bytes) gives a buffer, counted in gw.memory(), or throws OutOfMemoryError;
-//   free(buffer); byteLength(dtype, count): the bytes `count` values of `dtype` take there; on a
-//   device with memory of its own, allocatedBytes(buffer): what a buffer really takes (a
-//   dataset's cache counts it).
-// - canStore(dtype): false for a dtype it cannot hold exactly; placement puts work in it on the
-//   host (core/compiler/placement.js).
+//   free(buffer).
 //
 // A device of host memory also has arrayOf(buffer, type, length), the typed array over a buffer,
 // and `asynchronous`, true where a step's run returns a Promise (threads on a page's main thread).
+// It holds every dtype, in the dtype's host array, so it has none of what follows.
 // One whose memory is a single region that can grow ("wasm") adds contains(array), whether an
 // array is in it; `generation`, raised each time it grows (arrays over it are made again); and
 // holdsVariables, which keeps a model's variables in it.
 //
-// A device with memory of its own also has write(buffer, data, dtype), copy(from, to, bytes,
+// A device with memory of its own also has `reason`, why it is not alive; byteLength(dtype,
+// count), the bytes `count` values of `dtype` take there; allocatedBytes(buffer), what a buffer
+// really takes (a dataset's cache counts it); canStore(dtype), false for a dtype it cannot hold
+// exactly, whose work placement puts on the host (core/compiler/placement.js); and
+// write(buffer, data, dtype), copy(from, to, bytes,
 // fromOffset, toOffset) (offsets in bytes, of whole values; 0 by default),
 // read(buffer, dtype, count), which resolves to the values once the work recorded so far has run,
-// submit(), which sends that work and resolves when it is done, and maxBindings, the buffers one
-// kernel may take (fused groups are split to it). Optional: storageDType(dtype), the dtype its
+// submit(), which sends that work and resolves once it is checked for errors and every read has
+// its values (without a read, that can be before the device has run it), and maxBindings, the
+// buffers one kernel may take (fused groups are split to it). Optional: abandon(reason), which
+// gives up unsent the work recorded since the last submit; storageDType(dtype), the dtype its
 // buffers hold a dtype's values in; compiled(), which resolves once the kernels' code made so far
 // is compiled; inPlace: false where a kernel cannot write the memory it reads (WebGL), so
 // that assignments are not made in place (core/runtime/executable/in-place.js); where its

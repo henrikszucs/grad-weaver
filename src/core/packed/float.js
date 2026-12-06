@@ -8,8 +8,9 @@ import { roundHalfEven } from "./integer.js";
  * subnormal numbers.
  * - ieee true:  the highest exponent is reserved for infinity and NaN.
  * - ieee false: every pattern is a number (as in FP4 E2M1), so the range is twice as large.
- * Ties round to the even mantissa. A format without mantissa bits has no even neighbour; its
- * ties round away from zero, as IEEE 754 prescribes for one digit of precision.
+ * Ties round to the even mantissa. A format without mantissa bits has no even neighbour: a tie
+ * between two of its powers of two rounds away from zero, and the tie between zero and its
+ * smallest number rounds to zero.
  */
 export function floatCodec({ exponentBits, mantissaBits, ieee }) {
     const topExponent = 2 ** exponentBits - 1;

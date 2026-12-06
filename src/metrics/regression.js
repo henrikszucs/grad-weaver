@@ -1,6 +1,8 @@
 // The metrics of how far predicted values are from their targets: the peak signal-to-noise
-// ratio (PSNR) of images and other signals, and the mean absolute error.
+// ratio (PSNR) of images and other signals, and the mean absolute error. Both calculate in
+// floats: in an integer dtype (an output of uint8 pixels) a difference would wrap.
 
+import { real } from "../ops/definitions/rules.js";
 import { Metric, valuesIn } from "./metric.js";
 
 /**
@@ -9,6 +11,8 @@ import { Metric, valuesIn } from "./metric.js";
  */
 export class PSNR extends Metric {
     static typeName = "psnr";
+    static className = "PSNR";
+    static options = ["maxValue"];
 
     /**
      * @param options the metric options, and
@@ -17,7 +21,7 @@ export class PSNR extends Metric {
     constructor(options = {}) {
         super(options);
         this.maxValue = options.maxValue ?? 1;
-        if (!(this.maxValue > 0)) {
+        if (typeof this.maxValue !== "number" || !(this.maxValue > 0) || !Number.isFinite(this.maxValue)) {
             throw new TypeError(`Metric "${this.name}": "maxValue" must be a positive number.`);
         }
     }
@@ -28,7 +32,7 @@ export class PSNR extends Metric {
     }
 
     update(yTrue, yPred, ops) {
-        const difference = ops.cast(ops.sub(yPred, yTrue), "float64");
+        const difference = ops.sub(ops.cast(yPred, "float64"), ops.cast(yTrue, "float64"));
         const squaredError = ops.reduceSum(ops.mul(difference, difference));
         const values = valuesIn(ops, yPred);
         ops.assign(this.squaredError, ops.add(ops.read(this.squaredError), squaredError));
@@ -47,6 +51,8 @@ export class PSNR extends Metric {
  */
 export class MeanAbsoluteError extends Metric {
     static typeName = "meanAbsoluteError";
+    static className = "MeanAbsoluteError";
+    static options = [];
 
     build() {
         this.total = this.addVariable("total", []);
@@ -54,7 +60,9 @@ export class MeanAbsoluteError extends Metric {
     }
 
     update(yTrue, yPred, ops) {
-        const errors = ops.reduceSum(ops.abs(ops.sub(yPred, yTrue)));
+        // In the output's dtype if it is a float, so that a GPU sums the batch; float32 otherwise.
+        const inFloats = (value) => (value.dtype === real(value.dtype) ? value : ops.cast(value, real(value.dtype)));
+        const errors = ops.reduceSum(ops.abs(ops.sub(inFloats(yPred), inFloats(yTrue))));
         ops.assign(this.total, ops.add(ops.read(this.total), ops.cast(errors, "float64")));
         ops.assign(this.count, ops.add(ops.read(this.count), valuesIn(ops, yPred)));
     }

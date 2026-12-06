@@ -5,7 +5,7 @@
 
 ## Goal
 
-A `Dataset` keeps loaded samples up to `cacheMemory` bytes, where the loader put them, counted by their elements and their dtype's bits ([the plan of tensors on a resource](done/2026-12-03-tensors-on-resources.md), step 2). Two things are missing: the count is not what a place really allocates (a GPU holds an int8 in 32 bits, WebGL 1 a float32 in a 16-byte texel), and a loader that makes host tensors, as most do, never has its samples kept on the GPU, so every epoch uploads every batch again.
+A `Dataset` keeps loaded samples up to `cacheMemory` bytes, where the loader put them, counted by their elements and their dtype's bits ([the plan of tensors on a resource](2026-12-03-tensors-on-resources.md), step 2). Two things are missing: the count is not what a place really allocates (a GPU holds an int8 in 32 bits, WebGL 1 a float32 in a 16-byte texel), and a loader that makes host tensors, as most do, never has its samples kept on the GPU, so every epoch uploads every batch again.
 
 ```js
 const dataset = new gw.data.Dataset(loader, { "batch": 64, "cacheMemory": { "host": "512MB", "gpu": "2GB" } });

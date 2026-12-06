@@ -1,7 +1,9 @@
 // Starting the worker threads of a CPU device's pool (pool.js), and what the runtime allows: shared
 // memory and workers at all, and whether the calling thread may block in Atomics.wait while the
-// workers compute, or must wait for them asynchronously (a browser page's main thread).
+// workers compute, or must wait for them asynchronously (a browser page's main thread). Also the
+// `workerUrl` option: the module the workers start on.
 
+import { VERSION } from "../../../version.js";
 import { isNode, NODE_MARK, WEB_NAME, workerModule } from "./worker.js";
 
 // True if this thread may block in Atomics.wait. (A mismatched value returns at once where waiting
@@ -51,34 +53,127 @@ export function whyNoThreads() {
 }
 
 /**
- * Starts a worker on the module at `url` (pool.js, or the bundle it is in) and resolves once it
- * serves `control`, as thread `index` (the calling thread is 0): { post(message), hold(keep),
- * end() }. hold(true) keeps a Node.js process alive while the calling thread waits for the worker
- * asynchronously (which on its own does not); an idle worker does not.
+ * The module the workers of a pool start on, from the `workerUrl` option of a "js" or "wasm"
+ * resource: a URL or the text of one, of the library's own file (dist/gradweaver.mjs); `fallback`
+ * (the module that holds the pool) where it is not given. In a browser it may be relative to the
+ * page; in Node.js it is a file: URL. Throws a TypeError for anything else.
+ */
+export function workerUrlOf(given, backend, fallback) {
+    if (given === undefined) {
+        return fallback;
+    }
+    const invalid = (why) => new TypeError(`The "workerUrl" option of the "${backend}" backend must be the URL of the library's own file (a URL, or its text; dist/gradweaver.mjs), ${why}.`);
+    if (!(given instanceof URL) && (typeof given !== "string" || given === "")) {
+        throw invalid(`not ${typeof given === "string" ? "\"\"" : String(given)}`);
+    }
+    let url;
+    try {
+        url = given instanceof URL ? given : new URL(given, isNode ? undefined : globalThis.location?.href);
+    } catch {
+        throw invalid(`but "${given}" is not a URL${isNode ? " (in Node.js, a file: URL, as new URL(\"./gradweaver.mjs\", import.meta.url) or url.pathToFileURL(path) give)" : ""}`);
+    }
+    if (isNode && url.protocol !== "file:") {
+        throw invalid(`in Node.js a file: URL (as url.pathToFileURL(path) gives), not "${given}"`);
+    }
+    return url;
+}
+
+// How long a worker may take to start (to load the library and answer), in milliseconds: a
+// module that is not the library never answers. Generous, because a busy machine takes long to
+// load the unbundled sources into several workers (30 seconds were too few beside a full test
+// run).
+const START_TIMEOUT = 300000;
+
+// Resolves with the worker's answer to `first` once `receive(handler)` hears it, and rejects
+// where it ends first (`died(handler)`), answers as another version, or does not answer in time.
+function started(receive, died, url) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`A thread of the CPU backend did not start within ${START_TIMEOUT / 1000} seconds on ${url}: is that the library's own file (the "workerUrl" option)?`)), START_TIMEOUT);
+        const settle = (finish, value) => {
+            globalThis.clearTimeout(timer);
+            finish(value);
+        };
+        died((reason) => settle(reject, new Error(`A thread of the CPU backend did not start on ${url}: ${reason}`)));
+        receive((message) => {
+            if (message?.ready === VERSION) {
+                settle(resolve);
+            } else {
+                settle(reject, new Error(`A thread of the CPU backend started on ${url}, which is ${message?.ready === undefined ? "not GradWeaver" : `GradWeaver ${message.ready}`}, not GradWeaver ${VERSION} as this is (the "workerUrl" option must name this library's own file).`));
+            }
+        });
+    });
+}
+
+/**
+ * Starts a worker on the module at `url` (pool.js, the bundle it is in, or the `workerUrl`
+ * option's) and resolves once it serves `control`, as thread `index` (the calling thread is 0): {
+ * post(message), hold(keep), end(), watch(onDeath) }. hold(true) keeps a Node.js process alive
+ * while the calling thread waits for the worker asynchronously (which on its own does not); an
+ * idle worker does not. watch() has `onDeath(reason)` called once if the worker ends by itself
+ * (it exits, or an error of its own ends it), at once if it already has; end() is not a death.
  */
 export async function spawn(url, control, index) {
+    let ended = false;
+    let death = null;
+    let onDeath = null;
+    const listeners = [];
+    const die = (reason) => {
+        if (!ended && death === null) {
+            death = String(reason);
+            listeners.forEach((listener) => listener(death));
+            onDeath?.(death);
+        }
+    };
+    const watch = (handler) => {
+        onDeath = handler;
+        if (death !== null) {
+            handler(death);
+        }
+    };
+    const died = (listener) => listeners.push(listener);
+    let handle;
+    let first;
     if (isNode) {
         const { Worker } = await import(/* webpackIgnore: true */ /* @vite-ignore */ workerModule());
         // No command-line options: those of the main thread (--input-type with -e, say) can keep
-        // a worker from starting, and a worker loads only plain JavaScript.
-        const worker = new Worker(url, { "env": { ...process.env, [NODE_MARK]: "1" }, "execArgv": [] });
-        await new Promise((resolve, reject) => {
-            worker.once("message", resolve);
-            worker.once("error", reject);
-            worker.postMessage({ control, index });
-        });
-        worker.unref();
-        return {
+        // a worker from starting, and a worker loads only plain JavaScript. The mark is in the
+        // worker's own data, not its environment, which processes it starts would inherit.
+        const worker = new Worker(url, { "workerData": { [NODE_MARK]: true }, "execArgv": [] });
+        worker.on("error", (error) => die(error?.message ?? error));
+        worker.on("exit", (code) => die(`it exited (code ${code})`));
+        first = started((handler) => worker.once("message", handler), died, url);
+        worker.postMessage({ control, index });
+        handle = {
             "post": (message) => worker.postMessage(message),
             "hold": (keep) => (keep ? worker.ref() : worker.unref()),
-            "end": () => worker.terminate()
+            "end": () => {
+                ended = true;
+                return worker.terminate();
+            },
+            watch
+        };
+        first.then(() => worker.unref(), () => {});
+    } else {
+        const worker = new Worker(url, { "type": "module", "name": WEB_NAME });
+        worker.addEventListener("error", (event) => die(event.message ?? "an error ended it"));
+        worker.addEventListener("messageerror", () => die("a message to it could not be read"));
+        first = started((handler) => worker.addEventListener("message", (event) => handler(event.data), { "once": true }), died, url);
+        worker.postMessage({ control, index });
+        handle = {
+            "post": (message) => worker.postMessage(message),
+            "hold": () => {},
+            "end": () => {
+                ended = true;
+                worker.terminate();
+            },
+            watch
         };
     }
-    const worker = new Worker(url, { "type": "module", "name": WEB_NAME });
-    await new Promise((resolve, reject) => {
-        worker.addEventListener("message", resolve, { "once": true });
-        worker.addEventListener("error", (event) => reject(new Error(`A thread of the CPU backend did not start: ${event.message}`)), { "once": true });
-        worker.postMessage({ control, index });
-    });
-    return { "post": (message) => worker.postMessage(message), "hold": () => {}, "end": () => worker.terminate() };
+    try {
+        await first;
+    } catch (error) {
+        handle.end();
+        throw error;
+    }
+    return handle;
 }

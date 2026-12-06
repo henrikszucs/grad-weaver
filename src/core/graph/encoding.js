@@ -67,9 +67,14 @@ export function encodeAttribute(value, attrs, op) {
 }
 
 export function decodeAttribute(value, spec, attrs) {
+    if (value === null) {
+        // An optional attribute that was not set, of any type: resolveAttributes() decides
+        // whether the op allows that.
+        return null;
+    }
     if (spec.type === "values") {
         if (typeof value?.bytes !== "string") {
-            throw new TypeError("The values of a constant must be stored as { bytes }.");
+            throw new TypeError("An attribute's values (a typed array, as a constant's) must be stored as { bytes }.");
         }
         const bytes = textToBytes(value.bytes);
         if (value.array !== undefined) {

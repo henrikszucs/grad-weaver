@@ -1,7 +1,8 @@
 // Removes every file that is not committed to git, so that the repository is as a fresh clone
 // left it: node_modules/, package-lock.json, the downloaded datasets, the Python environments
 // (.venvs/), and files of your own that git does not track yet. Committed files stay, also when
-// they have changes.
+// they have changes, and so does a folder that is a git repository of its own, also one inside
+// an untracked folder (what else that folder holds is removed).
 //
 //   npm run uninstall                  lists what it would remove, then asks
 //   npm run uninstall -- --yes         removes it without asking
@@ -58,21 +59,28 @@ const inAnother = (entry) => all.some((other) => other !== entry && other.endsWi
 const ignored = ignoredFound.filter((entry) => !inAnother(entry));
 const others = othersFound.filter((entry) => !inAnother(entry));
 
-// A folder with a .git of its own is another repository, which git here does not look into;
-// it is kept.
-async function isRepository(entry) {
-    return entry.endsWith("/") && (await lstat(path.join(ROOT, entry, ".git")).then(() => true, () => false));
-}
-
-// The size of a file, or of a folder with everything in it. Links are counted, not followed.
-async function sizeOf(target) {
+// What to remove of an untracked path, and its size: { size, remove: [{ entry, size }], kept }.
+// A folder with a .git of its own is another repository, which git here does not look into: it
+// is kept, wherever it is inside an untracked folder, and then the folder around it is not
+// removed as one entry but by what else it holds. Links are counted, not followed (the path is
+// looked at without the "/" that git ends a folder with, which would follow a link to a folder).
+async function survey(relative) {
+    const target = path.join(ROOT, relative);
     const info = await lstat(target);
     if (!info.isDirectory()) {
-        return info.size;
+        return { "size": info.size, "remove": [{ "entry": relative, "size": info.size }], "kept": [] };
     }
-    const entries = await readdir(target);
-    const sizes = await Promise.all(entries.map((name) => sizeOf(path.join(target, name))));
-    return sizes.reduce((a, b) => a + b, 0);
+    if (await lstat(path.join(target, ".git")).then(() => true, () => false)) {
+        return { "size": 0, "remove": [], "kept": [`${relative}/`] };
+    }
+    const inside = { "size": 0, "remove": [], "kept": [] };
+    for (const name of await readdir(target)) {
+        const part = await survey(`${relative}/${name}`);
+        inside.size += part.size;
+        inside.remove.push(...part.remove);
+        inside.kept.push(...part.kept);
+    }
+    return inside.kept.length > 0 ? inside : { ...inside, "remove": [{ "entry": `${relative}/`, "size": inside.size }] };
 }
 
 const sizeText = (bytes) => {
@@ -89,14 +97,14 @@ let total = 0;
 for (const [title, entries] of groups) {
     const listed = [];
     for (const entry of entries) {
-        if (await isRepository(entry)) {
-            kept.push(entry);
-            continue;
+        // A path that cannot be looked at is left to the removal, which says what is wrong with it.
+        const found = await survey(entry.endsWith("/") ? entry.slice(0, -1) : entry).catch(() => ({ "remove": [{ entry, "size": 0 }], "kept": [] }));
+        kept.push(...found.kept);
+        for (const part of found.remove) {
+            listed.push(`  ${part.entry.padEnd(40)} ${sizeText(part.size)}`);
+            remove.push(part.entry);
+            total += part.size;
         }
-        const size = await sizeOf(path.join(ROOT, entry)).catch(() => 0);
-        listed.push(`  ${entry.padEnd(40)} ${sizeText(size)}`);
-        remove.push(entry);
-        total += size;
     }
     if (listed.length > 0) {
         console.log(`${title}\n${listed.join("\n")}`);

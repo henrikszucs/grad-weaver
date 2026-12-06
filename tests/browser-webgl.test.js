@@ -5,5 +5,5 @@
 
 import { pageTest } from "./browser-pages.js";
 
-pageTest("webgl", { "label": "GPU" });
+pageTest("webgl", { "label": "GPU", "optional": true });
 pageTest("webgl", { "label": "SwiftShader", "args": ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

@@ -1,9 +1,8 @@
 // Public entry point. The API is declared in index.d.ts: one object, `gw`, the default export,
 // whose namespaces are named exports too (`import gw from "gradweaver"`, `import { layers } from
 // "gradweaver"` and `require("gradweaver")` all work). What is declared but not implemented yet
-// throws an error that says so: compile options other than "kernels", "fusion", "rewrites" and
-// "fallback", a fallback to a resource that is not "js", and the "device" option of a "webgpu"
-// resource.
+// throws an error that says so: the compile option "precision", a fallback to a resource that is
+// not "js", and a fallback for a model on another instance's resource.
 
 import * as activationRegistry from "./activations/index.js";
 import { interfaceVersion, registerKernel } from "./backend/plugins.js";

@@ -52,6 +52,8 @@ export class WebGlDevice {
     #reads;
     #state;
     #copies;
+    // Stops listening for the context's loss.
+    #unlisten;
 
     // `drawBuffers`: the most outputs a draw writes, at most what the context can; `texels`: what
     // a texel holds, "words" on WebGL 2, "floats" or "bytes" on WebGL 1 (textures.js).
@@ -70,11 +72,9 @@ export class WebGlDevice {
         this.#draws = new Draws(gl, version, extensions.WEBGL_draw_buffers ?? null);
         this.#state = new ContextState(gl, version, extensions, !context.own);
         this.#copies = new Copies(this.target, (source, inputs, label) => this.program(source, inputs, label), (...draw) => this.draw(...draw));
-        this.pixels = new Pixels(gl, this.target, context.canvas ?? null, { "program": (...made) => this.program(...made), "draw": (...draw) => this.draw(...draw), "uploads": () => this.#state.uploads() });
-        this.bufferCopies = version === 2 ? new BufferCopies(gl, this.#state) : null;
-        onContextLost(context, () => {
-            this.#lost = this.#destroyed ? null : "the WebGL context was lost";
-        });
+        this.pixels = new Pixels(gl, this.target, context.canvas ?? null, { "program": (...made) => this.program(...made), "draw": (...draw) => this.draw(...draw), "uploads": () => this.#state.uploads(), "requireAlive": () => this.#requireAlive() });
+        this.bufferCopies = version === 2 ? new BufferCopies(gl, this.#state, () => this.#requireAlive()) : null;
+        this.#unlisten = onContextLost(context, () => (this.#lost = "the WebGL context was lost"));
     }
 
     // False once the resource was removed or the context was lost.
@@ -194,10 +194,16 @@ export class WebGlDevice {
 
     /**
      * Sends the work drawn so far. Resolves when every read asked for has its values; rejects
-     * with an error the context reported for the work, or ResourceLostError.
+     * with an error the context reported for the work, or ResourceLostError, and the reads asked
+     * for reject with the same error.
      */
     async submit() {
-        this.#requireAlive();
+        try {
+            this.#requireAlive();
+        } catch (error) {
+            this.#reads.fail(error);
+            throw error;
+        }
         const gl = this.#gl;
         gl.flush();
         const status = gl.getError();
@@ -210,11 +216,7 @@ export class WebGlDevice {
             this.#reads.fail(failure);
             throw failure;
         }
-        try {
-            await this.#reads.finish(() => this.alive);
-        } catch (error) {
-            throw this.alive ? error : new ResourceLostError(this.#resource, this.#lost ?? "it was removed");
-        }
+        await this.#reads.finish(() => this.alive, () => this.#lostError());
     }
 
     destroy() {
@@ -222,10 +224,9 @@ export class WebGlDevice {
             return;
         }
         this.#destroyed = true;
-        for (const buffer of [...this.#buffers.keys()]) {
-            this.free(buffer);
-        }
-        this.#reads.clear();
+        this.#unlisten();
+        [...this.#buffers.keys()].forEach((buffer) => this.free(buffer));
+        this.#reads.clear(this.#lostError());
         this.#programs.clear();
         this.#draws.clear();
         this.#copies.clear();
@@ -237,11 +238,13 @@ export class WebGlDevice {
     }
 
     #requireAlive() {
-        if (this.#destroyed) {
-            throw new ResourceLostError(this.#resource, "it was removed");
+        if (!this.alive) {
+            throw this.#lostError();
         }
-        if (this.#lost !== null || this.#gl.isContextLost()) {
-            throw new ResourceLostError(this.#resource, this.#lost ?? "the WebGL context was lost");
-        }
+    }
+
+    // The error of a device that was removed, or whose context was lost.
+    #lostError() {
+        return new ResourceLostError(this.#resource, this.#destroyed ? "it was removed" : (this.#lost ?? "the WebGL context was lost"));
     }
 }

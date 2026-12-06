@@ -21,32 +21,37 @@ const PIXEL_BYTE = [
 // A number as a WGSL float literal.
 const real = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
 
-// The lines that give `value` with nearest: the source pixel under the centre of target pixel
-// (tx, ty), its index in whole numbers (core/tensor/resize.js nearestIndex()), or 0 outside the
-// image ("contain").
-function nearestLines({ width, height }, { width: targetWidth, height: targetHeight, padded, scales }) {
-    const axis = (t, target, source, [a, b]) => `pixelFloorDivide((2i * i32(${t}) + (${1 - target}i)) * ${a}i + ${source * b}i, ${2 * b}i)`;
-    const lines = [
-        `    let ix = ${axis("tx", targetWidth, width, scales[0])};`,
-        `    let iy = ${axis("ty", targetHeight, height, scales[1])};`
-    ];
-    if (!padded) {
-        return [...lines, `    var value = tap(clamp(ix, 0i, ${width - 1}i), clamp(iy, 0i, ${height - 1}i), c);`];
-    }
+// `lines`, which set `value`, after its declaration as 0; for "contain", only where target pixel
+// (tx, ty) is inside the image: its column and its row are among those whose centres are
+// (resize.inside, whole numbers, as the host decides: core/tensor/resize.js insideRange()).
+function padded({ padded: contained, inside }, lines) {
+    const outside = `tx < ${inside[0][0]}u || tx > ${inside[0][1]}u || ty < ${inside[1][0]}u || ty > ${inside[1][1]}u`;
     return [
-        ...lines,
         "    var value = 0.0;",
-        `    if (ix >= 0i && ix < ${width}i && iy >= 0i && iy < ${height}i) {`,
-        "        value = tap(ix, iy, c);",
-        "    }"
+        ...(contained ? [`    if (!(${outside})) {`, ...lines.map((line) => `        ${line}`), "    }"] : lines.map((line) => `    ${line}`))
     ];
+}
+
+// The lines that give `value` with nearest: the source pixel under the centre of target pixel
+// (tx, ty), its index in whole numbers (core/tensor/resize.js nearestIndex()).
+function nearestLines({ width, height }, resize) {
+    const { "width": targetWidth, "height": targetHeight, scales } = resize;
+    const axis = (t, target, source, [a, b]) => `pixelFloorDivide((2i * i32(${t}) + (${1 - target}i)) * ${a}i + ${source * b}i, ${2 * b}i)`;
+    return padded(resize, [
+        `let ix = ${axis("tx", targetWidth, width, scales[0])};`,
+        `let iy = ${axis("ty", targetHeight, height, scales[1])};`,
+        `value = tap(clamp(ix, 0i, ${width - 1}i), clamp(iy, 0i, ${height - 1}i), c);`
+    ]);
 }
 
 // The lines that give `value` with area: the mean of the source pixels that the square of target
 // pixel (tx, ty) covers, clipped to the image, each weighted by the part covered, in the order the
-// host adds them (core/tensor/resize.js sampleArea()); 0 where its centre is outside ("contain").
-function areaLines({ width, height }, { sx, sy, x0, y0, padded }) {
-    const sum = [
+// host adds them (core/tensor/resize.js sampleArea()).
+function areaLines({ width, height }, resize) {
+    const { sx, sy, x0, y0 } = resize;
+    return padded(resize, [
+        `let areaLeft = f32(tx) * ${real(sx)} + ${real(x0)};`,
+        `let areaTop = f32(ty) * ${real(sy)} + ${real(y0)};`,
         "let areaLow = max(areaTop, 0.0);",
         `let areaHigh = min(areaTop + ${real(sy)}, ${real(height)});`,
         "let areaFirst = max(areaLeft, 0.0);",
@@ -72,15 +77,7 @@ function areaLines({ width, height }, { sx, sy, x0, y0, padded }) {
         "    }",
         "}",
         "value = areaSum / areaCovered;"
-    ];
-    const [centreX, centreY] = [`areaLeft + ${real(sx / 2)}`, `areaTop + ${real(sy / 2)}`];
-    const outside = `${centreX} < 0.0 || ${centreX} >= ${real(width)} || ${centreY} < 0.0 || ${centreY} >= ${real(height)}`;
-    return [
-        `    let areaLeft = f32(tx) * ${real(sx)} + ${real(x0)};`,
-        `    let areaTop = f32(ty) * ${real(sy)} + ${real(y0)};`,
-        "    var value = 0.0;",
-        ...(padded ? [`    if (!(${outside})) {`, ...sum.map((line) => `        ${line}`), "    }"] : sum.map((line) => `    ${line}`))
-    ];
+    ]);
 }
 
 // The lines that give `value`, channel c of target pixel (tx, ty), resized as `resize` says
@@ -88,8 +85,8 @@ function areaLines({ width, height }, { sx, sy, x0, y0, padded }) {
 // them), or the one under the centre (nearest), or the mean of those its square covers (area), or
 // 0 outside the image ("contain").
 function sampleLines({ width, height }, resize) {
-    const { sx, sy, bx, by, padded } = resize;
-    if (sx === 1 && sy === 1 && bx === 0 && by === 0 && !padded && resize.width === width && resize.height === height) {
+    const { sx, sy, bx, by } = resize;
+    if (sx === 1 && sy === 1 && bx === 0 && by === 0 && !resize.padded && resize.width === width && resize.height === height) {
         return ["    var value = tap(i32(tx), i32(ty), c);"];
     }
     if (resize.interpolation === "nearest") {
@@ -98,7 +95,9 @@ function sampleLines({ width, height }, resize) {
     if (resize.interpolation === "area") {
         return areaLines({ width, height }, resize);
     }
-    const interpolate = [
+    return padded(resize, [
+        `let px = f32(tx) * ${real(sx)} + ${real(bx)};`,
+        `let py = f32(ty) * ${real(sy)} + ${real(by)};`,
         "let xa = floor(px);",
         "let ya = floor(py);",
         `let x1 = clamp(i32(xa), 0i, ${width - 1}i);`,
@@ -106,14 +105,7 @@ function sampleLines({ width, height }, resize) {
         `let y1 = clamp(i32(ya), 0i, ${height - 1}i);`,
         `let y2 = clamp(i32(ya) + 1i, 0i, ${height - 1}i);`,
         "value = pixelLerp(pixelLerp(tap(x1, y1, c), tap(x2, y1, c), px - xa), pixelLerp(tap(x1, y2, c), tap(x2, y2, c), px - xa), py - ya);"
-    ];
-    const outside = `px < -0.5 || px >= ${real(width - 0.5)} || py < -0.5 || py >= ${real(height - 0.5)}`;
-    return [
-        `    let px = f32(tx) * ${real(sx)} + ${real(bx)};`,
-        `    let py = f32(ty) * ${real(sy)} + ${real(by)};`,
-        "    var value = 0.0;",
-        ...(padded ? [`    if (!(${outside})) {`, ...interpolate.map((line) => `        ${line}`), "    }"] : interpolate.map((line) => `    ${line}`))
-    ];
+    ]);
 }
 
 /**

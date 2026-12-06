@@ -3,6 +3,7 @@
 // evaluation or a prediction uses.
 
 import { Dataset } from "../data/dataset.js";
+import { requireOptions } from "../core/options.js";
 
 export function requireObject(value, what) {
     if (value === null || typeof value !== "object") {
@@ -29,7 +30,7 @@ export function requireResourceId(resourceId, method, note) {
 // options.weights of evaluate() and predict() (named by `what`): "declared", the default, or
 // "master".
 export function weightsOf(options, what) {
-    const { weights = "declared" } = requireObject(options, `The options of ${what}`);
+    const { weights = "declared" } = requireOptions(options, ["weights"], `The options of ${what}`);
     if (weights !== "declared" && weights !== "master") {
         throw new TypeError(`${what}: "weights" must be "declared" or "master".`);
     }

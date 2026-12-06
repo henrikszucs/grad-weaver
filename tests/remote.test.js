@@ -7,10 +7,11 @@
 // protocol, a closed connection, messages that are not messages; and the channels themselves.
 
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
 import gw from "../src/index.js";
-import { encodeMessage } from "../src/backend/remote/messages.js";
+import { decodeMessage, encodeMessage } from "../src/backend/remote/messages.js";
 import { CPU } from "./helpers.js";
 import { arrayDataset, exportBytes, waveSamples } from "./models.js";
 
@@ -230,4 +231,94 @@ test("channels: one message after the other, messages held until a WebSocket ope
     assert.throws(() => new Channel({}), /needs \{ send\(bytes\) \}/);
     assert.throws(() => gw.backend.createChannel({}), /needs a WebSocket, a Worker or a MessagePort/);
     await gw.backend.removeResource(resource);
+});
+
+// A peer on a loopback channel whose answers `rewrite(header)` may replace (a header, or
+// undefined to leave one as it is): { resource, offered, thrown }, where `thrown` collects what
+// the trainer's receive() threw into the application.
+async function peerAnswering(rewrite) {
+    const thrown = [];
+    const ends = [];
+    ends.push(new Channel({ "send": (bytes) => setImmediate(() => ends[1].receive(bytes)) }));
+    ends.push(new Channel({ "send": async (bytes) => {
+        const { header, tensors } = decodeMessage(bytes);
+        tensors.forEach((tensor) => tensor.dispose());
+        const replaced = rewrite(header);
+        const message = replaced === undefined ? bytes : await encodeMessage(replaced);
+        setImmediate(() => {
+            try {
+                ends[0].receive(message);
+            } catch (error) {
+                thrown.push(error);
+            }
+        });
+    } }));
+    const offered = await gw.backend.addResource({ "backend": CPU.name });
+    gw.backend.offerResources(ends[1], { "resources": [offered] });
+    const resource = await gw.backend.addResource({ "backend": "remote", "options": { "channel": ends[0], resource: offered } });
+    return { resource, offered, thrown, "channel": ends[0] };
+}
+
+test("a reply that is not what it claims rejects its request, and throws nothing into receive()", async () => {
+    const soon = (promise) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("still waiting")), 5000).unref())]);
+    // An error whose diagnostics are none: the request is rejected with an error, not left waiting.
+    let answer = (header) => (header.type === "opened" ? { "type": "error", "re": header.re, "error": { "name": "CompileError", "diagnostics": [null, 5, { "level": "error" }] } } : undefined);
+    const peer = await peerAnswering((header) => answer(header));
+    await assert.rejects(soon(modelOn([peer.resource])), /The other instance reports: an error/);
+    // Of a CompileError's diagnostics, those that are diagnostics are kept.
+    answer = (header) => (header.type === "opened" ? { "type": "error", "re": header.re, "error": { "name": "CompileError", "diagnostics": [null, { "level": "error", "message": "no kernel there" }, { "level": "loud", "message": "x" }] } } : undefined);
+    await assert.rejects(soon(modelOn([peer.resource])), (error) => error instanceof gw.errors.CompileError && error.message === "no kernel there" && error.diagnostics.length === 1);
+    // An answer to "open" without the compiler's notes and plans, which diagnostics() and plan() read.
+    answer = (header) => (header.type === "opened" ? { ...header, "tensors": undefined, "notes": "none", "plans": null } : undefined);
+    await assert.rejects(soon(modelOn([peer.resource])), /answered without its compiler's notes and plans/);
+    assert.deepEqual(peer.thrown, []);
+    assert.equal(peer.channel.closed, false);
+    // The connection is as good as before.
+    answer = () => undefined;
+    const model = await soon(modelOn([peer.resource]));
+    assert.equal((await model.fit(datasetOf(), { "epochs": 1 })).length, 1);
+    await model.dispose();
+    await gw.backend.removeResource(peer.resource);
+    await gw.backend.removeResource(peer.offered);
+});
+
+test("a replica that cannot be made on another instance's resource leaves no tensors behind", async () => {
+    const peer = await peerAnswering(() => undefined);
+    const before = gw.memory().tensors;
+    await assert.rejects(modelOn([peer.resource], { "compile": { "fallback": `resource:${peer.offered}` } }), /is not implemented yet/);
+    assert.equal(gw.memory().tensors, before);
+    await gw.backend.removeResource(peer.resource);
+    await gw.backend.removeResource(peer.offered);
+});
+
+test("an \"error\" of a socket, a worker or a port ends its channel with what it says, and is no uncaught exception", () => {
+    // What the "ws" package's socket is to createChannel(): an emitter with send() and readyState.
+    const socket = Object.assign(new EventEmitter(), { "readyState": 1, "send": (bytes, done) => done(), "close": () => {} });
+    const overSocket = gw.backend.createChannel(socket);
+    const reasons = [];
+    overSocket.onClose = (reason) => reasons.push(reason);
+    // Without a listener, an emitter throws what it emits as "error".
+    socket.emit("error", new Error("read ECONNRESET"));
+    assert.equal(overSocket.closed, true);
+    // A worker of worker_threads, or a port.
+    const worker = Object.assign(new EventEmitter(), { "postMessage": () => {} });
+    const overWorker = gw.backend.createChannel(worker);
+    overWorker.onClose = (reason) => reasons.push(reason);
+    worker.emit("error", new Error("boom"));
+    assert.equal(overWorker.closed, true);
+    // A browser's Worker: an ErrorEvent with a message; a browser's WebSocket: an event without.
+    const listeners = {};
+    const page = { "postMessage": () => {}, "addEventListener": (type, listener) => {
+        listeners[type] = listener;
+    } };
+    const overPage = gw.backend.createChannel(page);
+    overPage.onClose = (reason) => reasons.push(reason);
+    listeners.error({ "message": "Uncaught ReferenceError: x is not defined" });
+    const browserSocket = { "readyState": 1, "send": () => {}, "close": () => {}, "addEventListener": (type, listener) => {
+        listeners[type] = listener;
+    } };
+    const overBrowserSocket = gw.backend.createChannel(browserSocket);
+    overBrowserSocket.onClose = (reason) => reasons.push(reason);
+    listeners.error({});
+    assert.deepEqual(reasons, ["the WebSocket failed: read ECONNRESET", "the other side failed: boom", "the other side failed: Uncaught ReferenceError: x is not defined", "the WebSocket failed"]);
 });

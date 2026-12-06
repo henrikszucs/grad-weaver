@@ -197,4 +197,35 @@ test("options are validated", () => {
     assert.throws(() => new Dataset(numberLoader(), { "concurrency": 1.5 }), /"concurrency" must be a positive integer/);
     assert.throws(() => new Dataset(numberLoader(), { "cacheMemory": -1 }), /"cacheMemory"/);
     assert.throws(() => new Dataset(numberLoader(), { "seed": 0.5 }), /"seed" must be an integer/);
+    // An option that is none is refused, not ignored.
+    assert.throws(() => new Dataset(numberLoader(), { "batchSize": 4 }), /Dataset options: there is no option "batchSize"\. The options: seed, cacheMemory, batch, shuffle, dropRemainder, concurrency\./);
+    assert.throws(() => new Dataset(numberLoader(), null), /Dataset options must be an object/);
+});
+
+test("split() during a pass: each dataset counts the samples of its own definitions", async () => {
+    // 12 bytes a sample; a cache holds three.
+    const calls = [];
+    const before = gw.memory().tensors;
+    const dataset = new Dataset(numberLoader(calls), { "cacheMemory": 36 });
+    dataset.add(1, 2, 3, 4);
+    const pass = dataset[BATCHES](0);
+    (await pass.next()).value.dispose();
+    // The pass goes on over all four, also those that are the other dataset's now.
+    const other = dataset.split(0.5);
+    for await (const batch of pass) {
+        batch.dispose();
+    }
+    const moved = (await batchesOf(other)).map((batch) => batch.x[0]);
+    assert.ok(moved.includes(2) || moved.includes(3), "the pass loaded and kept a moved definition after split()");
+    // With everything freed, each cache is empty again: three samples fit the first one's.
+    other.dispose();
+    dataset.dispose();
+    assert.equal(gw.memory().tensors, before);
+    dataset.add(5);
+    await batchesOf(dataset);
+    calls.length = 0;
+    await batchesOf(dataset);
+    assert.deepEqual(calls, []);
+    dataset.dispose();
+    assert.equal(gw.memory().tensors, before);
 });

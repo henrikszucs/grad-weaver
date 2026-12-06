@@ -106,5 +106,7 @@ function inputGradientsOf(graph, ops, node, outputGradients, relevant) {
         }
     });
     backward(graph, ops, emitted, markRelevant(emitted, new Set(node.inputs.filter((input) => relevant.has(input)))), arrived);
-    return node.inputs.map((input) => arrived.get(input) ?? null);
+    // What arrived for an input is its whole gradient, over every position it is given at (a
+    // self-attention's query, key and value): it counts once, at the first of them.
+    return node.inputs.map((input, position) => (node.inputs.indexOf(input) === position ? arrived.get(input) ?? null : null));
 }

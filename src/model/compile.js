@@ -7,12 +7,21 @@ import { Executable } from "../core/runtime/executable/index.js";
 import { CompileError, notImplemented as notYet } from "../errors.js";
 import { requireObject } from "./checks.js";
 
-// The compile options of create() and load().
+// The compile options that work, and those that are declared (src/types/model.d.ts) but not
+// implemented yet.
+const COMPILE_OPTIONS = ["kernels", "fusion", "rewrites", "fallback"];
+const COMPILE_OPTIONS_TO_COME = ["precision"];
+
+// The compile options of create() and load(): one that is declared but not implemented says so,
+// any other that is not one (a misspelt one) is refused.
 export function checkCompile(given) {
     const compile = requireObject(given ?? {}, "\"compile\"");
     for (const name of Object.keys(compile)) {
-        if (!["kernels", "fusion", "rewrites", "fallback"].includes(name)) {
+        if (COMPILE_OPTIONS_TO_COME.includes(name)) {
             throw notYet(`The compile option "${name}"`);
+        }
+        if (!COMPILE_OPTIONS.includes(name)) {
+            throw new TypeError(`"compile": unknown compile option "${name}". The compile options: ${[...COMPILE_OPTIONS, ...COMPILE_OPTIONS_TO_COME].join(", ")}.`);
         }
     }
     requireObject(compile.kernels ?? {}, "\"compile.kernels\"");

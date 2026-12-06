@@ -12,6 +12,8 @@ import { Adam } from "./adam.js";
 export class AdamW extends Adam {
     // The name a saved model gives it (class names do not survive the build).
     static typeName = "adamw";
+    static className = "AdamW";
+    static options = ["weightDecay"];
 
     /**
      * @param options Adam's options, and
@@ -21,7 +23,7 @@ export class AdamW extends Adam {
     constructor(options = {}) {
         super(options);
         const { weightDecay = 0.004 } = options;
-        if (!(Number.isFinite(weightDecay) && weightDecay >= 0)) {
+        if (typeof weightDecay !== "number" || !(Number.isFinite(weightDecay) && weightDecay >= 0)) {
             throw new TypeError("\"weightDecay\" must be a non-negative finite number.");
         }
         this.weightDecay = weightDecay;

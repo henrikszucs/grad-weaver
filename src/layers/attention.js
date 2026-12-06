@@ -52,6 +52,8 @@ function maskOf(ops, mask, steps, positions) {
  */
 export class MultiHeadAttention extends Layer {
     static typeName = "multiHeadAttention";
+    static className = "MultiHeadAttention";
+    static options = ["heads", "keyDim", "valueDim", "outputDim", "causal", "mask", "dropout", "seed", "useBias", "kernelInitializer", "biasInitializer"];
 
     /**
      * @param options the layer options, and

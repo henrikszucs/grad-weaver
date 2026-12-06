@@ -7,7 +7,7 @@ import { batchFactor, isBatch } from "../../core/graph/batch.js";
 import { buildDecomposition } from "../../core/graph/decomposition.js";
 import { getOp } from "../../ops/registry.js";
 import { hasTorchDType, torchDType } from "./dtypes.js";
-import { literal } from "./names.js";
+import { commentText, literal } from "./names.js";
 import { NOT_EXPORTED, OPS } from "./ops.js";
 
 // The error of what cannot be exported, with the layer it is in.
@@ -93,7 +93,7 @@ export function writeStatements(nodes, values, module, used, comments = true) {
         if (comments && node.scope !== scope) {
             scope = node.scope;
             if (scope) {
-                lines.push(`# ${scope}`);
+                lines.push(`# ${commentText(scope)}`);
             }
         }
         if (OPS[node.op]) {

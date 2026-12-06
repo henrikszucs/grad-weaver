@@ -13,6 +13,8 @@ import { Layer, requireInitializer } from "./layer.js";
  */
 export class Embedding extends Layer {
     static typeName = "embedding";
+    static className = "Embedding";
+    static options = ["inputDim", "outputDim", "embeddingsInitializer"];
     static inputCount = 1;
 
     /**
@@ -53,6 +55,8 @@ export class Embedding extends Layer {
  */
 export class PositionEmbedding extends Layer {
     static typeName = "positionEmbedding";
+    static className = "PositionEmbedding";
+    static options = ["embeddingsInitializer"];
     static inputCount = 1;
 
     /**

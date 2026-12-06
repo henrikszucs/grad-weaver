@@ -13,6 +13,11 @@ import { optimizers } from "./optimizers.js";
 import { ChunkCallback, DType, DTypeLike, ModelSource } from "./shared.js";
 
 export namespace model {
+    /**
+     * An option that the options objects of this namespace do not have (a misspelt one, say) is
+     * refused with a TypeError that lists theirs: those of `create`, `load` and their `compile`,
+     * of `fit` and its `callbacks`, `evaluate`, `predict`, `export` and `loadWeights`.
+     */
     export interface CompileOptions {
         /** Force a kernel for an op, by kernel name. For debugging. */
         kernels?: Record<string, string>;

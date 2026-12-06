@@ -4,6 +4,10 @@
 import { ops } from "./ops.js";
 
 export namespace optimizers {
+    /**
+     * A built-in optimizer refuses an option it does not have with a TypeError, and a number
+     * that is not finite; a class of one's own takes any option.
+     */
     export interface OptimizerOptions {
         /** A number, or a function of the step number. Default: 0.001. */
         learningRate?: number | ((step: number) => number);

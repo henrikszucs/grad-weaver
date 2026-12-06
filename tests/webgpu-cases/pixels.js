@@ -192,6 +192,37 @@ if (typeof createImageBitmap === "function") {
     });
 }
 
+// "contain" with bilinear and area told what is outside the image from the centre in floats: on
+// the image's edge, f32 on the GPU and float64 on the host rounded to different sides, one giving
+// 0 and the other the edge's pixel. Now each compares the pixel's column and row.
+add("contain leaves the same pixels 0 on the GPU and the host where a centre is on the image's edge", async () => {
+    await onApplicationDevice(async (device, resource) => {
+        // 28 by 28, no pixel near 0: made 9 wide in the middle of 12, 14, 20, 24 and 28, a centre
+        // is on each edge (and on the top and bottom edges, the other way round).
+        const data = Uint8Array.from({ "length": 28 * 28 * 4 }, (_, k) => 100 + ((k * 31 + (k >> 7)) % 156));
+        const image = { data, "width": 28, "height": 28 };
+        const texture = textureOf(device, "rgba8unorm", 28, 28, data, 4);
+        for (const interpolation of ["bilinear", "nearest", "area"]) {
+            for (const size of [[9, 12], [9, 14], [9, 20], [9, 24], [9, 28], [12, 9], [20, 9]]) {
+                for (const [label, source] of [["an ImageData", image], ["a texture", texture]]) {
+                    const what = `${label}, ${interpolation}, 28 by 28 in [${size}]`;
+                    const options = { "channels": 4, size, "fit": "contain", interpolation };
+                    const [onGpu, onHost] = [await gw.data.Tensor.fromPixels(source, { ...options, resource }), await gw.data.Tensor.fromPixels(image, options)];
+                    const [gpuValues, hostValues] = [Array.from(await onGpu.data()), Array.from(await onHost.data())];
+                    same(gpuValues.map((value) => value === 0), hostValues.map((value) => value === 0), `${what}: the pixels outside`);
+                    if (interpolation === "nearest") {
+                        same(gpuValues, hostValues, what);
+                    } else {
+                        closeEnough(gpuValues, hostValues, "float32", what);
+                    }
+                    [onGpu, onHost].forEach((tensor) => tensor.dispose());
+                }
+            }
+        }
+        texture.destroy();
+    });
+});
+
 add("a tensor on the GPU draws into a GPUTexture as the host draws into an ImageData", async () => {
     await onApplicationDevice(async (device, resource) => {
         const usage = TEXTURE.RENDER | TEXTURE.COPY_SRC;

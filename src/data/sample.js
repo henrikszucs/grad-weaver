@@ -4,12 +4,32 @@
 import { Tensor } from "../core/tensor/index.js";
 
 // A sample part (x or y) as an array of tensors.
-export function tensorList(value, part, definition) {
+function tensorList(value, part, definition) {
     const list = Array.isArray(value) ? value : [value];
     if (list.length === 0 || !list.every((item) => item instanceof Tensor)) {
         throw new TypeError(`The loader must return { x, y } where each is a Tensor or an array of Tensors; "${part}" is not (definition: ${describe(definition)}).`);
     }
     return list;
+}
+
+/**
+ * The sample of what a loader returned for a definition: { x, y, pins: 1, cached: false }. The
+ * dataset owns what the loader returned, also when it cannot use it: its tensors are then freed.
+ */
+export function sampleOf(raw, definition) {
+    if (raw === null || typeof raw !== "object") {
+        throw new TypeError(`The loader must return { x, y }, but returned ${String(raw)} (definition: ${describe(definition)}).`);
+    }
+    try {
+        return { "x": tensorList(raw.x, "x", definition), "y": tensorList(raw.y, "y", definition), "pins": 1, "cached": false };
+    } catch (error) {
+        [raw.x, raw.y].flat().forEach((item) => {
+            if (item instanceof Tensor) {
+                item.dispose();
+            }
+        });
+        throw error;
+    }
 }
 
 // A definition as text for an error message: its JSON, cut at 200 characters, or String() of

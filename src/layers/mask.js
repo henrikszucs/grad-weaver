@@ -20,6 +20,8 @@ export function differsFrom(ops, x, value) {
  */
 export class PaddingMask extends Layer {
     static typeName = "paddingMask";
+    static className = "PaddingMask";
+    static options = ["padding"];
     static inputCount = 1;
 
     /**

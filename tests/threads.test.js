@@ -236,8 +236,13 @@ test("fused element-wise work on several threads is bit for bit the interpreter'
 });
 
 test("a worker's failure reaches the calling thread with its message", () => {
-    // A kind of job that only this thread knows: every worker fails as it looks it up.
-    defineJob("test.callingThreadOnly", { "units": () => 64, "work": () => 1, "run": () => {} });
+    // A kind of job that only this thread knows: every worker fails as it looks it up. Its chunks
+    // take this thread a while, so that the workers come to the job before it is done (a job
+    // does not wait for a worker that has not come to it), and after the failure it takes no more.
+    const busy = () => {
+        for (const until = Date.now() + 20; Date.now() < until;);
+    };
+    defineJob("test.callingThreadOnly", { "units": () => 64, "work": () => 1, "run": busy });
     assert.throws(() => device.pool.run("test.callingThreadOnly", {}, new Float32Array(1)),
         (error) => error.message.startsWith(`A thread of the "${CPU.name}" backend failed in a test.callingThreadOnly job: TypeError`));
 });

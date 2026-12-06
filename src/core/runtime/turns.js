@@ -21,12 +21,24 @@ export function takeTurn(chain, device) {
 
 // Runs `work(release)` once the work started earlier on the device has ended its turn, and
 // returns what it returns. Its turn ends when it ends, or earlier, when it calls release(). That
-// also keeps two runs of one executable from using its buffers at the same time.
+// also keeps two runs of one executable from using its buffers at the same time. Work that fails
+// within its turn leaves nothing behind for the next: a device that records work before it sends
+// it gives up what was recorded (abandon()). Not after release(): what is recorded then is the
+// next turn's.
 export async function inTurn(device, work) {
     const { previous, done } = takeTurn(turns, device);
+    let released = false;
     try {
         await previous;
-        return await work(done);
+        return await work(() => {
+            released = true;
+            done();
+        });
+    } catch (error) {
+        if (!released) {
+            device.abandon?.(error);
+        }
+        throw error;
     } finally {
         done();
     }

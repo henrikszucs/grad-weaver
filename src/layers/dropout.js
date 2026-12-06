@@ -14,6 +14,8 @@ import { Layer } from "./layer.js";
  */
 export class Dropout extends Layer {
     static typeName = "dropout";
+    static className = "Dropout";
+    static options = ["rate", "seed"];
     static inputCount = 1;
 
     /**

@@ -1,7 +1,8 @@
 // The WebGL backends in Node, which has no WebGL: both say they are not available, and "auto"
 // passes over them. What does not need a GPU is tested here: the texture layout, how kernels
 // share their scratch textures, the division that GLSL ES 1.00 shaders make in float arithmetic,
-// and that the shaders of each dialect use only what it has. The cases that run them are in webgl-cases/, in a browser
+// nearest's index there, what the shaders of a resize compare, and that the shaders of each
+// dialect use only what it has. The cases that run them are in webgl-cases/, in a browser
 // (browser-webgl.test.js).
 
 import assert from "node:assert/strict";
@@ -10,9 +11,13 @@ import gw from "../src/index.js";
 import { webgl, webgl2 } from "../src/backend/webgl/index.js";
 import { shareScratch } from "../src/backend/webgl/device/scratch.js";
 import { textureLayout } from "../src/backend/webgl/device/textures.js";
-import { elementwiseShaders } from "../src/backend/webgl/glsl/index.js";
+import { Glsl, elementwiseShaders } from "../src/backend/webgl/glsl/index.js";
+import { fromPixelsSource } from "../src/backend/webgl/glsl/pixels.js";
+import { nearestInFloats, nearestTables, tablesOf } from "../src/backend/webgl/glsl/sampling.js";
 import { broadcastShader, concatShader, conv2dBlockedPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, matmulBlockedPasses, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
+import { fromPixelsShader } from "../src/backend/webgpu/shaders/pixels.js";
 import { Random } from "../src/core/random.js";
+import { nearestIndex, resizing } from "../src/core/tensor/resize.js";
 
 test("in Node, neither WebGL backend is available, and addResource() says so", async () => {
     for (const backend of ["webgl2", "webgl"]) {
@@ -108,6 +113,89 @@ test("GLSL ES 1.00's idiv() is the exact quotient below 2^24, in float32 arithme
             assert.equal(idiv(k * b - 1, b), k - 1);
         }
     }
+});
+
+test("nearest's index on GLSL ES 1.00 is the host's at any size: float arithmetic below 2^24, a table of the host's beyond", () => {
+    // pixelFloorDivide((2t + 1 - target) * A + source * B, 2B) as the shader calculates it, every
+    // operation rounded to float32 (glsl/sampling.js).
+    const f = Math.fround;
+    const inFloats = (t, target, source, [a, b]) => {
+        const n = f(f(f(f(2 * t) + (1 - target)) * a) + f(source * b));
+        const d = f(2 * b);
+        let q = Math.floor(f(n / d));
+        const r = f(n - f(q * d));
+        if (r < 0) {
+            q -= 1;
+        } else if (r >= d) {
+            q += 1;
+        }
+        return q;
+    };
+    const target1 = { "version": 1, "texels": "floats", "maxTextureSize": 4096, "maxDrawBuffers": 1 };
+    // The index of every column as the "webgl" backend finds it: in floats, or from its table.
+    const columns = (width, targetWidth, fit) => {
+        const resize = resizing(width, 7, [5, targetWidth], fit, "nearest");
+        const [table] = nearestTables(target1, { width, "height": 7 }, resize);
+        assert.equal(table === null, nearestInFloats(targetWidth, width, resize.scales[0]));
+        return Array.from({ "length": targetWidth }, (_, t) => {
+            const host = Math.min(Math.max(nearestIndex(t, targetWidth, width, resize.scales[0]), 0), width - 1);
+            const found = table === null ? Math.min(Math.max(inFloats(t, targetWidth, width, resize.scales[0]), 0), width - 1) : table.data[t * 4] + 256 * table.data[t * 4 + 1];
+            return [host, found];
+        });
+    };
+    // Sizes whose arithmetic passes 2^24, where float32 took a neighbouring pixel (3179 made 2649
+    // wide: column 2646 took 3176, not 3175), and small ones.
+    const sizes = [[3179, 2649], [7587, 4505], [3762, 7717], [3571, 5525], [5482, 6992], [6670, 3356], [4096, 3001], [14, 11], [14, 23], [14, 31], [4, 3], [640, 224], [3000, 2000]];
+    const random = new Random(5, "nearest");
+    for (let trial = 0; trial < 150; trial++) {
+        sizes.push([1 + random.below(trial % 3 === 0 ? 400 : 8192), 1 + random.below(trial % 3 === 1 ? 400 : 8192)]);
+    }
+    let tables = 0;
+    for (const [width, targetWidth] of sizes) {
+        for (const fit of ["fill", "contain"]) {
+            const found = columns(width, targetWidth, fit);
+            assert.deepEqual(found.map(([, index]) => index), found.map(([host]) => host), `${width} made ${targetWidth}, ${fit}`);
+        }
+        tables += nearestInFloats(targetWidth, width, resizing(width, 7, [5, targetWidth]).scales[0]) ? 0 : 1;
+    }
+    assert.ok(tables > 20 && tables < sizes.length - 20, `${tables} of ${sizes.length} sizes read a table`);
+    // What the table is for: there the float arithmetic is not the host's.
+    assert.equal(nearestInFloats(2649, 3179, [3179, 2649]), false);
+    assert.notEqual(inFloats(2646, 2649, 3179, [3179, 2649]), nearestIndex(2646, 2649, 3179, [3179, 2649]));
+    // In lowest terms the numbers of 3000 made 2000 are small, and need none.
+    assert.equal(nearestInFloats(2000, 3000, [3, 2]), true);
+    // A table is laid out as a tensor's values, read by the shader's sampler after the image's;
+    // GLSL ES 3.00 has ints, and no table.
+    const large = resizing(3179, 2, [2, 2649], "fill", "nearest");
+    const [table, rows] = nearestTables(target1, { "width": 3179, "height": 2 }, large);
+    assert.deepEqual([table.width, table.height, table.count, table.data.length, rows], [64, 42, 2649, 64 * 42 * 4, null]);
+    const options = { "count": 2649 * 2 * 4, "width": 3179, "height": 2, "channels": 4, "normalized": true, "dtype": "float32", "resize": large, "round": false };
+    const source1 = fromPixelsSource(new Glsl(target1), options);
+    assert.match(source1, /uniform highp sampler2D input1;\nfloat pixelIndex1\(float i\)/);
+    assert.match(source1, /float ix = pixelIndex1\(tx\);\n\s+float iy = pixelFloorDivide\(/);
+    assert.deepEqual(tablesOf(target1, { "width": 3179, "height": 2 }, large).length, 1);
+    const target2 = { "version": 2, "texels": "words", "maxTextureSize": 4096, "maxDrawBuffers": 8 };
+    assert.deepEqual(nearestTables(target2, { "width": 3179, "height": 2 }, large), [null, null]);
+    assert.doesNotMatch(fromPixelsSource(new Glsl(target2), options), /input1/);
+});
+
+test("\"contain\" is told by a pixel's column and row in the shaders, and no shader shifts a negative int right", () => {
+    const resize = resizing(28, 28, [9, 12], "contain", "bilinear");
+    for (const interpolation of ["bilinear", "nearest", "area"]) {
+        const options = { "count": 9 * 12 * 3, "width": 28, "height": 28, "channels": 3, "normalized": true, "dtype": "float32", "resize": { ...resize, interpolation }, "round": false };
+        const webgl2Source = fromPixelsSource(new Glsl({ "version": 2, "texels": "words", "maxTextureSize": 4096, "maxDrawBuffers": 8 }), options);
+        assert.ok(webgl2Source.includes("if (!(tx < 1 || tx > 9 || ty < 0 || ty > 8)) {"), `${interpolation}, GLSL ES 3.00`);
+        const webgl1Source = fromPixelsSource(new Glsl({ "version": 1, "texels": "bytes", "maxTextureSize": 4096, "maxDrawBuffers": 1 }), options);
+        assert.ok(webgl1Source.includes("if (!(tx < 1.0 || tx > 9.0 || ty < 0.0 || ty > 8.0)) {"), `${interpolation}, GLSL ES 1.00`);
+        const { source } = fromPixelsShader({ "f16": false, "maxWorkgroups": 65535 }, { ...options, "resize": { ...resize, interpolation } });
+        assert.ok(source.includes("if (!(tx < 1u || tx > 9u || ty < 0u || ty > 8u)) {"), `${interpolation}, WGSL`);
+    }
+    // bfloat16's rounding halves an exponent that can be negative: by a division.
+    const group = { "members": [{ "op": "cast", "inputs": [0], "output": 1, "attrs": {} }], "inputs": [0], "outputs": [1] };
+    const values = [{ "shape": [8], "dtype": "float32" }, { "shape": [8], "dtype": "bfloat16" }];
+    const [{ source }] = elementwiseShaders(group, values, values.map((value) => value.shape), { "version": 2, "texels": "words", "maxTextureSize": 4096, "maxDrawBuffers": 8 }).shaders;
+    assert.match(source, /scaled\(scaled\(units, \(\(\(power - 7\) \+ 512\) \/ 2 - 256\)\)/);
+    assert.doesNotMatch(source, /power\) >>|\) >> 1/);
 });
 
 test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers, no texelFetch, no bits, also with bytes", () => {

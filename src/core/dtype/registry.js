@@ -46,6 +46,15 @@ export function defineDType(definition) {
     return dtype;
 }
 
+// The layout names of the native floats are those dtypes, not packed ones beside them (which
+// would saturate where the native type gives infinity). Without a Float16Array there is no
+// native float16, and its layout name is a packed dtype like any other.
+const NATIVE_LAYOUTS = new Map([["float16_e5m10_ieee", "float16"], ["float32_e8m23_ieee", "float32"]]);
+
+function nativeOf(name) {
+    return registry.get(NATIVE_LAYOUTS.get(name));
+}
+
 // Creates and registers a dtype from its name alone, if the name describes one.
 function fromName(name) {
     const definition = definitionFromName(name);
@@ -61,7 +70,7 @@ function nameOf(dtype) {
 // the dtype is created when it is first used.
 export function hasDType(dtype) {
     const name = nameOf(dtype);
-    if (registry.has(name)) {
+    if (registry.has(name) || nativeOf(name)) {
         return true;
     }
     try {
@@ -74,7 +83,7 @@ export function hasDType(dtype) {
 
 export function getDType(nameOrObject) {
     const name = nameOf(nameOrObject);
-    const dtype = registry.get(name) ?? fromName(name);
+    const dtype = registry.get(name) ?? nativeOf(name) ?? fromName(name);
     if (!dtype) {
         throw new TypeError(`Unknown dtype "${String(name)}". Known dtypes: ${[...registry.keys()].join(", ")}; also "int<bits>", "uint<bits>" and "float<bits>_e<exponent bits>m<mantissa bits>" with an optional "_ieee" or "_nan".`);
     }

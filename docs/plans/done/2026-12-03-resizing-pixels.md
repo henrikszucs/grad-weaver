@@ -40,3 +40,7 @@ Made on 2026-12-03, before the work:
 1. Nearest (masks, labels): done in [2026-12-03-nearest-pixels.md](2026-12-03-nearest-pixels.md). Area averaging (shrinking much without aliasing): done in [2026-12-03-area-pixels.md](2026-12-03-area-pixels.md).
 2. A crop rectangle of the source (a region of interest).
 3. Resizing in `toPixels()`.
+
+## Note of 2026-12-03 (the review's fixes)
+
+`"contain"` no longer tells what is outside the image from the sampled coordinate in floats (`px < -0.5`): where a target pixel's centre is on the image's edge (28 pixels made 9 wide in the middle of 12), float64 on the host and float32 on a GPU rounded to different sides, one giving 0 and the other the edge's pixel. `resizing()` now gives the columns and rows whose centres are inside (`inside`, from `insideRange()`: whole numbers, the later side on an edge, as nearest takes it), which the host and the shaders of both GPUs compare a pixel's column and row with, for every interpolation. See [docs/plans/2026-12-03-review-fixes.md](../2026-12-03-review-fixes.md), step 6.

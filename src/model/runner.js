@@ -152,9 +152,10 @@ export class Runner {
         // Metrics describe one pass, so every pass counts them in accumulators of its own,
         // which start from zero, on every resource. Passes can overlap: an evaluation started
         // from a callback of fit() and not awaited goes on while training does.
-        const stores = this.#replicas.map((replica) => replica.variables.withOwn(this.#built.metricVariables));
+        const stores = [];
         this.#passes++;
         try {
+            this.#replicas.forEach((replica) => stores.push(replica.variables.withOwn(this.#built.metricVariables)));
             // The epoch number continues over calls of fit(), so that a shuffled dataset comes
             // in a new order every epoch, not in the same orders for every call.
             return await runPass(dataset[BATCHES](training ? this.#epoch : 0, cacheTarget(this.#parallel === null ? this.#primary : null)), {
@@ -171,7 +172,7 @@ export class Runner {
             });
         } finally {
             this.#passes--;
-            // The pass's own accumulators: device memory on a GPU.
+            // The pass's own accumulators (also if a replica could not make its): device memory on a GPU.
             stores.forEach((store) => store.dispose());
         }
     }

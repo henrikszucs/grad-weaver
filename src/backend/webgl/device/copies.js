@@ -28,7 +28,7 @@ export class Copies {
             return;
         }
         if (from === 0 && to === 0 && count === target.count) {
-            const handle = this.#handleOf(`all ${count} ${source.width}`, () => copySource(new Glsl(this.#target), count, source.width), `a copy of ${count} values`);
+            const handle = this.#handleOf(`all ${count} ${source.width} ${source.height}`, () => copySource(new Glsl(this.#target), count, source.width, source.height), `a copy of ${count} values`);
             this.#draw(handle, [source], [target]);
             return;
         }

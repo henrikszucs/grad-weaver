@@ -8,6 +8,7 @@ import { getDType } from "../core/dtype/index.js";
 import { validateShape } from "../core/graph/shape.js";
 import { isBuiltInScope, nextName, typeNameOf } from "../core/naming.js";
 import { Initializer } from "../initializers/index.js";
+import { requireClassOptions } from "../core/options.js";
 
 // The wiring of a layer node. Kept under a symbol, not in private fields, because share()
 // creates a node whose prototype is the original layer, and private fields do not follow
@@ -30,10 +31,12 @@ function requireOptions(options, what) {
     return options;
 }
 
-// A layer's name is a scope of the graph, so it may not be one of the model's own (naming.js).
+// A layer's name is a scope of the graph, so it may not be one of the model's own (naming.js);
+// and it is shown in messages and written into exported files, so it holds no control
+// characters (a line end, say).
 function requireLayerName(name) {
-    if (name !== undefined && (typeof name !== "string" || name === "" || name.includes("/") || isBuiltInScope(name))) {
-        throw new TypeError("A layer name must be a non-empty string without \"/\", and not \"optimizer\" or a name that starts with \"loss:\" or \"metric:\", which the model's own parts take.");
+    if (name !== undefined && (typeof name !== "string" || name === "" || name.includes("/") || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(name) || isBuiltInScope(name))) {
+        throw new TypeError("A layer name must be a non-empty string without \"/\" and without control characters (such as a line end), and not \"optimizer\" or a name that starts with \"loss:\" or \"metric:\", which the model's own parts take.");
     }
 }
 
@@ -59,6 +62,9 @@ export function requireInitializer(layer, option, value, example = "HeNormal") {
 }
 
 export class Layer {
+    static className = "Layer";
+    static options = ["name", "trainable", "shape", "dtype"];
+
     /**
      * @param options
      * - name:      default: generated from the class name and a counter, e.g. "dense_1"
@@ -67,7 +73,8 @@ export class Layer {
      * - dtype:     dtype of that input. Default "float32".
      */
     constructor(options = {}) {
-        const { name, trainable = true, shape, dtype = "float32" } = requireOptions(options, "Layer options");
+        // A built-in layer takes only the options it has (a misspelt one is an error).
+        const { name, trainable = true, shape, dtype = "float32" } = requireClassOptions(options, new.target, "Layer options", "layers");
         requireLayerName(name);
         setState(this, {
             "name": name ?? nextName(typeNameOf(this)),

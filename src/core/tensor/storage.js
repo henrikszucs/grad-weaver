@@ -26,10 +26,11 @@ export function storageFromValues(data, size, shape, options) {
             throw new TypeError(`Cannot tell the dtype of a ${Object.prototype.toString.call(data).slice(8, -1)}; pass the "dtype" option.`);
         }
     }
+    // Before the count: nested arrays, the usual mistake, have the wrong count too.
+    requireNumbers(data, "Tensor data");
     if (size !== data.length) {
         throw new RangeError(`Shape ${formatShape(shape)} needs ${size} values, but got ${data.length}.`);
     }
-    requireNumbers(data, "Tensor data");
     if (dtype.packed) {
         return { "storage": dtype.packed.encode(data), dtype };
     }

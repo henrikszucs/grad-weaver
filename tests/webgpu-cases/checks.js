@@ -203,7 +203,7 @@ export function roundingInputs(dtype) {
     return Float32Array.from(values).filter((value) => value === 0 || !(Math.abs(value) < 2 ** -126));
 }
 
-export const NARROW = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1", "float6_e3m2", "float16_e5m10_ieee",
+export const NARROW = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1", "float6_e3m2", "float16_e6m9_ieee",
     "int8", "uint8", "int16", "uint16", "int4", "uint4", "int13", "uint30"];
 
 // A list of cases, and add(name, run), which adds one: { name, run(devices) }.

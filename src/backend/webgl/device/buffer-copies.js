@@ -32,19 +32,24 @@ function isBufferOf(gl, buffer) {
 export class BufferCopies {
     #gl;
     #state;
+    // () -> throws ResourceLostError where the device is lost or removed.
+    #requireAlive;
     #feedback = null;
     // A texture's width -> the program that reads its words for transform feedback.
     #programs = new Map();
 
     // `state`: the context's state that the device's work relies on (state.js).
-    constructor(gl, state) {
+    constructor(gl, state, requireAlive) {
         this.#gl = gl;
         this.#state = state;
+        this.#requireAlive = requireAlive;
     }
 
     // Throws unless `buffer` is a WebGLBuffer of this context that holds `byteLength` bytes from
-    // `offset` on, a multiple of 4.
+    // `offset` on, a multiple of 4. (A lost context knows none of its buffers: that is a
+    // ResourceLostError.)
     require(buffer, byteLength, offset) {
+        this.#requireAlive();
         const gl = this.#gl;
         if (!isBufferOf(gl, buffer)) {
             throw new TypeError("A tensor on \"webgl2\" is copied from and to a WebGLBuffer of its resource's context.");
@@ -59,6 +64,7 @@ export class BufferCopies {
 
     // Copies `count` words of `buffer`, from byte `offset` on, into a tensor's texture `target`.
     from(buffer, target, count, offset) {
+        this.#requireAlive();
         const gl = this.#gl;
         this.#state.uploads();
         gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, buffer);
@@ -78,6 +84,7 @@ export class BufferCopies {
     // Copies `count` words of a tensor's texture `source` into `buffer`, from byte `offset` on,
     // by transform feedback.
     to(source, buffer, count, offset) {
+        this.#requireAlive();
         const gl = this.#gl;
         this.#state.draws(1);
         // A draw needs a complete framebuffer, even with the rasterizer off: the canvas's is.

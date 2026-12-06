@@ -12,10 +12,17 @@ import { decodeMessage, encodeMessage, PROTOCOL } from "./messages.js";
 
 const connections = new WeakMap();
 
-// An error that the other side sent ({ name, message, diagnostics }), made again.
+// True for a diagnostic as a CompileError lists them: the other side may send anything.
+function isDiagnostic(item) {
+    return item !== null && typeof item === "object" && !Array.isArray(item) && typeof item.message === "string" && ["error", "warning", "info"].includes(item.level);
+}
+
+// An error that the other side sent ({ name, message, diagnostics }), made again; of the
+// diagnostics of a CompileError, those that are diagnostics. Never throws, whatever was sent.
 function errorOf(data) {
-    if (data?.name === "CompileError" && Array.isArray(data.diagnostics)) {
-        return new CompileError(data.diagnostics);
+    const diagnostics = data?.name === "CompileError" && Array.isArray(data.diagnostics) ? data.diagnostics.filter(isDiagnostic) : [];
+    if (diagnostics.some((diagnostic) => diagnostic.level === "error")) {
+        return new CompileError(diagnostics);
     }
     const error = new Error(`The other instance reports: ${String(data?.message ?? "an error")}`);
     error.name = typeof data?.name === "string" ? data.name : "Error";
@@ -112,9 +119,21 @@ export class Connection {
             this.#end(`the other instance sent what is not a message (${error.message})`);
             return;
         }
-        const { header, tensors } = message;
+        // Whatever the message holds, nothing is thrown into the application's receive(): what
+        // cannot be used ends the connection, which fails the request it answered with the others.
+        try {
+            this.#settle(message);
+        } catch (error) {
+            message.tensors.forEach((tensor) => tensor.dispose());
+            this.#end(`the other instance sent a message that cannot be used (${error?.message ?? error})`);
+        }
+    }
+
+    // Settles the request that a decoded message answers.
+    #settle({ header, tensors }) {
         if (header.type === "error" && header.re === null) {
             // A message that needed no answer failed: nothing after it can be trusted.
+            tensors.forEach((tensor) => tensor.dispose());
             this.#end(`the other instance failed: ${String(header.error?.message)}`);
             return;
         }
@@ -124,10 +143,12 @@ export class Connection {
             this.#end("the other instance answered a request that was not made");
             return;
         }
+        // Made before the request leaves the list, so that it is failed if this throws.
+        const failure = header.type === "error" ? errorOf(header.error) : null;
         this.#pending.delete(header.re);
-        if (header.type === "error") {
+        if (failure) {
             tensors.forEach((tensor) => tensor.dispose());
-            pending.reject(errorOf(header.error));
+            pending.reject(failure);
         } else {
             pending.resolve({ header, tensors });
         }

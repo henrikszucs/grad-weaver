@@ -1,7 +1,9 @@
 // The reads of a WebGPU device (index.js read()): each copies a buffer into a staging buffer that
 // the host can map, recorded with the device's work; the next submit maps them and resolves each
 // with its values (buffers.js finishRead()). Staging buffers are kept for later reads of their
-// size, a few of each.
+// size: a few of each size, none above LARGEST_KEPT, and MOST_KEPT_BYTES in all, the sizes read
+// longest ago let go first. They are not counted in gw.memory(), which counts what models and
+// tensors hold: a resource whose models and tensors are freed counts nothing.
 
 import { finishRead, MAP_MODE_READ, paddedSize, USAGE_COPY_DST, USAGE_MAP_READ } from "./buffers.js";
 import { layoutOf } from "../dtypes/index.js";
@@ -9,6 +11,10 @@ import { layoutOf } from "../dtypes/index.js";
 // Staging buffers of one size that the device keeps for reads, at most: enough for the reads of
 // two steps in flight.
 const KEPT_STAGING = 4;
+// The largest staging buffer kept (16 MB: a larger read makes its own each time, which costs
+// little next to the read), and the bytes kept in all (64 MB).
+const LARGEST_KEPT = 2 ** 24;
+const MOST_KEPT_BYTES = 2 ** 26;
 
 export class Reads {
     #gpu;
@@ -17,8 +23,10 @@ export class Reads {
     #target;
     // Reads queued since the last submit: { staging, size, dtype, count, resolve, reject }.
     #queued = [];
-    // Size -> staging buffers for reads, mapped and unmapped again, kept for the next reads.
+    // Size -> staging buffers for reads, mapped and unmapped again, kept for the next reads; the
+    // sizes in the order they were last used, and the bytes of all.
     #staging = new Map();
+    #keptBytes = 0;
     #cleared = false;
 
     constructor(gpu, commands, scopes, target) {
@@ -34,7 +42,7 @@ export class Reads {
     // stops at the failed submit (a step whose resource is removed) leaves none unhandled.
     start(buffer, dtype, count) {
         const size = paddedSize(count * layoutOf(dtype, this.#target).bytes);
-        const staging = this.#staging.get(size)?.pop() ?? this.#scopes.run(() => this.#gpu.createBuffer({ size, "usage": USAGE_MAP_READ | USAGE_COPY_DST }));
+        const staging = this.#take(size) ?? this.#scopes.run(() => this.#gpu.createBuffer({ size, "usage": USAGE_MAP_READ | USAGE_COPY_DST }));
         this.#commands.endPass();
         this.#scopes.open();
         this.#commands.encoder().copyBufferToBuffer(buffer, 0, staging, 0, size);
@@ -63,23 +71,61 @@ export class Reads {
         return { reads, mapped };
     }
 
-    // Fails the reads queued and lets go of every staging buffer: the device is gone.
-    clear(error) {
-        this.#cleared = true;
-        this.#queued.forEach((read) => read.reject(error));
+    // Fails the reads queued, whose work is given up unsent: their staging buffers, which nothing
+    // was copied into, are kept for other reads.
+    abandon(error) {
+        const reads = this.#queued;
         this.#queued = [];
-        [...this.#staging.values()].flat().forEach((staging) => staging.destroy());
-        this.#staging.clear();
+        for (const read of reads) {
+            read.reject(error);
+            this.#keep(read);
+        }
     }
 
-    // Keeps the staging buffer of a finished read for another read, or destroys it.
+    // Fails the reads queued and lets go of every staging buffer, theirs too: the device is gone
+    // (and where it is the application's, it stays open: nothing of the resource's is left there).
+    clear(error) {
+        this.#cleared = true;
+        this.abandon(error);
+        [...this.#staging.values()].flat().forEach((staging) => staging.destroy());
+        this.#staging.clear();
+        this.#keptBytes = 0;
+    }
+
+    // A kept staging buffer of a size, or undefined.
+    #take(size) {
+        const kept = this.#staging.get(size);
+        if (kept === undefined) {
+            return undefined;
+        }
+        this.#keptBytes -= size;
+        const staging = kept.pop();
+        if (kept.length === 0) {
+            this.#staging.delete(size);
+        }
+        return staging;
+    }
+
+    // Keeps the staging buffer of a finished read for another read, or destroys it; then lets go
+    // of the sizes used longest ago while more than MOST_KEPT_BYTES are kept.
     #keep({ staging, size }) {
         const kept = this.#staging.get(size) ?? [];
-        if (this.#cleared || kept.length >= KEPT_STAGING) {
+        if (this.#cleared || size > LARGEST_KEPT || kept.length >= KEPT_STAGING) {
             staging.destroy();
             return;
         }
         kept.push(staging);
+        // Last in the Map's order: the size used last.
+        this.#staging.delete(size);
         this.#staging.set(size, kept);
+        this.#keptBytes += size;
+        while (this.#keptBytes > MOST_KEPT_BYTES) {
+            const [oldest, buffers] = this.#staging.entries().next().value;
+            buffers.pop().destroy();
+            this.#keptBytes -= oldest;
+            if (buffers.length === 0) {
+                this.#staging.delete(oldest);
+            }
+        }
     }
 }

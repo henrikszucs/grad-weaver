@@ -8,14 +8,8 @@ import { sizeOf } from "../../graph/shape.js";
 import { allocateFor } from "../../tensor/device.js";
 import { onResource, Tensor } from "../../tensor/index.js";
 import { feedValue } from "../step.js";
-import { takeTurn } from "../turns.js";
 import { requireDeviceVariables } from "./steps.js";
-
-// Device -> the last of the steps that ended their turns early: what each does after its turn
-// (read back its results, host work, its variables on the host) runs after the step before it
-// has done so, in the order of the turns. Two such steps can have their results at once, and a
-// step waits for variables that it reads after its turn.
-const tails = new WeakMap();
+import { assignedBy, startTail } from "./tails.js";
 
 // The data fed to the step's inputs, by value: { data, place }, the values on the host, or where
 // a tensor on the device is (feedValue()). Checked before anything is prepared, so that a missing
@@ -45,7 +39,12 @@ export function deviceFeeds(program, feeds, variables, device) {
  * - release(): ends the step's turn (see inTurn()) at the submit where the plan allows it
  *   (plan.endsTurn): the results that the host has by then are copied, the variables on the host
  *   whose new values it has take them, and the plan lets go of everything but the values it sets
- *   afterwards. The variables that only later host work reads are read after the submit.
+ *   afterwards. The variables that only later host work reads are read after the submit. What a
+ *   step does after its turn (its tail, tails.js) runs after the tail of the step before it: two
+ *   such steps can have their results at once.
+ * Reads see the values at the start of the step: what shares a variable's buffer and is read back
+ * or kept (a view of it, or its read with `keep`) is read, or copied aside (plan.aside), before
+ * the step's assignments are made.
  */
 export async function runDevicePlan(plan, program, fed, variables, { device, resource }, release = () => {}) {
     const { values, fetches } = program;
@@ -81,6 +80,8 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
             host[index].data = data;
         }
         await readInputsBack(plan, fed, values, device);
+        // A step before this one may have yet to give a variable read here its value (its tail).
+        await assignedBy(device, plan.readAtStart);
         for (const index of plan.variablesOnDevice) {
             onDevice[index].data = variables.deviceData(values[index].name);
         }
@@ -104,7 +105,12 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
                 }
             }
             phase.device.forEach((step) => step());
+            // Read as they are now: a view of a variable is read before the variable is assigned.
+            const reads = phase.sends ? phase.downloads.map((index) => device.read(onDevice[index].data, values[index].dtype, sizeOf(host[index].shape))) : [];
             if (position === plan.assignPhase) {
+                for (const [index, buffer] of plan.aside) {
+                    device.copy(onDevice[index].data, buffer, device.byteLength(values[index].dtype, sizeOf(host[index].shape)));
+                }
                 // Assignments come after the last device work, which is the last that reads
                 // the old values. A value that is itself a variable's buffer is copied aside
                 // first, so that swaps work.
@@ -118,13 +124,12 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
                 }
             }
             if (phase.sends) {
-                const reads = phase.downloads.map((index) => device.read(onDevice[index].data, values[index].dtype, sizeOf(host[index].shape)));
                 const sent = device.submit();
                 if (position === endsTurn?.phase) {
                     early = fetches.map((index) => (later.has(index) ? null : host[index].data.slice()));
                     assignOnHost(plan, variables, host, before);
                     letGo(before);
-                    tail = takeTurn(tails, device);
+                    tail = startTail(device, plan.hostAssigns.filter(({ index }) => later.has(index)).map(({ variable }) => variable));
                     release();
                 }
                 await sent;
@@ -182,7 +187,8 @@ async function readInputsBack(plan, fed, values, device) {
 }
 
 // Copies the results that the plan keeps on the device (plan.kept) into buffers of their own,
-// after its last work, and waits for the device: one buffer per fetch, null for a result on the
+// after its last work (those copied aside before the assignments: from there), and waits for the
+// device: one buffer per fetch, null for a result on the
 // host. Frees them again if the copies fail.
 async function keepResults(plan, program, device) {
     const { values, fetches } = program;
@@ -197,7 +203,7 @@ async function keepResults(plan, program, device) {
             const buffer = plan.kept.has(index) ? allocateFor(device, dtype, count) : null;
             buffers.push(buffer);
             if (buffer !== null && count > 0) {
-                device.copy(plan.device[index].data, buffer, device.byteLength(dtype, count));
+                device.copy(plan.aside.get(index) ?? plan.device[index].data, buffer, device.byteLength(dtype, count));
             }
         }
         await device.submit();

@@ -6,7 +6,7 @@
 // result holds each sample's three gradients one after the other, flattened, which attention's
 // gradient rule cuts apart.
 
-import { formatShape, sameShape } from "../../../core/graph/shape.js";
+import { formatShape, sameShape, sizeOf } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
 import { allowedOf, attentionDType, attentionSizes, attentionWeights, gradientSizes, takesSequences } from "./attention.js";
 
@@ -46,7 +46,8 @@ defineOp({
             ops.matmul(perHead(scores, [0, 1, 3, 2]), perHead(query)),
             ops.matmul(perHead(weights, [0, 1, 3, 2]), steps)
         ].map((each) => {
-            const flat = ops.reshape(perHead(each), [each.shape[0], -1]);
+            // The size is written out rather than left to a -1, which a batch of 0 leaves open.
+            const flat = ops.reshape(perHead(each), [each.shape[0], sizeOf(each.shape.slice(1))]);
             return flat.dtype === query.dtype ? flat : ops.cast(flat, query.dtype);
         });
         return ops.concat(gradients, 1);

@@ -12,6 +12,8 @@ import { Layer, requireInitializer } from "./layer.js";
  */
 export class Conv2D extends Layer {
     static typeName = "conv2d";
+    static className = "Conv2D";
+    static options = ["filters", "kernelSize", "strides", "padding", "activation", "kernelInitializer", "biasInitializer", "useBias"];
     static inputCount = 1;
 
     /**

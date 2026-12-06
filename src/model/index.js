@@ -3,7 +3,7 @@
 // (model.js). The other files of this folder are the Model's working parts.
 
 import { buildModel } from "./build/index.js";
-import { requireObject } from "./checks.js";
+import { requireOptions } from "../core/options.js";
 import { checkCompile, resourcesOf } from "./compile.js";
 import { readModel } from "./load.js";
 import { Model, READY } from "./model.js";
@@ -26,7 +26,7 @@ export { Model };
  *                "resource:<id>" of a "js" resource
  */
 export async function create(options) {
-    requireObject(options, "The options of model.create()");
+    requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "optimizer", "resources", "compile"], "The options of model.create()");
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.create()");
     const built = buildModel(options, { "parallel": resources.length > 1 });
@@ -76,7 +76,7 @@ async function ready(model) {
  * is allocated for it.
  */
 export async function load(source, options = {}) {
-    requireObject(options, "The options of model.load()");
+    requireOptions(options, ["losses", "metrics", "lossWeights", "optimizer", "resources", "compile"], "The options of model.load()");
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.load()");
     const built = await readModel(source, options, { "parallel": resources.length > 1 });

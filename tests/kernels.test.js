@@ -573,3 +573,56 @@ test("dense and conv2dBias: the product, plus the bias, then the activation", as
     const filters = [[1, 2, 3, -4], [1, 1, 2, 2]];
     assert.deepEqual((await compute([image, filters, bias], (ops, a, k, b) => ops.conv2dBias(a, k, b, [1, 1], "valid", "relu"))).values, [0, 11, 0, 5]);
 });
+
+test("sigmoid, softmax and logSoftmax calculate integers and bools as float32", async () => {
+    // In uint8, -|x| would wrap to 256 - x, and x - max to 256 + x - max.
+    const sigmoid = await compute([[[0, 1, 2, 255], [4], "uint8"]], (ops, x) => ops.sigmoid(x));
+    assert.equal(sigmoid.dtype, "float32");
+    assertClose(sigmoid.values, [0.5, 1 / (1 + Math.exp(-1)), 1 / (1 + Math.exp(-2)), 1]);
+    assertClose((await compute([[[0, 3, 4294967295], [3], "uint32"]], (ops, x) => ops.sigmoid(x))).values, [0.5, 1 / (1 + Math.exp(-3)), 1]);
+    assertClose((await compute([[[0, 1], [2], "bool"]], (ops, x) => ops.sigmoid(x))).values, [0.5, 1 / (1 + Math.exp(-1))]);
+    const softmax = await compute([[[0, 100, 120, 3, 2, 1], [2, 3], "uint8"]], (ops, x) => ops.softmax(x));
+    assert.equal(softmax.dtype, "float32");
+    const sum = Math.exp(2) + Math.E + 1;
+    assertClose(softmax.values, [0, Math.exp(-20), 1, Math.exp(2) / sum, Math.E / sum, 1 / sum]);
+    assert.deepEqual((await compute([[[0, 100, 120], [3], "uint8"]], (ops, x) => ops.logSoftmax(x))).values, [-120, -20, 0]);
+    // Scores further apart than int8 holds: 100 - (-100).
+    assert.deepEqual((await compute([[[-100, 100], [2], "int8"]], (ops, x) => ops.softmax(x))).values, [0, 1]);
+    assert.deepEqual((await compute([[[-100, 100], [2], "int8"]], (ops, x) => ops.logSoftmax(x))).values, [-200, 0]);
+    assertClose((await compute([[[0, 1], [2], "bool"]], (ops, x) => ops.softmax(x))).values, [1 / (1 + Math.E), Math.E / (1 + Math.E)]);
+});
+
+test("reduceMaxGrad: the largest elements share the gradient, whatever its dtype", async () => {
+    const x = [[3, 7, 7, 1, 5, 2], [2, 3]];
+    const shares = (dtype, g = [6, 3]) => compute([x, [g, [2], dtype]], (ops, values, gradient) => ops.reduceMaxGrad(values, ops.reduceMax(values, [1]), gradient, [1]));
+    for (const [dtype, result] of [["float32", "float32"], ["float64", "float64"], ["int32", "float32"], ["uint8", "float32"], ["fp8_e4m3", "fp8_e4m3"]]) {
+        const { values, dtype: found } = await shares(dtype);
+        assert.equal(found, result, dtype);
+        assert.deepEqual(values, [0, 3, 3, 0, 3, 0], dtype);
+    }
+    assert.deepEqual((await shares("bool", [1, 0])).values, [0, 0.5, 0.5, 0, 0, 0]);
+    // Rounded to the packed dtype once: 1 / 3 is 0.3125 or 0.34375 in fp8_e4m3.
+    const thirds = await compute([[[2, 2, 2], [3]], [[1], [], "fp8_e4m3"]], (ops, values, gradient) => ops.reduceMaxGrad(values, ops.reduceMax(values), gradient));
+    assert.deepEqual(thirds.values, new Array(3).fill(0.34375));
+});
+
+test("attentionGrad: the three gradients of a sample, flattened one after the other; nothing for an empty batch", async () => {
+    // One step, two positions, one head, keys and values of one number: weights w = softmax(q k).
+    const [q, k, v, g] = [2, [1, -1], [3, 5], 0.5];
+    const all = await compute([[[q], [1, 1, 1, 1]], [k, [1, 2, 1, 1]], [v, [1, 2, 1, 1]], [[g], [1, 1, 1, 1]]], (ops, query, key, value, gradient) => {
+        const mask = ops.constant(1, [], "bool");
+        return ops.attentionGrad(query, key, value, mask, ops.attention(query, key, value, mask), gradient);
+    });
+    assert.deepEqual(all.shape, [1, 5]);
+    const w = [1 / (1 + Math.exp(-4)), 1 / (1 + Math.exp(4))];
+    const output = w[0] * v[0] + w[1] * v[1];
+    // A score's gradient is w (g v - g o); the query's is their sum times the keys.
+    const scores = w.map((weight, index) => weight * (g * v[index] - g * output));
+    assertClose(all.values, [scores[0] * k[0] + scores[1] * k[1], scores[0] * q, scores[1] * q, w[0] * g, w[1] * g]);
+    const none = await compute([[[], [0, 1, 1, 1]], [[], [0, 2, 1, 1]], [[], [0, 2, 1, 1]], [[], [0, 1, 1, 1]]], (ops, query, key, value, gradient) => {
+        const mask = ops.constant(1, [], "bool");
+        return ops.attentionGrad(query, key, value, mask, ops.attention(query, key, value, mask), gradient);
+    });
+    assert.deepEqual(none.shape, [0, 5]);
+    assert.deepEqual(none.values, []);
+});

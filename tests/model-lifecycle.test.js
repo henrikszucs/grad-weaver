@@ -88,6 +88,33 @@ test("wrong input to model.create() and to layers is named", async () => {
     await model.dispose();
 });
 
+test("an option that is none is refused where it is given, not ignored", async () => {
+    const input = new Input({ "shape": [1] });
+    const output = new Dense({ "units": 1 }).connect(input);
+    const options = { "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() };
+    const unknown = (name) => (error) => error instanceof TypeError && error.message.includes(`there is no option "${name}"`);
+
+    await assert.rejects(gw.model.create({ ...options, "metric": [] }), /The options of model\.create\(\): there is no option "metric"\. The options: inputs, outputs, losses, metrics, lossWeights, optimizer, resources, compile\./);
+    // A compile option that is declared says that it is not implemented yet; any other is unknown.
+    await assert.rejects(gw.model.create({ ...options, "compile": { "fuson": false } }), (error) => error instanceof TypeError && /unknown compile option "fuson"\. The compile options: kernels, fusion, rewrites, fallback, precision\./.test(error.message));
+    await assert.rejects(gw.model.create({ ...options, "compile": { "precision": "float16" } }), /is not implemented yet/);
+
+    // Nothing above took the layers.
+    const model = await gw.model.create(options);
+    const data = arrayDataset(line(2));
+    using probe = new Tensor([1], [1, 1]);
+    await assert.rejects(model.fit(data, { "epoch": 1 }), unknown("epoch"));
+    await assert.rejects(model.fit(data, { "epochs": 1, "callbacks": { "onEpochEnded": () => {} } }), /"callbacks": there is no option "onEpochEnded"\. The options: onEpochEnd, onBatchEnd\./);
+    await assert.rejects(model.evaluate(data, { "weight": "master" }), unknown("weight"));
+    await assert.rejects(model.predict(probe, { "weight": "master" }), unknown("weight"));
+    await assert.rejects(model.export(() => {}, { "quantise": "int8" }), unknown("quantise"));
+    await assert.rejects(model.loadWeights(new Uint8Array(0), { "strick": false }), unknown("strick"));
+    await assert.rejects(gw.model.load(new Uint8Array(0), { "resource": ["x"] }), unknown("resource"));
+    // Nothing trained.
+    assert.equal((await model.fit(data, { "epochs": 1 })).length, 1);
+    await model.dispose();
+});
+
 test("a built-in layer does not silently ignore a second source", async () => {
     const a = new Input({ "shape": [1] });
     const b = new Input({ "shape": [1] });

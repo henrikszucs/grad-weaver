@@ -7,7 +7,7 @@ import { registerGenerator } from "../kernels.js";
 import { JsDevice } from "./device.js";
 import { canEmit, canGenerate, emitElementwise } from "./emit.js";
 import "./kernels/index.js";
-import { poolFromOptions } from "./threads/pool.js";
+import { poolFromOptions } from "./threads/options.js";
 
 export default {
     "name": "js",

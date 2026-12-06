@@ -2,7 +2,8 @@
 // then an evaluation on the validation data if there is one, then the user's callback, until the
 // epochs are done or training is stopped.
 
-import { requireDataset, requireObject } from "./checks.js";
+import { requireOptions } from "../core/options.js";
+import { requireDataset } from "./checks.js";
 
 /**
  * Trains for `options.epochs` epochs (see Model.fit() for the options). Resolves to one logs entry
@@ -12,8 +13,8 @@ import { requireDataset, requireObject } from "./checks.js";
  * - callback: callback(each, ...args) runs a callback of the user's through the call queue
  */
 export async function fit(runner, dataset, options, { stopped, callback }) {
-    const { epochs, validationData, signal } = requireObject(options, "The options of fit()");
-    const callbacks = requireObject(options.callbacks ?? {}, "\"callbacks\"");
+    const { epochs, validationData, signal } = requireOptions(options, ["epochs", "validationData", "signal", "callbacks"], "The options of fit()");
+    const callbacks = requireOptions(options.callbacks ?? {}, ["onEpochEnd", "onBatchEnd"], "\"callbacks\"");
     if (!Number.isInteger(epochs) || epochs < 1) {
         throw new TypeError("fit() needs \"epochs\": a positive integer.");
     }

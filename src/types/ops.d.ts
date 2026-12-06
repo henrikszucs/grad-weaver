@@ -84,9 +84,16 @@ export namespace ops {
      * (faster, and keeping no values of the decomposition for the backward pass); elsewhere the
      * compiler runs the decomposition instead. Their kernels give the decomposition's results:
      * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
-     * sigmoid, variance, normalize, normalizeGrad and attention.
+     * sigmoid, variance, normalize, normalizeGrad, reduceMaxGrad, attention, attentionGrad,
+     * dense, conv2dBias, matmulTransposed, dequantize and quantizedMatmul.
      */
     export interface OpBuilder {
+        /**
+         * A value fed in from outside when the graph runs, by its name; `shape` may hold BATCH.
+         * `dtype` defaults to "float32". A model makes its own inputs (its Input layers and
+         * targets): this is for graphs built by hand.
+         */
+        input(name: string, shape: Dimension[], dtype?: DTypeLike): SymbolicTensor;
         constant(value: number | number[] | TypedArray, shape?: Shape, dtype?: DTypeLike): SymbolicTensor;
         read(variable: Variable): SymbolicTensor;
         assign(variable: Variable, value: SymbolicTensor): void;
@@ -115,6 +122,20 @@ export namespace ops {
          * b, but not b's columns.
          */
         matmul(a: SymbolicTensor, b: SymbolicTensor): SymbolicTensor;
+        /**
+         * The matrix product of transposes of its inputs: matmul(transpose(a, axesA),
+         * transpose(b, axesB)), where axes left out (or null) mean "as it is", not "reversed".
+         * A kernel reads the inputs in place, without the copies that transpose makes. Composite;
+         * the compiler puts it where a backend has a kernel for it, so a model need not use it.
+         */
+        matmulTransposed(a: SymbolicTensor, b: SymbolicTensor, axesA?: number[] | null, axesB?: number[] | null): SymbolicTensor;
+        /**
+         * What a Dense layer computes, as one op: activation(matmul(x, kernel) + bias), with a
+         * kernel [inputs, units] applied to the last axis of x and a bias [units]. `activation`
+         * is "linear" (the default) or "relu". Composite; the compiler puts it where a backend
+         * has a kernel for it, so a layer need not use it.
+         */
+        dense(x: SymbolicTensor, kernel: SymbolicTensor, bias: SymbolicTensor, activation?: "linear" | "relu"): SymbolicTensor;
         add(a: Operand, b: Operand): SymbolicTensor;
         sub(a: Operand, b: Operand): SymbolicTensor;
         mul(a: Operand, b: Operand): SymbolicTensor;
@@ -153,6 +174,13 @@ export namespace ops {
          * largest elements; elements that tie share it.
          */
         reduceMax(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /**
+         * The gradient of reduceMax with respect to x, as one op: `y` is reduceMax(x, axes,
+         * keepDims) and `g` its gradient, both of the reduced shape; the result has the shape of
+         * x. The largest elements of each group share the group's gradient, the others get 0.
+         * The dtype is g's if that is a float, "float32" for integers and bools. Composite.
+         */
+        reduceMaxGrad(x: SymbolicTensor, y: SymbolicTensor, g: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
         /** Passes the value through and blocks the gradient. */
         stopGradient(x: SymbolicTensor): SymbolicTensor;
         /**
@@ -164,6 +192,13 @@ export namespace ops {
          * TensorFlow).
          */
         conv2d(x: SymbolicTensor, kernel: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
+        /**
+         * What a Conv2D layer computes, as one op: activation(conv2d(x, kernel, strides, padding)
+         * + bias), with a bias of one value per output channel. `activation` is "linear" (the
+         * default) or "relu". Composite; the compiler puts it where a backend has a kernel for
+         * it, so a layer need not use it.
+         */
+        conv2dBias(x: SymbolicTensor, kernel: SymbolicTensor, bias: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same", activation?: "linear" | "relu"): SymbolicTensor;
         /**
          * The transpose of conv2d, which spreads each element back over the positions the kernel
          * covered: conv2d's gradient with respect to its input, and the op that makes images
@@ -209,12 +244,18 @@ export namespace ops {
         /**
          * Probabilities along an axis (default: the last), which add up to 1: exp(x) divided by
          * the sum of exp(x). Composite; it subtracts the largest value first, so exp() cannot
-         * overflow.
+         * overflow. A float keeps its dtype; integers and bools are calculated as "float32".
          */
         softmax(x: SymbolicTensor, axis?: number): SymbolicTensor;
-        /** The log of softmax, calculated without taking the log of 0. Composite. */
+        /**
+         * The log of softmax, calculated without taking the log of 0. Composite. Dtypes as for
+         * softmax.
+         */
         logSoftmax(x: SymbolicTensor, axis?: number): SymbolicTensor;
-        /** 1 / (1 + exp(-x)), written so that it cannot overflow. Composite. */
+        /**
+         * 1 / (1 + exp(-x)), written so that it cannot overflow. Composite. A float keeps its
+         * dtype; integers and bools are calculated as "float32".
+         */
         sigmoid(x: SymbolicTensor): SymbolicTensor;
         /**
          * The mean of the squared distances from the mean over some axes (default: all):
@@ -265,6 +306,14 @@ export namespace ops {
          * computes them again; elsewhere it is its decomposition.
          */
         attention(query: SymbolicTensor, key: SymbolicTensor, value: SymbolicTensor, mask?: SymbolicTensor | null, causal?: boolean): SymbolicTensor;
+        /**
+         * The gradients of attention's query, key and value, as one op, which computes the
+         * weights again: `output` is attention's result and `gradient` its gradient, both
+         * [batch, steps, heads, valueDim], and `mask` a tensor of bools (not optional here). The
+         * result is [batch, n]: each sample's gradients of the query, the key and the value,
+         * flattened, one after the other, which attention's gradient rule cuts apart. Composite.
+         */
+        attentionGrad(query: SymbolicTensor, key: SymbolicTensor, value: SymbolicTensor, mask: SymbolicTensor, output: SymbolicTensor, gradient: SymbolicTensor, causal?: boolean): SymbolicTensor;
     }
 
     /** The types an op's attribute can have. "values" is a typed array; "shape" may hold BATCH. */

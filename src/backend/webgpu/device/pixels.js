@@ -45,28 +45,37 @@ export class Pixels {
     /**
      * Writes `images` (imagesOf() in core/tensor/pixels.js) into `buffer`, their values
      * [n, height, width, channels] of `dtype`, of the size `resize` gives (core/tensor/resize.js),
-     * one dispatch each; `round` for an integer dtype; sends the work.
+     * one dispatch each; `round` for an integer dtype; sends the work. Every image is checked,
+     * and its texture, pipeline and bind group made, before any dispatch is recorded: an image
+     * that fails (a texture of a wrong format, a picture the browser refuses to copy) leaves no
+     * work behind that uses what is destroyed here.
      */
     async read(images, { channels, dtype, resize, round }, buffer) {
         const [{ width, height }] = images;
         const size = resize.width * resize.height * channels;
         const made = [];
         try {
+            images.forEach((image) => this.#requireReadable(image));
+            const dispatches = [];
             for (const [k, image] of images.entries()) {
                 const { texture, normalized } = this.#textureOf(image, made);
                 const { source, workgroups } = fromPixelsShader(this.#target, { width, height, channels, normalized, dtype, resize, round });
                 const handle = this.#pipelines.get(source);
                 await this.#pipelines.compiled();
+                const pipeline = this.#pipelines.of(handle);
                 const range = this.#scopes.run(() => this.#gpu.createBuffer({ "size": 16, "usage": BUFFER_UNIFORM | USAGE_COPY_DST }));
                 made.push(range);
                 this.#gpu.queue.writeBuffer(range, 0, new Uint32Array([k * size, 0, 0, 0]));
                 const group = this.#scopes.run(() => this.#gpu.createBindGroup({
-                    "layout": this.#pipelines.of(handle).getBindGroupLayout(0),
+                    "layout": pipeline.getBindGroupLayout(0),
                     "entries": [{ "binding": 0, "resource": texture.createView() }, { "binding": 1, "resource": { buffer } }, { "binding": 2, "resource": { "buffer": range } }]
                 }));
-                this.#scopes.open();
+                dispatches.push({ pipeline, group, workgroups });
+            }
+            this.#scopes.open();
+            for (const { pipeline, group, workgroups } of dispatches) {
                 const pass = this.#commands.pass();
-                pass.setPipeline(this.#pipelines.of(handle));
+                pass.setPipeline(pipeline);
                 pass.setBindGroup(0, group);
                 pass.dispatchWorkgroups(...workgroups);
             }
@@ -114,17 +123,23 @@ export class Pixels {
         this.#renders.clear();
     }
 
-    // The texture of an image, { texture, normalized }: a GPUTexture as it is, or a texture of
-    // its own that the image is copied into (added to `made`).
-    #textureOf(image, made) {
+    // Throws unless an image is one a tensor reads here: a GPUTexture of a format and usage it
+    // reads, a picture or bytes.
+    #requireReadable(image) {
         if (image.kind === "gpuTexture") {
             if (!Object.hasOwn(FORMATS, image.texture.format) || (image.texture.usage & TEXTURE_BINDING) === 0) {
                 throw new TypeError(`A tensor reads a GPUTexture of format ${Object.keys(FORMATS).join(", ")}, with the usage TEXTURE_BINDING; this one is ${image.texture.format}.`);
             }
-            return { "texture": image.texture, "normalized": FORMATS[image.texture.format] };
-        }
-        if (image.kind !== "image" && image.kind !== "data") {
+        } else if (image.kind !== "image" && image.kind !== "data") {
             throw new TypeError("A WebGL texture is read on the resource of its context, not on \"webgpu\".");
+        }
+    }
+
+    // The texture of an image (one that #requireReadable() passed), { texture, normalized }: a
+    // GPUTexture as it is, or a texture of its own that the image is copied into (added to `made`).
+    #textureOf(image, made) {
+        if (image.kind === "gpuTexture") {
+            return { "texture": image.texture, "normalized": FORMATS[image.texture.format] };
         }
         const { width, height } = image;
         const texture = this.#scopes.run(() => this.#gpu.createTexture({ "size": [width, height], "format": "rgba8unorm", "usage": TEXTURE_BINDING | TEXTURE_COPY_DST | RENDER_ATTACHMENT }));

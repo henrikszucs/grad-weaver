@@ -121,13 +121,13 @@ function operand(input, axes) {
 
 // matmulTransposed: its decomposition, the transposes, then the product, with the transposes of
 // matrices read where they are, without copies. A batch of products, or a dtype that wraps at 32
-// bits, has its transposes made first.
+// bits, has its transposes made first, each once.
 productKernel("matmulTransposed", "js.matmulTransposed.rows", ([a, b], { axesA, axesB }, result, wrapped, device) => {
-    const left = operand(a, axesA);
-    const right = operand(b, axesB);
-    if (wrapped || right.shape.length !== 2) {
+    if (wrapped || b.shape.length !== 2) {
         return multiply(transposed(a, axesA), transposed(b, axesB), result, wrapped, device);
     }
+    const left = operand(a, axesA);
+    const right = operand(b, axesB);
     const layout = productLayout(left.shape, right.shape);
     const [ais, aks] = left.swapped ? [1, layout.rows] : [layout.inner, 1];
     const [bks, bjs] = right.swapped ? [1, layout.inner] : [layout.columns, 1];

@@ -2,7 +2,7 @@
 // variable) is kept in variables of the graph, so that a checkpoint saves it.
 
 import { getDType } from "../core/dtype/index.js";
-import { Optimizer } from "./optimizer.js";
+import { Optimizer, requireNumber } from "./optimizer.js";
 
 /**
  * Adam (Kingma & Ba 2015): each variable gets its own step size, from running averages of its
@@ -11,6 +11,8 @@ import { Optimizer } from "./optimizer.js";
 export class Adam extends Optimizer {
     // The name a saved model gives it (class names do not survive the build).
     static typeName = "adam";
+    static className = "Adam";
+    static options = ["beta1", "beta2", "epsilon"];
 
     /**
      * @param options the optimizer options, and
@@ -22,13 +24,9 @@ export class Adam extends Optimizer {
         super(options);
         const { beta1 = 0.9, beta2 = 0.999, epsilon = 1e-7 } = options;
         for (const [name, value] of [["beta1", beta1], ["beta2", beta2]]) {
-            if (!(value >= 0 && value < 1)) {
-                throw new TypeError(`"${name}" must be at least 0 and below 1.`);
-            }
+            requireNumber(name, value, (beta) => beta >= 0 && beta < 1, "at least 0 and below 1");
         }
-        if (!(epsilon > 0)) {
-            throw new TypeError("\"epsilon\" must be a positive number.");
-        }
+        requireNumber("epsilon", epsilon, (positive) => positive > 0, "a positive number");
         this.beta1 = beta1;
         this.beta2 = beta2;
         this.epsilon = epsilon;

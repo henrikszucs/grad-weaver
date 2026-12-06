@@ -2,36 +2,17 @@
 
 import gw from "../../src/index.js";
 import webgpu from "../../src/backend/webgpu/index.js";
+import { findGPU } from "../../src/backend/webgpu/gpu.js";
 import { BATCH } from "../../src/core/graph/batch.js";
 import { Executable } from "../../src/core/runtime/executable/index.js";
+import { inTurn } from "../../src/core/runtime/turns.js";
 import { DeviceVariableStore } from "../../src/core/runtime/variables/index.js";
-import { caseList, check, newGraph, rejects } from "./checks.js";
+import { caseList, check, newGraph, rejects, same, throws } from "./checks.js";
 
 export const { cases, add } = caseList();
 
-// A step's reads are rejected with its submit's error where the submit fails; a step that stops
-// at the failed submit never awaited them, and they were unhandled rejections: Node ended the
-// test process with an error after its tests had passed (now and then, where a resource was
-// removed during a step). The device marks them handled.
-add("a step whose submit fails leaves none of its reads an unhandled rejection", async () => {
-    const real = await webgpu.createDevice({ "resource": "edge-reads" });
-    // The device as the step sees it, whose submit() removes it first: the reads that the step
-    // queued are rejected, and so is the submit.
-    const device = new Proxy(real, {
-        get(target, name) {
-            if (name === "submit") {
-                return () => {
-                    target.destroy();
-                    return target.submit();
-                };
-            }
-            const value = Reflect.get(target, name, target);
-            return typeof value === "function" ? value.bind(target) : value;
-        }
-    });
-    const { graph, ops } = newGraph();
-    const x = ops.input("x", [BATCH, 4]);
-    const executable = new Executable(graph, { "fetches": [ops.mul(x, 2), ops.add(x, 1)] }, { "backend": "webgpu", device, "resource": "edge-reads" });
+// Runs `work`, then checks that it left no unhandled rejection (in Node and in a browser).
+async function leavesNoneUnhandled(work) {
     const unhandled = [];
     const onRejection = (reason) => unhandled.push(reason);
     const onEvent = (event) => {
@@ -40,17 +21,232 @@ add("a step whose submit fails leaves none of its reads an unhandled rejection",
     };
     globalThis.process?.on?.("unhandledRejection", onRejection);
     globalThis.addEventListener?.("unhandledrejection", onEvent);
-    const tensor = new gw.data.Tensor(new Float32Array(8), [2, 4]);
     try {
-        await rejects(executable.run({ "feeds": { "x": tensor }, "variables": new DeviceVariableStore(graph, device) }),
-            (error) => error instanceof gw.errors.ResourceLostError, "the step");
+        await work();
         // Long enough for an unhandled rejection to be reported.
         await new Promise((resolve) => setTimeout(resolve, 50));
         check(unhandled.length === 0, `unhandled rejections: ${unhandled.map((reason) => reason?.message ?? reason).join("; ")}`);
     } finally {
         globalThis.process?.off?.("unhandledRejection", onRejection);
         globalThis.removeEventListener?.("unhandledrejection", onEvent);
+    }
+}
+
+// A step's reads are rejected with its submit's error where the submit fails; a step that stops
+// at the failed submit never awaited them, and they were unhandled rejections: Node ended the
+// test process with an error after its tests had passed (now and then, where a resource was
+// removed during a step). The device marks them handled. `submit(target)` is the submit of the
+// device as the step sees it, which removes the device: before the submit (the reads are still
+// queued, and the device fails them) or during it (the submit has taken them, and fails them).
+async function stepOnRemovedDevice(name, submit) {
+    const real = await webgpu.createDevice({ "resource": name });
+    const device = new Proxy(real, {
+        get(target, key) {
+            if (key === "submit") {
+                return () => submit(target);
+            }
+            const value = Reflect.get(target, key, target);
+            return typeof value === "function" ? value.bind(target) : value;
+        }
+    });
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const executable = new Executable(graph, { "fetches": [ops.mul(x, 2), ops.add(x, 1)] }, { "backend": "webgpu", device, "resource": name });
+    const tensor = new gw.data.Tensor(new Float32Array(8), [2, 4]);
+    try {
+        await leavesNoneUnhandled(() => rejects(executable.run({ "feeds": { "x": tensor }, "variables": new DeviceVariableStore(graph, device) }),
+            (error) => error instanceof gw.errors.ResourceLostError, "the step"));
+    } finally {
+        real.destroy();
         tensor.dispose();
         executable.dispose();
     }
+}
+
+add("a step whose submit fails leaves none of its reads an unhandled rejection", async () => {
+    await stepOnRemovedDevice("edge-reads", (target) => {
+        target.destroy();
+        return target.submit();
+    });
+});
+
+add("a step whose device is removed during its submit leaves none of its reads an unhandled rejection", async () => {
+    await stepOnRemovedDevice("edge-reads-sent", (target) => {
+        const sent = target.submit();
+        target.destroy();
+        return sent;
+    });
+});
+
+// The application's GPUDevice with its buffers counted: `live` are those made and not destroyed.
+async function countedDevice() {
+    const device = await (await (await findGPU()).requestAdapter()).requestDevice();
+    const live = new Map();
+    const create = device.createBuffer.bind(device);
+    device.createBuffer = (descriptor) => {
+        const buffer = create(descriptor);
+        live.set(buffer, descriptor.size);
+        const destroy = buffer.destroy.bind(buffer);
+        buffer.destroy = () => {
+            live.delete(buffer);
+            destroy();
+        };
+        return buffer;
+    };
+    return { device, live };
+}
+
+// fromPixels() recorded a dispatch per image as it went; an image that failed after the first
+// left them recorded, using a uniform buffer and a target buffer that were then destroyed, and
+// the next work on the resource, sent with them, failed with "used in submit while destroyed".
+// Every image is now checked and prepared before any dispatch is recorded.
+add("a batch of images whose second cannot be read leaves the next work on the resource alone", async () => {
+    const resource = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        const data = { "data": new Uint8Array(5 * 3 * 4).fill(7), "width": 5, "height": 3 };
+        await rejects(gw.data.Tensor.fromPixels([data, { "texture": {}, "width": 5, "height": 3 }], { resource }),
+            (error) => error instanceof TypeError && /WebGL texture/.test(error.message), "an ImageData and a WebGL texture");
+        const tensor = await new gw.data.Tensor(new Float32Array([1, 2, 3, 4]), [4]).to(resource);
+        same(Array.from(await tensor.data()), [1, 2, 3, 4], "the next tensor");
+        tensor.dispose();
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+    const { device } = await countedDevice();
+    const onDevice = await gw.backend.addResource({ "backend": "webgpu", device });
+    try {
+        // Usages TEXTURE_BINDING | COPY_DST, and COPY_DST alone, which a tensor cannot read.
+        const [good, bad] = [0x04 | 0x02, 0x02].map((usage) => device.createTexture({ "size": [5, 3], "format": "rgba8unorm", usage }));
+        await rejects(gw.data.Tensor.fromPixels([good, bad], { "resource": onDevice }), (error) => error instanceof TypeError && /TEXTURE_BINDING/.test(error.message), "a texture without TEXTURE_BINDING");
+        const tensor = await new gw.data.Tensor(new Float32Array([5, 6]), [2]).to(onDevice);
+        same(Array.from(await tensor.data()), [5, 6], "the next tensor on the application's device");
+        tensor.dispose();
+    } finally {
+        await gw.backend.removeResource(onDevice);
+        device.destroy();
+    }
+});
+
+// abandon() gives up what a failed piece of work recorded: nothing of it is sent, its reads are
+// rejected, and what it reported does not fail the next submit.
+add("abandoned work is not sent, its reads are rejected, and its errors are not the next work's", async () => {
+    const gpu = await webgpu.createDevice({ "resource": "edge-abandon" });
+    try {
+        const [a, b] = [gpu.allocate(16), gpu.allocate(16)];
+        gpu.write(a, new Float32Array([1, 2, 3, 4]), "float32");
+        gpu.write(b, new Float32Array([5, 6, 7, 8]), "float32");
+        await gpu.submit();
+        const reason = new Error("the work failed");
+        let lost = null;
+        await leavesNoneUnhandled(async () => {
+            gpu.pipeline("this is not WGSL");
+            gpu.copy(a, b, 16);
+            lost = gpu.read(b, "float32", 4);
+            gpu.abandon(reason);
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        await rejects(lost, (error) => error === reason, "the read of the abandoned work");
+        const read = gpu.read(b, "float32", 4);
+        await gpu.submit();
+        same(Array.from(await read), [5, 6, 7, 8], "the copy was not made");
+    } finally {
+        gpu.destroy();
+    }
+});
+
+// Work that fails within its turn of the device (core/runtime/turns.js) abandons what it
+// recorded, so that the next turn sends only its own work.
+add("work that fails within its turn leaves nothing recorded for the next turn", async () => {
+    const gpu = await webgpu.createDevice({ "resource": "edge-turn" });
+    try {
+        const [a, b] = [gpu.allocate(16), gpu.allocate(16)];
+        gpu.write(a, new Float32Array([1, 2, 3, 4]), "float32");
+        gpu.write(b, new Float32Array([5, 6, 7, 8]), "float32");
+        await gpu.submit();
+        const reason = new Error("the work failed");
+        await rejects(inTurn(gpu, async () => {
+            gpu.copy(a, b, 16);
+            throw reason;
+        }), (error) => error === reason, "the failed turn");
+        const values = await inTurn(gpu, async () => {
+            const read = gpu.read(b, "float32", 4);
+            await gpu.submit();
+            return read;
+        });
+        same(Array.from(values), [5, 6, 7, 8], "the failed turn's copy was not made");
+    } finally {
+        gpu.destroy();
+    }
+});
+
+// free() destroyed a buffer at once, also one that recorded work used: the submit failed with
+// "used in submit while destroyed". It is destroyed once that work is sent. Work on a freed
+// buffer afterwards is refused with an error that says so: a tensor disposed in the tick that
+// asked for its values rejects the read with it, and harms no other work.
+add("a buffer freed while recorded work uses it does not fail the submit, and a freed buffer is refused by name", async () => {
+    const gpu = await webgpu.createDevice({ "resource": "edge-free" });
+    try {
+        const [a, b] = [gpu.allocate(16), gpu.allocate(16)];
+        gpu.write(a, new Float32Array([1, 2, 3, 4]), "float32");
+        gpu.copy(a, b, 16);
+        const read = gpu.read(b, "float32", 4);
+        gpu.free(b);
+        await gpu.submit();
+        same(Array.from(await read), [1, 2, 3, 4], "the read recorded before the buffer was freed");
+        const freed = (error) => /was used after it was freed/.test(error.message);
+        throws(() => gpu.read(b, "float32", 4), freed, "a read of a freed buffer");
+        throws(() => gpu.copy(a, b, 16), freed, "a copy into a freed buffer");
+        throws(() => gpu.write(b, new Float32Array(4), "float32"), freed, "a write into a freed buffer");
+        await gpu.submit();
+    } finally {
+        gpu.destroy();
+    }
+    const resource = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        const tensor = await new gw.data.Tensor(new Float32Array([1, 2, 3, 4]), [4]).to(resource);
+        const values = tensor.data();
+        tensor.dispose();
+        await rejects(values, (error) => /was used after it was freed/.test(error.message), "data() of a tensor disposed in the same tick");
+        const next = await new gw.data.Tensor(new Float32Array([5, 6]), [2]).to(resource);
+        same(Array.from(await next.data()), [5, 6], "the next tensor");
+        next.dispose();
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});
+
+// Every size read once kept a staging buffer until the resource was removed, and a read still
+// queued when a resource on the application's device was removed left its staging buffer there.
+add("the staging buffers kept for reads are bounded, and none outlives the resource on the application's device", async () => {
+    const { device, live } = await countedDevice();
+    const gpu = await webgpu.createDevice({ "resource": "edge-staging", device });
+    const kept = () => [...live.values()].reduce((sum, size) => sum + size, 0);
+    try {
+        // 24 sizes of about 4 MB, read one after the other, each buffer freed: 96 MB of staging.
+        for (let k = 0; k < 24; k++) {
+            const count = 2 ** 20 + 256 * k;
+            const buffer = gpu.allocate(4 * count);
+            const read = gpu.read(buffer, "float32", count);
+            await gpu.submit();
+            await read;
+            gpu.free(buffer);
+        }
+        check(kept() > 0 && kept() <= 2 ** 26, `at most 64 MB of staging buffers are kept: ${kept()} bytes`);
+        const before = live.size;
+        // A read of more than 16 MB keeps none.
+        const large = gpu.allocate(2 ** 24 + 4);
+        const read = gpu.read(large, "float32", 2 ** 22 + 1);
+        await gpu.submit();
+        await read;
+        gpu.free(large);
+        check(live.size === before, `a large read's staging buffer is not kept: ${live.size} buffers, ${before} before`);
+        // Reads that are still queued when the resource is removed.
+        const small = gpu.allocate(16);
+        gpu.read(small, "float32", 4);
+        gpu.read(small, "float32", 2);
+    } finally {
+        gpu.destroy();
+    }
+    check(live.size === 0, `nothing of the resource's is left on the application's device: ${live.size} buffers`);
+    device.destroy();
 });

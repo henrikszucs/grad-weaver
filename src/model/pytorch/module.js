@@ -9,7 +9,7 @@ import { formatShape } from "../../core/graph/shape.js";
 import { hasTorchDType, storageDType, torchDType } from "./dtypes.js";
 import { cannotExport, writeStatements } from "./forward.js";
 import { HELPERS } from "./helpers.js";
-import { Names } from "./names.js";
+import { commentText, Names } from "./names.js";
 
 const indent = (lines, depth) => lines.map((line) => (line === "" ? "" : `${"    ".repeat(depth)}${line}`));
 const sizes = (shape) => (shape.length === 1 ? `(${shape[0]},)` : `(${shape.join(", ")})`);
@@ -97,6 +97,9 @@ export function pythonModule(graph, inputNames, outputs, version) {
     const values = new Map();
     const inputs = inputNames.map((name) => {
         const tensor = graph.inputs.get(name);
+        if (!hasTorchDType(tensor.dtype)) {
+            throw cannotExport(`PyTorch has no dtype ${tensor.dtype}, which model input "${commentText(name.replace(/^input:/, ""))}" takes`, tensor.node);
+        }
         const python = module.names.take(name.replace(/^input:/, ""));
         values.set(tensor, { "text": python, "dtype": tensor.dtype });
         return { python, tensor };
@@ -111,7 +114,8 @@ export function pythonModule(graph, inputNames, outputs, version) {
         ...statements,
         `return ${outputs.map((output) => values.get(output).text).join(", ")}`
     ];
-    const described = (tensors) => tensors.map((tensor) => `${formatShape(tensor.shape)} of ${tensor.dtype}`).join(", ");
+    // In a docstring: nothing that could end it (dtype names are letters, digits and "_").
+    const described = (tensors) => tensors.map((tensor) => `${formatShape(tensor.shape)} of ${tensor.dtype}`).join(", ").replace(/[^\w ,[\]]/g, "?");
     const source = [
         `# model.py: a model trained with GradWeaver ${version}, as a PyTorch module. Load it with`,
         "#",

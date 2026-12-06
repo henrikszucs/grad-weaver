@@ -9,6 +9,8 @@ import { Layer } from "./layer.js";
  */
 export class Add extends Layer {
     static typeName = "add";
+    static className = "Add";
+    static options = [];
 
     call(inputs, ops) {
         if (inputs.length < 2) {

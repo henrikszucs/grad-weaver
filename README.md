@@ -32,7 +32,9 @@ import gw from "gradweaver";
 await gw.backend.addResource({
     "id": "cpu",         // optional, generated if not provided
     "backend": "js"
-    // "options": { "threads": 8 } would share the work with more CPU threads (default 1)
+    // "options": { "threads": 8 } would share the work with more CPU threads (default 1); an
+    // application bundled with the library into one file adds "workerUrl", the URL of the
+    // library's own file (dist/gradweaver.mjs), which the threads start on
 });
 
 // Create Layers
@@ -168,7 +170,7 @@ Tutorials in [examples/](examples/), grouped by category, one folder per task; [
 
 - [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends (partly planned API), training with a device of another instance, the same model on every platform, ops and kernels of your own, smaller models in narrower dtypes
 - [Image](examples/image/): handwritten digits (MNIST), photos (CIFAR-10), drawn shapes, removing noise
-- [Video](examples/video/): the direction of a movement, making up frames for slow motion
+- [Video](examples/video/): the direction of a movement, making up frames for slow motion, a colour filter run live on video frames
 - [NLP](examples/nlp/): whether a review is positive, writing new text, a small Transformer that writes like Shakespeare
 - [Classification](examples/classification/): flowers (Iris), penguins (Palmer penguins), spirals, and the image, video and NLP tasks that pick a class
 - [Regression](examples/regression/): house prices, and the image and video tasks that calculate pixels
@@ -216,7 +218,7 @@ npx playwright install chromium firefox webkit   # once: the browsers that tests
 npm run lint                           # the code style; add -- --fix to fix what it can
 ```
 
-Tests that need what a machine lacks skip themselves: the GPU tests without a WebGPU adapter, the browser tests without Chromium, the PyTorch tests without a Python that has PyTorch, the dataset tests without the downloaded datasets.
+Tests that need what a machine lacks skip themselves: the GPU tests without a WebGPU adapter, the browser tests without Chromium, the PyTorch tests without a Python that has PyTorch, the dataset tests without the downloaded datasets. CI sets `GRADWEAVER_STRICT=1`, under which a missing browser or PyTorch fails its tests instead.
 
 Other commands:
 

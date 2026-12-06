@@ -408,3 +408,41 @@ test("dense and conv2dBias, through their decompositions", async () => {
     const filters = [spread(36, 17), [3, 3, 2, 2]];
     await checkGradients([image, filters, [spread(2, 18), [2]]], (ops, x, k, b) => squares(ops, ops.conv2dBias(x, k, b, [2, 2], "same", "relu")));
 });
+
+// A fixed bug: what arrived for an input through a decomposition was counted once for every
+// position the input was given at, so a self-attention's gradient was three times too large.
+test("a composite op differentiated through its decomposition counts a repeated input once", async () => {
+    const square = [[0.5, -1.2, 2.0, 0.7], [2, 2]];
+    await checkGradients([square], (ops, x) => ops.reduceSum(ops.matmulTransposed(x, x, [1, 0], null)));
+    await checkGradients([square], (ops, x) => ops.reduceSum(ops.mul(ops.dense(x, x, ops.constant([0.3, -0.4], [2], "float64")), x)));
+    await checkGradients([square, square], (ops, x, y) => ops.reduceSum(ops.mul(ops.testCube(x), ops.matmulTransposed(y, x, null, [1, 0]))));
+    // Heads of more than 32 numbers: attention's own rule declines, and its decomposition is
+    // differentiated.
+    const sequence = [spread(80, 19), [1, 2, 1, 40]];
+    const weights = spread(80, 20);
+    const weighed = (ops, value) => ops.reduceSum(ops.mul(value, ops.constant(weights, [1, 2, 1, 40], "float64")));
+    await checkGradients([sequence], (ops, x) => weighed(ops, ops.attention(x, x, x)));
+    await checkGradients([sequence, sequence], (ops, x, y) => weighed(ops, ops.attention(x, y, x, null, true)));
+});
+
+// The ops that gradient rules emit, differentiated again (through their decompositions).
+test("reduceMaxGrad and attentionGrad, the gradients of gradients", async () => {
+    // reduceMaxGrad is linear in g; x only chooses, so nothing flows to it.
+    const x = [0.5, 2, 2, 0.7, -0.3, 1.5];
+    await checkGradients([[[1.5, -0.5], [2]]], (ops, g) => {
+        const values = ops.constant(x, [2, 3], "float64");
+        const shares = ops.reduceMaxGrad(values, ops.reduceMax(values, [1]), g, [1]);
+        return ops.reduceSum(ops.mul(ops.mul(shares, shares), ops.constant(spread(6, 21), [2, 3], "float64")));
+    });
+    const query = [spread(8, 22), [2, 2, 1, 2], [BATCH, 2, 1, 2]];
+    const key = [spread(12, 23), [2, 3, 1, 2], [BATCH, 3, 1, 2]];
+    const value = [spread(12, 24), [2, 3, 1, 2], [BATCH, 3, 1, 2]];
+    const gradient = [spread(8, 25), [2, 2, 1, 2], [BATCH, 2, 1, 2]];
+    for (const causal of [false, true]) {
+        await checkGradients([query, key, value, gradient], (ops, q, k, v, g) => {
+            const mask = ops.constant([1, 1, 0, 1, 1, 1], [1, 1, 2, 3], "bool");
+            const all = ops.attentionGrad(q, k, v, mask, ops.attention(q, k, v, mask, causal), g, causal);
+            return ops.reduceSum(ops.mul(all, ops.constant(spread(16, 26), [16], "float64")));
+        }, { "tolerance": 1e-5 });
+    }
+});

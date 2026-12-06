@@ -34,3 +34,7 @@ Made on 2026-12-03, before the work:
 
 1. Area averaging, for shrinking much without aliasing: done in [2026-12-03-area-pixels.md](2026-12-03-area-pixels.md).
 2. PyTorch's legacy `"nearest"`, if a model trained with it needs its exact pixels.
+
+## Note of 2026-12-03 (the review's fixes)
+
+The limit of GLSL ES 1.00 ("exact while the numbers stay below 2^24") is gone: 3,179 pixels made 2,649 wide took a neighbouring pixel at column 2,646 in float32. The scales are now in lowest terms (3,000 made 2,000 is 3 to 2), and where a number of an axis's arithmetic could still pass 2^24, the `"webgl"` shader reads that axis's indices from a table that the host works out with `nearestIndex()` (an RGBA8 texture, `glsl/sampling.js`), so the pixel is the host's at any size. Splitting the quotient into smaller terms was not enough: with a target of up to 2^24 pixels a side the terms pass 2^24 however they are split. `"contain"`'s pixels outside the image are told as for the other interpolations (see the note in [2026-12-03-resizing-pixels.md](2026-12-03-resizing-pixels.md)). See [docs/plans/2026-12-03-review-fixes.md](../2026-12-03-review-fixes.md), step 6.

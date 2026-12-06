@@ -9,46 +9,21 @@
 // become one group.
 
 import { sameShape } from "../graph/shape.js";
-
-// True if `group` needs a result of `target`, directly or through other groups.
-function dependsOn(group, target, seen = new Set()) {
-    if (group === target) {
-        return true;
-    }
-    if (seen.has(group)) {
-        return false;
-    }
-    seen.add(group);
-    for (const source of group.sources) {
-        if (dependsOn(source, target, seen)) {
-            return true;
-        }
-    }
-    return false;
-}
+import { FusionGroups } from "./fusion-order.js";
 
 // True if the groups `joined`, made one group with an instruction that reads from the groups
-// `inputGroups`, would need a result of their own through a group outside them.
-function makesCycle(joined, inputGroups) {
-    const outside = new Set([...joined.flatMap((group) => [...group.sources]), ...inputGroups]);
-    joined.forEach((group) => outside.delete(group));
-    return [...outside].some((source) => joined.some((group) => dependsOn(source, group)));
-}
-
-// Merges group `from` into group `into`: its members, in the program's order, its sources, and
-// the groups that read from it.
-function merge(into, from, { groups, groupOf, position }) {
-    into.members = [...into.members, ...from.members].sort((a, b) => position.get(a) - position.get(b));
-    from.sources.forEach((source) => into.sources.add(source));
-    into.sources.delete(into);
-    into.sources.delete(from);
-    from.members.forEach((member) => groupOf.set(member.output, into));
-    for (const group of groups) {
-        if (group !== into && group.sources.delete(from)) {
-            group.sources.add(into);
-        }
+// `inputGroups`, would need a result of their own through a group outside them. What one of
+// them reads cannot need that one itself (the groups have no cycle), so it is asked only about
+// the others.
+function makesCycle(groups, joined, inputGroups) {
+    const needs = (source, others) => !joined.includes(source) && others.some((group) => groups.dependsOn(source, group));
+    if (inputGroups.some((source) => needs(source, joined))) {
+        return true;
     }
-    groups.splice(groups.indexOf(from), 1);
+    return joined.length > 1 && joined.some((own) => {
+        const others = joined.filter((group) => group !== own);
+        return [...own.sources].some((source) => needs(source, others));
+    });
 }
 
 /**
@@ -67,7 +42,7 @@ export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Inf
 
     // Value -> the group that computes it. Values that come from outside have none.
     const groupOf = new Map();
-    const groups = [];
+    const groups = new FusionGroups();
     // Where each instruction is in the program: the order of the members of merged groups.
     const position = new Map(instructions.map((instruction, index) => [instruction, index]));
     const groupsOf = (instruction) => [...new Set(instruction.inputs.map((input) => groupOf.get(input)).filter(Boolean))];
@@ -85,22 +60,21 @@ export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Inf
                     continue;
                 }
                 // The input groups as they are now: merging changes them.
-                if (!makesCycle(group === null ? [candidate] : [group, candidate], groupsOf(instruction))) {
+                if (!makesCycle(groups, group === null ? [candidate] : [group, candidate], groupsOf(instruction))) {
                     if (group === null) {
                         group = candidate;
                     } else {
-                        merge(group, candidate, { groups, groupOf, position });
+                        groups.merge(group, candidate, groupOf);
                     }
                 }
             }
         }
         const inputGroups = groupsOf(instruction);
         if (group === null) {
-            group = { fusable, key, "shape": values[instruction.output].shape, "members": [], "sources": new Set() };
-            groups.push(group);
+            group = groups.create(fusable, key, values[instruction.output].shape);
         }
         group.members.push(instruction);
-        inputGroups.filter((other) => other !== group).forEach((other) => group.sources.add(other));
+        inputGroups.filter((other) => other !== group).forEach((other) => groups.link(group, other));
         groupOf.set(instruction.output, group);
     }
 
@@ -125,12 +99,14 @@ export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Inf
         placed.add(group);
         group.sources.forEach(place);
         if (group.fusable) {
-            units.push(...splitGroup(group.members, escaping, limitOf(group.key)));
+            // Merged groups hold their members group after group: in the program's order here.
+            const members = group.members.sort((a, b) => position.get(a) - position.get(b));
+            units.push(...splitGroup(members, escaping, limitOf(group.key)));
         } else {
             units.push(group.members[0]);
         }
     };
-    groups.forEach(place);
+    groups.list().forEach(place);
 
     return { ...program, "instructions": units };
 }

@@ -57,14 +57,15 @@ export class Reads {
     }
 
     // Resolves the reads asked for so far, once the GPU has done the work they wait for. `alive()`
-    // tells whether to keep waiting.
-    async finish(alive) {
+    // tells whether to keep waiting, and `lost()` gives the error of a device that is not, with
+    // which the reads and this reject.
+    async finish(alive, lost) {
         const reads = this.#pending;
         this.#pending = [];
         try {
             for (const read of reads) {
                 if (read.sync) {
-                    await this.#passed(read.sync, alive);
+                    await this.#passed(read.sync, alive, lost);
                     read.values = this.#take(read);
                 }
                 read.resolve(read.values);
@@ -87,8 +88,9 @@ export class Reads {
         });
     }
 
-    clear() {
-        this.fail(new Error("The device was destroyed."));
+    // Rejects the reads asked for with `error`: the device is gone.
+    clear(error) {
+        this.fail(error);
         this.#gl.deleteFramebuffer(this.#framebuffer);
     }
 
@@ -103,14 +105,20 @@ export class Reads {
         return valuesOf(pixels, components, read.count);
     }
 
-    // Resolves once a fence has passed; rejects if the device is lost meanwhile.
-    async #passed(sync, alive) {
+    // Resolves once a fence has passed; rejects if the device is lost meanwhile (`lost()`), or
+    // the wait fails on one that is not.
+    async #passed(sync, alive, lost) {
         const gl = this.#gl;
         let status = null;
         await waitFor(() => {
             status = gl.clientWaitSync(sync, 0, 0);
             return status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED;
-        }, () => (status === gl.WAIT_FAILED || !alive() ? new Error("The WebGL context stopped while a read waited for it.") : null));
+        }, () => {
+            if (!alive()) {
+                return lost();
+            }
+            return status === gl.WAIT_FAILED ? new Error("WebGL could not wait for a read's work.") : null;
+        });
     }
 
     #release(read) {

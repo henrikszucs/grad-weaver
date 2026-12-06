@@ -10,6 +10,8 @@ import { Layer, requireInitializer } from "./layer.js";
 // A model input. Passes its value through unchanged.
 export class Input extends Layer {
     static typeName = "input";
+    static className = "Input";
+    static options = [];
     static inputCount = 1;
 
     constructor(options = {}) {
@@ -27,6 +29,8 @@ export class Input extends Layer {
 // Turns each sample into one row of values: [batch, a, b, ...] becomes [batch, a * b * ...].
 export class Flatten extends Layer {
     static typeName = "flatten";
+    static className = "Flatten";
+    static options = [];
     static inputCount = 1;
 
     call([x], ops) {
@@ -42,6 +46,8 @@ export class Flatten extends Layer {
 // (the same weights for every step).
 export class Dense extends Layer {
     static typeName = "dense";
+    static className = "Dense";
+    static options = ["units", "activation", "kernelInitializer", "biasInitializer", "useBias"];
     static inputCount = 1;
 
     /**

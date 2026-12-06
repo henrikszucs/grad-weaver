@@ -129,11 +129,25 @@ test("the bundles reset no variables of an inlined function", { skip }, () => {
     }
 });
 
+// The build reads the sources with LF line ends (src/build.js), so that the maps, which embed
+// them, are the same from a checkout with CRLF (git on Windows) as from one with LF: the build
+// is reproducible on every platform, and CI compares dist/ with its rebuild.
+test("the bundles and the sources their maps embed hold no carriage return", { skip }, () => {
+    for (const url of [esmUrl, cjsUrl]) {
+        const name = url.pathname.split("/").pop();
+        assert.ok(!readFileSync(url, "utf8").includes("\r"), `${name} holds a carriage return`);
+        const map = JSON.parse(readFileSync(new URL(`${name}.map`, url), "utf8"));
+        assert.ok(map.sourcesContent.length > 100, `${name}.map embeds ${map.sourcesContent.length} sources`);
+        const withReturns = map.sources.filter((source, index) => map.sourcesContent[index].includes("\r"));
+        assert.deepEqual(withReturns, [], `${name}.map embeds sources with CRLF line ends`);
+    }
+});
+
 // Trains a model whose products are large enough for threads to share (THREAD_WORK in
 // src/backend/js/threads/run.js) on a resource of `backend` with `threads` threads; returns the
 // losses of each epoch.
-async function lossesOnThreads(gw, backend, threads) {
-    const resource = await gw.backend.addResource({ backend, "options": { threads } });
+async function lossesOnThreads(gw, backend, threads, workerUrl) {
+    const resource = await gw.backend.addResource({ backend, "options": workerUrl ? { threads, workerUrl } : { threads } });
     const input = new gw.layers.Input({ "shape": [128] });
     const hidden = new gw.layers.Dense({ "units": 128, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
     const output = new gw.layers.Dense({ "units": 1, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(hidden);
@@ -161,6 +175,14 @@ test("both bundles start threads and train on them exactly as on one thread, on 
             assert.deepEqual(await lossesOnThreads(gw, backend, 3), await lossesOnThreads(gw, backend, 1), `${label} bundle, "${backend}"`);
         }
     }
+});
+
+// The workerUrl option: the threads of one copy of the library start on another file of it, as
+// those of an application do whose bundler put the library into the application's own file.
+test("workerUrl starts the CommonJS bundle's threads on the ES module bundle, and they train as one thread does", { skip }, async () => {
+    const gw = createRequire(import.meta.url)(cjsUrl.pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+    assert.deepEqual(await lossesOnThreads(gw, "js", 3, esmUrl), await lossesOnThreads(gw, "js", 1), "\"js\"");
+    assert.deepEqual(await lossesOnThreads(gw, "wasm", 3, esmUrl), await lossesOnThreads(gw, "wasm", 1), "\"wasm\"");
 });
 
 test("the package name resolves to the bundles", { skip }, async () => {

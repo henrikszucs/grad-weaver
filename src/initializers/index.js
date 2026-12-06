@@ -4,8 +4,12 @@
 
 import { sizeOf } from "../core/graph/shape.js";
 import { requireSeed } from "../core/random.js";
+import { requireClassOptions } from "../core/options.js";
 
 export class Initializer {
+    static className = "Initializer";
+    static options = ["seed"];
+
     /**
      * @param options { seed }: default 0. Every variable draws from its own stream of that
      *                seed, so runs are repeatable and variables get unrelated numbers. The
@@ -14,9 +18,7 @@ export class Initializer {
      *                src/model/build/layers.js).
      */
     constructor(options = {}) {
-        if (options === null || typeof options !== "object") {
-            throw new TypeError("Initializer options must be an object.");
-        }
+        requireClassOptions(options, new.target, "Initializer options", "initializers");
         this.seed = requireSeed(options.seed ?? 0, "An initializer's \"seed\"");
     }
 
@@ -28,12 +30,18 @@ export class Initializer {
 }
 
 export class Zeros extends Initializer {
+    static className = "Zeros";
+    static options = [];
+
     initialize(shape) {
         return new Float64Array(sizeOf(shape));
     }
 }
 
 export class Ones extends Initializer {
+    static className = "Ones";
+    static options = [];
+
     initialize(shape) {
         return new Float64Array(sizeOf(shape)).fill(1);
     }
@@ -44,6 +52,9 @@ export class Ones extends Initializer {
  * starts with.
  */
 export class RandomUniform extends Initializer {
+    static className = "RandomUniform";
+    static options = ["min", "max"];
+
     /**
      * @param options the initializer options, and
      * - min, max: the range. Default -0.05 and 0.05.
@@ -73,6 +84,9 @@ export class RandomUniform extends Initializer {
  * layers that use relu.
  */
 export class HeNormal extends Initializer {
+    static className = "HeNormal";
+    static options = [];
+
     initialize(shape, random) {
         // All dimensions but the last are inputs: [inputs, outputs] for a dense kernel.
         const fanIn = shape.length > 1 ? sizeOf(shape.slice(0, -1)) : (shape[0] ?? 1);
@@ -93,6 +107,9 @@ export class HeNormal extends Initializer {
  * them times height * width.
  */
 export class GlorotUniform extends Initializer {
+    static className = "GlorotUniform";
+    static options = [];
+
     initialize(shape, random) {
         const field = shape.length > 2 ? sizeOf(shape.slice(0, -2)) : 1;
         const fanIn = shape.length > 1 ? field * shape.at(-2) : (shape[0] ?? 1);

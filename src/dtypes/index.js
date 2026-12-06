@@ -62,7 +62,8 @@ export class Integer extends DType {
  * - nan:      there is a NaN. Default: the value of `infinity`. With nan but no infinity, a
  *             single bit pattern is NaN and the format can have at most 16 bits.
  * Without infinity and NaN, every bit pattern is a number, which doubles the range.
- * The layouts of float16 and float32 give those native types.
+ * The layouts of float16 and float32 give those native types, which do not saturate: a number
+ * beyond their range becomes infinity.
  */
 export class Float extends DType {
     constructor({ exponentBits, mantissaBits, infinity = false, nan = infinity } = {}) {
@@ -72,14 +73,8 @@ export class Float extends DType {
             throw new TypeError("Float: a format with infinity must also have NaN.");
         }
         const layout = `float${1 + exponentBits + mantissaBits}_e${exponentBits}m${mantissaBits}`;
-        let name = layout + (infinity ? "_ieee" : (nan ? "_nan" : ""));
-        // The same layout as a native type: use that type.
-        if (name === "float16_e5m10_ieee" && hasDType("float16")) {
-            name = "float16";
-        } else if (name === "float32_e8m23_ieee") {
-            name = "float32";
-        }
-        super(getDType(name));
+        // The layout of a native type (float16, float32) gives that type: getDType() knows them.
+        super(getDType(layout + (infinity ? "_ieee" : (nan ? "_nan" : ""))));
         this.exponentBits = exponentBits;
         this.mantissaBits = mantissaBits;
         this.infinity = infinity;
@@ -107,21 +102,27 @@ function fingerprint(levels) {
  */
 export class Codebook extends DType {
     constructor({ levels, bits, name } = {}) {
-        if (!Array.isArray(levels) || levels.length < 1) {
+        // Checked before anything is made of them: a fingerprint, or a comparison with a
+        // codebook that exists, would take "1" for 1.
+        if (!Array.isArray(levels) || levels.length < 1 || !levels.every((level) => typeof level === "number")) {
             throw new TypeError("Codebook: levels must be a non-empty array of finite numbers.");
+        }
+        if (name !== undefined && (typeof name !== "string" || name === "")) {
+            throw new TypeError("Codebook: name must be a non-empty string.");
         }
         const used = bits ?? codebookBits(levels.length);
         const resolved = name ?? `codebook${used}_${fingerprint(levels)}`;
-        if (name !== undefined && hasDType(name)) {
-            throw new Error(`Dtype "${name}" is already defined.`);
-        }
-        // Two codebooks with the same levels and bits are the same dtype. The generated name
-        // holds only a fingerprint of the levels, so the levels themselves are compared.
+        // Two codebooks with the same levels and bits are the same dtype, under a given name
+        // (described again, or after a saved model defined it) as under a generated one, which
+        // holds only a fingerprint of the levels: the levels themselves are compared.
         let dtype;
         if (hasDType(resolved)) {
             dtype = getDType(resolved);
             const same = dtype.bits === used && dtype.levels?.length === levels.length
                 && dtype.levels.every((level, index) => Object.is(level, Math.fround(levels[index])));
+            if (!same && name !== undefined) {
+                throw new Error(`Dtype "${name}" is already defined${dtype.levels === undefined ? "" : ", as a codebook with other levels or bits"}.`);
+            }
             if (!same) {
                 throw new Error(`Another codebook already has the generated name "${resolved}". Give this one a "name".`);
             }

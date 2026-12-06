@@ -6,7 +6,7 @@ import { valuesFrom } from "../core/dtype/index.js";
 import { formatShape, sameShape } from "../core/graph/shape.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
 import { checkLoadOptions, rebuildModel, saveParts } from "./build/index.js";
-import { requireObject } from "./checks.js";
+import { requireOptions } from "../core/options.js";
 import { damaged, openModelFile } from "./file/index.js";
 
 /**
@@ -86,7 +86,7 @@ function checkSavedVariables(entries, built) {
  * loadWeights().
  */
 export async function loadWeights(built, store, source, options) {
-    const { strict = true } = requireObject(options, "The options of loadWeights()");
+    const { strict = true } = requireOptions(options, ["strict"], "The options of loadWeights()");
     if (typeof strict !== "boolean") {
         throw new TypeError("loadWeights(): \"strict\" must be true or false.");
     }

@@ -5,8 +5,6 @@ import { formatDimension, formatShape, sameShape, sizeOf } from "../../core/grap
 import { defineOp } from "../registry.js";
 import { arithmetic } from "./rules.js";
 
-// A dimension as a message shows it: a number, "batch" or "batch*4".
-
 /**
  * The shape of a matrix product, in one of three forms:
  * - two matrices: [rows, inner] and [inner, columns] give [rows, columns];

@@ -8,6 +8,7 @@
 
 import { isBatch } from "../core/graph/batch.js";
 import { nextName, requireName, typeNameOf } from "../core/naming.js";
+import { requireClassOptions } from "../core/options.js";
 
 const STATE = Symbol("gradweaver.metric.state");
 
@@ -17,15 +18,16 @@ export function metricState(metric) {
 }
 
 export class Metric {
+    static className = "Metric";
+    static options = ["name", "output"];
+
     /**
      * @param options
      * - name:   default: generated from the class name and a counter
      * - output: index of the model output this metric measures. Default 0.
      */
     constructor(options = {}) {
-        if (options === null || typeof options !== "object") {
-            throw new TypeError("Metric options must be an object.");
-        }
+        requireClassOptions(options, new.target, "Metric options", "metrics");
         const { name, output = 0 } = options;
         requireName(name, "A metric's");
         if (!Number.isInteger(output) || output < 0) {

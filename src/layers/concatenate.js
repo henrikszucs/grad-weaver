@@ -10,6 +10,8 @@ import { Layer } from "./layer.js";
  */
 export class Concatenate extends Layer {
     static typeName = "concatenate";
+    static className = "Concatenate";
+    static options = ["axis"];
 
     /**
      * @param options the layer options, and

@@ -4,6 +4,7 @@
 import { Shape } from "./shared.js";
 
 export namespace initializers {
+    /** A built-in initializer refuses an option it does not have with a TypeError; a class of one's own takes any. */
     export interface InitializerOptions {
         /**
          * An integer from 0 to 4294967295. Default: 0. Each variable draws from its own stream

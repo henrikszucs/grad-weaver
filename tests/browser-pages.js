@@ -2,12 +2,14 @@
 // headless browser of an engine (Chromium: Playwright's, or else Microsoft Edge; Firefox and
 // WebKit: Playwright's), opening a page of tests/browser/ that runs cases or checks something,
 // and the pages, which pageTest() registers as tests. Each test file opens its own browser, so
-// that the test runner runs them side by side.
+// that the test runner runs them side by side. Under GRADWEAVER_STRICT (strict.js), as on CI, a page that
+// cannot run fails where it would skip, but for the pages registered as `optional`.
 
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
+import { skipOrFail, STRICT } from "./strict.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".map": "application/json" };
@@ -55,17 +57,17 @@ async function serve() {
 
 // A headless browser of an engine with `args` (Chromium's command line): for Chromium,
 // Playwright's, or else Microsoft Edge; for Firefox and WebKit, Playwright's. Null, having skipped
-// the test, where none starts.
+// the test (or, under GRADWEAVER_STRICT, failed it), where none starts.
 export async function launch(context, args = [], engine = "chromium") {
     if (!playwright) {
-        context.skip("Playwright is not installed");
+        skipOrFail(context, "Playwright is not installed");
         return null;
     }
     if (engine !== "chromium") {
         try {
             return await playwright[engine].launch({ "headless": true, args });
         } catch (error) {
-            context.skip(`Playwright's ${ENGINES[engine]} does not start here; install it with "npx playwright install ${engine}" (${error.message.split("\n")[0]})`);
+            skipOrFail(context, `Playwright's ${ENGINES[engine]} does not start here; install it with "npx playwright install ${engine}" (${error.message.split("\n")[0]})`);
             return null;
         }
     }
@@ -81,15 +83,17 @@ export async function launch(context, args = [], engine = "chromium") {
             failures.push(`${channel}: ${error.message.split("\n")[0]}`);
         }
     }
-    context.skip(`No browser starts; install Chromium with "npx playwright install chromium" (${failures.join("; ")})`);
+    skipOrFail(context, `No browser starts; install Chromium with "npx playwright install chromium" (${failures.join("; ")})`);
     return null;
 }
 
 /**
  * Opens a page of tests/browser/ that runs cases and reads its window.outcome: { results, ... },
  * { skipped } or { error }. Each result becomes a subtest; `describe(outcome)` says what ran them.
+ * Under GRADWEAVER_STRICT a page that skips, or whose every result does (no backend of it is available),
+ * fails, unless it is `optional`.
  */
-export async function runCases(context, file, args, describe, engine = "chromium") {
+export async function runCases(context, file, args, describe, engine = "chromium", optional = false) {
     const browser = await launch(context, args, engine);
     if (!browser) {
         return;
@@ -104,8 +108,11 @@ export async function runCases(context, file, args, describe, engine = "chromium
             throw new Error(outcome.error);
         }
         if (outcome.skipped) {
-            context.skip(outcome.skipped);
+            skipOrFail(context, outcome.skipped, optional);
             return;
+        }
+        if (STRICT && !optional && outcome.results.every((result) => result.skipped)) {
+            throw new Error(`Every case was skipped (${outcome.results[0]?.skipped ?? "the page ran none"}), and GRADWEAVER_STRICT is set.`);
         }
         context.diagnostic(describe(outcome));
         for (const result of outcome.results) {
@@ -138,7 +145,7 @@ export async function checkPage(context, file, failure, engine = "chromium") {
             throw new Error(outcome.error);
         }
         if (outcome.skipped) {
-            context.skip(outcome.skipped);
+            skipOrFail(context, outcome.skipped);
             return;
         }
         context.diagnostic(`training losses: ${Object.entries(outcome.losses).map(([name, losses]) => `${name}: ${losses.join(", ")}`).join("; ")}`);
@@ -175,14 +182,15 @@ const PAGES = {
 /**
  * Registers the test of a page (a key of PAGES: "threads", "remote", "webgpu", "webgl") in an
  * engine ("chromium", "firefox", "webkit"), with Chromium's `args`; `label` (say "SwiftShader")
- * follows its name, and the engine's name where it is not Chromium.
+ * follows its name, and the engine's name where it is not Chromium. `optional` is true for a
+ * page that CI's runner cannot run either (it needs a GPU): it skips under GRADWEAVER_STRICT too.
  */
-export function pageTest(key, { label = null, engine = "chromium", args = [] } = {}) {
+export function pageTest(key, { label = null, engine = "chromium", args = [], optional = false } = {}) {
     const page = PAGES[key];
     const labels = [label, engine === "chromium" ? null : ENGINES[engine]].filter(Boolean);
     const name = labels.length > 0 ? `${page.name} (${labels.join(", ")})` : page.name;
     const file = `${key}.html`;
     test(name, { "timeout": (page.describe ? 15 : 5) * 60 * 1000 }, (context) => (page.describe
-        ? runCases(context, file, args, page.describe, engine)
+        ? runCases(context, file, args, page.describe, engine, optional)
         : checkPage(context, file, page.failure, engine)));
 }

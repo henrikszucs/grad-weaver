@@ -48,6 +48,15 @@ export class Names {
 }
 
 /**
+ * A name as the text of a one-line Python comment: printable ASCII as it is, and "?" for anything
+ * else (a line end above all, which would end the comment and start a statement). A layer's name
+ * comes from the model's author, or from a model file.
+ */
+export function commentText(name) {
+    return String(name).replace(/[^\x20-\x7e]/g, "?");
+}
+
+/**
  * A number as a Python literal of a kind ("bool", "int" or "float"), which Python reads as the
  * same value: a float in the shortest form that gives back the same double (and so the same
  * float32 or float16, for a value of those), NaN, the infinities and -0 included.

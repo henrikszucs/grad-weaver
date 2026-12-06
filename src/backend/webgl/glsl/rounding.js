@@ -38,10 +38,13 @@ export function exactFloat(value, version) {
 export function floatRounding(name, format, version) {
     const { mantissaBits, smallestPower, max } = format;
     // x * 2^e, exact: pow2() covers exponents from -126 to 127, so formats with float32's range
-    // (bfloat16) scale in two steps, in nested calls that a compiler does not fold together.
+    // (bfloat16) scale in two steps, in nested calls that a compiler does not fold together. The
+    // half of e, which can be negative, is ((e + 512) / 2) - 256: a negative int is not shifted
+    // right, which some drivers do as a uint's (see intToFloat() in numbers.js).
     const wide = mantissaBits - smallestPower > 126;
     if (version === 2) {
-        const scaled = (x, e) => (wide ? `scaled(scaled(${x}, (${e}) >> 1), (${e}) - ((${e}) >> 1))` : `scaled(${x}, ${e})`);
+        const half = (e) => `(((${e}) + 512) / 2 - 256)`;
+        const scaled = (x, e) => (wide ? `scaled(scaled(${x}, ${half(e)}), (${e}) - ${half(e)})` : `scaled(${x}, ${e})`);
         const lines = [
             `float ${name}(float x) {`,
             "    uint bits = floatBitsToUint(x);",

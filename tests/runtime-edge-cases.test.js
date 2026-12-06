@@ -380,3 +380,48 @@ test("a decomposition that gives another dtype than its op is refused by the int
     assert.throws(() => run(graph, { "feeds": { "x": new Tensor([1, 2], [2]) }, "fetches": [y] }), message);
     assert.throws(() => new Executable(graph, { "fetches": [y] }, { "backend": CPU.name, device }), message);
 });
+
+// Every unit of a fused program reads only values from outside the step or of units before it.
+function assertUnitsInOrder(program) {
+    const ready = new Set(program.values.flatMap((value, index) => (value.kind === "computed" ? [] : [index])));
+    for (const unit of program.instructions) {
+        unit.inputs.forEach((input) => assert.ok(ready.has(input), `value ${input} is computed before it is read`));
+        (unit.fused ? unit.members.map((member) => member.output) : [unit.output]).forEach((output) => ready.add(output));
+    }
+}
+
+test("fusion sees a cycle through a group that came to need a later one", () => {
+    // By side (keyOf): a and b are one group, s another, t a third. b reads t, which was made
+    // after s: the group of a and b now needs t, and so does s, which reads a. c reads s and t,
+    // and must not join t's group, which s needs through a's.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [3]);
+    const y = ops.input("y", [3]);
+    const a = ops.exp(x);
+    const s = ops.neg(a);
+    const t = ops.abs(y);
+    const b = ops.add(a, t);
+    const c = ops.mul(s, t);
+    const program = buildProgram(graph, { "fetches": [b, c] });
+    const side = new Map([["exp", 1], ["add", 1], ["neg", 2], ["abs", 3], ["mul", 3]]);
+    const fused = fuse(program, () => true, { "keyOf": (instruction) => side.get(instruction.op) });
+    assertUnitsInOrder(fused);
+    assert.deepEqual(fused.instructions.map((unit) => unit.members.map((member) => member.op)), [["abs"], ["exp", "add"], ["neg"], ["mul"]]);
+});
+
+// A fixed bug: every instruction that joined a group walked all that the group needs, so fusion
+// took time with the square of a program's length (10 s for 20 000 instructions, now well under 1).
+test("fusion of a long program takes time with its length, not with the square of it", () => {
+    const { graph, ops } = newGraph();
+    let hidden = ops.input("x", [8, 4]);
+    for (let step = 0; step < 4000; step++) {
+        hidden = ops.tanh(ops.mul(ops.add(hidden, 0.1), ops.reduceMax(hidden, [-1], true)));
+    }
+    const program = buildProgram(graph, { "fetches": [hidden] });
+    const start = performance.now();
+    const fused = fuse(program, () => true);
+    const elapsed = performance.now() - start;
+    assertUnitsInOrder(fused);
+    assert.equal(fused.instructions.length, 8000);
+    assert.ok(elapsed < 5000, `fusing ${program.instructions.length} instructions took ${Math.round(elapsed)} ms`);
+});

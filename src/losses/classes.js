@@ -2,6 +2,8 @@
 // targets of an output of scores, and which scores they name. Everything is an exact comparison
 // of integers, with no arithmetic: any class number is matched, and nothing is rounded.
 
+import { differsFrom } from "../layers/mask.js";
+
 // The targets of an output of scores [batch, ..., classes]: one class number per position,
 // [batch, ...], as int32. `who` names the loss or metric in the message.
 export function classNumbersOf(output, who) {
@@ -20,10 +22,8 @@ export function ignoreClassOf(options, who) {
     return ignoreClass;
 }
 
-// True where a and b differ: where either is the greater (maximum of two bools is "or").
-export function differs(ops, a, b) {
-    return ops.maximum(ops.greater(a, b), ops.greater(b, a));
-}
+// True where a and b differ, compared exactly (see differsFrom() in layers/mask.js).
+export const differs = differsFrom;
 
 // bool [batch, ..., classes]: false at the class that each target names, true at every other
 // class. A class number outside 0 to classes - 1 names none, so its positions are all true.

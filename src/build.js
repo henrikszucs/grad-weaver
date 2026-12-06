@@ -1,6 +1,10 @@
 // Bundles src/index.js with Rollup, then minifies each bundle with UglifyJS.
 // Output: dist/gradweaver.mjs (ES module) and dist/gradweaver.cjs (CommonJS),
 // each with a source map that points back to the original sources.
+//
+// The build is the same on every platform: the sources are read with LF line ends whatever the
+// checkout has (git on Windows may check them out with CRLF), since the maps embed them. And
+// dist/ is replaced only once both bundles are made, so a build that fails leaves it as it was.
 
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -26,49 +30,63 @@ const TARGETS = [
     { file: "gradweaver.cjs", format: "cjs", uglify: { module: false, toplevel: true, compress: COMPRESS } }
 ];
 
+// Reads every module with LF line ends: what Rollup bundles, and what the maps embed as the
+// sources' contents, is then the same for a checkout with CRLF (tests/dist.test.js checks the maps).
+const lineEnds = {
+    "name": "lf-line-ends",
+    "load": async (id) => (await fs.readFile(id, "utf8")).replace(/\r\n?/g, "\n")
+};
+
+// One target's bundle, minified: { file, code, map }, both texts.
+async function minified(bundle, target) {
+    const { output: [chunk] } = await bundle.generate({
+        // Nothing is written by Rollup; `file` only makes source map paths relative to dist/.
+        "file": path.join(DIST, target.file),
+        "format": target.format,
+        // The entry has a default export and named ones. In CommonJS the named ones are the
+        // properties of what require() returns, and the default is its "default" property.
+        "exports": "named",
+        "sourcemap": true
+    });
+    const result = UglifyJS.minify({ [target.file]: chunk.code }, {
+        ...target.uglify,
+        "sourceMap": {
+            "content": chunk.map.toString(),
+            "filename": target.file,
+            "includeSources": true,
+            "url": `${target.file}.map`
+        }
+    });
+    if (result.error) {
+        throw result.error;
+    }
+    for (const warning of result.warnings || []) {
+        console.warn(`uglify-js: ${warning}`);
+    }
+    return { "file": target.file, "code": result.code, "map": result.map };
+}
+
 async function build() {
     const bundle = await rollup({
         "input": ENTRY,
+        "plugins": [lineEnds],
         "onLog": (level, log) => console.warn(`rollup ${level}: ${log.message}`)
     });
-
+    const results = [];
     try {
-        await fs.rm(DIST, { "recursive": true, "force": true });
-        await fs.mkdir(DIST, { "recursive": true });
-
         for (const target of TARGETS) {
-            const { output: [chunk] } = await bundle.generate({
-                // Nothing is written by Rollup; `file` only makes source map paths relative to dist/.
-                "file": path.join(DIST, target.file),
-                "format": target.format,
-                // The entry has a default export and named ones. In CommonJS the named ones are the
-                // properties of what require() returns, and the default is its "default" property.
-                "exports": "named",
-                "sourcemap": true
-            });
-
-            const result = UglifyJS.minify({ [target.file]: chunk.code }, {
-                ...target.uglify,
-                "sourceMap": {
-                    "content": chunk.map.toString(),
-                    "filename": target.file,
-                    "includeSources": true,
-                    "url": `${target.file}.map`
-                }
-            });
-            if (result.error) {
-                throw result.error;
-            }
-            for (const warning of result.warnings || []) {
-                console.warn(`uglify-js: ${warning}`);
-            }
-
-            await fs.writeFile(path.join(DIST, target.file), result.code);
-            await fs.writeFile(path.join(DIST, `${target.file}.map`), result.map);
-            console.log(`dist/${target.file} (${Buffer.byteLength(result.code)} bytes)`);
+            results.push(await minified(bundle, target));
         }
     } finally {
         await bundle.close();
+    }
+    // Only now, with every bundle made, is the old dist/ removed.
+    await fs.rm(DIST, { "recursive": true, "force": true });
+    await fs.mkdir(DIST, { "recursive": true });
+    for (const { file, code, map } of results) {
+        await fs.writeFile(path.join(DIST, file), code);
+        await fs.writeFile(path.join(DIST, `${file}.map`), map);
+        console.log(`dist/${file} (${Buffer.byteLength(code)} bytes)`);
     }
 }
 

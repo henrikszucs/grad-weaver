@@ -21,6 +21,7 @@ src/
     errors.js, version.js
     build.js, dependency.js,
     uninstall.js           tools: the build, npm run dependency, npm run uninstall
+    icons/                 the project icons: icon.svg, icon-256.png, origin.jpg
     core/
         dtype/             dtypes: registry.js (define, find, list), names.js (layouts in names such as int5),
                            build.js (dtypes from definitions), promote.js, values.js (casting), builtin.js
@@ -28,10 +29,13 @@ src/
         tensor/            index.js (Tensor), storage.js (in host memory), device.js (on a GPU resource),
                            exchange.js (pixels and GPU buffers in and out), pixels.js (images and targets,
                            and the host's way), resize.js (fromPixels()'s size and fit)
-        random.js, memory.js, naming.js
+        random.js, memory.js, naming.js, options.js (unknown options refused: of functions and
+                           methods by a list of names, of the built-in classes by what each declares)
         graph/             graph.js (Graph, SymbolicTensor, Variable), builder.js (the op builder), shape.js,
-                           batch.js; serialize.js with encoding.js and codebooks.js
-        compiler/          autodiff.js, fusion.js, placement.js, rewrite.js, diagnostics.js; program/: a graph
+                           batch.js; serialize.js with encoding.js and codebooks.js; decomposition.js (a
+                           composite op's decomposition, as a graph of its own)
+        compiler/          autodiff.js, fusion.js with fusion-order.js (the groups, and which needs which),
+                           placement.js, rewrite.js, diagnostics.js; program/: a graph
                            as a program (build-program.js, program-builder.js, simplify.js: the exact
                            simplifications, fold.js: constant folding, lower.js: composite ops lowered)
         runtime/           interpreter.js (the reference), step.js (what a step needs and is fed), turns.js
@@ -39,8 +43,9 @@ src/
             executable/    index.js (Executable: compile, run, plan), sides.js (where work runs: device or host),
                            coverage.js, notes.js, prepared-plans.js (per batch size), memory.js, steps.js,
                            host-plan.js with host-memory.js (operands in a "wasm" memory, arrays after
-                           growth), device-plan.js, device-phases.js, device-run.js, in-place.js (an
-                           assignment made in the variable's buffer)
+                           growth), device-plan.js, device-phases.js, device-run.js with tails.js (what a
+                           step does after its turn), in-place.js (an assignment made in the variable's
+                           buffer)
             variables/     store.js (VariableStore), memory-store.js (MemoryVariableStore: in a "wasm" device's
                            memory), device-store.js (DeviceVariableStore), local.js (withOwn), values.js
                            (starting values)
@@ -52,7 +57,8 @@ src/
         reference/         the reference kernels, one file per family, named as its definitions file;
                            registry.js, util.js; index.js registers them all
     backend/
-        registry.js        gw.backend: backends and resources; resources.js: the resources, by id
+        registry.js        gw.backend: backends and resources; resources.js: the resources, by id;
+                           devices.js: choosing a GPU by index or name (a resource's `device`)
         interface.js       the backend interface version; plugins.js: gw.backend.registerKernel
         kernels.js         the kernel registry and kernel selection
         js/                index.js (the backend), device.js, cpu-device.js (what the "js" and "wasm" devices
@@ -61,9 +67,11 @@ src/
                            blocks), conv.js with conv-blocks.js and kernel-gradient.js, softmax.js,
                            normalize.js and max-grad.js with groups.js (walking a reduction's groups),
                            attention.js with attention-heads.js (a head's loops), composite.js;
-                           threads/: pool.js (the worker threads of a device), start.js (starting
-                           them; how the calling thread waits), worker.js (what a worker runs),
-                           jobs.js (the work they share), run.js (when to use them)
+                           threads/: pool.js (the worker threads of a device), options.js (a pool
+                           from a resource's options), start.js (starting them, workerUrl; how the
+                           calling thread waits), worker.js (what a worker runs), scratch.js (shared
+                           copies of a job's arrays), jobs.js (the work they share), run.js (when to
+                           use them)
         wasm/              index.js (the backend), device.js (WasmDevice), memory.js (WasmMemory: the arena),
                            threads.js (each thread's instances of the modules);
                            assembler/ (WebAssembly text to bytes: parse.js, numbers.js, opcodes.js, encode.js,
@@ -75,7 +83,8 @@ src/
                            normalize-text.js and lanes-text.js: normalization; reduce.js with
                            reduce-text.js: the reductions and max pooling's gradient)
         webgpu/            index.js (the backend), gpu.js (finding WebGPU); device/ (WebGpuDevice, with
-                           buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js, buffer-copies.js);
+                           buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js, buffer-copies.js,
+                           allocations.js: the buffers allocated and freed);
                            dtypes/index.js; wgsl/ (shader.js, rounding.js, functions.js, indexing.js,
                            elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
                            kernels/ (index.js registers every kernel)
@@ -85,7 +94,7 @@ src/
                            buffer-copies.js,
                            reads.js, waiting.js, scratch.js: kernels' shared textures, state.js: the context's state
                            its work needs);
-                           glsl/ (dialect.js: GLSL ES 3.00 and 1.00, heads.js, copies.js and pixels.js: shaders
+                           glsl/ (dialect.js: GLSL ES 3.00 and 1.00, heads.js, copies.js and pixels.js with sampling.js: shaders
                            outside its source(), texels.js, functions.js, numbers.js, values.js
                            and rounding.js: values of every dtype, indexing.js, elementwise.js: the emitter);
                            shaders/ (products.js, products-packed.js, products-blocked.js, shape.js, conv.js, packed.js,

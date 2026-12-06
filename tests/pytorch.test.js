@@ -2,7 +2,7 @@
 // a Python with torch and safetensors is found) models of every kind run in PyTorch against
 // predict(). PyTorch is optional: the Python is .venvs/pytorch/'s, which npm run dependency makes,
 // or GRADWEAVER_PYTHON (see python.js), and where none has torch and safetensors those tests are
-// skipped.
+// skipped (under GRADWEAVER_STRICT, as on CI, a test fails instead: strict.js).
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,10 +11,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import gw from "../src/index.js";
+import { BATCH } from "../src/core/graph/batch.js";
+import { createBuilder } from "../src/core/graph/builder.js";
+import { Graph } from "../src/core/graph/graph.js";
+import { pythonModule } from "../src/model/pytorch/module.js";
 import { writeSafetensors } from "../src/model/pytorch/safetensors.js";
 import { Names } from "../src/model/pytorch/names.js";
 import { Random } from "../src/core/random.js";
+import { exportBytes } from "./models.js";
 import { findPython } from "./python.js";
+import { requireOnStrict } from "./strict.js";
 
 const { Input, Dense } = gw.layers;
 
@@ -123,10 +129,63 @@ test("export to PyTorch refuses what PyTorch has no dtype for", async () => {
     await model.dispose();
 });
 
+test("export to PyTorch refuses a model input in a dtype PyTorch lacks, by its name", async () => {
+    const input = new Input({ "name": "narrow", "shape": [4], "dtype": "fp4_e2m1" });
+    const model = await create([input], [new Dense({ "units": 2 }).connect(input)]);
+    await assert.rejects(exported(model), /Exporting to PyTorch: PyTorch has no dtype fp4_e2m1, which model input "narrow" takes/);
+    await model.dispose();
+});
+
+test("no layer name is written into model.py as it is: a line end in one starts no statement", async () => {
+    // Every line of the module that holds the text the name tries to run: a comment, or nothing.
+    const smuggled = (source) => source.split(/\r\n|\r|\n/).filter((line) => line.includes("os.system") && !/^\s*#/.test(line));
+    const name = "d\n        import os; os.system(\"echo INJECTED\")\r        import os; os.system(\"echo AGAIN\")";
+    // Such a name is refused where it is given.
+    assert.throws(() => new Dense({ "units": 2, name }), /without control characters/);
+    assert.throws(() => new Dense({ "units": 2 }).share({ "name": "a\u2028b" }), /without control characters/);
+
+    // A scope that is in a graph all the same is written as one line of comment.
+    const graph = new Graph();
+    const ops = createBuilder(graph);
+    const x = ops.input("input:x", [BATCH, 2], "float32");
+    graph.scope = name;
+    const y = ops.relu(x);
+    graph.scope = null;
+    const { source } = pythonModule(graph, ["input:x"], [y], "0");
+    assert.match(source, /^ {8}# d\? {8}import os; os\.system\("echo INJECTED"\)\? {8}import os/m);
+    assert.deepEqual(smuggled(source), []);
+
+    // A model file made by hand, with such a scope: refused when it is loaded, or else exported
+    // without a statement of its.
+    const input = new Input({ "shape": [4] });
+    const model = await create([input], [new Dense({ "name": "hidden", "units": 2 }).connect(input)]);
+    const bytes = await exportBytes(model);
+    await model.dispose();
+    const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + length)));
+    for (const node of header.graph.nodes) {
+        node.scope = node.scope === "hidden" ? name : node.scope;
+    }
+    const text = new TextEncoder().encode(JSON.stringify(header));
+    const file = new Uint8Array(12 + text.length + bytes.length - 12 - length);
+    file.set(bytes.subarray(0, 8));
+    new DataView(file.buffer).setUint32(8, text.length, true);
+    file.set(text, 12);
+    file.set(bytes.subarray(12 + length), 12 + text.length);
+    const loaded = await gw.model.load(file).catch((error) => error);
+    if (loaded instanceof Error) {
+        assert.match(loaded.message, /scope|control character/);
+    } else {
+        assert.deepEqual(smuggled((await exported(loaded))["model.py"]), []);
+        await loaded.dispose();
+    }
+});
+
 // --- In PyTorch -------------------------------------------------------------------------------
 
 const { "python": PYTHON, problem } = findPython(["torch", "safetensors"], "pytorch");
 const skip = problem ?? false;
+requireOnStrict("a Python with PyTorch and safetensors is here", problem);
 
 // Runs the exported module on `inputs` ([values, shape, dtype]) in PyTorch, and checks that a
 // backward pass reaches its parameters. Resolves to its outputs, flat, as numbers.

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
+import { nearestIndex, resizing } from "../src/core/tensor/resize.js";
 
 const { Tensor } = gw.data;
 
@@ -170,4 +171,46 @@ test("fromPixels() with area takes the mean of the pixels each square covers, we
         using plain = await Tensor.fromPixels(wide, { "channels": 4 });
         assert.deepEqual(await same.data(), await plain.data(), `the image's own size, "${fit}"`);
     }
+});
+
+test("fromPixels() with contain decides in whole numbers what is outside: a centre on the image's edge, every interpolation", async () => {
+    // 28 pixels made 9 wide, in the middle of 12, 14 and 20: a margin of 1.5, 2.5 and 5.5 pixels,
+    // so that a centre is on each edge. On the left edge it is inside (the first pixel's), on the
+    // right edge outside, as nearest takes the later pixel. In float64 the bilinear and the area
+    // tests of the centre gave 0 on the left edge (-2.8e-17 < 0).
+    const white = { "data": new Uint8Array(28 * 28 * 4).fill(255), "width": 28, "height": 28 };
+    for (const [width, first, last] of [[12, 1, 9], [14, 2, 10], [20, 5, 13], [24, 7, 15], [28, 9, 17]]) {
+        assert.deepEqual(resizing(28, 28, [9, width], "contain").inside, [[first, last], [0, 8]], `28 by 28 in [9, ${width}]`);
+        for (const interpolation of ["bilinear", "nearest", "area"]) {
+            using tensor = await Tensor.fromPixels(white, { "channels": 1, "size": [9, width], "fit": "contain", interpolation });
+            const values = Array.from(await tensor.data());
+            const expected = Array.from({ "length": 9 * width }, (_, k) => (k % width >= first && k % width <= last ? 255 : 0));
+            assert.deepEqual(values, expected, `28 by 28 in [9, ${width}], ${interpolation}`);
+        }
+    }
+    // The rows too, and an image narrower than a target pixel, whose centre no pixel has.
+    assert.deepEqual(resizing(28, 28, [12, 9], "contain").inside, [[0, 8], [1, 9]]);
+    const [columns] = resizing(1, 100, [10, 10], "contain").inside;
+    assert.ok(columns[0] > columns[1], `no column inside: ${columns}`);
+    // The columns inside are those whose nearest pixel is in the image; "fill" and "cover" have
+    // all of them; and the scales are in lowest terms, which changes no index.
+    for (let width = 1; width <= 24; width++) {
+        for (let height = 1; height <= 5; height++) {
+            for (let target = 1; target <= 24; target++) {
+                for (const fit of ["fill", "cover", "contain"]) {
+                    const resize = resizing(width, height, [3, target], fit);
+                    const [first, last] = resize.inside[0];
+                    const [a, b] = resize.scales[0];
+                    const unreduced = fit === "fill" ? [width, target] : [a, b];
+                    for (let t = 0; t < target; t++) {
+                        const index = nearestIndex(t, target, width, [a, b]);
+                        assert.equal(index, nearestIndex(t, target, width, unreduced));
+                        assert.equal(t >= first && t <= last, index >= 0 && index < width, `${width} by ${height} in [3, ${target}], ${fit}, column ${t}`);
+                    }
+                    assert.ok(fit === "contain" || (first === 0 && last === target - 1));
+                }
+            }
+        }
+    }
+    assert.deepEqual(resizing(3000, 10, [10, 2000]).scales[0], [3, 2]);
 });

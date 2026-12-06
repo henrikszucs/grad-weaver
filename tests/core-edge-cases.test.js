@@ -303,3 +303,116 @@ test("an op's typed-array attribute is saved with its type, a constant's in its 
     data.nodes.at(-1).attrs.table.array = "Array";
     assert.throws(() => deserializeGraph(data), /stored as Array of 6 bytes, which is not a typed array of numbers/);
 });
+
+// --- Fixes of the review of 2026-12-03 ----------------------------------------------------------
+
+test("a nested array is told to be flat, whatever its length", () => {
+    assert.throws(() => new Tensor([[1, 2], [3, 4]], [2, 2]), /element 0 is an array \(values are given flat, with a shape\)/);
+    assert.throws(() => new Tensor([1, 2, 3], [2, 2]), /Shape \[2, 2\] needs 4 values, but got 3/);
+});
+
+test("the layout names of float16 and float32 are the native dtypes", async () => {
+    assert.equal(getDType("float32_e8m23_ieee"), getDType("float32"));
+    assert.equal(hasDType("float32_e8m23_ieee"), true);
+    assert.equal(promote("float32_e8m23_ieee", "float32"), "float32");
+    assert.ok(!listDTypes().includes("float32_e8m23_ieee"));
+    using single = new Tensor([1e39, 0.1], [2], { "dtype": "float32_e8m23_ieee" });
+    assert.equal(single.dtype, "float32");
+    assert.deepEqual(Array.from(await single.data()), [Infinity, Math.fround(0.1)]);
+    assert.equal(new gw.dtypes.Float({ "exponentBits": 8, "mantissaBits": 23, "infinity": true }).name, "float32");
+    if (typeof Float16Array === "function") {
+        assert.equal(getDType("float16_e5m10_ieee"), getDType("float16"));
+        using half = new Tensor([70000], [1], { "dtype": "float16_e5m10_ieee" });
+        assert.equal(half.dtype, "float16");
+        // The native type does not saturate.
+        assert.deepEqual(Array.from(await half.data()), [Infinity]);
+        assert.equal(new gw.dtypes.Float({ "exponentBits": 5, "mantissaBits": 10, "infinity": true }).name, "float16");
+    }
+    // Other layouts of those widths are packed, and saturate.
+    assert.ok(getDType("float16_e6m9_ieee").packed);
+});
+
+test("a named codebook may be described again, with the same levels only", async () => {
+    const { Codebook } = gw.dtypes;
+    const { deserializeGraph } = await import("../src/core/graph/serialize.js");
+    const first = new Codebook({ "levels": [-3, 0, 3], "name": "edge_named_codebook" });
+    assert.equal(new Codebook({ "levels": [-3, 0, 3], "name": "edge_named_codebook" }).name, first.name);
+    assert.throws(() => new Codebook({ "levels": [-3, 0, 4], "name": "edge_named_codebook" }), /already defined, as a codebook with other levels or bits/);
+    assert.throws(() => new Codebook({ "levels": [-3, 0, 3], "bits": 3, "name": "edge_named_codebook" }), /already defined/);
+    assert.throws(() => new Codebook({ "levels": [-3, 0, 3], "name": "int5" }), /"int5" is already defined\.$/);
+    assert.throws(() => new Codebook({ "levels": [0, 1], "name": "" }), /name must be a non-empty string/);
+    // Defined by a saved graph first, then described by the application.
+    const levels = { "bytes": Buffer.from(Float32Array.from([-1, 0, 1]).buffer).toString("base64") };
+    deserializeGraph({ "format": 4, "dtypes": [{ "name": "edge_loaded_codebook", "bits": 2, levels }], "variables": [], "nodes": [] });
+    assert.deepEqual(new Codebook({ "levels": [-1, 0, 1], "name": "edge_loaded_codebook" }).levels, [-1, 0, 1]);
+});
+
+test("a codebook's levels are numbers, also where a like codebook exists", () => {
+    const { Codebook } = gw.dtypes;
+    new Codebook({ "levels": [0, 1] });
+    assert.throws(() => new Codebook({ "levels": [0, "1"] }), /finite numbers/);
+    assert.throws(() => new Codebook({ "levels": [0, null] }), /finite numbers/);
+});
+
+test("a reshape with a -1 that cannot be says why", () => {
+    const { ops } = newGraph();
+    const { BATCH } = gw.ops;
+    const x = ops.input("x", [BATCH, 6, 4]);
+    assert.throws(() => ops.reshape(x, [BATCH, 1, BATCH, -1]), /Cannot reshape \[batch, 6, 4\] to \[batch, 1, batch, -1\]: the batch dimension must stay, as one dimension/);
+    const empty = ops.input("empty", [BATCH, 0, 3]);
+    assert.throws(() => ops.reshape(empty, [-1, 3]), /Cannot reshape \[batch, 0, 3\] to \[-1, 3\]: the tensor has no elements/);
+    assert.deepEqual(ops.reshape(empty, [BATCH, -1, 3]).shape, [BATCH, 0, 3]);
+});
+
+test("an optional typed-array attribute that is not set is saved and loaded", async () => {
+    const { deserializeGraph, serializeGraph } = await import("../src/core/graph/serialize.js");
+    gw.ops.define({
+        "name": "edgeOptionalTable", "inputs": ["x"], "attrs": { "table": { "type": "values", "default": null } }, "args": ["table"],
+        "shape": ([x]) => x, "dtype": ([x]) => x,
+        "reference": ([x], { table }) => Float32Array.from(x.data, (value, index) => value + (table?.[index] ?? 0))
+    });
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [2]);
+    ops.edgeOptionalTable(x);
+    ops.edgeOptionalTable(x, new Float32Array([-0, NaN]));
+    const data = JSON.parse(JSON.stringify(serializeGraph(graph)));
+    assert.equal(data.nodes[1].attrs.table, null);
+    const back = deserializeGraph(data);
+    assert.equal(back.nodes[1].attrs.table, null);
+    assert.deepEqual(back.nodes[2].attrs.table, new Float32Array([-0, NaN]));
+    // A required one is still required, and what is not bytes is named for what it is.
+    data.nodes[2].attrs.table = [1, 2];
+    assert.throws(() => deserializeGraph(data), /An attribute's values .* must be stored as \{ bytes \}/);
+    const constant = JSON.parse(JSON.stringify(serializeGraph(graph)));
+    constant.nodes.push({ "op": "constant", "version": 1, "inputs": [], "attrs": { "value": null, "shape": [1], "dtype": "float32" }, "scope": null });
+    assert.throws(() => deserializeGraph(constant), /attribute "value" must be of type values/);
+});
+
+test("a damaged node of a saved graph is refused as damage", async () => {
+    const { deserializeGraph, serializeGraph } = await import("../src/core/graph/serialize.js");
+    const { graph, ops } = newGraph();
+    ops.relu(ops.input("x", [2]));
+    const saved = () => JSON.parse(JSON.stringify(serializeGraph(graph)));
+    for (const damage of [(node) => { node.attrs = null; }, (node) => { node.attrs = [1]; }, (node) => { node.attrs = "x"; }, (node) => { node.inputs = null; }, (node) => { node.inputs = [0]; }]) {
+        const data = saved();
+        damage(data.nodes[1]);
+        assert.throws(() => deserializeGraph(data), /Node 1 \("relu"\) is damaged/);
+    }
+    const missing = saved();
+    missing.nodes[1] = null;
+    assert.throws(() => deserializeGraph(missing), /Node 1 \("undefined"\) is damaged/);
+    assert.throws(() => deserializeGraph({ "format": 4, "variables": [] }), /array of nodes and an array of variables/);
+});
+
+test("a saved graph's scopes hold no control characters", async () => {
+    const { deserializeGraph, serializeGraph } = await import("../src/core/graph/serialize.js");
+    const { graph, ops } = newGraph();
+    graph.scope = "dense 1 (é)";
+    ops.relu(ops.input("x", [2]));
+    const data = JSON.parse(JSON.stringify(serializeGraph(graph)));
+    assert.equal(deserializeGraph(data).nodes[1].scope, "dense 1 (é)");
+    for (const scope of ["a\nb", "a\u0000", "\tb", "a\u001fb", "a\u007f", "a\r"]) {
+        data.nodes[1].scope = scope;
+        assert.throws(() => deserializeGraph(data), /Node 1 \("relu"\): the scope must not hold control characters/);
+    }
+});

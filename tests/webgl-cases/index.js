@@ -9,14 +9,18 @@
 import { webgl, webgl2 } from "../../src/backend/webgl/index.js";
 import { cases as composite } from "./composite.js";
 import { cases as dtypes } from "./dtypes.js";
+import { cases as edgeCases } from "./edge-cases.js";
 import { cases as kernels } from "./kernels.js";
 import { cases as packed } from "./packed.js";
 import { cases as pixels } from "./pixels.js";
 import { cases as shared } from "./shared.js";
+import { cases as stepEdgeCases } from "../webgpu-cases/step-edge-cases.js";
 import { cases as tensors } from "./tensors.js";
 import { cases as training } from "./training.js";
 
-export const cases = [...kernels, ...composite, ...packed, ...dtypes, ...training, ...shared, ...tensors, ...pixels];
+// The step cases come before the groups that open contexts of their own (shared.js and after):
+// a browser keeps only a few contexts and loses the oldest, the one of these cases' devices.
+export const cases = [...kernels, ...composite, ...packed, ...dtypes, ...training, ...stepEdgeCases, ...shared, ...tensors, ...pixels, ...edgeCases];
 
 // The backends the cases run on, by name.
 export const BACKENDS = { "webgl2": webgl2, "webgl": webgl };

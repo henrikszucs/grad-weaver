@@ -19,13 +19,15 @@ import { describe, generatedStep, hostArrayKey, hostStep, outputsOf, passthrough
  * - buffers:   collects the buffers that the plan allocates on the device
  * - keepResults: true where the results stay on the device (planTransfers())
  * Returns { host, device, phases, assignPhase, endsTurn, inPlace, variablesOnHost,
- * variablesOnDevice, deviceAssigns, hostAssigns, hostInputs, kept, buffers, bytes, description }:
+ * variablesOnDevice, readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, buffers,
+ * bytes, description }:
  * a record per value on each side, the phases with their steps and transfers, the phase of the
  * assignments on the device, where a run may end its turn early (turnEndOf(); not where results
  * stay on the device, which are copied at the end), the assignments made in place (in-place.js),
- * the variables read on each side, the assignments on each side, the inputs the host reads, the
- * results that stay on the device, the plan's device memory and its size, and a line per unit
- * for plan().
+ * the variables read on each side, the names of those a run reads when it starts, the assignments
+ * on each side, the inputs the host reads, the results that stay on the device, the buffers that
+ * those of them that are a variable's memory are copied into before the variable is assigned, the
+ * plan's device memory and its size, and a line per unit for plan().
  */
 export function buildDevicePlan(program, batch, sides, overrides, buffers, keepResults = false) {
     const { values, instructions, fetches, assigns } = program;
@@ -107,8 +109,18 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers, keepR
     }
     // Values assigned in place have the variable's buffer, which the run gives them; not on a
     // device whose kernels cannot read the memory they write (`inPlace: false`, WebGL).
-    const inPlace = device.inPlace === false ? [] : inPlaceAssigns(program, order, sides, deviceAssigns, rootOf);
+    const inPlace = device.inPlace === false ? [] : inPlaceAssigns(program, order, sides, deviceAssigns, rootOf, kept);
     const assignedInPlace = new Set(inPlace.map(({ index }) => index));
+    // A result kept on the device that is a variable's buffer (its read, or a view of it) is
+    // copied aside before the step assigns the variable: reads see the start of the step.
+    const assignedOnDevice = new Set(deviceAssigns.map(({ variable }) => variable));
+    const aside = new Map();
+    for (const index of kept) {
+        const root = values[rootOf(index)];
+        if (root.kind === "variable" && assignedOnDevice.has(root.name)) {
+            aside.set(index, dedicated(index));
+        }
+    }
     const devicePool = new BufferPool(onDevice, lastUse, {
         "keyOf": (index) => device.byteLength(values[index].dtype, sizeOf(shapeOf(index))),
         "allocate": dedicated
@@ -185,5 +197,7 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers, keepR
 
     const assignPhase = finishPhases(phases, deviceAssigns);
     const endsTurn = keepResults ? null : turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, "hostOnly": (index) => !device.canStore(values[index].dtype) });
-    return { host, "device": onDevice, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice, deviceAssigns, hostAssigns, hostInputs, kept, buffers, bytes, description };
+    // The variables whose values a run takes when it starts (the others: after its submit).
+    const readAtStart = [...new Set([...variablesOnDevice, ...variablesOnHost.filter((index) => !endsTurn?.later.has(index))].map((index) => values[index].name).concat(inPlace.map(({ variable }) => variable)))];
+    return { host, "device": onDevice, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice, readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, buffers, bytes, description };
 }

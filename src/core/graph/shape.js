@@ -161,6 +161,9 @@ export function inferShape(from, to) {
     if (to.indexOf(-1, unknown + 1) >= 0) {
         throw fail("only one dimension can be -1");
     }
+    if (batchCount(to) > 1) {
+        throw fail("the batch dimension must stay, as one dimension");
+    }
     const known = to.filter((_, index) => index !== unknown);
     const solve = (total, rest) => {
         if (rest === 0 || total % rest !== 0) {
@@ -182,7 +185,12 @@ export function inferShape(from, to) {
         if (sizeOf(to.slice(0, unknown)) !== before.front) {
             throw fail("the batch dimension must stay between the same elements");
         }
-        return withUnknown(batchTimes(solve(before.factor * before.back, sizeOf(to.slice(unknown + 1)))));
+        const factor = solve(before.factor * before.back, sizeOf(to.slice(unknown + 1)));
+        if (factor === 0) {
+            // [batch, 0, 3] to [-1, 3]: no multiple of the batch dimension has no elements.
+            throw fail("the tensor has no elements, so the -1 cannot be the batch dimension; name the batch dimension and the 0");
+        }
+        return withUnknown(batchTimes(factor));
     }
     // An ordinary dimension, in front of the batch dimension or behind it.
     const others = (start, end) => sizeOf(to.slice(start, end).filter((dimension) => dimension !== -1));

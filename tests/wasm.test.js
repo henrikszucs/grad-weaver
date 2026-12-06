@@ -188,3 +188,21 @@ test("the backend is offered by name, with threads, and picked by \"auto\" where
     assert.equal(gw.backend.listResources().find((info) => info.id === chosen).backend, gpu ? "webgpu" : "wasm");
     await gw.backend.removeResource(chosen);
 });
+
+// A fixed bug: the interpreter copied and set one assignment at a time, and this store keeps a
+// variable's values in place, so the second half of a swap read what the first had written.
+test("the interpreter's assignments are simultaneous on a store that keeps values in place", async () => {
+    const device = await wasm.createDevice({ "resource": "wasm-swap" });
+    const { graph, ops } = newGraph();
+    const a = graph.addVariable("a", [2], { "initialValue": [1, 2] });
+    const b = graph.addVariable("b", [2], { "initialValue": [8, 9] });
+    ops.assign(a, ops.read(b));
+    ops.assign(b, ops.read(a));
+    for (const store of [new VariableStore(graph), new MemoryVariableStore(graph, device)]) {
+        run(graph, { "variables": store });
+        assert.deepEqual(Array.from(store.get("a").data), [8, 9]);
+        assert.deepEqual(Array.from(store.get("b").data), [1, 2]);
+        store.dispose();
+    }
+    device.destroy();
+});

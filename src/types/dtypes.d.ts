@@ -48,6 +48,9 @@ export namespace dtypes {
      * A float with 1 sign bit, an exponent and a mantissa, laid out as in IEEE 754.
      * Without infinity and NaN every bit pattern is a number, which doubles the range.
      * Numbers are rounded to the nearest value the format can hold, and saturate at its limits.
+     * The layouts of the native types are those types ("float16", where the runtime has a
+     * Float16Array, and "float32"; also by their layout names, "float16_e5m10_ieee" and
+     * "float32_e8m23_ieee"), which do not saturate: a number beyond their range is infinity.
      */
     export class Float extends DType {
         constructor(options: FloatOptions);
@@ -62,7 +65,11 @@ export namespace dtypes {
         levels: number[];
         /** Bits per element. Default: the fewest that can tell the levels apart. */
         bits?: number;
-        /** Default: made from the number of bits and a fingerprint of the levels. */
+        /**
+         * Default: made from the number of bits and a fingerprint of the levels. A name that is
+         * already a codebook's may be given again with the same levels and bits (the same
+         * dtype); with others, or the name of another dtype, it throws.
+         */
         name?: string;
     }
 

@@ -11,6 +11,8 @@
  *                            and NaN, as in IEEE 754;
  * - "float8_e4m3_nan":       a single NaN pattern and no infinity (at most 16 bits).
  * Numbers are written without leading zeros, so that a layout has one name of this kind.
+ * "float16_e5m10_ieee" and "float32_e8m23_ieee" never get here where the native dtypes of those
+ * layouts exist: getDType() gives those (registry.js).
  */
 export function definitionFromName(name) {
     if (typeof name !== "string") {

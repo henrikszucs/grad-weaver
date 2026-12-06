@@ -404,8 +404,13 @@ test("names that do not add up are rejected", () => {
 test("float16 and float32 layouts match the native types bit for bit", () => {
     // Away from overflow (where a narrow dtype saturates and the native type gives infinity).
     const numbers = sampleNumbers().filter((value) => !(Math.abs(value) > 60000));
-    assert.deepEqual(quantize("float16_e5m10_ieee", numbers), Array.from(new Float16Array(numbers), Number));
-    assert.deepEqual(quantize("float32_e8m23_ieee", numbers), Array.from(new Float32Array(numbers), Number));
+    // The codec itself: the names of these two layouts are the native dtypes (core-edge-cases).
+    const codec = (exponentBits, mantissaBits) => {
+        const { codeOf, valueOf } = floatCodec({ exponentBits, mantissaBits, "ieee": true });
+        return numbers.map((value) => valueOf(codeOf(value)));
+    };
+    assert.deepEqual(codec(5, 10), Array.from(new Float16Array(numbers), Number));
+    assert.deepEqual(codec(8, 23), Array.from(new Float32Array(numbers), Number));
     // float64 is beyond 32 bits, but its precision can be approached: 31 bits here.
     assert.equal(getDType("float31_e8m22_ieee").array, Float32Array);
     assert.equal(getDType("float32_e10m21").array, Float64Array);

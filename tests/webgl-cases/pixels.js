@@ -198,6 +198,70 @@ add("an image is resized on the GPU as on the host: fill, cover and contain, lar
     }
 });
 
+// "contain" with bilinear and area told what is outside the image from the centre in floats: on
+// the image's edge, float32 on the GPU and float64 on the host rounded to different sides, one
+// giving 0 and the other the edge's pixel. Now each compares the pixel's column and row.
+add("contain leaves the same pixels 0 on the GPU and the host where a centre is on the image's edge", async (configuration) => {
+    const { gl, resource } = await sharedContext(configuration);
+    try {
+        // 28 by 28, no pixel near 0: made 9 wide in the middle of 12, 14, 20, 24 and 28, a centre
+        // is on each edge (and on the top and bottom edges, the other way round).
+        const data = Uint8Array.from({ "length": 28 * 28 * 4 }, (_, k) => 100 + ((k * 31 + (k >> 7)) % 156));
+        const image = { data, "width": 28, "height": 28 };
+        const texture = { "texture": appTexture(gl, 28, 28, data), "width": 28, "height": 28 };
+        for (const interpolation of ["bilinear", "nearest", "area"]) {
+            for (const size of [[9, 12], [9, 14], [9, 20], [9, 24], [9, 28], [12, 9], [20, 9]]) {
+                for (const [label, source] of [["an ImageData", image], ["a texture", texture]]) {
+                    const what = `${label}, ${interpolation}, 28 by 28 in [${size}]`;
+                    const options = { "channels": 4, size, "fit": "contain", interpolation };
+                    const [onGpu, onHost] = [await gw.data.Tensor.fromPixels(source, { ...options, resource }), await gw.data.Tensor.fromPixels(image, options)];
+                    const [gpuValues, hostValues] = [Array.from(await onGpu.data()), Array.from(await onHost.data())];
+                    same(gpuValues.map((value) => value === 0), hostValues.map((value) => value === 0), `${what}: the pixels outside`);
+                    if (interpolation === "nearest") {
+                        same(gpuValues, hostValues, what);
+                    } else {
+                        closeEnough(gpuValues, hostValues, "float32", what);
+                    }
+                    [onGpu, onHost].forEach((tensor) => tensor.dispose());
+                }
+            }
+        }
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});
+
+// Nearest's index is whole-number arithmetic, which GLSL ES 1.00 has in floats: beyond 2^24 it
+// took a neighbouring pixel (3179 pixels made 2649: column 2646 took pixel 3176, not 3175). There
+// the shader reads the host's indices from a table.
+add("nearest takes the host's pixels of an image thousands of pixels long, whose arithmetic passes 2^24", async (configuration) => {
+    const { gl, resource } = await sharedContext(configuration);
+    try {
+        const most = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        for (const [width, height, size] of [[3179, 2, [2, 2649]], [2, 3179, [2649, 2]], [3179, 2, [3, 2649]], [3762, 1, [1, 7717]], [3000, 2, [2, 2000]]]) {
+            if (Math.max(width, height, ...size) > most) {
+                continue;
+            }
+            // Neighbouring pixels differ, so that a neighbour's value shows.
+            const data = new Uint8Array(width * height * 4);
+            for (let p = 0; p < width * height; p++) {
+                data.set([p % 251, (p >> 3) % 256, (p * 7) % 256, 255], p * 4);
+            }
+            const image = { data, width, height };
+            for (const fit of ["fill", "contain"]) {
+                const options = { "channels": 3, size, fit, "interpolation": "nearest", "dtype": "uint8" };
+                const [onGpu, onHost] = [await gw.data.Tensor.fromPixels(image, { ...options, resource }), await gw.data.Tensor.fromPixels(image, options)];
+                const [gpuValues, hostValues] = [await onGpu.data(), await onHost.data()];
+                const wrong = gpuValues.findIndex((value, k) => value !== hostValues[k]);
+                check(wrong < 0 && gpuValues.length === hostValues.length, `${width} by ${height} made [${size}], ${fit}: value ${wrong} is ${gpuValues[wrong]}, not ${hostValues[wrong]}`);
+                [onGpu, onHost].forEach((tensor) => tensor.dispose());
+            }
+        }
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});
+
 add("the application's texture becomes a tensor, 8-bit and float, its filtering and edges left as they were", async (configuration) => {
     const { gl, resource } = await sharedContext(configuration);
     try {

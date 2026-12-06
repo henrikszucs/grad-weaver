@@ -2,7 +2,7 @@
 // sets `send`, hands the channel every message that arrives, and closes it when the connection
 // ends: a WebSocket (a browser's, Node's, or one of the "ws" package, in binary mode), or a Worker
 // or MessagePort (in a browser or in Node). A WebSocket that is still opening holds the messages
-// until it is open.
+// until it is open. An "error" of the connection ends the channel, with what it says.
 
 import { Channel } from "./channel.js";
 
@@ -20,6 +20,13 @@ function listen(source, type, handle) {
     } else {
         throw new TypeError("createChannel() needs a WebSocket, a Worker or a MessagePort.");
     }
+}
+
+// What an "error" event says, for a channel's reason: an Error's message (Node's emitters give
+// the error itself, a worker's ErrorEvent has `message`), or nothing (a browser's WebSocket).
+function saidBy(error) {
+    const message = error?.message ?? error?.error?.message;
+    return typeof message === "string" && message !== "" ? `: ${message}` : "";
 }
 
 // Resolves once a WebSocket is open (at once if it is), rejects if it closes first.
@@ -62,6 +69,9 @@ function webSocketChannel(socket) {
     });
     listen(socket, "message", (data) => channel.receive(data));
     listen(socket, "close", () => channel.close("the WebSocket closed"));
+    // Listened to, so that an emitter's "error" (the "ws" package's, on a connection that is
+    // reset) is not an uncaught exception of the application; the channel ends with what it says.
+    listen(socket, "error", (error) => channel.close(`the WebSocket failed${saidBy(error)}`));
     return channel;
 }
 
@@ -76,6 +86,9 @@ function portChannel(port) {
     // The other side ended: a port whose other end closed, a Node worker that exited.
     listen(port, "close", () => channel.close("the other side closed"));
     listen(port, "exit", () => channel.close("the worker exited"));
+    // An error the worker did not catch (in Node the worker ends; unheard, it would end the
+    // application too), or a port's.
+    listen(port, "error", (error) => channel.close(`the other side failed${saidBy(error)}`));
     // A MessagePort listened to with addEventListener() delivers only once started.
     port.start?.();
     return channel;

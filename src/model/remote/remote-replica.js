@@ -29,6 +29,8 @@ function requireOps(graph, offered, resource) {
     }
 }
 
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
 // A store of variables on the other instance: its own (0), or a pass's (withOwn()).
 class RemoteStore {
     #replica;
@@ -86,32 +88,41 @@ export class RemoteReplica {
         this.device = getResource(resource).device;
         this.#connection = this.device.connection;
         requireOps(built.graph, this.device.welcome.ops, resource);
-        const steps = stepsOf(built, names);
-        this.#names = Object.keys(steps);
-        const heldNames = held ?? [...built.graph.variables.keys()];
-        // The starting values, made here from the initializers, which a graph does not hold.
-        const starting = new VariableStore(built.graph, heldNames);
-        const initial = heldNames.map((name) => starting.tensor(name));
-        const refs = Object.fromEntries(Object.entries(steps).map(([name, step]) => [name, {
-            "fetches": step.fetches.map((value) => [value.node.id, value.index]),
-            "assigns": (step.assigns ?? []).map((node) => node.id)
-        }]));
         // The other instance compiles with resources of its own: a fallback names one of this one's.
         if (compile.fallback !== undefined && compile.fallback !== "error") {
             throw notImplemented(`compile.fallback on another instance's resource ("${resource}")`);
         }
+        const steps = stepsOf(built, names);
+        this.#names = Object.keys(steps);
+        const heldNames = held ?? [...built.graph.variables.keys()];
+        const refs = Object.fromEntries(Object.entries(steps).map(([name, step]) => [name, {
+            "fetches": step.fetches.map((value) => [value.node.id, value.index]),
+            "assigns": (step.assigns ?? []).map((node) => node.id)
+        }]));
         const { kernels, fusion, rewrites } = compile;
-        this.#opened = this.#connection.request({
-            "type": "open", "handle": this.#handle, "resource": this.device.peer.id, "graph": serializeGraph(built.graph),
-            "steps": refs, "compile": { kernels, fusion, rewrites }, "names": heldNames
-        }, initial).then(({ header, tensors }) => {
-            tensors.forEach((tensor) => tensor.dispose());
-            this.#notes = header.notes;
-            this.#plans = header.plans;
-        });
+        // The starting values, made here from the initializers, which a graph does not hold; freed
+        // once the request has copied them, and if anything here throws.
+        const initial = [];
+        try {
+            const starting = new VariableStore(built.graph, heldNames);
+            heldNames.forEach((name) => initial.push(starting.tensor(name)));
+            this.#opened = this.#connection.request({
+                "type": "open", "handle": this.#handle, "resource": this.device.peer.id, "graph": serializeGraph(built.graph),
+                "steps": refs, "compile": { kernels, fusion, rewrites }, "names": heldNames
+            }, initial).then(({ header, tensors }) => {
+                tensors.forEach((tensor) => tensor.dispose());
+                // The other instance's word: checked, so that diagnostics() and plan() can rely on it.
+                if (!Array.isArray(header.notes) || !header.notes.every(isObject) || !isObject(header.plans) || !Object.values(header.plans).every(isObject)) {
+                    throw new TypeError(`The other instance of resource "${resource}" answered without its compiler's notes and plans.`);
+                }
+                this.#notes = header.notes;
+                this.#plans = header.plans;
+            });
+        } finally {
+            initial.forEach((tensor) => tensor.dispose());
+        }
         // Handled in ready().
         this.#opened.catch(() => {});
-        initial.forEach((tensor) => tensor.dispose());
         this.variables = new RemoteStore(this, 0);
     }
 
@@ -162,7 +173,7 @@ export class RemoteReplica {
         const answer = this.#request({ "type": "run", "handle": this.#handle, "step": name, "store": variables.id, "feeds": inputs, batch }, inputs.map((input) => named[input]));
         step?.dispose();
         const { header, tensors } = await answer;
-        if (header.plan) {
+        if (isObject(header.plan)) {
             this.#plans[name] = header.plan;
         }
         return tensors;

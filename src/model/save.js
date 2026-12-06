@@ -8,13 +8,13 @@ import { castValues } from "../core/dtype/index.js";
 import { optimizerSettings } from "../optimizers/index.js";
 import { VERSION } from "../version.js";
 import { saveParts } from "./build/index.js";
-import { requireObject } from "./checks.js";
+import { requireOptions } from "../core/options.js";
 import { writeModelFile } from "./file/index.js";
 import { quantizableWeights, QUANTIZED_DTYPES, quantizedNames, quantizeGraph, quantizeValues } from "./quantize.js";
 
 // The options of export(), checked: { format, optimizer, quantize }.
 export function checkExportOptions(options) {
-    const { format = "gradweaver", optimizer = false, quantize = null } = requireObject(options, "The options of export()");
+    const { format = "gradweaver", optimizer = false, quantize = null } = requireOptions(options, ["format", "optimizer", "quantize"], "The options of export()");
     if (format !== "gradweaver" && format !== "pytorch") {
         throw new TypeError("export(): \"format\" must be \"gradweaver\" or \"pytorch\".");
     }

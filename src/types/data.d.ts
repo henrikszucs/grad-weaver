@@ -117,7 +117,9 @@ export namespace data {
          * How the image fills `size` where their aspects differ, as CSS's `object-fit`: "fill"
          * (the default) stretches it; "cover" scales it to cover the size, the middle kept and
          * the rest of the longer side cut off; "contain" scales it to fit inside, in the middle,
-         * the rest 0 (every channel).
+         * the rest 0 (every channel): the pixels whose centres are outside the image (one on
+         * its left or top edge is inside, one on its right or bottom edge outside), the same
+         * pixels on the GPU and the host.
          */
         fit?: "fill" | "cover" | "contain";
         /**
@@ -222,6 +224,7 @@ export namespace data {
      */
     export type MemorySize = number | string;
 
+    /** An option that is none of these (a misspelt one, say) is refused with a TypeError. */
     export interface DatasetOptions {
         /** Seed for `shuffle` and `split`: an integer from 0 to 4294967295. Default: 0. */
         seed?: number;
@@ -266,7 +269,8 @@ export namespace data {
         /**
          * Moves a random share of the definitions into a new dataset and returns it. The new
          * dataset has the same options, so each of the two may cache up to `cacheMemory`, and
-         * takes the samples kept of the definitions it gets.
+         * takes the samples kept of the definitions it gets. A pass that is running (a `fit`)
+         * goes on over the definitions it started with.
          */
         split(ratio: number): Dataset<Definition>;
         /** Frees the samples kept by `cacheMemory`. The dataset can still be used afterwards. */

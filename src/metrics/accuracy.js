@@ -5,8 +5,17 @@
 import { classNumbersOf, differs, ignoreClassOf, otherClasses } from "../losses/classes.js";
 import { Metric, valuesIn } from "./metric.js";
 
-// 1 where a score is the largest of its position (along the last axis), 0 elsewhere.
-const largest = (ops, values) => ops.sub(1, ops.cast(ops.greater(ops.reduceMax(values, [-1], true), values), "float32"));
+// True where a value is a number, false where it is NaN: a number is above 0 or below 1, and a
+// NaN is neither.
+const isNumber = (ops, values) => ops.maximum(ops.greater(values, 0), ops.greater(1, values));
+
+// 1 where a score is the largest of its position (along the last axis), 0 elsewhere, and 0
+// everywhere in a position with a NaN: there the largest is NaN, which nothing is compared with,
+// and a model whose scores are NaN has no right answers.
+function largest(ops, values) {
+    const top = ops.reduceMax(values, [-1], true);
+    return ops.select(isNumber(ops, top), ops.sub(1, ops.cast(ops.greater(top, values), "float32")), 0);
+}
 
 /**
  * The share of samples whose highest score is that of the true class, the class with the
@@ -16,6 +25,8 @@ const largest = (ops, values) => ops.sub(1, ops.cast(ops.greater(ops.reduceMax(v
  */
 export class CategoricalAccuracy extends Metric {
     static typeName = "categoricalAccuracy";
+    static className = "CategoricalAccuracy";
+    static options = [];
 
     build() {
         this.right = this.addVariable("right", []);
@@ -44,6 +55,8 @@ export class CategoricalAccuracy extends Metric {
  */
 export class SparseCategoricalAccuracy extends Metric {
     static typeName = "sparseCategoricalAccuracy";
+    static className = "SparseCategoricalAccuracy";
+    static options = ["ignoreClass"];
 
     /**
      * @param options the metric options, and
@@ -84,10 +97,13 @@ export class SparseCategoricalAccuracy extends Metric {
 /**
  * The share of yes-or-no answers that are right, over every value of the output. A score above
  * `threshold` means yes, and so does a target above 0.5. The default threshold, 0, suits scores
- * (it is a probability of 0.5); an output that gives probabilities needs a threshold of 0.5.
+ * (it is a probability of 0.5); an output that gives probabilities needs a threshold of 0.5. A
+ * score that is NaN is a wrong answer.
  */
 export class BinaryAccuracy extends Metric {
     static typeName = "binaryAccuracy";
+    static className = "BinaryAccuracy";
+    static options = ["threshold"];
 
     /**
      * @param options the metric options, and
@@ -110,7 +126,7 @@ export class BinaryAccuracy extends Metric {
         // An answer and a target, each 1 for yes and 0 for no, differ by 1 where it is wrong.
         const answers = ops.cast(ops.greater(yPred, this.threshold), "float32");
         const truths = ops.cast(ops.greater(yTrue, 0.5), "float32");
-        const wrong = ops.reduceSum(ops.abs(ops.sub(answers, truths)));
+        const wrong = ops.reduceSum(ops.select(isNumber(ops, yPred), ops.abs(ops.sub(answers, truths)), 1));
         ops.assign(this.wrong, ops.add(ops.read(this.wrong), ops.cast(wrong, "float64")));
         ops.assign(this.count, ops.add(ops.read(this.count), valuesIn(ops, yPred)));
     }

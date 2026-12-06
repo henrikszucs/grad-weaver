@@ -9,6 +9,8 @@ import { Layer } from "./layer.js";
 // axes of its own, which are then reduced. The height and width must be multiples of the window.
 class Pooling2D extends Layer {
     static inputCount = 1;
+    // What both pooling layers take; each declares its own name.
+    static options = ["poolSize"];
 
     /**
      * @param options the layer options, and
@@ -35,6 +37,8 @@ class Pooling2D extends Layer {
 // The largest value of each window and channel. Values that tie for the largest share its gradient.
 export class MaxPooling2D extends Pooling2D {
     static typeName = "maxPooling2d";
+    static className = "MaxPooling2D";
+    static options = [];
 
     reduce(ops, windows, axes) {
         return ops.reduceMax(windows, axes);
@@ -44,6 +48,8 @@ export class MaxPooling2D extends Pooling2D {
 // The mean of each window and channel.
 export class AveragePooling2D extends Pooling2D {
     static typeName = "averagePooling2d";
+    static className = "AveragePooling2D";
+    static options = [];
 
     reduce(ops, windows, axes) {
         return ops.reduceMean(windows, axes);
@@ -54,6 +60,8 @@ export class AveragePooling2D extends Pooling2D {
 // [batch, channels].
 export class GlobalAveragePooling2D extends Layer {
     static typeName = "globalAveragePooling2d";
+    static className = "GlobalAveragePooling2D";
+    static options = [];
     static inputCount = 1;
 
     call([x], ops) {
@@ -65,6 +73,8 @@ export class GlobalAveragePooling2D extends Layer {
 // The largest value of each channel over the whole image: [batch, channels].
 export class GlobalMaxPooling2D extends Layer {
     static typeName = "globalMaxPooling2d";
+    static className = "GlobalMaxPooling2D";
+    static options = [];
     static inputCount = 1;
 
     call([x], ops) {

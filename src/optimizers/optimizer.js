@@ -1,7 +1,20 @@
 // Optimizer: the base class of all optimizers. An optimizer's update rule is written in ops, so
 // a whole training step (forward, loss, backward, update) is one graph.
 
+import { requireClassOptions } from "../core/options.js";
+
+// An option that must be a finite number; `allowed` says which, for the message.
+export function requireNumber(name, value, fits, allowed) {
+    if (typeof value !== "number" || !Number.isFinite(value) || !fits(value)) {
+        throw new TypeError(`"${name}" must be ${allowed}.`);
+    }
+    return value;
+}
+
 export class Optimizer {
+    static className = "Optimizer";
+    static options = ["learningRate", "clipNorm"];
+
     /**
      * @param options
      * - learningRate: a number, or a function of the step number (starting at 0). Default 0.001.
@@ -9,15 +22,13 @@ export class Optimizer {
      * - clipNorm:     scale all gradients down when their combined norm exceeds this. Default: off.
      */
     constructor(options = {}) {
-        if (options === null || typeof options !== "object") {
-            throw new TypeError("Optimizer options must be an object.");
-        }
+        requireClassOptions(options, new.target, "Optimizer options", "optimizers");
         const { learningRate = 0.001, clipNorm } = options;
-        if (typeof learningRate !== "function" && !(learningRate >= 0)) {
-            throw new TypeError("\"learningRate\" must be a non-negative number or a function of the step.");
+        if (typeof learningRate !== "function") {
+            requireNumber("learningRate", learningRate, (rate) => rate >= 0, "a non-negative number or a function of the step");
         }
-        if (clipNorm !== undefined && !(clipNorm > 0)) {
-            throw new TypeError("\"clipNorm\" must be a positive number.");
+        if (clipNorm !== undefined) {
+            requireNumber("clipNorm", clipNorm, (norm) => norm > 0, "a positive number");
         }
         this.learningRate = learningRate;
         this.clipNorm = clipNorm;
@@ -32,7 +43,7 @@ export class Optimizer {
     // The learning rate for a step (0 for the first one).
     learningRateAt(step) {
         const rate = typeof this.learningRate === "function" ? this.learningRate(step) : this.learningRate;
-        if (!(rate >= 0) || !Number.isFinite(rate)) {
+        if (typeof rate !== "number" || !(rate >= 0) || !Number.isFinite(rate)) {
             throw new RangeError(`The learning rate for step ${step} is ${rate}; it must be a non-negative number.`);
         }
         return rate;

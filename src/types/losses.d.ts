@@ -5,6 +5,7 @@ import { ops } from "./ops.js";
 import { DTypeLike } from "./shared.js";
 
 export namespace losses {
+    /** A built-in loss refuses an option it does not have with a TypeError; a class of one's own takes any. */
     export interface LossOptions {
         name?: string;
     }
@@ -36,6 +37,10 @@ export namespace losses {
         protected targetOf(output: ops.SymbolicTensor): TargetFormat;
     }
 
+    /**
+     * The mean of the squared differences over all values of a sample. An output of integers or
+     * bools (and its targets) is cast to "float32" first, where a difference cannot wrap.
+     */
     export class MeanSquaredError extends Loss {}
 
     /**
@@ -48,8 +53,8 @@ export namespace losses {
 
     export interface SparseSoftmaxCrossEntropyOptions extends LossOptions {
         /**
-         * A class number whose positions count as a loss of 0, as in Keras: padding, say. The
-         * mean of a sample is over all its positions, those included. Default: none.
+         * A class number whose positions count as a loss of 0: padding, say. The mean of a
+         * sample is over all its positions, those included. Default: none.
          */
         ignoreClass?: number;
     }
@@ -69,7 +74,8 @@ export namespace losses {
     /**
      * Cross-entropy for yes-or-no answers. Each output value is a score, with no activation:
      * above 0 means yes (the sigmoid is part of the loss). The targets are 1 or 0, or
-     * probabilities. Several values per sample give their mean.
+     * probabilities. Several values per sample give their mean. As every built-in loss, it
+     * calculates in floats: an output of integers or bools is cast to "float32" first.
      */
     export class BinaryCrossEntropy extends Loss {}
 }

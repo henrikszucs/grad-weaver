@@ -5,8 +5,9 @@
 // Every such format is described by a codec, a pair of functions:
 // - codeOf(number):  the bit pattern (code) of the nearest value the format can hold;
 //                    out-of-range numbers saturate. A number halfway between two values goes
-//                    to the even integer, the even mantissa (floats; away from zero if the
-//                    format has no mantissa bits), or the even code (tables);
+//                    to the even integer, the even mantissa (floats; if the format has no
+//                    mantissa bits, away from zero between two powers of two and to zero
+//                    below the smallest), or the even code (tables);
 // - valueOf(code):   the value of a bit pattern.
 // There are three codecs: integers (integer.js) and floats (float.js) are calculated, at any
 // width up to 32 bits; everything else is looked up in a table of all values, up to 16 bits

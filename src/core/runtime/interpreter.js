@@ -75,9 +75,12 @@ export function run(graph, { feeds = {}, fetches = [], variables = null, assign 
         }
     }
 
-    // Copied, because the value may share its data with a fed tensor or another variable.
-    for (const [name, data] of assignments) {
-        variables.set(name, data.slice());
+    // Copied, because the value may share its data with a fed tensor or another variable; and
+    // every copy is made before any variable changes, since a store may keep a variable's values
+    // in place (MemoryVariableStore), where a swap would otherwise read what it just wrote.
+    const updates = assignments.map(([name, data]) => [name, data.slice()]);
+    for (const [name, data] of updates) {
+        variables.set(name, data);
     }
 
     // Copied: the caller owns the results, and a value may share its data with a fed tensor,

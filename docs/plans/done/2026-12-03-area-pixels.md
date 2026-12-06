@@ -32,3 +32,7 @@ Made on 2026-12-03, before the work:
 ## Open questions
 
 1. A shrinking so large that the loop reads thousands of pixels a value (an image made a few pixels): a pyramid of halvings first.
+
+## Note of 2026-12-03 (the review's fixes)
+
+`"contain"` tells what is outside the image by the target pixel's column and row, in whole numbers, not by its centre in floats: see the note in [2026-12-03-resizing-pixels.md](2026-12-03-resizing-pixels.md).

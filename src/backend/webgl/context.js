@@ -43,16 +43,14 @@ export function closeContext(gl) {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
 }
 
-// Calls `lost()` when the context of `context` (openContext(), applicationContext()) is lost. A
-// lost context of the device's own is to be restored; whether one of the application's is, is
-// the application's decision.
+// Calls `lost()` when the context of `context` (openContext(), applicationContext()) is lost, until
+// the function it returns is called. The event's default stays: a device does not restore its
+// context (its textures and programs are gone with it; the resource is added again), and
+// whether the application's is restored is the application's decision.
 export function onContextLost(context, lost) {
-    context.canvas?.addEventListener?.("webglcontextlost", (event) => {
-        if (context.own) {
-            event.preventDefault();
-        }
-        lost();
-    });
+    const listener = () => lost();
+    context.canvas?.addEventListener?.("webglcontextlost", listener);
+    return () => context.canvas?.removeEventListener?.("webglcontextlost", listener);
 }
 
 /**

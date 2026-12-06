@@ -10,13 +10,22 @@ import { ops } from "./ops.js";
 import { DTypeLike, Shape } from "./shared.js";
 
 export namespace layers {
+    /**
+     * The options every layer takes. A built-in layer refuses an option it does not have with a
+     * TypeError (a misspelt one, say); a class of one's own takes any, and passes them on to
+     * `super`.
+     */
     export interface LayerOptions {
         /**
          * Default: generated from the type and a counter, e.g. "dense_1". For a custom class
          * the type is its `static typeName`, or else its class name with a small first letter.
+         * A name holds no "/" and no control characters (a line end, say).
          */
         name?: string;
-        /** `false` freezes the layer's variables. Default: true. */
+        /**
+         * `false` freezes the layer's variables. Default: true. A frozen BatchNormalization
+         * also keeps its running averages, and normalizes with them while the model trains.
+         */
         trainable?: boolean;
         /** Input shape without the batch dimension. Makes this layer a model input. */
         shape?: Shape;
@@ -65,7 +74,11 @@ export namespace layers {
         connect(...sources: Source[]): this;
         /** Refers to one output of a layer with several outputs. */
         output(index: number): LayerOutput;
-        /** A new node in the graph that uses the same variables as this layer. */
+        /**
+         * A new node in the graph that uses the same variables as this layer. A
+         * BatchNormalization can only be shared if it is frozen (`trainable: false`): the model
+         * refuses a shared one that trains, whose nodes would each update its running averages.
+         */
         share(options?: { name?: string }): this;
 
         /** Custom layers: declare variables here. Called once, when the input shapes are known. */
@@ -203,7 +216,10 @@ export namespace layers {
      * and variance 1, then scales and shifts it by trained amounts. While the model trains, the
      * mean and variance are those of the batch, and running averages of them are kept, which
      * are saved with the weights. Otherwise the averages are used, so that the result for a
-     * sample does not depend on the rest of its batch.
+     * sample does not depend on the rest of its batch. A frozen layer (`trainable: false`) uses
+     * its averages while the model trains too, and never updates them, as in Keras: this is how
+     * a pretrained part of a model stays fixed. A layer that trains cannot be shared (`share()`
+     * throws a TypeError when the model is created): its nodes would each update the averages.
      */
     export class BatchNormalization extends Layer {
         constructor(options?: BatchNormalizationOptions);

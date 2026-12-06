@@ -93,3 +93,13 @@ test("the hash changes with the graph, and broken data is rejected", () => {
     extra.nodes.at(-1).attrs.extra = 1;
     assert.throws(() => deserializeGraph(extra), /Op "mul" has no attribute "extra"/);
 });
+
+// An op of the user's own or of a plugin (gw.ops.define) that the loading process has not defined
+// (tests/extensions.test.js defines such ops, through the public package).
+test("a saved graph with an op this process does not know says to define it", () => {
+    const { graph, ops } = newGraph();
+    ops.abs(ops.input("x", [2]));
+    const data = serializeGraph(graph);
+    data.nodes = data.nodes.map((node) => (node.op === "abs" ? { ...node, "op": "notDefinedHere" } : node));
+    assert.throws(() => deserializeGraph(data), /Unknown op "notDefinedHere" \(node \d+\): this process does not know it\. An op of your own or of a plugin is defined with gw\.ops\.define\(\)/);
+});
