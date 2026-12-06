@@ -238,4 +238,8 @@ It was made before the split kernels of reductions and kernel gradients (`"webgl
 
 ### Quantized files, 2026-12-06
 
-`2026-12-06-wsl-quantized.json`, from `quantized.mjs --seeds 3 --threads 16` in WSL (`"wasm"`), at commit `20a655d`: the accuracy and loss of each model and of its int8 and int4 files, for seeds 0, 1 and 2. [The integer-weights plan](../../docs/plans/2026-12-06-integer-weights.md#what-int8-and-int4-cost-now-step-1) has the table and what it shows: int8 costs at most 0.3 points; int4 0.2 or less on the MNIST models, and 9 on `cifar10-cnn`.
+`2026-12-06-wsl-quantized.json`, from `quantized.mjs --seeds 3 --threads 16` in WSL (`"wasm"`), at commit `20a655d`: the accuracy and loss of each model and of its int8 and int4 files, for seeds 0, 1 and 2. [The integer-weights plan](../../docs/plans/done/2026-12-06-integer-weights.md#what-int8-and-int4-cost-now-step-1) has the table and what it shows: int8 costs at most 0.3 points; int4 0.2 or less on the MNIST models, and 9 on `cifar10-cnn`.
+
+### Quantized files, fine-tuned, 2026-12-06
+
+`2026-12-06-wsl-quantized-finetuned.json`, from `quantized.mjs --seeds 3 --threads 16 --finetune 2` in WSL (`"wasm"`), at commit `1008e23`: the models above (the same seeds give the same models, to the digit), each fine-tuned for 2 epochs at a tenth of its training's learning rate with every plan, the float32 control among them. [The integer-weights plan](../../docs/plans/done/2026-12-06-integer-weights.md#trained-through-the-rounding-step-5) has the table and what it shows: against the control, int8 is within 0.1 point on every model, and int4 within 0.06 on the MNIST models and 1.1 under on `cifar10-cnn`, whose export was 9.3 under the trained model.

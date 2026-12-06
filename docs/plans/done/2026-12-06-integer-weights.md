@@ -1,8 +1,8 @@
 # Plan: Int8 and int4 weights, trained through their rounding
 
-**Status:** in progress. The decisions are confirmed (2026-12-06). Steps 1 to 4 are done: [what int8 and int4 cost now](#what-int8-and-int4-cost-now-step-1), `fakeQuantize` with scaled weights, plans with `"int8"` and `"int4"`, and suggesting them.
+**Status:** done (2026-12-06). The decisions are confirmed (2026-12-06). All five steps: [what int8 and int4 cost now](#what-int8-and-int4-cost-now-step-1), `fakeQuantize` with scaled weights, plans with `"int8"` and `"int4"`, suggesting them, and [training through the rounding, measured](#trained-through-the-rounding-step-5), with a tutorial.
 **Date:** 2026-12-06
-**Related:** open question 1 of [the precision plan](done/2026-12-01-precision-optimization.md#open-questions), which names this as its next step; "Scaled quantization" in [the core plan](2026-11-27-core-architecture.md#scaled-quantization), whose status line lists training through quantization as not done.
+**Related:** open question 1 of [the precision plan](2026-12-01-precision-optimization.md#open-questions), which names this as its next step; "Scaled quantization" in [the core plan](../2026-11-27-core-architecture.md#scaled-quantization), whose status line lists training through quantization as not done.
 
 ## Goal
 
@@ -65,6 +65,33 @@ What it shows:
 - **int4 is cheap on the MNIST models** (0.2 points or less; the tutorial's even gains, by chance, on 512 samples) **and costly on `cifar10-cnn`**: 9 points, a quarter of the test images change class.
 - **No single weight is to blame.** Alone, each costs 0.3 to 2.6 points: the first convolution most (15 levels for each 3 × 3 × 3 filter), the scores' layer next. Together their costs compound to 9.3, more than their sum (6.6).
 - **Two remedies without training recover most of it**: the first convolution in int8 (864 values: under 1% of the bytes) and clipped scales. Together they give 72.13%, 1.1 points under float32. So step 5 compares training through the rounding with this too, at the same bytes, not only with the export's int4: training is worth it where it beats a mixed int8 and int4 plan with clipped scales. This bears on decision 1 and open question 1.
+
+## Trained through the rounding (step 5)
+
+`tests/bench/quantized.mjs --finetune 2` takes each trained model of step 1 (the same seeds give the same models: their accuracies repeat step 1's to the digit), applies a plan to it with a new Adam at a tenth of the training's learning rate, fine-tunes it for 2 epochs on its training set, and measures its file, saved and loaded. Four plans: every kernel in int8; every kernel in int4; "mixed", the first kernel in int8 and the others in int4, which step 1 found best without training; and none, `float32`, the control. The control is needed because two more epochs help these models anyway: `cifar10-cnn` gains 2.6 points in float32 alone, so against the trained model int4 would seem to gain 1.5 points. Before fine-tuning, the int8 and int4 plans give exactly the exports' accuracies. On the CPU (`"wasm"`, 16 threads, WSL), at commit `1008e23`:
+
+```sh
+node tests/bench/quantized.mjs --seeds 3 --threads 16 --finetune 2 --json tests/bench/baselines/2026-12-06-wsl-quantized-finetuned.json
+```
+
+| Model | Trained | Fine-tuned in float32 (the control) | int8: points under the control | int4: points under the control | Mixed: points under the control | Time of an epoch: float32, int8, int4 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| tutorial | 92.06% | 92.77% | 0.00 | 0.59 (0.39 to 0.98) | 0.13 (−0.20 to 0.59) | under 0.1 s |
+| `mnist` | 97.35% | 97.51% | −0.01 (−0.02 to 0.00) | 0.03 (0.00 to 0.06) | 0.00 (−0.06 to 0.07) | 3.1, 3.7, 4.9 s |
+| `mnist-cnn` | 98.84% | 99.11% | 0.01 (−0.01 to 0.03) | 0.01 (−0.01 to 0.05) | 0.03 (−0.03 to 0.06) | 19.3, 20.7, 23.4 s |
+| `cifar10-cnn` | 72.16% | 74.76% | 0.06 (0.03 to 0.10) | 1.09 (1.04 to 1.12) | 0.65 (0.30 to 1.16) | 33.3, 34.0, 35.0 s |
+
+The mean of the three seeds, and in brackets the least and the most. The tutorial's 512 samples make a sample 0.2 points: its int4 is two or three samples under the control. Its files fine-tuned: 21.8 kB in int4, against the export's 19.6.
+
+What it shows:
+
+- **Training through the rounding recovers int4.** On `cifar10-cnn`, int4 went from 62.88% as exported (9.28 points under the trained model) to 73.67% after two epochs, 1.09 points under the control. The mixed plan ends 0.65 under the control at the same bytes (80.6 kB against 80.1). On seed 0, int4 fine-tuned gives 73.94% and mixed 73.90%, against 72.13% for the best plan without training (mixed, with clipped scales). Training is worth it, so decision 1 stands: scales from the largest magnitude, not learned.
+- **int8 matches the control** within 0.1 point on every model, and int4 within 0.06 on the MNIST models.
+- **The learning rate matters.** On `cifar10-cnn` seed 0, fine-tuning at the training's own rate (0.001, `--rate 1`) gave 73.11% in int8, 70.70% in int4 and 72.42% mixed; at a tenth (0.0001), 74.96%, 73.94% and 73.90%. A tenth is the default of `--rate` and the tutorial's advice.
+- **The cost of a step** is the rounding of each planned weight (a reduction and a few element-wise passes): 2% an epoch in int8 and 5% in int4 on `cifar10-cnn`, 7% and 21% on `mnist-cnn`, 19% and 58% on `mnist`, whose Dense weights are large next to the work done with them. Inference from a file pays none of it: the file holds codes and scales.
+- **A fine-tuned model's file is larger than the export's** by its graph's pass that reads the masters (`evaluate()` with `{ "weights": "master" }`): 4.3 kB on `cifar10-cnn` (80.1 against 75.8 kB in int4), 2.2 kB on the tutorial's. Weights are what grows with a model; leaving that pass out of a model file is a possible follow-up.
+
+The tutorial, `examples/getting-started/09-integer-weights.mjs` (a classifier of 64 features in units of 1/16 to 8, a Dense layer of 128 units): trained 82.2%; exported in int8 82.4% and in int4 80.1%; with int4 kernels fine-tuned for 3 epochs at a tenth of the learning rate, 81.8%. `suggest()` with `maxMetricDrop: 0.01` puts the hidden kernel in int4 and the scores' in int8, 38,440 bytes of weights to 6,480. The fine-tuned model's file takes 27,234 bytes (52,397 in float32), and loaded predicts the same scores, bit for bit.
 
 ## Design
 
@@ -130,10 +157,11 @@ Each step is committed on its own, after lint, `npm test` and `npm run test:wasm
     - As built: `tests/precision.test.js` rounds by hand with an op of its own (`ops.define`: `dequantize(quantize(...))` with the scale of each column, the gradient straight through), and also saves and loads an applied model, resumes it from a checkpoint, and moves its weights by later plans (to int4, back to float32); the PyTorch test and the GPU case of step 2 now make their models with `gw.precision.apply()`. `suggest()` on a model with a scaled weight leaves it as it is until step 4, and counts its codes without their scales.
 4. **Suggesting** (done, 2026-12-06) with `"int8"` and `"int4"`: `candidates.js` (the bytes, with the scales) and the rounding of the copy's weights. Tests: every cost reported equals the applied plan's measurement, bit for bit, and a weight with one large value per channel stays int8 where int4 would cost too much.
     - As built: the copy's weight is set to `scaledValues()` (`src/model/quantize.js`: `quantizeValues()`, then each code times its scale in the weight's dtype). That is the applied plan's value only where the weight is float32 or float64 without a master, the dtype `fakeQuantize` calculates in: a float16 weight kept in a float32 master would be cast to float16 after the copy's read, where the applied plan reads the float32 values. So only such weights try int8 and int4, and a scaled weight tries nothing. `suggest()` takes `"int8"` and `"int4"` in `dtypes` (not by default); `weightBytes()` counts a scale per channel in the master's dtype, which a model file holds (`tests/precision-suggest.test.js` checks the file). With one weight of 8 per channel among weights of 0.3 to 0.6, int4 costs 0.51 in loss and int8 0.001; without it, int4 costs 0.004.
-5. **Measure, teach, and document.**
+5. **Measure, teach, and document** (done, 2026-12-06: [the results](#trained-through-the-rounding-step-5)).
     - Fine-tune the models of step 1 with int8 and int4 plans, and record the accuracy against step 1's, and on `cifar10-cnn` against the mixed plan with clipped scales of step 1 (72.13% on seed 0).
     - Write a tutorial: a section in `08-smaller-models.mjs`, or `09-integer-weights.mjs` if that grows too long.
     - Update the README, the core plan (the status line of "Scaled quantization"), the precision plan's open question 1 (pointing here), `docs/architecture/model.md` and `api.md`, the website's documentation (`docs/website/pages/docs/saving.html`, "Narrower weights"), and `examples/README.md`; then move this plan to `done/`.
+    - As built: `quantized.mjs --finetune` (with `--rate`, and the float32 control, which the first runs lacked); `examples/getting-started/09-integer-weights.mjs`, run by CI; the README's "Smaller models", the website's "Saving" page, the core plan and the precision plan; the baseline `tests/bench/baselines/2026-12-06-wsl-quantized-finetuned.json`.
 
 ## Testing
 
@@ -141,9 +169,9 @@ On `"js"` and `"wasm"`, results are compared bit for bit: with models whose weig
 
 ## Risks
 
-- **One large value per channel** makes its scale coarse for all the others in that channel, int4 most of all. Learned or clipped scales are the usual remedy (open question 1); after training, clipped scales won back 2.5 of `cifar10-cnn`'s 9.3 points (step 1). Step 5 shows whether training through the rounding needs them too.
-- **Oscillation.** Late in training, a master near a halfway point can flip between two codes from step to step, as QAT papers report. A smaller learning rate for fine-tuning is the usual advice, which the tutorial gives; step 5 measures it.
-- **Cost of a training step:** a reduction and a few element-wise passes per planned weight, and the masters kept beside the rounded values. Both are small next to activations; step 5 reports the time per step.
+- **One large value per channel** makes its scale coarse for all the others in that channel, int4 most of all. Learned or clipped scales are the usual remedy (open question 1); after training, clipped scales won back 2.5 of `cifar10-cnn`'s 9.3 points (step 1). Training through the rounding did without them: `cifar10-cnn`'s int4 ends 1.1 points under its float32 control (step 5).
+- **Oscillation.** Late in training, a master near a halfway point can flip between two codes from step to step, as QAT papers report. A smaller learning rate for fine-tuning is the usual advice, which the tutorial gives: at the training's own rate, `cifar10-cnn`'s int4 reached 70.70%, at a tenth 73.94% (step 5).
+- **Cost of a training step:** a reduction and a few element-wise passes per planned weight, and the masters kept beside the rounded values. Step 5 measured 2% to 5% an epoch on `cifar10-cnn`, and up to 58% on `mnist`, whose Dense weights are large next to the work done with them.
 - **Two forms of a model.** A checkpoint holds masters and `fakeQuantize`; a model file holds codes and `dequantize`. The tests compare both with the trained model, so they cannot drift apart.
 
 ## Decisions
@@ -158,8 +186,9 @@ Confirmed (2026-12-06):
 
 ## Open questions
 
-1. **Learned or clipped scales** for int4: a step size trained with the weights (LSQ), or a scale below the largest magnitude chosen from the values. Either breaks the identity with `quantizeValues`, so the file would store the scale the model trained with. Clipped scales would also help `export({ quantize })` itself, with no training and no change to loading (a file holds any scale): 63.92% to 66.45% on `cifar10-cnn` (step 1).
+1. **Learned or clipped scales** for int4: a step size trained with the weights (LSQ), or a scale below the largest magnitude chosen from the values. Either breaks the identity with `quantizeValues`, so the file would store the scale the model trained with. Clipped scales would also help `export({ quantize })` itself, with no training and no change to loading (a file holds any scale): 63.92% to 66.45% on `cifar10-cnn` (step 1). After training through the rounding, they could still win back some of the 1.1 points that `cifar10-cnn`'s int4 keeps under its control (step 5).
 2. **Integer activations and integer kernels** (speed, not size): `quantizedMatmul` with activations quantized, through a rewrite rule, and kernels that calculate in integers (WGSL's `dot4I8Packed`, the dot products of WebAssembly's relaxed SIMD). A plan of its own.
 3. **Layers with int8 weights from the start** (a `dtype` option of `Dense` and `Conv2D`): with the read rule above, `Layer.addVariable` giving such a variable a float32 master is most of it.
 4. **Embedding tables**: a scale per row (per token) instead of per channel of the last axis, which a quantized export uses for every weight today.
 5. **Other widths and per-block scales**: int2 and int3, and int4 with a scale per block of 32 values, as GGUF's 4-bit formats use (MXFP4 does the same for 4-bit floats).
+6. **The master pass in model files**: a model with scaled weights saves the pass that reads the masters (`evaluate()` with `{ "weights": "master" }`) in its model file too, where only a checkpoint has the masters: 4.3 kB of graph on `cifar10-cnn` (step 5).

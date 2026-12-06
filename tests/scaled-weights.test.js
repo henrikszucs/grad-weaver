@@ -1,8 +1,8 @@
 // Scaled weights (src/core/dtype/scaled.js): weights used as int8 or int4 codes with a scale per
 // channel and trained in float32 masters, through fakeQuantize, whose gradient passes straight
-// through (docs/plans/2026-12-06-integer-weights.md). Models get them from applyPlan(), the edit
-// that a precision plan with int8 or int4 makes. A model file holds their codes and scales and
-// predicts exactly what the trained model did; a checkpoint holds their masters and resumes
+// through (docs/plans/done/2026-12-06-integer-weights.md). Models get them from applyPlan(), the
+// edit that a precision plan with int8 or int4 makes. A model file holds their codes and scales
+// and predicts exactly what the trained model did; a checkpoint holds their masters and resumes
 // exactly; on a CPU, the compiled steps agree with the interpreter bit for bit.
 
 import assert from "node:assert/strict";

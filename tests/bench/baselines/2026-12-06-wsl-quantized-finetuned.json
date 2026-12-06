@@ -1,0 +1,1054 @@
+{
+    "library": "0.0.0",
+    "backend": "wasm",
+    "threads": 16,
+    "finetune": 2,
+    "rate": 0.1,
+    "date": "2026-12-06T22:25:44.985Z",
+    "results": [
+        {
+            "model": "tutorial",
+            "seed": 0,
+            "epochs": 10,
+            "seconds": 0.290636056,
+            "bytes": {
+                "float32": 90279,
+                "int8": 30143,
+                "int4": 19646
+            },
+            "float32": {
+                "accuracy": 0.921875,
+                "loss": 0.28989303759813134
+            },
+            "int8": {
+                "accuracy": 0.921875,
+                "loss": 0.28928995795662954,
+                "changed": 0
+            },
+            "int4": {
+                "accuracy": 0.92578125,
+                "loss": 0.3019499952195156,
+                "changed": 5
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0003,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.921875,
+                            "loss": 0.28989303759813134,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.927734375,
+                            "loss": 0.30543065312865125,
+                            "changed": 3
+                        },
+                        "seconds": 0.050268121000000006,
+                        "bytes": 90280
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.921875,
+                            "loss": 0.28928995795662954,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.927734375,
+                            "loss": 0.3058991437749958,
+                            "changed": 3
+                        },
+                        "seconds": 0.07269981700000006,
+                        "bytes": 32324
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.92578125,
+                            "loss": 0.3019499952195156,
+                            "changed": 5
+                        },
+                        "after": {
+                            "accuracy": 0.91796875,
+                            "loss": 0.3204720010841208,
+                            "changed": 5
+                        },
+                        "seconds": 0.10917511100000002,
+                        "bytes": 21827
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.92578125,
+                            "loss": 0.29467502340788043,
+                            "changed": 5
+                        },
+                        "after": {
+                            "accuracy": 0.927734375,
+                            "loss": 0.3162037657049354,
+                            "changed": 7
+                        },
+                        "seconds": 0.09052713300000005,
+                        "bytes": 23875
+                    }
+                }
+            }
+        },
+        {
+            "model": "tutorial",
+            "seed": 1,
+            "epochs": 10,
+            "seconds": 0.22408149500000013,
+            "bytes": {
+                "float32": 90279,
+                "int8": 30143,
+                "int4": 19646
+            },
+            "float32": {
+                "accuracy": 0.921875,
+                "loss": 0.3231369537689723
+            },
+            "int8": {
+                "accuracy": 0.921875,
+                "loss": 0.3232709828178492,
+                "changed": 0
+            },
+            "int4": {
+                "accuracy": 0.923828125,
+                "loss": 0.3267969543812253,
+                "changed": 9
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0003,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.921875,
+                            "loss": 0.3231369537689723,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.935546875,
+                            "loss": 0.32358376901194674,
+                            "changed": 11
+                        },
+                        "seconds": 0.04978557100000012,
+                        "bytes": 90280
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.921875,
+                            "loss": 0.3232709828178492,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.935546875,
+                            "loss": 0.322663746378436,
+                            "changed": 11
+                        },
+                        "seconds": 0.06472192699999982,
+                        "bytes": 32324
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.923828125,
+                            "loss": 0.3267969543812253,
+                            "changed": 9
+                        },
+                        "after": {
+                            "accuracy": 0.931640625,
+                            "loss": 0.31793583761688415,
+                            "changed": 7
+                        },
+                        "seconds": 0.10306016999999996,
+                        "bytes": 21827
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.919921875,
+                            "loss": 0.32636715668622396,
+                            "changed": 7
+                        },
+                        "after": {
+                            "accuracy": 0.9296875,
+                            "loss": 0.3192901635165299,
+                            "changed": 12
+                        },
+                        "seconds": 0.09058188699999982,
+                        "bytes": 23875
+                    }
+                }
+            }
+        },
+        {
+            "model": "tutorial",
+            "seed": 2,
+            "epochs": 10,
+            "seconds": 0.22436282100000016,
+            "bytes": {
+                "float32": 90279,
+                "int8": 30143,
+                "int4": 19646
+            },
+            "float32": {
+                "accuracy": 0.91796875,
+                "loss": 0.31614317425441546
+            },
+            "int8": {
+                "accuracy": 0.91796875,
+                "loss": 0.3155010305407485,
+                "changed": 0
+            },
+            "int4": {
+                "accuracy": 0.923828125,
+                "loss": 0.31732087655643837,
+                "changed": 9
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0003,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.91796875,
+                            "loss": 0.31614317425441546,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.919921875,
+                            "loss": 0.29839532833952304,
+                            "changed": 13
+                        },
+                        "seconds": 0.0502590110000001,
+                        "bytes": 90280
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.91796875,
+                            "loss": 0.3155010305407485,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.919921875,
+                            "loss": 0.29909675729471524,
+                            "changed": 13
+                        },
+                        "seconds": 0.07137493100000006,
+                        "bytes": 32324
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.923828125,
+                            "loss": 0.31732087655643837,
+                            "changed": 9
+                        },
+                        "after": {
+                            "accuracy": 0.916015625,
+                            "loss": 0.29983571028052103,
+                            "changed": 15
+                        },
+                        "seconds": 0.1022780459999999,
+                        "bytes": 21827
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.916015625,
+                            "loss": 0.3196226068606893,
+                            "changed": 7
+                        },
+                        "after": {
+                            "accuracy": 0.921875,
+                            "loss": 0.30233992052348374,
+                            "changed": 16
+                        },
+                        "seconds": 0.08953700200000025,
+                        "bytes": 23875
+                    }
+                }
+            }
+        },
+        {
+            "model": "mnist",
+            "seed": 0,
+            "epochs": 5,
+            "seconds": 15.464656086,
+            "bytes": {
+                "float32": 411122,
+                "int8": 107990,
+                "int4": 57167
+            },
+            "float32": {
+                "accuracy": 0.9744,
+                "loss": 0.0868736841725794
+            },
+            "int8": {
+                "accuracy": 0.9741,
+                "loss": 0.08699561545680372,
+                "changed": 5
+            },
+            "int4": {
+                "accuracy": 0.9726,
+                "loss": 0.09225750693189841,
+                "changed": 73
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0001,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.9744,
+                            "loss": 0.0868736841725794,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.9749,
+                            "loss": 0.08088330313931301,
+                            "changed": 81
+                        },
+                        "seconds": 6.1648711979999975,
+                        "bytes": 411123
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.9741,
+                            "loss": 0.08699561545680372,
+                            "changed": 5
+                        },
+                        "after": {
+                            "accuracy": 0.9751,
+                            "loss": 0.08098335054185599,
+                            "changed": 80
+                        },
+                        "seconds": 7.487172171000002,
+                        "bytes": 109568
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.9726,
+                            "loss": 0.09225750693189841,
+                            "changed": 73
+                        },
+                        "after": {
+                            "accuracy": 0.9749,
+                            "loss": 0.08260581379242311,
+                            "changed": 83
+                        },
+                        "seconds": 10.142975143,
+                        "bytes": 58745
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.972,
+                            "loss": 0.09079785259201774,
+                            "changed": 69
+                        },
+                        "after": {
+                            "accuracy": 0.9755,
+                            "loss": 0.08186267746059278,
+                            "changed": 82
+                        },
+                        "seconds": 7.519619239,
+                        "bytes": 108927
+                    }
+                }
+            }
+        },
+        {
+            "model": "mnist",
+            "seed": 1,
+            "epochs": 5,
+            "seconds": 15.279283424,
+            "bytes": {
+                "float32": 411122,
+                "int8": 107990,
+                "int4": 57167
+            },
+            "float32": {
+                "accuracy": 0.9728,
+                "loss": 0.08831590451365176
+            },
+            "int8": {
+                "accuracy": 0.9728,
+                "loss": 0.0884302810125591,
+                "changed": 2
+            },
+            "int4": {
+                "accuracy": 0.9715,
+                "loss": 0.09533805849463232,
+                "changed": 82
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0001,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.9728,
+                            "loss": 0.08831590451365176,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.9747,
+                            "loss": 0.07961059022979733,
+                            "changed": 95
+                        },
+                        "seconds": 6.127621476000008,
+                        "bytes": 411123
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.9728,
+                            "loss": 0.0884302810125591,
+                            "changed": 2
+                        },
+                        "after": {
+                            "accuracy": 0.9747,
+                            "loss": 0.07962595455399098,
+                            "changed": 97
+                        },
+                        "seconds": 7.495391403999995,
+                        "bytes": 109568
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.9715,
+                            "loss": 0.09533805849463232,
+                            "changed": 82
+                        },
+                        "after": {
+                            "accuracy": 0.9741,
+                            "loss": 0.08166975199765822,
+                            "changed": 98
+                        },
+                        "seconds": 9.504109507999994,
+                        "bytes": 58745
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.9724,
+                            "loss": 0.0934516444873301,
+                            "changed": 78
+                        },
+                        "after": {
+                            "accuracy": 0.9748,
+                            "loss": 0.08100878870494445,
+                            "changed": 99
+                        },
+                        "seconds": 7.495475986999998,
+                        "bytes": 108927
+                    }
+                }
+            }
+        },
+        {
+            "model": "mnist",
+            "seed": 2,
+            "epochs": 5,
+            "seconds": 15.236365846,
+            "bytes": {
+                "float32": 411122,
+                "int8": 107990,
+                "int4": 57167
+            },
+            "float32": {
+                "accuracy": 0.9732,
+                "loss": 0.08586825504450836
+            },
+            "int8": {
+                "accuracy": 0.9733,
+                "loss": 0.08568850913202988,
+                "changed": 5
+            },
+            "int4": {
+                "accuracy": 0.9709,
+                "loss": 0.0917955538143643,
+                "changed": 82
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0001,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.9732,
+                            "loss": 0.08586825504450836,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.9758,
+                            "loss": 0.0779659843168909,
+                            "changed": 100
+                        },
+                        "seconds": 6.117149365999998,
+                        "bytes": 411123
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.9733,
+                            "loss": 0.08568850913202988,
+                            "changed": 5
+                        },
+                        "after": {
+                            "accuracy": 0.976,
+                            "loss": 0.07782432300845796,
+                            "changed": 101
+                        },
+                        "seconds": 7.4154413649999915,
+                        "bytes": 109568
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.9709,
+                            "loss": 0.0917955538143643,
+                            "changed": 82
+                        },
+                        "after": {
+                            "accuracy": 0.9755,
+                            "loss": 0.08031927770030754,
+                            "changed": 112
+                        },
+                        "seconds": 9.495997208,
+                        "bytes": 58745
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.9701,
+                            "loss": 0.09189486347012518,
+                            "changed": 71
+                        },
+                        "after": {
+                            "accuracy": 0.9751,
+                            "loss": 0.07901570311449373,
+                            "changed": 109
+                        },
+                        "seconds": 7.541767836000013,
+                        "bytes": 108927
+                    }
+                }
+            }
+        },
+        {
+            "model": "mnist-cnn",
+            "seed": 0,
+            "epochs": 3,
+            "seconds": 57.868867722,
+            "bytes": {
+                "float32": 888758,
+                "int8": 231673,
+                "int4": 121638
+            },
+            "float32": {
+                "accuracy": 0.987,
+                "loss": 0.03676629440646811
+            },
+            "int8": {
+                "accuracy": 0.987,
+                "loss": 0.03664807046599755,
+                "changed": 2
+            },
+            "int4": {
+                "accuracy": 0.9873,
+                "loss": 0.03827795035035375,
+                "changed": 49
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0001,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.987,
+                            "loss": 0.03676629440646811,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.9912,
+                            "loss": 0.024991657779444544,
+                            "changed": 76
+                        },
+                        "seconds": 38.49469082800002,
+                        "bytes": 888759
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.987,
+                            "loss": 0.03664807046599755,
+                            "changed": 2
+                        },
+                        "after": {
+                            "accuracy": 0.9909,
+                            "loss": 0.025027209976654113,
+                            "changed": 79
+                        },
+                        "seconds": 41.36217050999997,
+                        "bytes": 235122
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.9873,
+                            "loss": 0.03827795035035375,
+                            "changed": 49
+                        },
+                        "after": {
+                            "accuracy": 0.9907,
+                            "loss": 0.025386698540972877,
+                            "changed": 80
+                        },
+                        "seconds": 46.62524781700002,
+                        "bytes": 125087
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.9877,
+                            "loss": 0.03850679424500766,
+                            "changed": 49
+                        },
+                        "after": {
+                            "accuracy": 0.9907,
+                            "loss": 0.0253410304208219,
+                            "changed": 83
+                        },
+                        "seconds": 46.21401286000002,
+                        "bytes": 125232
+                    }
+                }
+            }
+        },
+        {
+            "model": "mnist-cnn",
+            "seed": 1,
+            "epochs": 3,
+            "seconds": 57.985006328999994,
+            "bytes": {
+                "float32": 888774,
+                "int8": 231697,
+                "int4": 121662
+            },
+            "float32": {
+                "accuracy": 0.9888,
+                "loss": 0.0329762995994054
+            },
+            "int8": {
+                "accuracy": 0.9886,
+                "loss": 0.03287437374099953,
+                "changed": 4
+            },
+            "int4": {
+                "accuracy": 0.9882,
+                "loss": 0.03671375785003619,
+                "changed": 27
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0001,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.9888,
+                            "loss": 0.0329762995994054,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.9911,
+                            "loss": 0.026819499760717916,
+                            "changed": 65
+                        },
+                        "seconds": 38.59044830000005,
+                        "bytes": 888775
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.9886,
+                            "loss": 0.03287437374099953,
+                            "changed": 4
+                        },
+                        "after": {
+                            "accuracy": 0.9912,
+                            "loss": 0.02671459563665478,
+                            "changed": 64
+                        },
+                        "seconds": 41.440717309999975,
+                        "bytes": 235155
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.9882,
+                            "loss": 0.03671375785003619,
+                            "changed": 27
+                        },
+                        "after": {
+                            "accuracy": 0.9912,
+                            "loss": 0.027143806287427047,
+                            "changed": 69
+                        },
+                        "seconds": 46.837892009999955,
+                        "bytes": 125120
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.9883,
+                            "loss": 0.0358642291849177,
+                            "changed": 27
+                        },
+                        "after": {
+                            "accuracy": 0.9905,
+                            "loss": 0.028151242956427954,
+                            "changed": 69
+                        },
+                        "seconds": 48.13880105400004,
+                        "bytes": 125265
+                    }
+                }
+            }
+        },
+        {
+            "model": "mnist-cnn",
+            "seed": 2,
+            "epochs": 3,
+            "seconds": 58.24215147799998,
+            "bytes": {
+                "float32": 888792,
+                "int8": 231723,
+                "int4": 121688
+            },
+            "float32": {
+                "accuracy": 0.9894,
+                "loss": 0.030461943435167414
+            },
+            "int8": {
+                "accuracy": 0.9894,
+                "loss": 0.030374159285571765,
+                "changed": 3
+            },
+            "int4": {
+                "accuracy": 0.9877,
+                "loss": 0.033704665575629865,
+                "changed": 41
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0001,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.9894,
+                            "loss": 0.030461943435167414,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.9909,
+                            "loss": 0.02645301437377448,
+                            "changed": 52
+                        },
+                        "seconds": 38.56607828400005,
+                        "bytes": 888793
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.9894,
+                            "loss": 0.030374159285571765,
+                            "changed": 3
+                        },
+                        "after": {
+                            "accuracy": 0.9909,
+                            "loss": 0.02639763503140595,
+                            "changed": 53
+                        },
+                        "seconds": 41.59229227999994,
+                        "bytes": 235191
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.9877,
+                            "loss": 0.033704665575629865,
+                            "changed": 41
+                        },
+                        "after": {
+                            "accuracy": 0.991,
+                            "loss": 0.026358571594550524,
+                            "changed": 57
+                        },
+                        "seconds": 46.703869513000015,
+                        "bytes": 125156
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.9881,
+                            "loss": 0.0332639350009428,
+                            "changed": 38
+                        },
+                        "after": {
+                            "accuracy": 0.9912,
+                            "loss": 0.026473129537634924,
+                            "changed": 53
+                        },
+                        "seconds": 46.62231920799997,
+                        "bytes": 125301
+                    }
+                }
+            }
+        },
+        {
+            "model": "cifar10-cnn",
+            "seed": 0,
+            "epochs": 10,
+            "seconds": 334.7478376419999,
+            "bytes": {
+                "float32": 499940,
+                "int8": 136920,
+                "int4": 75744
+            },
+            "float32": {
+                "accuracy": 0.7321,
+                "loss": 0.7949707788916419
+            },
+            "int8": {
+                "accuracy": 0.7307,
+                "loss": 0.795547608341055,
+                "changed": 108
+            },
+            "int4": {
+                "accuracy": 0.6392,
+                "loss": 1.1382255951440474,
+                "changed": 2542
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0001,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.7321,
+                            "loss": 0.7949707788916419,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.7506,
+                            "loss": 0.7611958108788974,
+                            "changed": 943
+                        },
+                        "seconds": 66.57309947900008,
+                        "bytes": 499941
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.7307,
+                            "loss": 0.795547608341055,
+                            "changed": 108
+                        },
+                        "after": {
+                            "accuracy": 0.7496,
+                            "loss": 0.7613320726029413,
+                            "changed": 939
+                        },
+                        "seconds": 68.01384806700004,
+                        "bytes": 141298
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.6392,
+                            "loss": 1.1382255951440474,
+                            "changed": 2542
+                        },
+                        "after": {
+                            "accuracy": 0.7394,
+                            "loss": 0.7787268560750735,
+                            "changed": 1126
+                        },
+                        "seconds": 69.9618804850001,
+                        "bytes": 80122
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.6877,
+                            "loss": 0.9662677777331706,
+                            "changed": 1764
+                        },
+                        "after": {
+                            "accuracy": 0.739,
+                            "loss": 0.7849619157773843,
+                            "changed": 1079
+                        },
+                        "seconds": 70.33229851200012,
+                        "bytes": 80556
+                    }
+                }
+            }
+        },
+        {
+            "model": "cifar10-cnn",
+            "seed": 1,
+            "epochs": 10,
+            "seconds": 335.3349586419999,
+            "bytes": {
+                "float32": 500006,
+                "int8": 137010,
+                "int4": 75834
+            },
+            "float32": {
+                "accuracy": 0.7197,
+                "loss": 0.855582640943518
+            },
+            "int8": {
+                "accuracy": 0.7188,
+                "loss": 0.8586774330539377,
+                "changed": 96
+            },
+            "int4": {
+                "accuracy": 0.6356,
+                "loss": 1.1523205038523052,
+                "changed": 2398
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0001,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.7197,
+                            "loss": 0.855582640943518,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.7515,
+                            "loss": 0.7905858887030991,
+                            "changed": 1383
+                        },
+                        "seconds": 66.81345902700001,
+                        "bytes": 500007
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.7188,
+                            "loss": 0.8586774330539377,
+                            "changed": 96
+                        },
+                        "after": {
+                            "accuracy": 0.7512,
+                            "loss": 0.7893437800820192,
+                            "changed": 1361
+                        },
+                        "seconds": 67.9662305170002,
+                        "bytes": 141424
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.6356,
+                            "loss": 1.1523205038523052,
+                            "changed": 2398
+                        },
+                        "after": {
+                            "accuracy": 0.7411,
+                            "loss": 0.821766461228156,
+                            "changed": 1423
+                        },
+                        "seconds": 70.2040523450002,
+                        "bytes": 80248
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.6927,
+                            "loss": 0.9528115425350799,
+                            "changed": 1105
+                        },
+                        "after": {
+                            "accuracy": 0.7485,
+                            "loss": 0.7960032203623125,
+                            "changed": 1511
+                        },
+                        "seconds": 70.1851532879998,
+                        "bytes": 80682
+                    }
+                }
+            }
+        },
+        {
+            "model": "cifar10-cnn",
+            "seed": 2,
+            "epochs": 10,
+            "seconds": 334.0113580359998,
+            "bytes": {
+                "float32": 500006,
+                "int8": 137010,
+                "int4": 75834
+            },
+            "float32": {
+                "accuracy": 0.713,
+                "loss": 0.8730891818131075
+            },
+            "int8": {
+                "accuracy": 0.7101,
+                "loss": 0.8761221037904728,
+                "changed": 92
+            },
+            "int4": {
+                "accuracy": 0.6116,
+                "loss": 1.2625502993421687,
+                "changed": 2330
+            },
+            "finetuned": {
+                "epochs": 2,
+                "learningRate": 0.0001,
+                "plans": {
+                    "float32": {
+                        "before": {
+                            "accuracy": 0.713,
+                            "loss": 0.8730891818131075,
+                            "changed": 0
+                        },
+                        "after": {
+                            "accuracy": 0.7406,
+                            "loss": 0.8016833174571252,
+                            "changed": 1395
+                        },
+                        "seconds": 66.6218815080002,
+                        "bytes": 500007
+                    },
+                    "int8": {
+                        "before": {
+                            "accuracy": 0.7101,
+                            "loss": 0.8761221037904728,
+                            "changed": 92
+                        },
+                        "after": {
+                            "accuracy": 0.7402,
+                            "loss": 0.8010815248641053,
+                            "changed": 1347
+                        },
+                        "seconds": 67.91557978199981,
+                        "bytes": 141424
+                    },
+                    "int4": {
+                        "before": {
+                            "accuracy": 0.6116,
+                            "loss": 1.2625502993421687,
+                            "changed": 2330
+                        },
+                        "after": {
+                            "accuracy": 0.7296,
+                            "loss": 0.8398757016001657,
+                            "changed": 1599
+                        },
+                        "seconds": 70.03651192199997,
+                        "bytes": 80248
+                    },
+                    "mixed": {
+                        "before": {
+                            "accuracy": 0.6717,
+                            "loss": 1.031001284434423,
+                            "changed": 1382
+                        },
+                        "after": {
+                            "accuracy": 0.7356,
+                            "loss": 0.8045467029988378,
+                            "changed": 1423
+                        },
+                        "seconds": 70.20978978000022,
+                        "bytes": 80682
+                    }
+                }
+            }
+        }
+    ]
+}

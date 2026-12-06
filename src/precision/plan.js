@@ -1,7 +1,7 @@
 // Precision plans: { weights, activations }, a dtype for weights by variable name and for layer
 // outputs by layer name (see docs/plans/done/2026-12-01-precision-optimization.md): a float, or for
 // a weight of two dimensions or more "int8" or "int4", codes with a scale per channel of its last
-// axis (a scaled weight, core/dtype/scaled.js; docs/plans/2026-12-06-integer-weights.md).
+// axis (a scaled weight, core/dtype/scaled.js; docs/plans/done/2026-12-06-integer-weights.md).
 // planFrom() is the plan a model has now; checkPlan() checks one against what a model has
 // (tensors.js).
 

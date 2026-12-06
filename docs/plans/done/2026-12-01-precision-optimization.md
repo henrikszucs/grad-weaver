@@ -128,7 +128,7 @@ On `"js"` and `"wasm"`, applied models are compared bit for bit with models buil
 
 ## Open questions
 
-1. **Scaled integers:** int8 and int4 weights with a scale per channel, trained through a fake-quantize op (its gradient straight through); scales chosen from the measured ranges. Done (2026-12-06): see [the integer-weights plan](../2026-12-06-integer-weights.md).
+1. **Scaled integers:** int8 and int4 weights with a scale per channel, trained through a fake-quantize op (its gradient straight through); scales chosen from the measured ranges. Done (2026-12-06): see [the integer-weights plan](2026-12-06-integer-weights.md).
 2. **Speed in the cost:** once a backend calculates natively in a narrow dtype (WebGPU in float16), a plan could also say what layers calculate in (`compute: { <layer>: "float16" }`), and `suggest()` could minimize time, from kernel costs or measured steps.
 3. **Per-tensor scales for floats** (fp8 with a scale, as FP8 training recipes use), which would let `fp8_e4m3` hold values beyond 448.
 4. **Memory:** layer outputs save memory once kernels write their results in a narrow dtype themselves (an epilogue that rounds as it stores, as `dense` adds its bias), so that no float32 copy is made first; then `suggest()` could minimize the planned peak, with a search that is not greedy per tensor (the peak does not add up). Narrowed weights would save memory on a device if a model for inference only kept no masters.

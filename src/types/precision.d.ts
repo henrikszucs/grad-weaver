@@ -1,6 +1,6 @@
 // The `precision` namespace: narrower dtypes for a trained model's weights and layer outputs, to
 // make it smaller while it stays accurate (docs/plans/done/2026-12-01-precision-optimization.md;
-// int8 and int4 weights: docs/plans/2026-12-06-integer-weights.md).
+// int8 and int4 weights: docs/plans/done/2026-12-06-integer-weights.md).
 // A plan says which dtypes; planOf() gives the one a model has, apply() makes a model with
 // another, and suggest() finds one from measurements.
 

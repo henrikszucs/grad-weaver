@@ -4,10 +4,10 @@
 // dtypes that a copy of the model can measure exactly and that weigh less: the copy's weights are
 // set to their values rounded to a plan's dtypes (suggest.js), and they must calculate what the
 // applied plan does (edit.js). A float qualifies where the weight's own dtype holds its values;
-// int8 and int4 (docs/plans/2026-12-06-integer-weights.md) where the weight has two dimensions or
-// more and is float32 or float64 without a master, the dtype the values its codes stand for are
-// calculated in. (Layer outputs are not suggested: rounded by a cast after the op that makes them,
-// they cost a copy where they were to save one, see the plan.)
+// int8 and int4 (docs/plans/done/2026-12-06-integer-weights.md) where the weight has two
+// dimensions or more and is float32 or float64 without a master, the dtype the values its codes
+// stand for are calculated in. (Layer outputs are not suggested: rounded by a cast after the op
+// that makes them, they cost a copy where they were to save one, see the plan.)
 
 import { getDType, promote } from "../core/dtype/index.js";
 import { sizeOf } from "../core/graph/shape.js";

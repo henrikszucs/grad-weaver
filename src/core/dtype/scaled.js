@@ -1,4 +1,4 @@
-// Scaled weights (see docs/plans/2026-12-06-integer-weights.md): a variable whose dtype is a
+// Scaled weights (see docs/plans/done/2026-12-06-integer-weights.md): a variable whose dtype is a
 // signed integer and whose master is a float is used as integer codes with one scale per channel
 // of its last axis, and kept and trained in the float. Every read rounds it with fakeQuantize
 // (ops/definitions/quantize.js); a model file holds its codes and scales.

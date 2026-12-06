@@ -2,9 +2,10 @@
 // { "quantize": "int4" } (codes with a scale per channel of the last axis, src/model/quantize.js)
 // and loaded again, each measured on the same test samples: its accuracy, its mean loss, and the
 // test samples it gives another class than the float32 model does. The baseline of
-// docs/plans/2026-12-06-integer-weights.md (step 1), against which training through the rounding
-// is measured: with --finetune, each float32 model also gets precision plans with int8 and int4
-// kernels (gw.precision.apply), is fine-tuned with them, and its file is measured likewise (step 5).
+// docs/plans/done/2026-12-06-integer-weights.md (step 1), against which training through the
+// rounding is measured: with --finetune, each float32 model also gets precision plans with int8
+// and int4 kernels (gw.precision.apply), is fine-tuned with them, and its file is measured likewise
+// (step 5).
 //
 //   node tests/bench/quantized.mjs                       the tutorial's classifier, mnist, mnist-cnn and cifar10-cnn
 //   node tests/bench/quantized.mjs mnist tutorial        only these (any image benchmark of workloads.mjs)
