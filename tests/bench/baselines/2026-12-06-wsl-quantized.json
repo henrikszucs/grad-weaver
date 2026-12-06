@@ -1,0 +1,308 @@
+{
+    "library": "0.0.0",
+    "backend": "wasm",
+    "threads": 16,
+    "date": "2026-12-06T18:11:40.268Z",
+    "results": [
+        {
+            "model": "tutorial",
+            "seed": 0,
+            "epochs": 10,
+            "seconds": 0.290224695,
+            "bytes": {
+                "float32": 90279,
+                "int8": 30143,
+                "int4": 19646
+            },
+            "float32": {
+                "accuracy": 0.921875,
+                "loss": 0.28989303759813134
+            },
+            "int8": {
+                "accuracy": 0.921875,
+                "loss": 0.28928995795662954,
+                "changed": 0
+            },
+            "int4": {
+                "accuracy": 0.92578125,
+                "loss": 0.3019499952195156,
+                "changed": 5
+            }
+        },
+        {
+            "model": "tutorial",
+            "seed": 1,
+            "epochs": 10,
+            "seconds": 0.23334782,
+            "bytes": {
+                "float32": 90279,
+                "int8": 30143,
+                "int4": 19646
+            },
+            "float32": {
+                "accuracy": 0.921875,
+                "loss": 0.3231369537689723
+            },
+            "int8": {
+                "accuracy": 0.921875,
+                "loss": 0.3232709828178492,
+                "changed": 0
+            },
+            "int4": {
+                "accuracy": 0.923828125,
+                "loss": 0.3267969543812253,
+                "changed": 9
+            }
+        },
+        {
+            "model": "tutorial",
+            "seed": 2,
+            "epochs": 10,
+            "seconds": 0.21718338999999992,
+            "bytes": {
+                "float32": 90279,
+                "int8": 30143,
+                "int4": 19646
+            },
+            "float32": {
+                "accuracy": 0.91796875,
+                "loss": 0.31614317425441546
+            },
+            "int8": {
+                "accuracy": 0.91796875,
+                "loss": 0.3155010305407485,
+                "changed": 0
+            },
+            "int4": {
+                "accuracy": 0.923828125,
+                "loss": 0.31732087655643837,
+                "changed": 9
+            }
+        },
+        {
+            "model": "mnist",
+            "seed": 0,
+            "epochs": 5,
+            "seconds": 15.136952809000002,
+            "bytes": {
+                "float32": 411122,
+                "int8": 107990,
+                "int4": 57167
+            },
+            "float32": {
+                "accuracy": 0.9744,
+                "loss": 0.0868736841725794
+            },
+            "int8": {
+                "accuracy": 0.9741,
+                "loss": 0.08699561545680372,
+                "changed": 5
+            },
+            "int4": {
+                "accuracy": 0.9726,
+                "loss": 0.09225750693189841,
+                "changed": 73
+            }
+        },
+        {
+            "model": "mnist",
+            "seed": 1,
+            "epochs": 5,
+            "seconds": 15.161698952999998,
+            "bytes": {
+                "float32": 411122,
+                "int8": 107990,
+                "int4": 57167
+            },
+            "float32": {
+                "accuracy": 0.9728,
+                "loss": 0.08831590451365176
+            },
+            "int8": {
+                "accuracy": 0.9728,
+                "loss": 0.0884302810125591,
+                "changed": 2
+            },
+            "int4": {
+                "accuracy": 0.9715,
+                "loss": 0.09533805849463232,
+                "changed": 82
+            }
+        },
+        {
+            "model": "mnist",
+            "seed": 2,
+            "epochs": 5,
+            "seconds": 15.151573713000001,
+            "bytes": {
+                "float32": 411122,
+                "int8": 107990,
+                "int4": 57167
+            },
+            "float32": {
+                "accuracy": 0.9732,
+                "loss": 0.08586825504450836
+            },
+            "int8": {
+                "accuracy": 0.9733,
+                "loss": 0.08568850913202988,
+                "changed": 5
+            },
+            "int4": {
+                "accuracy": 0.9709,
+                "loss": 0.0917955538143643,
+                "changed": 82
+            }
+        },
+        {
+            "model": "mnist-cnn",
+            "seed": 0,
+            "epochs": 3,
+            "seconds": 57.059645871,
+            "bytes": {
+                "float32": 888758,
+                "int8": 231673,
+                "int4": 121638
+            },
+            "float32": {
+                "accuracy": 0.987,
+                "loss": 0.03676629440646811
+            },
+            "int8": {
+                "accuracy": 0.987,
+                "loss": 0.03664807046599755,
+                "changed": 2
+            },
+            "int4": {
+                "accuracy": 0.9873,
+                "loss": 0.03827795035035375,
+                "changed": 49
+            }
+        },
+        {
+            "model": "mnist-cnn",
+            "seed": 1,
+            "epochs": 3,
+            "seconds": 56.77751143900001,
+            "bytes": {
+                "float32": 888774,
+                "int8": 231697,
+                "int4": 121662
+            },
+            "float32": {
+                "accuracy": 0.9888,
+                "loss": 0.0329762995994054
+            },
+            "int8": {
+                "accuracy": 0.9886,
+                "loss": 0.03287437374099953,
+                "changed": 4
+            },
+            "int4": {
+                "accuracy": 0.9882,
+                "loss": 0.03671375785003619,
+                "changed": 27
+            }
+        },
+        {
+            "model": "mnist-cnn",
+            "seed": 2,
+            "epochs": 3,
+            "seconds": 56.538048186,
+            "bytes": {
+                "float32": 888792,
+                "int8": 231723,
+                "int4": 121688
+            },
+            "float32": {
+                "accuracy": 0.9894,
+                "loss": 0.030461943435167414
+            },
+            "int8": {
+                "accuracy": 0.9894,
+                "loss": 0.030374159285571765,
+                "changed": 3
+            },
+            "int4": {
+                "accuracy": 0.9877,
+                "loss": 0.033704665575629865,
+                "changed": 41
+            }
+        },
+        {
+            "model": "cifar10-cnn",
+            "seed": 0,
+            "epochs": 10,
+            "seconds": 330.06993268800005,
+            "bytes": {
+                "float32": 499940,
+                "int8": 136920,
+                "int4": 75744
+            },
+            "float32": {
+                "accuracy": 0.7321,
+                "loss": 0.7949707788916419
+            },
+            "int8": {
+                "accuracy": 0.7307,
+                "loss": 0.795547608341055,
+                "changed": 108
+            },
+            "int4": {
+                "accuracy": 0.6392,
+                "loss": 1.1382255951440474,
+                "changed": 2542
+            }
+        },
+        {
+            "model": "cifar10-cnn",
+            "seed": 1,
+            "epochs": 10,
+            "seconds": 331.450396706,
+            "bytes": {
+                "float32": 500006,
+                "int8": 137010,
+                "int4": 75834
+            },
+            "float32": {
+                "accuracy": 0.7197,
+                "loss": 0.855582640943518
+            },
+            "int8": {
+                "accuracy": 0.7188,
+                "loss": 0.8586774330539377,
+                "changed": 96
+            },
+            "int4": {
+                "accuracy": 0.6356,
+                "loss": 1.1523205038523052,
+                "changed": 2398
+            }
+        },
+        {
+            "model": "cifar10-cnn",
+            "seed": 2,
+            "epochs": 10,
+            "seconds": 331.8876525650001,
+            "bytes": {
+                "float32": 500006,
+                "int8": 137010,
+                "int4": 75834
+            },
+            "float32": {
+                "accuracy": 0.713,
+                "loss": 0.8730891818131075
+            },
+            "int8": {
+                "accuracy": 0.7101,
+                "loss": 0.8761221037904728,
+                "changed": 92
+            },
+            "int4": {
+                "accuracy": 0.6116,
+                "loss": 1.2625502993421687,
+                "changed": 2330
+            }
+        }
+    ]
+}

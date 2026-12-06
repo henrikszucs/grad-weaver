@@ -39,7 +39,7 @@ export const BENCHMARKS = {
 };
 
 // Random numbers from a seed (mulberry32), so that every run picks the same windows of text.
-function randomNumbers(seed) {
+export function randomNumbers(seed) {
     let state = seed >>> 0;
     return () => {
         state = (state + 0x6d2b79f5) >>> 0;

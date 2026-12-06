@@ -1,6 +1,6 @@
 # Benchmarks
 
-How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and TensorFlow.js. `npm test` does not run these: they take minutes, and their numbers depend on the machine.
+How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and TensorFlow.js, and what quantized files cost in accuracy. `npm test` does not run these: they take minutes, and their numbers depend on the machine.
 
 | Script | What it measures |
 | --- | --- |
@@ -10,6 +10,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
 | `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
 | `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
+| `quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), on the CPU |
 
 ## The benchmarks
 
@@ -107,9 +108,18 @@ node tests/bench/browser-kernels.mjs Gradient --runs 50 --kernels conv2dKernelGr
 
 Two things make these numbers mislead if forgotten. A GPU runs draws that do not depend on each other side by side, and a timer query then counts part of one draw's time towards another: in a step of `mnist-cnn`, a convolution's input gradient seemed to take 30 to 40 ms and its kernel gradient 9 to 13, where alone they took 11 and 35 (the sum stays right); `--serial` waits for each draw before the next (`gl.finish()`), which gives each its own time. And a GPU may compress memory: on the AMD GPU, a kernel that read textures of zeros took 9 ms where on random values it took 23, so `browser-kernels.mjs` fills its operands with random values.
 
+What quantized files cost (after `npm run build`; on the CPU, `"wasm"` by default, whose results are `"js"`'s). Each model trains in float32 on its whole training set, then is exported with `quantize: "int8"` and `"int4"` and loaded again; all three are measured on the whole test set: accuracy, mean loss, and the test samples a file gives another class than the float32 model. The models: the classifier of [08-smaller-models.mjs](../../examples/getting-started/08-smaller-models.mjs) (`tutorial`, on its made-up data), and the benchmarks on images:
+
+```sh
+node tests/bench/quantized.mjs                            # tutorial, mnist, mnist-cnn and cifar10-cnn
+node tests/bench/quantized.mjs mnist cifar10 --epochs 3   # only these, trained for 3 epochs (default: 10, 5, 3, 10; others 5)
+node tests/bench/quantized.mjs --seeds 3 --threads 16     # three models of each (seeds 0, 1, 2), on 16 threads (default 8)
+node tests/bench/quantized.mjs --json results.json        # also writes the results
+```
+
 ## Baselines
 
-`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on, under Windows and in WSL, and of `browser.mjs` on a laptop. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
+`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on, under Windows and in WSL, of `browser.mjs` on a laptop, and of `quantized.mjs` in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
 
 ```sh
 npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
@@ -221,3 +231,7 @@ It was made before the split kernels of reductions and kernel gradients (`"webgl
 | `shakespeare` | 64.9 | 192 | 513 | 27.8 | 838 |
 
 `"webgl2"` is 1.2 to 2.3 times slower than `"webgpu"` on the same GPU, and 3 to 18 times faster than `"wasm"` on one thread but on `california-housing`, whose steps are a few draws of almost nothing. Bytes hold one value a texel, so the packed and blocked kernels do not run there, and the convolutions of `mnist-cnn` and the products of `shakespeare` stay direct. Peak memory of a training step on `"webgl2"` grew with the kernels' own textures: 109 MB on `mnist-cnn` (74 before; `"webgpu"`: 71), 99 MB on `shakespeare` (92; 105).
+
+### Quantized files, 2026-12-06
+
+`2026-12-06-wsl-quantized.json`, from `quantized.mjs --seeds 3 --threads 16` in WSL (`"wasm"`), at commit `20a655d`: the accuracy and loss of each model and of its int8 and int4 files, for seeds 0, 1 and 2. [The integer-weights plan](../../docs/plans/2026-12-06-integer-weights.md#what-int8-and-int4-cost-now-step-1) has the table and what it shows: int8 costs at most 0.3 points; int4 0.2 or less on the MNIST models, and 9 on `cifar10-cnn`.

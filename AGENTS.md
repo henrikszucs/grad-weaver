@@ -37,6 +37,7 @@ node tests/bench/kernels.mjs   # GPU time of single kernels at the shapes of cif
 node tests/bench/browser.mjs   # training speed in a browser (after npm run build): webgl2, webgl, webgl:bytes, webgpu, wasm
 node tests/bench/browser-profile.mjs mnist-cnn   # where a WebGL step's time goes, per program (GPU timer queries); --serial
 node tests/bench/browser-kernels.mjs   # GPU time of single WebGL kernels at mnist-cnn's shapes and shakespeare's; --kernels
+node tests/bench/quantized.mjs   # accuracy of trained models and of their int8 and int4 files (export quantize); --seeds 3
 npm run uninstall   # removes every file git does not track (node_modules, datasets, .venvs, ...); lists them and asks first; --yes, --dry-run
 npm run website     # serves docs/website/ at https://localhost:8443/ (self-signed); --trust/--untrust (Windows' store), --http, --port, --host 0.0.0.0, --cert/--key
 ```
