@@ -22,7 +22,8 @@ src/
     build.js, dependency.js,
     uninstall.js, serve.js tools: the build, npm run dependency, npm run uninstall, npm run website
     website/               the website's test server, which serve.js runs: server.js (static files of a folder,
-                           over HTTPS or HTTP), certificate.js (a self-signed certificate, in node:crypto alone)
+                           over HTTPS or HTTP), certificate.js (a self-signed certificate, in node:crypto alone),
+                           trust.js (trusting it in Windows' store, or the commands for macOS and Linux)
     icons/                 the project icons: icon.svg, icon-256.png, origin.jpg
     core/
         dtype/             dtypes: registry.js (define, find, list), names.js (layouts in names such as int5),

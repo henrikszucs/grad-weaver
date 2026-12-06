@@ -38,7 +38,7 @@ node tests/bench/browser.mjs   # training speed in a browser (after npm run buil
 node tests/bench/browser-profile.mjs mnist-cnn   # where a WebGL step's time goes, per program (GPU timer queries); --serial
 node tests/bench/browser-kernels.mjs   # GPU time of single WebGL kernels at mnist-cnn's shapes and shakespeare's; --kernels
 npm run uninstall   # removes every file git does not track (node_modules, datasets, .venvs, ...); lists them and asks first; --yes, --dry-run
-npm run website     # serves docs/website/ at https://localhost:8443/ (self-signed); --http, --port, --host 0.0.0.0, --cert/--key
+npm run website     # serves docs/website/ at https://localhost:8443/ (self-signed); --trust/--untrust (Windows' store), --http, --port, --host 0.0.0.0, --cert/--key
 ```
 
 - One test file: `node --test tests/kernels.test.js`; one test: add `--test-name-pattern="matmul"`. Run this way, nothing is built: `tests/dist.test.js` then tests the bundles in `dist/`, or skips.

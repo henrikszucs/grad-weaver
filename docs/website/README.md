@@ -5,11 +5,16 @@ The project's website: an introduction (`#/`), the documentation (`#/docs/...`) 
 ## Trying it
 
 ```sh
-npm run website              # https://localhost:8443/, with a self-signed certificate
-npm run website -- --http    # http://localhost:8080/
+npm run website               # https://localhost:8443/, with a self-signed certificate
+npm run website -- --trust    # once: this machine's browsers trust that certificate
+npm run website -- --http     # http://localhost:8080/
 ```
 
-`src/serve.js` serves this folder as a static host would. It makes a self-signed certificate the first time and keeps it in `node_modules/.cache/gradweaver-website/`: the browser warns once before it shows the site, and registers no service worker on a certificate it does not trust (Chromium refuses even after "proceed"). To try the offline app, use `--http` (`http://localhost` is a secure context too), trust `cert.pem` in the browser or the system, or give a trusted certificate with `--cert` and `--key` ([mkcert](https://github.com/FiloSottile/mkcert) makes them). `--host 0.0.0.0` makes it reachable from a phone on the same network; the certificate then names the machine's addresses too. `--port`, `--root` and `--quiet` do what they say.
+`src/serve.js` serves this folder as a static host would. It makes a self-signed certificate the first time (named "GradWeaver test server", for `localhost`, `127.0.0.1` and `::1` only, and no certificate authority) and keeps it in `node_modules/.cache/gradweaver-website/`. A browser that does not trust it warns before it shows the site, and registers no service worker (Chromium refuses even after "proceed"), so the offline app does not work.
+
+`--trust` makes the browsers trust it. On Windows, and in WSL for the Windows browsers, it adds the certificate to the user's root store with `certutil`: Windows asks first in a dialog, and Chrome, Edge and Firefox then open the site without a warning. On macOS and Linux it prints the commands to run. `--untrust` takes it back. A new certificate (a year later, or for other addresses) needs `--trust` again; the server says so when it starts.
+
+The other ways to a secure context are `--http` (`http://localhost` is one too) and a trusted certificate of one's own with `--cert` and `--key` ([mkcert](https://github.com/FiloSottile/mkcert) makes them). `--host 0.0.0.0` makes the site reachable from a phone on the same network; the certificate then names the machine's addresses too. `--port`, `--root` and `--quiet` do what they say.
 
 Every response says `Cache-Control: no-cache`, and the service worker asks the network first for the site's own files, so an edited file shows on the next load.
 

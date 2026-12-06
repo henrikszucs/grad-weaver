@@ -9,7 +9,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
 import { join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
-import { createWebsiteServer, fileOf, selfSignedCertificate } from "../src/website/index.js";
+import { CERTIFICATE_NAME, createWebsiteServer, fileOf, selfSignedCertificate, thumbprint, trustCommand } from "../src/website/index.js";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const SITE = join(ROOT, "docs", "website");
@@ -35,8 +35,10 @@ test("the self-signed certificate names its hosts, signs itself, and is valid fo
     const now = new Date("2026-12-06T12:00:00Z");
     const { key, cert } = selfSignedCertificate({ "hosts": ["localhost", "127.0.0.1", "::1", "192.168.1.20", "devbox"], now });
     const x509 = new X509Certificate(cert);
-    assert.equal(x509.subject, "CN=localhost");
+    assert.equal(x509.subject, `CN=${CERTIFICATE_NAME}`);
     assert.equal(x509.issuer, x509.subject);
+    // A positive serial of 16 bytes, minimal in DER: no leading zero byte, none needed.
+    assert.match(x509.serialNumber, /^[4-7][0-9A-F]{31}$/);
     assert.equal(x509.subjectAltName, "DNS:localhost, IP Address:127.0.0.1, IP Address:0:0:0:0:0:0:0:1, IP Address:192.168.1.20, DNS:devbox");
     assert.ok(x509.verify(createPublicKey(key)));
     assert.equal(x509.ca, false);
@@ -49,6 +51,26 @@ test("the self-signed certificate names its hosts, signs itself, and is valid fo
     const other = new X509Certificate(selfSignedCertificate({ now }).cert);
     assert.notEqual(other.serialNumber, x509.serialNumber);
     assert.notEqual(other.publicKey.export({ "type": "spki", "format": "der" }).toString("hex"), x509.publicKey.export({ "type": "spki", "format": "der" }).toString("hex"));
+});
+
+test("trusting the certificate: Windows' certutil on Windows and in WSL, the commands to run elsewhere", () => {
+    const { cert } = selfSignedCertificate();
+    const print = thumbprint(cert);
+    assert.match(print, /^[0-9a-f]{40}$/);
+    assert.equal(print, new X509Certificate(cert).fingerprint.replace(/:/g, "").toLowerCase());
+    const file = "/home/me/grad-weaver/node_modules/.cache/gradweaver-website/cert.pem";
+    const windowsPath = "\\\\wsl.localhost\\Debian\\home\\me\\cert.pem";
+    assert.deepEqual(trustCommand("trust", { file, "platform": "linux", "wsl": true, windowsPath }),
+        { "command": "certutil.exe", "args": ["-user", "-addstore", "Root", windowsPath] });
+    assert.deepEqual(trustCommand("untrust", { print, "platform": "linux", "wsl": true }),
+        { "command": "certutil.exe", "args": ["-user", "-delstore", "Root", print] });
+    assert.deepEqual(trustCommand("trust", { "file": "C:\\site\\cert.pem", "platform": "win32", "wsl": false }),
+        { "command": "certutil", "args": ["-user", "-addstore", "Root", "C:\\site\\cert.pem"] });
+    const mac = trustCommand("trust", { file, "platform": "darwin", "wsl": false });
+    assert.match(mac.manual[0], /^security add-trusted-cert .*cert\.pem"$/);
+    assert.match(trustCommand("untrust", { print, "platform": "darwin", "wsl": false }).manual[0], new RegExp(`-Z ${print} `));
+    const linux = trustCommand("trust", { file, "platform": "linux", "wsl": false });
+    assert.ok(linux.manual.some((line) => line.includes("nssdb") && line.includes(file)));
 });
 
 test("a certificate valid past 2049 uses GeneralizedTime, which parses to the same instant", () => {
@@ -116,7 +138,9 @@ test("npm run website explains its options, and refuses ones it does not have", 
     const help = run("--help");
     assert.equal(help.status, 0);
     assert.match(help.stderr, /Usage: npm run website/);
-    for (const args of [["--bogus"], ["--port", "70000"], ["--cert", "c.pem"], ["--port"]]) {
+    // Refused before anything is done: --trust here would open Windows' dialog.
+    const refused = [["--bogus"], ["--port", "70000"], ["--cert", "c.pem"], ["--port"], ["--trust", "--untrust"], ["--trust", "--http"], ["--untrust", "--cert", "c.pem", "--key", "k.pem"]];
+    for (const args of refused) {
         const result = run(...args);
         assert.equal(result.status, 1, args.join(" "));
         assert.match(result.stderr, /Usage: npm run website/, args.join(" "));

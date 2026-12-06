@@ -85,19 +85,24 @@ function extension(id, critical, value) {
 
 const pem = (label, bytes) => `-----BEGIN ${label}-----\n${bytes.toString("base64").match(/.{1,64}/g).join("\n")}\n-----END ${label}-----\n`;
 
+/** The certificate's subject: what a system's certificate store, and its prompts, show. */
+export const CERTIFICATE_NAME = "GradWeaver test server";
+
 /**
  * A new key and a self-signed certificate for `hosts` (names and IP addresses), valid from a day
  * before now (clocks differ) for `days` days: { key, cert }, both PEM text, as `https` takes them.
- * The first host is the certificate's common name. 365 days at most by default: browsers refuse
- * a server certificate that is valid for much longer.
+ * Browsers check only the hosts; the common name is `name`, for people. 365 days by default:
+ * browsers refuse a server certificate that is valid for much longer.
  */
-export function selfSignedCertificate({ hosts = ["localhost", "127.0.0.1", "::1"], days = 365, now = new Date() } = {}) {
+export function selfSignedCertificate({ hosts = ["localhost", "127.0.0.1", "::1"], days = 365, now = new Date(), name: common = CERTIFICATE_NAME } = {}) {
     const { privateKey, publicKey } = generateKeyPairSync("ec", { "namedCurve": "prime256v1" });
     const spki = publicKey.export({ "type": "spki", "format": "der" });
     const ecdsaWithSha256 = sequence(oid("1.2.840.10045.4.3.2"));
-    const name = sequence(set(sequence(oid("2.5.4.3"), utf8(hosts[0]))));
+    const name = sequence(set(sequence(oid("2.5.4.3"), utf8(common))));
+    // Positive, and of 16 bytes in DER: a first byte from 0x40 to 0x7f needs no leading zero and
+    // is no zero that DER would drop (strict parsers refuse an integer that is not minimal).
     const serial = randomBytes(16);
-    serial[0] &= 0x7f;
+    serial[0] = (serial[0] & 0x3f) | 0x40;
     const notBefore = new Date(now.getTime() - 24 * 3600 * 1000);
     const notAfter = new Date(now.getTime() + days * 24 * 3600 * 1000);
     // The key identifier: SHA-1 of the public key's bits (RFC 5280, 4.2.1.2, method 1). The key
