@@ -64,10 +64,12 @@ function masterWeights(variables, resource) {
     return [...byDType.values()].map((group) => {
         const { dtype, masterDType } = group[0];
         const names = group.map((variable) => variable.name).sort();
+        // A scaled weight is rounded to codes with a scale per channel.
+        const rounded = getDType(dtype).kind === "int" ? `${dtype} codes with a scale per channel of the last axis` : dtype;
         return {
             "level": "info",
             "code": "master-weights",
-            "message": `${names.length === 1 ? "Variable" : "Variables"} ${names.join(", ")} of ${dtype} ${names.length === 1 ? "is" : "are"} kept and trained in ${masterDType}: every forward pass uses ${names.length === 1 ? "it" : "them"} rounded to ${dtype}, and the optimizer updates the ${masterDType} master. evaluate() and predict() with { weights: "master" } measure the masters instead.`,
+            "message": `${names.length === 1 ? "Variable" : "Variables"} ${names.join(", ")} of ${dtype} ${names.length === 1 ? "is" : "are"} kept and trained in ${masterDType}: every forward pass uses ${names.length === 1 ? "it" : "them"} rounded to ${rounded}, and the optimizer updates the ${masterDType} master. evaluate() and predict() with { weights: "master" } measure the masters instead.`,
             resource,
             dtype,
             masterDType,

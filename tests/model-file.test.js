@@ -114,6 +114,14 @@ test("a saved model loads and computes exactly as before; saving it again gives 
     // The loaded model trains, with the optimizer the file describes.
     await loaded.fit(dataset, { "epochs": 1 });
     assert.notDeepEqual(await predictValues(loaded, PROBE), await predictValues(model, PROBE));
+    // A file of an older graph format, without what came later (scaled weights in format 5),
+    // means the same.
+    assert.equal(header.graph.format, 5);
+    for (const format of [3, 4]) {
+        const older = await gw.model.load(joinFile({ ...header, "graph": { ...header.graph, format } }, splitFile(bytes).data));
+        assert.deepEqual(await predictValues(older, PROBE), await predictValues(model, PROBE));
+        await older.dispose();
+    }
     await model.dispose();
     await loaded.dispose();
 });

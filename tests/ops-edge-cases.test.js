@@ -108,7 +108,7 @@ test("a saved graph keeps multiples of the batch dimension, and format 3 still l
     const x = ops.input("x", [BATCH, 2, 3]);
     ops.reshape(ops.reshape(x, [-1, 3]), [-1, 2, 3]);
     const data = serializeGraph(graph);
-    assert.equal(data.format, 4);
+    assert.equal(data.format, 5);
     assert.deepEqual(data.nodes[1].attrs.shape, ["batch*2", 3]);
     const loaded = deserializeGraph(JSON.parse(JSON.stringify(data)));
     assert.equal(loaded.nodes[1].outputs[0].shape[0], batchTimes(2));
@@ -117,7 +117,7 @@ test("a saved graph keeps multiples of the batch dimension, and format 3 still l
     const plain = newGraph();
     plain.ops.reshape(plain.ops.input("x", [BATCH, 6]), [BATCH, 2, 3]);
     assert.ok(deserializeGraph({ ...serializeGraph(plain.graph), "format": 3 }));
-    assert.throws(() => deserializeGraph({ ...data, "format": 5 }), /Unknown graph format 5; this version reads formats 3 and 4/);
+    assert.throws(() => deserializeGraph({ ...data, "format": 6 }), /Unknown graph format 6; this version reads formats 3, 4 and 5/);
     for (const broken of ["batch*0", "batch*x", "batch*-2", "batch*1.5"]) {
         const bad = JSON.parse(JSON.stringify(data));
         bad.nodes[1].attrs.shape = [broken, 3];
@@ -335,7 +335,8 @@ function everyOp() {
     const quarter = ops.constant(0.25, []);
     const codes = ops.quantize(flat, quarter, "int8");
     const quantized = ops.add(ops.reduceSum(ops.dequantize(codes, quarter)),
-        ops.reduceSum(ops.quantizedMatmul(codes, quarter, ops.constant([1, -2, 3, 4, -5, 6, 7, -8, 0, 2, -1, 5], [6, 2], "int4"), ops.constant([0.5, 2], [2]))));
+        ops.add(ops.reduceSum(ops.quantizedMatmul(codes, quarter, ops.constant([1, -2, 3, 4, -5, 6, 7, -8, 0, 2, -1, 5], [6, 2], "int4"), ops.constant([0.5, 2], [2]))),
+            ops.reduceSum(ops.fakeQuantize(flat, "int4"))));
     return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites, quantized] };
 }
 

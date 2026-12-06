@@ -14,10 +14,11 @@ import { Graph } from "./graph.js";
 // Raise when the meaning of the data changes. Format 2: constants of packed dtypes are stored
 // as their packed codes, and codebook levels as float32 bytes. Format 3: a variable has a
 // `masterDType`, what it is kept in (master weights), next to `dtype`, what it is used in.
-// Format 4: a shape may hold a multiple of the batch dimension, "batch*4". Format 3 is format 4
-// without those, so both are read.
-export const GRAPH_FORMAT = 4;
-const READABLE_FORMATS = [3, 4];
+// Format 4: a shape may hold a multiple of the batch dimension, "batch*4". Format 5: a variable
+// of a signed integer dtype may be kept in a float, a scaled weight (core/dtype/scaled.js), whose
+// reads a fakeQuantize follows. Formats 3 and 4 are format 5 without those, so all three are read.
+export const GRAPH_FORMAT = 5;
+const READABLE_FORMATS = [3, 4, 5];
 
 // Anything below U+0020, and U+007F.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
@@ -93,7 +94,7 @@ export function pruneGraphData(data, roots) {
  */
 export function deserializeGraph(data) {
     if (data === null || typeof data !== "object" || !READABLE_FORMATS.includes(data.format)) {
-        throw new Error(`Unknown graph format ${String(data?.format)}; this version reads formats ${READABLE_FORMATS.join(" and ")}.`);
+        throw new Error(`Unknown graph format ${String(data?.format)}; this version reads formats ${READABLE_FORMATS.slice(0, -1).join(", ")} and ${READABLE_FORMATS.at(-1)}.`);
     }
     defineCodebooks(data.dtypes ?? []);
     if (!Array.isArray(data.nodes) || !Array.isArray(data.variables)) {

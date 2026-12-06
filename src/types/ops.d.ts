@@ -29,12 +29,17 @@ export namespace ops {
     export interface Variable {
         readonly name: string;
         readonly shape: Shape;
-        /** The dtype it is used in: what `ops.read` gives in a layer, and what is saved. */
+        /**
+         * The dtype it is used in: what `ops.read` gives in a layer, and what is saved. A
+         * scaled weight's is a signed integer, "int8" or "int4": its reads give the values its
+         * codes stand for, in `masterDType`, and a model file holds the codes and a scale per
+         * channel of its last axis (see `fakeQuantize`).
+         */
         readonly dtype: DType;
         /**
          * The dtype it is kept and trained in. For master weights (a trained variable of a
          * layer, in a float narrower than float32) "float32", or "float64" for a packed float
-         * that float32 cannot hold; otherwise `dtype`.
+         * that float32 cannot hold; for a scaled weight a float; otherwise `dtype`.
          */
         readonly masterDType: DType;
         readonly trainable: boolean;
@@ -285,6 +290,17 @@ export namespace ops {
         quantize(x: SymbolicTensor, scale: SymbolicTensor, dtype: DTypeLike): SymbolicTensor;
         /** codes times scale, in the scale's dtype: the values that the codes stand for. Composite. */
         dequantize(codes: SymbolicTensor, scale: SymbolicTensor): SymbolicTensor;
+        /**
+         * The values that x's integer codes stand for, with one scale per channel of x's last
+         * axis: the largest magnitude over the other axes (NaN left out) over the largest code
+         * (127 for "int8", 7 for "int4"), or 1 where that is not a positive finite number. That
+         * is how `export(callback, { quantize })` makes codes, so on a CPU the values agree with
+         * a quantized file's bit for bit. x is float16, float32 or float64, of two dimensions
+         * or more, and `dtype` a signed integer dtype. The gradient passes straight through, as
+         * through a cast, so a model trains through the rounding: what a read of a scaled
+         * weight gives. Composite.
+         */
+        fakeQuantize(x: SymbolicTensor, dtype: DTypeLike): SymbolicTensor;
         /**
          * The product of two quantized matrices, a [rows, inner] and b [inner, columns] of
          * integer codes: their products added up as int32 (exact, wrapping as int32 does), then

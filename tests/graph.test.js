@@ -517,6 +517,45 @@ test("quantize, dequantize and quantizedMatmul: their shapes and dtypes, and wha
     assert.throws(() => ops.quantizedMatmul(a, ops.constant(1, []), ops.input("short", [4, 3], "int8"), scale), /matmul/);
 });
 
+test("fakeQuantize and scaled weights: shapes, dtypes, reads, and what they refuse", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [4, 3]);
+    const rounded = ops.fakeQuantize(x, "int8");
+    assert.deepEqual(rounded.shape, [4, 3]);
+    assert.equal(rounded.dtype, "float32");
+    assert.deepEqual(rounded.node.attrs, { "dtype": "int8" });
+    assert.equal(ops.fakeQuantize(ops.cast(x, "float64"), "int4").dtype, "float64");
+    assert.deepEqual(ops.fakeQuantize(ops.input("images", [BATCH, 3, 3, 2]), "int4").shape, [BATCH, 3, 3, 2]);
+    // Composite, with a gradient rule of its own: the incoming gradient, straight through.
+    assert.equal(typeof getOp("fakeQuantize").decompose, "function");
+    assert.equal(typeof getOp("fakeQuantize").grad, "function");
+    assert.equal(hasReferenceKernel("fakeQuantize"), false);
+
+    assert.throws(() => ops.fakeQuantize(ops.input("vector", [3]), "int8"), /fakeQuantize: x must have two dimensions or more, for a scale per channel of its last axis, but has shape \[3\]/);
+    assert.throws(() => ops.fakeQuantize(x, "uint8"), /fakeQuantize: the codes must be of a signed integer dtype of 2 bits or more, not uint8/);
+    assert.throws(() => ops.fakeQuantize(x, "float16"), /the codes must be of a signed integer dtype of 2 bits or more, not float16/);
+    assert.throws(() => ops.fakeQuantize(x, "int1"), /not int1/);
+    assert.throws(() => ops.fakeQuantize(ops.cast(x, "bfloat16"), "int8"), /fakeQuantize: the values must be of a native float dtype \(float16, float32 or float64\), not bfloat16/);
+    assert.throws(() => ops.fakeQuantize(ops.cast(x, "int32"), "int8"), /the values must be of a native float dtype .*, not int32/);
+
+    // A scaled weight, an integer kept in a float: a read rounds its master with fakeQuantize,
+    // and a read of masters gives the master as it is.
+    const weight = graph.addVariable("weight", [4, 3], { "dtype": "int4", "masterDType": "float32" });
+    const read = ops.read(weight);
+    assert.equal(read.node.op, "fakeQuantize");
+    assert.deepEqual(read.node.attrs, { "dtype": "int4" });
+    assert.equal(read.dtype, "float32");
+    assert.equal(read.node.inputs[0].node.op, "read");
+    graph.masterReads = true;
+    assert.equal(ops.read(weight).node.op, "read");
+    graph.masterReads = false;
+    assert.ok(graph.addVariable("wide", [2, 2, 3], { "dtype": "int8", "masterDType": "float64", "trainable": false }));
+    assert.throws(() => graph.addVariable("unsigned", [4, 3], { "dtype": "uint8", "masterDType": "float32" }), /Variable "unsigned" of uint8 kept in float32 would be a scaled weight, but the codes must be of a signed integer dtype/);
+    assert.throws(() => graph.addVariable("row", [3], { "dtype": "int8", "masterDType": "float32" }), /Variable "row" .* but it needs two dimensions or more, for a scale per channel of its last axis/);
+    assert.throws(() => graph.addVariable("packed", [4, 3], { "dtype": "int8", "masterDType": "bfloat16" }), /but the values must be of a native float dtype/);
+    assert.throws(() => graph.addVariable("backwards", [4, 3], { "dtype": "float32", "masterDType": "int8" }), /master weights are for floats \(and scaled weights, of a signed integer kept in a float\), but the variable is float32 and its master int8/);
+});
+
 test("matmulTransposed: the shape and dtype of a product of transposes", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 6]);

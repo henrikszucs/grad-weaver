@@ -1,7 +1,7 @@
 // Graph IR: a hardware-neutral list of op nodes. See "Graph IR" and "Variables and state" in
 // docs/plans/2026-11-27-core-architecture.md.
 
-import { getDType } from "../dtype/index.js";
+import { getDType, scaledProblem } from "../dtype/index.js";
 import { getOp } from "../../ops/registry.js";
 import { resolveAttributes } from "../../ops/attributes.js";
 import { validateShape } from "./shape.js";
@@ -24,6 +24,8 @@ export class Variable {
      * - dtype:       what the variable is used (and saved) in
      * - masterDType: what it is kept and trained in, if that is wider: master weights. Reads
      *                then round the master to `dtype` (see Graph.masterReads). Default: `dtype`.
+     *                A float master of a signed integer `dtype` makes a scaled weight
+     *                (core/dtype/scaled.js): codes with a scale per channel of its last axis.
      */
     constructor(name, shape, { dtype = "float32", masterDType = null, trainable = true, initializer = null, initialValue = null, seedName = null } = {}) {
         if (typeof trainable !== "boolean") {
@@ -33,8 +35,13 @@ export class Variable {
         this.shape = validateShape(shape);
         this.dtype = getDType(dtype).name;
         this.masterDType = masterDType === null ? this.dtype : getDType(masterDType).name;
-        if (this.masterDType !== this.dtype && (getDType(this.dtype).kind !== "float" || getDType(this.masterDType).kind !== "float")) {
-            throw new TypeError(`Variable "${name}": master weights are for floats, but the variable is ${this.dtype} and its master ${this.masterDType}.`);
+        if (this.masterDType !== this.dtype && getDType(this.dtype).kind === "int" && getDType(this.masterDType).kind === "float") {
+            const problem = scaledProblem(this.dtype, this.masterDType) ?? (this.shape.length < 2 ? "it needs two dimensions or more, for a scale per channel of its last axis" : null);
+            if (problem !== null) {
+                throw new TypeError(`Variable "${name}" of ${this.dtype} kept in ${this.masterDType} would be a scaled weight, but ${problem}.`);
+            }
+        } else if (this.masterDType !== this.dtype && (getDType(this.dtype).kind !== "float" || getDType(this.masterDType).kind !== "float")) {
+            throw new TypeError(`Variable "${name}": master weights are for floats (and scaled weights, of a signed integer kept in a float), but the variable is ${this.dtype} and its master ${this.masterDType}.`);
         }
         this.trainable = trainable;
         // A variable starts from its initializer (see src/initializers/), else from

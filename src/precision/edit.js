@@ -1,7 +1,8 @@
 // Applying a precision plan to a model's saved form ({ graph, model }, saveParts() in
 // model/build/saved.js), as "Applying a plan" in docs/plans/done/2026-12-01-precision-optimization.md
 // describes: a planned weight gets its dtype (and a master where it needs one), and every read of
-// it in the training and inference passes a cast to it; a model whose weights first get masters
+// it in the training and inference passes a cast to it (a fakeQuantize to a scaled weight's
+// codes, core/dtype/scaled.js); a model whose weights first get masters
 // gets a master pass, a copy of the inference pass whose reads are not cast; and each output of a
 // planned layer gets a cast in the layer's scope, which every use of it from another scope, and
 // the model outputs, read instead. A plan rounds values; it does not change how any op calculates.
@@ -12,7 +13,7 @@
 // its dtypes when it was built: normalize takes one for all). Positions in the model description
 // follow the nodes.
 
-import { getDType } from "../core/dtype/index.js";
+import { getDType, isScaledWeight } from "../core/dtype/index.js";
 import { Graph } from "../core/graph/graph.js";
 import { deserializeGraph, serializeGraph } from "../core/graph/serialize.js";
 import { getOp } from "../ops/registry.js";
@@ -105,6 +106,12 @@ export function applyPlan(saved, plan) {
         return graph.addNode(op, inputs, attrs, version);
     };
     const cast = (value, dtype, scope) => add("cast", [value], { dtype }, undefined, scope)[0];
+    // What follows a read of a weight with a master: a cast to its dtype, or a scaled weight's
+    // fakeQuantize.
+    const round = (value, weight, scope) => {
+        const variable = graph.getVariable(weight);
+        return isScaledWeight(variable) ? add("fakeQuantize", [value], { "dtype": variable.dtype }, undefined, scope)[0] : cast(value, variable.dtype, scope);
+    };
     // Original node -> its new node; original value -> its new value; and what uses from other
     // scopes read instead.
     const nodes = new Map();
@@ -113,12 +120,12 @@ export function applyPlan(saved, plan) {
     const valueFor = (value, scope) => (value.node.scope !== scope ? outside.get(value) : undefined) ?? own.get(value);
     for (const node of original.nodes) {
         const { scope } = node;
-        const weight = node.op === "cast" ? plannedRead(node.inputs[0].node) : undefined;
+        const weight = node.op === "cast" || node.op === "fakeQuantize" ? plannedRead(node.inputs[0].node) : undefined;
         if (weight !== undefined && original.getVariable(weight).dtype === node.attrs.dtype) {
-            // The cast after a read of a narrow weight: to the planned dtype, or none.
+            // The rounding after a read of a narrow or scaled weight: to the planned dtype, or none.
             const { dtype, masterDType } = graph.getVariable(weight);
             const read = own.get(node.inputs[0]);
-            own.set(node.outputs[0], dtype === masterDType ? read : cast(read, dtype, scope));
+            own.set(node.outputs[0], dtype === masterDType ? read : round(read, weight, scope));
             continue;
         }
         let inputs = node.inputs.map((input) => valueFor(input, scope));
@@ -134,8 +141,8 @@ export function applyPlan(saved, plan) {
         node.outputs.forEach((output, index) => own.set(output, outputs[index]));
         const read = plannedRead(node);
         if (read !== undefined && original.getVariable(read).dtype === original.getVariable(read).masterDType && graph.getVariable(read).dtype !== graph.getVariable(read).masterDType) {
-            // A weight that had no master has no cast after its reads: it gets one.
-            own.set(node.outputs[0], cast(outputs[0], graph.getVariable(read).dtype, scope));
+            // A weight that had no master has no rounding after its reads: it gets one.
+            own.set(node.outputs[0], round(outputs[0], read, scope));
         }
         for (const [index, dtype] of planned.get(node.id) ?? []) {
             outside.set(node.outputs[index], cast(own.get(node.outputs[index]), dtype, scope));

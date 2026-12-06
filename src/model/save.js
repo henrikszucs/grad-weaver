@@ -2,15 +2,16 @@
 // of the graph that a file keeps, and the entries of its variables), and the header of the
 // native file, which file/ writes; pytorch/ writes the same as a PyTorch module. Every weight is
 // saved in its own dtype; a checkpoint adds the masters, the optimizer's state and the training
-// counters; quantizing (quantize.js) saves matrices and kernels as integer codes with scales.
+// counters; quantizing (quantize.js) saves matrices and kernels as integer codes with scales, as
+// a model file saves scaled weights, which a checkpoint saves by their masters.
 
-import { castValues } from "../core/dtype/index.js";
+import { castValues, isScaledWeight } from "../core/dtype/index.js";
 import { optimizerSettings } from "../optimizers/index.js";
 import { VERSION } from "../version.js";
 import { saveParts } from "./build/index.js";
 import { requireOptions } from "../core/options.js";
 import { writeModelFile } from "./file/index.js";
-import { quantizableWeights, QUANTIZED_DTYPES, quantizedNames, quantizeGraph, quantizeValues } from "./quantize.js";
+import { quantizableWeights, QUANTIZED_DTYPES, quantizedNames, quantizeGraph, quantizeValues, scaledWeights } from "./quantize.js";
 
 // The options of export(), checked: { format, optimizer, quantize }.
 export function checkExportOptions(options) {
@@ -44,22 +45,30 @@ export function checkExportOptions(options) {
  */
 export function savedModel(built, store, checkpoint, quantize) {
     let { graph, model } = saveParts(built);
-    const quantized = quantize === null ? new Set() : quantizableWeights(graph);
+    // name -> the dtype of its codes: the weights quantize quantizes, and in a model file the
+    // scaled weights, in their own dtype.
+    const quantized = new Map([
+        ...(quantize === null ? [] : [...quantizableWeights(graph)].map((name) => [name, quantize])),
+        ...(checkpoint ? [] : scaledWeights(graph))
+    ]);
     const current = (name) => store.hostData(name);
     const metricVariables = new Set(built.metricVariables);
     const saved = new Set(graph.variables.map(({ name }) => name));
     const entries = [];
     for (const name of saved) {
         const variable = built.graph.getVariable(name);
-        if (quantized.has(name)) {
+        const dtype = quantized.get(name);
+        if (dtype !== undefined) {
             // Computed when the codes are written, and kept for the scale that follows.
             let both = null;
-            const parts = () => (both ??= (async () => quantizeValues(await current(name), variable.shape, variable.dtype, quantize))());
+            const parts = () => (both ??= (async () => quantizeValues(await current(name), variable.shape, variable.masterDType, dtype))());
             const { codes, scale } = quantizedNames(name);
             entries.push(
-                { "name": codes, "role": "weight", "dtype": quantize, "shape": variable.shape, "values": async () => (await parts()).codes },
-                { "name": scale, "role": "weight", "dtype": variable.dtype, "shape": [variable.shape.at(-1)], "values": async () => (await parts()).scale }
+                { "name": codes, "role": "weight", dtype, "shape": variable.shape, "values": async () => (await parts()).codes },
+                { "name": scale, "role": "weight", "dtype": variable.masterDType, "shape": [variable.shape.at(-1)], "values": async () => (await parts()).scale }
             );
+        } else if (isScaledWeight(variable)) {
+            // In a checkpoint: saved by its master alone (below), from which its codes follow.
         } else if (!metricVariables.has(name)) {
             // In its own dtype: a master is rounded, as every read in a layer rounds it.
             const values = async () => (variable.masterDType === variable.dtype ? current(name) : castValues(await current(name), variable.dtype));
@@ -81,7 +90,7 @@ export function savedModel(built, store, checkpoint, quantize) {
         }
     }
     if (quantized.size > 0) {
-        ({ graph, model } = quantizeGraph({ graph, model }, quantized, quantize));
+        ({ graph, model } = quantizeGraph({ graph, model }, quantized));
     }
     return { graph, model, entries };
 }

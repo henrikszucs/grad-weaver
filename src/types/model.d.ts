@@ -151,7 +151,8 @@ export namespace model {
         /**
          * Make a checkpoint, from which training resumes exactly: also save the optimizer's
          * state and settings, the float32 masters of narrow weights, and the training
-         * counters. Default: false.
+         * counters. A scaled weight (`ops.Variable.dtype`) is saved by its master, where a
+         * model file holds its codes and scales. Default: false.
          */
         optimizer?: boolean;
         /**
@@ -160,7 +161,8 @@ export namespace model {
          * (symmetric, see `ops.quantize`): a file about 4 ("int8") or 8 ("int4") times
          * smaller, whose model calculates with the values the codes stand for, and trains only
          * its other weights. Biases, normalization parameters and narrow weights are saved as
-         * they are. Not with `optimizer: true`. Default: none.
+         * they are, and scaled weights keep their own codes. Not with `optimizer: true`.
+         * Default: none.
          */
         quantize?: "int8" | "int4";
     }

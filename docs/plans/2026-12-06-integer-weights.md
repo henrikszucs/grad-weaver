@@ -1,6 +1,6 @@
 # Plan: Int8 and int4 weights, trained through their rounding
 
-**Status:** in progress. The decisions are confirmed (2026-12-06). Step 1 is done: [what int8 and int4 cost now](#what-int8-and-int4-cost-now-step-1).
+**Status:** in progress. The decisions are confirmed (2026-12-06). Steps 1 and 2 are done: [what int8 and int4 cost now](#what-int8-and-int4-cost-now-step-1), and `fakeQuantize` with scaled weights.
 **Date:** 2026-12-06
 **Related:** open question 1 of [the precision plan](done/2026-12-01-precision-optimization.md#open-questions), which names this as its next step; "Scaled quantization" in [the core plan](2026-11-27-core-architecture.md#scaled-quantization), whose status line lists training through quantization as not done.
 
@@ -83,13 +83,13 @@ That is `quantizeValues()` followed by a `dequantize`, the same arithmetic: on a
 
 ### A weight in int8
 
-**Proposed:** a variable whose `dtype` is a signed integer and whose `masterDType` is a float is a *scaled weight*: kept and trained in the float, used and saved as codes with a scale per channel of its last axis. This is the master-weights rule as it stands, with one new case: a narrow float's read is followed by a `cast`, a scaled weight's by a `fakeQuantize`.
+A variable whose `dtype` is a signed integer and whose `masterDType` is a float is a *scaled weight*: kept and trained in the float, used and saved as codes with a scale per channel of its last axis. This is the master-weights rule as it stands, with one new case: a narrow float's read is followed by a `cast`, a scaled weight's by a `fakeQuantize`.
 
 - **Reads.** The builder's `ops.read()` emits `fakeQuantize` instead of `cast` for a scaled weight, so a custom layer or graph gets one as it gets the cast of a narrow float; with `graph.masterReads`, it reads the master as it is.
 - **Saving** (`savedModel()` in `src/model/save.js`). A model file holds the weight as codes, `<name>/codes`, and a scale, `<name>/scale`, made from the master with `quantizeValues` (the scale in the master's dtype). Each `read` and `fakeQuantize` of it in the saved graph becomes reads of the two and a `dequantize`, as `quantizeGraph()` does today. A loaded file is therefore the same model as a quantized export, and it predicts what the trained model predicted, bit for bit on a CPU. A checkpoint (`{ "optimizer": true }`) keeps the graph as it is, with the master, so training resumes exactly.
-- **Graph format 5.** Until now, an integer variable with a float master meant a cast (`graph.addVariable` allows it, though no layer makes one). Now it means a scaled weight, so the meaning of saved data changes: raise `GRAPH_FORMAT`.
+- **Graph format 5.** Until now, the `Variable` constructor refused an integer variable with a float master ("master weights are for floats"), so no saved graph holds one. Now it is a scaled weight, a new kind of data that an older version would refuse with a less clear message: raise `GRAPH_FORMAT`, as format 4 did for multiples of the batch dimension, and keep reading formats 3 and 4, which mean what they did.
 - **Code that reads a variable's dtype** learns the rule:
-    - `tensorsOf()` counts a trained variable with a float master as a weight, so `planOf()` shows "int8".
+    - `tensorsOf()` counts a trained variable with a float master as a weight, so `planOf()` shows "int8" (in step 3, with the plans that take it: before, `apply(model, planOf(model))` would refuse "int8").
     - `quantizableWeights()` skips scaled weights, which are codes already; `export({ quantize })` on such a model quantizes its other matrices, as now.
     - The PyTorch export writes the saved form, so it sees a `dequantize`, which it supports (int4 codes are kept in int8).
     - The variable stores, memory counts and remote peers keep the master, as they do now.
@@ -120,10 +120,11 @@ Fine-tuning is `fit()` on the new model: the optimizer updates the masters, and 
 Each step is committed on its own, after lint, `npm test` and `npm run test:wasm`.
 
 1. **Measure first** (done, 2026-12-06: [the results](#what-int8-and-int4-cost-now-step-1), and `tests/bench/quantized.mjs`, which step 5 runs again). On the tutorial classifier of `examples/getting-started/08-smaller-models.mjs` and the `mnist`, `mnist-cnn` and `cifar10-cnn` benchmark models, record the accuracy of the trained model, and of its export with `quantize: "int8"` and `"int4"` after training. The numbers go into this plan, as the baseline that step 5 measures against. If int8 costs nothing measurable, say so: then the case for this plan is int4.
-2. **The op and scaled weights**: `fakeQuantize` with its tests; scaled weights in the builder, the variable stores, saving and loading, checkpoints, and graph format 5; `tensorsOf()` and `quantizableWeights()`.
+2. **The op and scaled weights** (done, 2026-12-06): `fakeQuantize` with its tests; scaled weights in the builder, the variable stores, saving and loading, checkpoints, and graph format 5; `quantizableWeights()`; and `applyPlan()`'s rounding of an int8 or int4 weight with `fakeQuantize` (`edit.js`, `masterFor()`), which no public plan reaches yet, so that the tests make scaled weights as plans will.
     - Tests: a graph with a scaled weight trains (its master moves, through the straight-through gradient), saves and loads, and the loaded file predicts what the trained model predicted, bit for bit on `"js"` and `"wasm"`.
     - A checkpoint resumes exactly; a file of graph format 4 still loads; a GPU case trains within tolerance.
-3. **Plans**: `plan.js` accepts `"int8"` and `"int4"` for weights of two dimensions or more, and `edit.js` applies them; the declarations change (`src/types/precision.d.ts`: `Plan`, `apply`).
+    - As built: `tests/scaled-weights.test.js` (training, the model file, the checkpoint, `export({ quantize })` of such a model, an assigned scaled weight, and the compiled step against the interpreter), cases in `graph.test.js`, `kernels.test.js`, `autodiff.test.js`, `model-file.test.js` (formats 3 and 4) and `pytorch.test.js`, and a WebGPU case in `tests/webgpu-cases/training.js`. In a checkpoint a scaled weight has no "weight" entry, only its master (codes without their scale would mean nothing); loading asks for the master instead, and `loadWeights()` takes it.
+3. **Plans**: `plan.js` accepts `"int8"` and `"int4"` for weights of two dimensions or more, `tensorsOf()` counts scaled weights, and `edit.js` (which rounds them since step 2) applies them; the declarations change (`src/types/precision.d.ts`: `Plan`, `apply`).
     - Tests: an applied plan gives the results of the same model with its weights rounded by hand (a custom layer that calls `dequantize(quantize(...))`), bit for bit, in evaluation, prediction and training.
     - Its export loads and predicts the same; the PyTorch export matches `predict()`; biases, activations and vectors are refused with the names that fit; a GPU case.
 4. **Suggesting** with `"int8"` and `"int4"`: `candidates.js` (the bytes, with the scales) and the rounding of the copy's weights. Tests: every cost reported equals the applied plan's measurement, bit for bit, and a weight with one large value per channel stays int8 where int4 would cost too much.

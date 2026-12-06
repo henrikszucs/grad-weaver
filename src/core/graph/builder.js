@@ -2,7 +2,7 @@
 // It has one method per registered op: the op's inputs first, then its positional attributes.
 
 import "../../ops/definitions/index.js";
-import { getDType, inferDType, integerRange, isTypedArray, requireNumbers, valuesFrom } from "../dtype/index.js";
+import { getDType, inferDType, integerRange, isScaledWeight, isTypedArray, requireNumbers, valuesFrom } from "../dtype/index.js";
 import { listOps } from "../../ops/registry.js";
 import { SymbolicTensor, Variable } from "./graph.js";
 import { formatShape, inferShape, sizeOf, validateShape } from "./shape.js";
@@ -22,13 +22,17 @@ export function createBuilder(graph) {
     };
     builder.constant = (value, shape, dtype) => constant(graph, value, shape, dtype);
     // A variable with master weights is read as its master, rounded to the variable's dtype
-    // unless the graph asks for masters. The rounding is a cast, whose gradient passes straight
-    // through to the master.
+    // unless the graph asks for masters. The rounding is a cast, or for a scaled weight (an
+    // integer kept in a float) a fakeQuantize; the gradient of both passes straight through to
+    // the master.
     builder.read = (variable) => {
         const name = variableName(variable);
         const value = graph.addNode("read", [], { "variable": name })[0];
-        const { dtype, masterDType } = graph.getVariable(name);
-        return dtype === masterDType || graph.masterReads ? value : builder.cast(value, dtype);
+        const found = graph.getVariable(name);
+        if (found.dtype === found.masterDType || graph.masterReads) {
+            return value;
+        }
+        return isScaledWeight(found) ? builder.fakeQuantize(value, found.dtype) : builder.cast(value, found.dtype);
     };
     builder.assign = (variable, value) => {
         graph.addNode("assign", [value], { "variable": variableName(variable) });

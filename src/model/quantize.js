@@ -2,9 +2,10 @@
 // "Scaled quantization" in docs/plans/2026-11-27-core-architecture.md describes: symmetric, with
 // one scale per channel of the last axis (a Dense layer's units, a Conv2D layer's filters), and
 // int8 or int4 codes. In the saved graph, every read of such a weight becomes a dequantize of its
-// codes and scale, so a loaded model calculates with the values the codes stand for.
+// codes and scale, so a loaded model calculates with the values the codes stand for. A model
+// file holds a scaled weight (core/dtype/scaled.js) the same way, in its own dtype.
 
-import { getDType } from "../core/dtype/index.js";
+import { getDType, isScaledWeight } from "../core/dtype/index.js";
 import { sizeOf } from "../core/graph/shape.js";
 import { getReferenceKernel } from "../ops/reference/index.js";
 import { getOp } from "../ops/registry.js";
@@ -21,7 +22,7 @@ export function quantizedNames(name) {
  * The weights of a saved graph (see saveParts() in model/build/saved.js) that quantizing replaces:
  * trainable variables of a native float dtype without masters, with two dimensions or more,
  * which nothing in the graph assigns, and whose replacements' names are free. Biases,
- * normalization parameters and narrow weights stay as they are.
+ * normalization parameters, narrow weights and scaled weights (codes already) stay as they are.
  */
 export function quantizableWeights(data) {
     const taken = new Set(data.variables.map(({ name }) => name));
@@ -34,27 +35,52 @@ export function quantizableWeights(data) {
 }
 
 /**
- * The saved graph and model description with the `weights` (names) quantized to `dtype`: each
- * weight becomes two variables that are not trained, its codes (its shape, in `dtype`) and its
- * scale (one per channel of the last axis, in the weight's dtype), and each read of it becomes
- * reads of the two and a dequantize, in the read's scope. Node positions in the description are
- * moved along.
+ * The scaled weights of a saved graph, which a model file holds as codes and scales: name -> the
+ * dtype of their codes, their own. Throws for one that cannot be held so: one the graph assigns,
+ * or whose replacements' names are taken.
  */
-export function quantizeGraph({ graph: data, model }, weights, dtype) {
+export function scaledWeights(data) {
+    const taken = new Set(data.variables.map(({ name }) => name));
+    const assigned = new Set(data.nodes.filter((node) => node.op === "assign").map((node) => node.attrs.variable));
+    const scaled = new Map();
+    for (const variable of data.variables.filter(isScaledWeight)) {
+        const clash = Object.values(quantizedNames(variable.name)).find((replacement) => taken.has(replacement));
+        if (assigned.has(variable.name) || clash !== undefined) {
+            const why = clash === undefined ? "the model assigns it" : `the model has a variable "${clash}" already`;
+            throw new Error(`export(): the scaled weight "${variable.name}" cannot be saved as codes and scales, since ${why}. A checkpoint ({ optimizer: true }) saves it.`);
+        }
+        scaled.set(variable.name, variable.dtype);
+    }
+    return scaled;
+}
+
+/**
+ * The saved graph and model description with `weights` (name -> the dtype of its codes)
+ * quantized: each weight becomes two variables that are not trained, its codes (its shape) and
+ * its scale (one per channel of the last axis, in the dtype the weight is kept in), and each read
+ * of it becomes reads of the two and a dequantize, in the read's scope. A scaled weight's
+ * fakeQuantize after a read is that dequantize. Node positions in the description are moved
+ * along.
+ */
+export function quantizeGraph({ graph: data, model }, weights) {
     const variables = data.variables.flatMap((variable) => {
-        if (!weights.has(variable.name)) {
+        const dtype = weights.get(variable.name);
+        if (dtype === undefined) {
             return [variable];
         }
         const { codes, scale } = quantizedNames(variable.name);
         return [
             { "name": codes, "shape": [...variable.shape], dtype, "masterDType": dtype, "trainable": false },
-            { "name": scale, "shape": [variable.shape.at(-1)], "dtype": variable.dtype, "masterDType": variable.dtype, "trainable": false }
+            { "name": scale, "shape": [variable.shape.at(-1)], "dtype": variable.masterDType, "masterDType": variable.masterDType, "trainable": false }
         ];
     });
     const nodes = [];
     // old position -> new position
     const moved = [];
+    // The positions of the reads replaced -> the dtype of their codes.
+    const replaced = new Map();
     for (const [index, node] of data.nodes.entries()) {
+        const source = node.inputs[0]?.[0];
         if (node.op === "read" && weights.has(node.attrs.variable)) {
             const { codes, scale } = quantizedNames(node.attrs.variable);
             const first = nodes.length;
@@ -63,8 +89,12 @@ export function quantizeGraph({ graph: data, model }, weights, dtype) {
                 { ...node, "attrs": { ...node.attrs, "variable": scale } },
                 { "op": "dequantize", "version": getOp("dequantize").version, "inputs": [[first, 0], [first + 1, 0]], "attrs": {}, "scope": node.scope }
             );
+            replaced.set(index, weights.get(node.attrs.variable));
+        } else if (node.op === "fakeQuantize" && replaced.get(source) === node.attrs.dtype) {
+            moved[index] = moved[source];
+            continue;
         } else {
-            nodes.push({ ...node, "inputs": node.inputs.map(([source, output]) => [moved[source], output]) });
+            nodes.push({ ...node, "inputs": node.inputs.map(([input, output]) => [moved[input], output]) });
         }
         moved[index] = nodes.length - 1;
     }

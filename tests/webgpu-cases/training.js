@@ -11,6 +11,8 @@ import { BATCH } from "../../src/core/graph/batch.js";
 import { Random } from "../../src/core/random.js";
 import { Executable } from "../../src/core/runtime/executable/index.js";
 import { Tensor } from "../../src/core/tensor/index.js";
+import { applyPlan } from "../../src/precision/edit.js";
+import { currentOf, internalsOf, modelOf } from "../../src/precision/model.js";
 import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
 import { arrayDataset, exportBytes, waveSamples } from "../models.js";
 
@@ -452,6 +454,60 @@ add("an fp8 layer trains on the GPU with float32 master weights, which evaluate(
     agree([evaluations.gpu.declared], [evaluations.cpu.declared], "float64", 5e-2, "declared weights");
     agree([evaluations.gpu.master], [evaluations.cpu.master], "float64", 5e-2, "master weights");
     check(evaluations.gpu.master !== evaluations.gpu.declared, "the masters are not the fp8 weights");
+});
+
+add("int8 and int4 scaled weights train on the GPU as on the CPU, and their file loads on either", async () => {
+    // A model whose kernels are scaled weights, as applyPlan() makes them for a precision plan
+    // with int8 and int4, trained on "js" and on "webgpu" from the same values.
+    const runs = [];
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    for (const backend of ["js", "webgpu"]) {
+        const resource = backend === "js" ? cpu : await gw.backend.addResource({ backend });
+        const input = new gw.layers.Input({ "shape": [8] });
+        const hidden = new gw.layers.Dense({ "name": "hidden", "units": 8, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(input);
+        const output = new gw.layers.Dense({ "name": "output", "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 9 }) }).connect(hidden);
+        const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam(), "resources": [resource] });
+        const internals = internalsOf(model, "the case");
+        const saved = internals.saved();
+        const current = await internals.read((parts) => currentOf(parts, saved));
+        const edited = applyPlan(saved, { "weights": new Map([["hidden/kernel", "int8"], ["output/kernel", "int4"]]), "activations": new Map() });
+        const scaled = await modelOf(edited, current.values, { "resources": [resource], "compile": current.compile, "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }) });
+        const dataset = arrayDataset(waveSamples(24), { "batch": 8 });
+        const history = await scaled.fit(dataset, { "epochs": 3 });
+        const probe = new Tensor(waveSamples(3).flatMap(({ x }) => x), [3, 8]);
+        const predicted = await scaled.predict(probe);
+        runs.push({
+            "losses": history.map((epoch) => epoch.losses.train[0]),
+            "master": (await scaled.evaluate(dataset, { "weights": "master" })).losses[0],
+            "predictions": Array.from(await predicted.data()),
+            "file": await exportBytes(scaled),
+            "plan": scaled.plan(),
+            probe
+        });
+        predicted.dispose();
+        await model.dispose();
+        await scaled.dispose();
+        if (resource !== cpu) {
+            await gw.backend.removeResource(resource);
+        }
+    }
+    const [onCpu, onGpu] = runs;
+    // The rounding, a reduction and element-wise ops, runs on the GPU.
+    const host = onGpu.plan.nodes.filter((node) => (node.layer === "hidden" || node.layer === "output") && !node.kernel.startsWith("webgpu."));
+    check(host.length === 0, `on the host: ${host.map((node) => `${node.op} ${node.kernel}`).join(", ")}`);
+    // A float32 difference on the GPU can move a master across a halfway point between two
+    // codes, so the losses agree within a few percent; the masters are float32.
+    agree(onGpu.losses, onCpu.losses, "float64", 5e-2, "losses");
+    agree([onGpu.master], [onCpu.master], "float64", 5e-2, "master weights");
+    // The GPU's file holds its codes: on the CPU, it predicts what the model on the GPU did,
+    // within the GPU's sums and divisions (a code next to a halfway point could differ by one).
+    const loaded = await gw.model.load(onGpu.file, { "resources": [cpu] });
+    const fromFile = await loaded.predict(onGpu.probe);
+    agree(Array.from(await fromFile.data()), onGpu.predictions, "float32", 1e-3, "the GPU's file on the CPU");
+    fromFile.dispose();
+    runs.forEach(({ probe }) => probe.dispose());
+    await loaded.dispose();
+    await gw.backend.removeResource(cpu);
 });
 
 add("a float64 layer trains, with that part on the host", async () => {

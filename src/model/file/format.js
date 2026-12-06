@@ -20,7 +20,9 @@ import { castValues, getDType } from "../../core/dtype/index.js";
 //   variables: [{ name, role, dtype, shape, offset, byteLength }] }
 // Roles: "weight": every variable the graph keeps, except metric accumulators, in its own
 // dtype: a narrow weight is saved narrow, as every forward pass used it. Checkpoints also hold
-// "master": the masters of narrow weights, and "optimizer": the optimizer's state.
+// "master": the masters of narrow weights, and "optimizer": the optimizer's state. A scaled
+// weight (core/dtype/scaled.js) has no "weight": a model file holds its codes and scales as two
+// variables of their own, a checkpoint its master alone.
 // Values are stored as their dtype stores them: packed codes for a packed dtype, typed-array
 // bytes for a native one, little-endian.
 /**

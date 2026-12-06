@@ -4,7 +4,7 @@
 // one number per tensor, or one per channel. There are no zero points: weights are quantized
 // symmetrically.
 
-import { getDType, promote } from "../../core/dtype/index.js";
+import { getDType, integerRange, promote, scaledProblem } from "../../core/dtype/index.js";
 import { broadcastsTo, formatShape } from "../../core/graph/shape.js";
 import { defineOp, getOp } from "../registry.js";
 
@@ -26,7 +26,7 @@ function requireScale(op, scale, shape, name = "the scale") {
  * (float32 for float32 and for packed floats, float16 for float16), rounded to the nearest
  * integer (halfway cases to the even one), and saturated to the range of `dtype`, an integer
  * dtype. NaN gives 0. Codes are integers, so no gradient flows through them (training through
- * quantization would need a straight-through op).
+ * quantization takes a straight-through op: fakeQuantize, below).
  */
 defineOp({
     "name": "quantize",
@@ -45,6 +45,51 @@ defineOp({
         return dtype;
     },
     "grad": () => [null, null]
+});
+
+// The largest finite value of each native float, by bits.
+const LARGEST_FINITE = { "16": 65504, "32": 3.4028234663852886e38, "64": Number.MAX_VALUE };
+
+/**
+ * The values that x's codes stand for, with one scale per channel of x's last axis: what a scaled
+ * weight (core/dtype/scaled.js) calculates with while its float master trains. The scale is the
+ * largest magnitude over the other axes, NaN left out, over the largest code (127 for int8, 7 for
+ * int4), in x's dtype, or 1 where that is not a positive finite number; the result is the
+ * dequantize of x's quantize with it. That is the arithmetic of a quantized export
+ * (quantizeValues() in model/quantize.js), so a model file holds the values that the model
+ * trained with. Composite; the gradient passes straight through, as a cast's does: the scale is
+ * a statistic of x and is not differentiated, and with the largest magnitude as the scale no
+ * value lies outside the codes' range.
+ */
+defineOp({
+    "name": "fakeQuantize",
+    "inputs": ["x"],
+    "attrs": { "dtype": { "type": "dtype" } },
+    "args": ["dtype"],
+    "shape": ([x]) => {
+        if (x.length < 2) {
+            throw new RangeError(`fakeQuantize: x must have two dimensions or more, for a scale per channel of its last axis, but has shape ${formatShape(x)}.`);
+        }
+        return x;
+    },
+    "dtype": ([x], { dtype }) => {
+        const problem = scaledProblem(dtype, x);
+        if (problem !== null) {
+            throw new TypeError(`fakeQuantize: ${problem}.`);
+        }
+        return x;
+    },
+    "decompose": (ops, [x], { dtype }) => {
+        const magnitude = ops.abs(x);
+        // NaN is left out: every comparison with it is false, so it counts as 0.
+        const largest = ops.reduceMax(ops.select(ops.greater(magnitude, 0), magnitude, 0), x.shape.slice(0, -1).map((_, axis) => axis));
+        const quotient = ops.div(largest, integerRange(dtype).largest);
+        // 1 for a channel of zeros (or of values too small to divide) and for one with an infinity.
+        const finite = ops.select(ops.greater(quotient, LARGEST_FINITE[getDType(x.dtype).bits]), 1, quotient);
+        const scale = ops.select(ops.greater(finite, 0), finite, 1);
+        return ops.dequantize(ops.quantize(x, scale, dtype), scale);
+    },
+    "grad": (ops, inputs, outputs, [g]) => [g]
 });
 
 // scale * codes, in the scale's dtype: the values that codes stand for.

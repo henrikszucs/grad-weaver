@@ -67,9 +67,10 @@ export function checkPlan(plan, { weights, layers }) {
  * The dtype a weight keeps its master in, when it is used in `dtype` and its master was
  * `masterDType` before: what it was, unless that cannot hold `dtype`'s values; then `dtype`
  * itself for a native float, or the float a packed float widens to, as Layer.addVariable decides.
+ * Integer codes (a scaled weight's) are kept in float32, or in what it was if that is wider.
  */
 export function masterFor(dtype, masterDType) {
     const resolved = getDType(dtype);
-    const holder = resolved.packed ? resolved.widen : resolved.name;
+    const holder = resolved.kind === "int" ? "float32" : (resolved.packed ? resolved.widen : resolved.name);
     return getDType(holder).bits > getDType(masterDType).bits ? holder : masterDType;
 }

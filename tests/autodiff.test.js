@@ -380,6 +380,19 @@ test("quantization: gradients reach the scales, never the codes", async () => {
     assert.deepEqual(gradients(graph2, ops2, loss, [x, scale]), [null, null]);
 });
 
+test("fakeQuantize: the gradient passes straight through its rounding", async () => {
+    // Its derivative is zero almost everywhere, so there is nothing to check numerically: the
+    // gradient of x is the incoming one, element by element, as through a cast.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [2, 3], "float64");
+    const incoming = spread(6, 7);
+    const loss = ops.reduceSum(ops.mul(ops.fakeQuantize(x, "int4"), ops.constant(incoming, [2, 3], "float64")));
+    const [gradient] = gradients(graph, ops, loss, [x]);
+    assert.equal(gradient.dtype, "float64");
+    const [values] = await evaluate(graph, [gradient], { "feeds": { "x": [[0.3, -1.7, 2, 0.01, 5, -0.4], [2, 3], "float64"] } });
+    assert.deepEqual(values.values, Array.from(Float64Array.from(incoming)));
+});
+
 defineOp({
     "name": "testCube",
     "inputs": ["x"],

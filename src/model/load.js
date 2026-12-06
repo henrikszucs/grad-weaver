@@ -2,7 +2,7 @@
 // variables (for model.load() in index.js), and loadWeights() copies the weights of a file into
 // a model that exists (Model.loadWeights()). The file format is in file/.
 
-import { valuesFrom } from "../core/dtype/index.js";
+import { isScaledWeight, valuesFrom } from "../core/dtype/index.js";
 import { formatShape, sameShape } from "../core/graph/shape.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
 import { checkLoadOptions, rebuildModel, saveParts } from "./build/index.js";
@@ -46,9 +46,10 @@ export async function readModel(source, options, { parallel = false } = {}) {
 
 /**
  * Checks that the variables a file holds values for are those of the graph built from it:
- * every weight is there, with its shape and dtype. Returns `${role}:${name}` -> variable for the
- * values to use. Optimizer state is used where a variable of that name, shape and dtype exists
- * (the same optimizer); another optimizer starts afresh.
+ * every weight is there, with its shape and dtype; a scaled weight (in a checkpoint) by its
+ * master. Returns `${role}:${name}` -> variable for the values to use. Optimizer state is used
+ * where a variable of that name, shape and dtype exists (the same optimizer); another optimizer
+ * starts afresh.
  */
 function checkSavedVariables(entries, built) {
     const kept = new Map();
@@ -59,7 +60,7 @@ function checkSavedVariables(entries, built) {
         const variable = built.graph.variables.get(name);
         const fits = variable !== undefined && sameShape(variable.shape, shape);
         if (role === "weight") {
-            if (!fits || variable.dtype !== dtype) {
+            if (!fits || variable.dtype !== dtype || isScaledWeight(variable)) {
                 throw damaged(`it has values for variable "${name}", which its graph does not have in that shape and dtype`);
             }
             kept.set(`${role}:${name}`, variable);
@@ -73,7 +74,8 @@ function checkSavedVariables(entries, built) {
         }
     }
     for (const name of savedNames) {
-        if (!metricVariables.has(name) && !kept.has(`weight:${name}`)) {
+        const role = isScaledWeight(built.graph.getVariable(name)) ? "master" : "weight";
+        if (!metricVariables.has(name) && !kept.has(`${role}:${name}`)) {
             throw damaged(`it has no values for variable "${name}"`);
         }
     }
@@ -98,24 +100,29 @@ export async function loadWeights(built, store, source, options) {
             .filter(({ name }) => !metricVariables.has(name))
             .map(({ name }) => built.graph.getVariable(name));
         const ownNames = new Set(own.map((variable) => variable.name));
-        const missing = own.filter((variable) => !entries.has(`weight:${variable.name}`)).map((variable) => variable.name);
-        const extra = file.header.variables.filter((entry) => entry.role === "weight" && !ownNames.has(entry.name)).map((entry) => entry.name);
+        // The file's weights: a checkpoint holds a scaled weight by its master alone.
+        const fileNames = new Set(file.header.variables.filter((entry) => entry.role === "weight" || entry.role === "master").map((entry) => entry.name));
+        const missing = own.filter((variable) => !fileNames.has(variable.name)).map((variable) => variable.name);
+        const extra = [...fileNames].filter((name) => !ownNames.has(name));
         if (strict && (missing.length > 0 || extra.length > 0)) {
             const lists = [missing.length > 0 ? ` Not in the file: ${missing.join(", ")}.` : "", extra.length > 0 ? ` Not in this model: ${extra.join(", ")}.` : ""].join("");
             throw new Error(`loadWeights(): the weights of the file and of this model differ.${lists} Pass { strict: false } to copy those that match.`);
         }
-        const matched = own.filter((variable) => entries.has(`weight:${variable.name}`));
+        const matched = own.filter((variable) => fileNames.has(variable.name));
+        // A master where it is kept in the variable's own master dtype, or is all there is.
+        const roleOf = (variable) => {
+            const master = entries.get(`master:${variable.name}`);
+            return master !== undefined && (master.dtype === variable.masterDType || !entries.has(`weight:${variable.name}`)) ? "master" : "weight";
+        };
         for (const variable of matched) {
-            const { shape } = entries.get(`weight:${variable.name}`);
+            const { shape } = entries.get(`${roleOf(variable)}:${variable.name}`);
             if (!sameShape(shape, variable.shape)) {
                 throw new RangeError(`loadWeights(): variable "${variable.name}" has shape ${formatShape(shape)} in the file, but ${formatShape(variable.shape)} in this model.`);
             }
         }
         const values = await file.read();
         for (const variable of matched) {
-            const master = entries.get(`master:${variable.name}`);
-            const saved = master?.dtype === variable.masterDType ? values.get(`master:${variable.name}`) : values.get(`weight:${variable.name}`);
-            store.set(variable.name, valuesFrom(saved, variable.masterDType));
+            store.set(variable.name, valuesFrom(values.get(`${roleOf(variable)}:${variable.name}`), variable.masterDType));
         }
     } catch (error) {
         file.close();

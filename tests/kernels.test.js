@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BATCH } from "../src/core/graph/batch.js";
 import { Random } from "../src/core/random.js";
+import { getDType } from "../src/core/dtype/index.js";
+import { quantizeValues } from "../src/model/quantize.js";
 import { assertClose, evaluate, newGraph } from "./helpers.js";
 
 // Builds a graph with one float32 input per entry of `inputs`, applies `build`, and runs it.
@@ -559,6 +561,35 @@ test("dequantize and quantizedMatmul: the values the codes stand for, and their 
     // The sums are int32 and wrap as int32 does: 2^30 * 2 + 2^30 * 2 is 2^32, which is 0.
     const wrapped = await compute([[[2 ** 30, 2 ** 30], [1, 2], "int32"], [[2, 2], [2, 1], "int32"]], (ops, x, y) => ops.quantizedMatmul(x, ops.constant(1, []), y, ops.constant(1, [])));
     assert.deepEqual(wrapped.values, [0]);
+});
+
+test("fakeQuantize: the values of a quantized export, channel by channel", async () => {
+    // int4, a scale per column. Column 0: the largest magnitude is 7, so the scale is 1, and
+    // -3.5 and 0.5 are ties, to the even codes. Column 1: 3.5 over 7, a scale of 0.5; -1.25,
+    // 0.75 and 0.25 are the codes -2.5, 1.5 and 0.5, ties to -2, 2 and 0. Column 2 holds an
+    // infinity: its scale is 1, NaN gives 0, and the others saturate at -8 and 7. Column 3 is
+    // zeros: its scale is 1.
+    const x = [
+        7, 3.5, NaN, 0,
+        -3.5, -1.25, -14, -0,
+        1.75, 0.75, 3, 0,
+        0.5, 0.25, Infinity, 0
+    ];
+    const hand = await compute([[x, [4, 4]]], (ops, value) => ops.fakeQuantize(value, "int4"));
+    assert.equal(hand.dtype, "float32");
+    assert.deepEqual(hand.values, [7, 3.5, 0, 0, -4, -1, -8, 0, 2, 1, 3, 0, 0, 0, 7, 0]);
+
+    // What quantizeValues() and a dequantize give, bit for bit, in each float and code width;
+    // the scale divides as the values' dtype does.
+    const random = new Random(5);
+    const values = Array.from({ "length": 24 }, (_, index) => (index === 5 ? NaN : (random.uniform() - 0.5) * 2 ** (index % 7)));
+    for (const [dtype, valueDType] of [["int8", "float32"], ["int4", "float32"], ["int8", "float64"], ["int4", "float16"]]) {
+        const { array } = getDType(valueDType);
+        const result = await compute([[values, [2, 3, 4], valueDType]], (ops, value) => ops.fakeQuantize(value, dtype));
+        assert.equal(result.dtype, valueDType);
+        const { codes, scale } = quantizeValues(array.from(values), [2, 3, 4], valueDType, dtype);
+        assert.deepEqual(result.values, Array.from(array.from(codes, (code, index) => code * scale[index % 4])), `${dtype} of ${valueDType}`);
+    }
 });
 
 test("dense and conv2dBias: the product, plus the bias, then the activation", async () => {
