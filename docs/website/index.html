@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GradWeaver</title>
+    <meta name="description" content="GradWeaver: a hardware-independent neural network library for JavaScript. Train and run models on the CPU, WebAssembly, WebGPU and WebGL, in Node.js, Deno, Bun and the browser.">
+    <meta name="theme-color" content="#fdf8fd">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <link rel="stylesheet" href="vendor/beercss/beer.min.css">
+    <link rel="stylesheet" href="css/site.css">
+    <link rel="stylesheet" href="css/content.css">
+    <script type="module" src="vendor/beercss/beer.min.js"></script>
+    <script type="module" src="js/app.js"></script>
+</head>
+<body class="light">
+    <script>
+        // The appearance chosen on an earlier visit (js/theme.js keeps it), set before anything
+        // is drawn, so that the page does not flash in another mode or colour first.
+        (function () {
+            var saved = null;
+            try {
+                saved = JSON.parse(localStorage.getItem("gradweaver-site-appearance"));
+            } catch (error) {
+                saved = null;
+            }
+            var mode = (saved && saved.mode) || "auto";
+            var dark = mode === "dark" || (mode === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+            document.body.className = dark ? "dark" : "light";
+            if (saved && saved.palette) {
+                document.body.setAttribute("style", saved.palette[dark ? "dark" : "light"]);
+            }
+        })();
+    </script>
+
+    <header class="fixed site-header">
+        <nav>
+            <button id="docs-menu" class="circle transparent" data-ui="#docs-drawer" aria-label="Documentation pages" title="Documentation pages" hidden>
+                <i>menu</i>
+            </button>
+            <a href="#/" class="brand" aria-label="GradWeaver home">
+                <img src="icons/icon.svg" alt="" width="32" height="32">
+                <span class="brand-name">GradWeaver</span>
+            </a>
+            <div class="row tiny-space m l top-links">
+                <a class="button transparent" href="#/" data-nav="home">Home</a>
+                <a class="button transparent" href="#/docs" data-nav="docs">Docs</a>
+                <a class="button transparent" href="#/tools" data-nav="tools">Tools</a>
+            </div>
+            <div class="max"></div>
+            <button id="install" class="circle transparent" aria-label="Install the app" title="Install the app" hidden>
+                <i>install_desktop</i>
+            </button>
+            <button class="circle transparent" data-ui="#appearance" aria-label="Theme and colour" title="Theme and colour">
+                <i>palette</i>
+            </button>
+            <a class="button circle transparent" href="https://github.com/henrikszucs/grad-weaver" target="_blank" rel="noopener" aria-label="GradWeaver on GitHub" title="GradWeaver on GitHub">
+                <i>
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+                </i>
+            </a>
+        </nav>
+        <progress id="loading" class="loading-bar" hidden></progress>
+    </header>
+
+    <nav class="bottom s">
+        <a href="#/" data-nav="home"><i>home</i><span>Home</span></a>
+        <a href="#/docs" data-nav="docs"><i>menu_book</i><span>Docs</span></a>
+        <a href="#/tools" data-nav="tools"><i>construction</i><span>Tools</span></a>
+    </nav>
+
+    <main class="responsive">
+        <div class="grid large-space">
+            <aside id="docs-side" class="l3 l docs-side" hidden>
+                <nav class="docs-nav" aria-label="Documentation"></nav>
+            </aside>
+            <div id="page" class="s12 m12 l12" tabindex="-1">
+                <noscript>
+                    <h1 class="small">GradWeaver</h1>
+                    <p>This site needs JavaScript. The documentation is also in the <a class="link" href="https://github.com/henrikszucs/grad-weaver">repository on GitHub</a>.</p>
+                </noscript>
+            </div>
+        </div>
+        <footer class="site-footer">
+            <div class="divider"></div>
+            <nav class="wrap">
+                <span>GradWeaver · MIT License</span>
+                <div class="max"></div>
+                <a class="link" href="https://github.com/henrikszucs/grad-weaver" target="_blank" rel="noopener">GitHub</a>
+                <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples" target="_blank" rel="noopener">Examples</a>
+                <a class="link" href="https://github.com/henrikszucs/grad-weaver/issues" target="_blank" rel="noopener">Issues</a>
+            </nav>
+        </footer>
+    </main>
+
+    <dialog id="docs-drawer" class="left">
+        <header>
+            <nav>
+                <h6 class="max">Documentation</h6>
+                <button class="circle transparent" data-ui="#docs-drawer" aria-label="Close"><i>close</i></button>
+            </nav>
+        </header>
+        <nav class="docs-nav" aria-label="Documentation"></nav>
+    </dialog>
+
+    <dialog id="appearance">
+        <h5>Appearance</h5>
+        <div class="space"></div>
+        <h6 class="small">Mode</h6>
+        <nav class="group connected" id="mode-buttons">
+            <button data-mode="light"><i>light_mode</i><span>Light</span></button>
+            <button data-mode="dark"><i>dark_mode</i><span>Dark</span></button>
+            <button data-mode="auto"><i>contrast</i><span>System</span></button>
+        </nav>
+        <div class="space"></div>
+        <h6 class="small">Colour</h6>
+        <nav class="wrap" id="colors"></nav>
+        <div class="space"></div>
+        <nav class="right-align">
+            <button class="transparent" data-ui="#appearance">Close</button>
+        </nav>
+    </dialog>
+
+    <div class="snackbar" id="snackbar"></div>
+</body>
+</html>

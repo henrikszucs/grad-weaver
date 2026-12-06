@@ -1,0 +1,125 @@
+<h1 class="h4">Backends and devices</h1>
+<p class="lead">
+    The model code is the same on every backend: the backend only decides where it runs, and
+    how fast.
+</p>
+
+<h2 class="h6" id="resources">Resources</h2>
+<p>
+    A model trains and runs on a <em>resource</em>: a device of one backend, added by name. A
+    model names its resources by id; one that names none runs on the built-in <code>"js"</code>
+    CPU backend.
+</p>
+<pre><code class="language-js">const id = await gw.backend.addResource({ "id": "gpu", "backend": "auto" });
+
+const model = await gw.model.create({
+    // ...inputs, outputs, losses, optimizer
+    "resources": [id]
+});
+
+console.log(gw.backend.listResources());   // id, backend, the device's dtypes, ...
+await gw.backend.removeResource(id);</code></pre>
+<p>
+    <code>"auto"</code> picks the fastest backend available: <code>"webgpu"</code> where WebGPU
+    is, <code>"webgl2"</code> or <code>"webgl"</code> where a browser has only WebGL on a GPU, and
+    <code>"wasm"</code> otherwise. <code>await gw.backend.isAvailable("webgpu")</code> asks about
+    one backend.
+</p>
+
+<h2 class="h6" id="backends">The backends</h2>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Backend</th><th>Speed</th><th>Where</th><th>Notes</th></tr></thead>
+        <tbody>
+            <tr><td><code>"js"</code></td><td>★–★★</td><td>Everywhere</td><td>The default, and the reference: its results are bit for bit those of the interpreter, for any number of threads.</td></tr>
+            <tr><td><code>"wasm"</code></td><td>★–★★</td><td>Everywhere with WebAssembly SIMD</td><td>The heavy kernels in WebAssembly SIMD, about twice as fast as <code>"js"</code> on one thread; its results are <code>"js"</code>'s, bit for bit.</td></tr>
+            <tr><td><code>"webgl"</code></td><td>★★</td><td>Browsers with WebGL 1 only</td><td>For older devices, on any WebGL 1 with float32 in shaders.</td></tr>
+            <tr><td><code>"webgl2"</code></td><td>★★★</td><td>Browsers without WebGPU</td><td>Training and inference on the GPU, in fragment shaders.</td></tr>
+            <tr><td><code>"webgpu"</code></td><td>★★★★</td><td>Browsers with WebGPU; Node.js with the <code>webgpu</code> package; Deno</td><td>Training and inference in compute shaders.</td></tr>
+            <tr><td><code>"remote"</code></td><td>Its device's</td><td>Anywhere</td><td>A resource that another GradWeaver instance offers.</td></tr>
+            <tr><td><code>"cuda"</code>, <code>"rocm"</code>, <code>"directx"</code>, <code>"vulkan"</code>, <code>"metal"</code></td><td>★★★★★ (expected)</td><td>Native apps</td><td>Planned. <code>isAvailable()</code> resolves to false for them.</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    On a GPU, results agree with the CPU's within float32 precision. Where a GPU cannot hold a
+    dtype (float64) or do an op exactly, that part runs on the host, and
+    <code>model.diagnostics()</code> says so.
+</p>
+
+<h2 class="h6" id="gpus">Choosing a GPU</h2>
+<p>
+    On a machine with several GPUs, <code>listDevices()</code> lists them, and
+    <code>device</code> chooses one by its index or a part of its name. The default is the
+    high-performance GPU.
+</p>
+<pre><code class="language-js">const gpus = await gw.backend.listDevices("webgpu");   // [{ index, name, vendor, powerPreference }]
+await gw.backend.addResource({ "id": "amd", "backend": "webgpu", "device": "amd" });</code></pre>
+
+<h3 class="h6 small" id="application-device">Your application's own GPU device</h3>
+<p>
+    An application that already has a GPU device hands it over, and the resource computes on it
+    rather than opening one: a <code>GPUDevice</code>, or a WebGL context or its canvas. Name
+    the backend, not <code>"auto"</code>. Removing the resource leaves the device open.
+</p>
+<pre><code class="language-js">await gw.backend.addResource({ "id": "gpu", "backend": "webgpu", "device": gpuDevice });
+await gw.backend.addResource({ "id": "gl", "backend": "webgl2", "device": gl });</code></pre>
+<p>
+    GradWeaver sets the WebGL state it needs before its own draws and leaves it changed, so the
+    application sets its state again before it draws (in three.js,
+    <code>renderer.resetState()</code>).
+</p>
+
+<h2 class="h6" id="threads">CPU threads</h2>
+<p>
+    <code>"js"</code> and <code>"wasm"</code> share the heaviest kernels among threads, with the
+    same results for any number of them.
+</p>
+<pre><code class="language-js">await gw.backend.addResource({ "id": "cpu", "backend": "wasm", "options": { "threads": 8 } });</code></pre>
+<p>
+    More than one thread needs <code>SharedArrayBuffer</code>: Node.js, Deno and Bun have it, a
+    browser only on a cross-origin isolated page (the <code>Cross-Origin-Opener-Policy</code> and
+    <code>Cross-Origin-Embedder-Policy</code> headers). An application whose bundler put the
+    library into its own file adds <code>"workerUrl"</code>, the URL of the library's
+    <code>dist/gradweaver.mjs</code>, which the threads start on.
+</p>
+
+<h2 class="h6" id="several">Several devices at once</h2>
+<p>
+    A model given several resources splits each batch among them; the first is the primary,
+    which updates the weights.
+</p>
+<pre><code class="language-js">await gw.backend.addResource({ "id": "gpu", "backend": "webgpu" });
+await gw.backend.addResource({ "id": "cpu", "backend": "wasm", "options": { "threads": 4 } });
+
+const model = await gw.model.create({
+    // ...inputs, outputs, losses, optimizer
+    "resources": ["gpu", "cpu"]
+});</code></pre>
+
+<h2 class="h6" id="remote">Another instance's device</h2>
+<p>
+    A GradWeaver instance in a worker, another process or another machine can offer its
+    resources; another instance adds one as a <code>"remote"</code> resource and uses it like a
+    local one, alone or with local resources. The library does no networking itself: both sides
+    talk through a <code>Channel</code> over a connection of your own.
+    <code>gw.backend.createChannel()</code> makes one for a WebSocket, a Worker or a
+    MessagePort; <code>new gw.backend.Channel({ send })</code> for any other transport.
+</p>
+<pre><code class="language-js">// In the worker (or process, or machine) with the GPU:
+await gw.backend.addResource({ "id": "gpu0", "backend": "auto" });
+gw.backend.offerResources(gw.backend.createChannel(self), { "resources": ["gpu0"] });
+
+// In the page that trains:
+const worker = new Worker("worker.mjs", { "type": "module" });
+await gw.backend.addResource({
+    "id": "worker",
+    "backend": "remote",
+    "options": { "channel": gw.backend.createChannel(worker), "resource": "gpu0" }
+});</code></pre>
+<p>
+    The other instance compiles the model for its own device, and each step sends it its share
+    of the batch. The repository's
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/getting-started/05-distributed">distributed example</a>
+    trains on a child process over IPC, and on another machine over a WebSocket.
+</p>

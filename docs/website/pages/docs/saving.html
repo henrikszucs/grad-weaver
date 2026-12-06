@@ -1,0 +1,109 @@
+<h1 class="h4">Saving and smaller models</h1>
+<p class="lead">
+    Save a model in one file, load it anywhere, resume training from a checkpoint, export it to
+    PyTorch, and make it smaller for a page to download.
+</p>
+
+<h2 class="h6" id="export">Saving</h2>
+<p>
+    <code>model.export()</code> hands the file to a callback in chunks, with its name: one file,
+    <code>model.gw</code>. Where the chunks go is up to you: a file, an upload, IndexedDB.
+</p>
+<pre><code class="language-js">// In Node.js: write the chunks to a file.
+import { createWriteStream } from "node:fs";
+import { finished } from "node:stream/promises";
+
+const file = createWriteStream("model.gw");
+const write = (chunk) =&gt; file.write(chunk);
+await model.export(write);
+await finished(file.end());</code></pre>
+<p>
+    The file holds the graph the layers, losses and metrics made, and every weight in its own
+    dtype. Loading needs none of the layer classes, custom ones included.
+</p>
+
+<h2 class="h6" id="load">Loading</h2>
+<p>
+    <code>gw.model.load()</code> takes the bytes (a <code>Uint8Array</code>), a
+    <code>ReadableStream</code> such as a fetched file's body, or an async iterable of chunks
+    such as a Node.js file stream. It resolves to a model that predicts, evaluates and trains on.
+</p>
+<pre><code class="language-js">// Node.js
+const model = await gw.model.load(createReadStream("model.gw"));
+
+// A browser
+const model = await gw.model.load((await fetch("models/model.gw")).body);</code></pre>
+
+<h3 class="h6 small" id="checkpoints">Checkpoints</h3>
+<p>
+    <code>{ "optimizer": true }</code> also saves the optimizer's state and the training
+    counters, so that training resumes exactly where it stopped. A loaded model may take a new
+    optimizer, for example with a smaller learning rate.
+</p>
+<pre><code class="language-js">await model.export(write, { "optimizer": true });   // write: a callback as above
+
+const resumed = await gw.model.load(source, {
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.0001 })
+});
+await resumed.fit(dataset, { "epochs": 5 });</code></pre>
+
+<h3 class="h6 small" id="fine-tuning">Fine-tuning</h3>
+<p>
+    <code>loadWeights()</code> copies the weights of a saved model into another, matched by
+    name (<code>"&lt;layer name&gt;/&lt;variable name&gt;"</code>). <code>"strict": false</code>
+    copies those that match and skips the rest: a new head on a trained body. A layer created
+    with <code>"trainable": false</code> keeps its weights while the rest trains.
+</p>
+<pre><code class="language-js">await fineTuned.loadWeights(createReadStream("model.gw"), { "strict": false });</code></pre>
+
+<h2 class="h6" id="pytorch">PyTorch export</h2>
+<p>
+    <code>{ "format": "pytorch" }</code> writes two files: <code>model.py</code>, a PyTorch
+    module whose <code>forward()</code> computes what <code>predict()</code> does, and
+    <code>model.safetensors</code>, its weights. Images stay channels last.
+</p>
+<pre><code class="language-js">// The callback gets each chunk with its file's name: "model.py" or "model.safetensors".
+const files = new Map();
+await model.export((chunk, name) =&gt; {
+    if (!files.has(name)) {
+        files.set(name, createWriteStream(name));
+    }
+    files.get(name).write(chunk);
+}, { "format": "pytorch" });
+await Promise.all([...files.values()].map((each) =&gt; finished(each.end())));</code></pre>
+<pre><code class="language-sh"># In Python, with torch and safetensors installed:
+python -c "from model import load; model = load('model.safetensors')"</code></pre>
+
+<h2 class="h6" id="quantize">Quantized files</h2>
+<p>
+    <code>{ "quantize": "int8" }</code> or <code>"int4"</code> saves the matrices and kernels as
+    integer codes with one scale per channel: a file about 4 or 8 times smaller. The loaded model
+    calculates with the values the codes stand for. Biases and normalization parameters are
+    saved as they are.
+</p>
+<pre><code class="language-js">await model.export(write, { "quantize": "int8" });</code></pre>
+
+<h2 class="h6" id="precision">Narrower weights, by measuring</h2>
+<p>
+    <code>gw.precision</code> finds the narrowest float dtypes for a trained model's weights that
+    keep its accuracy: <code>suggest()</code> measures the model on data you give with each
+    weight rounded to each dtype, and narrows the weights that cost least first, as long as the
+    metric falls by no more than you allow. <code>apply()</code> makes the smaller model, which
+    can be fine-tuned with the narrow values in place.
+</p>
+<pre><code class="language-js">const suggestion = await gw.precision.suggest(model, {
+    "data": validation,
+    "goal": { "maxMetricDrop": 0.01 },      // at most one point of accuracy
+    "dtypes": ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1"]
+});
+console.log(`${suggestion.baseline.fileBytes} -&gt; ${suggestion.planned.fileBytes} bytes`);
+
+const small = await gw.precision.apply(model, suggestion.plan);
+await small.fit(train, { "epochs": 3 });     // fine-tune with the narrow weights
+await small.export(write);                   // the narrow weights, in their bits</code></pre>
+<p>
+    No backend calculates in fp8 or fp4 yet, so a smaller model is smaller, not faster: its
+    diagnostics say which dtypes are calculated in a wider one. The repository's
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/08-smaller-models.mjs">08-smaller-models.mjs</a>
+    goes through it with numbers.
+</p>

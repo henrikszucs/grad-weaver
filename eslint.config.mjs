@@ -10,10 +10,24 @@ const PLATFORM = [
     "postMessage", "process", "requestAnimationFrame", "self", "setImmediate", "setTimeout", "structuredClone", "window"
 ];
 
+// The website's pages and service worker (docs/website/) use these as well: the browser's storage,
+// history and media queries, the service worker's caches and clients, and beercss's ui().
+const WEBSITE = [
+    "CSS", "Request", "addEventListener", "caches", "clearTimeout", "getComputedStyle", "history", "isSecureContext", "localStorage", "location",
+    "matchMedia", "scrollY", "ui"
+];
+
 export default [
     {
-        // Build output, and the Python environments of the optional tests (PyTorch has .js files).
-        "ignores": ["dist/", ".venvs/"]
+        // Build output, the Python environments of the optional tests (PyTorch has .js files), and
+        // the website's copies of other projects' built files.
+        "ignores": ["dist/", ".venvs/", "docs/website/vendor/"]
+    },
+    {
+        "files": ["docs/website/**/*.js"],
+        "languageOptions": {
+            "globals": Object.fromEntries(WEBSITE.map((name) => [name, "readonly"]))
+        }
     },
     {
         "files": ["**/*.js", "**/*.mjs", "**/*.cjs"],

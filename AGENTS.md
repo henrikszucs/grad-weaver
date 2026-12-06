@@ -17,6 +17,7 @@ The documents, and what each is for:
 | `src/index.d.ts`, `src/types/` | The public API's specification (see [Public API](#public-api)) |
 | `docs/plans/` | Designs and the decisions behind them, each named after its day (`YYYY-MM-DD-name.md`, the date of its `**Date:**` line); the finished ones in `done/`, as their record, with the measurements behind each choice. Read the core plan before implementing ops, layers or backends |
 | `docs/architecture/` | How each part is built: core, compiler and runtime, the CPU backends, WebGPU, models, the API as implemented, testing and tools; and the full source tree |
+| `docs/website/` | The website for users: introduction, documentation, tools; a static progressive web app with beercss, whose `README.md` says how it is built, tried and deployed |
 | `examples/README.md` | Every example, and the rules for writing one |
 | `datasets/README.md`, `tests/bench/README.md` | The datasets (sources, licenses), and the benchmarks with their baselines |
 
@@ -37,6 +38,7 @@ node tests/bench/browser.mjs   # training speed in a browser (after npm run buil
 node tests/bench/browser-profile.mjs mnist-cnn   # where a WebGL step's time goes, per program (GPU timer queries); --serial
 node tests/bench/browser-kernels.mjs   # GPU time of single WebGL kernels at mnist-cnn's shapes and shakespeare's; --kernels
 npm run uninstall   # removes every file git does not track (node_modules, datasets, .venvs, ...); lists them and asks first; --yes, --dry-run
+npm run website     # serves docs/website/ at https://localhost:8443/ (self-signed); --http, --port, --host 0.0.0.0, --cert/--key
 ```
 
 - One test file: `node --test tests/kernels.test.js`; one test: add `--test-name-pattern="matmul"`. Run this way, nothing is built: `tests/dist.test.js` then tests the bundles in `dist/`, or skips.
@@ -66,7 +68,7 @@ npm run uninstall   # removes every file git does not track (node_modules, datas
 - A module that grew into several is a folder of the same name whose `index.js` is its surface: code outside imports that `index.js`, files inside import their siblings. Where an `index.js` registers things as it loads, or is a namespace's public surface, it cannot hand out the folder's helpers, and code outside imports the shared helper file itself: the op definitions' shape and rule helpers (`ops/definitions/conv.js`, `shape.js`, `linalg.js`, `composite/attention.js`), `ops/reference/util.js`, the `"js"` backend's thread and device helpers that `"wasm"` uses (`backend/js/threads/`, `cpu-device.js`) and its `kernels/reference.js`, the shader text helpers (`backend/webgl/glsl/`, `backend/webgpu/wgsl/`, a device's `textures.js`, a `shaders/pixels.js`), `core/tensor/device.js`, the channel and messages of `backend/remote/`, the model's internals that `precision/` builds on (`model/compile.js`, `checks.js`, `model.js`, `build/saved.js`, `file/format.js`), `layers/layer.js` and `losses/classes.js`. A new import of this kind names a helper file, never a file that registers.
 - Some `index.js` files register things as they load (ops, reference kernels, backend kernels, dtypes): their import order is deliberate, not alphabetical. Keep it.
 - **Every module loads on its own** (`tests/package.test.js`): a module that registers against ops (kernels, rewrite rules) imports the op definitions itself.
-- `src/dependency.js` and `src/uninstall.js` import nothing from `node_modules/` (the second removes it).
+- `src/dependency.js`, `src/uninstall.js` and `src/serve.js` (with `src/website/`) import nothing from `node_modules/` (the second removes it).
 
 ### Public API
 
@@ -97,8 +99,9 @@ npm run uninstall   # removes every file git does not track (node_modules, datas
 
 ### What to update together
 
-- A change of the declarations: the README's "Getting started", the examples, `docs/architecture/api.md`.
-- A backend or a milestone that lands: the core plan's Status line and milestone, the README's tables, the stubs above.
+- A change of the declarations: the README's "Getting started", the examples, `docs/architecture/api.md`, the website's documentation (`docs/website/pages/docs/`).
+- A backend or a milestone that lands: the core plan's Status line and milestone, the README's tables, the stubs above, the website's backend tables (`docs/website/pages/home.html`, `pages/docs/backends.html`).
+- A page of the website: `DOCS` in `docs/website/js/routes.js` and `PRECACHE` in `docs/website/sw.js` (`tests/website.test.js` checks both).
 - A part whose design changes: its document in `docs/architecture/`, and the plan it came from.
 - An example: `examples/README.md`, the README of each category it belongs to, and `.github/workflows/ci.yml` if it trains in seconds on a CPU.
 
@@ -110,7 +113,8 @@ Every file starts with a comment that says what it holds; [docs/architecture/REA
 src/
     index.js, index.d.ts    public entry, and the declarations (the spec); types/: one file per namespace
     errors.js, version.js   the error classes; the version
-    build.js, dependency.js, uninstall.js    tools: npm run build, dependency, uninstall
+    build.js, dependency.js, uninstall.js, serve.js    tools: npm run build, dependency, uninstall, website
+    website/                the website's test server (static files over HTTPS, a self-signed certificate)
     icons/                  the project icons (icon.svg, icon-256.png, origin.jpg)
     core/                   internals: dtype/ and packed/ (dtypes), tensor/, random.js, memory.js, naming.js,
                             graph/ (Graph, the op builder, shapes, the batch dimension, serialization),
@@ -132,7 +136,8 @@ tests/                      *.test.js by module; helpers.js, models.js; webgpu-c
                             bench/ (not npm test)
 examples/                   tutorials by category (getting-started/, image/, video/, nlp/, classification/, regression/)
 datasets/                   the datasets' sources, readers and loaders (the files go to datasets/downloads/)
-docs/                       plans/ (designs, done/ the finished ones), architecture/ (how each part is built)
+docs/                       plans/ (designs, done/ the finished ones), architecture/ (how each part is built),
+                            website/ (the website: pages, its PWA shell, vendor/ beercss)
 dist/                       the built library, committed
 ```
 

@@ -226,6 +226,7 @@ Other commands:
 npm run bench          # training speed of each backend on fixed networks
 npm run bench:compare  # the same networks in GradWeaver, PyTorch, TensorFlow and TensorFlow.js
 npm run uninstall      # removes every file git does not track (node_modules, datasets, .venvs); asks first
+npm run website        # serves the website (docs/website/) at https://localhost:8443/ to try it
 ```
 
 ## Contributing

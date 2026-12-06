@@ -1,0 +1,80 @@
+// The code blocks of a page (<pre><code class="language-js">): colours for comments, strings,
+// numbers and keywords of JavaScript, shell and HTML, and a button that copies the code.
+
+import { notify } from "./notify.js";
+
+const KEYWORDS = new Set([
+    "async", "await", "break", "case", "catch", "class", "const", "continue", "default", "delete",
+    "do", "else", "export", "extends", "false", "finally", "for", "from", "function", "if",
+    "import", "in", "instanceof", "let", "new", "null", "of", "return", "static", "super",
+    "switch", "this", "throw", "true", "try", "typeof", "undefined", "using", "var", "void",
+    "while", "yield"
+]);
+
+// Each language: one pattern whose groups are, in order, the kinds of `classes` (a group that is
+// not a kind, as JavaScript's words, is decided by `word`).
+const LANGUAGES = {
+    "js": {
+        "pattern": /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|(\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b)|([A-Za-z_$][\w$]*)/g,
+        "classes": ["comment", "string", "number"],
+        // A word after a dot is a property (model.export), not a keyword.
+        "word": (text, before) => (KEYWORDS.has(text) && before !== "." ? "keyword" : null)
+    },
+    "sh": {
+        // A comment starts a line or follows a space: "#" inside a word is not one.
+        "pattern": /((?<!\S)#[^\n]*)|("(?:[^"\\\n]|\\.)*"|'[^'\n]*')/g,
+        "classes": ["comment", "string"]
+    },
+    "html": {
+        "pattern": /(<!--[\s\S]*?-->)|("[^"]*")|(<\/?[A-Za-z][\w-]*|\/?>)/g,
+        "classes": ["comment", "string", "tag"]
+    }
+};
+
+const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function highlight(text, language) {
+    let html = "";
+    let last = 0;
+    for (const match of text.matchAll(language.pattern)) {
+        const group = match.findIndex((value, index) => index > 0 && value !== undefined);
+        const kind = language.classes[group - 1] ?? language.word?.(match[0], text[match.index - 1]) ?? null;
+        html += escape(text.slice(last, match.index));
+        html += kind === null ? escape(match[0]) : `<span class="token-${kind}">${escape(match[0])}</span>`;
+        last = match.index + match[0].length;
+    }
+    return html + escape(text.slice(last));
+}
+
+async function copy(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        notify("Copied to the clipboard");
+    } catch {
+        notify("The browser did not allow copying");
+    }
+}
+
+/** Colours the code blocks in `root`, and gives each a copy button. */
+export function enhanceCode(root) {
+    for (const code of root.querySelectorAll("pre > code")) {
+        const pre = code.parentElement;
+        if (pre.parentElement.classList.contains("code-block")) {
+            continue;
+        }
+        const text = code.textContent.replace(/^\n/, "").replace(/\n$/, "");
+        const language = LANGUAGES[/language-(\w+)/.exec(code.className)?.[1]];
+        code.innerHTML = language ? highlight(text, language) : escape(text);
+        const block = document.createElement("div");
+        block.className = "code-block";
+        pre.replaceWith(block);
+        block.append(pre);
+        const button = document.createElement("button");
+        button.className = "circle transparent small copy";
+        button.title = "Copy";
+        button.setAttribute("aria-label", "Copy the code");
+        button.innerHTML = "<i>content_copy</i>";
+        button.addEventListener("click", () => copy(text));
+        block.append(button);
+    }
+}

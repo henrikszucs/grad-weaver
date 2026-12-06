@@ -1,0 +1,174 @@
+<section class="hero">
+    <img class="hero-logo" src="icons/icon.svg" alt="">
+    <h1 class="h2">GradWeaver</h1>
+    <p class="lead">
+        Build and train neural networks in JavaScript, and run the same model on whatever
+        hardware is there: the CPU, WebAssembly, WebGPU or WebGL, in Node.js, Deno, Bun and the
+        browser.
+    </p>
+    <nav class="center-align wrap">
+        <a class="button large" href="#/docs/getting-started"><i>rocket_launch</i><span>Get started</span></a>
+        <a class="button large border" href="https://github.com/henrikszucs/grad-weaver"><i>code</i><span>Source on GitHub</span></a>
+    </nav>
+    <nav class="center-align wrap small-space">
+        <span class="chip"><i>science</i><span>Early development</span></span>
+        <span class="chip"><i>balance</i><span>MIT licence</span></span>
+        <span class="chip"><i>terminal</i><span>Node.js 24+, Deno, Bun, browsers</span></span>
+    </nav>
+</section>
+
+<h2 class="h5 center-align">Why GradWeaver</h2>
+<div class="grid">
+    <div class="s12 m6 l4">
+        <article class="feature round">
+            <i>memory</i>
+            <h3 class="h6">Hardware independent</h3>
+            <p>
+                Layers emit hardware-neutral ops into a graph, which is compiled for each device.
+                The model code is the same everywhere; the backend only decides where it runs,
+                and how fast.
+            </p>
+        </article>
+    </div>
+    <div class="s12 m6 l4">
+        <article class="feature round">
+            <i>hub</i>
+            <h3 class="h6">Many devices at once</h3>
+            <p>
+                Split each batch between a GPU and the CPU, or train on a device of another
+                GradWeaver instance: in a worker, another process or another machine, over a
+                connection of your own.
+            </p>
+        </article>
+    </div>
+    <div class="s12 m6 l4">
+        <article class="feature round">
+            <i>account_tree</i>
+            <h3 class="h6">Keras-like API</h3>
+            <p>
+                Connect layers into a graph, create the model, and <code>fit</code>,
+                <code>evaluate</code> and <code>predict</code>. Datasets load samples
+                asynchronously, from files, the network or a generator.
+            </p>
+        </article>
+    </div>
+    <div class="s12 m6 l4">
+        <article class="feature round">
+            <i>extension</i>
+            <h3 class="h6">Extensible</h3>
+            <p>
+                Custom layers, losses, metrics and activations are written with the same op
+                builder as the built-in ones, so they run on every backend. Plugins add ops,
+                kernels and compiler rules.
+            </p>
+        </article>
+    </div>
+    <div class="s12 m6 l4">
+        <article class="feature round">
+            <i>compress</i>
+            <h3 class="h6">Smaller models</h3>
+            <p>
+                Weights in narrower floats (float16, bfloat16, FP8, FP4), the narrowest that keep
+                the accuracy you ask for found by measuring; files quantized to int8 or int4.
+            </p>
+        </article>
+    </div>
+    <div class="s12 m6 l4">
+        <article class="feature round">
+            <i>swap_horiz</i>
+            <h3 class="h6">PyTorch export</h3>
+            <p>
+                Export a trained model as a PyTorch module and its weights in safetensors, to
+                run it or train it further in Python.
+            </p>
+        </article>
+    </div>
+</div>
+
+<h2 class="h5 center-align">A model in a few lines</h2>
+<pre><code class="language-js">import gw from "gradweaver";
+
+const input = new gw.layers.Input({ "shape": [64] });
+const hidden = new gw.layers.Dense({ "units": 32, "activation": "relu" }).connect(input);
+const output = new gw.layers.Dense({ "units": 8 }).connect(hidden);
+
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+});
+
+// dataset: a gw.data.Dataset of { x, y } samples; pixels: 64 numbers
+await model.fit(dataset, { "epochs": 10 });
+const scores = await model.predict(new gw.data.Tensor(pixels, [1, 64]));</code></pre>
+
+<h2 class="h5 center-align">Runs where JavaScript runs</h2>
+<p class="center-align">
+    A model trains and runs on a <em>resource</em>: a device of one backend. Speed goes from ★
+    to ★★★★★, for training on the same machine.
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead>
+            <tr><th>Backend</th><th>Hardware</th><th>Runs in</th><th>Speed</th><th>State</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>"js"</code></td><td>CPU, one thread or several</td><td>Everywhere</td><td>★–★★</td><td>Implemented, the reference</td></tr>
+            <tr><td><code>"wasm"</code></td><td>CPU, WebAssembly SIMD</td><td>Everywhere with WebAssembly SIMD</td><td>★–★★</td><td>Implemented</td></tr>
+            <tr><td><code>"webgl"</code></td><td>GPU, WebGL 1</td><td>Older browsers</td><td>★★</td><td>Implemented</td></tr>
+            <tr><td><code>"webgl2"</code></td><td>GPU, WebGL 2</td><td>Browsers without WebGPU</td><td>★★★</td><td>Implemented</td></tr>
+            <tr><td><code>"webgpu"</code></td><td>GPU, WebGPU</td><td>Browsers with WebGPU, Node.js, Deno</td><td>★★★★</td><td>Implemented</td></tr>
+            <tr><td><code>"remote"</code></td><td>Another GradWeaver instance</td><td>Anywhere</td><td>Its device's</td><td>Implemented</td></tr>
+            <tr><td><code>"cuda"</code>, <code>"rocm"</code></td><td>NVIDIA and AMD GPUs</td><td>Node.js, Deno</td><td>★★★★★ (expected)</td><td>Planned</td></tr>
+            <tr><td><code>"directx"</code>, <code>"vulkan"</code>, <code>"metal"</code></td><td>GPUs</td><td>Windows; Linux and Android; Apple systems</td><td>★★★★★ (expected)</td><td>Planned</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h5 center-align">First steps</h2>
+<div class="grid">
+    <div class="s12 l4">
+        <article class="feature round">
+            <span class="step-number">1</span>
+            <h3 class="h6">Get the library</h3>
+            <p>
+                GradWeaver is not on the npm registry yet. Clone the repository: the built
+                library is committed in <code>dist/</code>, so it works without a build.
+            </p>
+            <pre><code class="language-sh">git clone https://github.com/henrikszucs/grad-weaver.git
+cd my-project
+npm install ../grad-weaver</code></pre>
+        </article>
+    </div>
+    <div class="s12 l4">
+        <article class="feature round">
+            <span class="step-number">2</span>
+            <h3 class="h6">Train a first model</h3>
+            <p>
+                Describe the layers, create the model, give it a dataset and train. The
+                repository's first example does it on made-up data, so it needs no download.
+            </p>
+            <pre><code class="language-sh">node examples/getting-started/01-first-model.mjs</code></pre>
+            <nav><a class="button border" href="#/docs/getting-started"><span>The walkthrough</span><i>arrow_forward</i></a></nav>
+        </article>
+    </div>
+    <div class="s12 l4">
+        <article class="feature round">
+            <span class="step-number">3</span>
+            <h3 class="h6">Choose where it runs</h3>
+            <p>
+                Without a resource a model runs on the <code>"js"</code> CPU backend.
+                <code>"auto"</code> picks the fastest one the machine has.
+            </p>
+            <pre><code class="language-js">await gw.backend.addResource({ "id": "fast", "backend": "auto" });</code></pre>
+            <nav><a class="button border" href="#/docs/backends"><span>Backends</span><i>arrow_forward</i></a></nav>
+        </article>
+    </div>
+</div>
+
+<div class="space"></div>
+<nav class="center-align wrap">
+    <a class="button large" href="#/docs"><i>menu_book</i><span>Read the documentation</span></a>
+    <a class="button large border" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/README.md"><i>school</i><span>Browse the examples</span></a>
+</nav>

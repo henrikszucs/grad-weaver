@@ -1,0 +1,157 @@
+<h1 class="h4">Models and training</h1>
+<p class="lead">
+    Wire layers into a graph, create a model from it, and train, evaluate and predict.
+</p>
+
+<h2 class="h6" id="layers">Layers and the graph</h2>
+<p>
+    Every layer is created with <code>new</code> and one options object. <code>connect()</code>
+    makes the outputs of other layers its inputs, in order, and returns the layer, so a chain
+    reads top to bottom. A layer given a <code>shape</code> (an <code>Input</code>, say) is an
+    input of the model; shapes leave out the batch dimension.
+</p>
+<pre><code class="language-js">const input = new gw.layers.Input({ "shape": [28, 28, 1] });
+const conv = new gw.layers.Conv2D({ "filters": 16, "kernelSize": 3, "activation": "relu" }).connect(input);
+const pool = new gw.layers.MaxPooling2D({ "poolSize": 2 }).connect(conv);
+const flat = new gw.layers.Flatten().connect(pool);
+const hidden = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(flat);
+
+// A layer with several inputs takes them in connect()'s order: here a residual connection.
+const block = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(hidden);
+const sum = new gw.layers.Add().connect(hidden, block);
+const scores = new gw.layers.Dense({ "units": 10 }).connect(sum);</code></pre>
+<ul>
+    <li>Images are channels last: <code>[batch, height, width, channels]</code>.</li>
+    <li>A layer's <code>axis</code> option counts the batch dimension as axis 0, as in Keras.</li>
+    <li><code>layer.output(index)</code> refers to one output of a layer that has several.</li>
+    <li><code>layer.share()</code> makes a new node of the graph that uses the same weights.</li>
+    <li>Name layers (<code>"name": "body"</code>) whose weights you want to find again, as in fine-tuning.</li>
+</ul>
+
+<h2 class="h6" id="create">Creating a model</h2>
+<p>
+    <code>gw.model.create()</code> takes the input and output layers, a loss per output and an
+    optimizer, and compiles the graph for the model's resources. It resolves to the model.
+</p>
+<pre><code class="language-js">const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [scores],
+    "losses": [new gw.losses.SoftmaxCrossEntropy()],
+    "metrics": [new gw.metrics.CategoricalAccuracy()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.001 }),
+    "resources": ["gpu"]         // optional: ids from gw.backend.addResource(); default "js"
+});</code></pre>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Option</th><th>What it is</th></tr></thead>
+        <tbody>
+            <tr><td><code>inputs</code>, <code>outputs</code></td><td>The layers where the model starts and ends.</td></tr>
+            <tr><td><code>losses</code></td><td>One loss per output, in the order of <code>outputs</code>.</td></tr>
+            <tr><td><code>lossWeights</code></td><td>Optional: how much each output's loss counts in the total.</td></tr>
+            <tr><td><code>metrics</code></td><td>Optional: measured during training and evaluation. A metric names its output with <code>"output": index</code> (default 0).</td></tr>
+            <tr><td><code>optimizer</code></td><td><code>Adam</code> or <code>AdamW</code>, or one of your own. <code>learningRate</code> may be a function of the step; <code>clipNorm</code> clips the gradients.</td></tr>
+            <tr><td><code>resources</code></td><td>Optional: where the model runs. With several, each batch is split among them.</td></tr>
+            <tr><td><code>compile</code></td><td>Optional compiler settings, such as <code>fusion</code> and <code>kernels</code>.</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    The cross-entropy losses take scores: leave the activation off the last layer, the softmax
+    or the sigmoid is part of the loss, calculated so that nothing overflows.
+</p>
+
+<h2 class="h6" id="fit">Training</h2>
+<p>
+    <code>fit()</code> trains for a number of epochs and resolves to the logs of each finished
+    epoch. The losses and metrics come in the order of <code>losses</code> and
+    <code>metrics</code>.
+</p>
+<pre><code class="language-js">const history = await model.fit(trainData, {
+    "epochs": 20,
+    "validationData": validationData,
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            console.log(epoch, logs.losses.train[0], logs.losses.val[0], logs.metrics.val[0]);
+        }
+    }
+});</code></pre>
+<p>
+    <code>fit()</code> waits for a callback that returns a Promise, so a callback can save a
+    checkpoint or evaluate. <code>onBatchEnd</code> gets each batch's losses; on a GPU it makes
+    every step wait for its results, so leave it out where speed matters.
+</p>
+
+<h3 class="h6 small" id="stopping">Stopping early</h3>
+<p>
+    An <code>AbortSignal</code> stops training before the next step; <code>fit()</code> then
+    resolves with the epochs finished so far.
+</p>
+<pre><code class="language-js">const stop = new AbortController();
+let best = Infinity;
+await model.fit(trainData, {
+    "epochs": 100,
+    "validationData": validationData,
+    "signal": stop.signal,
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            if (logs.losses.val[0] &lt; best) {
+                best = logs.losses.val[0];
+            } else {
+                stop.abort();       // the validation loss stopped falling
+            }
+        }
+    }
+});</code></pre>
+
+<h2 class="h6" id="evaluate-predict">Evaluating and predicting</h2>
+<pre><code class="language-js">const { losses, metrics } = await model.evaluate(testData);
+
+// Inputs include the batch dimension: here one sample of 784 numbers.
+using input = new gw.data.Tensor(pixels, [1, 784]);
+using output = await model.predict(input);
+const scores = await output.data();</code></pre>
+<p>
+    A model with several inputs or outputs takes and returns arrays:
+    <code>await model.predict([a, b])</code> resolves to an array of tensors. The outputs are
+    where the inputs are: on a GPU resource when every input is there, so models can be chained
+    on the GPU without a copy through the host.
+</p>
+
+<h2 class="h6" id="several-outputs">Several inputs and outputs</h2>
+<p>
+    Give <code>outputs</code> several layers, and a loss for each. A dataset's sample then has
+    an array for <code>y</code> (and for <code>x</code> with several inputs), in the same order.
+</p>
+<pre><code class="language-js">const classes = new gw.layers.Dense({ "units": 10, "name": "classes" }).connect(body);
+const quality = new gw.layers.Dense({ "units": 1, "name": "quality" }).connect(body);
+
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [classes, quality],
+    "losses": [new gw.losses.SoftmaxCrossEntropy(), new gw.losses.MeanSquaredError()],
+    "lossWeights": [1.0, 0.5],
+    "metrics": [new gw.metrics.CategoricalAccuracy({ "output": 0 })],
+    "optimizer": new gw.optimizers.Adam()
+});
+
+const dataset = new gw.data.Dataset(async (item) =&gt; ({
+    "x": new gw.data.Tensor(item.features, [64]),
+    "y": [new gw.data.Tensor(item.classes, [10]), new gw.data.Tensor([item.quality], [1])]
+}), { "batch": 16 });</code></pre>
+
+<h2 class="h6" id="memory">Memory</h2>
+<p>
+    Models and tensors hold device memory, which JavaScript's garbage collector does not see.
+    Free a tensor with <code>dispose()</code> or a <code>using</code> declaration, and a model
+    with <code>await model.dispose()</code>, which also gives its layers back for another model.
+    <code>gw.memory()</code> reports the live tensors and the bytes in use on each resource.
+</p>
+
+<h2 class="h6" id="inspect">Looking inside</h2>
+<p>
+    <code>model.plan()</code> shows which kernel runs each op of the training step and the
+    memory the step needs; <code>model.diagnostics()</code> lists what the compiler has to say
+    about the model on a resource, such as a dtype that a GPU calculates in a wider one. A model
+    that cannot run on a resource is not created: <code>gw.model.create()</code> rejects with a
+    <code>gw.errors.CompileError</code> that lists why.
+</p>

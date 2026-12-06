@@ -1,0 +1,105 @@
+// The service worker: keeps the site for offline use. On install it saves every file in PRECACHE;
+// afterwards the site's own files come from the network first (so that a change shows at once)
+// and from the saved copy when the network fails, and the files that do not change under their
+// name (vendor/, icons/) come from the saved copy first. Navigations offline get the shell,
+// index.html, which shows any saved page.
+//
+// Raise VERSION when vendor/ or icons/ change: the new worker then replaces the saved copies.
+// Every file the site needs offline is in PRECACHE; tests/website.test.js checks that each one
+// exists and that none of pages/, js/, css/ and icons/ is missing. Keep the list plain strings in
+// double quotes: the test reads it.
+
+const VERSION = "1";
+const CACHE = `gradweaver-site-${VERSION}`;
+
+const PRECACHE = [
+    "./",
+    "index.html",
+    "manifest.webmanifest",
+    "css/site.css",
+    "css/content.css",
+    "js/app.js",
+    "js/code.js",
+    "js/notify.js",
+    "js/pages.js",
+    "js/router.js",
+    "js/routes.js",
+    "js/theme.js",
+    "js/tools/index.js",
+    "pages/home.html",
+    "pages/not-found.html",
+    "pages/tools.html",
+    "pages/docs/getting-started.html",
+    "pages/docs/models.html",
+    "pages/docs/data.html",
+    "pages/docs/backends.html",
+    "pages/docs/custom.html",
+    "pages/docs/saving.html",
+    "pages/docs/api.html",
+    "icons/icon.svg",
+    "icons/icon-192.png",
+    "icons/icon-512.png",
+    "icons/icon-maskable-512.png",
+    "icons/apple-touch-icon.png",
+    "vendor/beercss/beer.min.css",
+    "vendor/beercss/beer.min.js",
+    "vendor/beercss/material-symbols-outlined.woff2",
+    "vendor/beercss/material-symbols-subset.woff2",
+    "vendor/material-dynamic-colors/material-dynamic-colors.min.js"
+];
+
+const UNCHANGING = /\/(vendor|icons)\//;
+
+self.addEventListener("install", (event) => {
+    // "reload": past the browser's HTTP cache, so that the saved copies are the server's.
+    event.waitUntil(caches.open(CACHE)
+        .then((cache) => cache.addAll(PRECACHE.map((path) => new Request(path, { "cache": "reload" }))))
+        .then(() => self.skipWaiting()));
+});
+
+self.addEventListener("activate", (event) => {
+    event.waitUntil(caches.keys()
+        .then((keys) => Promise.all(keys.filter((key) => key.startsWith("gradweaver-site-") && key !== CACHE).map((key) => caches.delete(key))))
+        .then(() => self.clients.claim()));
+});
+
+async function networkFirst(request) {
+    const cache = await caches.open(CACHE);
+    try {
+        const response = await fetch(request);
+        if (response.ok && response.type === "basic") {
+            await cache.put(request, response.clone());
+        }
+        return response;
+    } catch (error) {
+        const saved = await cache.match(request, { "ignoreSearch": true })
+            ?? (request.mode === "navigate" ? await cache.match("./") : undefined);
+        if (saved === undefined) {
+            throw error;
+        }
+        return saved;
+    }
+}
+
+async function savedFirst(request) {
+    const cache = await caches.open(CACHE);
+    const saved = await cache.match(request, { "ignoreSearch": true });
+    if (saved !== undefined) {
+        return saved;
+    }
+    const response = await fetch(request);
+    if (response.ok && response.type === "basic") {
+        await cache.put(request, response.clone());
+    }
+    return response;
+}
+
+self.addEventListener("fetch", (event) => {
+    const request = event.request;
+    const url = new URL(request.url);
+    // Only the site's own files: other hosts (the fonts' CDN fallback) go to the network.
+    if (request.method !== "GET" || url.origin !== self.location.origin) {
+        return;
+    }
+    event.respondWith(UNCHANGING.test(url.pathname) ? savedFirst(request) : networkFirst(request));
+});

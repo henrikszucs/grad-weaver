@@ -50,7 +50,8 @@
         "bench:compare": "node ./tests/bench/compare.mjs",
         "prepack": "npm run build",
         "lint": "eslint .",
-        "uninstall": "node ./src/uninstall.js"
+        "uninstall": "node ./src/uninstall.js",
+        "website": "node ./src/serve.js"
     },
     "engines": {
         "node": ">=24.0.0"

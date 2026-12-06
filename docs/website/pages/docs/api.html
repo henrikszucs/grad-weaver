@@ -1,0 +1,83 @@
+<h1 class="h4">API overview</h1>
+<p class="lead">
+    The API is one object, <code>gw</code>, of namespaces. The declarations in
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/src/index.d.ts">src/index.d.ts</a>
+    and <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/src/types">src/types/</a>
+    are its specification, with every option documented.
+</p>
+
+<h2 class="h6" id="conventions">Conventions</h2>
+<ul>
+    <li>Every class is created with <code>new</code> and takes one options object; a built-in class refuses an option it does not have (a misspelt one, say) with a <code>TypeError</code>.</li>
+    <li>Anything that touches a device returns a Promise.</li>
+    <li>Options have defaults wherever a sensible one exists.</li>
+    <li>Tensors and models hold device memory: free them with <code>dispose()</code> or <code>using</code>.</li>
+    <li>Images are channels last (NHWC), and a layer's <code>axis</code> counts the batch dimension as 0.</li>
+    <li>Random numbers come from seeds, so a run can be repeated.</li>
+</ul>
+
+<h2 class="h6" id="namespaces">Namespaces</h2>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Namespace</th><th>What it holds</th></tr></thead>
+        <tbody>
+            <tr><td><code>gw.model</code></td><td><code>create()</code>, <code>load()</code>, and the <code>Model</code>: <code>fit</code>, <code>evaluate</code>, <code>predict</code>, <code>export</code>, <code>loadWeights</code>, <code>plan</code>, <code>diagnostics</code>, <code>dispose</code></td></tr>
+            <tr><td><code>gw.layers</code></td><td>The <code>Layer</code> base class and the built-in layers</td></tr>
+            <tr><td><code>gw.losses</code>, <code>gw.metrics</code></td><td>The <code>Loss</code> and <code>Metric</code> base classes and the built-in ones</td></tr>
+            <tr><td><code>gw.optimizers</code></td><td>The <code>Optimizer</code> base class, <code>Adam</code> and <code>AdamW</code></td></tr>
+            <tr><td><code>gw.initializers</code></td><td>The <code>Initializer</code> base class and the built-in ones</td></tr>
+            <tr><td><code>gw.activations</code></td><td><code>define(name, fn)</code>, and the built-in activations by name</td></tr>
+            <tr><td><code>gw.data</code></td><td><code>Tensor</code> and <code>Dataset</code></td></tr>
+            <tr><td><code>gw.backend</code></td><td>Resources (<code>addResource</code>, <code>removeResource</code>, <code>listResources</code>, <code>listDevices</code>, <code>isAvailable</code>), <code>registerKernel</code>, and remote resources (<code>Channel</code>, <code>createChannel</code>, <code>offerResources</code>)</td></tr>
+            <tr><td><code>gw.ops</code></td><td>The op builder that layers, losses, metrics and activations are written with; <code>define()</code> for ops of your own; <code>BATCH</code>, the batch dimension</td></tr>
+            <tr><td><code>gw.compiler</code></td><td><code>registerRewrite()</code>: compiler rules of plugins</td></tr>
+            <tr><td><code>gw.precision</code></td><td><code>planOf()</code>, <code>suggest()</code> and <code>apply()</code>: narrower dtypes for weights</td></tr>
+            <tr><td><code>gw.dtypes</code></td><td>Dtypes of any width: <code>Integer</code>, <code>Float</code> and <code>Codebook</code> describe one (<code>"int5"</code>, <code>"float6_e3m2"</code>); <code>list()</code> names those in use</td></tr>
+            <tr><td><code>gw.errors</code></td><td><code>CompileError</code>, <code>OutOfMemoryError</code>, <code>ResourceLostError</code></td></tr>
+            <tr><td><code>gw.memory()</code>, <code>gw.version</code></td><td>Live tensors and the bytes in use per resource; the library's version</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="layers">Layers</h2>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td><code>Input</code></td><td>A model input of a <code>shape</code> (and <code>dtype</code>)</td></tr>
+            <tr><td><code>Dense</code></td><td>A fully connected layer on the last axis: <code>units</code>, <code>activation</code></td></tr>
+            <tr><td><code>Conv2D</code></td><td>A 2-D convolution: <code>filters</code>, <code>kernelSize</code>, <code>strides</code>, <code>padding</code> (<code>"valid"</code> or <code>"same"</code>)</td></tr>
+            <tr><td><code>MaxPooling2D</code>, <code>AveragePooling2D</code></td><td>Windows of <code>poolSize</code> that do not overlap</td></tr>
+            <tr><td><code>GlobalAveragePooling2D</code>, <code>GlobalMaxPooling2D</code></td><td>One value per channel over the whole image</td></tr>
+            <tr><td><code>Flatten</code></td><td>Everything but the batch dimension, in one axis</td></tr>
+            <tr><td><code>Dropout</code></td><td>Sets a <code>rate</code> of values to zero while training, from a <code>seed</code></td></tr>
+            <tr><td><code>BatchNormalization</code>, <code>LayerNormalization</code></td><td>Normalization over the batch, or over a sample's features</td></tr>
+            <tr><td><code>Embedding</code></td><td>Integer indices to trained vectors: <code>inputDim</code>, <code>outputDim</code></td></tr>
+            <tr><td><code>PositionEmbedding</code></td><td>Adds a trained vector to each position of a sequence</td></tr>
+            <tr><td><code>MultiHeadAttention</code></td><td>Attention as in Keras: <code>heads</code>, <code>keyDim</code>, <code>causal</code>, <code>dropout</code>, a padding <code>mask</code></td></tr>
+            <tr><td><code>PaddingMask</code></td><td>Where a sequence is not padding, for attention's mask</td></tr>
+            <tr><td><code>Add</code>, <code>Concatenate</code></td><td>Joining the outputs of several layers</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="training-parts">Losses, metrics, optimizers, initializers, activations</h2>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Kind</th><th>Built in</th></tr></thead>
+        <tbody>
+            <tr><td>Losses</td><td><code>MeanSquaredError</code>, <code>SoftmaxCrossEntropy</code>, <code>SparseSoftmaxCrossEntropy</code> (class numbers as targets), <code>BinaryCrossEntropy</code>. The cross-entropies take scores, without an activation on the last layer.</td></tr>
+            <tr><td>Metrics</td><td><code>CategoricalAccuracy</code>, <code>SparseCategoricalAccuracy</code>, <code>BinaryAccuracy</code>, <code>MeanAbsoluteError</code>, <code>PSNR</code></td></tr>
+            <tr><td>Optimizers</td><td><code>Adam</code> (<code>learningRate</code>, a number or a function of the step; <code>beta1</code>, <code>beta2</code>, <code>epsilon</code>, <code>clipNorm</code>), <code>AdamW</code> (<code>weightDecay</code>)</td></tr>
+            <tr><td>Initializers</td><td><code>Zeros</code>, <code>Ones</code>, <code>HeNormal</code>, <code>GlorotUniform</code>, <code>RandomUniform</code></td></tr>
+            <tr><td>Activations</td><td><code>"linear"</code>, <code>"relu"</code>, <code>"sigmoid"</code>, <code>"softmax"</code>, <code>"tanh"</code>, <code>"gelu"</code>, <code>"silu"</code>, <code>"leakyRelu"</code>, and those you define</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="more">More</h2>
+<ul>
+    <li>The <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/README.md">examples</a>: tutorials by task, from a first model to a small Transformer.</li>
+    <li>The <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/README.md">README</a>: the state of each backend and platform.</li>
+    <li><a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/docs/architecture">How it is built</a>: the compiler, the runtime and the backends.</li>
+</ul>

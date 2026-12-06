@@ -1,0 +1,132 @@
+/*
+ * The styles of the pages' content, on top of beercss: code blocks and their colours, tables,
+ * the home page and the tools. The shell's styles are in site.css.
+ */
+
+/* --- Code --------------------------------------------------------------------------------- */
+
+.code-block {
+    position: relative;
+    margin-block-start: 1rem;
+}
+
+.code-block pre {
+    margin: 0;
+    padding: 1rem 3.5rem 1rem 1.25rem;
+    overflow-x: auto;
+    border-radius: 0.75rem;
+    background-color: var(--surface-container);
+    font-family: var(--code-font);
+    font-size: 0.875rem;
+    line-height: 1.45rem;
+}
+
+.code-block pre code {
+    padding: 0;
+    background: none;
+    white-space: pre;
+    font-family: inherit;
+}
+
+.code-block .copy {
+    position: absolute;
+    inset: 0.5rem 0.5rem auto auto;
+}
+
+:not(pre) > code {
+    padding: 0.0625rem 0.3rem;
+    border-radius: 0.25rem;
+    background-color: var(--surface-container-high);
+    font-family: var(--code-font);
+    font-size: 0.9em;
+    white-space: normal;
+}
+
+.token-comment {
+    color: var(--on-surface-variant);
+    font-style: italic;
+}
+
+.token-string {
+    color: var(--tertiary);
+}
+
+.token-keyword {
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.token-number {
+    color: var(--error);
+}
+
+.token-tag {
+    color: var(--primary);
+}
+
+/* --- Tables ------------------------------------------------------------------------------- */
+
+#page .scroll table {
+    min-inline-size: 36rem;
+}
+
+#page table code {
+    white-space: nowrap;
+}
+
+/* --- Home page ---------------------------------------------------------------------------- */
+
+.hero {
+    padding-block: 3rem 2rem;
+    text-align: center;
+}
+
+.hero-logo {
+    inline-size: 7rem;
+    block-size: 7rem;
+}
+
+.hero h1 {
+    font-weight: 600;
+}
+
+.hero .lead {
+    margin-inline: auto;
+    max-inline-size: 42rem;
+}
+
+.feature {
+    block-size: 100%;
+    margin: 0;
+}
+
+.feature > i {
+    padding: 0.75rem;
+    border-radius: 1rem;
+    background-color: var(--primary-container);
+    color: var(--on-primary-container);
+    box-sizing: content-box;
+}
+
+.step-number {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+    border-radius: 50%;
+    background-color: var(--primary);
+    color: var(--on-primary);
+    font-weight: 600;
+}
+
+/* --- Tools -------------------------------------------------------------------------------- */
+
+.tool-card {
+    display: block;
+    block-size: 100%;
+}
+
+.tool-card article {
+    block-size: 100%;
+    margin: 0;
+}

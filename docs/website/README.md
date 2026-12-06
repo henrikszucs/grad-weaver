@@ -1,0 +1,58 @@
+# The GradWeaver website
+
+The project's website: an introduction (`#/`), the documentation (`#/docs/...`) and a page for interactive tools (`#/tools`). It is a static progressive web app: a page that never loads again while one moves around it, which works offline and installs as an app. Plain HTML, CSS and JavaScript modules, styled with [beercss](https://www.beercss.com) (Material Design 3); nothing is built.
+
+## Trying it
+
+```sh
+npm run website              # https://localhost:8443/, with a self-signed certificate
+npm run website -- --http    # http://localhost:8080/
+```
+
+`src/serve.js` serves this folder as a static host would. It makes a self-signed certificate the first time and keeps it in `node_modules/.cache/gradweaver-website/`: the browser warns once before it shows the site, and registers no service worker on a certificate it does not trust (Chromium refuses even after "proceed"). To try the offline app, use `--http` (`http://localhost` is a secure context too), trust `cert.pem` in the browser or the system, or give a trusted certificate with `--cert` and `--key` ([mkcert](https://github.com/FiloSottile/mkcert) makes them). `--host 0.0.0.0` makes it reachable from a phone on the same network; the certificate then names the machine's addresses too. `--port`, `--root` and `--quiet` do what they say.
+
+Every response says `Cache-Control: no-cache`, and the service worker asks the network first for the site's own files, so an edited file shows on the next load.
+
+## Deploying
+
+Copy this folder to any static host, at any path (GitHub Pages, a CDN, a bucket): every address in it is relative, and pages are named in the address's hash (`#/docs/models`), so the host needs no rewrite rules. It has to be served over HTTPS for the service worker.
+
+## How it is built
+
+```
+index.html              the shell: header, navigation, the dialogs; the page goes into #page
+manifest.webmanifest    the app's name, icons and colours, for installing it
+sw.js                   the service worker: PRECACHE, the files kept for offline use
+css/site.css            the shell's styles, on top of beercss; css/content.css: the pages' (code, tables, home)
+js/app.js               the entry: appearance, router, the service worker, the install button
+js/router.js            moves between pages by the hash, without loading the page again
+js/pages.js             what the router adds to pages: docs navigation, section links, pager, tools
+js/routes.js            the documentation's pages, in order and in groups
+js/theme.js             light, dark or system mode, and the colour; kept in localStorage
+js/code.js              colours and a copy button for code blocks
+js/notify.js            short messages (beercss's snackbar)
+js/tools/index.js       the registry of tools (empty yet)
+pages/                  the content: home.html, tools.html, not-found.html, docs/<page>.html
+icons/                  the project icon (from src/icons/), and its PNGs for the manifest
+vendor/                 beercss and material-dynamic-colors, as published (see vendor/README.md)
+```
+
+A page is an HTML fragment, fetched once and kept in memory. The router shows it in `#page`, marks the navigation, sets the title, and for a documentation page adds the links to its sections (its `h2`s with an `id`) and to the pages before and after it. Each history entry keeps its scroll position. `index.html` applies the saved mode and colour in a small script before anything is drawn, so that the page does not flash.
+
+The service worker saves every file in `PRECACHE` when it installs. Afterwards the site's own files come from the network first and from the saved copy when offline; `vendor/` and `icons/` come from the saved copy first, since they do not change under their names: raise `VERSION` in `sw.js` when they do.
+
+## Adding a documentation page
+
+1. Write `pages/docs/<slug>.html`: an `<h1 class="h4">` title, a `<p class="lead">`, and sections as `<h2 class="h6" id="...">`; code as `<pre><code class="language-js">` (or `language-sh`, `language-html`), with `<` and `&` escaped.
+2. Add it to `DOCS` in `js/routes.js`, in its group, with a [Material Symbols](https://fonts.google.com/icons) icon.
+3. Add the file to `PRECACHE` in `sw.js`.
+
+Link to it as `#/docs/<slug>`, or to a section as `#/docs/<slug>/<id>`. `tests/website.test.js` checks that every page is in the navigation and in `PRECACHE`, and that the links between pages lead somewhere.
+
+## Adding a tool
+
+A tool is an entry in `TOOLS` (`js/tools/index.js`) and a module in `js/tools/`, whose `mount(element)` draws the tool and may return a function that cleans it up when the page is left. Its page is `#/tools/<slug>`, and the Tools page lists it. Add the module to `PRECACHE` too.
+
+## Conventions
+
+The code style of the repository holds here too (double quotes, four spaces; `npm run lint` checks the JavaScript, but not `vendor/`). Text follows the README's: plain words, what something does rather than how good it is, and only what the library does today.

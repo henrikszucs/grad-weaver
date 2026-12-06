@@ -20,7 +20,9 @@ src/
     types/                 the declarations of each namespace, one file each (shared.d.ts: shared types)
     errors.js, version.js
     build.js, dependency.js,
-    uninstall.js           tools: the build, npm run dependency, npm run uninstall
+    uninstall.js, serve.js tools: the build, npm run dependency, npm run uninstall, npm run website
+    website/               the website's test server, which serve.js runs: server.js (static files of a folder,
+                           over HTTPS or HTTP), certificate.js (a self-signed certificate, in node:crypto alone)
     icons/                 the project icons: icon.svg, icon-256.png, origin.jpg
     core/
         dtype/             dtypes: registry.js (define, find, list), names.js (layouts in names such as int5),
