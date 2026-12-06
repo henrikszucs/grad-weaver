@@ -10,7 +10,7 @@ Platform-independent neural network library for training and inference.
 - 🎯 Keras-like API
 - 🧩 Custom layers, losses and metrics, and ops, kernels and compiler rules of your own (plugins)
 - 🔄 PyTorch model export
-- 🪶 Smaller models: weights in narrower float dtypes (float16, bfloat16, FP8, FP4), the narrowest that keep the accuracy you ask for found by measuring, and fine-tuned with them ([example](examples/getting-started/08-smaller-models.mjs))
+- 🪶 Smaller models: weights in narrower float dtypes (float16, bfloat16, FP8, FP4), the narrowest that keep the accuracy you ask for found by measuring, and fine-tuned with them ([example](examples/getting-started/08-smaller-models.mjs)); matrices as int8 or int4 codes with a scale per channel, fine-tuned through their rounding ([example](examples/getting-started/09-integer-weights.mjs))
 
 ## Installation
 

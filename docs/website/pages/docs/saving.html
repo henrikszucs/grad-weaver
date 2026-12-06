@@ -82,6 +82,17 @@ python -c "from model import load; model = load('model.safetensors')"</code></pr
     saved as they are.
 </p>
 <pre><code class="language-js">await model.export(write, { "quantize": "int8" });</code></pre>
+<p>
+    Rounded after training, int8 costs next to nothing, and int4 can cost accuracy. A precision
+    plan (below) gives the matrices <code>"int8"</code> or <code>"int4"</code> during
+    fine-tuning instead: they are kept in float32 and rounded at every step, as the file will hold
+    them, so the model learns to work with the rounding. Its file holds the same codes and scales.
+</p>
+<pre><code class="language-js">const small = await gw.precision.apply(model, {
+    "weights": { "hidden/kernel": "int4", "scores/kernel": "int4" }
+}, { "optimizer": new gw.optimizers.Adam({ "learningRate": 0.0003 }) });
+await small.fit(train, { "epochs": 3 });     // fine-tune through the rounding
+await small.export(write);                   // codes and scales</code></pre>
 
 <h2 class="h6" id="precision">Narrower weights, by measuring</h2>
 <p>
@@ -89,7 +100,8 @@ python -c "from model import load; model = load('model.safetensors')"</code></pr
     keep its accuracy: <code>suggest()</code> measures the model on data you give with each
     weight rounded to each dtype, and narrows the weights that cost least first, as long as the
     metric falls by no more than you allow. <code>apply()</code> makes the smaller model, which
-    can be fine-tuned with the narrow values in place.
+    can be fine-tuned with the narrow values in place. Add <code>"int8"</code> and
+    <code>"int4"</code> to its <code>dtypes</code>, and it tries them for the matrices too.
 </p>
 <pre><code class="language-js">const suggestion = await gw.precision.suggest(model, {
     "data": validation,
@@ -105,5 +117,7 @@ await small.export(write);                   // the narrow weights, in their bit
     No backend calculates in fp8 or fp4 yet, so a smaller model is smaller, not faster: its
     diagnostics say which dtypes are calculated in a wider one. The repository's
     <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/08-smaller-models.mjs">08-smaller-models.mjs</a>
-    goes through it with numbers.
+    goes through it with numbers, and
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/09-integer-weights.mjs">09-integer-weights.mjs</a>
+    through int8 and int4.
 </p>

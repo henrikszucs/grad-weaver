@@ -10,7 +10,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
 | `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
 | `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
-| `quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), on the CPU |
+| `quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
 
 ## The benchmarks
 
@@ -115,7 +115,11 @@ node tests/bench/quantized.mjs                            # tutorial, mnist, mni
 node tests/bench/quantized.mjs mnist cifar10 --epochs 3   # only these, trained for 3 epochs (default: 10, 5, 3, 10; others 5)
 node tests/bench/quantized.mjs --seeds 3 --threads 16     # three models of each (seeds 0, 1, 2), on 16 threads (default 8)
 node tests/bench/quantized.mjs --json results.json        # also writes the results
+node tests/bench/quantized.mjs --finetune 2               # also fine-tunes each model for 2 epochs through int8 and int4 plans
+node tests/bench/quantized.mjs --finetune 2 --rate 1      # at the training's learning rate (default: 0.1 times it)
 ```
+
+With `--finetune`, each float32 model also gets three precision plans (`gw.precision.apply()`): every kernel in int8, every kernel in int4, and "mixed" (the first kernel in int8, the others in int4). Each is measured as applied (the same rounding as the export's), fine-tuned with a new Adam, saved and loaded, and measured again; the time of an epoch is reported beside the float32 training's.
 
 ## Baselines
 

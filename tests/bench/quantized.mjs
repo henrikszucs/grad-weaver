@@ -3,7 +3,8 @@
 // and loaded again, each measured on the same test samples: its accuracy, its mean loss, and the
 // test samples it gives another class than the float32 model does. The baseline of
 // docs/plans/2026-12-06-integer-weights.md (step 1), against which training through the rounding
-// is measured.
+// is measured: with --finetune, each float32 model also gets precision plans with int8 and int4
+// kernels (gw.precision.apply), is fine-tuned with them, and its file is measured likewise (step 5).
 //
 //   node tests/bench/quantized.mjs                       the tutorial's classifier, mnist, mnist-cnn and cifar10-cnn
 //   node tests/bench/quantized.mjs mnist tutorial        only these (any image benchmark of workloads.mjs)
@@ -12,6 +13,9 @@
 //   node tests/bench/quantized.mjs --backend js          "js" or "wasm" (default): their results are the same
 //   node tests/bench/quantized.mjs --threads 8           threads of the backend (default 8)
 //   node tests/bench/quantized.mjs --json results.json   also writes the results as JSON
+//   node tests/bench/quantized.mjs --finetune 2          also fine-tunes for 2 epochs with each plan: every kernel
+//                                                       in int8, in int4, and "mixed" (the first in int8, the rest int4)
+//   node tests/bench/quantized.mjs --finetune 2 --rate 0.1   at 0.1 times the training's learning rate (the default)
 //
 // It runs the built library (dist/). "tutorial" is the classifier of
 // examples/getting-started/08-smaller-models.mjs on its made-up data, measured on its validation
@@ -33,11 +37,11 @@ const MODELS = ["tutorial", ...Object.keys(BENCHMARKS).filter((name) => IMAGES.h
 const CHUNK = 500;
 
 function parseOptions(args) {
-    /** @type {{ names: string[], epochs: number | null, seeds: number, backend: string, threads: number, json: string | null }} */
-    const options = { "names": [], "epochs": null, "seeds": 1, "backend": "wasm", "threads": 8, "json": null };
+    /** @type {{ names: string[], epochs: number | null, seeds: number, backend: string, threads: number, json: string | null, finetune: number | null, rate: number }} */
+    const options = { "names": [], "epochs": null, "seeds": 1, "backend": "wasm", "threads": 8, "json": null, "finetune": null, "rate": 0.1 };
     for (let index = 0; index < args.length; index++) {
         const arg = args[index];
-        if (arg === "--epochs" || arg === "--seeds" || arg === "--threads") {
+        if (arg === "--epochs" || arg === "--seeds" || arg === "--threads" || arg === "--finetune" || arg === "--rate") {
             options[arg.slice(2)] = Number(args[++index]);
         } else if (arg === "--backend" || arg === "--json") {
             options[arg.slice(2)] = args[++index];
@@ -49,10 +53,13 @@ function parseOptions(args) {
             options.names.push(arg);
         }
     }
-    for (const name of ["epochs", "seeds", "threads"]) {
+    for (const name of ["epochs", "seeds", "threads", "finetune"]) {
         if (options[name] !== null && !(Number.isInteger(options[name]) && options[name] >= 1)) {
             throw new Error(`--${name} must be a whole number of at least 1.`);
         }
+    }
+    if (!(options.rate > 0)) {
+        throw new Error("--rate must be a positive number.");
     }
     return options;
 }
@@ -76,6 +83,7 @@ function tutorial() {
     return {
         "shape": [FEATURES],
         "classes": CLASSES,
+        "learningRate": 0.003,
         "test": { "x": Float32Array.from(test.flatMap(({ x }) => Array.from(x))), "labels": Int32Array.from(test, ({ label }) => label), "count": test.length },
         trainingSet() {
             const dataset = new gw.data.Dataset(async (index) => ({
@@ -94,7 +102,7 @@ function tutorial() {
                 "inputs": [input],
                 "outputs": [scores],
                 "losses": [new gw.losses.SoftmaxCrossEntropy()],
-                "optimizer": new gw.optimizers.Adam({ "learningRate": 0.003 }),
+                "optimizer": new gw.optimizers.Adam({ "learningRate": this.learningRate }),
                 "resources": [resource]
             });
         }
@@ -113,6 +121,7 @@ async function benchmarkOf(benchmark) {
     return {
         shape,
         classes,
+        "learningRate": 0.001,
         "test": { "x": Float32Array.from(test.images.subarray(0, test.count * size), (value) => value / data.maxValue), "labels": Int32Array.from(test.labels.subarray(0, test.count)), "count": test.count },
         trainingSet(seed) {
             const dataset = new gw.data.Dataset(async (index) => ({
@@ -142,7 +151,7 @@ async function benchmarkOf(benchmark) {
                 "inputs": [input],
                 "outputs": [new layers.Dense({ "units": classes, ...kernelOf(seed) }).connect(last)],
                 "losses": [new gw.losses.SoftmaxCrossEntropy()],
-                "optimizer": new gw.optimizers.Adam({ "learningRate": 0.001 }),
+                "optimizer": new gw.optimizers.Adam({ "learningRate": this.learningRate }),
                 "resources": [resource]
             });
         }
@@ -198,6 +207,40 @@ async function bytesOf(model, options) {
     return bytes;
 }
 
+// The learning rate of fine-tuning: --rate times the training's.
+const rateOf = (workload) => Number((workload.learningRate * options.rate).toPrecision(6));
+
+// The plans fine-tuned (--finetune): every kernel, the weights of two dimensions or more, in int8;
+// in int4; and "mixed", the first in int8 and the others in int4, which step 1 found best of the
+// plans without training.
+function plansOf(model) {
+    const kernels = Object.keys(gw.precision.planOf(model).weights).filter((name) => name.endsWith("/kernel"));
+    const all = (dtype) => Object.fromEntries(kernels.map((name) => [name, dtype]));
+    return { "int8": all("int8"), "int4": all("int4"), "mixed": { ...all("int4"), [kernels[0]]: "int8" } };
+}
+
+// The trained model `model` with each plan, measured before and after fine-tuning (its file, saved
+// and loaded): { [plan]: { before, after, seconds, bytes } }.
+async function finetunedOf(model, workload, seed, reference) {
+    const measured = ({ accuracy, loss, changed }) => ({ accuracy, loss, changed });
+    const results = {};
+    for (const [name, weights] of Object.entries(plansOf(model))) {
+        const optimizer = new gw.optimizers.Adam({ "learningRate": rateOf(workload) });
+        const applied = await gw.precision.apply(model, { weights }, { optimizer });
+        const before = resultOf(await scoresOf(applied, workload), workload, reference);
+        const start = performance.now();
+        await applied.fit(workload.trainingSet(seed), { "epochs": options.finetune });
+        const seconds = (performance.now() - start) / 1000;
+        const bytes = await bytesOf(applied);
+        await applied.dispose();
+        const loaded = await gw.model.load(bytes, { "resources": [resource] });
+        const after = resultOf(await scoresOf(loaded, workload), workload, reference);
+        await loaded.dispose();
+        results[name] = { "before": measured(before), "after": measured(after), seconds, "bytes": bytes.length };
+    }
+    return results;
+}
+
 // --- Running -----------------------------------------------------------------------------------
 
 const options = parseOptions(process.argv.slice(2));
@@ -231,9 +274,16 @@ for (const name of names) {
             entry.bytes[dtype] = bytes.length;
             entry[dtype] = { accuracy, loss, changed };
         }
+        console.log(`  seed ${seed} (${seconds.toFixed(0)} s)  float32 ${cell(entry.float32)}   int8 ${cell(entry.int8, entry.int8.changed)}   int4 ${cell(entry.int4, entry.int4.changed)}`);
+        if (options.finetune !== null) {
+            entry.finetuned = { "epochs": options.finetune, "learningRate": rateOf(workload), "plans": await finetunedOf(model, workload, seed, float32.classes) };
+            console.log(`    fine-tuned ${options.finetune} epoch(s) at a learning rate of ${entry.finetuned.learningRate} (training: ${(seconds / epochs).toFixed(1)} s an epoch): before, then after`);
+            for (const [plan, { before, after, "seconds": time, bytes }] of Object.entries(entry.finetuned.plans)) {
+                console.log(`      ${plan.padEnd(5)} ${cell(before, before.changed)}   ${cell(after, after.changed)}   (${(time / options.finetune).toFixed(1)} s an epoch, ${bytes} bytes)`);
+            }
+        }
         await model.dispose();
         results.push(entry);
-        console.log(`  seed ${seed} (${seconds.toFixed(0)} s)  float32 ${cell(entry.float32)}   int8 ${cell(entry.int8, entry.int8.changed)}   int4 ${cell(entry.int4, entry.int4.changed)}`);
     }
     const last = results.at(-1).bytes;
     console.log(`  files: ${last.float32} bytes in float32, ${last.int8} in int8, ${last.int4} in int4\n`);
@@ -241,6 +291,6 @@ for (const name of names) {
 await gw.backend.removeResource(resource);
 
 if (options.json) {
-    await writeFile(options.json, `${JSON.stringify({ "library": gw.version, "backend": options.backend, "threads": options.threads, "date": new Date().toISOString(), results }, null, 4)}\n`);
+    await writeFile(options.json, `${JSON.stringify({ "library": gw.version, "backend": options.backend, "threads": options.threads, ...(options.finetune === null ? {} : { "finetune": options.finetune, "rate": options.rate }), "date": new Date().toISOString(), results }, null, 4)}\n`);
     console.log(`The results are in ${options.json}.`);
 }
