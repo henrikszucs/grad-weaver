@@ -2,14 +2,15 @@
 // bytes in a file and that keeps to a goal, from measurements on data. Its probe measures what an
 // applied plan gives, bit for bit on the CPU, so every cost it reports is the applied model's; it
 // keeps wide what does not fit a narrow format, keeps to each kind of goal, reports the memory the
-// prediction step plans, and refuses options that do not fit.
+// prediction step plans, and refuses options that do not fit. With int8 and int4 (codes with a
+// scale per channel), the bytes count the scales, and one large value per channel keeps int8.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
 import { internalsOf, predictionPeak } from "../src/precision/model.js";
 import { CPU } from "./helpers.js";
-import { arrayDataset, waveSamples } from "./models.js";
+import { arrayDataset, exportBytes, waveSamples } from "./models.js";
 
 const { Input, Dense, LayerNormalization } = gw.layers;
 const { HeNormal } = gw.initializers;
@@ -32,6 +33,12 @@ async function trainedModel() {
 }
 
 const lossOf = async (model) => (await model.evaluate(datasetOf())).losses[0];
+
+// The variables of a model file's header: name -> its bytes.
+function fileEntries(bytes) {
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true))));
+    return new Map(header.variables.map((entry) => [entry.name, entry.byteLength]));
+}
 
 test("every cost suggest() reports is what the applied plan measures, bit for bit, and the model does not change", async () => {
     const model = await trainedModel();
@@ -87,6 +94,85 @@ test("what a narrow format cannot hold stays wide: fp8_e4m3 holds from 2^-9 to 4
     assert.ok(upKernel.cost.float16 <= 0.001 && downKernel.cost.float16 <= 0.001);
     assert.deepEqual(suggestion.plan.weights, { "up/kernel": "float16", "down/kernel": "float16" });
     await model.dispose();
+});
+
+test("int8 and int4: every cost is the applied plan's, bit for bit, and a weight's bytes are its codes' and its scales'", async () => {
+    const model = await trainedModel();
+    const before = await lossOf(model);
+    const suggestion = await gw.precision.suggest(model, { "data": datasetOf(), "dtypes": ["float16", "int8", "int4"], "goal": { "maxLossRise": 0.01 } });
+    // The kernels try int8 and int4; the vectors float16 alone. Bytes: float32 values, or codes of
+    // 8 or 4 bits and a float32 scale per channel.
+    const tried = Object.fromEntries(suggestion.tensors.map((tensor) => [tensor.name, Object.keys(tensor.cost)]));
+    assert.deepEqual(tried, {
+        "hidden/kernel": ["float16", "int8", "int4"], "hidden/bias": ["float16"], "layered/gamma": ["float16"], "layered/beta": ["float16"],
+        "scores/kernel": ["float16", "int8", "int4"], "scores/bias": ["float16"]
+    });
+    const bytes = { "hidden/kernel": { "float32": 512, "float16": 256, "int8": 128 + 64, "int4": 64 + 64 }, "scores/kernel": { "float32": 128, "float16": 64, "int8": 32 + 8, "int4": 16 + 8 } };
+    for (const tensor of suggestion.tensors) {
+        if (bytes[tensor.name] !== undefined) {
+            assert.deepEqual(tensor.bytes, { "before": bytes[tensor.name].float32, "planned": bytes[tensor.name][tensor.planned] }, tensor.name);
+        }
+        for (const [dtype, cost] of Object.entries(tensor.cost)) {
+            const applied = await gw.precision.apply(model, { "weights": { [tensor.name]: dtype } });
+            assert.equal(await lossOf(applied) - before, cost, `${tensor.name} in ${dtype}`);
+            await applied.dispose();
+        }
+    }
+    assert.ok(Object.values(suggestion.plan.weights).some((dtype) => dtype === "int8" || dtype === "int4"));
+    // The plan, applied, measures what the suggestion says, and its file holds the bytes it counts.
+    const applied = await gw.precision.apply(model, suggestion.plan);
+    assert.deepEqual(await applied.evaluate(datasetOf()), { "losses": [suggestion.planned.loss], "metrics": suggestion.planned.metrics });
+    const entries = fileEntries(await exportBytes(applied));
+    for (const tensor of suggestion.tensors) {
+        const stored = [...entries].filter(([name]) => name === tensor.name || name.startsWith(`${tensor.name}/`));
+        assert.equal(stored.reduce((sum, [, byteLength]) => sum + byteLength, 0), tensor.bytes.planned, tensor.name);
+    }
+    // A model with an int8 weight already: it stays as it is, and its bytes count its scales.
+    const again = await gw.precision.suggest(applied, { "data": datasetOf(), "dtypes": ["float16", "int8", "int4"], "goal": { "maxLossRise": 0.01 } });
+    assert.equal(again.baseline.fileBytes, suggestion.planned.fileBytes);
+    const scaled = Object.entries(suggestion.plan.weights).filter(([, dtype]) => dtype === "int8" || dtype === "int4").map(([name]) => name);
+    assert.ok(again.tensors.every((tensor) => !scaled.includes(tensor.name)));
+    await applied.dispose();
+    await model.dispose();
+});
+
+test("a weight with one large value per channel stays int8, where int4 would cost too much", async () => {
+    // Inputs 0 to 6 pass to two outputs through weights from 0.3 to 0.6; input 7, which is 0 in
+    // the data, has a weight of `largest` in each channel: with 8, the scale of int4 is 8 / 7, and
+    // every other weight rounds to 0 or 8 / 7; int8's is 8 / 127.
+    class Weights extends gw.initializers.Initializer {
+        constructor(largest) {
+            super();
+            this.largest = largest;
+        }
+
+        initialize([rows, columns]) {
+            return Array.from({ "length": rows * columns }, (_, index) => (index >= (rows - 1) * columns ? this.largest : 0.3 + 0.05 * (index % 7)));
+        }
+    }
+    const suggested = async (largest) => {
+        const input = new Input({ "shape": [8] });
+        const initializer = new Weights(largest);
+        const output = new Dense({ "name": "wide", "units": 2, "useBias": false, "kernelInitializer": initializer }).connect(input);
+        const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() });
+        const kernel = initializer.initialize([8, 2]);
+        const data = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, [8]), "y": new gw.data.Tensor(y, [2]) }), { "batch": 32 });
+        data.add(...samples.map(({ x }) => {
+            const inputs = [...x.slice(0, 7), 0];
+            return { "x": inputs, "y": [0, 1].map((column) => inputs.reduce((sum, value, row) => sum + value * kernel[row * 2 + column], 0)) };
+        }));
+        const suggestion = await gw.precision.suggest(model, { data, "dtypes": ["int8", "int4"], "goal": { "maxLossRise": 0.01 } });
+        await model.dispose();
+        return suggestion;
+    };
+    const outlier = await suggested(8);
+    const [kernel] = outlier.tensors;
+    assert.equal(kernel.largest, 8);
+    assert.ok(kernel.cost.int8 <= 0.01 && kernel.cost.int4 > 0.01, JSON.stringify(kernel.cost));
+    assert.deepEqual(outlier.plan.weights, { "wide/kernel": "int8" });
+    // Without it, the largest weight is 0.6, and int4 is close enough.
+    const even = await suggested(0.6);
+    assert.deepEqual(even.plan.weights, { "wide/kernel": "int4" });
 });
 
 test("each kind of goal: a metric's rise, bytes alone, bytes with accuracy, and one that cannot be met", async () => {
@@ -179,7 +265,8 @@ test("options that do not fit are refused", async () => {
     await refused({ data, "goal": { "maxMetricDrop": 0.1, "metric": 1 } }, /the index of one of the model's 1 metric/);
     await refused({ data, "goal": { "maxLossRise": 0.1, "metric": 0 } }, /"metric" goes with "maxMetricDrop" or "maxMetricRise"/);
     await refused({ data, "goal": { "maxAccuracyDrop": 0.1 } }, /not "maxAccuracyDrop"/);
-    await refused({ data, "goal": { "maxLossRise": 0.1 }, "dtypes": ["int8"] }, /"dtypes": "int8" is not a float dtype/);
+    await refused({ data, "goal": { "maxLossRise": 0.1 }, "dtypes": ["uint8"] }, /"dtypes": "uint8" is not a float dtype\. Weights take float dtypes .*, and those of two dimensions or more "int8" and "int4"\./);
+    await refused({ data, "goal": { "maxLossRise": 0.1 }, "dtypes": [] }, /"dtypes" must be a non-empty array of dtypes: floats, "int8" and "int4"/);
     await refused({ data, "goal": { "maxLossRise": 0.1 }, "minimize": "memory" }, /takes the options "data", "goal", "dtypes" and "resource", not "minimize"/);
     await refused({ data, "goal": { "maxLossRise": 0.1 }, "resource": "nowhere" }, /Unknown resource "nowhere"/);
     await refused({ data, "goal": { "maxLossRise": 0.1 }, "finetune": true }, /not "finetune"/);

@@ -134,3 +134,14 @@ export function quantizeValues(values, shape, weightDType, dtype) {
     ], { dtype }, { shape, dtype, "data": new (getDType(dtype).array)(sizeOf(shape)) });
     return { codes, scale };
 }
+
+/**
+ * The values that a weight's codes and scales (quantizeValues()) stand for, in the typed array of
+ * `weightDType`, a native float: each code times its channel's scale, rounded once to that dtype,
+ * as the dequantize op calculates. So they are fakeQuantize's result of the values, bit for bit.
+ */
+export function scaledValues(values, shape, weightDType, dtype) {
+    const { codes, scale } = quantizeValues(values, shape, weightDType, dtype);
+    const channels = shape.at(-1);
+    return getDType(weightDType).array.from(codes, (code, index) => code * scale[index % channels]);
+}

@@ -96,8 +96,11 @@ export namespace precision {
         goal: Goal;
         /**
          * The dtypes to try. Default: "float16", "bfloat16", "fp8_e4m3", "fp8_e5m2"; add
-         * "fp4_e2m1" or another float for still fewer bytes. A weight tries those that its dtype
-         * holds exactly and that take fewer bits.
+         * "fp4_e2m1" or another float for still fewer bytes, and "int8" and "int4" for codes
+         * with a scale per channel (see `Plan`). A weight tries the floats that its dtype holds
+         * exactly, and "int8" and "int4" if it has two dimensions or more and is float32 or
+         * float64; of those, the ones that take fewer bytes, an "int8" or "int4" weight's
+         * scales counted.
          */
         dtypes?: DTypeLike[];
         /** Where the model is measured. Default: the model's first resource. */
@@ -109,7 +112,7 @@ export namespace precision {
         /** Its losses summed, weighted as in training. */
         loss: number;
         metrics: number[];
-        /** The bytes its weights take in a file. */
+        /** The bytes its weights take in a file (an "int8" or "int4" weight's with its scales). */
         fileBytes: number;
         /**
          * The peak memory its prediction step plans for one batch of the data on the resource
@@ -127,7 +130,7 @@ export namespace precision {
         shape: Shape;
         dtype: DType;
         planned: DType;
-        /** Its bytes in a file. */
+        /** Its bytes in a file (an "int8" or "int4" weight's codes and scales). */
         bytes: { before: number; planned: number };
         /** The largest magnitude it had on the data. */
         largest: number;

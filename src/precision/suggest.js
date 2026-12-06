@@ -1,16 +1,17 @@
 // Public gw.precision.suggest() (see "Measuring" and "Searching" in
 // docs/plans/done/2026-12-01-precision-optimization.md): finds the plan whose weights take the fewest
 // bytes in a file and that keeps to a goal. It measures a copy of the model on one resource
-// whose weights are set to their values rounded to each plan's dtypes: what the ops of the applied
-// plan calculate from (edit.js), so each measurement is the applied model's, without a model
-// compiled per plan. It measures every candidate (candidates.js) alone, then searches
+// whose weights are set to their values rounded to each plan's dtypes (int8 and int4: the values
+// their codes stand for, as fakeQuantize gives them): what the ops of the applied plan calculate
+// from (edit.js), so each measurement is the applied model's, without a model compiled per plan. It measures every candidate (candidates.js) alone, then searches
 // (search.js); then it applies the plan found and measures that model too, for the report,
 // taking steps back while it misses the goal (only a GPU's rounding could make it).
 
 import { getResource } from "../backend/registry.js";
-import { castValues } from "../core/dtype/index.js";
+import { castValues, getDType } from "../core/dtype/index.js";
 import { BATCH_SIZE } from "../data/dataset.js";
 import { resourcesOf } from "../model/compile.js";
+import { scaledValues } from "../model/quantize.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
 import { candidatesOf, fileBytesOf } from "./candidates.js";
 import { applyPlan } from "./edit.js";
@@ -40,28 +41,28 @@ function measurer(copy, candidates, values, data, lossWeights) {
     const set = new Map();
     const rounded = new Map();
     const valuesOf = (index, dtype) => {
-        const { name } = candidates[index];
+        const { name, shape, masterDType } = candidates[index];
         const kept = values.get(name);
         if (dtype === undefined) {
             return kept;
         }
         const key = `${index}:${dtype}`;
         if (!rounded.has(key)) {
-            rounded.set(key, castValues(castValues(kept, dtype), copy.masterDTypes.get(name)));
+            rounded.set(key, getDType(dtype).kind === "int" ? scaledValues(kept, shape, masterDType, dtype) : castValues(castValues(kept, dtype), masterDType));
         }
         return rounded.get(key);
     };
     return async (choice) => {
         const changes = candidates.map((candidate, index) => [index, choice.get(index)]).filter(([index, dtype]) => set.get(index) !== dtype);
         if (changes.length > 0) {
-            await internalsOf(copy.model, "suggest()").read(({ variables }) => {
+            await internalsOf(copy, "suggest()").read(({ variables }) => {
                 for (const [index, dtype] of changes) {
                     variables.set(candidates[index].name, valuesOf(index, dtype).slice());
                     set.set(index, dtype);
                 }
             });
         }
-        return measure(copy.model, data, lossWeights);
+        return measure(copy, data, lossWeights);
     };
 }
 
@@ -105,7 +106,7 @@ export async function suggest(model, options) {
     const measures = (plan, measured) => ({ "loss": measured.loss, "metrics": measured.metrics, "fileBytes": fileBytesOf(tensors, plan), "memoryBytes": peak(plan) });
     let evaluations = 0;
 
-    const copy = { "model": await modelOf(saved, current.values, settings), "masterDTypes": new Map(saved.graph.variables.map(({ name, masterDType }) => [name, masterDType])) };
+    const copy = await modelOf(saved, current.values, settings);
     let baseline;
     let costOfMeasure;
     let found;
@@ -120,7 +121,7 @@ export async function suggest(model, options) {
         const cost = async (choice) => costOfMeasure(await evaluate(choice));
         found = await search({ candidates, cost, "budget": goal.budget, weigh, "maxBytes": goal.maxBytes });
     } finally {
-        await copy.model.dispose();
+        await copy.dispose();
     }
 
     // The plan applied, measured; steps taken back while it misses the goal.

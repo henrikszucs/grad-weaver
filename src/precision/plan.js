@@ -41,7 +41,7 @@ function listOf(names) {
 
 // A float dtype, by name or gw.dtypes object, as its name; `what` says where it was given, `rule`
 // what that place takes.
-export function floatDType(dtype, what, rule = `Precision plans take float dtypes: ${FLOATS}.`) {
+function floatDType(dtype, what, rule) {
     const name = nameOf(dtype);
     if (name === null || getDType(name).kind !== "float") {
         throw new TypeError(`${what}: ${shownOf(dtype)} is not a float dtype. ${rule}`);
@@ -49,15 +49,21 @@ export function floatDType(dtype, what, rule = `Precision plans take float dtype
     return name;
 }
 
+/**
+ * A dtype for weights, by name or gw.dtypes object, as its name: a float, "int8" or "int4" (for
+ * weights of two dimensions or more, which this does not check); `what` says where it was given.
+ */
+export function weightDTypeOf(dtype, what) {
+    const name = nameOf(dtype);
+    return QUANTIZED_DTYPES.includes(name) ? name : floatDType(dtype, what, `Weights take float dtypes (${FLOATS}), and those of two dimensions or more "int8" and "int4".`);
+}
+
 // A weight's dtype in a plan, as its name: a float, or "int8" or "int4" for a weight of two
 // dimensions or more (`weights`: the model's, tensorsOf()).
 function weightDType(dtype, { name, shape }, weights) {
     const what = `The precision plan's weight "${name}"`;
-    const resolved = nameOf(dtype);
-    if (!QUANTIZED_DTYPES.includes(resolved)) {
-        return floatDType(dtype, what, `Weights take float dtypes (${FLOATS}), and those of two dimensions or more "int8" and "int4".`);
-    }
-    if (shape.length < 2) {
+    const resolved = weightDTypeOf(dtype, what);
+    if (QUANTIZED_DTYPES.includes(resolved) && shape.length < 2) {
         const scalable = [...weights.values()].filter((each) => each.shape.length >= 2).map((each) => each.name);
         throw new RangeError(`${what}: "${resolved}" is for weights of two dimensions or more, with a scale per channel of the last axis, but "${name}" has shape [${shape.join(", ")}]: a bias or a normalization parameter keeps a float dtype. The weights that take "int8" and "int4": ${listOf(scalable)}.`);
     }

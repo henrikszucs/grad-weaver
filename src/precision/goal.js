@@ -4,7 +4,7 @@
 // and the budget that may not be exceeded.
 
 import { requireDataset, requireObject } from "../model/checks.js";
-import { floatDType } from "./plan.js";
+import { weightDTypeOf } from "./plan.js";
 
 const DEFAULT_DTYPES = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2"];
 
@@ -65,12 +65,12 @@ export function checkSuggestOptions(options) {
     const { data, goal, dtypes = DEFAULT_DTYPES, resource } = options;
     requireDataset(data, "gw.precision.suggest(): \"data\"");
     if (!Array.isArray(dtypes) || dtypes.length === 0) {
-        throw new TypeError("gw.precision.suggest(): \"dtypes\" must be a non-empty array of float dtypes.");
+        throw new TypeError("gw.precision.suggest(): \"dtypes\" must be a non-empty array of dtypes: floats, \"int8\" and \"int4\".");
     }
     if (resource !== undefined && typeof resource !== "string") {
         throw new TypeError("gw.precision.suggest(): \"resource\" must be the id of a resource.");
     }
-    const names = [...new Set(dtypes.map((dtype) => floatDType(dtype, "gw.precision.suggest(): \"dtypes\"")))];
+    const names = [...new Set(dtypes.map((dtype) => weightDTypeOf(dtype, "gw.precision.suggest(): \"dtypes\"")))];
     return { data, goal, "dtypes": names, resource };
 }
 
