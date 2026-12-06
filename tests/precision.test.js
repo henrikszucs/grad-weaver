@@ -2,7 +2,8 @@
 // rounds values and never changes how an op calculates, so an applied model gives the results of
 // the same model with its weights and layer outputs rounded by hand ("fake quantization"), bit
 // for bit, in every step: evaluate, predict, training. Also its master pass, saving and loading,
-// a plan for weights that are narrow already, and the plans and calls that are refused.
+// a plan for weights that are narrow already, int8 and int4 weights (codes with a scale per
+// channel, rounded by hand with quantize and dequantize), and the plans and calls that are refused.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -16,6 +17,31 @@ const samples = waveSamples(64, 3);
 const datasetOf = () => arrayDataset(samples, { "batch": 16 });
 
 const probe = () => new gw.data.Tensor(samples.slice(0, 4).flatMap((sample) => sample.x), [4, 8]);
+
+// A matrix rounded to int8 or int4 codes by hand, with a scale per column: the largest magnitude
+// in it over the largest code. The gradient passes straight through, as a cast's does.
+gw.ops.define({
+    "name": "testScaledCodes",
+    "inputs": ["x"],
+    "attrs": { "dtype": { "type": "dtype" } },
+    "args": ["dtype"],
+    "shape": ([x]) => x,
+    "dtype": ([x]) => x,
+    "decompose": (ops, [x], { dtype }) => {
+        const scale = ops.div(ops.reduceMax(ops.abs(x), [0]), dtype === "int8" ? 127 : 7);
+        return ops.dequantize(ops.quantize(x, scale, dtype), scale);
+    },
+    "grad": (ops, inputs, outputs, [gradient]) => [gradient]
+});
+
+// A value rounded to a dtype by hand, as a plan rounds it: a float's cast and back; int8 and int4
+// codes with their scales.
+function roundedByHand(ops, value, dtype) {
+    if (dtype === null) {
+        return value;
+    }
+    return dtype === "int8" || dtype === "int4" ? ops.testScaledCodes(value, dtype) : ops.cast(ops.cast(value, dtype), value.dtype);
+}
 
 // A Dense layer with relu whose kernel and output are rounded to a dtype and back, by hand: what a
 // plan does to a weight and to a layer's outputs.
@@ -31,9 +57,8 @@ class RoundedDense extends Layer {
     }
 
     call([x], ops) {
-        const round = (value, dtype) => (dtype === null ? value : ops.cast(ops.cast(value, dtype), value.dtype));
-        const output = ops.add(ops.matmul(x, round(ops.read(this.kernel), this.rounding.kernel)), ops.read(this.bias));
-        return round(this.relu ? ops.relu(output) : output, this.rounding.output);
+        const output = ops.add(ops.matmul(x, roundedByHand(ops, ops.read(this.kernel), this.rounding.kernel)), ops.read(this.bias));
+        return roundedByHand(ops, this.relu ? ops.relu(output) : output, this.rounding.output);
     }
 }
 
@@ -117,6 +142,56 @@ test("an applied plan rounds as fake quantization by hand does, bit for bit: eva
     }
 });
 
+test("an int8 and int4 plan rounds as quantize and dequantize by hand do, bit for bit: evaluating, predicting, training", async () => {
+    const { model, byHand } = await trainedPair({ "hidden": { "kernel": "int8" }, "scores": { "kernel": "int4" } });
+    const before = await resultsOf(model, { "train": false });
+    const applied = await gw.precision.apply(model, { "weights": { "hidden/kernel": "int8", "scores/kernel": "int4" } });
+    assert.deepEqual(gw.precision.planOf(applied), {
+        ...gw.precision.planOf(model),
+        "weights": { ...gw.precision.planOf(model).weights, "hidden/kernel": "int8", "scores/kernel": "int4" }
+    });
+    // The master pass: the weights unrounded, the model as it was.
+    assert.deepEqual(await resultsOf(applied, { "weights": "master", "train": false }), before);
+    assert.deepEqual(await resultsOf(applied), await resultsOf(byHand));
+    assert.notDeepEqual((await resultsOf(byHand, { "train": false })).evaluation, before.evaluation);
+    for (const each of [model, byHand, applied]) {
+        await each.dispose();
+    }
+});
+
+test("an int8 and int4 model saves codes and scales, loads, resumes from a checkpoint, and takes later plans", async () => {
+    const { model } = await trainedPair(null);
+    const applied = await gw.precision.apply(model, { "weights": { "hidden/kernel": "int4", "scores/kernel": "int8" } });
+    await applied.fit(datasetOf(), { "epochs": 1 });
+    // The file holds 8 x 16 codes of 4 bits and 16 float32 scales for the hidden layer's kernel.
+    const plain = await exportBytes(applied);
+    const header = JSON.parse(new TextDecoder().decode(plain.subarray(12, 12 + new DataView(plain.buffer).getUint32(8, true))));
+    const stored = (name) => header.variables.filter((entry) => entry.name.startsWith(name)).map((entry) => [entry.name, entry.dtype, entry.byteLength]);
+    assert.deepEqual(stored("hidden/kernel"), [["hidden/kernel/codes", "int4", 64], ["hidden/kernel/scale", "float32", 64]]);
+    assert.deepEqual(stored("scores/kernel"), [["scores/kernel/codes", "int8", 32], ["scores/kernel/scale", "float32", 8]]);
+    // Loaded, it is a quantized export: the same values, and codes that it does not train.
+    const loaded = await gw.model.load(plain);
+    assert.equal(gw.precision.planOf(loaded).weights["hidden/kernel"], undefined);
+    const declared = await resultsOf(applied, { "train": false });
+    assert.deepEqual(await resultsOf(loaded, { "train": false }), declared);
+    const master = await resultsOf(applied, { "weights": "master", "train": false });
+    assert.notDeepEqual(master.predictions, declared.predictions);
+    // A later plan: back to float32, the masters' dtype, or narrower.
+    const unrounded = await gw.precision.apply(applied, { "weights": { "hidden/kernel": "float32", "scores/kernel": "float32" } });
+    assert.deepEqual(await resultsOf(unrounded, { "train": false }), master);
+    const narrower = await gw.precision.apply(applied, { "weights": { "scores/kernel": "int4" } });
+    assert.deepEqual([gw.precision.planOf(narrower).weights["hidden/kernel"], gw.precision.planOf(narrower).weights["scores/kernel"]], ["int4", "int4"]);
+    assert.deepEqual(await resultsOf(narrower, { "weights": "master", "train": false }), master);
+    assert.notDeepEqual((await resultsOf(narrower, { "train": false })).predictions, declared.predictions);
+    // A checkpoint holds the masters and trains on exactly.
+    const resumed = await gw.model.load(await exportBytes(applied, { "optimizer": true }));
+    assert.deepEqual(gw.precision.planOf(resumed), gw.precision.planOf(applied));
+    assert.deepEqual(await resultsOf(resumed), await resultsOf(applied));
+    for (const each of [model, applied, loaded, unrounded, narrower, resumed]) {
+        await each.dispose();
+    }
+});
+
 test("normalization parameters and the model's outputs can be narrowed too; an empty plan changes nothing", async () => {
     const { model } = await trainedPair(null);
     const same = await gw.precision.apply(model, {});
@@ -191,8 +266,13 @@ test("on several resources, and plans or calls that do not fit are refused with 
     assert.deepEqual((await resultsOf(applied)).training.length, 2);
     await assert.rejects(gw.precision.apply(model, { "weights": { "hidden/kernal": "float16" } }), /names weight "hidden\/kernal", which this model does not have\. Its weights: hidden\/kernel, hidden\/bias/);
     await assert.rejects(gw.precision.apply(model, { "activations": { "nowhere": "float16" } }), /layer with float outputs "nowhere"/);
-    await assert.rejects(gw.precision.apply(model, { "weights": { "hidden/kernel": "int8" } }), /not a float dtype/);
     await assert.rejects(gw.precision.apply(model, { "weights": { "hidden/kernel": "float7" } }), /not a float dtype/);
+    // Integers: int8 and int4, for weights of two dimensions or more.
+    await assert.rejects(gw.precision.apply(model, { "weights": { "hidden/kernel": "int16" } }), /weight "hidden\/kernel": "int16" is not a float dtype\. Weights take float dtypes .*, and those of two dimensions or more "int8" and "int4"\./);
+    await assert.rejects(gw.precision.apply(model, { "weights": { "hidden/kernel": "uint8" } }), /"uint8" is not a float dtype/);
+    await assert.rejects(gw.precision.apply(model, { "weights": { "hidden/bias": "int8" } }), /weight "hidden\/bias": "int8" is for weights of two dimensions or more, with a scale per channel of the last axis, but "hidden\/bias" has shape \[16\]: a bias or a normalization parameter keeps a float dtype\. The weights that take "int8" and "int4": hidden\/kernel, scores\/kernel\./);
+    await assert.rejects(gw.precision.apply(model, { "weights": { "layered/gamma": "int4" } }), /"layered\/gamma" has shape \[16\]/);
+    await assert.rejects(gw.precision.apply(model, { "activations": { "hidden": "int8" } }), /outputs of layer "hidden": "int8" is not a float dtype\. Layer outputs take float dtypes: .* \("int8" and "int4" are for weights\)\./);
     await assert.rejects(gw.precision.apply(model, { "compute": {} }), /"weights" and "activations", not "compute"/);
     await assert.rejects(gw.precision.apply(model, null), /A precision plan is an object/);
     await assert.rejects(gw.precision.apply(model, {}, { "finetune": true }), /takes the options "resources", "compile" and "optimizer", not "finetune"/);

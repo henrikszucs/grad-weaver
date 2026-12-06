@@ -1,5 +1,6 @@
-// The `precision` namespace: narrower float dtypes for a trained model's weights and layer
-// outputs, to make it smaller while it stays accurate (docs/plans/done/2026-12-01-precision-optimization.md).
+// The `precision` namespace: narrower dtypes for a trained model's weights and layer outputs, to
+// make it smaller while it stays accurate (docs/plans/done/2026-12-01-precision-optimization.md;
+// int8 and int4 weights: docs/plans/2026-12-06-integer-weights.md).
 // A plan says which dtypes; planOf() gives the one a model has, apply() makes a model with
 // another, and suggest() finds one from measurements.
 
@@ -16,6 +17,11 @@ export namespace precision {
      * Weights are the variables a model trains, not its other state (a normalization layer's
      * running averages, the metrics', the optimizer's). A layer's outputs are the float values
      * it makes that other layers, losses or the model's outputs use; every one gets the dtype.
+     *
+     * A weight of two dimensions or more (a Dense layer's kernel, a Conv2D layer's) may also be
+     * "int8" or "int4": integer codes with one scale per channel of its last axis, the largest
+     * magnitude in the channel over the largest code (127, 7), as `export()` with `quantize`
+     * makes them. Biases, normalization parameters and layer outputs keep float dtypes.
      */
     export interface Plan {
         weights: Record<string, DType>;
@@ -54,10 +60,13 @@ export namespace precision {
      * results are those of the model with its weights and layer outputs rounded ("fake
      * quantization"), bit for bit on a CPU. A narrowed weight keeps its values in a master (in
      * float32 for a float32 weight), which `fit()` trains through the rounding (the gradient
-     * passes straight through it): fine-tuning is `fit()` on the new model.
-     * `evaluate()` and `predict()` with `{ weights: "master" }` use the masters unrounded.
-     * Saved, the narrowed weights take their dtypes' bits; the new model loads as any other.
-     * Its losses and metrics are the model's; its optimizer starts afresh.
+     * passes straight through it): fine-tuning is `fit()` on the new model; an "int8" or "int4"
+     * weight takes its scales anew from the master at every step. `evaluate()` and `predict()`
+     * with `{ weights: "master" }` use the masters unrounded. Saved, the narrowed weights take
+     * their dtypes' bits (an "int8" or "int4" weight as codes and scales, which the file of
+     * `export()` with `quantize` holds too: the same values, bit for bit on a CPU); a checkpoint
+     * (`{ optimizer: true }`) holds the masters, and resumes exactly. The new model loads as any
+     * other. Its losses and metrics are the model's; its optimizer starts afresh.
      */
     export function apply(model: model.Model, plan: PlanLike, options?: ApplyOptions): Promise<model.Model>;
 

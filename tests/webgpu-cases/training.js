@@ -11,8 +11,6 @@ import { BATCH } from "../../src/core/graph/batch.js";
 import { Random } from "../../src/core/random.js";
 import { Executable } from "../../src/core/runtime/executable/index.js";
 import { Tensor } from "../../src/core/tensor/index.js";
-import { applyPlan } from "../../src/precision/edit.js";
-import { currentOf, internalsOf, modelOf } from "../../src/precision/model.js";
 import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
 import { arrayDataset, exportBytes, waveSamples } from "../models.js";
 
@@ -457,8 +455,8 @@ add("an fp8 layer trains on the GPU with float32 master weights, which evaluate(
 });
 
 add("int8 and int4 scaled weights train on the GPU as on the CPU, and their file loads on either", async () => {
-    // A model whose kernels are scaled weights, as applyPlan() makes them for a precision plan
-    // with int8 and int4, trained on "js" and on "webgpu" from the same values.
+    // A model with a precision plan of int8 and int4 kernels, trained on "js" and on "webgpu"
+    // from the same values.
     const runs = [];
     const cpu = await gw.backend.addResource({ "backend": "js" });
     for (const backend of ["js", "webgpu"]) {
@@ -467,11 +465,7 @@ add("int8 and int4 scaled weights train on the GPU as on the CPU, and their file
         const hidden = new gw.layers.Dense({ "name": "hidden", "units": 8, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(input);
         const output = new gw.layers.Dense({ "name": "output", "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 9 }) }).connect(hidden);
         const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam(), "resources": [resource] });
-        const internals = internalsOf(model, "the case");
-        const saved = internals.saved();
-        const current = await internals.read((parts) => currentOf(parts, saved));
-        const edited = applyPlan(saved, { "weights": new Map([["hidden/kernel", "int8"], ["output/kernel", "int4"]]), "activations": new Map() });
-        const scaled = await modelOf(edited, current.values, { "resources": [resource], "compile": current.compile, "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }) });
+        const scaled = await gw.precision.apply(model, { "weights": { "hidden/kernel": "int8", "output/kernel": "int4" } }, { "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }) });
         const dataset = arrayDataset(waveSamples(24), { "batch": 8 });
         const history = await scaled.fit(dataset, { "epochs": 3 });
         const probe = new Tensor(waveSamples(3).flatMap(({ x }) => x), [3, 8]);

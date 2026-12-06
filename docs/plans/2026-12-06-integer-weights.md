@@ -1,6 +1,6 @@
 # Plan: Int8 and int4 weights, trained through their rounding
 
-**Status:** in progress. The decisions are confirmed (2026-12-06). Steps 1 and 2 are done: [what int8 and int4 cost now](#what-int8-and-int4-cost-now-step-1), and `fakeQuantize` with scaled weights.
+**Status:** in progress. The decisions are confirmed (2026-12-06). Steps 1 to 3 are done: [what int8 and int4 cost now](#what-int8-and-int4-cost-now-step-1), `fakeQuantize` with scaled weights, and plans with `"int8"` and `"int4"`.
 **Date:** 2026-12-06
 **Related:** open question 1 of [the precision plan](done/2026-12-01-precision-optimization.md#open-questions), which names this as its next step; "Scaled quantization" in [the core plan](2026-11-27-core-architecture.md#scaled-quantization), whose status line lists training through quantization as not done.
 
@@ -124,14 +124,15 @@ Each step is committed on its own, after lint, `npm test` and `npm run test:wasm
     - Tests: a graph with a scaled weight trains (its master moves, through the straight-through gradient), saves and loads, and the loaded file predicts what the trained model predicted, bit for bit on `"js"` and `"wasm"`.
     - A checkpoint resumes exactly; a file of graph format 4 still loads; a GPU case trains within tolerance.
     - As built: `tests/scaled-weights.test.js` (training, the model file, the checkpoint, `export({ quantize })` of such a model, an assigned scaled weight, and the compiled step against the interpreter), cases in `graph.test.js`, `kernels.test.js`, `autodiff.test.js`, `model-file.test.js` (formats 3 and 4) and `pytorch.test.js`, and a WebGPU case in `tests/webgpu-cases/training.js`. In a checkpoint a scaled weight has no "weight" entry, only its master (codes without their scale would mean nothing); loading asks for the master instead, and `loadWeights()` takes it.
-3. **Plans**: `plan.js` accepts `"int8"` and `"int4"` for weights of two dimensions or more, `tensorsOf()` counts scaled weights, and `edit.js` (which rounds them since step 2) applies them; the declarations change (`src/types/precision.d.ts`: `Plan`, `apply`).
+3. **Plans** (done, 2026-12-06): `plan.js` accepts `"int8"` and `"int4"` for weights of two dimensions or more, `tensorsOf()` counts scaled weights, and `edit.js` (which rounds them since step 2) applies them; the declarations change (`src/types/precision.d.ts`: `Plan`, `apply`).
     - Tests: an applied plan gives the results of the same model with its weights rounded by hand (a custom layer that calls `dequantize(quantize(...))`), bit for bit, in evaluation, prediction and training.
     - Its export loads and predicts the same; the PyTorch export matches `predict()`; biases, activations and vectors are refused with the names that fit; a GPU case.
+    - As built: `tests/precision.test.js` rounds by hand with an op of its own (`ops.define`: `dequantize(quantize(...))` with the scale of each column, the gradient straight through), and also saves and loads an applied model, resumes it from a checkpoint, and moves its weights by later plans (to int4, back to float32); the PyTorch test and the GPU case of step 2 now make their models with `gw.precision.apply()`. `suggest()` on a model with a scaled weight leaves it as it is until step 4, and counts its codes without their scales.
 4. **Suggesting** with `"int8"` and `"int4"`: `candidates.js` (the bytes, with the scales) and the rounding of the copy's weights. Tests: every cost reported equals the applied plan's measurement, bit for bit, and a weight with one large value per channel stays int8 where int4 would cost too much.
 5. **Measure, teach, and document.**
     - Fine-tune the models of step 1 with int8 and int4 plans, and record the accuracy against step 1's, and on `cifar10-cnn` against the mixed plan with clipped scales of step 1 (72.13% on seed 0).
     - Write a tutorial: a section in `08-smaller-models.mjs`, or `09-integer-weights.mjs` if that grows too long.
-    - Update the README, the core plan (the status line of "Scaled quantization"), the precision plan's open question 1 (pointing here), `docs/architecture/model.md` and `api.md`, and `examples/README.md`; then move this plan to `done/`.
+    - Update the README, the core plan (the status line of "Scaled quantization"), the precision plan's open question 1 (pointing here), `docs/architecture/model.md` and `api.md`, the website's documentation (`docs/website/pages/docs/saving.html`, "Narrower weights"), and `examples/README.md`; then move this plan to `done/`.
 
 ## Testing
 

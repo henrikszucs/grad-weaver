@@ -17,8 +17,6 @@ import { Graph } from "../src/core/graph/graph.js";
 import { pythonModule } from "../src/model/pytorch/module.js";
 import { writeSafetensors } from "../src/model/pytorch/safetensors.js";
 import { Names } from "../src/model/pytorch/names.js";
-import { applyPlan } from "../src/precision/edit.js";
-import { currentOf, internalsOf, modelOf } from "../src/precision/model.js";
 import { Random } from "../src/core/random.js";
 import { exportBytes } from "./models.js";
 import { findPython } from "./python.js";
@@ -351,12 +349,8 @@ test("in PyTorch: scaled weights (int8 and int4), trained through their rounding
     const hidden = new Dense({ "name": "hidden", "units": 16, "activation": "relu" }).connect(input);
     const model = await create([input], [new Dense({ "name": "scores", "units": 3 }).connect(hidden)]);
     await trainBriefly(model, [[8]], [[3]]);
-    // The model that applyPlan() makes of a plan with int8 and int4 kernels, fine-tuned.
-    const internals = internalsOf(model, "the test");
-    const saved = internals.saved();
-    const current = await internals.read((parts) => currentOf(parts, saved));
-    const edited = applyPlan(saved, { "weights": new Map([["hidden/kernel", "int8"], ["scores/kernel", "int4"]]), "activations": new Map() });
-    const scaled = await modelOf(edited, current.values, { "resources": current.resources, "compile": current.compile, "optimizer": new gw.optimizers.Adam() });
+    // A plan with int8 and int4 kernels, fine-tuned.
+    const scaled = await gw.precision.apply(model, { "weights": { "hidden/kernel": "int8", "scores/kernel": "int4" } });
     await trainBriefly(scaled, [[8]], [[3]]);
     await agrees(scaled, [[numbers(16, 5), [2, 8]]]);
     await scaled.dispose();

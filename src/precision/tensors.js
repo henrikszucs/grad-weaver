@@ -1,10 +1,11 @@
 // What a precision plan can change in a model (see docs/plans/done/2026-12-01-precision-optimization.md),
 // found in its saved form (saveParts() in model/build/saved.js): the weights, its trained float
-// variables; and each layer's outputs, the float values that the nodes of a layer's scope make
-// and that a node of another scope uses, or that are model outputs. Dtypes and shapes come from
-// the graph deserialized, whose nodes are at the positions of the saved ones.
+// variables and scaled weights (int8 or int4 codes of a float master, core/dtype/scaled.js); and
+// each layer's outputs, the float values that the nodes of a layer's scope make and that a node of
+// another scope uses, or that are model outputs. Dtypes and shapes come from the graph
+// deserialized, whose nodes are at the positions of the saved ones.
 
-import { getDType } from "../core/dtype/index.js";
+import { getDType, isScaledWeight } from "../core/dtype/index.js";
 import { deserializeGraph } from "../core/graph/serialize.js";
 import { isBuiltInScope } from "../core/naming.js";
 import { PASSES } from "../model/build/saved.js";
@@ -52,7 +53,7 @@ export function ancestorsOf(nodes, roots) {
 export function tensorsOf({ graph: data, model }, graph = deserializeGraph(data)) {
     const weights = new Map();
     for (const { name, dtype, masterDType, shape, trainable } of graph.variables.values()) {
-        if (trainable && getDType(dtype).kind === "float") {
+        if (trainable && (getDType(dtype).kind === "float" || isScaledWeight({ dtype, masterDType }))) {
             weights.set(name, { name, dtype, masterDType, "shape": [...shape] });
         }
     }

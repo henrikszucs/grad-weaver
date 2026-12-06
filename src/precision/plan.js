@@ -1,8 +1,14 @@
-// Precision plans: { weights, activations }, a float dtype for weights by variable name and for
-// layer outputs by layer name (see docs/plans/done/2026-12-01-precision-optimization.md). planFrom()
-// is the plan a model has now; checkPlan() checks one against what a model has (tensors.js).
+// Precision plans: { weights, activations }, a dtype for weights by variable name and for layer
+// outputs by layer name (see docs/plans/done/2026-12-01-precision-optimization.md): a float, or for
+// a weight of two dimensions or more "int8" or "int4", codes with a scale per channel of its last
+// axis (a scaled weight, core/dtype/scaled.js; docs/plans/2026-12-06-integer-weights.md).
+// planFrom() is the plan a model has now; checkPlan() checks one against what a model has
+// (tensors.js).
 
 import { getDType, hasDType } from "../core/dtype/index.js";
+import { QUANTIZED_DTYPES } from "../model/quantize.js";
+
+const FLOATS = "\"float16\", \"bfloat16\", \"fp8_e4m3\", \"fp8_e5m2\", \"fp4_e2m1\", or another one by name or gw.dtypes.Float";
 
 // The dtype a value of the model has in the plan of a model now: a layer's first float output's.
 function layerDType(values) {
@@ -17,14 +23,45 @@ export function planFrom({ weights, layers }) {
     };
 }
 
-// A float dtype, by name or gw.dtypes object, as its name; `what` says where it was given.
-export function floatDType(dtype, what) {
+// A dtype given by name or gw.dtypes object: its name, or null if there is no such dtype.
+function nameOf(dtype) {
     const known = (typeof dtype === "string" || (dtype !== null && typeof dtype === "object")) && hasDType(dtype);
-    if (!known || getDType(dtype).kind !== "float") {
-        const shown = typeof dtype === "string" ? `"${dtype}"` : String(dtype?.name ?? dtype);
-        throw new TypeError(`${what}: ${shown} is not a float dtype. Precision plans take float dtypes: "float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1", or another one by name or gw.dtypes.Float.`);
+    return known ? getDType(dtype).name : null;
+}
+
+// A dtype as given, for a message.
+function shownOf(dtype) {
+    return typeof dtype === "string" ? `"${dtype}"` : String(dtype?.name ?? dtype);
+}
+
+// Names for a message: the first 12, and how many there are.
+function listOf(names) {
+    return names.length > 12 ? `${names.slice(0, 12).join(", ")}, ... (${names.length} in all)` : names.join(", ") || "none";
+}
+
+// A float dtype, by name or gw.dtypes object, as its name; `what` says where it was given, `rule`
+// what that place takes.
+export function floatDType(dtype, what, rule = `Precision plans take float dtypes: ${FLOATS}.`) {
+    const name = nameOf(dtype);
+    if (name === null || getDType(name).kind !== "float") {
+        throw new TypeError(`${what}: ${shownOf(dtype)} is not a float dtype. ${rule}`);
     }
-    return getDType(dtype).name;
+    return name;
+}
+
+// A weight's dtype in a plan, as its name: a float, or "int8" or "int4" for a weight of two
+// dimensions or more (`weights`: the model's, tensorsOf()).
+function weightDType(dtype, { name, shape }, weights) {
+    const what = `The precision plan's weight "${name}"`;
+    const resolved = nameOf(dtype);
+    if (!QUANTIZED_DTYPES.includes(resolved)) {
+        return floatDType(dtype, what, `Weights take float dtypes (${FLOATS}), and those of two dimensions or more "int8" and "int4".`);
+    }
+    if (shape.length < 2) {
+        const scalable = [...weights.values()].filter((each) => each.shape.length >= 2).map((each) => each.name);
+        throw new RangeError(`${what}: "${resolved}" is for weights of two dimensions or more, with a scale per channel of the last axis, but "${name}" has shape [${shape.join(", ")}]: a bias or a normalization parameter keeps a float dtype. The weights that take "int8" and "int4": ${listOf(scalable)}.`);
+    }
+    return resolved;
 }
 
 // The entries of one part of a plan, checked against the names the model has.
@@ -39,18 +76,21 @@ function entriesOf(part, known, kind) {
     for (const [name, dtype] of Object.entries(part)) {
         if (!known.has(name)) {
             const list = [...known.keys()];
-            const shown = list.length > 12 ? `${list.slice(0, 12).join(", ")}, ... (${list.length} in all; gw.precision.planOf() lists them)` : list.join(", ");
+            const shown = list.length > 12 ? `${listOf(list)}; gw.precision.planOf() lists them` : listOf(list);
             const what = kind === "weights" ? "weight" : "layer with float outputs";
-            throw new RangeError(`The precision plan names ${what} "${name}", which this model does not have. Its ${kind === "weights" ? "weights" : "layers with float outputs"}: ${shown || "none"}.`);
+            throw new RangeError(`The precision plan names ${what} "${name}", which this model does not have. Its ${kind === "weights" ? "weights" : "layers with float outputs"}: ${shown}.`);
         }
-        entries.set(name, floatDType(dtype, kind === "weights" ? `The precision plan's weight "${name}"` : `The precision plan's outputs of layer "${name}"`));
+        entries.set(name, kind === "weights"
+            ? weightDType(dtype, known.get(name), known)
+            : floatDType(dtype, `The precision plan's outputs of layer "${name}"`, `Layer outputs take float dtypes: ${FLOATS} ("int8" and "int4" are for weights).`));
     }
     return entries;
 }
 
 /**
  * A plan checked against a model's tensors (tensorsOf()): { weights, activations }, each a Map
- * of names to dtype names. Throws for anything but float dtypes and the model's names.
+ * of names to dtype names. Throws for names the model does not have, and for dtypes other than
+ * floats and, for weights of two dimensions or more, "int8" and "int4".
  */
 export function checkPlan(plan, { weights, layers }) {
     if (plan === null || typeof plan !== "object" || Array.isArray(plan)) {
