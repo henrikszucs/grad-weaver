@@ -1,6 +1,6 @@
 # Plan: The fixes of the code review
 
-**Status:** in progress (2026-12-03).
+**Status:** implemented (2026-12-06), all eight steps, in one commit (`9483049`) rather than one per step. Open: the two items below.
 **Date:** 2026-12-03
 
 ## Goal
