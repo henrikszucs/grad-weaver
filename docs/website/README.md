@@ -29,7 +29,7 @@ index.html              the shell: header, navigation, the dialogs; the page goe
 manifest.webmanifest    the app's name, icons and colours, for installing it
 sw.js                   the service worker: PRECACHE, the files kept for offline use
 css/palette.css         the default palette, blue: Material dynamic colour of #1565c0, in place of beercss's purple
-css/site.css            the shell's styles, on top of beercss; css/content.css: the pages' (code, tables, home)
+css/site.css            the shell's styles, on top of beercss; css/content.css: the pages' (code, tables, home, ops labels)
 js/app.js               the entry: appearance, router, the service worker, the install button
 js/router.js            moves between pages by the hash, without loading the page again
 js/pages.js             what the router adds to pages: docs navigation, section links, pager, tools

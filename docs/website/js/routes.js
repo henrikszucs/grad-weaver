@@ -22,7 +22,8 @@ export const DOCS = [
     {
         "group": "Reference",
         "pages": [
-            { "slug": "api", "title": "API overview", "icon": "menu_book" }
+            { "slug": "api", "title": "API overview", "icon": "menu_book" },
+            { "slug": "ops", "title": "Ops", "icon": "functions" }
         ]
     }
 ];

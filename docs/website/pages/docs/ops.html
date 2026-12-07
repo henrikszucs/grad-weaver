@@ -1,0 +1,226 @@
+<h1 class="h4">Ops</h1>
+<p class="lead">
+    Every op of the op builder, which layers, losses, metrics and activations of your own are
+    written with (<a class="link" href="#/docs/custom">Custom layers and ops</a>), and how each
+    backend runs it.
+</p>
+
+<h2 class="h6" id="labels">The labels</h2>
+<p>
+    Every op runs on every backend; the labels say how. Results agree bit for bit on the CPU
+    backends, and within float32 precision on a GPU.
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Label</th><th>Means</th></tr></thead>
+        <tbody>
+            <tr><td><span class="backend">webgpu</span></td><td>Runs on that backend: on a GPU in a shader of its own, or fused into one with its neighbours</td></tr>
+            <tr><td><span class="backend own">wasm · SIMD</span></td><td>A kernel in WebAssembly SIMD; plain <code>wasm</code> runs the <code>"js"</code> kernel, with the same results</td></tr>
+            <tr><td><span class="backend parts">webgl2 · as its parts</span></td><td>No kernel of its own there: the simpler ops it is made of run instead, on the GPU</td></tr>
+            <tr><td><span class="backend host">webgl · host</span></td><td>Runs on the CPU with the <code>"js"</code> kernel, and the values move between the GPU and the CPU</td></tr>
+            <tr><td><span class="op-kind">composite</span></td><td>Made of simpler ops, its definition; a backend with a kernel for it runs that, faster</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    Dtypes move work to the CPU too, whatever the op. GPUs hold no float64. On
+    <code>"webgpu"</code> and <code>"webgl2"</code>, long sums of saturating packed integers
+    (products, convolutions, <code>reduceSum</code>, <code>scatterAdd</code>) and products of
+    wide ones run on the CPU, where they cannot wrap. <code>"webgl"</code> calculates in
+    float32, so int32 and uint32 values stay on the CPU, and so do long sums of integers and
+    products of 16-bit ones. A <code>"remote"</code> resource runs an op as the device it stands
+    for. <code>model.plan()</code> shows the kernel of each op, and
+    <code>model.diagnostics()</code> what runs on the CPU.
+</p>
+
+<h2 class="h6" id="values">Values and the graph</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>input(name, shape, dtype)</code></td><td>A value fed in when the graph runs; <code>shape</code> may hold <code>BATCH</code></td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>constant(value, shape, dtype)</code></td><td>A constant</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>read(variable)</code></td><td>A variable's value</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>assign(variable, value)</code></td><td>Gives a variable a new value at the end of the step</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>dim(x, axis)</code></td><td>The size of one dimension as a scalar (the batch size): from the shapes, never the data</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>cast(x, dtype)</code></td><td>Another dtype; casting to a narrow dtype quantizes</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>stopGradient(x)</code></td><td>Passes the value through, and no gradient</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="arithmetic">Arithmetic</h2>
+<p>Element-wise, as are the functions, comparisons and activations below: a chain of them runs as one loop on a CPU and one shader on a GPU. A plain number takes the dtype of the tensor beside it where that holds it.</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>add(a, b)</code></td><td>a + b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>sub(a, b)</code></td><td>a − b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>mul(a, b)</code></td><td>a × b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>div(a, b)</code></td><td>a / b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>neg(x)</code></td><td>−x</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>abs(x)</code></td><td>|x|</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>square(x)</code> <span class="op-kind">composite</span></td><td>x × x</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>sqrt(x)</code></td><td>The square root</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>rsqrt(x)</code> <span class="op-kind">composite</span></td><td>1 / sqrt(x)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>reciprocal(x)</code> <span class="op-kind">composite</span></td><td>1 / x</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>pow(x, y)</code></td><td>x to the power y, as <code>Math.pow</code></td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>mod(x, y)</code></td><td>The remainder with the sign of y (floored, as Python's <code>%</code>); integers by 0 give 0</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>maximum(a, b)</code></td><td>The larger, as <code>Math.max</code>: NaN wins, +0 above −0</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>minimum(a, b)</code></td><td>The smaller, as <code>Math.min</code></td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>clip(x, min, max)</code> <span class="op-kind">composite</span></td><td>x limited to [min, max]; NaN stays NaN</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>select(condition, a, b)</code></td><td>a where the condition is true, b elsewhere</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="functions">Functions</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>exp(x)</code></td><td>e<sup>x</sup></td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>log(x)</code></td><td>The natural logarithm</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>log1p(x)</code></td><td>log(1 + x), accurate near 0</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>expm1(x)</code></td><td>e<sup>x</sup> − 1, accurate near 0</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>tanh(x)</code></td><td>The hyperbolic tangent</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>sin(x)</code></td><td>The sine, in radians</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>cos(x)</code></td><td>The cosine, in radians</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>erf(x)</code></td><td>The error function</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>floor(x)</code></td><td>The largest whole number not above x</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>ceil(x)</code></td><td>The smallest whole number not below x</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>round(x)</code></td><td>The nearest whole number, halfway cases to the even one (2.5 gives 2)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>trunc(x)</code> <span class="op-kind">composite</span></td><td>Toward zero</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>sign(x)</code></td><td>−1, 0 or 1, as <code>Math.sign</code></td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="comparisons">Comparisons and logic</h2>
+<p>Comparisons give bools, false where either side is NaN (but <code>notEqual</code>, true there); the logical ops take bools. No gradient flows through them.</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>greater(a, b)</code></td><td>a &gt; b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>greaterEqual(a, b)</code> <span class="op-kind">composite</span></td><td>a ≥ b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>less(a, b)</code> <span class="op-kind">composite</span></td><td>a &lt; b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>lessEqual(a, b)</code> <span class="op-kind">composite</span></td><td>a ≤ b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>equal(a, b)</code></td><td>a = b, as numbers, of any dtypes</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>notEqual(a, b)</code> <span class="op-kind">composite</span></td><td>a ≠ b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logicalAnd(a, b)</code></td><td>Both</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logicalOr(a, b)</code></td><td>Either</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logicalXor(a, b)</code> <span class="op-kind">composite</span></td><td>Exactly one</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logicalNot(x)</code></td><td>Not</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>isNaN(x)</code></td><td>Where x is NaN</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host</span></div></td></tr>
+            <tr><td><code>isFinite(x)</code></td><td>Where x is neither NaN nor infinite</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="activations">Activations</h2>
+<p>Each but relu calculates in floats: a float keeps its dtype, integers and bools become float32. Layers take most of them by name too (<code>"activation": "mish"</code>).</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>relu(x)</code></td><td>max(x, 0)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>sigmoid(x)</code> <span class="op-kind">composite</span></td><td>1 / (1 + e<sup>−x</sup>), without overflow</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logSigmoid(x)</code> <span class="op-kind">composite</span></td><td>log(sigmoid(x)), without overflow</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>softplus(x)</code> <span class="op-kind">composite</span></td><td>log(1 + e<sup>x</sup>), without overflow</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>softsign(x)</code> <span class="op-kind">composite</span></td><td>x / (1 + |x|)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>elu(x, alpha)</code> <span class="op-kind">composite</span></td><td>x above 0, alpha (e<sup>x</sup> − 1) elsewhere; alpha defaults to 1</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>selu(x)</code> <span class="op-kind">composite</span></td><td>The scaled elu of self-normalizing networks</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>hardSigmoid(x)</code> <span class="op-kind">composite</span></td><td>relu6(x + 3) / 6</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>hardSilu(x)</code> <span class="op-kind">composite</span></td><td>x hardSigmoid(x), also called hard swish</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>mish(x)</code> <span class="op-kind">composite</span></td><td>x tanh(softplus(x))</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>softmax(x, axis)</code> <span class="op-kind">composite</span></td><td>Probabilities along an axis (the last by default)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logSoftmax(x, axis)</code> <span class="op-kind">composite</span></td><td>The log of softmax, without the log of 0</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="products">Products and convolutions</h2>
+<p>Images are channels last: [batch, height, width, channels].</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>matmul(a, b)</code></td><td>The matrix product: of two matrices, of a matrix applied to the last axis, or a batch of products</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>matmulTransposed(a, b, axesA, axesB)</code> <span class="op-kind">composite</span></td><td>The product of transposes, read where they are</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>dense(x, kernel, bias, activation)</code> <span class="op-kind">composite</span></td><td>What a Dense layer computes, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>conv2d(x, kernel, strides, padding)</code></td><td>A 2-D convolution, "valid" or "same"</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>conv2dBias(x, kernel, bias, strides, padding, activation)</code> <span class="op-kind">composite</span></td><td>What a Conv2D layer computes, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>conv2dTranspose(x, kernel, size, strides, padding)</code></td><td>The transposed convolution, which makes images larger</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>conv2dKernelGradient(x, gradient, size, strides, padding)</code></td><td>conv2d's gradient with respect to its kernel</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="reductions">Reductions and normalization</h2>
+<p>Over some axes (all by default), keeping them as size 1 or not.</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>reduceSum(x, axes, keepDims)</code></td><td>The sum</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>reduceMean(x, axes, keepDims)</code></td><td>The mean</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>reduceMax(x, axes, keepDims)</code></td><td>The largest element, as <code>Math.max</code></td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>reduceMaxGrad(x, y, g, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>reduceMax's gradient, as one op (max pooling's)</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>variance(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>The mean squared distance from the mean, in two passes</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>normalize(x, scale, offset, axes, epsilon)</code> <span class="op-kind">composite</span></td><td>(x − mean) / sqrt(variance + epsilon) × scale + offset, the statistics over <code>axes</code>: batch and layer normalization</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>normalizeGrad(x, scale, gradient, mean, variance, axes, epsilon)</code> <span class="op-kind">composite</span></td><td>normalize's gradient with respect to x, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="shapes">Shapes and picking</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>reshape(x, shape)</code></td><td>The same elements in another shape (one dimension may be −1)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>transpose(x, axes)</code></td><td>The axes in another order</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>broadcastTo(x, shape)</code></td><td>Repeated to a larger shape</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>concat(values, axis)</code></td><td>Joined along an axis</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>slice(x, axis, start, size)</code></td><td>A part of an axis</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>gather(x, indices)</code></td><td>Rows of a table by integer indices (an Embedding's)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host for int32 indices</span></div></td></tr>
+            <tr><td><code>scatterAdd(indices, values, rows)</code></td><td>The sums of the rows that each index names; gather's gradient</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host for int32 indices</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="random">Random numbers</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>randomUniform(step, shape, seed, stream)</code></td><td>Numbers in [0, 1) from Philox4x32-10, the same on every backend</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="quantization">Quantization</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>quantize(x, scale, dtype)</code></td><td>Integer codes: x / scale rounded (halfway cases to even) and saturated to an integer dtype</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>dequantize(codes, scale)</code> <span class="op-kind">composite</span></td><td>The values of codes: codes × scale</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>fakeQuantize(x, dtype)</code> <span class="op-kind">composite</span></td><td>The values x's integer codes stand for, a scale per channel; the gradient passes straight through</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>quantizedMatmul(a, aScale, b, bScale)</code> <span class="op-kind">composite</span></td><td>The product of two quantized matrices</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="attention">Attention</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>attention(query, key, value, mask, causal)</code> <span class="op-kind">composite</span></td><td>Per head, the values weighed by softmax over query · key (scale the query first), with a mask and causal; the kernels take heads of up to 32 numbers (64 on long sequences)</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
+            <tr><td><code>attentionGrad(query, key, value, mask, output, gradient, causal)</code> <span class="op-kind">composite</span></td><td>attention's gradients, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
+        </tbody>
+    </table>
+</div>

@@ -37,6 +37,7 @@ const PRECACHE = [
     "pages/docs/custom.html",
     "pages/docs/saving.html",
     "pages/docs/api.html",
+    "pages/docs/ops.html",
     "icons/icon.svg",
     "icons/icon-192.png",
     "icons/icon-512.png",
