@@ -7,7 +7,7 @@ import { normalizeAxis } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf, supports } from "../dtypes/index.js";
-import { attentionGradShader, attentionShader, broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTransposeShader, convSplitPays, convSplitShader, convTiledShader, gatherRowsShader, indexAddShader, indexSelectShader, matmulShader, matmulSplitPays, matmulSplitShader, normalizeGradShader, normalizeShader, randomUniformShader, reduceMaxGradShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
+import { argMaxShader, attentionGradShader, attentionShader, broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTransposeShader, convSplitPays, convSplitShader, convTiledShader, cumulativeSumShader, gatherRowsShader, indexAddShader, indexSelectShader, matmulShader, matmulSplitPays, matmulSplitShader, normalizeGradShader, normalizeShader, randomUniformShader, reduceMaxGradShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
 import { canEmit, elementwiseOps, elementwiseShader } from "../wgsl/index.js";
 import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 
@@ -37,6 +37,8 @@ registerKernel({ "name": "webgpu.matmul.tiled", ...shaderKernel("matmul", matmul
 registerKernel({ "name": "webgpu.reduceSum.generated", ...shaderKernel("reduceSum", reduceShader) });
 registerKernel({ "name": "webgpu.reduceMean.generated", ...shaderKernel("reduceMean", reduceShader) });
 registerKernel({ "name": "webgpu.reduceMax.generated", ...shaderKernel("reduceMax", reduceShader) });
+registerKernel({ "name": "webgpu.argMax.rows", ...shaderKernel("argMax", argMaxShader) });
+registerKernel({ "name": "webgpu.cumulativeSum.rows", ...shaderKernel("cumulativeSum", cumulativeSumShader) });
 // The convolutions as tiled products (shaders/conv-tiled.js) or directly (shaders/conv.js), the
 // faster preferred by cost (tests/bench/kernels.mjs measures them): as products, up to 3 times
 // faster forward and up to 200 times for the gradients of wide layers; directly only the gradient

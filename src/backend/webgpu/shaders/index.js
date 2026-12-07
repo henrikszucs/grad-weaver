@@ -18,5 +18,6 @@ export { indexAddShader, indexSelectShader } from "./pick.js";
 export { randomUniformShader } from "./random.js";
 export { reduceSplitShader, splitPays } from "./reduce-split.js";
 export { reduceShader } from "./reduce.js";
+export { argMaxShader, cumulativeSumShader } from "./scan.js";
 export { broadcastShader, concatPartShader, sliceShader, transposeShader } from "./shape.js";
 export { softmaxShader } from "./softmax.js";

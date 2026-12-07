@@ -99,7 +99,7 @@ export function run(graph, { feeds = {}, fetches = [], variables = null, assign 
 function compute(node, inputs, batch) {
     const [output] = node.outputs;
     if (!hasReferenceKernel(node.op)) {
-        return decomposed(node, inputs);
+        return decomposed(node, inputs, batch);
     }
     const result = { "shape": resolveShape(output.shape, batch), "dtype": output.dtype };
     result.data = getReferenceKernel(node.op)(inputs, node.attrs, result);
@@ -115,8 +115,9 @@ function compute(node, inputs, batch) {
 
 // A composite op: the value of its decomposition, built for the inputs' real shapes and run
 // node by node (a decomposition may use composite ops too). It must give the op's shape and
-// dtype (graph/decomposition.js).
-function decomposed(node, inputs) {
+// dtype (graph/decomposition.js). An attribute may still hold the batch dimension (the shape of
+// randomNormal), which the step's batch size resolves.
+function decomposed(node, inputs, batch) {
     const definition = getOp(node.op, node.version);
     if (!definition.decompose) {
         throw new Error(`Op "${node.op}" has no reference kernel and no decomposition.`);
@@ -129,7 +130,7 @@ function decomposed(node, inputs) {
         if (inner.op === "constant") {
             values.set(value, { "data": inner.attrs.value, "shape": inner.attrs.shape, "dtype": inner.attrs.dtype });
         } else if (inner.op !== "input") {
-            values.set(value, compute(inner, inner.inputs.map((input) => values.get(input)), undefined));
+            values.set(value, compute(inner, inner.inputs.map((input) => values.get(input)), batch));
         }
     }
     return values.get(result);

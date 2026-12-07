@@ -14,7 +14,7 @@ import { textureLayout } from "../src/backend/webgl/device/textures.js";
 import { Glsl, elementwiseShaders } from "../src/backend/webgl/glsl/index.js";
 import { fromPixelsSource } from "../src/backend/webgl/glsl/pixels.js";
 import { nearestInFloats, nearestTables, tablesOf } from "../src/backend/webgl/glsl/sampling.js";
-import { broadcastShader, concatShader, conv2dBlockedPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
+import { argMaxShader, broadcastShader, concatShader, conv2dBlockedPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../src/backend/webgl/shaders/index.js";
 import { fromPixelsShader } from "../src/backend/webgpu/shaders/pixels.js";
 import { Random } from "../src/core/random.js";
 import { nearestIndex, resizing } from "../src/core/tensor/resize.js";
@@ -241,6 +241,8 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
         [indexSelectShader, node("indexSelect", [[[2, 5], codebook], [[7], "uint8"]], [[2, 7], codebook], { "axis": -1 })],
         [indexAddShader, node("indexAdd", [[[2, 4, 3], "int8"], [[4], "int16"]], [[2, 6, 3], "int8"], { "axis": 1, "size": 6 })],
         [indexAddShader, node("indexAdd", [[4, 3], [[4], "uint8"]], [5, 3], { "axis": 0, "size": 5 })],
+        [cumulativeSumShader, node("cumulativeSum", [[2, 5, 3]], [2, 5, 3], { "axis": 1, "exclusive": false, "reverse": false })],
+        [cumulativeSumShader, node("cumulativeSum", [[[4, 6], "int8"]], [[4, 6], "int8"], { "axis": -1, "exclusive": true, "reverse": true })],
         [transposeShader, node("transpose", [[[2, 3], "bool"]], [[3, 2], "bool"], { "axes": [1, 0] })]
     ];
     const group = {
@@ -276,6 +278,9 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
         }
         if (version === 2) {
             sources.push(randomUniformShader(node("randomUniform", [[[], "uint32"]], [5, 7], { "seed": 3, "stream": "x" }), target));
+            // argMax's result is int32, which only "webgl2" holds.
+            sources.push(argMaxShader(node("argMax", [[2, 5, 3]], [[2, 3], "int32"], { "axis": 1, "keepDims": false }), target));
+            sources.push(argMaxShader(node("argMax", [[[4, 0], "int16"]], [[4], "int32"], { "axis": -1, "keepDims": false }), target));
         }
         for (const source of sources) {
             if (version === 2) {

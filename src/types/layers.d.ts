@@ -61,6 +61,12 @@ export namespace layers {
          * the next training step.
          */
         randomUniform(shape: ops.Dimension[], options?: { seed?: number }): ops.SymbolicTensor;
+        /**
+         * Normally distributed random numbers (mean 0, standard deviation 1), float32, of
+         * `shape`, drawn as randomUniform's are: new in every training step, from a stream of
+         * their own (the op randomNormal), the same on every backend for a seed (default 0).
+         */
+        randomNormal(shape: ops.Dimension[], options?: { seed?: number }): ops.SymbolicTensor;
     }
 
     /**

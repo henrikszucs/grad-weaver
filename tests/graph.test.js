@@ -480,6 +480,38 @@ test("flip, roll, pad, tile, repeat, stack, split and oneHot: shapes, dtypes, an
     assert.throws(() => ops.oneHot(ops.input("moreLabels", [3], "int32"), -1), /a depth of at least 0, not -1/);
 });
 
+test("argMax, cumulativeSum and the reductions made of reduceMax: shapes, dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2, 3], "int8");
+    assert.deepEqual(ops.argMax(x).shape, [BATCH, 2]);
+    assert.deepEqual(ops.argMax(x, 1, true).shape, [BATCH, 1, 3]);
+    assert.deepEqual(ops.argMax(x, 0).shape, [2, 3]);
+    assert.equal(ops.argMax(ops.input("flags", [4], "bool")).dtype, "int32");
+    assert.deepEqual(ops.argMin(x, -2).shape, [BATCH, 3]);
+    assert.equal(ops.argMin(x).dtype, "int32");
+    assert.deepEqual(ops.argMax(ops.input("empty", [2, 0]), 1).shape, [2]);
+    assert.deepEqual(ops.reduceMin(x, [1, 2]).shape, [BATCH]);
+    assert.equal(ops.reduceMin(x).dtype, "int8");
+    assert.equal(ops.reduceMin(ops.input("bools", [3], "bool")).dtype, "bool");
+    assert.deepEqual(ops.logSumExp(x, [2], true).shape, [BATCH, 2, 1]);
+    assert.equal(ops.logSumExp(x).dtype, "float32");
+    assert.equal(ops.logSumExp(ops.input("half", [3], "float16")).dtype, "float16");
+    assert.deepEqual(ops.reduceAny(x, [1]).shape, [BATCH, 3]);
+    assert.equal(ops.reduceAny(x).dtype, "bool");
+    assert.equal(ops.reduceAll(ops.input("floats", [3])).dtype, "bool");
+    assert.deepEqual(ops.cumulativeSum(x, 2).shape, [BATCH, 2, 3]);
+    assert.deepEqual(ops.cumulativeSum(x, 0).node.attrs, { "axis": 0, "exclusive": false, "reverse": false });
+    assert.equal(ops.cumulativeSum(x, 1).dtype, "int8");
+    assert.equal(ops.cumulativeSum(ops.input("marks", [5], "bool"), -1, true, true).dtype, "int32");
+
+    assert.throws(() => ops.argMax(x, 3), /Axis 3 is out of range for a tensor with 3 dimensions/);
+    assert.throws(() => ops.argMax(ops.input("scalar", [])), /Axis -1 is out of range for a tensor with 0 dimensions/);
+    assert.throws(() => ops.argMin(x, 1.5), /attribute "axis" must be of type int/);
+    assert.throws(() => ops.reduceMin(x, [3]), /out of range/);
+    assert.throws(() => ops.cumulativeSum(x, -4), /Axis -4 is out of range/);
+    assert.throws(() => ops.cumulativeSum(x), /attribute "axis"/);
+});
+
 test("concat and slice: shapes, dtypes, and what they refuse", () => {
     const { ops } = newGraph();
     const a = ops.input("a", [BATCH, 2, 3]);
@@ -517,6 +549,15 @@ test("randomUniform: the shape it is given, float32, and a uint32 scalar step", 
     assert.throws(() => ops.randomUniform(ops.input("signed", [], "int32"), [2]), /takes the step as uint32, not int32/);
     assert.throws(() => ops.randomUniform(step, [2], 2 ** 32), /seed of randomUniform must be an integer from 0 to 4294967295/);
     assert.throws(() => ops.randomUniform(step, [BATCH, BATCH]), /more than one batch dimension/);
+
+    // randomNormal: the same rules, and two draws of randomUniform from streams of their own.
+    const normal = ops.randomNormal(step, [BATCH, 3], 7, "noise");
+    assert.deepEqual(normal.shape, [BATCH, 3]);
+    assert.equal(normal.dtype, "float32");
+    assert.deepEqual(ops.randomNormal(step, [2]).node.attrs, { "shape": [2], "seed": 0, "stream": "" });
+    assert.throws(() => ops.randomNormal(ops.input("signedStep", [], "int32"), [2]), /randomNormal takes the step as uint32, not int32/);
+    assert.throws(() => ops.randomNormal(step, [2], -1), /seed of randomNormal must be an integer/);
+    assert.throws(() => ops.randomNormal(step, [BATCH, BATCH]), /randomNormal: shape \[batch, batch\] has more than one batch dimension/);
 });
 
 test("composite ops: their shapes and dtypes are those of their decompositions", () => {

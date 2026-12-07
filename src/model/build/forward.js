@@ -24,23 +24,21 @@ function randomStep(graph, ops) {
     return graph.inputs.get(RANDOM_STEP);
 }
 
-// What a layer's call() gets besides its inputs. Each draw of a layer node is a stream of its
-// own: "<node>:random0", "<node>:random1", ... in the order of its draws, where <node> is the
-// node's `streamName` (see randomStreamNames() in layers.js).
+// What a layer's call() gets besides its inputs. Each draw of a layer node, uniform or normal, is
+// a stream of its own: "<node>:random0", "<node>:random1", ... in the order of its draws, where
+// <node> is the node's `streamName` (see randomStreamNames() in layers.js).
 function contextOf(graph, ops, streamName, training, addLoss) {
     let draws = 0;
-    return Object.freeze({
-        training,
-        addLoss,
-        "randomUniform": (shape, options = {}) => {
-            if (options === null || typeof options !== "object") {
-                throw new TypeError("randomUniform() options must be an object.");
-            }
-            const resolved = validateShape(shape, { "allowBatch": true });
-            const seed = requireSeed(options.seed ?? 0, "The \"seed\" of randomUniform()");
-            return ops.randomUniform(randomStep(graph, ops), [...resolved], seed, `${streamName}:random${draws++}`);
+    // A draw of `op` (randomUniform or randomNormal) from the node's next stream.
+    const draw = (op) => (shape, options = {}) => {
+        if (options === null || typeof options !== "object") {
+            throw new TypeError(`${op}() options must be an object.`);
         }
-    });
+        const resolved = validateShape(shape, { "allowBatch": true });
+        const seed = requireSeed(options.seed ?? 0, `The "seed" of ${op}()`);
+        return ops[op](randomStep(graph, ops), [...resolved], seed, `${streamName}:random${draws++}`);
+    };
+    return Object.freeze({ training, addLoss, "randomUniform": draw("randomUniform"), "randomNormal": draw("randomNormal") });
 }
 
 /**

@@ -9,7 +9,7 @@ import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatShader, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { argMaxShader, blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatShader, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // The backends whose kernels these are.
@@ -28,6 +28,8 @@ const SHADERS = {
     "reduceSum": reduceShader,
     "reduceMean": reduceShader,
     "reduceMax": reduceShader,
+    "argMax": argMaxShader,
+    "cumulativeSum": cumulativeSumShader,
     "transpose": transposeShader,
     "broadcastTo": broadcastShader,
     "slice": sliceShader,

@@ -9,7 +9,7 @@ import { Glsl, round, widen, ZERO } from "../glsl/index.js";
 import { movedLiteral, rowOf } from "./gather.js";
 
 // The sizes of [along, inner] of a shape around an axis.
-function around(shape, axis) {
+export function around(shape, axis) {
     const along = normalizeAxis(axis, shape.length);
     return [shape[along], sizeOf(shape.slice(along + 1))];
 }

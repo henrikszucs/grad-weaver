@@ -340,6 +340,30 @@ test("in PyTorch: picking along an axis, padding and rearranging, on floats and 
     await model.dispose();
 });
 
+test("in PyTorch: argMax, cumulativeSum and the reductions made of reduceMax, on floats with NaN and on integers with ties", { skip }, async () => {
+    class Scanned extends gw.layers.Layer {
+        call([y, ints], ops) {
+            const sequence = ops.reshape(y, [-1, 2, 3]);
+            // NaN where the value is above 1, which argMax and argMin find first.
+            const holed = ops.select(ops.greater(sequence, 1), ops.constant(NaN, []), sequence);
+            const whole = ops.reshape(ints, [-1, 2, 3]);
+            const indices = (x) => [ops.argMax(x), ops.argMax(x, 1, true), ops.argMin(x, 2), ops.argMin(x, 1)];
+            const sums = (x) => [...[[false, false], [true, false], [false, true], [true, true]].map(([exclusive, reverse]) => ops.cumulativeSum(x, 2, exclusive, reverse)), ops.cumulativeSum(x, 1)];
+            const flat = (values, dtype) => ops.concat(values.map((value) => ops.cast(ops.reshape(value, [value.shape[0], -1]), dtype)), 1);
+            return [
+                flat([...sums(sequence), ops.reduceMin(sequence, [2]), ops.reduceMin(sequence, [1, 2], true), ops.logSumExp(sequence, [2]), ops.logSumExp(sequence, [1, 2], true)], "float32"),
+                flat([...indices(holed), ...indices(whole), ...sums(whole), ops.reduceMin(whole, [2]), ops.reduceAny(whole, [2]), ops.reduceAll(whole, [1]), ops.reduceAll(ops.greater(sequence, 0), [2])], "int32")
+            ];
+        }
+    }
+    const x = new Input({ "shape": [6] });
+    const ints = new Input({ "shape": [6], "dtype": "int32" });
+    const scanned = new Scanned().connect(new Dense({ "units": 6 }).connect(x), ints);
+    const model = await create([x, ints], [0, 1].map((index) => scanned.output(index)));
+    await agrees(model, [[numbers(12, 8), [2, 6]], [[-2, 0, 4, 1, 7, 3, 2, 2, -1, 0, 0, 1], [2, 6], "int32"]]);
+    await model.dispose();
+});
+
 test("in PyTorch: convolution, pooling, batch normalization and dropout, channels last", { skip }, async () => {
     const image = new Input({ "shape": [9, 8, 3] });
     let x = new gw.layers.Conv2D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": "same", "activation": "relu" }).connect(image);

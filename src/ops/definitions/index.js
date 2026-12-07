@@ -9,6 +9,7 @@ import "./logical.js";
 import "./shape.js";
 import "./linalg.js";
 import "./reduce.js";
+import "./scan.js";
 import "./conv.js";
 import "./gather.js";
 import "./pick.js";

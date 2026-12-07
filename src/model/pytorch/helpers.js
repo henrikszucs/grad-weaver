@@ -21,6 +21,15 @@ export const HELPERS = {
     picked = torch.index_select(x, dim, indices.clamp(0, size - 1).long())
     return torch.where(known.reshape(shape), picked, torch.zeros((), dtype=x.dtype, device=x.device))`,
 
+    "_cumulative_sum": `def _cumulative_sum(x, dim, exclusive, reverse, dtype):
+    """Running sums along \`dim\`, from the end if \`reverse\`; \`exclusive\` leaves each element out."""
+    if reverse:
+        x = x.flip(dim)
+    sums = torch.cumsum(x, dim, dtype=dtype)
+    if exclusive and sums.shape[dim] > 0:
+        sums = torch.cat([torch.zeros_like(sums.narrow(dim, 0, 1)), sums.narrow(dim, 0, sums.shape[dim] - 1)], dim)
+    return sums.flip(dim) if reverse else sums`,
+
     "_conv2d": `def _conv2d(x, kernel, strides, pads):
     """A 2-D convolution of images [batch, height, width, channels] with a kernel
     [height, width, in, out], padded by pads = (top, bottom, left, right)."""

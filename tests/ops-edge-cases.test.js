@@ -236,6 +236,20 @@ test("stopGradient keeps shape, dtype and values", async () => {
     assert.deepEqual(result.values, [1, -2, 3, -4]);
 });
 
+test("a composite op whose attribute holds the batch dimension runs in the interpreter at the step's batch size", async () => {
+    // randomNormal's decomposition draws randomUniform of its shape, [batch, 2]: the interpreter
+    // once ran decompositions without the batch size, and could not resolve it.
+    const { graph, ops } = newGraph();
+    const step = ops.input("step", [], "uint32");
+    ops.input("x", [BATCH, 3]);
+    const [normal, uniform] = await evaluate(graph, [ops.randomNormal(step, [BATCH, 2], 1, "s"), ops.randomUniform(step, [BATCH, 2], 1, "s/radius")], {
+        "feeds": { "step": [[0], [], "uint32"], "x": [new Array(9).fill(0), [3, 3]] }
+    });
+    assert.deepEqual(normal.shape, [3, 2]);
+    assert.deepEqual(uniform.shape, [3, 2]);
+    assert.ok(normal.values.every(Number.isFinite));
+});
+
 test("a fetched value does not share memory with what was fed", async () => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [2]);
@@ -315,7 +329,8 @@ function everyOp() {
     const indices = ops.cast(ops.mul(flat, 3), "int32");
     const picked = ops.gather(ops.constant([1, 2, 3, 4, 5, 6], [3, 2]), indices);
     const joined = ops.slice(ops.concat([flat, ops.neg(flat)], 1), 1, 3, 6);
-    const draws = ops.randomUniform(ops.input("step", [], "uint32"), [BATCH, 2], 3, "every op");
+    const step = ops.input("step", [], "uint32");
+    const draws = ops.randomUniform(step, [BATCH, 2], 3, "every op");
     const gathered = ops.add(ops.add(ops.reduceSum(ops.scatterAdd(indices, picked, 3)), ops.reduceSum(joined)), ops.reduceSum(draws));
     // Picking along an axis, and the ops that rearrange.
     const along = ops.constant([2, 0, -1, 2], [4], "int16");
@@ -324,6 +339,11 @@ function everyOp() {
         ops.flip(x, [1, 2]), ops.roll(x, -1, 2), ops.pad(x, [0, 0, 1, 0, 2, 2], "reflect"), ops.pad(x, [0, 0, 1, 1, 0, 0], "constant", 2),
         ops.tile(x, [1, 2, 1]), ops.repeat(x, 2, 1), ops.stack([x, x], 3), ops.oneHot(ops.cast(x, "int8"), 3)
     ].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b), ops.reduceSum(slices));
+    // The other reductions, a scan, and normal random numbers.
+    const scanned = [
+        ops.argMax(x, 2), ops.argMin(x, 1, true), ops.reduceMin(x, [1]), ops.logSumExp(x, [2], true), ops.reduceAny(x, [1]), ops.reduceAll(x),
+        ops.cumulativeSum(x, 2, true, true), ops.randomNormal(step, [BATCH, 2], 4, "every op")
+    ].map((value) => ops.reduceSum(value.dtype === "bool" ? ops.cast(value, "float32") : value)).reduce((a, b) => ops.add(ops.cast(a, "float32"), ops.cast(b, "float32")));
     // The composite ops.
     const one = ops.constant(1, [], "float32");
     const normal = ops.normalize(flat, ops.constant(2, [], "float32"), one, [1], 0.01);
@@ -352,7 +372,7 @@ function everyOp() {
     const tests = [ops.equal(flat, 0), ops.less(flat, 1), ops.lessEqual(flat, 1), ops.greaterEqual(flat, 1), ops.notEqual(flat, 1), ops.isNaN(flat), ops.isFinite(flat)];
     const logic = ops.logicalXor(ops.logicalNot(ops.logicalAnd(tests[0], tests[1])), ops.logicalOr(tests[2], tests[3]));
     const elementwise = [...math, ...[...tests, logic].map((value) => ops.cast(value, "float32"))].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
-    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites, quantized, elementwise, arranged] };
+    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites, quantized, elementwise, arranged, scanned] };
 }
 
 test("every op and attribute type survives a round trip", async () => {

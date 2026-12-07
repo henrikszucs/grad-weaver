@@ -1,7 +1,7 @@
 // Index helpers for the reference kernels, and the loops of the element-wise ones. Written for
 // clarity, not speed.
 
-import { sameShape, sizeOf } from "../../core/graph/shape.js";
+import { normalizeAxis, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { allocate } from "./registry.js";
 
 // True for the dtypes whose products and long sums do not fit a double exactly: 32-bit
@@ -9,6 +9,13 @@ import { allocate } from "./registry.js";
 // exact result modulo 2^32, as integer hardware does.
 export function wrapsAt32Bits(dtype) {
     return dtype === "int32" || dtype === "uint32";
+}
+
+// The sizes of [outer, along, inner] of a shape around an axis: the dimensions before it, the
+// axis, and those after it. The kernels that work along one axis see a value so.
+export function around(shape, axis) {
+    const along = normalizeAxis(axis, shape.length);
+    return [sizeOf(shape.slice(0, along)), shape[along], sizeOf(shape.slice(along + 1))];
 }
 
 // Distance in the flat data between neighbours along each dimension (row-major order).

@@ -92,8 +92,9 @@ export namespace ops {
      * sigmoid, variance, normalize, normalizeGrad, reduceMaxGrad, attention, attentionGrad,
      * dense, conv2dBias, matmulTransposed, dequantize and quantizedMatmul; the comparisons less,
      * lessEqual, greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and
-     * clip; and the activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish and
-     * logSigmoid.
+     * clip; the activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish and
+     * logSigmoid; flip, roll, pad, tile, repeat, stack and oneHot; reduceMin, argMin, logSumExp,
+     * reduceAny and reduceAll; and randomNormal.
      */
     export interface OpBuilder {
         /**
@@ -276,6 +277,39 @@ export namespace ops {
          */
         reduceMax(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
         /**
+         * The smallest element, as `Math.min` finds it: NaN if there is one, and -0 rather than
+         * +0. The dtype stays (for bools it is "and"). The smallest of nothing is Infinity, an
+         * integer dtype's largest number, or true. Composite: reduceMax of the values in reverse
+         * order (negated floats; -1 - x for signed integers, the largest value - x for unsigned
+         * ones, which stay in range), reversed again.
+         */
+        reduceMin(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /**
+         * The index of the largest element along `axis` (default: the last), as int32: the first
+         * of those that tie (-0 and +0 tie), and the first NaN if there is one. Of an axis of size
+         * 0, 0. No gradient flows through it.
+         */
+        argMax(x: SymbolicTensor, axis?: number, keepDims?: boolean): SymbolicTensor;
+        /** The index of the smallest element along `axis`, as argMax finds the largest. Composite. */
+        argMin(x: SymbolicTensor, axis?: number, keepDims?: boolean): SymbolicTensor;
+        /**
+         * log(sum(exp(x))) over the axes, without overflow: the largest value plus the log of the
+         * sum of exp(x - largest). Of nothing, -Infinity. Its gradient is softmax. Integers and
+         * bools give float32. Composite.
+         */
+        logSumExp(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /** Whether any element is true (not 0; NaN counts as true), as bool. Of nothing, false. Composite. */
+        reduceAny(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /** Whether every element is true (not 0; NaN counts as true), as bool. Of nothing, true. Composite. */
+        reduceAll(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /**
+         * Running sums along `axis`: element j of a row is the sum of the row's elements up to j,
+         * added as reduceSum adds them (32-bit integers wrap; bools count as int32). `exclusive`
+         * leaves out element j itself, so the first is 0; `reverse` adds from the end of the row.
+         * Its gradient is the running sum of the gradient, taken the other way.
+         */
+        cumulativeSum(x: SymbolicTensor, axis: number, exclusive?: boolean, reverse?: boolean): SymbolicTensor;
+        /**
          * The gradient of reduceMax with respect to x, as one op: `y` is reduceMax(x, axes,
          * keepDims) and `g` its gradient, both of the reduced shape; the result has the shape of
          * x. The largest elements of each group share the group's gradient, the others get 0.
@@ -393,6 +427,13 @@ export namespace ops {
          * `context.randomUniform()`, which supplies the step and a stream of its own.
          */
         randomUniform(step: SymbolicTensor, shape: Dimension[], seed?: number, stream?: string): SymbolicTensor;
+        /**
+         * Normally distributed numbers (mean 0, standard deviation 1) as float32, of `shape`, by
+         * Box–Muller from two draws of randomUniform with the same step and seed, from the
+         * streams "<stream>/radius" and "<stream>/angle": sqrt(-2 log1p(-u)) · cos(2π v). Every
+         * backend draws the same numbers. A layer draws with `context.randomNormal()`. Composite.
+         */
+        randomNormal(step: SymbolicTensor, shape: Dimension[], seed?: number, stream?: string): SymbolicTensor;
         /**
          * Probabilities along an axis (default: the last), which add up to 1: exp(x) divided by
          * the sum of exp(x). Composite; it subtracts the largest value first, so exp() cannot

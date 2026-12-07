@@ -119,6 +119,17 @@ export const OPS = {
         }
         return result(node) === "bool" ? `${x}.any(${args})` : `${x}.amax(${args})`;
     },
+    // As GradWeaver's: the first index of the largest, NaN the largest. PyTorch compares no bools.
+    "argMax": (node, ctx) => {
+        const x = node.inputs[0];
+        const values = x.dtype === "bool" ? ctx.tensor(x, "uint8") : ctx.ref(x);
+        return `torch.argmax(${values}, dim=${axisOf(node, node.attrs.axis)}, keepdim=${node.attrs.keepDims ? "True" : "False"}).to(torch.int32)`;
+    },
+    "cumulativeSum": (node, ctx) => {
+        const { axis, exclusive, reverse } = node.attrs;
+        const flag = (value) => (value ? "True" : "False");
+        return `${ctx.helper("_cumulative_sum")}(${ctx.tensor(node.inputs[0], result(node))}, ${axisOf(node, axis)}, ${flag(exclusive)}, ${flag(reverse)}, ${torchDType(result(node))})`;
+    },
     "variance": (node, ctx) => {
         const { axes, args } = reduction(node);
         const x = ctx.tensor(node.inputs[0], result(node));
@@ -156,6 +167,36 @@ export const OPS = {
     "tile": (node, ctx) => `${ctx.tensor(node.inputs[0], result(node))}.repeat(${tuple(node.attrs.reps)})`,
     "repeat": (node, ctx) => `torch.repeat_interleave(${ctx.tensor(node.inputs[0], result(node))}, ${node.attrs.repeats}, dim=${axisOf(node, node.attrs.axis)})`,
     "stack": (node, ctx) => `torch.stack([${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")}], dim=${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length + 1)})`,
+    // The smallest of bools is "all".
+    "reduceMin": (node, ctx) => {
+        const { axes, args } = reduction(node);
+        const x = ctx.ref(node.inputs[0]);
+        if (axes.length === 0) {
+            return x;
+        }
+        return result(node) === "bool" ? `${x}.all(${args})` : `${x}.amin(${args})`;
+    },
+    "argMin": (node, ctx) => {
+        const x = node.inputs[0];
+        const values = x.dtype === "bool" ? ctx.tensor(x, "uint8") : ctx.ref(x);
+        return `torch.argmin(${values}, dim=${axisOf(node, node.attrs.axis)}, keepdim=${node.attrs.keepDims ? "True" : "False"}).to(torch.int32)`;
+    },
+    // Of no axes, x itself (exp, then log, of x shifted by itself).
+    "logSumExp": (node, ctx) => {
+        const { axes, args } = reduction(node);
+        const x = ctx.tensor(node.inputs[0], result(node));
+        return axes.length === 0 ? x : `torch.logsumexp(${x}, ${args})`;
+    },
+    "reduceAny": (node, ctx) => {
+        const { axes, args } = reduction(node);
+        const x = ctx.tensor(node.inputs[0], "bool");
+        return axes.length === 0 ? x : `${x}.any(${args})`;
+    },
+    "reduceAll": (node, ctx) => {
+        const { axes, args } = reduction(node);
+        const x = ctx.tensor(node.inputs[0], "bool");
+        return axes.length === 0 ? x : `${x}.all(${args})`;
+    },
     "softmax": (node, ctx) => `torch.softmax(${ctx.tensor(node.inputs[0], result(node))}, dim=${node.attrs.axis})`,
     "logSoftmax": (node, ctx) => `torch.log_softmax(${ctx.tensor(node.inputs[0], result(node))}, dim=${node.attrs.axis})`,
     "normalize": (node, ctx) => {
@@ -177,4 +218,4 @@ export const OPS = {
 };
 
 // Ops that only a training step has, which the inference pass of a model does not hold.
-export const NOT_EXPORTED = new Set(["assign", "randomUniform", "conv2dKernelGradient", "scatterAdd", "indexAdd", "normalizeGrad"]);
+export const NOT_EXPORTED = new Set(["assign", "randomUniform", "randomNormal", "conv2dKernelGradient", "scatterAdd", "indexAdd", "normalizeGrad"]);

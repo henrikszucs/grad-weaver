@@ -2,15 +2,8 @@
 // [outer, along, inner]: the dimensions before the axis, the axis, and those after it. An index
 // that names no slice picks zeros (indexSelect) and adds nothing (indexAdd).
 
-import { normalizeAxis, sizeOf } from "../../core/graph/shape.js";
 import { allocate, defineReferenceKernel } from "./registry.js";
-import { wrapsAt32Bits } from "./util.js";
-
-// The sizes of [outer, along, inner] of a shape around an axis.
-function around(shape, axis) {
-    const along = normalizeAxis(axis, shape.length);
-    return [sizeOf(shape.slice(0, along)), shape[along], sizeOf(shape.slice(along + 1))];
-}
+import { around, wrapsAt32Bits } from "./util.js";
 
 defineReferenceKernel("indexSelect", ([x, indices], { axis }, output) => {
     const [outer, length, inner] = around(x.shape, axis);

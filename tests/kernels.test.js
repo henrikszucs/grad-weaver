@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { BATCH } from "../src/core/graph/batch.js";
 import { Random } from "../src/core/random.js";
 import { getDType } from "../src/core/dtype/index.js";
+import { dtypes } from "../src/index.js";
 import { quantizeValues } from "../src/model/quantize.js";
 import { erf } from "../src/ops/reference/functions.js";
 import { assertClose, assertSameValues, evaluate, newGraph } from "./helpers.js";
@@ -500,6 +501,120 @@ test("reduceMax: Math.max over chosen axes, with NaN, signed zeros, integers, bo
     assert.deepEqual((await compute([[[], [0], "uint16"]], (ops, v) => ops.reduceMax(v))).values, [0]);
 });
 
+// Direct loops over a row: the first index of the largest element (NaN the largest) and of the
+// smallest, and the smallest as Math.min finds it.
+function firstIndex(row, better) {
+    let index = 0;
+    for (let j = 1; j < row.length && !Number.isNaN(row[index]); j++) {
+        if (Number.isNaN(row[j]) || better(row[j], row[index])) {
+            index = j;
+        }
+    }
+    return index;
+}
+const rowsOf = (values, length) => Array.from({ "length": values.length / length }, (_, r) => values.slice(r * length, (r + 1) * length));
+
+test("argMax and argMin: the first index of the largest and of the smallest, NaN first, -0 and +0 tied", async () => {
+    const x = [[3, 1, NaN, 5, NaN, -0, 0, -0, 0, -Infinity, Infinity, -Infinity, -0, 0, 2, 2, -1, -1], [3, 6]];
+    assert.deepEqual((await compute([x], (ops, v) => ops.argMax(v))).values, [2, 4, 2]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.argMin(v))).values, [2, 3, 4]);
+    const columns = await compute([x], (ops, v) => ops.argMin(v, 0, true));
+    assert.equal(columns.dtype, "int32");
+    assert.deepEqual(columns.shape, [1, 6]);
+    assert.deepEqual(columns.values, [1, 1, 0, 1, 0, 1]);
+    // An axis of size 0 gives 0.
+    assert.deepEqual((await compute([[[], [2, 0]]], (ops, v) => ops.argMax(v, 1))).values, [0, 0]);
+    assert.deepEqual((await compute([[[], [0, 2]]], (ops, v) => ops.argMin(v, 1))).values, []);
+});
+
+test("argMax, argMin and reduceMin of every dtype: the direct loops' results, the extremes of integers included", async () => {
+    const random = new Random(5, "arg");
+    for (const dtype of ["float32", "float16", "bfloat16", "fp8_e4m3", "int32", "uint32", "int16", "uint8", "int8", "int4", "uint4", "bool"]) {
+        const { kind, signed } = getDType(dtype);
+        const extremes = kind === "int" ? (signed ? [-(2 ** 31), 2 ** 31 - 1] : [0, 2 ** 32 - 1]) : [-0, 0];
+        const values = [...extremes, ...Array.from({ "length": 18 }, () => (kind === "bool" ? random.below(2) : Math.round(random.normal() * 6)))];
+        if (kind === "float") {
+            values[7] = NaN;
+            values[11] = -Infinity;
+        }
+        const { graph, ops } = newGraph();
+        const v = ops.input("v", [4, 5], dtype);
+        const [stored, largest, smallest, least, leastColumns] = await evaluate(graph, [ops.cast(v, "float64"), ops.argMax(v), ops.argMin(v), ops.reduceMin(v, [1]), ops.reduceMin(v, [0])], { "feeds": { "v": [values, [4, 5], dtype] } });
+        const rows = rowsOf(stored.values, 5);
+        assert.deepEqual(largest.values, rows.map((row) => firstIndex(row, (a, b) => a > b)), dtype);
+        assert.deepEqual(smallest.values, rows.map((row) => firstIndex(row, (a, b) => a < b)), dtype);
+        assert.equal(least.dtype, dtype);
+        assertSameValues(least.values, rows.map((row) => Math.min(...row)), dtype);
+        assertSameValues(leastColumns.values, [0, 1, 2, 3, 4].map((c) => Math.min(...rows.map((row) => row[c]))), dtype);
+    }
+});
+
+test("reduceMin: Math.min, -0 below +0, NaN first; of nothing, the largest value", async () => {
+    const special = await compute([[[1, NaN, 2, -0, 0, 1, 0, 0, 5, -0, -0, 3], [4, 3]]], (ops, v) => ops.reduceMin(v, [1]));
+    assertSameValues(special.values, [NaN, -0, 0, -0], "special values");
+    assert.deepEqual((await compute([[[], [0, 2]]], (ops, v) => ops.reduceMin(v, [0]))).values, [Infinity, Infinity]);
+    assert.deepEqual((await compute([[[], [0], "int8"]], (ops, v) => ops.reduceMin(v))).values, [127]);
+    assert.deepEqual((await compute([[[], [0], "uint32"]], (ops, v) => ops.reduceMin(v))).values, [4294967295]);
+    assert.deepEqual((await compute([[[], [0], "bool"]], (ops, v) => ops.reduceMin(v))).values, [1]);
+    // A codebook need not hold its levels negated: its smallest level all the same.
+    const levels = new dtypes.Codebook({ "levels": [-1, 0.5, 2] });
+    assertSameValues((await compute([[[2, 0.5, 2, -1, 0.5, 0.5], [2, 3], levels.name]], (ops, v) => ops.reduceMin(v, [1]))).values, [0.5, -1], "codebook");
+    assert.deepEqual((await compute([[[], [0], levels.name]], (ops, v) => ops.reduceMin(v))).values, [2]);
+});
+
+test("logSumExp: log(sum(exp(x))) without overflow, with infinities, NaN and nothing", async () => {
+    const x = [[1, 2, 3, 1000, 1000, 999, -Infinity, -Infinity, -Infinity, Infinity, 1, 0, -Infinity, 0, Math.log(3), 1, NaN, 2], [6, 3]];
+    const result = await compute([x], (ops, v) => ops.logSumExp(v, [1]));
+    assertClose([0, 1, 4].map((row) => result.values[row]), [Math.log(Math.exp(1) + Math.exp(2) + Math.exp(3)), 1000 + Math.log(2 + Math.exp(-1)), Math.log(1 + 3)], 1e-6);
+    assertSameValues(result.values.slice(2, 4), [-Infinity, Infinity], "infinities");
+    assert.ok(Number.isNaN(result.values[5]));
+    const kept = await compute([x], (ops, v) => ops.logSumExp(v, [0, 1], true));
+    assert.deepEqual(kept.shape, [1, 1]);
+    assert.ok(Number.isNaN(kept.values[0]));
+    assert.deepEqual((await compute([[[], [2, 0]]], (ops, v) => ops.logSumExp(v, [1]))).values, [-Infinity, -Infinity]);
+    // Integers as float32.
+    const ints = await compute([[[0, 0, 0, 0], [4], "int16"]], (ops, v) => ops.logSumExp(v));
+    assert.equal(ints.dtype, "float32");
+    assertClose(ints.values, [Math.log(4)], 1e-6);
+});
+
+test("reduceAny and reduceAll: of bools and of numbers, NaN true; of nothing, false and true", async () => {
+    const flags = [[1, 0, 0, 0, 1, 1], [3, 2], "bool"];
+    assert.deepEqual((await compute([flags], (ops, v) => ops.reduceAny(v, [1]))).values, [1, 0, 1]);
+    assert.deepEqual((await compute([flags], (ops, v) => ops.reduceAll(v, [1]))).values, [0, 0, 1]);
+    assert.deepEqual((await compute([flags], (ops, v) => ops.reduceAll(v, [0], true))).values, [0, 0]);
+    const numbers = [[0, NaN, -0, 0, 2, -3, 0.5, 0], [4, 2]];
+    assert.deepEqual((await compute([numbers], (ops, v) => ops.reduceAny(v, [1]))).values, [1, 0, 1, 1]);
+    assert.deepEqual((await compute([numbers], (ops, v) => ops.reduceAll(v, [1]))).values, [0, 0, 1, 0]);
+    assert.deepEqual((await compute([[[3, -1, 7], [3], "int8"]], (ops, v) => ops.reduceAll(v))).values, [1]);
+    assert.deepEqual((await compute([[[], [2, 0]]], (ops, v) => ops.reduceAny(v, [1]))).values, [0, 0]);
+    assert.deepEqual((await compute([[[], [2, 0]]], (ops, v) => ops.reduceAll(v, [1]))).values, [1, 1]);
+});
+
+test("cumulativeSum: running sums along an axis, exclusive and reversed, in doubles rounded once, ints wrapping", async () => {
+    const x = [[1, 2, 3, 4, 5, 6], [2, 3]];
+    assert.deepEqual((await compute([x], (ops, v) => ops.cumulativeSum(v, 1))).values, [1, 3, 6, 4, 9, 15]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.cumulativeSum(v, 1, true))).values, [0, 1, 3, 0, 4, 9]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.cumulativeSum(v, -1, false, true))).values, [6, 5, 3, 15, 11, 6]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.cumulativeSum(v, 1, true, true))).values, [5, 3, 0, 11, 6, 0]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.cumulativeSum(v, 0))).values, [1, 2, 3, 5, 7, 9]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.cumulativeSum(v, 0, true, true))).values, [4, 5, 6, 0, 0, 0]);
+    // In doubles: 2^24 + 1 + 1 in float32 steps would stay 2^24.
+    assert.deepEqual((await compute([[[2 ** 24, 1, 1], [3]]], (ops, v) => ops.cumulativeSum(v, 0))).values, [2 ** 24, 2 ** 24, 2 ** 24 + 2]);
+    // NaN and infinities spread from where they are; 32-bit integers wrap; bools count as int32.
+    assertSameValues((await compute([[[1, NaN, 2, Infinity, -Infinity], [5]]], (ops, v) => ops.cumulativeSum(v, 0))).values, [1, NaN, NaN, NaN, NaN], "NaN");
+    assertSameValues((await compute([[[1, Infinity, -Infinity], [3]]], (ops, v) => ops.cumulativeSum(v, 0, false, true))).values, [NaN, NaN, -Infinity], "infinities");
+    assert.deepEqual((await compute([[[2 ** 31 - 1, 1, 1], [3], "int32"]], (ops, v) => ops.cumulativeSum(v, 0))).values, [2 ** 31 - 1, -(2 ** 31), -(2 ** 31) + 1]);
+    assert.deepEqual((await compute([[[2 ** 32 - 1, 2, 3], [3], "uint32"]], (ops, v) => ops.cumulativeSum(v, 0))).values, [2 ** 32 - 1, 1, 4]);
+    const counted = await compute([[[1, 0, 1, 1], [4], "bool"]], (ops, v) => ops.cumulativeSum(v, 0, true));
+    assert.equal(counted.dtype, "int32");
+    assert.deepEqual(counted.values, [0, 1, 1, 2]);
+    // A narrow dtype is rounded once, from the exact sum: int8 wraps, int4 saturates.
+    assert.deepEqual((await compute([[[100, 100, -100], [3], "int8"]], (ops, v) => ops.cumulativeSum(v, 0))).values, [100, -56, 100]);
+    assert.deepEqual((await compute([[[7, 7, -7], [3], "int4"]], (ops, v) => ops.cumulativeSum(v, 0))).values, [7, 7, 7]);
+    assert.deepEqual((await compute([[[], [2, 0]]], (ops, v) => ops.cumulativeSum(v, 1))).values, []);
+});
+
 test("softmax, logSoftmax and sigmoid, also for extreme values", async () => {
     const x = [[1, 2, 3, 1000, 0, -1000], [2, 3]];
     const exps = [Math.exp(1), Math.exp(2), Math.exp(3)];
@@ -785,6 +900,25 @@ test("randomUniform: the stream of a Random with the step in the counter, in [0,
     const draws = ops.randomUniform(ops.input("step", [], "uint32"), [...x.shape]);
     const [result] = await evaluate(graph, [draws], { "feeds": { "x": [[1, 2, 3, 4, 5, 6], [3, 2]], "step": [[0], [], "uint32"] } });
     assert.deepEqual(result.shape, [3, 2]);
+});
+
+test("randomNormal: Box–Muller of two uniform draws, of mean 0 and deviation 1, from a seed", async () => {
+    const draw = async (step, shape, seed, stream) => (await compute([[[step], [], "uint32"]], (ops, s) => ops.randomNormal(s, shape, seed, stream))).values;
+    const uniform = async (stream) => (await compute([[[3], [], "uint32"]], (ops, s) => ops.randomUniform(s, [50], 9, stream))).values;
+    const [radius, angle] = [await uniform("noise/radius"), await uniform("noise/angle")];
+    const expected = radius.map((u, i) => Math.fround(Math.fround(Math.sqrt(Math.fround(Math.fround(Math.log1p(-u)) * -2))) * Math.fround(Math.cos(Math.fround(angle[i] * Math.fround(2 * Math.PI))))));
+    assert.deepEqual(await draw(3, [50], 9, "noise"), expected);
+    assert.deepEqual(await draw(3, [5, 10], 9, "noise"), expected);
+    const first = await draw(4, [1000], 9, "noise");
+    for (const other of [await draw(5, [1000], 9, "noise"), await draw(4, [1000], 10, "noise"), await draw(4, [1000], 9, "other")]) {
+        assert.ok(other.filter((value, index) => value === first[index]).length < 5);
+    }
+    const many = await draw(1, [20000], 0, "");
+    const mean = many.reduce((sum, value) => sum + value, 0) / many.length;
+    const deviation = Math.sqrt(many.reduce((sum, value) => sum + (value - mean) ** 2, 0) / many.length);
+    assert.ok(Math.abs(mean) < 0.03 && Math.abs(deviation - 1) < 0.03, `mean ${mean}, deviation ${deviation}`);
+    assert.ok(many.every(Number.isFinite));
+    assert.ok(Math.abs(many.filter((value) => Math.abs(value) < 1).length / many.length - 0.6827) < 0.01);
 });
 
 test("variance, normalize and normalizeGrad: the values of their decompositions", async () => {

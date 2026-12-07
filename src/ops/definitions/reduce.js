@@ -1,6 +1,7 @@
-// Ops that combine the elements along some axes into one.
+// Ops that combine the elements along some axes into one, and argMax, the index of the largest
+// along one axis. The other reductions are composite (composite/reduce.js).
 
-import { normalizeAxes } from "../../core/graph/shape.js";
+import { normalizeAxes, normalizeAxis } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { arithmetic, expandReduced, real, reducedCount } from "./rules.js";
 
@@ -60,4 +61,19 @@ defineOp({
     // (reduceMaxGrad, a composite op that a kernel computes in one pass over x: under max pooling,
     // x is all of a layer's images).
     "grad": (ops, [x], [y], [g], nodeAttrs) => [ops.reduceMaxGrad(x, y, g, nodeAttrs.axes, nodeAttrs.keepDims)]
+});
+
+/**
+ * The index of the largest element along `axis` (default the last), as int32: the first of those
+ * that tie, as numbers (so -0 and +0 tie), and the first NaN if there is one, which reduceMax
+ * finds the largest too. Of an axis of size 0, 0. No gradient flows through an index.
+ */
+defineOp({
+    "name": "argMax",
+    "inputs": ["x"],
+    "attrs": { "axis": { "type": "int", "default": -1 }, "keepDims": { "type": "bool", "default": false } },
+    "args": ["axis", "keepDims"],
+    "shape": ([x], { axis, keepDims }) => reducedShape([x], { "axes": [normalizeAxis(axis, x.length)], keepDims }),
+    "dtype": () => "int32",
+    "grad": () => [null]
 });

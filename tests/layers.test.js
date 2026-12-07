@@ -306,6 +306,24 @@ test("a layer of the user's own draws random numbers of its own from the context
     assert.throws(() => fails((context) => context.randomUniform([2], 3)), /randomUniform\(\) options must be an object/);
     assert.throws(() => fails((context) => context.randomUniform([2], { "seed": 0.5 })), /"seed" of randomUniform\(\) must be an integer/);
     assert.throws(() => fails((context) => context.randomUniform([-2])), /Invalid dimension -2/);
+    assert.throws(() => fails((context) => context.randomNormal([2], null)), /randomNormal\(\) options must be an object/);
+    assert.throws(() => fails((context) => context.randomNormal([2], { "seed": -1 })), /"seed" of randomNormal\(\) must be an integer/);
+});
+
+test("a layer draws normal random numbers from the context, as the op randomNormal of its own stream", () => {
+    class Normal extends gw.layers.Layer {
+        call([x], ops, context) {
+            // A uniform draw, then a normal one: streams random0 and random1 of the layer.
+            return ops.add(ops.mul(x, context.randomUniform(x.shape)), context.randomNormal([...x.shape], { "seed": 4 }));
+        }
+    }
+    const values = new Array(2000).fill(0);
+    const result = passes([1000], [new Normal({ "name": "noisy" })], values, [2, 1000]);
+    const mean = result.training.reduce((sum, value) => sum + value, 0) / values.length;
+    const deviation = Math.sqrt(result.training.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+    assert.ok(Math.abs(mean) < 0.08 && Math.abs(deviation - 1) < 0.08, `mean ${mean}, deviation ${deviation}`);
+    assert.deepEqual(passes([1000], [new Normal({ "name": "noisy" })], values, [2, 1000]).training, result.training);
+    assert.notDeepEqual(passes([1000], [new Normal({ "name": "noisy" })], values, [2, 1000], { "step": 1 }).training, result.training);
 });
 
 test("the new initializers: Ones, and RandomUniform within its range", () => {

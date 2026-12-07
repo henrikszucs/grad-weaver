@@ -18,3 +18,5 @@ import "./attention-grad.js";
 import "./arrange.js";
 import "./pad.js";
 import "./one-hot.js";
+import "./reduce.js";
+import "./random.js";

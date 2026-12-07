@@ -259,6 +259,24 @@ test("picking along an axis, padding and rearranging compile to the interpreter'
     }
 });
 
+test("argMax, cumulativeSum, the reductions made of reduceMax and normal random numbers compile to the interpreter's results, bit for bit, for every dtype", () => {
+    const random = new Random(10, "scans");
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(8) === 0 ? [NaN, -0, 0, Infinity, -Infinity][random.below(5)] : Math.round(random.normal() * 4)));
+    for (const dtype of ["float32", "float64", "int32", "uint32", "int8", "uint8", "fp8_e4m3", "bool", "int4"]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 3, 4], dtype);
+        const fetches = [
+            ops.argMax(x), ops.argMax(x, 1, true), ops.argMax(x, 0), ops.argMin(x, 2), ops.argMin(x, 0, true),
+            ops.reduceMin(x, [2]), ops.reduceMin(x, [0, 1], true), ops.logSumExp(x, [2]), ops.logSumExp(x, [0], true),
+            ops.reduceAny(x, [1]), ops.reduceAll(x, [2]), ops.reduceAll(x),
+            ...[[false, false], [true, false], [false, true], [true, true]].map(([exclusive, reverse]) => ops.cumulativeSum(x, 2, exclusive, reverse)),
+            ops.cumulativeSum(x, 0, true), ops.cumulativeSum(x, 1, false, true),
+            ops.randomNormal(ops.input("step", [], "uint32"), [BATCH, 5], 3, "scans")
+        ];
+        runBoth(graph, { fetches }, { "x": [numbers(24), [2, 3, 4], dtype], "step": [[7], [], "uint32"] });
+    }
+});
+
 // --- Composite ops ----------------------------------------------------------------------------
 
 test("the math ops, comparisons and logical ops run as generated code, bit for bit as the interpreter, for every dtype", () => {

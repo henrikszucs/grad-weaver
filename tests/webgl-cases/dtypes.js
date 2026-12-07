@@ -215,6 +215,36 @@ add("indexSelect, indexAdd and the ops made of them over dtypes and bad indices;
     same(kernels, [`${backend}.indexSelect.direct`, backend === "webgl2" ? "webgl2.indexAdd.direct" : "js.indexAdd.reference", `${backend}.indexAdd.direct`].sort(), "where they run");
 });
 
+add("argMax, cumulativeSum and the reductions made of reduceMax over dtypes, with ties; argMax's int32 on the host of \"webgl\"", async ({ device, backend }) => {
+    const random = new Random(13, "webgl scans");
+    // NaN and infinities where GLSL sees bits.
+    const special = backend === "webgl2" ? [NaN, -0, 0, Infinity, -Infinity] : [-0, 0];
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(6) === 0 ? special[random.below(special.length)] : Math.round(random.normal() * 3)));
+    for (const dtype of ["float32", "int32", "uint8", "int8", "float16", "fp8_e4m3", "bool", "int4"]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 3, 4], dtype);
+        // A GPU need not keep NaN and infinities through arithmetic (WGSL may assume there are none),
+        // as for reduceSum: sums and exp see finite values, the ops that test bits all of them.
+        const finite = ops.select(ops.isFinite(x), x, ops.constant(0, [], dtype));
+        const fetches = [
+            ops.argMax(x), ops.argMax(x, 1, true), ops.argMin(x, 2), ops.argMin(x, 0),
+            ops.reduceMin(x, [2]), ops.reduceAny(x, [2]), ops.reduceAll(x, [1]), ops.logSumExp(finite, [2]),
+            ...[[false, false], [true, false], [false, true], [true, true]].map(([exclusive, reverse]) => ops.cumulativeSum(finite, 2, exclusive, reverse)),
+            ops.cumulativeSum(finite, 1)
+        ];
+        await compare(device, graph, { fetches }, { "x": [numbers(24), [2, 3, 4], dtype] }, { "tolerance": stepOf, backend });
+    }
+    // Long rows of whole numbers, whose sums float32 holds exactly; normal numbers from their draws.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3, 300]);
+    const fetches = [ops.argMax(x), ops.cumulativeSum(x, 2, true), ops.randomNormal(ops.input("step", [], "uint32"), [BATCH, 500], 7, "webgl")];
+    const feeds = { "x": [Array.from({ "length": 1800 }, () => Math.round(random.normal() * 3)), [2, 3, 300]], "step": [[5], [], "uint32"] };
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5, backend });
+    const kernels = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.map((node) => node.kernel);
+    const expected = [backend === "webgl2" ? "webgl2.argMax.direct" : "js.argMax.reference", `${backend}.cumulativeSum.direct`];
+    check(expected.every((name) => kernels.includes(name)), `where they run: ${kernels.join(", ")}`);
+});
+
 add("random numbers are bit for bit the host's, for any step, seed and stream; on the device of \"webgl2\"", async ({ device, backend }) => {
     for (const [step, seed, stream] of [[0, 0, ""], [1, 7, "drop"], [2 ** 32 - 1, 2 ** 32 - 1, "/layer#12:random3"]]) {
         const { graph, ops } = newGraph();

@@ -17,4 +17,5 @@ export { matmulShader, productSum, reduceShader } from "./products.js";
 export { matmulPackedPasses, matmulPackedPays } from "./products-packed.js";
 export { blockedProductPays, matmulBlockedPasses } from "./products-blocked.js";
 export { reduceSplitPasses, reduceSplitPays } from "./reduce-split.js";
+export { argMaxShader, cumulativeSumShader } from "./scan.js";
 export { broadcastShader, concatShader, sliceShader, transposeShader } from "./shape.js";

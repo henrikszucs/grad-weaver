@@ -61,7 +61,8 @@ const sum = new Sum().connect(hidden, scaled);</code></pre>
 <p>
     <code>context.training</code> is true while the training pass is built.
     <code>context.randomUniform(shape, { seed })</code> draws random numbers while training, as
-    Dropout does: the same ones on every backend.
+    Dropout does: the same ones on every backend. <code>context.randomNormal(shape, { seed })</code>
+    draws normally distributed ones the same way, as GaussianNoise does.
 </p>
 
 <h2 class="h6" id="losses-metrics">Losses and metrics</h2>

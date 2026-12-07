@@ -7,6 +7,36 @@ import { formatShape } from "../../core/graph/shape.js";
 import { requireSeed } from "../../core/random.js";
 import { defineOp } from "../registry.js";
 
+// The attributes of an op that draws numbers (randomUniform, and randomNormal, which is made of
+// it: composite/random.js), and its rules: the step is a uint32 scalar, the result float32.
+export const RANDOM_ATTRS = {
+    "shape": { "type": "shape" },
+    "seed": { "type": "int", "default": 0 },
+    "stream": { "type": "string", "default": "" }
+};
+
+export function randomShape(op) {
+    return ([step], { shape, seed }) => {
+        if (step.length !== 0) {
+            throw new RangeError(`${op} takes the step as a scalar, but got shape ${formatShape(step)}.`);
+        }
+        requireSeed(seed, `The seed of ${op}`);
+        if (batchCount(shape) > 1) {
+            throw new RangeError(`${op}: shape ${formatShape(shape)} has more than one batch dimension.`);
+        }
+        return shape;
+    };
+}
+
+export function randomDType(op) {
+    return ([step]) => {
+        if (step !== "uint32") {
+            throw new TypeError(`${op} takes the step as uint32, not ${step}.`);
+        }
+        return "float32";
+    };
+}
+
 /**
  * Numbers uniform in [0, 1) as float32, of `shape` (which may hold the batch dimension). Each
  * is a multiple of 2^-24: the top 24 bits of a Philox4x32-10 word, which float32 holds exactly.
@@ -19,28 +49,10 @@ import { defineOp } from "../registry.js";
 defineOp({
     "name": "randomUniform",
     "inputs": ["step"],
-    "attrs": {
-        "shape": { "type": "shape" },
-        "seed": { "type": "int", "default": 0 },
-        "stream": { "type": "string", "default": "" }
-    },
+    "attrs": RANDOM_ATTRS,
     "args": ["shape", "seed", "stream"],
-    "shape": ([step], { shape, seed }) => {
-        if (step.length !== 0) {
-            throw new RangeError(`randomUniform takes the step as a scalar, but got shape ${formatShape(step)}.`);
-        }
-        requireSeed(seed, "The seed of randomUniform");
-        if (batchCount(shape) > 1) {
-            throw new RangeError(`randomUniform: shape ${formatShape(shape)} has more than one batch dimension.`);
-        }
-        return shape;
-    },
-    "dtype": ([step]) => {
-        if (step !== "uint32") {
-            throw new TypeError(`randomUniform takes the step as uint32, not ${step}.`);
-        }
-        return "float32";
-    },
+    "shape": randomShape("randomUniform"),
+    "dtype": randomDType("randomUniform"),
     // Nothing flows back into a step counter.
     "grad": () => [null]
 });

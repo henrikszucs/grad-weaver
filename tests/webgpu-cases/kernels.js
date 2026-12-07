@@ -540,6 +540,39 @@ add("picking along an axis and the ops made of it: indexSelect, indexAdd, flip, 
     check(["webgpu.indexSelect.direct", "webgpu.indexAdd.direct"].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
 });
 
+add("argMax, cumulativeSum, the reductions made of reduceMax and normal random numbers, over dtypes, with NaN, -0, infinities and ties", async ({ device, plain }) => {
+    const random = new Random(12, "scans");
+    const special = [NaN, -0, 0, Infinity, -Infinity];
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(6) === 0 ? special[random.below(5)] : Math.round(random.normal() * 3)));
+    for (const target of [device, plain]) {
+        for (const dtype of ["float32", "int32", "uint32", "uint8", "int8", "float16", "fp8_e4m3", "bool", "int4"]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, 3, 4], dtype);
+            // A GPU need not keep NaN and infinities through arithmetic (WGSL may assume there are none),
+            // as for reduceSum: sums and exp see finite values, the ops that test bits all of them.
+            const finite = ops.select(ops.isFinite(x), x, ops.constant(0, [], dtype));
+            const fetches = [
+                ops.argMax(x), ops.argMax(x, 1, true), ops.argMin(x, 2), ops.argMin(x, 0),
+                ops.reduceMin(x, [2]), ops.reduceAny(x, [2]), ops.reduceAll(x, [1]), ops.logSumExp(finite, [2]),
+                ...[[false, false], [true, false], [false, true], [true, true]].map(([exclusive, reverse]) => ops.cumulativeSum(finite, 2, exclusive, reverse)),
+                ops.cumulativeSum(finite, 1)
+            ];
+            await compare(target, graph, { fetches }, { "x": [numbers(24), [2, 3, 4], dtype] }, { "tolerance": stepOf });
+        }
+    }
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3, 400]);
+    const step = ops.input("step", [], "uint32");
+    const fetches = [ops.argMax(x), ops.cumulativeSum(ops.select(ops.isNaN(x), ops.constant(0, []), x), 2, true), ops.randomNormal(step, [BATCH, 1000], 7, "gpu")];
+    // Long rows of whole numbers, whose sums float32 holds exactly, and one NaN, which argMax finds
+    // and the sums do not see.
+    const whole = Array.from({ "length": 2400 }, (_, i) => (i === 1500 ? NaN : Math.round(random.normal() * 3)));
+    const feeds = { "x": [whole, [2, 3, 400]], "step": [[5], [], "uint32"] };
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5 });
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+    check(["webgpu.argMax.rows", "webgpu.cumulativeSum.rows", "webgpu.randomUniform.philox"].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
+});
+
 add("random numbers on the GPU are bit for bit the host's, for any step, seed and stream", async ({ device }) => {
     for (const [step, seed, stream] of [[0, 0, ""], [1, 7, "drop"], [2 ** 32 - 1, 2 ** 32 - 1, "/layer#12:random3"]]) {
         const { graph, ops } = newGraph();

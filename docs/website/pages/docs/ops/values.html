@@ -51,6 +51,7 @@
         <thead><tr><th>Op</th><th>What it does</th></tr></thead>
         <tbody>
             <tr><td><code>randomUniform(step, shape, seed, stream)</code></td><td>Random numbers from 0 up to 1 (never 1), the same on every backend; a layer uses <code>context.randomUniform()</code><div class="backends"><span class="backend host">webgl · host</span></div></td></tr>
+            <tr><td><code>randomNormal(step, shape, seed, stream)</code> <span class="op-kind">composite</span></td><td>Normally distributed random numbers, of mean 0 and spread 1, made of two draws of uniform ones; a layer uses <code>context.randomNormal()</code><div class="backends"><span class="backend host">webgl · host for its uniform numbers</span></div></td></tr>
         </tbody>
     </table>
 </div>

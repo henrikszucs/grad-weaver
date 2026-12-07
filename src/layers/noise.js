@@ -1,20 +1,11 @@
 // The noise layers, which change values only while the model trains: GaussianNoise (adds normal
 // noise), GaussianDropout (multiplies by normal noise around 1) and AlphaDropout (dropout that
-// keeps the mean and variance of SELU's outputs). Their draws come from the randomUniform op,
-// so every backend draws the same numbers.
+// keeps the mean and variance of SELU's outputs). Their draws come from the randomNormal and
+// randomUniform ops, so every backend draws the same numbers.
 
 import { requireSeed } from "../core/random.js";
 import { requireFloats, requireRate } from "./dropout.js";
 import { Layer } from "./layer.js";
-
-/**
- * Normally distributed numbers (mean 0, variance 1) of `shape`, from two draws of uniform ones
- * (Box–Muller): sqrt(−2 log(1 − u)) · cos(2π v). 1 − u is above 0, so the log is finite.
- */
-function normalDraws(ops, context, shape, seed) {
-    const radius = ops.sqrt(ops.mul(ops.log(ops.sub(1, context.randomUniform(shape, { seed }))), -2));
-    return ops.mul(radius, ops.cos(ops.mul(context.randomUniform(shape, { seed }), 2 * Math.PI)));
-}
 
 // A result in x's dtype: a packed float is calculated in float32.
 const inDType = (ops, x, value) => (value.dtype === x.dtype ? value : ops.cast(value, x.dtype));
@@ -46,7 +37,7 @@ export class GaussianNoise extends Layer {
             return x;
         }
         requireFloats(this, x, "adds noise to");
-        return inDType(ops, x, ops.add(x, ops.mul(normalDraws(ops, context, x.shape, this.seed), this.stddev)));
+        return inDType(ops, x, ops.add(x, ops.mul(context.randomNormal(x.shape, { "seed": this.seed }), this.stddev)));
     }
 }
 
@@ -78,7 +69,7 @@ export class GaussianDropout extends Layer {
         }
         requireFloats(this, x, "multiplies noise into");
         const deviation = Math.sqrt(this.rate / (1 - this.rate));
-        const noise = ops.add(ops.mul(normalDraws(ops, context, x.shape, this.seed), deviation), 1);
+        const noise = ops.add(ops.mul(context.randomNormal(x.shape, { "seed": this.seed }), deviation), 1);
         return inDType(ops, x, ops.mul(x, noise));
     }
 }
