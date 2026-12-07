@@ -5,7 +5,7 @@ export { Activation, ELU, LeakyReLU, PReLU, ReLU, Softmax } from "./activation.j
 export { Add } from "./add.js";
 export { AdditiveAttention, Attention, GroupQueryAttention, MultiHeadAttention } from "./attention/index.js";
 export { Concatenate } from "./concatenate.js";
-export { Conv2D } from "./conv.js";
+export { Conv1D, Conv1DTranspose, Conv2D, Conv2DTranspose, DepthwiseConv1D, DepthwiseConv2D, SeparableConv1D, SeparableConv2D } from "./conv/index.js";
 export { Dense, Flatten, Input } from "./core.js";
 export { Dropout, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D } from "./dropout.js";
 export { Embedding, PositionEmbedding } from "./embedding.js";

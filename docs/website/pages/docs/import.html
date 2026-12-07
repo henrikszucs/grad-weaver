@@ -20,7 +20,7 @@
 <p>
     Build the same model in GradWeaver, then give each layer its trained weights through an
     initializer of your own, which returns the values instead of random ones.
-    <code>Dense</code>, <code>Conv2D</code>, <code>Embedding</code>,
+    <code>Dense</code>, the convolution layers, <code>Embedding</code>,
     <code>PositionEmbedding</code> and <code>PReLU</code> take one for each of their weights. The
     normalization layers take none, so their weights cannot come over this way.
 </p>
@@ -32,7 +32,9 @@
 <p>GradWeaver's layouts:</p>
 <ul>
     <li>A <code>Dense</code> kernel is <code>[inputs, units]</code>, and its bias <code>[units]</code>.</li>
-    <li>A <code>Conv2D</code> kernel is <code>[height, width, in, out]</code>; with <code>groups</code>, <code>in</code> is the channels of one group.</li>
+    <li>A <code>Conv2D</code> kernel is <code>[height, width, in, out]</code>; with <code>groups</code>, <code>in</code> is the channels of one group. A <code>Conv1D</code> kernel is <code>[size, in, out]</code>.</li>
+    <li>A transposed one's (<code>Conv2DTranspose</code>) is <code>[height, width, out, in]</code>.</li>
+    <li>A depthwise one's (<code>DepthwiseConv2D</code>, and a separable one's <code>depthwiseKernel</code>) is <code>[height, width, 1, channels × depthMultiplier]</code>: result channel <code>c × depthMultiplier + m</code> is input channel <code>c</code>'s <code>m</code>-th.</li>
     <li>Images are channels last: <code>[batch, height, width, channels]</code>.</li>
 </ul>
 <p>Here, a PyTorch <code>nn.Linear(784, 128)</code> becomes a <code>Dense</code> layer:</p>

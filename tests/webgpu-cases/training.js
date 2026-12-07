@@ -1,6 +1,6 @@
 // GPU cases: models that train on the GPU as on the CPU (convolutional networks, classifiers,
 // the reshaping, merging, activation, normalization and noise layers and TimeDistributed, the
-// recurrent layers, Transformers and the attention variants, the README model, layers of narrow
+// convolution layers of one and two axes, the recurrent layers, Transformers and the attention variants, the README model, layers of narrow
 // dtypes and the diagnostics of what of them runs widened or on the host), saving and loading them, and how training uses the GPU: loading
 // the next batch while a step runs, steps that follow each other, and removing the resource
 // during fit().
@@ -293,6 +293,56 @@ add("the recurrent layers train on the GPU as on the CPU", async () => {
             "resources": [resource]
         });
         const dataset = new gw.data.Dataset(async (sample) => ({ "x": new Tensor(sample.steps, [6]), "y": new Tensor(sample.label, [2]) }), { "batch": 12 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 3 });
+        return { model, history };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-3, `loss of epoch ${index}`);
+    });
+    const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
+    const hosted = trained.model.plan().nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel));
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
+// The convolution layers of one and two axes, on 36 numbers seen as a sequence of 12 steps of 3
+// and as an image of 6 x 6: causal, depthwise, separable, grouped and transposed.
+add("the convolution layers of one and two axes train on the GPU as on the CPU", async () => {
+    const random = new Random(16, "convolutions");
+    const samples = Array.from({ "length": 48 }, () => {
+        const x = Array.from({ "length": 36 }, () => random.normal());
+        return { x, "label": x.reduce((sum, value) => sum + value, 0) > 0 ? [1, 0] : [0, 1] };
+    });
+    const train = async (resource) => {
+        const L = gw.layers;
+        const input = new L.Input({ "shape": [36] });
+        let x = new L.Reshape({ "targetShape": [12, 3] }).connect(input);
+        x = new L.Conv1D({ "filters": 4, "kernelSize": 3, "padding": "causal", "dilationRate": 2, "activation": "relu" }).connect(x);
+        x = new L.DepthwiseConv1D({ "kernelSize": 3, "padding": "same", "depthMultiplier": 2 }).connect(x);
+        x = new L.SeparableConv1D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": "same", "activation": "relu" }).connect(x);
+        x = new L.Conv1DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": "same" }).connect(x);
+        let y = new L.Reshape({ "targetShape": [6, 6, 1] }).connect(input);
+        y = new L.DepthwiseConv2D({ "kernelSize": 3, "strides": 2, "padding": "same", "depthMultiplier": 4, "activation": "relu" }).connect(y);
+        y = new L.SeparableConv2D({ "filters": 4, "kernelSize": 3, "padding": "same" }).connect(y);
+        y = new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "groups": 2, "activation": "relu" }).connect(y);
+        y = new L.Conv2DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": "same", "outputPadding": 1 }).connect(y);
+        const joined = new L.Concatenate().connect(new L.Flatten().connect(x), new L.Flatten().connect(y));
+        const model = await gw.model.create({
+            "inputs": [input],
+            "outputs": [new L.Dense({ "units": 2 }).connect(joined)],
+            "losses": [new gw.losses.SoftmaxCrossEntropy()],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async (sample) => ({ "x": new Tensor(sample.x, [36]), "y": new Tensor(sample.label, [2]) }), { "batch": 12 });
         dataset.add(...samples);
         const history = await model.fit(dataset, { "epochs": 3 });
         return { model, history };

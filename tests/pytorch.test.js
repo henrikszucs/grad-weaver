@@ -557,6 +557,25 @@ test("in PyTorch: dilated, grouped and padded convolutions, and their transposes
     await model.dispose();
 });
 
+test("in PyTorch: the 1-D, transposed, depthwise and separable convolution layers", { skip }, async () => {
+    const L = gw.layers;
+    const sequence = new Input({ "shape": [9, 4] });
+    let x = new L.Conv1D({ "filters": 6, "kernelSize": 3, "padding": "causal", "dilationRate": 2, "activation": "relu" }).connect(sequence);
+    x = new L.DepthwiseConv1D({ "kernelSize": 2, "padding": "same", "depthMultiplier": 2 }).connect(x);
+    x = new L.SeparableConv1D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": "same", "activation": "relu" }).connect(x);
+    const steps = new L.Conv1DTranspose({ "filters": 3, "kernelSize": 3, "strides": 2, "outputPadding": 1 }).connect(x);
+    const image = new Input({ "shape": [7, 6, 3] });
+    let y = new L.DepthwiseConv2D({ "kernelSize": 3, "strides": 2, "padding": "same", "depthMultiplier": 2, "activation": "relu" }).connect(image);
+    y = new L.SeparableConv2D({ "filters": 4, "kernelSize": [3, 2], "padding": "same", "dilationRate": [2, 1] }).connect(y);
+    const pixels = new L.Conv2DTranspose({ "filters": 2, "kernelSize": [3, 4], "strides": 2, "padding": "same", "outputPadding": [0, 1] }).connect(y);
+    const model = await create([sequence, image], [steps, pixels]);
+    // [9] -> [5] (strides 2) -> [12] ((5 - 1) * 2 + 3 + 1); [7, 6] -> [4, 3] -> [7, 5] (Keras's
+    // "same" with output padding: (4 - 1) * 2 + 3 % 2 + 0 by (3 - 1) * 2 + 4 % 2 + 1).
+    await trainBriefly(model, [[9, 4], [7, 6, 3]], [[12, 3], [7, 5, 2]]);
+    await agrees(model, [[numbers(2 * 9 * 4, 12), [2, 9, 4]], [numbers(2 * 7 * 6 * 3, 13), [2, 7, 6, 3]]], { "tolerance": 1e-4 });
+    await model.dispose();
+});
+
 test("in PyTorch: a shared layer reads one set of weights", { skip }, async () => {
     const input = new Input({ "shape": [5] });
     const shared = new Dense({ "units": 5, "activation": "tanh", "name": "shared" });

@@ -116,6 +116,42 @@ test("convolutions on several threads are bit for bit the interpreter's: borders
     }
 });
 
+test("depthwise and grouped convolutions on several threads are bit for bit the interpreter's", () => {
+    // [batch, height, width, kernel height and width, in and out channels, strides, padding,
+    // dilations, groups, pads]: depthwise of one output a channel, and of two (wider than a block
+    // of the kernel gradient's units); groups of 4 channels, dilated and padded.
+    for (const dtype of ["float32", "float64"]) {
+        for (const [batch, height, width, kernelHeight, kernelWidth, inChannels, outChannels, ...settings] of [
+            [8, 32, 32, 3, 3, 64, 64, [1, 1], "same", [1, 1], 64, null],
+            [8, 33, 30, 3, 3, 32, 64, [2, 2], "same", [1, 1], 32, null],
+            [4, 24, 24, 3, 3, 16, 32, [1, 1], "valid", [2, 2], 4, [1, 0, 2, 1]]
+        ]) {
+            const { graph, ops } = newGraph();
+            const groups = settings[3];
+            const xShape = [batch, height, width, inChannels];
+            const kernelShape = [kernelHeight, kernelWidth, inChannels / groups, outChannels];
+            const x = ops.input("x", xShape, dtype);
+            const kernel = ops.input("kernel", kernelShape, dtype);
+            const result = ops.conv2d(x, kernel, ...settings);
+            // Every op below has more work than threads take.
+            assert.ok(sizeOf(result.shape) * kernelHeight * kernelWidth * (inChannels / groups) >= THREAD_WORK);
+            const gradient = ops.input("gradient", result.shape, dtype);
+            const fetches = [
+                result,
+                ops.relu(ops.add(ops.conv2d(x, kernel, ...settings), ops.input("bias", [outChannels], dtype))),
+                ops.conv2dTranspose(gradient, kernel, [height, width], ...settings),
+                ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], ...settings)
+            ];
+            runBoth(graph, fetches, {
+                "x": [numbers(sizeOf(xShape)), xShape, dtype],
+                "kernel": [numbers(sizeOf(kernelShape)), kernelShape, dtype],
+                "bias": [numbers(outChannels), [outChannels], dtype],
+                "gradient": [numbers(sizeOf(result.shape)), result.shape, dtype]
+            });
+        }
+    }
+});
+
 test("a model trains the same on one thread and on four", async () => {
     const samples = Array.from({ "length": 64 }, () => ({
         "x": Array.from({ "length": 16 * 16 * 3 }, () => random.normal()),

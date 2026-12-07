@@ -3,18 +3,18 @@
 // device's threads where it has several (threads/); for dtypes that wrap at 32 bits, a row of
 // channels at a time, wrapping as they go (Math.imul). Each result element gets its additions in
 // the order and precision of the reference kernel, so the results are bit for bit the same.
-// A convolution of several groups runs the reference's loop (grouped()).
+// A convolution of several groups, a depthwise one above all, runs the loops of conv-groups.js.
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import "../../../ops/definitions/index.js";
-import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { sizeOf } from "../../../core/graph/shape.js";
 import { registerKernel } from "../../kernels.js";
 import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
-import { epilogueOf, put } from "./blocks.js";
+import { epilogueOf } from "./blocks.js";
 import { convolveBlocks, transposeBlocks } from "./conv-blocks.js";
+import { runGroups } from "./conv-groups.js";
 import { kernelGradientBlocks, kernelGradientUnits } from "./kernel-gradient.js";
 
 // The work of the convolutions that the device's threads share. conv2d and conv2dBias: { x,
@@ -162,20 +162,6 @@ function kernelGradientRows(x, gradient, output, attrs) {
     return output.data;
 }
 
-// A convolution of several groups: the reference kernel's loop; for conv2dBias, conv2d's, then
-// the bias added and the activation applied as put() stores them.
-function grouped(op, inputs, output, attrs) {
-    const result = getReferenceKernel(op === "conv2dBias" ? "conv2d" : op)(inputs.slice(0, 2), attrs, output);
-    if (op === "conv2dBias") {
-        const epilogue = epilogueOf({ "epilogue": { "bias": inputs[2].data, "dtype": output.dtype, "relu": attrs.activation === "relu" } });
-        const channels = output.shape[3];
-        for (let index = 0; index < result.length; index++) {
-            put(result, index, index % channels, result[index], epilogue);
-        }
-    }
-    return result;
-}
-
 // A kernel of a convolution: run(inputs, output, attrs, wrapped, device) for one group.
 function convolutionKernel(op, name, run, dtypes = undefined) {
     registerKernel({
@@ -186,7 +172,7 @@ function convolutionKernel(op, name, run, dtypes = undefined) {
         "cost": () => 0.25,
         "create": (node, device) => {
             const wrapped = wrapsAt32Bits(node.output.dtype);
-            return { "run": (inputs, output) => (node.attrs.groups > 1 ? grouped(op, inputs, output, node.attrs) : run(inputs, output, node.attrs, wrapped, device)) };
+            return { "run": (inputs, output) => (node.attrs.groups > 1 ? runGroups(op, inputs, output, node.attrs, wrapped, device) : run(inputs, output, node.attrs, wrapped, device)) };
         }
     });
 }

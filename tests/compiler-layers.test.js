@@ -1,6 +1,6 @@
 // The layers of reshaping, merging, activation, normalization, noise, TimeDistributed, the
-// recurrent layers and the attention variants in whole models compiled for the CPU backend: they
-// train exactly like the interpreter, random draws included.
+// convolution layers, the recurrent layers and the attention variants in whole models compiled
+// for the CPU backend: they train exactly like the interpreter, random draws included.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -92,6 +92,22 @@ test("TimeDistributed of a Conv2D over frames trains exactly like the interprete
     const frames = new L.TimeDistributed({ "layer": new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }) }).connect(video);
     const pooled = new L.TimeDistributed({ "layer": new L.GlobalAveragePooling2D() }).connect(new L.TimeDistributed({ "layer": new L.SpatialDropout2D({ "rate": 0.25 }) }).connect(frames));
     trainsExactly([video], [new L.TimeDistributed({ "layer": new L.Dense({ "units": 2 }) }).connect(pooled)], 23);
+});
+
+test("the convolution layers of one and two axes train exactly like the interpreter", () => {
+    // Sequences: causal, depthwise, separable with strides, and back to their length transposed.
+    const sequence = new L.Input({ "shape": [8, 3] });
+    let x = new L.Conv1D({ "filters": 4, "kernelSize": 3, "padding": "causal", "dilationRate": 2, "activation": "relu" }).connect(sequence);
+    x = new L.DepthwiseConv1D({ "kernelSize": 3, "padding": "same", "depthMultiplier": 2 }).connect(x);
+    x = new L.SeparableConv1D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": "same", "activation": "relu" }).connect(x);
+    const steps = new L.Conv1DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": "same" }).connect(x);
+    // Images: depthwise with strides, separable, grouped, and the size again transposed.
+    const image = new L.Input({ "shape": [6, 6, 4] });
+    let y = new L.DepthwiseConv2D({ "kernelSize": 3, "strides": 2, "padding": "same", "depthMultiplier": 2, "activation": "relu" }).connect(image);
+    y = new L.SeparableConv2D({ "filters": 4, "kernelSize": [3, 2], "padding": "same", "dilationRate": [2, 1] }).connect(y);
+    y = new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "groups": 2, "activation": "relu" }).connect(y);
+    const pixels = new L.Conv2DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": "same", "outputPadding": 1 }).connect(y);
+    trainsExactly([sequence, image], [steps, pixels], 24);
 });
 
 test("the recurrent layers, both ways, with masks and Bidirectional, train exactly like the interpreter", () => {

@@ -76,7 +76,8 @@ src/
                            share), emit.js (the generated loops) with expressions.js (each element-wise
                            op's JavaScript: EXPRESSION); kernels/:
                            reference.js, reduce.js, matmul.js with blocks.js (the products' register
-                           blocks), conv.js with conv-blocks.js and kernel-gradient.js, softmax.js,
+                           blocks), conv.js with conv-blocks.js, kernel-gradient.js and conv-groups.js
+                           (the loops of several groups: depthwise), softmax.js,
                            normalize.js and max-grad.js with groups.js (walking a reduction's groups),
                            attention.js with attention-heads.js (a head's loops),
                            attention-bounds.js (the terms of ±0 its products leave out) and
@@ -139,13 +140,18 @@ src/
         pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
                            helpers.js (Python), names.js, dtypes.js, safetensors.js
     layers/                layer.js (Layer, buildInner); core.js, reshaping.js (Reshape, Permute,
-                           RepeatVector), conv.js, pooling.js, image.js, activation.js (Activation, ReLU,
-                           LeakyReLU, PReLU, ELU, Softmax), dropout.js (with SpatialDropout1D/2D/3D),
+                           RepeatVector), pooling.js, image.js (sizes, image and sequence checks),
+                           activation.js (Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax),
+                           dropout.js (with SpatialDropout1D/2D/3D),
                            noise.js (GaussianNoise, GaussianDropout, AlphaDropout), normalization.js,
                            group-normalization.js, norms.js (RMSNormalization, UnitNormalization),
                            embedding.js (with PositionEmbedding), concatenate.js, add.js, merging.js
                            (Subtract, Multiply, Average, Maximum, Minimum, Dot), mask.js (PaddingMask),
                            wrappers.js (TimeDistributed)
+        conv/              convolution.js (Convolution: options, 1-D as a row, the bias; requireCount),
+                           conv.js (Conv1D, Conv2D), transpose.js (Conv1DTranspose, Conv2DTranspose;
+                           transposedAxis: Keras's sizes), depthwise.js (DepthwiseConv1D/2D,
+                           SeparableConv1D/2D), index.js
         attention/         inputs.js (what the attention layers are connected to, their shared options),
                            heads.js (AttentionHeads: projections into heads, attend()), multi-head.js
                            (MultiHeadAttention), grouped.js (GroupQueryAttention), scored.js (Attention,

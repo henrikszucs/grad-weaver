@@ -1,8 +1,8 @@
 // The `layers` namespace: the base class that custom layers extend, with what wires layers into
 // a graph and what `call` receives; then the built-in layers and their options (input, flatten,
-// reshaping and dense; convolution and pooling; activation layers; dropout and noise;
-// normalization; embedding and the merging layers; and for sequences, positions, attention, its
-// padding mask and TimeDistributed).
+// reshaping and dense; convolution in one and two axes, transposed, depthwise and separable, and
+// pooling; activation layers; dropout and noise; normalization; embedding and the merging
+// layers; and for sequences, positions, attention, its padding mask and TimeDistributed).
 // It stays one block in one file, as every namespace does (see src/index.d.ts), hence its length.
 
 import { activations } from "./activations.js";
@@ -165,37 +165,68 @@ export namespace layers {
         constructor(options: DenseOptions);
     }
 
-    export interface Conv2DOptions extends LayerOptions {
+    /**
+     * What every convolution layer takes. `Size` is one number per spatial axis: [size] for the
+     * layers of sequences [batch, steps, channels] (1-D), [height, width] for those of images
+     * [batch, height, width, channels] (2-D). A 1-D layer is a conv2d of an image one row high.
+     */
+    export interface ConvolutionOptions<Size> extends LayerOptions {
+        /** A number for every axis, or one per axis. */
+        kernelSize: number | Size;
+        /** Default 1; a number, or one per axis. */
+        strides?: number | Size;
+        /**
+         * Default 1; a number, or one per axis: the step between two taps of the kernel, which
+         * then covers more of the input with as many weights (a dilated, or atrous, convolution).
+         */
+        dilationRate?: number | Size;
+        /** Default: none (linear). */
+        activation?: activations.Activation;
+        /** Default: Zeros. */
+        biasInitializer?: initializers.Initializer;
+        /** Default: true. */
+        useBias?: boolean;
+    }
+
+    /** The options of Conv1D and Conv2D. */
+    export interface ConvOptions<Size> extends ConvolutionOptions<Size> {
         /** The number of kernels, which is the number of channels of the result. */
         filters: number;
-        /** A number for both axes, or [height, width]. */
-        kernelSize: number | [number, number];
-        /** Default 1; a number, or [down, across]. */
-        strides?: number | [number, number];
-        /**
-         * "valid" (the default: the kernel stays inside the image, which shrinks) or "same"
-         * (zeros around the image keep its size).
-         */
-        padding?: "valid" | "same";
-        /**
-         * Default 1; a number, or [down, across]: the step between two taps of the kernel, which
-         * then covers more of the image with as many weights (a dilated, or atrous, convolution).
-         */
-        dilationRate?: number | [number, number];
         /**
          * Default 1. The input channels and the filters are split into this many groups, and
          * each filter looks at its own group's channels only: it must divide both. As many
          * groups as channels is a depthwise convolution.
          */
         groups?: number;
-        /** Default: none (linear). */
-        activation?: activations.Activation;
         /** Default: HeNormal. */
         kernelInitializer?: initializers.Initializer;
-        /** Default: Zeros. */
-        biasInitializer?: initializers.Initializer;
-        /** Default: true. */
-        useBias?: boolean;
+    }
+
+    export interface Conv1DOptions extends ConvOptions<[number]> {
+        /**
+         * "valid" (the default: the kernel stays inside the sequence, which shrinks), "same"
+         * (zeros around it keep its length, with strides of 1) or "causal" (all the zeros before
+         * the first step, (kernelSize - 1) · dilationRate of them, so that no step sees a later
+         * one, as in WaveNet).
+         */
+        padding?: "valid" | "same" | "causal";
+    }
+
+    /**
+     * A 1-D convolution over sequences [batch, steps, channels] (channels last): each of
+     * `filters` kernels looks at every channel of the steps it covers (of its group), and gives
+     * one channel of the result. Its kernel is [kernelSize, input channels / groups, filters].
+     */
+    export class Conv1D extends Layer {
+        constructor(options: Conv1DOptions);
+    }
+
+    export interface Conv2DOptions extends ConvOptions<[number, number]> {
+        /**
+         * "valid" (the default: the kernel stays inside the image, which shrinks) or "same"
+         * (zeros around the image keep its size, with strides of 1).
+         */
+        padding?: "valid" | "same";
     }
 
     /**
@@ -205,6 +236,105 @@ export namespace layers {
      */
     export class Conv2D extends Layer {
         constructor(options: Conv2DOptions);
+    }
+
+    /** The options of Conv1DTranspose and Conv2DTranspose. */
+    export interface ConvTransposeOptions<Size> extends ConvolutionOptions<Size> {
+        /** The number of channels of the result. */
+        filters: number;
+        /**
+         * "valid" (the default) or "same": the padding of the convolution whose transpose this
+         * is. With "valid", the result has (size - 1) · strides + max(kernel span, strides)
+         * positions; with "same", size · strides.
+         */
+        padding?: "valid" | "same";
+        /**
+         * Default: null. A number, or one per axis, each less than its stride: the positions the
+         * result has after the end, beyond the convolution's padding, which tells apart sizes
+         * that convolve to the same size of input. Given, the result has
+         * (size - 1) · strides + kernel span + outputPadding positions with "valid", and
+         * (size - 1) · strides + (kernel span modulo 2) + outputPadding with "same", as in Keras.
+         */
+        outputPadding?: number | Size | null;
+        /** Default: HeNormal. */
+        kernelInitializer?: initializers.Initializer;
+    }
+
+    /**
+     * A transposed 1-D convolution (a deconvolution) over sequences [batch, steps, channels],
+     * which makes them longer: each step spreads its channels over the steps the kernel covers,
+     * `strides` apart. It is the gradient of a Conv1D of the same settings with respect to its
+     * input. Its kernel is [kernelSize, filters, input channels].
+     */
+    export class Conv1DTranspose extends Layer {
+        constructor(options: ConvTransposeOptions<[number]>);
+    }
+
+    /**
+     * A transposed 2-D convolution over images [batch, height, width, channels], which makes
+     * them larger, as in decoders and generators. Its kernel is [height, width, filters, input
+     * channels].
+     */
+    export class Conv2DTranspose extends Layer {
+        constructor(options: ConvTransposeOptions<[number, number]>);
+    }
+
+    /** The options of DepthwiseConv1D and DepthwiseConv2D. */
+    export interface DepthwiseConvOptions<Size> extends ConvolutionOptions<Size> {
+        /** "valid" (the default) or "same". */
+        padding?: "valid" | "same";
+        /** Default 1: the channels of the result for each input channel. */
+        depthMultiplier?: number;
+        /** Default: HeNormal. */
+        depthwiseInitializer?: initializers.Initializer;
+    }
+
+    /**
+     * A depthwise 1-D convolution over sequences [batch, steps, channels]: each channel
+     * convolved on its own with `depthMultiplier` kernels, which give its channels of the result
+     * (input channel c's m-th at c · depthMultiplier + m), as conv2d does with as many groups as
+     * channels. Its kernel is conv2d's of those groups, [kernelSize, 1, channels ·
+     * depthMultiplier]: Keras's [kernelSize, channels, depthMultiplier], in the same order.
+     */
+    export class DepthwiseConv1D extends Layer {
+        constructor(options: DepthwiseConvOptions<[number]>);
+    }
+
+    /**
+     * A depthwise 2-D convolution over images [batch, height, width, channels], the first half
+     * of the blocks of MobileNet. Its kernel is [height, width, 1, channels · depthMultiplier]:
+     * Keras's [height, width, channels, depthMultiplier], in the same order.
+     */
+    export class DepthwiseConv2D extends Layer {
+        constructor(options: DepthwiseConvOptions<[number, number]>);
+    }
+
+    /** The options of SeparableConv1D and SeparableConv2D. */
+    export interface SeparableConvOptions<Size> extends DepthwiseConvOptions<Size> {
+        /** The number of channels of the result. */
+        filters: number;
+        /** Default: HeNormal. */
+        pointwiseInitializer?: initializers.Initializer;
+    }
+
+    /**
+     * A depthwise separable 1-D convolution: a depthwise convolution (its strides, padding and
+     * dilation), then a pointwise 1 x 1 convolution of its channels to `filters`, then the bias
+     * and the activation. Its weights are `depthwiseKernel` [kernelSize, 1, channels ·
+     * depthMultiplier], `pointwiseKernel` [1, channels · depthMultiplier, filters] and `bias`.
+     */
+    export class SeparableConv1D extends Layer {
+        constructor(options: SeparableConvOptions<[number]>);
+    }
+
+    /**
+     * A depthwise separable 2-D convolution: about what a Conv2D of the same kernel does, with
+     * far fewer weights and multiplications. Its weights are `depthwiseKernel` [height, width, 1,
+     * channels · depthMultiplier], `pointwiseKernel` [1, 1, channels · depthMultiplier, filters]
+     * and `bias`.
+     */
+    export class SeparableConv2D extends Layer {
+        constructor(options: SeparableConvOptions<[number, number]>);
     }
 
     export interface Pooling2DOptions extends LayerOptions {

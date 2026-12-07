@@ -211,14 +211,19 @@ test("dilated, padded and grouped convolutions compile to the interpreter's resu
     const cornered = (count) => [Infinity, ...numbers(count - 2), -Infinity];
     const size = (shape) => shape.reduce((a, b) => a * b, 1);
     // [height, width, kernel height and width, in and out channels, strides, padding, dilations,
-    // groups, pads]: the fast kernels take the first four, the reference the grouped ones.
+    // groups, pads]: the fast kernels take the first four, the grouped loops the others: groups of
+    // 2 channels; depthwise of one output a channel, of two, and wider than a block of the kernel
+    // gradient's units; groups of 2 channels with 3 outputs each.
     const cases = [
         [9, 10, 3, 3, 4, 8, [1, 1], "same", [2, 2], 1, null],
         [11, 9, 3, 2, 5, 6, [2, 1], "valid", [1, 3], 1, [2, 0, 1, 4]],
         [8, 13, 1, 3, 4, 5, [1, 1], "valid", [1, 2], 1, [0, 0, 4, 0]],
         [7, 9, 3, 3, 3, 4, [2, 2], "same", [2, 2], 1, null],
         [9, 10, 3, 3, 4, 8, [1, 1], "same", [2, 1], 2, null],
-        [8, 9, 3, 3, 6, 6, [2, 1], "valid", [1, 2], 6, [1, 1, 2, 2]]
+        [8, 9, 3, 3, 6, 6, [2, 1], "valid", [1, 2], 6, [1, 1, 2, 2]],
+        [6, 7, 3, 3, 4, 8, [1, 1], "same", [1, 1], 4, null],
+        [5, 6, 3, 3, 20, 20, [1, 2], "same", [1, 1], 20, null],
+        [7, 6, 2, 3, 6, 9, [1, 2], "same", [2, 1], 3, null]
     ];
     for (const dtype of ["float32", "float64", "int32", "fp8_e4m3"]) {
         for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding, dilations, groups, pads] of cases) {
@@ -248,7 +253,7 @@ test("dilated, padded and grouped convolutions compile to the interpreter's resu
             });
             if (dtype === "float32") {
                 // Grouped, the "wasm" kernels leave the work to the "js" ones, which run the
-                // reference's loop.
+                // grouped loops (conv-groups.js).
                 const executable = new Executable(graph, step, options());
                 const kernels = new Set(executable.plan().nodes.map((node) => node.kernel));
                 for (const op of ["conv2d", "conv2dBias", "conv2dTranspose", "conv2dKernelGradient"]) {

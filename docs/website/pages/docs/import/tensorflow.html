@@ -24,7 +24,9 @@ with open("weights.json", "w") as file:
 <p>
     Keras's layouts are GradWeaver's: a <code>Dense</code> kernel is <code>[inputs, units]</code>,
     a <code>Conv2D</code> kernel <code>[height, width, in, out]</code>, and images are channels
-    last. So the values go over as they are: in the file above, <code>weights["dense"][0]</code>
+    last. A depthwise kernel holds the same numbers in the same order, in another shape:
+    Keras's <code>[height, width, channels, multiplier]</code> is GradWeaver's
+    <code>[height, width, 1, channels × multiplier]</code>. So the values go over as they are: in the file above, <code>weights["dense"][0]</code>
     is the kernel of the layer named <code>dense</code>, and <code>weights["dense"][1]</code> its
     bias.
 </p>

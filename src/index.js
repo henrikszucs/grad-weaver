@@ -20,11 +20,11 @@ import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } fr
 import { GlorotUniform, HeNormal, Initializer, Ones, Orthogonal, RandomUniform, Zeros } from "./initializers/index.js";
 import {
     Activation, Add, AdditiveAttention, AlphaDropout, Attention, Average, AveragePooling2D, BatchNormalization, Bidirectional, Concatenate,
-    Conv2D, Dense, Dot, Dropout, ELU, Embedding, Flatten, GaussianDropout, GaussianNoise, GlobalAveragePooling2D, GlobalMaxPooling2D,
-    GroupNormalization, GroupQueryAttention, GRU, Input, Layer, LayerNormalization, LeakyReLU, LSTM, MaxPooling2D, Maximum, Minimum,
-    MultiHeadAttention, Multiply, PaddingMask, Permute,
-    PositionEmbedding, PReLU, ReLU, RepeatVector, Reshape, RMSNormalization, SimpleRNN, Softmax, SpatialDropout1D, SpatialDropout2D,
-    SpatialDropout3D, Subtract, TimeDistributed, UnitNormalization
+    Conv1D, Conv1DTranspose, Conv2D, Conv2DTranspose, Dense, DepthwiseConv1D, DepthwiseConv2D, Dot, Dropout, ELU, Embedding, Flatten,
+    GaussianDropout, GaussianNoise, GlobalAveragePooling2D, GlobalMaxPooling2D, GroupNormalization, GroupQueryAttention, GRU, Input,
+    Layer, LayerNormalization, LeakyReLU, LSTM, MaxPooling2D, Maximum, Minimum, MultiHeadAttention, Multiply, PaddingMask, Permute,
+    PositionEmbedding, PReLU, ReLU, RepeatVector, Reshape, RMSNormalization, SeparableConv1D, SeparableConv2D, SimpleRNN, Softmax,
+    SpatialDropout1D, SpatialDropout2D, SpatialDropout3D, Subtract, TimeDistributed, UnitNormalization
 } from "./layers/index.js";
 import { BinaryCrossEntropy, Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy } from "./losses/index.js";
 import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR, SparseCategoricalAccuracy } from "./metrics/index.js";
@@ -44,8 +44,8 @@ export const ops = { BATCH, define };
 export const activations = { "define": activationRegistry.define };
 export const initializers = { Initializer, Zeros, Ones, HeNormal, GlorotUniform, RandomUniform, Orthogonal };
 export const layers = {
-    Layer, Input, Flatten, Reshape, Permute, RepeatVector, Dense, Conv2D, MaxPooling2D, AveragePooling2D, GlobalAveragePooling2D,
-    GlobalMaxPooling2D, Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax, Dropout, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D,
+    Layer, Input, Flatten, Reshape, Permute, RepeatVector, Dense, Conv1D, Conv2D, Conv1DTranspose, Conv2DTranspose, DepthwiseConv1D,
+    DepthwiseConv2D, SeparableConv1D, SeparableConv2D, MaxPooling2D, AveragePooling2D, GlobalAveragePooling2D, GlobalMaxPooling2D, Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax, Dropout, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D,
     GaussianNoise, GaussianDropout, AlphaDropout, BatchNormalization, LayerNormalization, GroupNormalization, RMSNormalization,
     UnitNormalization, Embedding, PositionEmbedding, Concatenate, Add, Subtract, Multiply, Average, Maximum, Minimum, Dot,
     MultiHeadAttention, GroupQueryAttention, Attention, AdditiveAttention, PaddingMask, SimpleRNN, LSTM, GRU, Bidirectional,

@@ -1,8 +1,8 @@
 // WebGL cases: models that train on "webgl2" and "webgl" as on the CPU, within float32 precision
 // (the README model, a convolutional network with dropout and normalization, whose random
 // numbers and integer work run on the host, sequences through TimeDistributed, the
-// normalizations and noise, the recurrent layers and the attention variants); what "auto" takes;
-// and removing the resource.
+// normalizations and noise, the recurrent layers, the attention variants and the convolution
+// layers of one and two axes); what "auto" takes; and removing the resource.
 
 import gw from "../../src/index.js";
 import { probeContext } from "../../src/backend/webgl/context.js";
@@ -180,6 +180,35 @@ add("Attention, AdditiveAttention and GroupQueryAttention, with masks and dropou
     // Only the dropout's random numbers are drawn on the host.
     const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
     const hosted = plan.nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel) && node.op !== "randomUniform");
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
+});
+
+add("the convolution layers of one and two axes train as on the CPU, none of their work on the host", async ({ backend }) => {
+    const random = new Random(16, "convolutions");
+    // 36 numbers, seen as a sequence of 12 steps of 3 and as an image of 6 x 6: is their sum above zero?
+    const samples = Array.from({ "length": 48 }, () => {
+        const x = Array.from({ "length": 36 }, () => random.normal());
+        return { x, "y": x.reduce((sum, value) => sum + value, 0) > 0 ? [1, 0] : [0, 1] };
+    });
+    const layers = () => {
+        const L = gw.layers;
+        const input = new L.Input({ "shape": [36] });
+        let x = new L.Reshape({ "targetShape": [12, 3] }).connect(input);
+        x = new L.Conv1D({ "filters": 4, "kernelSize": 3, "padding": "causal", "dilationRate": 2, "activation": "relu" }).connect(x);
+        x = new L.DepthwiseConv1D({ "kernelSize": 3, "padding": "same", "depthMultiplier": 2 }).connect(x);
+        x = new L.SeparableConv1D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": "same", "activation": "relu" }).connect(x);
+        x = new L.Conv1DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": "same" }).connect(x);
+        let y = new L.Reshape({ "targetShape": [6, 6, 1] }).connect(input);
+        y = new L.DepthwiseConv2D({ "kernelSize": 3, "strides": 2, "padding": "same", "depthMultiplier": 4, "activation": "relu" }).connect(y);
+        y = new L.SeparableConv2D({ "filters": 4, "kernelSize": 3, "padding": "same" }).connect(y);
+        y = new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "groups": 2, "activation": "relu" }).connect(y);
+        y = new L.Conv2DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": "same", "outputPadding": 1 }).connect(y);
+        const joined = new L.Concatenate().connect(new L.Flatten().connect(x), new L.Flatten().connect(y));
+        return { input, "output": new L.Dense({ "units": 2 }).connect(joined) };
+    };
+    const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [36], "loss": () => new gw.losses.SoftmaxCrossEntropy(), "epochs": 3, "batch": 12 }, 1e-3);
+    const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
+    const hosted = plan.nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel));
     check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
 });
 
