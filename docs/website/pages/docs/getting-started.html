@@ -1,18 +1,18 @@
 <h1 class="h4">Getting started</h1>
 <p class="lead">
-    Install GradWeaver, train a small network on the CPU, then evaluate it and make a prediction.
+    Install GradWeaver, train a small neural network on the CPU, test it, and make a prediction.
 </p>
 
 <h2 class="h6" id="install">Installing</h2>
 <p>
-    GradWeaver needs Node.js 24 or later, or Deno, Bun, or a browser. It is not on the npm registry
-    yet: use it from a clone of the repository, whose built library is committed in
-    <code>dist/</code>, so it works without a build step.
+    GradWeaver runs in Node.js 24 or later, Deno, Bun and browsers. It is not on the npm registry
+    yet: install it from a clone of the repository. The clone holds the built library
+    (<code>dist/</code>), so there is nothing to build.
 </p>
 <pre><code class="language-sh">git clone https://github.com/henrikszucs/grad-weaver.git
-cd my-project
+cd my-project                   # your own project, next to the clone
 npm install ../grad-weaver      # links the clone into node_modules/gradweaver</code></pre>
-<p>Then import it as an ES module or with CommonJS:</p>
+<p>Then import it, as an ES module or with CommonJS:</p>
 <pre><code class="language-js">// The whole API, one object
 import gw from "gradweaver";
 // or only the namespaces you need
@@ -21,16 +21,15 @@ import { layers, model } from "gradweaver";
 // CommonJS
 const gw = require("gradweaver");</code></pre>
 <p>
-    WebGPU in Node.js comes from the <code>webgpu</code> package, an optional peer dependency:
-    <code>npm install webgpu</code>. Without it, models run on the CPU.
+    For a GPU in Node.js, also run <code>npm install webgpu</code>. Without it, models run on the
+    CPU.
 </p>
 
 <h3 class="h6 small">In a browser</h3>
 <p>
-    A browser does not look packages up by name, so an import map says where the library is.
-    Serve <code>dist/gradweaver.mjs</code> (and its <code>.map</code>) with your page, over
-    HTTP: module scripts do not run from <code>file://</code>, and WebGPU needs a secure context
-    (HTTPS, or <code>localhost</code>).
+    A browser needs an import map to find the library by name. Serve
+    <code>dist/gradweaver.mjs</code> (and its <code>.map</code>) with your page, over HTTP: module
+    scripts do not run from <code>file://</code>. WebGPU also needs HTTPS or <code>localhost</code>.
 </p>
 <pre><code class="language-html">&lt;script type="importmap"&gt;
     { "imports": { "gradweaver": "/lib/gradweaver.mjs" } }
@@ -40,16 +39,16 @@ const gw = require("gradweaver");</code></pre>
 &lt;/script&gt;</code></pre>
 
 <h3 class="h6 small">In Deno</h3>
-<p>A <code>deno.json</code> maps the name to the file, as the import map does in a browser:</p>
+<p>Map the name to the file in <code>deno.json</code>, as the import map does in a browser:</p>
 <pre><code class="language-js">{
     "imports": { "gradweaver": "../grad-weaver/dist/gradweaver.mjs" }
 }</code></pre>
 
 <h2 class="h6" id="first-model">A first model</h2>
 <p>
-    The network below learns which row of an 8 × 8 "image" is bright. The data is made up, so
-    the example needs no files; it is <code>examples/getting-started/01-first-model.mjs</code>
-    in the repository.
+    This network learns which row of an 8 × 8 "image" is bright, from made-up data. It is
+    <code>examples/getting-started/01-first-model.mjs</code> in the repository. Save it as a
+    <code>.mjs</code> file and run it with <code>node</code>.
 </p>
 <pre><code class="language-js">import gw from "gradweaver";
 
@@ -122,28 +121,32 @@ console.log(`final loss: ${result.losses[0].toFixed(4)}`);
 await model.dispose();</code></pre>
 
 <h2 class="h6" id="what-happened">What happened</h2>
-<ul>
+<ol>
     <li>
-        <strong>Layers form a graph.</strong> <code>connect()</code> wires a layer to its
-        inputs, as in Keras's functional style. Layers never compute anything themselves: they
-        emit hardware-neutral ops into one graph.
+        <strong>Layers form a graph.</strong> <code>connect()</code> feeds one layer's output into
+        the next. Layers compute nothing: they only describe the math.
     </li>
     <li>
-        <strong><code>gw.model.create()</code> compiles that graph</strong> for the model's
-        resources (here the default CPU backend): the training step, the inference step and the
-        optimizer's update. It resolves once the model is ready.
+        <strong><code>gw.model.create()</code> prepares the graph</strong> to run on a
+        <em>backend</em>, the place where the math runs. The default is <code>"js"</code>: the CPU,
+        in plain JavaScript.
     </li>
     <li>
         <strong>A dataset is a loader and a list of definitions.</strong> The loader turns one
-        definition (a number, a file name, an object) into one sample <code>{ x, y }</code>; the
-        dataset batches, shuffles and splits them.
+        definition (here a row number) into one sample: <code>x</code> and <code>y</code>
+        <em>tensors</em>, arrays of numbers with a shape. The dataset groups samples into batches
+        and shuffles them.
     </li>
     <li>
-        <strong>Everything that touches a device returns a Promise</strong>, and tensors and
-        models hold memory: free them with <code>dispose()</code> or a <code>using</code>
-        declaration.
+        <strong><code>fit()</code> trains</strong> for 10 <em>epochs</em>, passes over the
+        training data. <code>predict()</code> takes a batch, so its input's shape starts with the
+        batch size, 1.
     </li>
-</ul>
+    <li>
+        <strong>Tensors and models hold memory.</strong> Free them with <code>dispose()</code> or a
+        <code>using</code> declaration. Anything that touches a device returns a Promise.
+    </li>
+</ol>
 
 <h2 class="h6" id="next">Next steps</h2>
 <ul>

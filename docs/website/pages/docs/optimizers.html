@@ -1,23 +1,22 @@
 <h1 class="h4">Optimizers</h1>
 <p class="lead">
-    The built-in optimizers of <code>gw.optimizers</code>, which update a model's weights from
-    their gradients, the options every optimizer takes, and how each backend runs them
-    (<code>optimizer</code> in <a class="link" href="#/docs/models/create">Creating a model</a>).
-    What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
+    An optimizer trains a model: after each batch, it moves the weights a little in the
+    direction that makes the loss smaller. The gradients give that direction: how the loss
+    changes as each weight changes (<code>optimizer</code> in
+    <a class="link" href="#/docs/models/create">Creating a model</a>). Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/ops/labels">the labels</a>).
 </p>
 
 <h2 class="h6" id="adam">Adam and AdamW</h2>
 <p>
-    An update is element-wise ops over each weight, which every backend fuses into a few
-    loops or shaders. A handful of numbers per step (the step's learning rate, and the
-    corrections of the averages) are float64, which on a GPU the host calculates.
+    An update runs where the weights are. Only a few single numbers per step, such as that
+    step's learning rate, are calculated on the CPU, in float64.
 </p>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Optimizer</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Optimizer</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>Adam</code></td><td>Adam (Kingma and Ba, 2015): running averages of each weight's gradient and of its square, corrected for starting at zero. They are float32 for a narrow weight (float16, packed), in the gradient's dtype otherwise. Options: <code>learningRate</code>, <code>beta1</code>, <code>beta2</code>, <code>epsilon</code>, <code>clipNorm</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>AdamW</code></td><td>Adam with decoupled weight decay (Loshchilov and Hutter, 2019), as in Keras: each step first takes <code>learningRate × weightDecay</code> of every weight away (0.004 by default; 0 gives Adam's results), so that the decay does not pass through the averages. Options: <code>weightDecay</code>, and Adam's.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>Adam</code></td><td>Adam (Kingma and Ba, 2015) keeps running averages of each weight's gradient and of its square, so each weight gets a step size of its own. Options: <code>learningRate</code>, <code>beta1</code> (0.9), <code>beta2</code> (0.999), <code>epsilon</code> (1e-7), <code>clipNorm</code>.</td></tr>
+            <tr><td><code>AdamW</code></td><td>Adam with weight decay, as in Keras (Loshchilov and Hutter, 2019): each step first shrinks every weight by <code>learningRate × weightDecay</code> of its value, separately from Adam's averages. Options: <code>weightDecay</code> (0.004 by default; 0 gives Adam's results), and Adam's.</td></tr>
         </tbody>
     </table>
 </div>
@@ -25,20 +24,19 @@
 <h2 class="h6" id="options">Options of every optimizer</h2>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Option</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Option</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>learningRate</code></td><td>How far a step moves the weights: a number (0.001 by default), or a function of the step number, a schedule, which the host calls for each step.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>clipNorm</code></td><td>Scales every gradient down together when their global norm, the root of the sum of their squares, exceeds it. Off by default. The sums are <a class="link" href="#/docs/ops/reductions/reducing">reduceSum</a>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>learningRate</code></td><td>How far each step moves the weights: a number (0.001 by default), or a function of the step number (0 for the first) that gives each step's rate, a schedule.</td></tr>
+            <tr><td><code>clipNorm</code></td><td>A limit on the size of the gradients: when all of them together (the square root of the sum of their squares) exceed it, they are scaled down to it. Off by default. The sums use <a class="link" href="#/docs/ops/reductions/reducing">reduceSum</a>.</td></tr>
         </tbody>
     </table>
 </div>
 
 <h2 class="h6" id="own">Your own</h2>
 <p>
-    An optimizer of your own extends <code>gw.optimizers.Optimizer</code>: its
-    <code>apply(scope, ops, updates, learningRate)</code> emits the ops of one update, an
-    <code>ops.assign</code> for every variable, with state of its own from
-    <code>scope.addVariable</code>; the declarations in
-    <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/src/types/optimizers.d.ts">src/types/optimizers.d.ts</a>
-    say more.
+    An optimizer of your own extends <code>gw.optimizers.Optimizer</code>. Its
+    <code>apply(scope, ops, updates, learningRate)</code> writes one update with the op builder:
+    an <code>ops.assign</code> for every variable, and state of its own from
+    <code>scope.addVariable</code>. More in
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/src/types/optimizers.d.ts">src/types/optimizers.d.ts</a>.
 </p>

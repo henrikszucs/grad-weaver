@@ -1,16 +1,16 @@
 <h1 class="h4">Normalization and dropout</h1>
 <p class="lead">
-    Layers that keep training stable, and that keep a model from learning its training data by heart. What the labels mean: <a class="link" href="#/docs/layers/labels">Layers</a>.
+    Layers that help a model train: normalization keeps values in a steady range, and dropout keeps a model from learning its training data by heart. Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/layers/labels">the labels</a>).
 </p>
 
 <h2 class="h6" id="normalization">Normalization</h2>
-<p>While training, they run as <a class="link" href="#/docs/ops/reductions/normalization">normalize</a>, one op with its gradient; BatchNormalization predicts with element-wise ops on its running averages.</p>
+<p>Both bring values to a mean of 0 and a spread (variance) of 1, then apply a scale and a shift they learn. While training, they use the <a class="link" href="#/docs/ops/reductions/normalization">normalize</a> op.</p>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>BatchNormalization</code></td><td>Each feature to mean 0 and variance 1 over the batch, then a trained scale and shift; running averages of the mean and variance for predicting. Options: <code>axis</code>, <code>momentum</code>, <code>epsilon</code>, <code>center</code>, <code>scale</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>LayerNormalization</code></td><td>Each sample over its features, then a trained scale and shift: it trains and predicts alike. Options: <code>axis</code>, <code>epsilon</code>, <code>center</code>, <code>scale</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>BatchNormalization</code></td><td>Normalizes each feature over the batch, and keeps running averages to use when it predicts. Options: <code>axis</code> (the last by default), <code>momentum</code>, <code>epsilon</code>, <code>center</code>, <code>scale</code>.</td></tr>
+            <tr><td><code>LayerNormalization</code></td><td>Normalizes each sample over its own features, so it trains and predicts alike. Options: <code>axis</code>, <code>epsilon</code>, <code>center</code>, <code>scale</code>.</td></tr>
         </tbody>
     </table>
 </div>
@@ -18,9 +18,9 @@
 <h2 class="h6" id="dropout">Dropout</h2>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>Dropout</code></td><td>While training, sets a share of the values to zero and scales the rest up; which ones follows the seed, the same on every backend (<a class="link" href="#/docs/ops/values/random">randomUniform</a>). Options: <code>rate</code>, <code>seed</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host for its random numbers</span></div></td></tr>
+            <tr><td><code>Dropout</code></td><td>While training, sets a random share of the values to zero and scales the rest up; when predicting, it does nothing. Which values it drops follows <code>seed</code>, the same on every backend (<a class="link" href="#/docs/ops/values/random">randomUniform</a>). Options: <code>rate</code> (the share, from 0 to below 1, required), <code>seed</code>.<div class="backends"><span class="backend host">webgl · host for its random numbers</span></div></td></tr>
         </tbody>
     </table>
 </div>

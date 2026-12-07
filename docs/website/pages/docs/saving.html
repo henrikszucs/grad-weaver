@@ -1,13 +1,13 @@
 <h1 class="h4">Saving and smaller models</h1>
 <p class="lead">
-    Save a model in one file, load it anywhere, resume training from a checkpoint, export it to
-    PyTorch, and make it smaller for a page to download.
+    Save a model in one file and load it anywhere. Resume training from a checkpoint, export to
+    PyTorch, or make the file smaller for a page to download.
 </p>
 
 <h2 class="h6" id="export">Saving</h2>
 <p>
-    <code>model.export()</code> hands the file to a callback in chunks, with its name: one file,
-    <code>model.gw</code>. Where the chunks go is up to you: a file, an upload, IndexedDB.
+    <code>model.export()</code> saves one file, <code>model.gw</code>. Your callback gets it in
+    chunks (pieces of bytes), and you decide where they go: a file, an upload, IndexedDB.
 </p>
 <pre><code class="language-js">// In Node.js: write the chunks to a file.
 import { createWriteStream } from "node:fs";
@@ -18,49 +18,58 @@ const write = (chunk) =&gt; file.write(chunk);
 await model.export(write);
 await finished(file.end());</code></pre>
 <p>
-    The file holds the graph the layers, losses and metrics made, and every weight in its own
-    dtype. Loading needs none of the layer classes, custom ones included.
+    Loading needs none of your layer classes, custom ones included. Only
+    <a class="link" href="#/docs/custom/ops">ops of your own</a> must be defined first.
 </p>
 
 <h2 class="h6" id="load">Loading</h2>
 <p>
     <code>gw.model.load()</code> takes the bytes (a <code>Uint8Array</code>), a
     <code>ReadableStream</code> such as a fetched file's body, or an async iterable of chunks
-    such as a Node.js file stream. It resolves to a model that predicts, evaluates and trains on.
+    such as a Node.js file stream. You get a model that predicts, evaluates and trains.
 </p>
-<pre><code class="language-js">// Node.js
+<pre><code class="language-js">// Node.js (createReadStream comes from "node:fs")
 const model = await gw.model.load(createReadStream("model.gw"));
 
 // A browser
 const model = await gw.model.load((await fetch("models/model.gw")).body);</code></pre>
+<p>
+    The optimizer comes back too, unless it could not be saved: a class of your own, or a
+    <code>learningRate</code> given as a function. To train such a model, pass an
+    <code>"optimizer"</code> to <code>load()</code>. Without one, it can still predict and evaluate.
+</p>
 
 <h3 class="h6 small" id="checkpoints">Checkpoints</h3>
 <p>
+    A checkpoint lets you resume training exactly where it stopped.
     <code>{ "optimizer": true }</code> also saves the optimizer's state and the training
-    counters, so that training resumes exactly where it stopped. A loaded model may take a new
-    optimizer, for example with a smaller learning rate.
+    counters. When you load it, you may give a new optimizer.
 </p>
 <pre><code class="language-js">await model.export(write, { "optimizer": true });   // write: a callback as above
 
-const resumed = await gw.model.load(source, {
+const resumed = await gw.model.load(source, {      // source: the saved file, as in Loading
     "optimizer": new gw.optimizers.Adam({ "learningRate": 0.0001 })
 });
 await resumed.fit(dataset, { "epochs": 5 });</code></pre>
 
 <h3 class="h6 small" id="fine-tuning">Fine-tuning</h3>
 <p>
-    <code>loadWeights()</code> copies the weights of a saved model into another, matched by
-    name (<code>"&lt;layer name&gt;/&lt;variable name&gt;"</code>). <code>"strict": false</code>
-    copies those that match and skips the rest: a new head on a trained body. A layer created
-    with <code>"trainable": false</code> keeps its weights while the rest trains.
+    Fine-tuning trains further from trained weights. <code>loadWeights()</code> copies a saved
+    model's weights into another, matched by name
+    (<code>"&lt;layer name&gt;/&lt;variable name&gt;"</code>) and of equal shapes. By default
+    both must have the same weights; <code>"strict": false</code> copies those that match, to put
+    new last layers on a trained model, say. A layer created with <code>"trainable": false</code>
+    keeps its weights while the rest trains.
 </p>
 <pre><code class="language-js">await fineTuned.loadWeights(createReadStream("model.gw"), { "strict": false });</code></pre>
 
 <h2 class="h6" id="pytorch">PyTorch export</h2>
 <p>
-    <code>{ "format": "pytorch" }</code> writes two files: <code>model.py</code>, a PyTorch
-    module whose <code>forward()</code> computes what <code>predict()</code> does, and
-    <code>model.safetensors</code>, its weights. Images stay channels last.
+    To go on in Python, export with <code>{ "format": "pytorch" }</code>. You get two files:
+    <code>model.py</code>, a PyTorch module whose <code>forward()</code> computes what
+    <code>predict()</code> does, and <code>model.safetensors</code>, its weights. Images stay
+    channels last. A model that uses a dtype PyTorch does not have is refused, and so is
+    <code>"optimizer": true</code>.
 </p>
 <pre><code class="language-js">// The callback gets each chunk with its file's name: "model.py" or "model.safetensors".
 const files = new Map();
@@ -76,17 +85,17 @@ python -c "from model import load; model = load('model.safetensors')"</code></pr
 
 <h2 class="h6" id="quantize">Quantized files</h2>
 <p>
-    <code>{ "quantize": "int8" }</code> or <code>"int4"</code> saves the matrices and kernels as
-    integer codes with one scale per channel: a file about 4 or 8 times smaller. The loaded model
-    calculates with the values the codes stand for. Biases and normalization parameters are
-    saved as they are.
+    <code>{ "quantize": "int8" }</code> or <code>"int4"</code> makes the file about 4 or 8 times
+    smaller: the weight matrices (of Dense and Conv2D layers, say) become small integers (codes),
+    with one scale per channel. The other weights (biases, normalization parameters) stay as they
+    are, and only they train in the loaded model. Not with <code>"optimizer": true</code>.
 </p>
 <pre><code class="language-js">await model.export(write, { "quantize": "int8" });</code></pre>
 <p>
-    Rounded after training, int8 costs next to nothing, and int4 can cost accuracy. A precision
-    plan (below) gives the matrices <code>"int8"</code> or <code>"int4"</code> during
-    fine-tuning instead: they are kept in float32 and rounded at every step, as the file will hold
-    them, so the model learns to work with the rounding. Its file holds the same codes and scales.
+    After training, int8 costs next to no accuracy; int4 can cost some. To win it back,
+    fine-tune with a precision plan (below) that gives the matrices <code>"int8"</code> or
+    <code>"int4"</code>: they are rounded at every step, so the model learns to work with the
+    rounding.
 </p>
 <pre><code class="language-js">const small = await gw.precision.apply(model, {
     "weights": { "hidden/kernel": "int4", "scores/kernel": "int4" }
@@ -96,13 +105,18 @@ await small.export(write);                   // codes and scales</code></pre>
 
 <h2 class="h6" id="precision">Narrower weights, by measuring</h2>
 <p>
-    <code>gw.precision</code> finds the narrowest float dtypes for a trained model's weights that
-    keep its accuracy: <code>suggest()</code> measures the model on data you give with each
-    weight rounded to each dtype, and narrows the weights that cost least first, as long as the
-    metric falls by no more than you allow. <code>apply()</code> makes the smaller model, which
-    can be fine-tuned with the narrow values in place. Add <code>"int8"</code> and
-    <code>"int4"</code> to its <code>dtypes</code>, and it tries them for the matrices too.
+    <code>gw.precision</code> finds the narrowest dtypes (fewer bits per number: float16, or fp8
+    and fp4) for a trained model's weights that keep its accuracy.
 </p>
+<ul>
+    <li>
+        <code>suggest()</code> rounds each weight to each dtype and measures the model on data you
+        give (not the training data). It narrows the weights that cost least first, within your
+        <code>goal</code>. Add <code>"int8"</code> and <code>"int4"</code> to its
+        <code>dtypes</code> to try them for the matrices too.
+    </li>
+    <li><code>apply()</code> makes the smaller model as a new one, which <code>fit()</code> can fine-tune.</li>
+</ul>
 <pre><code class="language-js">const suggestion = await gw.precision.suggest(model, {
     "data": validation,
     "goal": { "maxMetricDrop": 0.01 },      // at most one point of accuracy
@@ -114,8 +128,8 @@ const small = await gw.precision.apply(model, suggestion.plan);
 await small.fit(train, { "epochs": 3 });     // fine-tune with the narrow weights
 await small.export(write);                   // the narrow weights, in their bits</code></pre>
 <p>
-    No backend calculates in fp8 or fp4 yet, so a smaller model is smaller, not faster: its
-    diagnostics say which dtypes are calculated in a wider one. The repository's
+    No backend computes in fp8 or fp4 yet, so a smaller model is smaller, not faster. Its
+    <code>diagnostics()</code> say which dtypes are computed in a wider one. The repository's
     <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/08-smaller-models.mjs">08-smaller-models.mjs</a>
     goes through it with numbers, and
     <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/09-integer-weights.mjs">09-integer-weights.mjs</a>

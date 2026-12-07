@@ -141,22 +141,19 @@
 /* --- Ops: where each runs ----------------------------------------------------------------- */
 
 #page .scroll table.ops {
-    min-inline-size: 52rem;
+    min-inline-size: 36rem;
 }
 
 #page table.ops code {
     white-space: normal;
 }
 
-/* Room for the five labels on one line. */
-#page table.ops td:last-child {
-    min-inline-size: 20.5rem;
-}
-
+/* The labels of a row, under its description: only where a backend runs it otherwise. */
 .backends {
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem;
+    margin-block-start: 0.25rem;
 }
 
 .backend,
@@ -167,12 +164,6 @@
     font-size: 0.75rem;
     line-height: 1.375rem;
     white-space: nowrap;
-}
-
-/* Runs on the backend. */
-.backend {
-    background-color: var(--secondary-container);
-    color: var(--on-secondary-container);
 }
 
 /* Runs as the simpler ops it is made of. */

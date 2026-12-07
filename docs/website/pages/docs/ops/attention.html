@@ -1,15 +1,15 @@
 <h1 class="h4">Attention and quantization</h1>
 <p class="lead">
-    Transformers' attention, and integer weights with their scales. What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
+    Transformer attention, and quantization: numbers kept as small integer codes with a scale. A label marks a backend that runs an op differently (<a class="link" href="#/docs/ops/labels">the labels</a>).
 </p>
 
 <h2 class="h6" id="attending">Attention</h2>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Op</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>attention(query, key, value, mask, causal)</code> <span class="op-kind">composite</span></td><td>Per head, the values weighed by softmax over query · key (scale the query first), with a mask and causal; the kernels take heads of up to 32 numbers (64 on long sequences)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
-            <tr><td><code>attentionGrad(query, key, value, mask, output, gradient, causal)</code> <span class="op-kind">composite</span></td><td>attention's gradients, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
+            <tr><td><code>attention(query, key, value, mask, causal)</code> <span class="op-kind">composite</span></td><td>For each head, the values weighted by softmax(query · key), unscaled (scale the query first). <code>mask</code> hides the pairs where it is false; <code>causal</code> hides later positions.<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
+            <tr><td><code>attentionGrad(query, key, value, mask, output, gradient, causal)</code> <span class="op-kind">composite</span></td><td>attention's gradients, in one op<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
         </tbody>
     </table>
 </div>
@@ -17,12 +17,12 @@
 <h2 class="h6" id="quantization">Quantization</h2>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Op</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>quantize(x, scale, dtype)</code></td><td>Integer codes: x / scale rounded (halfway cases to even) and saturated to an integer dtype</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>dequantize(codes, scale)</code> <span class="op-kind">composite</span></td><td>The values of codes: codes × scale</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>fakeQuantize(x, dtype)</code> <span class="op-kind">composite</span></td><td>The values x's integer codes stand for, a scale per channel; the gradient passes straight through</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>quantizedMatmul(a, aScale, b, bScale)</code> <span class="op-kind">composite</span></td><td>The product of two quantized matrices</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
+            <tr><td><code>quantize(x, scale, dtype)</code></td><td>Integer codes: x / scale, rounded (halfway cases to even) and kept within the range of an integer dtype such as "int8"</td></tr>
+            <tr><td><code>dequantize(codes, scale)</code> <span class="op-kind">composite</span></td><td>The values the codes stand for: codes × scale</td></tr>
+            <tr><td><code>fakeQuantize(x, dtype)</code> <span class="op-kind">composite</span></td><td>x rounded to what its integer codes stand for, with a scale per channel; the gradient passes through unchanged</td></tr>
+            <tr><td><code>quantizedMatmul(a, aScale, b, bScale)</code> <span class="op-kind">composite</span></td><td>The product of two quantized matrices<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
         </tbody>
     </table>
 </div>

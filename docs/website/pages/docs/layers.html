@@ -1,31 +1,31 @@
 <h1 class="h4">Layers</h1>
 <p class="lead">
-    The built-in layers of <code>gw.layers</code>, their main options, and how each backend runs
-    them. Every class takes one options object, and <code>connect()</code> wires it into the
-    graph (<a class="link" href="#/docs/models/layers">Models and training</a>).
+    A layer is one step of a model: it takes numbers in, calculates, and passes the result on.
+    Create one with <code>new</code> and its options, then <code>connect()</code> it to the layer
+    before it (<a class="link" href="#/docs/models/layers">Models and training</a>). You can also
+    write your own (<a class="link" href="#/docs/custom/layers">Custom layers and ops</a>).
+</p>
+<p>
+    Layers pass tensors: arrays of numbers with a shape, such as <code>[32, 784]</code>. The
+    first number is the batch, the samples that go through together. Shapes in options leave it out.
 </p>
 
-<h2 class="h6" id="labels">The labels</h2>
+<h2 class="h6" id="labels">Backends and labels</h2>
 <p>
-    A layer computes nothing itself: it emits ops, and runs on every backend as they do
-    (<a class="link" href="#/docs/ops/labels">Ops</a>). Its labels are those of its heaviest ops.
+    A backend is where the math runs: <code>"js"</code> and <code>"wasm"</code> on the CPU,
+    <code>"webgpu"</code>, <code>"webgl2"</code> and <code>"webgl"</code> on the GPU. A layer is
+    made of ops, small math steps (<a class="link" href="#/docs/ops/labels">Ops</a>), and runs on
+    every backend. A label marks a backend that runs one of its ops another way, often more slowly.
 </p>
 <div class="scroll">
     <table class="stripes">
         <thead><tr><th>Label</th><th>Means</th></tr></thead>
         <tbody>
-            <tr><td><span class="backend">webgpu</span></td><td>Runs on that backend: on a GPU, its ops in shaders of their own, or fused</td></tr>
-            <tr><td><span class="backend parts">webgl2 · as its parts</span></td><td>Its heavy op has no kernel there: the simpler ops it is made of run instead, on the GPU</td></tr>
-            <tr><td><span class="backend host">webgl · host</span></td><td>A part runs on the CPU, and its values move between the GPU and the CPU</td></tr>
+            <tr><td><span class="backend parts">webgl2 · as its parts</span></td><td>No program for the layer's main op there: the simpler ops it is made of run instead, on the GPU</td></tr>
+            <tr><td><span class="backend host">webgl · host</span></td><td>Part of the work runs on the CPU (the host), and values travel between the GPU and the CPU</td></tr>
         </tbody>
     </table>
 </div>
-<p>
-    An activation (<code>"activation": "gelu"</code>) runs as element-wise ops, fused with the
-    layer's own. A layer of your own extends <code>gw.layers.Layer</code>
-    (<a class="link" href="#/docs/custom/layers">Custom layers and ops</a>) and runs as the ops it
-    emits.
-</p>
 
 <h2 class="h6" id="families">The layers, by family</h2>
 <ul class="list border ops-families">

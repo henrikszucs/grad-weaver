@@ -1,41 +1,40 @@
 <h1 class="h4">Losses</h1>
 <p class="lead">
-    The built-in losses of <code>gw.losses</code>, the targets each takes, and how each backend
-    runs it. A model takes one loss per output (<code>losses</code> in
-    <a class="link" href="#/docs/models/create">Creating a model</a>). A loss runs as the ops it
-    emits, and its labels are theirs. What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
+    A loss measures how far a model's outputs are from their targets, the right answers. Training
+    changes the weights to make it smaller. A model takes one loss per output (<code>losses</code>
+    in <a class="link" href="#/docs/models/create">Creating a model</a>). Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/ops/labels">the labels</a>).
 </p>
 
-<h2 class="h6" id="regression">Numbers</h2>
+<h2 class="h6" id="regression">Predicting numbers</h2>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Loss</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Loss</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>MeanSquaredError</code></td><td>The mean of the squared differences over the values of a sample. Its targets have the output's shape and dtype; integers and bools are cast to float32 first, where a difference cannot wrap.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>MeanSquaredError</code></td><td>For numbers, such as a price: the mean of the squared differences. Targets have the output's shape and dtype; integer and bool outputs become float32 first.</td></tr>
         </tbody>
     </table>
 </div>
 
-<h2 class="h6" id="classification">Classes</h2>
+<h2 class="h6" id="classification">Predicting classes</h2>
 <p>
-    The cross-entropies take scores: leave the activation off the last layer, the softmax or
-    the sigmoid is part of the loss, calculated so that nothing overflows
+    A cross-entropy is small when the model gives the right answer a high probability. These
+    losses take scores, not probabilities: give the last layer no activation. The loss applies
+    the softmax or sigmoid itself, safely even for large scores
     (<a class="link" href="#/docs/ops/activations/along-an-axis">logSoftmax</a>).
 </p>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Loss</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Loss</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>SoftmaxCrossEntropy</code></td><td>One class out of several: a score per class along the last axis, against targets one-hot or of probabilities that add up to 1. With more axes than [batch, classes], the mean over the positions.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>SparseSoftmaxCrossEntropy</code></td><td>SoftmaxCrossEntropy with the true class as its number: targets [batch, ...] of int32, far smaller than one-hot ones over a vocabulary. A number outside the classes counts as 0, and so does <code>ignoreClass</code> (padding, say); for one-hot targets of the same classes, the loss is SoftmaxCrossEntropy's bit for bit. Options: <code>ignoreClass</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host for class numbers</span></div></td></tr>
-            <tr><td><code>BinaryCrossEntropy</code></td><td>Yes or no: each value a score, above 0 meaning yes, against targets of 1 or 0, or probabilities. Several values per sample give their mean.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>SoftmaxCrossEntropy</code></td><td>For one class out of several, such as a digit: a score per class on the last axis. Targets: one-hot (1 for the true class, 0 for the rest), or probabilities that add up to 1. With more axes than [batch, classes], the mean over the positions.</td></tr>
+            <tr><td><code>SparseSoftmaxCrossEntropy</code></td><td>SoftmaxCrossEntropy with each target the number of its true class: int32, [batch, ...]. This takes far less memory with many classes, such as the words of a vocabulary. A number outside the classes, or equal to <code>ignoreClass</code> (padding, say), counts as 0. Options: <code>ignoreClass</code>.<div class="backends"><span class="backend host">webgl · host for class numbers</span></div></td></tr>
+            <tr><td><code>BinaryCrossEntropy</code></td><td>For yes-or-no answers: each value is a score, above 0 meaning yes. Targets: 1 or 0, or probabilities. Several values per sample give their mean.</td></tr>
         </tbody>
     </table>
 </div>
 
 <h2 class="h6" id="own">Your own</h2>
 <p>
-    A loss of your own extends <code>gw.losses.Loss</code>: its <code>call(yTrue, yPred, ops)</code>
-    returns one value per sample, written with the op builder, and runs as the ops it emits
-    (<a class="link" href="#/docs/custom/losses-metrics">Custom layers and ops</a>).
+    A loss of your own extends <code>gw.losses.Loss</code>. Its <code>call(yTrue, yPred, ops)</code>
+    returns one value per sample (<a class="link" href="#/docs/custom/losses-metrics">Custom layers and ops</a>).
 </p>

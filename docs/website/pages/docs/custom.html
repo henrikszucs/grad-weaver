@@ -1,34 +1,33 @@
 <h1 class="h4">Custom layers and ops</h1>
 <p class="lead">
-    Layers, losses, metrics and activations of your own are written with the same op builder as
-    the built-in ones, so they run on every backend without backend code.
+    Write your own activations, layers, losses and metrics with the op builder: the
+    <code>ops</code> argument, whose methods add <a class="link" href="#/docs/ops">ops</a> (math
+    steps, such as <code>add</code>) to the model. Like the built-in ones, they run on every
+    backend. You can add ops of your own too.
 </p>
 
 <h2 class="h6" id="activations">Activations</h2>
 <p>
-    An activation is a function of a tensor and the op builder, registered under a name that
-    layers then take.
+    An activation (such as <code>"relu"</code>) is a function a layer applies to its output.
+    Define yours under a name, and layers take that name.
 </p>
 <pre><code class="language-js">// x clipped to the range from -1 to 1
 gw.activations.define("hardTanh", (x, ops) =&gt; ops.clip(x, -1, 1));
 
 const layer = new gw.layers.Dense({ "units": 64, "activation": "hardTanh" });</code></pre>
-<p>
-    Besides arithmetic, the op builder has the math functions (<code>pow</code>, <code>sin</code>,
-    <code>cos</code>, <code>erf</code>, <code>log1p</code>, <code>expm1</code>, <code>floor</code>,
-    <code>round</code>, <code>mod</code> and more), comparisons and logical ops
-    (<code>equal</code>, <code>less</code>, <code>logicalAnd</code>, <code>isNaN</code> and more),
-    and the activation functions as ops (<code>softplus</code>, <code>elu</code>,
-    <code>mish</code> and more): <a class="link" href="#/docs/ops">Ops</a> lists them all, and how
-    each backend runs them.
-</p>
 
 <h2 class="h6" id="layers">Layers</h2>
-<p>
-    A layer extends <code>gw.layers.Layer</code>. <code>build()</code> declares its variables
-    once the input shapes are known; <code>call()</code> emits its ops. It computes nothing
-    itself: the ops go into the model's graph.
-</p>
+<p>A layer of your own extends <code>gw.layers.Layer</code>, with two methods:</p>
+<ul>
+    <li>
+        <code>build(inputShapes)</code> creates its weights with <code>this.addVariable()</code>,
+        once the input shapes are known.
+    </li>
+    <li>
+        <code>call(inputs, ops, context)</code> adds its ops and returns its output. It must not
+        store anything on the layer.
+    </li>
+</ul>
 <pre><code class="language-js">// No weights, two inputs
 class Sum extends gw.layers.Layer {
     call([a, b], ops) {
@@ -59,8 +58,9 @@ class Scale extends gw.layers.Layer {
 const scaled = new Scale({ "decay": 0.0001 }).connect(hidden);
 const sum = new Sum().connect(hidden, scaled);</code></pre>
 <p>
-    <code>context</code> also has <code>randomUniform(shape, { seed })</code>, for layers that
-    draw random numbers while training, as dropout does: the same numbers on every backend.
+    <code>context.training</code> is true while the training pass is built.
+    <code>context.randomUniform(shape, { seed })</code> draws random numbers while training, as
+    Dropout does: the same ones on every backend.
 </p>
 
 <h2 class="h6" id="losses-metrics">Losses and metrics</h2>
@@ -74,16 +74,16 @@ const sum = new Sum().connect(hidden, scaled);</code></pre>
     }
 }</code></pre>
 <p>
-    Metrics extend <code>gw.metrics.Metric</code> in the same way. A loss or a metric that takes
-    targets of another shape or dtype than its output (class numbers, say) declares them with
-    <code>targetOf(output)</code>.
+    A metric extends <code>gw.metrics.Metric</code>: <code>build()</code> declares its running
+    totals, <code>update()</code> adds a batch to them, and <code>result()</code> computes the
+    value. A loss or metric whose targets differ from the output (class numbers, say) declares
+    them with <code>targetOf(output)</code>.
 </p>
 
 <h2 class="h6" id="ops">Ops of your own</h2>
 <p>
-    <code>gw.ops.define()</code> adds an op, which then is a method of the op builder. A
-    <em>composite</em> op is made of other ops, so it runs on every backend and its gradient is
-    its decomposition's:
+    <code>gw.ops.define()</code> adds an op to the op builder. A <em>composite</em> op is made
+    of other ops, so it runs on every backend, and training works through it by itself:
 </p>
 <pre><code class="language-js">// The inverse square root unit: isru(x) = x / sqrt(1 + x^2)
 gw.ops.define({
@@ -96,9 +96,9 @@ gw.ops.define({
 
 gw.activations.define("isru", (x, ops) =&gt; ops.isru(x));</code></pre>
 <p>
-    A <em>primitive</em> op is computed in JavaScript by its reference kernel, which runs on the
-    <code>"js"</code> and <code>"wasm"</code> backends; a <code>grad</code> rule says how to train
-    through it.
+    A <em>primitive</em> op is a JavaScript function of yours, run on the <code>"js"</code> and
+    <code>"wasm"</code> backends. To train through it, give a
+    <code>grad</code> rule:
 </p>
 <pre><code class="language-js">// The inverse hyperbolic sine, with Math.asinh
 gw.ops.define({
@@ -115,19 +115,23 @@ gw.ops.define({
     },
     "grad": (ops, [x], outputs, [gradient]) =&gt; [ops.div(gradient, ops.sqrt(ops.add(ops.mul(x, x), 1)))]
 });</code></pre>
-<p>
-    In TypeScript, declare such an op on <code>ops.OpBuilder</code> by module augmentation, so
-    that the builder's type knows it.
-</p>
+<ul>
+    <li>
+        On a GPU, a primitive op needs a kernel of yours (below), or the compile option
+        <code>"fallback": "resource:&lt;id&gt;"</code> of a <code>"js"</code> resource.
+        Otherwise the model is refused.
+    </li>
+    <li>In TypeScript, declare the op on <code>ops.OpBuilder</code> by module augmentation.</li>
+</ul>
 
 <h2 class="h6" id="plugins">Kernels and rewrite rules</h2>
 <p>
-    A plugin makes models faster without changing them. <code>gw.backend.registerKernel()</code>
-    adds a kernel of an op for a backend (<code>"js"</code>, <code>"wasm"</code>,
-    <code>"webgpu"</code>, <code>"webgl2"</code> or <code>"webgl"</code>); the compiler picks the
-    kernel of the lowest cost. <code>gw.compiler.registerRewrite()</code> adds a rule that puts
-    one op in place of a pattern of ops, so that a kernel of that op runs wherever a model
-    computes the pattern.
+    These make models faster without changing them. A <em>kernel</em> is the code that runs one
+    op on one backend. <code>gw.backend.registerKernel()</code> adds one for
+    <code>"js"</code>, <code>"wasm"</code>, <code>"webgpu"</code>, <code>"webgl2"</code> or
+    <code>"webgl"</code>; the kernel of lowest cost runs. <code>gw.compiler.registerRewrite()</code>
+    adds a rule that puts a composite op in place of the ops it is made of, so that its kernel
+    runs there.
 </p>
 <pre><code class="language-js">// Wherever a model computes reduceMean(d * d), the op meanSquare takes its place.
 gw.compiler.registerRewrite({
@@ -142,9 +146,9 @@ gw.compiler.registerRewrite({
     }
 });</code></pre>
 <p>
-    A kernel declares <code>interfaceVersion: gw.backend.interfaceVersion</code>, the version
-    of what kernels see of a device. <code>model.plan()</code> shows which kernel runs each op.
-    The repository's
+    Both apply to models created or loaded afterwards. A kernel declares
+    <code>interfaceVersion: gw.backend.interfaceVersion</code>, or it is refused.
+    <code>model.plan()</code> shows which kernel runs each op. The repository's
     <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/07-custom-ops.mjs">07-custom-ops.mjs</a>
     defines <code>meanSquare</code>, its <code>"js"</code> kernel and this rule, end to end.
 </p>

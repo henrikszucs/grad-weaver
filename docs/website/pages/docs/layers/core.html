@@ -1,15 +1,15 @@
 <h1 class="h4">Core and merging</h1>
 <p class="lead">
-    Inputs, fully connected layers, and the layers that join the outputs of others. What the labels mean: <a class="link" href="#/docs/layers/labels">Layers</a>.
+    Inputs, fully connected layers, and layers that join the outputs of others. Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/layers/labels">the labels</a>).
 </p>
 
 <h2 class="h6" id="inputs">Inputs and shapes</h2>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>Input</code></td><td>A model input. The shape leaves out the batch dimension; the dtype defaults to float32. Options: <code>shape</code>, <code>dtype</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>Flatten</code></td><td>Everything but the batch dimension, in one axis.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>Input</code></td><td>Where data enters the model. Its shape is one sample's, without the batch. Options: <code>shape</code> (required), <code>dtype</code> (the number type, "float32" by default).</td></tr>
+            <tr><td><code>Flatten</code></td><td>Turns each sample into one row of numbers: <code>[batch, 7, 7, 32]</code> becomes <code>[batch, 1568]</code>.</td></tr>
         </tbody>
     </table>
 </div>
@@ -17,9 +17,9 @@
 <h2 class="h6" id="dense">Fully connected</h2>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>Dense</code></td><td>Computes <code>activation(x · kernel + bias)</code> on the last axis: with steps, the same weights for each step. Runs as one <a class="link" href="#/docs/ops/products/matrix-products">dense</a> op. Options: <code>units</code>, <code>activation</code>, <code>useBias</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>Dense</code></td><td>Each output is a weighted sum of all the inputs, with learned weights: <code>activation(x · kernel + bias)</code> (the <a class="link" href="#/docs/ops/products/matrix-products">dense</a> op). Each step of a sequence gets the same weights. Options: <code>units</code> (how many outputs, required), <code>activation</code>, <code>useBias</code>.</td></tr>
         </tbody>
     </table>
 </div>
@@ -27,10 +27,10 @@
 <h2 class="h6" id="merging">Merging</h2>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>Add</code></td><td>Adds its inputs, two or more, element by element (<a class="link" href="#/docs/ops/arithmetic/basic">add</a>, broadcasting): a residual connection.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>Concatenate</code></td><td>Joins its inputs along an axis (the last by default), in a dtype that holds them all (<a class="link" href="#/docs/ops/values/shapes">concat</a>). Options: <code>axis</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>Add</code></td><td>Adds two or more inputs, value by value (the <a class="link" href="#/docs/ops/arithmetic/basic">add</a> op), as in a residual connection: <code>x + layer(x)</code>.</td></tr>
+            <tr><td><code>Concatenate</code></td><td>Joins two or more inputs side by side along an axis (the <a class="link" href="#/docs/ops/values/shapes">concat</a> op). Options: <code>axis</code> (the last by default).</td></tr>
         </tbody>
     </table>
 </div>

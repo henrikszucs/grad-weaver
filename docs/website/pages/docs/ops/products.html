@@ -1,16 +1,16 @@
 <h1 class="h4">Products and convolutions</h1>
 <p class="lead">
-    Most of a network's work. Images are channels last: [batch, height, width, channels]. What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
+    Most of a network's work. Images are channels last: [batch, height, width, channels]. A label marks a backend that runs an op differently (<a class="link" href="#/docs/ops/labels">the labels</a>).
 </p>
 
 <h2 class="h6" id="matrix-products">Products</h2>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Op</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>matmul(a, b)</code></td><td>The matrix product: of two matrices, of a matrix applied to the last axis, or a batch of products</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>matmulTransposed(a, b, axesA, axesB)</code> <span class="op-kind">composite</span></td><td>The product of transposes, read where they are</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>dense(x, kernel, bias, activation)</code> <span class="op-kind">composite</span></td><td>What a Dense layer computes, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>matmul(a, b)</code></td><td>The matrix product: a [rows, inner] times b [inner, columns], or batches of them</td></tr>
+            <tr><td><code>matmulTransposed(a, b, axesA, axesB)</code> <span class="op-kind">composite</span></td><td>matmul of a and b with reordered axes; the compiler uses it for you</td></tr>
+            <tr><td><code>dense(x, kernel, bias, activation)</code> <span class="op-kind">composite</span></td><td>A Dense layer's math in one op, with activation "linear" or "relu"</td></tr>
         </tbody>
     </table>
 </div>
@@ -18,12 +18,12 @@
 <h2 class="h6" id="convolutions">Convolutions</h2>
 <div class="scroll">
     <table class="stripes ops">
-        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <thead><tr><th>Op</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>conv2d(x, kernel, strides, padding)</code></td><td>A 2-D convolution, "valid" or "same"</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>conv2dBias(x, kernel, bias, strides, padding, activation)</code> <span class="op-kind">composite</span></td><td>What a Conv2D layer computes, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>conv2dTranspose(x, kernel, size, strides, padding)</code></td><td>The transposed convolution, which makes images larger</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>conv2dKernelGradient(x, gradient, size, strides, padding)</code></td><td>conv2d's gradient with respect to its kernel</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>conv2d(x, kernel, strides, padding)</code></td><td>Slides a kernel over the images. Padding "valid" (default) shrinks them; "same" keeps their size at strides of 1</td></tr>
+            <tr><td><code>conv2dBias(x, kernel, bias, strides, padding, activation)</code> <span class="op-kind">composite</span></td><td>A Conv2D layer's math in one op, with activation "linear" or "relu"</td></tr>
+            <tr><td><code>conv2dTranspose(x, kernel, size, strides, padding)</code></td><td>A transposed convolution, which makes images larger, to <code>size</code> [height, width]</td></tr>
+            <tr><td><code>conv2dKernelGradient(x, gradient, size, strides, padding)</code></td><td>conv2d's gradient for its kernel, of <code>size</code> [height, width]</td></tr>
         </tbody>
     </table>
 </div>
