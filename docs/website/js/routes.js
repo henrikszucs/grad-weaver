@@ -23,6 +23,20 @@ export const DOCS = [
         ]
     },
     {
+        "group": "Performance",
+        "pages": [
+            { "slug": "training", "title": "Training faster", "icon": "speed" },
+            { "slug": "inference", "title": "Faster predictions", "icon": "bolt" }
+        ]
+    },
+    {
+        "group": "Third-party support",
+        "pages": [
+            { "slug": "export", "title": "Model export", "icon": "output" },
+            { "slug": "import", "title": "Model import", "icon": "input" }
+        ]
+    },
+    {
         "group": "Reference",
         "pages": [
             { "slug": "api", "title": "API overview", "icon": "menu_book" },

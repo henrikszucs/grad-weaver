@@ -1,5 +1,5 @@
 // The code blocks of a page (<pre><code class="language-js">): colours for comments, strings,
-// numbers and keywords of JavaScript, shell and HTML, and a button that copies the code.
+// numbers and keywords of JavaScript, Python, shell and HTML, and a button that copies the code.
 
 import { notify } from "./notify.js";
 
@@ -11,6 +11,12 @@ const KEYWORDS = new Set([
     "while", "yield"
 ]);
 
+const PYTHON_KEYWORDS = new Set([
+    "and", "as", "async", "await", "break", "class", "continue", "def", "elif", "else", "except",
+    "False", "finally", "for", "from", "if", "import", "in", "is", "lambda", "None", "not", "or",
+    "pass", "raise", "return", "True", "try", "while", "with", "yield"
+]);
+
 // Each language: one pattern whose groups are, in order, the kinds of `classes` (a group that is
 // not a kind, as JavaScript's words, is decided by `word`).
 const LANGUAGES = {
@@ -19,6 +25,12 @@ const LANGUAGES = {
         "classes": ["comment", "string", "number"],
         // A word after a dot is a property (model.export), not a keyword.
         "word": (text, before) => (KEYWORDS.has(text) && before !== "." ? "keyword" : null)
+    },
+    "python": {
+        "pattern": /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b)|([A-Za-z_]\w*)/g,
+        "classes": ["comment", "string", "number"],
+        // A word after a dot is an attribute (torch.onnx), not a keyword.
+        "word": (text, before) => (PYTHON_KEYWORDS.has(text) && before !== "." ? "keyword" : null)
     },
     "sh": {
         // A comment starts a line or follows a space: "#" inside a word is not one.

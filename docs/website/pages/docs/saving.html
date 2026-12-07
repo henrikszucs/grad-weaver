@@ -82,6 +82,10 @@ await model.export((chunk, name) =&gt; {
 await Promise.all([...files.values()].map((each) =&gt; finished(each.end())));</code></pre>
 <pre><code class="language-sh"># In Python, with torch and safetensors installed:
 python -c "from model import load; model = load('model.safetensors')"</code></pre>
+<p>
+    More on what the module holds, and on other frameworks, in
+    <a class="link" href="#/docs/export">Model export</a>.
+</p>
 
 <h2 class="h6" id="quantize">Quantized files</h2>
 <p>

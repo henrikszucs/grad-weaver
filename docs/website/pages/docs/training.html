@@ -1,0 +1,121 @@
+<h1 class="h4">Training faster</h1>
+<p class="lead">
+    The same model trains much faster on a GPU, with batches that keep the GPU busy, and with data
+    that is ready when the GPU needs it. The tips below change only how fast training runs, except
+    the batch size, which also changes how the model learns a little.
+</p>
+
+<h2 class="h6" id="device">Use the fastest device</h2>
+<p>
+    A GPU trains far faster than the CPU. <code>"auto"</code> picks the fastest backend there is:
+    WebGPU, else WebGL on a GPU, else <code>"wasm"</code> on the CPU. A model without resources
+    trains on <code>"js"</code>, the slowest.
+</p>
+<pre><code class="language-js">const gpu = await gw.backend.addResource({ "id": "gpu", "backend": "auto" });
+const model = await gw.model.create({
+    // ...inputs, outputs, losses, optimizer
+    "resources": [gpu]
+});</code></pre>
+<p>
+    On the CPU, use <code>"wasm"</code>: about twice as fast as <code>"js"</code>, with the same
+    results. More threads make it faster again, also with the same results
+    (<a class="link" href="#/docs/backends/threads">CPU threads</a>).
+</p>
+<pre><code class="language-js">await gw.backend.addResource({ "id": "cpu", "backend": "wasm", "options": { "threads": 8 } });</code></pre>
+
+<h2 class="h6" id="batch">Choose the batch size</h2>
+<p>
+    A training step works on one batch of samples, and every step has a fixed cost besides its
+    math. A larger batch gives the GPU more work per step and needs fewer steps per epoch, so an
+    epoch takes less time. Try 32 to 256 on a GPU. A larger batch also changes the training: the
+    model takes fewer, steadier steps, and may need a larger <code>learningRate</code>.
+</p>
+<p>
+    The first step with each batch size prepares the step for that size, and later steps reuse
+    it. Keep the size the same: <code>"dropRemainder": true</code> skips a smaller last batch.
+</p>
+<pre><code class="language-js">const train = new gw.data.Dataset(loadSample, { "batch": 128, "shuffle": true, "dropRemainder": true });</code></pre>
+
+<h2 class="h6" id="callbacks">Leave out onBatchEnd</h2>
+<p>
+    Without an <code>onBatchEnd</code> callback, the next step's work reaches the GPU while the
+    losses of the step before are read back. With one, every step waits for its losses before the
+    next starts, which is slower. <code>onEpochEnd</code> costs nothing: use it for progress, and
+    a <code>signal</code> to stop early
+    (<a class="link" href="#/docs/models/stopping">Stopping</a>).
+</p>
+
+<h2 class="h6" id="data">Have the data ready</h2>
+<p>
+    <code>fit()</code> already loads the next batch while the GPU works on this one. If loading
+    is still the slow part (files or <code>fetch()</code>, say), two options help:
+</p>
+<ul>
+    <li>
+        <code>cacheMemory</code> keeps loaded samples for the next epochs. On a GPU they are kept
+        there, so they are neither loaded nor uploaded again. Give a size, such as
+        <code>"256MB"</code>.
+    </li>
+    <li><code>concurrency</code> lets several samples load at once.</li>
+</ul>
+<pre><code class="language-js">const train = new gw.data.Dataset(loadSample, {
+    "batch": 128,
+    "shuffle": true,
+    "cacheMemory": "256MB",   // keep loaded samples, on the GPU first
+    "concurrency": 4          // load 4 samples at a time
+});</code></pre>
+<p>
+    A loader may also make its tensors on the GPU itself, from images with
+    <code>fromPixels()</code>, say (<a class="link" href="#/docs/data/pixels">Pixels</a>).
+</p>
+
+<h2 class="h6" id="several">Train on several devices</h2>
+<p>
+    A model can split each batch among several resources, such as a GPU and the CPU, or two
+    GPUs (<a class="link" href="#/docs/backends/several">Several devices at once</a>). This pays
+    off when each device gets enough work: large batches, and devices of similar speed.
+</p>
+
+<h2 class="h6" id="check">Check what runs where</h2>
+<p>
+    A GPU cannot do everything: float64 numbers, for example, are calculated on the CPU, which
+    makes each step wait for copies. <code>model.diagnostics()</code> lists such things; keep your
+    model in float32 to avoid them. <code>model.plan()</code> shows the kernel (the code) that runs
+    each op, and the memory a step needs.
+</p>
+<pre><code class="language-js">for (const note of model.diagnostics()) {
+    console.log(note.level, note.code, note.message);
+}
+console.log(model.plan().peakMemory, "bytes");</code></pre>
+<p>
+    Narrow dtypes such as float16 and fp8 make a model smaller, not faster yet: the backends
+    calculate them in a wider float (<a class="link" href="#/docs/saving/precision">Narrower weights</a>).
+    The <code>compile</code> options that turn fusion and rewrites off are for debugging: leave
+    them on, as they are by default.
+</p>
+
+<h2 class="h6" id="numbers">How fast it is</h2>
+<p>
+    Milliseconds per training step of the repository's benchmarks (batches of 64 or 128), on an
+    NVIDIA RTX 3090 under Windows, measured on 2026-11-30. GradWeaver ran on WebGPU in Node.js,
+    PyTorch on CUDA as most training scripts run it (without <code>torch.compile</code>).
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Model</th><th>GradWeaver (WebGPU)</th><th>PyTorch (CUDA)</th></tr></thead>
+        <tbody>
+            <tr><td>Dense network on MNIST</td><td>0.59 ms</td><td>1.09 ms</td></tr>
+            <tr><td>Convolutional network on MNIST</td><td>1.01 ms</td><td>1.42 ms</td></tr>
+            <tr><td>Convolutional network on CIFAR-10</td><td>1.71 ms</td><td>1.92 ms</td></tr>
+            <tr><td>Small Transformer on Shakespeare</td><td>2.71 ms</td><td>4.04 ms</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    These models are small, so a step's cost is mostly starting its work, which GradWeaver keeps
+    low by running a compiled step. On large models, where the GPU's arithmetic decides, PyTorch's
+    CUDA libraries are likely faster. On the CPU, GradWeaver is many times slower than PyTorch's
+    native code: train on a GPU where you can. The
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/tests/bench/README.md">benchmarks</a>
+    have every number, and how to measure on your own machine.
+</p>

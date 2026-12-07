@@ -180,7 +180,7 @@
     color: var(--on-surface-variant);
 }
 
-/* Not in the library yet: planned in docs/plans/. */
+/* Not in the library yet. */
 .planned {
     background-color: var(--surface-container-highest);
     color: var(--on-surface-variant);
