@@ -198,11 +198,13 @@ export namespace model {
      *   result could need more than 32 bits on the way), so they run on the host.
      * - "master-weights" (an info): `variables` of `dtype` are kept and trained in
      *   `masterDType`, and every forward pass uses them rounded to `dtype`.
+     * - "many-ops" (a warning): a layer is more than 10,000 ops in a pass, which is slow to
+     *   compile and to run: a recurrent layer unrolled over long sequences (`layers`).
      * - "kernel-missing", "kernel-not-found", "kernel-not-usable", "kernel-not-applicable": the
      *   errors of kernel selection and of the compile option `kernels`.
      */
     export type DiagnosticCode =
-        | "dtype-widened" | "dtype-on-host" | "op-on-host" | "master-weights"
+        | "dtype-widened" | "dtype-on-host" | "op-on-host" | "master-weights" | "many-ops"
         | "kernel-missing" | "kernel-not-found" | "kernel-not-usable" | "kernel-not-applicable"
         | (string & {});
 
@@ -210,7 +212,7 @@ export namespace model {
     export interface Diagnostic {
         /**
          * "error": the model cannot run there. "warning": it runs, but not as its dtypes
-         * suggest. "info": the same, caused only by built-in parts (losses, metrics and the
+         * suggest, or slowly (a layer of many ops, "many-ops"). "info": the same, caused only by built-in parts (losses, metrics and the
          * optimizer keep small sums in float64), or a choice that needs no action (master
          * weights).
          */

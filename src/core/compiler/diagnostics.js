@@ -19,6 +19,8 @@
 //                     forward pass uses them rounded to `dtype` (an info)
 // - "kernel-missing", "kernel-not-found", "kernel-not-usable", "kernel-not-applicable": errors
 //                     of kernel selection and of the compile option `kernels`
+// - "many-ops":       a layer of more than MANY_OPS ops in a pass (a recurrent layer unrolled
+//                     over long sequences), which is slow to compile and to run (a warning)
 //
 // An executable records raw notes ({ code, dtype, computeDType, storageDType, onHost, op,
 // scope }, one per instruction); summarize() merges those of all steps of a model.
@@ -81,12 +83,50 @@ function masterWeights(variables, resource) {
     });
 }
 
+// A layer of more ops than this in one pass gets a "many-ops" warning: an LSTM over about 550
+// steps, a GRU over about 430.
+export const MANY_OPS = 10000;
+
+/**
+ * The layers of more than MANY_OPS ops in the pass that gives `values` (a model's inference
+ * outputs): [{ layer, ops }], by name.
+ */
+export function layersOfManyOps(values) {
+    const counts = new Map();
+    const seen = new Set();
+    const pending = values.map((value) => value.node);
+    while (pending.length > 0) {
+        const node = pending.pop();
+        if (!seen.has(node)) {
+            seen.add(node);
+            if (!isBuiltIn(node.scope)) {
+                counts.set(node.scope, (counts.get(node.scope) ?? 0) + 1);
+            }
+            node.inputs.forEach((input) => pending.push(input.node));
+        }
+    }
+    return [...counts].filter(([, ops]) => ops > MANY_OPS).map(([layer, ops]) => ({ layer, ops })).sort((a, b) => (a.layer < b.layer ? -1 : 1));
+}
+
+// One "many-ops" warning per layer of `manyOps` (layersOfManyOps()).
+function manyOpsWarnings(manyOps, resource) {
+    return manyOps.map(({ layer, ops }) => ({
+        "level": "warning",
+        "code": "many-ops",
+        "message": `Layer "${layer}" is ${ops} ops in each pass, which makes the model slow to compile, and slower to run than fewer, larger ops would. A recurrent layer is unrolled into ops for every step of its sequences: shorter sequences make fewer.`,
+        resource,
+        "ops": [],
+        "layers": [layer]
+    }));
+}
+
 /**
  * Merges the notes of a model's steps into diagnostics for a resource: one per code and dtype
- * (and compute dtype), with the ops and layers involved, and one per dtype that has variables
- * with master weights (`masterVariables`). Errors first, then warnings, then infos.
+ * (and compute dtype), with the ops and layers involved, one per dtype that has variables with
+ * master weights (`masterVariables`), and one per layer of many ops (`manyOps`, from
+ * layersOfManyOps()). Errors first, then warnings, then infos.
  */
-export function summarize(notes, resource, masterVariables = []) {
+export function summarize(notes, resource, masterVariables = [], manyOps = []) {
     const merged = new Map();
     for (const note of notes) {
         const key = [note.code, note.dtype, note.computeDType, note.onHost].join("|");
@@ -118,7 +158,7 @@ export function summarize(notes, resource, masterVariables = []) {
         }
         return diagnostic;
     });
-    diagnostics.push(...masterWeights(masterVariables, resource));
+    diagnostics.push(...masterWeights(masterVariables, resource), ...manyOpsWarnings(manyOps, resource));
     const order = (a, b) => (a === b ? 0 : (String(a) < String(b) ? -1 : 1));
     return diagnostics.sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level)
         || order(a.code, b.code) || order(a.dtype, b.dtype) || order(a.computeDType, b.computeDType));

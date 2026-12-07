@@ -1,6 +1,6 @@
-// The layers of reshaping, merging, activation, normalization, noise and TimeDistributed in
-// whole models compiled for the CPU backend: they train exactly like the interpreter, random
-// draws included.
+// The layers of reshaping, merging, activation, normalization, noise, TimeDistributed and the
+// recurrent layers in whole models compiled for the CPU backend: they train exactly like the
+// interpreter, random draws included.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -92,4 +92,18 @@ test("TimeDistributed of a Conv2D over frames trains exactly like the interprete
     const frames = new L.TimeDistributed({ "layer": new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }) }).connect(video);
     const pooled = new L.TimeDistributed({ "layer": new L.GlobalAveragePooling2D() }).connect(new L.TimeDistributed({ "layer": new L.SpatialDropout2D({ "rate": 0.25 }) }).connect(frames));
     trainsExactly([video], [new L.TimeDistributed({ "layer": new L.Dense({ "units": 2 }) }).connect(pooled)], 23);
+});
+
+test("the recurrent layers, both ways, with masks and Bidirectional, train exactly like the interpreter", () => {
+    const input = new L.Input({ "shape": [5, 3] });
+    // A mask of numbers: the relu of normally distributed ones makes about half the steps padding.
+    const steps = new L.Input({ "shape": [5] });
+    const mask = new L.ReLU().connect(steps);
+    let x = new L.Bidirectional({ "layer": new L.LSTM({ "units": 4, "returnSequences": true, "mask": true }) }).connect(input, mask);
+    x = new L.GRU({ "units": 3, "returnSequences": true, "goBackwards": true }).connect(x);
+    x = new L.GRU({ "units": 3, "resetAfter": false, "returnSequences": true, "mask": true }).connect(x, mask);
+    const last = new L.SimpleRNN({ "units": 2, "activation": "relu", "returnState": true });
+    last.connect(x);
+    const graph = trainsExactly([input, steps], [new L.Dense({ "units": 2 }).connect(last.output(1))], 31);
+    assert.ok(graph.variables.has(`${last.name}/recurrentKernel`));
 });

@@ -4,6 +4,7 @@
 // See "Automatic differentiation" in docs/plans/2026-11-27-core-architecture.md.
 
 import { getDType } from "../dtype/index.js";
+import { normalizeAxis } from "../graph/shape.js";
 import { getOp } from "../../ops/registry.js";
 
 const isFloat = (tensor) => getDType(tensor.dtype).kind === "float";
@@ -53,12 +54,77 @@ function markRelevant(nodes, relevant) {
     return relevant;
 }
 
+/**
+ * The values of `nodes` whose gradients through slices are joined: value -> axis, for each value
+ * of which two or more slices are taken along one axis, without overlapping. The gradient of a
+ * slice is the value's shape, zeros but where the slice took its part; so the sum of several is
+ * a concat of their gradients, with zeros where no slice took values. Summed, it would cost one
+ * whole value per slice: an unrolled recurrent layer takes a slice of one value for each of its
+ * steps, which would cost steps² work.
+ */
+function joinableSlices(nodes, relevant) {
+    const slicesOf = new Map();
+    for (const node of nodes) {
+        const [value] = node.inputs;
+        if (node.op === "slice" && relevant.has(value) && isFloat(value)) {
+            slicesOf.set(value, [...(slicesOf.get(value) ?? []), node]);
+        }
+    }
+    const joinable = new Map();
+    for (const [value, slices] of slicesOf) {
+        const axes = new Set(slices.map((node) => normalizeAxis(node.attrs.axis, value.shape.length)));
+        const ranges = slices.map(({ attrs }) => [attrs.start, attrs.start + attrs.size]).sort((a, b) => a[0] - b[0]);
+        if (slices.length > 1 && axes.size === 1 && ranges.every(([start], index) => index === 0 || start >= ranges[index - 1][1])) {
+            joinable.set(value, [...axes][0]);
+        }
+    }
+    return joinable;
+}
+
+// Adds `gradient` to what has arrived for `input`, in the dtype its gradient is kept in.
+function addGradient(ops, arrived, input, gradient) {
+    const kept = gradient.dtype === gradientDType(input) ? gradient : ops.cast(gradient, gradientDType(input));
+    const previous = arrived.get(input);
+    arrived.set(input, previous ? ops.add(previous, kept) : kept);
+}
+
 // Walks `nodes` backwards and adds the gradients of their inputs to `arrived`. By the time a
 // node is reached, every node that uses its outputs has been visited, so the gradients of its
-// outputs are complete.
+// outputs are complete. The gradients of joinable slices (joinableSlices()) wait until their
+// value's node is reached, or the walk ends, and are joined then.
 function backward(graph, ops, nodes, relevant, arrived) {
+    const joinable = joinableSlices(nodes, relevant);
+    // Value -> the gradients of its joinable slices so far: [{ start, gradient }].
+    const waiting = new Map();
+    const join = (value) => {
+        const pieces = waiting.get(value);
+        if (!pieces) {
+            return;
+        }
+        waiting.delete(value);
+        const axis = joinable.get(value);
+        const zeros = (count) => {
+            const shape = [...value.shape];
+            shape[axis] = count;
+            return ops.broadcastTo(ops.constant(0, [], gradientDType(value)), shape);
+        };
+        const parts = [];
+        let end = 0;
+        for (const { start, gradient } of pieces.sort((a, b) => a.start - b.start)) {
+            if (start > end) {
+                parts.push(zeros(start - end));
+            }
+            parts.push(gradient);
+            end = start + gradient.shape[axis];
+        }
+        if (end < value.shape[axis]) {
+            parts.push(zeros(value.shape[axis] - end));
+        }
+        addGradient(ops, arrived, value, parts.length === 1 ? parts[0] : ops.concat(parts, axis));
+    };
     for (let i = nodes.length - 1; i >= 0; i--) {
         const node = nodes[i];
+        node.outputs.forEach(join);
         const outputGradients = node.outputs.map((output) => arrived.get(output) ?? null);
         if (outputGradients.every((gradient) => gradient === null)) {
             continue;
@@ -66,20 +132,23 @@ function backward(graph, ops, nodes, relevant, arrived) {
         if (!node.inputs.some((input) => relevant.has(input))) {
             continue;   // a leaf (input, constant or read), or nothing here depends on a source
         }
+        const [value] = node.inputs;
+        if (node.op === "slice" && joinable.has(value)) {
+            const gradient = outputGradients[0];
+            const kept = gradient.dtype === gradientDType(value) ? gradient : ops.cast(gradient, gradientDType(value));
+            waiting.set(value, [...(waiting.get(value) ?? []), { "start": node.attrs.start, "gradient": kept }]);
+            continue;
+        }
         const inputGradients = inputGradientsOf(graph, ops, node, outputGradients, relevant);
         node.inputs.forEach((input, index) => {
-            let gradient = inputGradients[index];
+            const gradient = inputGradients[index];
             // Gradients only exist for real-valued tensors.
-            if (gradient === null || gradient === undefined || !isFloat(input) || !relevant.has(input)) {
-                return;
+            if (gradient !== null && gradient !== undefined && isFloat(input) && relevant.has(input)) {
+                addGradient(ops, arrived, input, gradient);
             }
-            if (gradient.dtype !== gradientDType(input)) {
-                gradient = ops.cast(gradient, gradientDType(input));
-            }
-            const previous = arrived.get(input);
-            arrived.set(input, previous ? ops.add(previous, gradient) : gradient);
         });
     }
+    [...waiting.keys()].forEach(join);
 }
 
 // The gradients of a node's inputs: from its op's gradient rule or, for a composite op without

@@ -29,19 +29,46 @@
 </div>
 
 <h2 class="h6" id="recurrent">Recurrent layers</h2>
-<p>A recurrent layer reads a sequence step by step and keeps a state, a memory of what it has read so far.</p>
+<p>
+    A recurrent layer reads a sequence step by step and keeps a state, a memory of what it has read so far. It takes
+    [batch, steps, features] and gives the output of the last step, [batch, units], or with <code>returnSequences</code> the
+    output of every step, [batch, steps, units]. Its weights are Keras's, so weights trained in Keras fit as they are.
+</p>
+<p>
+    The layers are unrolled: each step becomes ops of the model. Hundreds of steps are fine; a layer of more than 10,000
+    ops (an LSTM over about 550 steps) gets a <code>"many-ops"</code> warning from <code>model.diagnostics()</code>, since it
+    is slow to compile and to run.
+</p>
 <div class="scroll">
     <table class="stripes ops">
         <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>SimpleRNN</code></td><td>The simplest recurrent layer: each step's state is made from the input and the state before.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
-            <tr><td><code>LSTM</code></td><td>Long short-term memory: learned gates decide what to keep, what to forget and what to output, so it remembers over many steps.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
-            <tr><td><code>GRU</code></td><td>A gated recurrent unit: an LSTM with fewer gates, so fewer weights.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
-            <tr><td><code>Bidirectional</code></td><td>Runs a recurrent layer forwards and a copy backwards, and joins what they read, so each step knows what comes before it and after it.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>SimpleRNN</code></td><td>The simplest recurrent layer: each step's state is made from the input and the state before, <code>activation</code>(input · kernel + state · recurrent kernel + bias), and it is the step's output.</td></tr>
+            <tr><td><code>LSTM</code></td><td>Long short-term memory: besides its output it keeps a memory cell, and learned gates decide what to keep, what to forget and what to output, so it remembers over many steps. Options of its own: <code>recurrentActivation</code> (of the gates, <code>"sigmoid"</code> by default), <code>unitForgetBias</code> (the forget gate's bias starts at 1, true by default).</td></tr>
+            <tr><td><code>GRU</code></td><td>A gated recurrent unit: an LSTM with fewer gates and no separate cell, so fewer weights. Options of its own: <code>recurrentActivation</code>, <code>resetAfter</code> (true by default, as in Keras: what PyTorch's GRU computes).</td></tr>
+            <tr><td><code>Bidirectional</code></td><td>Runs a recurrent layer forwards and a copy of it backwards, with weights of its own, and joins what they read, so each step knows what comes before it and after it. Options: <code>layer</code> (required), <code>backwardLayer</code> (a layer of your own for the backward direction), <code>mergeMode</code> (<code>"concat"</code> by default, <code>"sum"</code>, <code>"mul"</code>, <code>"ave"</code>, or <code>null</code> for two outputs).</td></tr>
             <tr><td><code>ConvLSTM1D</code>, <code>ConvLSTM2D</code>, <code>ConvLSTM3D</code></td><td>An LSTM whose steps are sequences, images or volumes, with convolutions in place of its products, as for predicting the next frames of a video.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
         </tbody>
     </table>
 </div>
+<p>The options of SimpleRNN, LSTM and GRU:</p>
+<ul>
+    <li><code>units</code> (required): the size of the state and of each step's output.</li>
+    <li><code>activation</code>: of the state, <code>"tanh"</code> by default. <code>useBias</code>: true by default.</li>
+    <li><code>returnSequences</code>: the output of every step, not just the last.</li>
+    <li><code>returnState</code>: the states after the last step are outputs too (an LSTM's output and cell, the others' output), reached with <code>layer.output(1)</code> and on.</li>
+    <li><code>goBackwards</code>: reads the sequence from its last step to its first.</li>
+    <li><code>mask</code>: the last connected input says which steps hold real values, such as a <code>PaddingMask</code> of the tokens. A masked step keeps the state as it was.</li>
+    <li><code>kernelInitializer</code> (<code>GlorotUniform</code> by default), <code>recurrentInitializer</code> (<code>Orthogonal</code>), <code>biasInitializer</code> (<code>Zeros</code>).</li>
+</ul>
+<pre><code class="language-js">// Tokens padded with 0, read both ways by an LSTM, then a class for the whole sequence.
+const tokens = new gw.layers.Input({ "shape": [40], "dtype": "int32" });
+const vectors = new gw.layers.Embedding({ "inputDim": 1000, "outputDim": 32 }).connect(tokens);
+const padding = new gw.layers.PaddingMask().connect(tokens);
+const read = new gw.layers.Bidirectional({
+    "layer": new gw.layers.LSTM({ "units": 64, "mask": true })
+}).connect(vectors, padding);   // [batch, 128]: both directions' last outputs
+const scores = new gw.layers.Dense({ "units": 2 }).connect(read);</code></pre>
 
 <h2 class="h6" id="wrappers">Wrappers</h2>
 <div class="scroll">

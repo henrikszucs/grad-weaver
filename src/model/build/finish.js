@@ -5,6 +5,7 @@
 // its training step split in two (split.js), and the same objective and gradients.
 
 import { gradients } from "../../core/compiler/autodiff.js";
+import { layersOfManyOps } from "../../core/compiler/diagnostics.js";
 import { getDType } from "../../core/dtype/index.js";
 import { optimizerUpdate, withScope } from "./scope.js";
 import { replicatedVariables, splitTraining } from "./split.js";
@@ -15,7 +16,7 @@ export const LEARNING_RATE = "optimizer:learningRate";
 /**
  * Emits the part of a model that follows from `parts` and an optimizer (see the parts of a
  * model in index.js), and returns what the model runs: { graph, parts, optimizer, inputNames,
- * targetNames, train, split, evaluate, predict, master, masterVariables, metricResults,
+ * targetNames, train, split, evaluate, predict, master, masterVariables, manyOps, metricResults,
  * metricVariables }. Without an optimizer the model has no training step: `train` and `split`
  * are null. With `parallel` (a model on several resources), its training step is `split` (see
  * split.js), and `train` is null; otherwise `split` is.
@@ -91,6 +92,8 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         "predict": { "fetches": outputs.inference },
         master,
         masterVariables,
+        // Layers of many ops, for a "many-ops" warning in model.diagnostics().
+        "manyOps": layersOfManyOps(outputs.inference),
         "metricResults": metrics.results,
         "metricVariables": metrics.variables
     };

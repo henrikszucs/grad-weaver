@@ -62,13 +62,15 @@ export function requireInitializer(layer, option, value, example = "HeNormal") {
 }
 
 /**
- * For a layer that holds another inside it (TimeDistributed): builds `inner` within the build()
- * of `outer`, with the input shapes `inputShapes`. The inner layer's variables are named after
- * the outer one ("<outer>/<inner>/kernel"), its initializers draw from streams of the outer
- * one's, and it belongs to the model as long as the outer layer does. It must be a layer of its
- * own: not connected, not a model input, not made by share(), and not part of a model already.
+ * For a layer that holds another inside it (TimeDistributed, Bidirectional): builds `inner`
+ * within the build() of `outer`, with the input shapes `inputShapes`. The inner layer's variables
+ * are named after the outer one ("<outer>/<path>/kernel", where `path` is the inner layer's name
+ * unless given), its initializers draw from streams of the outer one's (named `stream`: a layer
+ * that holds two gives each its own), and it belongs to the model as long as the outer layer
+ * does. It must be a layer of its own: not connected, not a model input, not made by share(),
+ * and not part of a model already.
  */
-export function buildInner(outer, inner, inputShapes) {
+export function buildInner(outer, inner, inputShapes, { path = inner.name, stream = "layer" } = {}) {
     const outerState = outer[STATE].original[STATE];
     const building = outerState.building;
     if (!building) {
@@ -83,8 +85,8 @@ export function buildInner(outer, inner, inputShapes) {
     }
     state.building = {
         "graph": building.graph,
-        "seedName": `${building.seedName}/layer`,
-        "prefix": `${building.prefix ?? outerState.name}/${inner.name}`,
+        "seedName": `${building.seedName}/${stream}`,
+        "prefix": `${building.prefix ?? outerState.name}/${path}`,
         "taken": building.taken
     };
     state.built = true;
@@ -130,8 +132,8 @@ export class Layer {
             // True while a model holds this layer's variables: a layer belongs to one model at
             // a time.
             "built": false,
-            // The layer that holds this one inside it (TimeDistributed), while a model holds
-            // both: freezing it freezes this one too.
+            // The layer that holds this one inside it (TimeDistributed, Bidirectional), while a
+            // model holds both: freezing it freezes this one too.
             "wrapper": null
         });
     }

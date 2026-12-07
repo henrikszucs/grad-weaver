@@ -60,7 +60,9 @@
             <tr><td><code>Embedding</code></td><td>Integer indices (word numbers, say) to trained vectors: <code>inputDim</code>, <code>outputDim</code></td></tr>
             <tr><td><code>PositionEmbedding</code></td><td>Adds a trained vector to each position of a sequence</td></tr>
             <tr><td><code>MultiHeadAttention</code></td><td>Attention as in Keras: <code>heads</code>, <code>keyDim</code>, <code>causal</code>, <code>dropout</code>, a padding <code>mask</code></td></tr>
-            <tr><td><code>PaddingMask</code></td><td>Marks where a sequence is not padding, for attention's mask</td></tr>
+            <tr><td><code>PaddingMask</code></td><td>Marks where a sequence is not padding, for the mask of attention and of the recurrent layers</td></tr>
+            <tr><td><code>SimpleRNN</code>, <code>LSTM</code>, <code>GRU</code></td><td>Read a sequence step by step and keep a state: <code>units</code>, <code>returnSequences</code>, <code>returnState</code>, <code>goBackwards</code>, a padding <code>mask</code></td></tr>
+            <tr><td><code>Bidirectional</code></td><td>A recurrent <code>layer</code> forwards and a copy backwards, their outputs joined (<code>mergeMode</code>)</td></tr>
             <tr><td><code>TimeDistributed</code></td><td>Applies a <code>layer</code> to every step of a sequence, with the same weights</td></tr>
             <tr><td><code>Add</code>, <code>Subtract</code>, <code>Multiply</code>, <code>Average</code>, <code>Maximum</code>, <code>Minimum</code>, <code>Concatenate</code></td><td>Join the outputs of several layers</td></tr>
             <tr><td><code>Dot</code></td><td>The dot product of two inputs along an axis of each (<code>axes</code>), or their cosine with <code>normalize</code></td></tr>
@@ -82,7 +84,7 @@
             <tr><td>Losses: how wrong the model is</td><td><code>MeanSquaredError</code>, <code>SoftmaxCrossEntropy</code>, <code>SparseSoftmaxCrossEntropy</code> (class numbers as targets), <code>BinaryCrossEntropy</code>. The cross-entropies take raw scores: put no activation on the last layer.</td></tr>
             <tr><td>Metrics: what you watch</td><td><code>CategoricalAccuracy</code>, <code>SparseCategoricalAccuracy</code>, <code>BinaryAccuracy</code>, <code>MeanAbsoluteError</code>, <code>PSNR</code></td></tr>
             <tr><td>Optimizers: how weights change</td><td><code>Adam</code> (<code>learningRate</code>, a number or a function of the step; <code>beta1</code>, <code>beta2</code>, <code>epsilon</code>, <code>clipNorm</code>), <code>AdamW</code> (<code>weightDecay</code>)</td></tr>
-            <tr><td>Initializers: how weights start</td><td><code>Zeros</code>, <code>Ones</code>, <code>HeNormal</code>, <code>GlorotUniform</code>, <code>RandomUniform</code></td></tr>
+            <tr><td>Initializers: how weights start</td><td><code>Zeros</code>, <code>Ones</code>, <code>HeNormal</code>, <code>GlorotUniform</code>, <code>RandomUniform</code>, <code>Orthogonal</code></td></tr>
             <tr><td>Activations</td><td><code>"linear"</code>, <code>"relu"</code>, <code>"sigmoid"</code>, <code>"softmax"</code>, <code>"tanh"</code>, <code>"gelu"</code>, <code>"geluExact"</code>, <code>"silu"</code>, <code>"leakyRelu"</code>, <code>"elu"</code>, <code>"selu"</code>, <code>"softplus"</code>, <code>"softsign"</code>, <code>"hardSigmoid"</code>, <code>"hardSilu"</code>, <code>"mish"</code>, <code>"exp"</code>, and those you define</td></tr>
         </tbody>
     </table>

@@ -522,3 +522,21 @@ test("in PyTorch: TimeDistributed, its layer's weights a submodule of its own", 
     await agrees(model, [[numbers(100, 11), [2, 2, 5, 5, 1]]], { "tolerance": 1e-4 });
     await model.dispose();
 });
+
+test("in PyTorch: recurrent layers both ways, with a padding mask, their weights submodules of their own", { skip }, async () => {
+    const L = gw.layers;
+    const tokens = new Input({ "shape": [5], "dtype": "int32" });
+    const embedded = new L.Embedding({ "inputDim": 6, "outputDim": 4 }).connect(tokens);
+    const allowed = new L.PaddingMask().connect(tokens);
+    const both = new L.Bidirectional({ "name": "bi", "layer": new L.LSTM({ "name": "enc", "units": 3, "returnSequences": true, "mask": true }) }).connect(embedded, allowed);
+    const backwards = new L.GRU({ "units": 3, "returnSequences": true, "goBackwards": true, "resetAfter": false }).connect(both);
+    const last = new L.SimpleRNN({ "units": 2, "mask": true }).connect(new L.GRU({ "units": 3, "returnSequences": true }).connect(backwards), allowed);
+    const model = await create([tokens], [new Dense({ "units": 2 }).connect(last)]);
+    await trainBriefly(model, [[5]], [[2]], ["int32"]);
+    const source = (await exported(model))["model.py"];
+    for (const line of ["self.bi.forward_enc = nn.Module()", "self.bi.backward_enc.recurrentKernel = nn.Parameter"]) {
+        assert.ok(source.includes(line), line);
+    }
+    await agrees(model, [[[1, 2, 3, 0, 0, 4, 5, 1, 2, 3, 0, 0, 0, 0, 0], [3, 5], "int32"]], { "tolerance": 1e-4 });
+    await model.dispose();
+});

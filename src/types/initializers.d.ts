@@ -67,4 +67,20 @@ export namespace initializers {
     export class RandomUniform extends Initializer {
         constructor(options?: RandomUniformOptions);
     }
+
+    export interface OrthogonalOptions extends InitializerOptions {
+        /** What the matrix is multiplied by. Default 1. */
+        gain?: number;
+    }
+
+    /**
+     * A matrix whose rows or columns are orthonormal, times `gain` (Saxe et al. 2014): what
+     * the recurrent kernels of SimpleRNN, LSTM and GRU start with, as in Keras, so that a state
+     * keeps its size from step to step. Every dimension but the last counts as rows, the last
+     * as columns: the Q of the QR factorization of normally distributed numbers, transposed
+     * where there are fewer rows than columns. Takes shapes of two dimensions or more.
+     */
+    export class Orthogonal extends Initializer {
+        constructor(options?: OrthogonalOptions);
+    }
 }

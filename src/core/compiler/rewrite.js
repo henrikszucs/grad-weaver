@@ -66,32 +66,53 @@ export function rewriteProgram(program, { canRun, keep = () => false }) {
     const { values } = program;
     let { instructions } = program;
     for (const rule of listRewrites()) {
-        // Each replacement removes instructions, so this ends.
+        // Sweeps through the program in order, taking every match as it comes; a replacement
+        // can make a match possible before it (a value then has fewer uses), so the sweeps go on
+        // until one takes nothing. Each replacement removes instructions, so this ends.
         for (;;) {
             const producer = new Map(instructions.map((instruction) => [instruction.output, instruction]));
             const uses = new Map();
-            const use = (index) => uses.set(index, (uses.get(index) ?? 0) + 1);
-            instructions.forEach((instruction) => instruction.inputs.forEach(use));
-            program.fetches.forEach(use);
+            const use = (index, count = 1) => uses.set(index, (uses.get(index) ?? 0) + count);
+            instructions.forEach((instruction) => instruction.inputs.forEach((index) => use(index)));
+            program.fetches.forEach((index) => use(index));
             program.assigns.forEach((assign) => use(assign.value));
             const view = { values, "producer": (index) => producer.get(index), "uses": (index) => uses.get(index) ?? 0 };
-            let applied = null;
+            // What this sweep took: instruction -> its replacement, and the instructions it removed.
+            const replaced = new Map();
+            const removed = new Set();
+            const made = new Set();
             for (const instruction of instructions) {
+                if (removed.has(instruction)) {
+                    continue;
+                }
                 const found = rule.match(instruction, view);
                 const replacement = found && replacementOf(rule, found, instruction, view, { canRun, keep });
-                if (replacement) {
-                    applied = { "nodes": new Set(found.nodes), replacement, instruction };
-                    break;
+                // A match that takes in a replacement of this sweep, or an instruction it replaced
+                // or removed, waits for the next sweep.
+                if (!replacement || found.nodes.some((node) => made.has(node) || producer.get(node.output) !== node)) {
+                    continue;
                 }
+                // The program as the replacement leaves it, for the matches after it.
+                for (const node of found.nodes) {
+                    node.inputs.forEach((index) => use(index, -1));
+                    if (node !== instruction) {
+                        removed.add(node);
+                        producer.delete(node.output);
+                    }
+                }
+                replacement.inputs.forEach((index) => use(index));
+                producer.set(replacement.output, replacement);
+                replaced.set(instruction, replacement);
+                made.add(replacement);
             }
-            if (applied === null) {
+            if (replaced.size === 0) {
                 break;
             }
             instructions = instructions.flatMap((instruction) => {
-                if (instruction === applied.instruction) {
-                    return [applied.replacement];
+                if (replaced.has(instruction)) {
+                    return [replaced.get(instruction)];
                 }
-                return applied.nodes.has(instruction) ? [] : [instruction];
+                return removed.has(instruction) ? [] : [instruction];
             });
         }
     }

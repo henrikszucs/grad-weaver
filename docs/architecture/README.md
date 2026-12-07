@@ -141,6 +141,8 @@ src/
                            embedding.js (with PositionEmbedding), concatenate.js, add.js, merging.js
                            (Subtract, Multiply, Average, Maximum, Minimum, Dot), attention.js
                            (MultiHeadAttention), mask.js (PaddingMask), wrappers.js (TimeDistributed)
+        recurrent/         recurrent.js (Recurrent: the variables, unrolling the steps, masks), cells.js
+                           (SimpleRNN, LSTM, GRU: one step each), bidirectional.js (Bidirectional)
     metrics/               metric.js (Metric), accuracy.js, regression.js
     optimizers/            optimizer.js (Optimizer), adam.js, adamw.js, settings.js (saving built-in optimizers)
     data/                  dataset.js (Dataset), sample.js (a loaded sample's life), stack.js (batches),

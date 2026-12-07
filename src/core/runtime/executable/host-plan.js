@@ -37,8 +37,12 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
     // One record per value: { data, shape, dtype, constant, owned }. `data` of external
     // and passthrough values is set while the step runs; `owned` marks a buffer of the plan.
     const data = valueRecords(values);
+    // The shapes known so far, by value, for the generator: kept as they become known, since
+    // mapping the records for every unit would cost the program's size each time.
+    const shapes = data.map((record) => record.shape);
     const shapeOf = (index) => {
         data[index].shape ??= resolveShape(values[index].shape, batch);
+        shapes[index] = data[index].shape;
         return data[index].shape;
     };
     // The step's results: the values it fetches, and those it assigns to variables.
@@ -83,7 +87,7 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
         } else if (unit.fused) {
             unit.outputs.forEach((output) => pool.take(output));
             unit.members.forEach((member) => shapeOf(member.output));
-            const kernel = generator.emit(unit, values, data.map((record) => record.shape), device);
+            const kernel = generator.emit(unit, values, shapes, device);
             steps.push(generatedStep(kernel, unit.inputs.map((input) => data[input]), unit.outputs.map((output) => data[output])));
             const dtype = values[unit.members.at(-1).output].dtype;
             description.push(describe(unit, layer, `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));

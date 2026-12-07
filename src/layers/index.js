@@ -17,5 +17,6 @@ export { AlphaDropout, GaussianDropout, GaussianNoise } from "./noise.js";
 export { BatchNormalization, LayerNormalization } from "./normalization.js";
 export { RMSNormalization, UnitNormalization } from "./norms.js";
 export { AveragePooling2D, GlobalAveragePooling2D, GlobalMaxPooling2D, MaxPooling2D } from "./pooling.js";
+export { Bidirectional, GRU, LSTM, SimpleRNN } from "./recurrent/index.js";
 export { Permute, RepeatVector, Reshape } from "./reshaping.js";
 export { TimeDistributed } from "./wrappers.js";

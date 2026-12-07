@@ -463,6 +463,31 @@ test("rewrite rules leave a pattern alone where a value inside it is used, or th
     assert.ok(opsOf(forced.graph, forced.fetches, { "rewrites": false }).some((entry) => entry.startsWith("matmul:")));
 });
 
+test("rewrite rules take every match of a program, in one sweep through it", () => {
+    // Thirty layers in a row, and the sum inside the tenth fetched as well: every layer becomes
+    // one op, but the tenth, whose relu stays apart.
+    const { graph, ops } = newGraph();
+    let x = ops.input("x", [BATCH, 6]);
+    let inside = null;
+    for (let layer = 0; layer < 30; layer++) {
+        const sum = ops.add(ops.matmul(x, ops.input(`kernel${layer}`, [6, 6])), ops.input(`bias${layer}`, [6]));
+        inside = layer === 9 ? sum : inside;
+        x = ops.relu(sum);
+    }
+    const fetches = [x, inside];
+    const random = new Random(29, "chain");
+    const feeds = { "x": [Array.from({ "length": 12 }, () => random.normal()), [2, 6]] };
+    for (let layer = 0; layer < 30; layer++) {
+        feeds[`kernel${layer}`] = [Array.from({ "length": 36 }, () => random.normal() / 2), [6, 6]];
+        feeds[`bias${layer}`] = [Array.from({ "length": 6 }, () => random.normal()), [6]];
+    }
+    runBoth(graph, { fetches }, feeds);
+    const plan = opsOf(graph, fetches);
+    assert.equal(plan.filter((entry) => entry === `dense:${cpuKernel("dense")}`).length, 30);
+    assert.equal(plan.filter((entry) => entry.startsWith("matmul:") || entry.startsWith("add:")).length, 0);
+    assert.equal(plan.length, 31);
+});
+
 test("a Dense layer on a sequence becomes one dense op; a batch of products plus a bias stays as it is", () => {
     for (const relu of [false, true]) {
         const { graph, ops } = newGraph();

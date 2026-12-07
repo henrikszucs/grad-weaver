@@ -618,6 +618,119 @@ export namespace layers {
         constructor(options?: PaddingMaskOptions);
     }
 
+    export interface RecurrentOptions extends LayerOptions {
+        /** The size of the state, and of each step's output. */
+        units: number;
+        /** Of the state (and of an LSTM's cell). Default "tanh". */
+        activation?: activations.Activation;
+        /** Default true. */
+        useBias?: boolean;
+        /** Of the input's weights, the kernel [features, gates * units]. Default GlorotUniform. */
+        kernelInitializer?: initializers.Initializer;
+        /** Of the state's weights, the recurrent kernel [units, gates * units]. Default Orthogonal. */
+        recurrentInitializer?: initializers.Initializer;
+        /** Default Zeros. */
+        biasInitializer?: initializers.Initializer;
+        /** true: the output of every step, [batch, steps, units]; false: of the last, [batch, units]. Default false. */
+        returnSequences?: boolean;
+        /**
+         * true: the states after the last step are outputs too, after the output (an LSTM's:
+         * its output and its cell; the others': their output). Reach them with
+         * `layer.output(1)`, ... Default false.
+         */
+        returnState?: boolean;
+        /**
+         * true: reads the sequence from its last step to its first, and gives the outputs of
+         * `returnSequences` in that order. Default false.
+         */
+        goBackwards?: boolean;
+        /**
+         * true: the last connected input, after the sequence, says which steps hold real values:
+         * [batch, steps] of bools, or of numbers where 0 means padding (a PaddingMask of the
+         * tokens). A masked step keeps the states as they were, and its output is the output
+         * before it (zeros before the first real step), as in Keras. Default false.
+         */
+        mask?: boolean;
+    }
+
+    /**
+     * The simplest recurrent layer: a sequence [batch, steps, features] is read step by step,
+     * and each step's state is activation(input · kernel + bias + state before · recurrent
+     * kernel), which is also its output. The layer is unrolled: each step becomes ops of the
+     * model, so very long sequences make a large model (a "many-ops" diagnostic says so).
+     */
+    export class SimpleRNN extends Layer {
+        constructor(options: RecurrentOptions);
+    }
+
+    export interface LSTMOptions extends RecurrentOptions {
+        /** Of the gates. Default "sigmoid". */
+        recurrentActivation?: activations.Activation;
+        /** true: the forget gate's bias starts at 1, so the cell keeps what it holds at first. Default true. */
+        unitForgetBias?: boolean;
+    }
+
+    /**
+     * Long short-term memory: besides its output it keeps a memory cell, and learned gates
+     * decide what of the cell to forget, what to add and what to output, so it remembers over
+     * many steps. Its weights are Keras's, with the gates in Keras's order (input, forget,
+     * candidate, output): kernel [features, 4 * units], recurrent kernel [units, 4 * units],
+     * bias [4 * units]. Its states are the output and the cell.
+     */
+    export class LSTM extends Layer {
+        constructor(options: LSTMOptions);
+    }
+
+    export interface GRUOptions extends RecurrentOptions {
+        /** Of the gates. Default "sigmoid". */
+        recurrentActivation?: activations.Activation;
+        /**
+         * true: the reset gate applies after the state's product, which has a bias of its own,
+         * as in Keras by default and in PyTorch's GRU. Default true.
+         */
+        resetAfter?: boolean;
+    }
+
+    /**
+     * A gated recurrent unit: an LSTM with fewer gates and no separate cell. Its weights are
+     * Keras's, with the gates in Keras's order (update, reset, candidate): kernel
+     * [features, 3 * units], recurrent kernel [units, 3 * units], and a bias of [2, 3 * units]
+     * (the input's and the state's) with `resetAfter`, [3 * units] without.
+     */
+    export class GRU extends Layer {
+        constructor(options: GRUOptions);
+    }
+
+    export interface BidirectionalOptions extends LayerOptions {
+        /**
+         * The recurrent layer that reads forwards (SimpleRNN, LSTM or GRU): a layer of its own,
+         * created for this one. Its variables are named "<this layer>/forward_<that layer>/...".
+         */
+        layer: SimpleRNN | LSTM | GRU;
+        /**
+         * The one that reads backwards, with `goBackwards: true` and the same `returnSequences`,
+         * `returnState` and `mask`. Default: a copy of `layer` that reads backwards, with weights
+         * of its own, named "<this layer>/backward_<layer>/...".
+         */
+        backwardLayer?: SimpleRNN | LSTM | GRU;
+        /**
+         * How the two outputs are joined: "concat" (on the last axis), "sum", "mul", "ave", or
+         * null for both, as two outputs. Default "concat".
+         */
+        mergeMode?: "concat" | "sum" | "mul" | "ave" | null;
+    }
+
+    /**
+     * Runs a recurrent layer forwards and a copy of it backwards over the same sequence, and
+     * joins their outputs, so that each step's output knows the steps before it and after it.
+     * With `returnSequences`, the backward layer's outputs are put back in the order of the
+     * steps, and a masked step's outputs are zeros. With `returnState`, the forward layer's
+     * states follow the output(s), then the backward layer's. Freezing it freezes both.
+     */
+    export class Bidirectional extends Layer {
+        constructor(options: BidirectionalOptions);
+    }
+
     export interface TimeDistributedOptions extends LayerOptions {
         /**
          * The layer to apply to every step: a layer of its own, created for this one (not

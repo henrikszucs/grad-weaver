@@ -187,7 +187,7 @@ export class Model {
         this.#requireLive();
         requireResourceId(resourceId, "diagnostics", "");
         const resource = this.#resourceOf(resourceId);
-        return summarize(this.#runner.notesOf(resource), resource, this.#built.masterVariables);
+        return summarize(this.#runner.notesOf(resource), resource, this.#built.masterVariables, this.#built.manyOps);
     }
 
     /**

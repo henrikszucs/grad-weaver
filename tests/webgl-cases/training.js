@@ -1,7 +1,8 @@
 // WebGL cases: models that train on "webgl2" and "webgl" as on the CPU, within float32 precision
 // (the README model, a convolutional network with dropout and normalization, whose random
-// numbers and integer work run on the host, and sequences through TimeDistributed, the
-// normalizations and noise); what "auto" takes; and removing the resource.
+// numbers and integer work run on the host, sequences through TimeDistributed, the
+// normalizations and noise, and the recurrent layers); what "auto" takes; and removing the
+// resource.
 
 import gw from "../../src/index.js";
 import { probeContext } from "../../src/backend/webgl/context.js";
@@ -128,6 +129,29 @@ add("sequences through TimeDistributed, the normalizations and noise train as on
     // and the model's batch size, outside any layer, keep small values in float64 there too).
     const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
     const hosted = plan.nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel) && node.op !== "randomUniform");
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
+});
+
+add("the recurrent layers, both ways and with a padding mask, train as on the CPU", async ({ backend }) => {
+    const random = new Random(15, "recurrent");
+    // Sequences of 6 numbers padded with zeros in front: is their sum above zero?
+    const samples = Array.from({ "length": 48 }, () => {
+        const padding = random.below(5);
+        const x = Array.from({ "length": 6 }, (_, step) => (step < padding ? 0 : random.normal()));
+        return { x, "y": x.reduce((sum, value) => sum + value, 0) > 0 ? [1, 0] : [0, 1] };
+    });
+    const layers = () => {
+        const L = gw.layers;
+        const input = new L.Input({ "shape": [6] });
+        const mask = new L.PaddingMask().connect(input);
+        let x = new L.Reshape({ "targetShape": [6, 1] }).connect(input);
+        x = new L.Bidirectional({ "layer": new L.LSTM({ "units": 4, "returnSequences": true, "mask": true }) }).connect(x, mask);
+        x = new L.SimpleRNN({ "units": 3, "returnSequences": true }).connect(new L.GRU({ "units": 4, "returnSequences": true, "goBackwards": true }).connect(x));
+        return { input, "output": new L.Dense({ "units": 2 }).connect(new L.GRU({ "units": 3, "resetAfter": false, "mask": true }).connect(x, mask)) };
+    };
+    const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [6], "loss": () => new gw.losses.SoftmaxCrossEntropy(), "epochs": 3, "batch": 12 }, 1e-3);
+    const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
+    const hosted = plan.nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel));
     check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
 });
 

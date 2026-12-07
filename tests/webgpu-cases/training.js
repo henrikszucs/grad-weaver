@@ -1,6 +1,6 @@
 // GPU cases: models that train on the GPU as on the CPU (convolutional networks, classifiers,
-// the reshaping, merging, activation, normalization and noise layers and TimeDistributed,
-// Transformers, the README model, layers of narrow dtypes and the diagnostics of what of them
+// the reshaping, merging, activation, normalization and noise layers and TimeDistributed, the
+// recurrent layers, Transformers, the README model, layers of narrow dtypes and the diagnostics of what of them
 // runs widened or on the host), saving and loading them, and how training uses the GPU: loading
 // the next batch while a step runs, steps that follow each other, and removing the resource
 // during fit().
@@ -259,6 +259,51 @@ add("the reshaping, merging, activation, normalization and noise layers train on
     });
     // The layers run on the GPU (the loss, the optimizer and the model's batch size, outside any
     // layer, keep small values in float64, on the host).
+    const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
+    const hosted = trained.model.plan().nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel));
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
+// The recurrent layers, both ways and with a padding mask: a Bidirectional LSTM, GRUs of both
+// kinds (one reading backwards) and a SimpleRNN, over sequences padded with zeros in front.
+add("the recurrent layers train on the GPU as on the CPU", async () => {
+    const random = new Random(15, "recurrent");
+    const samples = Array.from({ "length": 48 }, () => {
+        const padding = random.below(5);
+        const steps = Array.from({ "length": 6 }, (_, step) => (step < padding ? 0 : random.normal()));
+        return { steps, "label": steps.reduce((sum, value) => sum + value, 0) > 0 ? [1, 0] : [0, 1] };
+    });
+    const train = async (resource) => {
+        const L = gw.layers;
+        const input = new L.Input({ "shape": [6] });
+        const mask = new L.PaddingMask().connect(input);
+        let x = new L.Reshape({ "targetShape": [6, 1] }).connect(input);
+        x = new L.Bidirectional({ "layer": new L.LSTM({ "units": 4, "returnSequences": true, "mask": true }) }).connect(x, mask);
+        x = new L.SimpleRNN({ "units": 3, "returnSequences": true }).connect(new L.GRU({ "units": 4, "returnSequences": true, "goBackwards": true }).connect(x));
+        const last = new L.GRU({ "units": 3, "resetAfter": false, "mask": true }).connect(x, mask);
+        const model = await gw.model.create({
+            "inputs": [input],
+            "outputs": [new L.Dense({ "units": 2 }).connect(last)],
+            "losses": [new gw.losses.SoftmaxCrossEntropy()],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async (sample) => ({ "x": new Tensor(sample.steps, [6]), "y": new Tensor(sample.label, [2]) }), { "batch": 12 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 3 });
+        return { model, history };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-3, `loss of epoch ${index}`);
+    });
     const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
     const hosted = trained.model.plan().nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel));
     check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);

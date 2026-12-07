@@ -37,10 +37,14 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers, keepR
     // host, `data` is a typed array; on the device, a buffer. `owned` marks memory of the plan.
     const host = valueRecords(values);
     const onDevice = values.map((value) => ({ "data": null, "shape": null, "dtype": value.dtype, "owned": false }));
+    // The shapes known so far, by value, for the generator: kept as they become known, since
+    // mapping the records for every unit would cost the program's size each time.
+    const shapes = host.map((record) => record.shape);
     const shapeOf = (index) => {
         if (host[index].shape === null) {
             host[index].shape = resolveShape(values[index].shape, batch);
             onDevice[index].shape = host[index].shape;
+            shapes[index] = host[index].shape;
         }
         return host[index].shape;
     };
@@ -150,7 +154,7 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers, keepR
         } else if (unit.fused) {
             unit.outputs.filter((output) => !assignedInPlace.has(output)).forEach((output) => pool.take(output));
             const aliases = location === HOST ? new Map() : aliasesOf(unit, inPlace);
-            const kernel = generator.emit(aliases.size > 0 ? { ...unit, aliases } : unit, values, host.map((record) => record.shape), target);
+            const kernel = generator.emit(aliases.size > 0 ? { ...unit, aliases } : unit, values, shapes, target);
             steps.push(generatedStep(kernel, unit.inputs.map((input) => records[input]), unit.outputs.map((output) => records[output])));
             const dtype = values[unit.members.at(-1).output].dtype;
             description.push(describe(unit, layer, `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));

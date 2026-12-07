@@ -17,13 +17,13 @@ import { Tensor } from "./core/tensor/index.js";
 import { Dataset } from "./data/dataset.js";
 import { Codebook, DType, Float, Integer } from "./dtypes/index.js";
 import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } from "./errors.js";
-import { GlorotUniform, HeNormal, Initializer, Ones, RandomUniform, Zeros } from "./initializers/index.js";
+import { GlorotUniform, HeNormal, Initializer, Ones, Orthogonal, RandomUniform, Zeros } from "./initializers/index.js";
 import {
-    Activation, Add, AlphaDropout, Average, AveragePooling2D, BatchNormalization, Concatenate, Conv2D, Dense, Dot, Dropout, ELU, Embedding,
-    Flatten, GaussianDropout, GaussianNoise, GlobalAveragePooling2D, GlobalMaxPooling2D, GroupNormalization, Input, Layer, LayerNormalization,
-    LeakyReLU, MaxPooling2D, Maximum, Minimum, MultiHeadAttention, Multiply, PaddingMask, Permute, PositionEmbedding, PReLU, ReLU,
-    RepeatVector, Reshape, RMSNormalization, Softmax, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D, Subtract, TimeDistributed,
-    UnitNormalization
+    Activation, Add, AlphaDropout, Average, AveragePooling2D, BatchNormalization, Bidirectional, Concatenate, Conv2D, Dense, Dot, Dropout,
+    ELU, Embedding, Flatten, GaussianDropout, GaussianNoise, GlobalAveragePooling2D, GlobalMaxPooling2D, GroupNormalization, GRU, Input,
+    Layer, LayerNormalization, LeakyReLU, LSTM, MaxPooling2D, Maximum, Minimum, MultiHeadAttention, Multiply, PaddingMask, Permute,
+    PositionEmbedding, PReLU, ReLU, RepeatVector, Reshape, RMSNormalization, SimpleRNN, Softmax, SpatialDropout1D, SpatialDropout2D,
+    SpatialDropout3D, Subtract, TimeDistributed, UnitNormalization
 } from "./layers/index.js";
 import { BinaryCrossEntropy, Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy } from "./losses/index.js";
 import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR, SparseCategoricalAccuracy } from "./metrics/index.js";
@@ -41,13 +41,13 @@ export const data = { Tensor, Dataset };
 export const dtypes = { DType, Integer, Float, Codebook, "list": listDTypes };
 export const ops = { BATCH, define };
 export const activations = { "define": activationRegistry.define };
-export const initializers = { Initializer, Zeros, Ones, HeNormal, GlorotUniform, RandomUniform };
+export const initializers = { Initializer, Zeros, Ones, HeNormal, GlorotUniform, RandomUniform, Orthogonal };
 export const layers = {
     Layer, Input, Flatten, Reshape, Permute, RepeatVector, Dense, Conv2D, MaxPooling2D, AveragePooling2D, GlobalAveragePooling2D,
     GlobalMaxPooling2D, Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax, Dropout, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D,
     GaussianNoise, GaussianDropout, AlphaDropout, BatchNormalization, LayerNormalization, GroupNormalization, RMSNormalization,
     UnitNormalization, Embedding, PositionEmbedding, Concatenate, Add, Subtract, Multiply, Average, Maximum, Minimum, Dot,
-    MultiHeadAttention, PaddingMask, TimeDistributed
+    MultiHeadAttention, PaddingMask, SimpleRNN, LSTM, GRU, Bidirectional, TimeDistributed
 };
 export const losses = { Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy };
 export const metrics = { Metric, PSNR, CategoricalAccuracy, SparseCategoricalAccuracy, BinaryAccuracy, MeanAbsoluteError };

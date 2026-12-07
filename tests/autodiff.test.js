@@ -359,6 +359,29 @@ test("gather, scatterAdd, concat and slice", async () => {
     });
 });
 
+test("slices of one value along one axis that do not overlap: their gradients join into one concat", async () => {
+    // [2, 7] sliced at [0, 2), [3, 5), [5, 6) and [6, 7) of axis 1: column 2 is never taken, and
+    // the last slice is not used by the loss. The value is used whole as well.
+    const wide = [spread(14, 21), [2, 7], [BATCH, 7]];
+    const loss = (ops, a) => {
+        ops.slice(a, 1, 6, 1);
+        return ops.add(ops.reduceSum(ops.mul(ops.exp(ops.slice(a, 1, 0, 2)), ops.slice(a, -1, 3, 2))), ops.reduceSum(ops.mul(a, ops.slice(a, 1, 5, 1))));
+    };
+    await checkGradients([wide], loss);
+    const { graph, ops } = newGraph();
+    const a = ops.input("a", [BATCH, 7], "float64");
+    const [gradient] = gradients(graph, ops, loss(ops, a), [a]);
+    // The whole value's gradient, plus one concat of the slices': theirs and zeros between.
+    assert.equal(gradient.node.op, "add");
+    const joined = gradient.node.inputs.find((input) => input.node.op === "concat");
+    assert.deepEqual(joined.node.inputs.map((input) => input.shape[1]), [2, 1, 2, 1, 1]);
+    assert.equal(graph.nodes.filter((node) => node.op === "concat").length, 1);
+    // Slices that overlap keep the sum of their gradients.
+    await checkGradients([wide], (ops, value) => ops.reduceSum(ops.mul(ops.slice(value, 1, 0, 4), ops.slice(value, 1, 2, 4))));
+    // Slices along two axes too.
+    await checkGradients([[spread(12, 22), [3, 4]]], (ops, value) => ops.add(ops.reduceSum(ops.mul(ops.slice(value, 0, 0, 2), ops.slice(value, 0, 1, 2))), ops.reduceSum(ops.exp(ops.slice(value, 1, 1, 2)))));
+});
+
 test("attention, through the ops of its gradient, with and without masks", async () => {
     // Two samples of 2 steps, 3 positions and 2 heads: keys of 2 numbers, values of 3.
     const query = [spread(16, 14), [2, 2, 2, 2], [BATCH, 2, 2, 2]];
