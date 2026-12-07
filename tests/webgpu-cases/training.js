@@ -1,6 +1,6 @@
 // GPU cases: models that train on the GPU as on the CPU (convolutional networks, classifiers,
 // the reshaping, merging, activation, normalization and noise layers and TimeDistributed, the
-// convolution layers of one and two axes, the recurrent layers, Transformers and the attention variants, the README model, layers of narrow
+// convolution layers of one, two and three axes, the recurrent layers, Transformers and the attention variants, the README model, layers of narrow
 // dtypes and the diagnostics of what of them runs widened or on the host), saving and loading them, and how training uses the GPU: loading
 // the next batch while a step runs, steps that follow each other, and removing the resource
 // during fit().
@@ -313,9 +313,10 @@ add("the recurrent layers train on the GPU as on the CPU", async () => {
     await gw.backend.removeResource(gpu);
 });
 
-// The convolution layers of one and two axes, on 36 numbers seen as a sequence of 12 steps of 3
-// and as an image of 6 x 6: causal, depthwise, separable, grouped and transposed.
-add("the convolution layers of one and two axes train on the GPU as on the CPU", async () => {
+// The convolution layers of one, two and three axes, on 36 numbers seen as a sequence of 12 steps
+// of 3, as an image of 6 x 6 and as a clip of 4 frames of 3 x 3: causal, depthwise, separable,
+// grouped, dilated and transposed.
+add("the convolution layers of one, two and three axes train on the GPU as on the CPU", async () => {
     const random = new Random(16, "convolutions");
     const samples = Array.from({ "length": 48 }, () => {
         const x = Array.from({ "length": 36 }, () => random.normal());
@@ -334,7 +335,11 @@ add("the convolution layers of one and two axes train on the GPU as on the CPU",
         y = new L.SeparableConv2D({ "filters": 4, "kernelSize": 3, "padding": "same" }).connect(y);
         y = new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "groups": 2, "activation": "relu" }).connect(y);
         y = new L.Conv2DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": "same", "outputPadding": 1 }).connect(y);
-        const joined = new L.Concatenate().connect(new L.Flatten().connect(x), new L.Flatten().connect(y));
+        let z = new L.Reshape({ "targetShape": [4, 3, 3, 1] }).connect(input);
+        z = new L.Conv3D({ "filters": 4, "kernelSize": [3, 2, 2], "strides": [2, 1, 1], "padding": "same", "activation": "relu" }).connect(z);
+        z = new L.Conv3D({ "filters": 4, "kernelSize": 2, "padding": "same", "dilationRate": [2, 1, 1], "groups": 2 }).connect(z);
+        z = new L.Conv3DTranspose({ "filters": 2, "kernelSize": [3, 2, 2], "strides": [2, 1, 1], "padding": "same" }).connect(z);
+        const joined = new L.Concatenate().connect(new L.Flatten().connect(x), new L.Flatten().connect(y), new L.Flatten().connect(z));
         const model = await gw.model.create({
             "inputs": [input],
             "outputs": [new L.Dense({ "units": 2 }).connect(joined)],

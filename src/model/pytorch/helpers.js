@@ -43,6 +43,18 @@ export const HELPERS = {
     y = F.conv_transpose2d(x.permute(0, 3, 1, 2), kernel.permute(3, 2, 0, 1), stride=strides, dilation=dilations, groups=groups)
     return F.pad(y, (pads[2], pads[3], pads[0], pads[1])).permute(0, 2, 3, 1)`,
 
+    "_conv3d": `def _conv3d(x, kernel, strides, pads, dilations, groups):
+    """A 3-D convolution of volumes [batch, depth, height, width, channels] with a kernel
+    [depth, height, width, in / groups, out], padded by pads = (front, back, top, bottom, left, right)."""
+    x = F.pad(x.permute(0, 4, 1, 2, 3), (pads[4], pads[5], pads[2], pads[3], pads[0], pads[1]))
+    return F.conv3d(x, kernel.permute(4, 3, 0, 1, 2), stride=strides, dilation=dilations, groups=groups).permute(0, 2, 3, 4, 1)`,
+
+    "_conv3d_transpose": `def _conv3d_transpose(x, kernel, strides, pads, dilations, groups):
+    """The transpose of _conv3d: the full transposed convolution, then cut or padded with zeros
+    by pads = (front, back, top, bottom, left, right) to the size of the convolution's input."""
+    y = F.conv_transpose3d(x.permute(0, 4, 1, 2, 3), kernel.permute(4, 3, 0, 1, 2), stride=strides, dilation=dilations, groups=groups)
+    return F.pad(y, (pads[4], pads[5], pads[2], pads[3], pads[0], pads[1])).permute(0, 2, 3, 4, 1)`,
+
     "_normalize": `def _normalize(x, scale, offset, axes, epsilon):
     """(x - mean) / sqrt(variance + epsilon) * scale + offset, the statistics over \`axes\`."""
     deviations = x - x.mean(dim=axes, keepdim=True)

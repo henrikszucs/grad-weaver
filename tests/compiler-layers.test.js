@@ -110,6 +110,15 @@ test("the convolution layers of one and two axes train exactly like the interpre
     trainsExactly([sequence, image], [steps, pixels], 24);
 });
 
+test("the convolution layers of three axes train exactly like the interpreter", () => {
+    // Volumes: strided, dilated and grouped, and back to their size transposed.
+    const clip = new L.Input({ "shape": [5, 4, 4, 2] });
+    let x = new L.Conv3D({ "filters": 4, "kernelSize": 3, "strides": [2, 1, 2], "padding": "same", "activation": "relu" }).connect(clip);
+    x = new L.Conv3D({ "filters": 4, "kernelSize": [2, 2, 1], "padding": "same", "dilationRate": [2, 1, 1], "groups": 2 }).connect(x);
+    const volume = new L.Conv3DTranspose({ "filters": 2, "kernelSize": [3, 2, 3], "strides": [2, 1, 2], "padding": "same" }).connect(x);
+    trainsExactly([clip], [volume], 25);
+});
+
 test("the recurrent layers, both ways, with masks and Bidirectional, train exactly like the interpreter", () => {
     const input = new L.Input({ "shape": [5, 3] });
     // A mask of numbers: the relu of normally distributed ones makes about half the steps padding.

@@ -1,6 +1,6 @@
 <h1 class="h4">Products and convolutions</h1>
 <p class="lead">
-    Most of a network's work. Images are channels last: [batch, height, width, channels]. A label marks a backend that runs an op differently (<a class="link" href="#/docs/ops/labels">the labels</a>).
+    Most of a network's work. Images are channels last: [batch, height, width, channels], and so are volumes: [batch, depth, height, width, channels]. A label marks a backend that runs an op differently (<a class="link" href="#/docs/ops/labels">the labels</a>).
 </p>
 
 <h2 class="h6" id="matrix-products">Products</h2>
@@ -24,6 +24,9 @@
             <tr><td><code>conv2dBias(x, kernel, bias, strides, padding, activation, dilations, groups, pads)</code> <span class="op-kind">composite</span></td><td>A Conv2D layer's math in one op, with activation "linear" or "relu"</td></tr>
             <tr><td><code>conv2dTranspose(x, kernel, size, strides, padding, dilations, groups, pads)</code></td><td>A transposed convolution, which makes images larger, to <code>size</code> [height, width]: the way back of conv2d with the same settings</td></tr>
             <tr><td><code>conv2dKernelGradient(x, gradient, size, strides, padding, dilations, groups, pads)</code></td><td>conv2d's gradient for its kernel, of <code>size</code> [height, width]</td></tr>
+            <tr><td><code>conv3d(x, kernel, strides, padding, dilations, groups, pads)</code> <span class="op-kind">composite</span></td><td>conv2d through volumes, such as the frames of a video: the kernel [depth, height, width, in / groups, out] slides along the depth too. <code>strides</code> and <code>dilations</code> are [depth, down, across], <code>pads</code> [front, back, top, bottom, left, right]. Made of a conv2d per depth tap of the kernel, on the depths it reads; their sums are added in order</td></tr>
+            <tr><td><code>conv3dTranspose(x, kernel, size, strides, padding, dilations, groups, pads)</code> <span class="op-kind">composite</span></td><td>The transposed convolution of volumes, to <code>size</code> [depth, height, width]: a conv2dTranspose per depth tap</td></tr>
+            <tr><td><code>conv3dKernelGradient(x, gradient, size, strides, padding, dilations, groups, pads)</code> <span class="op-kind">composite</span></td><td>conv3d's gradient for its kernel, of <code>size</code> [depth, height, width]: a conv2dKernelGradient per depth tap</td></tr>
         </tbody>
     </table>
 </div>

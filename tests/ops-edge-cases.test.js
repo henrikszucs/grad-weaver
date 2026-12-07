@@ -324,7 +324,13 @@ function everyOp() {
     const convolved = ops.conv2d(image, kernel, [1, 1], "same");
     const back = ops.conv2dTranspose(convolved, kernel, [2, 3], [1, 1], "same");
     const kernelGradient = ops.conv2dKernelGradient(image, convolved, [2, 2], [1, 1], "same");
-    const convolutions = ops.add(ops.reduceSum(back), ops.reduceSum(kernelGradient));
+    // And of volumes, the input as [batch, 2, 3, 1, 1], with pads of their own.
+    const volume = ops.reshape(x, [BATCH, 2, 3, 1, 1]);
+    const deepKernel = ops.constant([0.5, -1, 2, 0.25, 1, 1, -0.5, 3], [2, 2, 1, 1, 2]);
+    const deep = ops.conv3d(volume, deepKernel, [1, 1, 1], "valid", [1, 1, 1], 1, [1, 0, 1, 0, 0, 0]);
+    const deepBack = ops.conv3dTranspose(deep, deepKernel, [2, 3, 1], [1, 1, 1], "valid", [1, 1, 1], 1, [1, 0, 1, 0, 0, 0]);
+    const deepGradient = ops.conv3dKernelGradient(volume, deep, [2, 2, 1], [1, 1, 1], "valid", [1, 1, 1], 1, [1, 0, 1, 0, 0, 0]);
+    const convolutions = [back, kernelGradient, deepBack, deepGradient].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
     // Gathering and joining, and random numbers.
     const indices = ops.cast(ops.mul(flat, 3), "int32");
     const picked = ops.gather(ops.constant([1, 2, 3, 4, 5, 6], [3, 2]), indices);

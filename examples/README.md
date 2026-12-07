@@ -4,7 +4,7 @@ Tutorials for GradWeaver, grouped by category. Run one with `node examples/<cate
 
 Each category is a folder with a README and one folder per task. A task can belong to two categories: the MNIST digits are an image task and a classification task. It is stored once, in the folder of its kind of data (image, video, NLP) or, for plain numbers, of its kind of task (classification, regression), and the README of every category it belongs to lists it.
 
-The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, the Palmer penguins, Tiny Shakespeare), which come from the repository's [datasets/](../datasets/) folder: `npm run dependency` fills it, and a tutorial downloads what is missing. The other tasks make up their data from a seed, so they need no download and print the same results on every run. Most train on the CPU (the `"js"` backend), which is the fastest for small networks; MNIST, CIFAR-10 and Shakespeare use a GPU where there is one. All use only what GradWeaver has today: Dense and convolution layers, pooling, dropout, normalization, embeddings, attention, an LSTM, and the op builder.
+The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, the Palmer penguins, Tiny Shakespeare), which come from the repository's [datasets/](../datasets/) folder: `npm run dependency` fills it, and a tutorial downloads what is missing. The other tasks make up their data from a seed, so they need no download and print the same results on every run. Most train on the CPU (the `"js"` backend), which is the fastest for small networks; MNIST, CIFAR-10 and Shakespeare use a GPU where there is one. All use only what GradWeaver has today: Dense and convolution layers (3-D too), pooling, dropout, normalization, embeddings, attention, an LSTM, and the op builder.
 
 ## Categories
 
@@ -32,7 +32,7 @@ The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, t
 | [image/cifar10/](image/cifar10/) | Image, Classification | colour photos: a convolutional network, scaling each colour, batch normalization and dropout, overfitting |
 | [image/shapes/](image/shapes/) | Image, Classification | drawn shapes: images as input, without a download |
 | [image/denoising/](image/denoising/) | Image, Regression | a small network slid over an image, new noise in every epoch, PSNR, a blur to beat |
-| [video/motion/](video/motion/) | Video, Classification | clips as input, why one frame is not enough |
+| [video/motion/](video/motion/) | Video, Classification | clips as input, why one frame is not enough, 3-D convolutions |
 | [video/slow-motion/](video/slow-motion/) | Video, Regression | making up the frame between two frames, two simple methods to beat |
 | [video/live-filter/](video/live-filter/) | Video, Regression | images in and out of tensors, a filter learned from pixels and run on frames, a browser page whose frames never leave the GPU |
 | [nlp/sentiment/](nlp/sentiment/) | NLP, Classification | text to numbers, a bag of words with word pairs, binary cross-entropy |

@@ -413,6 +413,34 @@ test("convolution shapes with dilations, groups and pads", () => {
     assert.deepEqual(ops.conv2dKernelGradient(x, y, [3, 2], [2, 1], "valid", [1, 2], 2, [1, 2, 0, 1]).shape, [3, 2, 3, 4]);
 });
 
+test("convolutions of volumes: shapes along three axes, dtypes and what they reject", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 6, 7, 9, 4]);
+    const kernel = ops.input("kernel", [3, 3, 2, 4, 6]);
+    assert.deepEqual(ops.conv3d(x, kernel).shape, [BATCH, 4, 5, 8, 6]);
+    assert.deepEqual(ops.conv3d(x, kernel, [2, 2, 3], "same").shape, [BATCH, 3, 4, 3, 6]);
+    // Two taps 2 depths apart span 5 rows; groups of 2 channels; pads [front, back, ...].
+    const grouped = ops.input("grouped", [2, 1, 1, 2, 6]);
+    assert.deepEqual(ops.conv3d(x, grouped, [1, 1, 1], "valid", [2, 1, 1], 2, [1, 0, 0, 0, 2, 2]).shape, [BATCH, 5, 7, 13, 6]);
+    const y = ops.conv3d(x, kernel, [2, 2, 2], "same", [1, 2, 1]);
+    assert.deepEqual(y.shape, [BATCH, 3, 4, 5, 6]);
+    assert.deepEqual(ops.conv3dTranspose(y, kernel, [6, 7, 9], [2, 2, 2], "same", [1, 2, 1]).shape, [BATCH, 6, 7, 9, 4]);
+    assert.deepEqual(ops.conv3dKernelGradient(x, y, [3, 3, 2], [2, 2, 2], "same", [1, 2, 1]).shape, [3, 3, 2, 4, 6]);
+    assert.equal(ops.conv3d(ops.input("bytes", [1, 3, 3, 3, 4], "int8"), ops.input("byteKernel", [2, 2, 2, 4, 1], "int8")).dtype, "int8");
+    assert.equal(ops.conv3d(x, ops.input("double", [1, 1, 1, 4, 1], "float64")).dtype, "float64");
+
+    assert.throws(() => ops.conv3d(ops.input("image", [BATCH, 7, 9, 4]), kernel), /needs a volume of shape \[batch, depth, height, width, channels\]/);
+    assert.throws(() => ops.conv3d(x, ops.input("flat", [3, 3, 4, 6])), /a kernel of shape \[depth, height, width, input channels \/ groups, output channels\]/);
+    assert.throws(() => ops.conv3d(x, ops.input("deep", [7, 1, 1, 4, 2])), /a 7 x 1 x 1 kernel does not fit a 6 x 7 x 9 volume without padding/);
+    assert.throws(() => ops.conv3d(x, kernel, [1, 1]), /three strides of at least 1, \[depth, down, across\]/);
+    assert.throws(() => ops.conv3d(x, kernel, [1, 1, 1], "valid", [1, 0, 1]), /three dilations of at least 1/);
+    assert.throws(() => ops.conv3d(x, kernel, [1, 1, 1], "valid", [1, 1, 1], 1, [1, 1, 1, 1]), /pads of at least 0, \[front, back, top, bottom, left, right\]/);
+    assert.throws(() => ops.conv3d(x, kernel, [1, 1, 1], "valid", [1, 1, 1], 2), /in 2 group\(s\) takes 8 channels, but the volume .* has 4/);
+    assert.throws(() => ops.conv3dTranspose(y, kernel, [6, 7, 8], [2, 2, 2], "same", [1, 2, 1]), /gives \[batch, 3, 4, 4, 6\], not the input's/);
+    assert.throws(() => ops.conv3dTranspose(y, kernel, [6, 7], [2, 2, 2], "same"), /the size of its result, \[depth, height, width\]/);
+    assert.throws(() => ops.conv3dKernelGradient(x, ops.input("gradient", [BATCH, 2, 2, 2, 6]), [3, 3, 2]), /not the gradient's/);
+});
+
 test("gather and scatterAdd: shapes, dtypes, and what they refuse", () => {
     const { ops } = newGraph();
     const table = ops.input("table", [10, 4, 2]);

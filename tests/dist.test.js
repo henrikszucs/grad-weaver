@@ -90,7 +90,9 @@ async function exercise(gw) {
             new gw.layers.DepthwiseConv1D({ "kernelSize": 1 }).name,
             new gw.layers.DepthwiseConv2D({ "kernelSize": 1 }).name,
             new gw.layers.SeparableConv1D({ "filters": 1, "kernelSize": 1 }).name,
-            new gw.layers.SeparableConv2D({ "filters": 1, "kernelSize": 1 }).name
+            new gw.layers.SeparableConv2D({ "filters": 1, "kernelSize": 1 }).name,
+            new gw.layers.Conv3D({ "filters": 1, "kernelSize": 1 }).name,
+            new gw.layers.Conv3DTranspose({ "filters": 1, "kernelSize": 1 }).name
         ],
         "errorName": new gw.errors.ResourceLostError("gpu0").name,
         "dtypeName": new gw.dtypes.Float({ "exponentBits": 3, "mantissaBits": 2 }).name
@@ -111,7 +113,8 @@ function check(result) {
         "conv2d", "maxPooling2d", "averagePooling2d", "globalAveragePooling2d", "globalMaxPooling2d",
         "dropout", "batchNormalization", "layerNormalization", "embedding", "concatenate",
         "add", "positionEmbedding", "multiHeadAttention", "paddingMask", "sparseSoftmaxCrossEntropy", "sparseCategoricalAccuracy",
-        "conv1d", "conv1dTranspose", "conv2dTranspose", "depthwiseConv1d", "depthwiseConv2d", "separableConv1d", "separableConv2d"];
+        "conv1d", "conv1dTranspose", "conv2dTranspose", "depthwiseConv1d", "depthwiseConv2d", "separableConv1d", "separableConv2d",
+        "conv3d", "conv3dTranspose"];
     typeNames.forEach((name, index) => assert.match(result.classNames[index], new RegExp(`^${name}_\\d+$`)));
     assert.equal(result.errorName, "ResourceLostError");
     assert.equal(result.dtypeName, "float6_e3m2");

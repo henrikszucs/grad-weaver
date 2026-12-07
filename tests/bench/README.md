@@ -9,6 +9,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
 | `cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
 | `depthwise.mjs` | the time of depthwise convolutions, their input and kernel gradients, and the pointwise convolution after each, at the sizes of MobileNet's layers, on `"js"`, `"wasm"` and WebGPU |
+| `conv3d.mjs` | the time of conv3d, its input and kernel gradients (composite: a conv2d per depth tap), the 2-D work alone, and a direct loop, at the sizes of video networks' layers, on `"js"`, `"wasm"` and WebGPU |
 | `browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
 | `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
 | `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
@@ -122,6 +123,13 @@ Depthwise convolutions (from the sources; operands kept as variables, the time o
 ```sh
 node tests/bench/depthwise.mjs                             # MobileNet's six depthwise layers, batch 8; "js" and "wasm"; 1 thread and 8
 node tests/bench/depthwise.mjs 56x56 --threads 8 --backends js,wasm,webgpu --runs 30
+```
+
+The convolutions of volumes (from the sources, as above), which are made of a conv2d per depth tap of the kernel: beside them, the 2-D work alone (a conv2d per depth tap of every depth, without picking and placing the depths) and a direct loop over the volume in plain JavaScript on one thread, of the kind a kernel of conv3d's own would start from. Step 6 of [the ops and layers plan](../../docs/plans/2026-12-07-ops-and-layers.md) has the numbers:
+
+```sh
+node tests/bench/conv3d.mjs                                # four layers of video networks, batch 2; "js" and "wasm"; 1 thread and 8
+node tests/bench/conv3d.mjs 16x28x28 --threads 8 --backends wasm,webgpu --no-direct
 ```
 
 What quantized files cost (after `npm run build`; on the CPU, `"wasm"` by default, whose results are `"js"`'s). Each model trains in float32 on its whole training set, then is exported with `quantize: "int8"` and `"int4"` and loaded again; all three are measured on the whole test set: accuracy, mean loss, and the test samples a file gives another class than the float32 model. The models: the classifier of [08-smaller-models.mjs](../../examples/getting-started/08-smaller-models.mjs) (`tutorial`, on its made-up data), and the benchmarks on images:

@@ -265,6 +265,45 @@ test("dilated, padded and grouped convolutions compile to the interpreter's resu
     }
 });
 
+test("convolutions of volumes compile to the interpreter's results, bit for bit", () => {
+    const random = new Random(25, "conv3d");
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(25) === 0 ? NaN : random.normal() * 50));
+    const cornered = (count) => [Infinity, ...numbers(count - 2), -Infinity];
+    const size = (shape) => shape.reduce((a, b) => a * b, 1);
+    // [depth, height, width, kernel's depth, height and width, in and out channels, strides,
+    // padding, dilations, groups, pads]: taps that read every depth, strided ones that skip
+    // some, dilated ones, groups, and pads that leave some result depths with no tap.
+    const cases = [
+        [4, 5, 5, 3, 3, 3, 2, 3, [1, 1, 1], "same", [1, 1, 1], 1, null],
+        [6, 4, 5, 2, 2, 3, 3, 4, [2, 1, 2], "valid", [2, 1, 1], 1, null],
+        [5, 4, 4, 3, 1, 2, 4, 6, [3, 2, 1], "valid", [1, 1, 2], 2, [3, 3, 0, 1, 1, 0]],
+        [3, 3, 4, 2, 2, 2, 4, 4, [1, 1, 1], "same", [2, 1, 1], 4, null]
+    ];
+    for (const dtype of ["float32", "float64", "int32", "fp8_e4m3"]) {
+        for (const [depth, height, width, kernelDepth, kernelHeight, kernelWidth, inChannels, outChannels, ...settings] of cases) {
+            const groups = settings[3];
+            const { graph, ops } = newGraph();
+            const kernelShape = [kernelDepth, kernelHeight, kernelWidth, inChannels / groups, outChannels];
+            const x = ops.input("x", [BATCH, depth, height, width, inChannels], dtype);
+            const kernel = ops.input("kernel", kernelShape, dtype);
+            const result = ops.conv3d(x, kernel, ...settings);
+            const gradient = ops.input("gradient", result.shape, dtype);
+            const fetches = [
+                result,
+                ops.conv3dTranspose(gradient, kernel, [depth, height, width], ...settings),
+                ops.conv3dKernelGradient(x, gradient, [kernelDepth, kernelHeight, kernelWidth], ...settings)
+            ];
+            const xShape = [2, depth, height, width, inChannels];
+            const gradientShape = [2, ...result.shape.slice(1)];
+            runBoth(graph, { fetches }, {
+                "x": [cornered(size(xShape)), xShape, dtype],
+                "kernel": [cornered(size(kernelShape)), kernelShape, dtype],
+                "gradient": [cornered(size(gradientShape)), gradientShape, dtype]
+            });
+        }
+    }
+});
+
 test("gathering, joining and random numbers compile to the interpreter's results, bit for bit", () => {
     const random = new Random(8, "gathering");
     const numbers = (count) => Array.from({ "length": count }, () => (random.below(20) === 0 ? NaN : random.normal() * 10));

@@ -1,5 +1,5 @@
-// The convolution layers of one and two axes beyond Conv2D: Conv1D (with "causal" padding) as
-// Conv2D at height 1; the transposes, with the sizes Keras gives and values worked out by hand;
+// The convolution layers beyond Conv2D: Conv1D (with "causal" padding) as Conv2D at height 1;
+// Conv3D, as Conv2D on each frame where its kernel is one frame deep; the transposes, with the sizes Keras gives and values worked out by hand;
 // the depthwise and separable ones, their kernels' channel order, and a separable one as a
 // depthwise one then a 1 x 1 convolution; their weights, names and options, what they refuse,
 // and a model of them that trains, saves and loads. Keras's own layers compute the same
@@ -13,7 +13,7 @@ import { chain, predict } from "./layer-models.js";
 import { exportBytes } from "./models.js";
 import { Given, numbers } from "./recurrent-reference.js";
 
-const { Conv1D, Conv2D, Conv1DTranspose, Conv2DTranspose, DepthwiseConv1D, DepthwiseConv2D, SeparableConv1D, SeparableConv2D } = gw.layers;
+const { Conv1D, Conv2D, Conv3D, Conv1DTranspose, Conv2DTranspose, Conv3DTranspose, DepthwiseConv1D, DepthwiseConv2D, SeparableConv1D, SeparableConv2D } = gw.layers;
 
 // What one layer makes of `values` of samples of `shape`, and the layer.
 async function through(layer, shape, values) {
@@ -60,6 +60,36 @@ test("Conv1DTranspose and Conv2DTranspose: the sizes Keras gives, and values wor
     assert.deepEqual((await through(spread("valid"), [3, 1], [1, 2, 3])).values, [1, 10, 102, 20, 203, 30, 300]);
     // "same": the input's size times the stride, which leaves out the last.
     assert.deepEqual((await through(spread("same"), [3, 1], [1, 2, 3])).values, [1, 10, 102, 20, 203, 30]);
+});
+
+test("Conv3D and Conv3DTranspose: conv3d over volumes, Conv2D on each frame for a kernel one frame deep, and Keras's sizes", async () => {
+    // Depth taps 2 frames apart: frame t sees frames t and t + 2.
+    const deep = new Conv3D({ "filters": 1, "kernelSize": [2, 1, 1], "dilationRate": [2, 1, 1], "useBias": false, "kernelInitializer": new Given([1, 10]) });
+    assert.deepEqual(await through(deep, [5, 1, 1, 1], [1, 2, 3, 4, 5]), { "shape": [1, 3, 1, 1, 1], "dtype": "float32", "values": [31, 42, 53] });
+    assert.deepEqual(deep.kernel.shape, [2, 1, 1, 1, 1]);
+
+    // A kernel one frame deep is a Conv2D of each frame, bit for bit.
+    const kernel = numbers(3 * 3 * 2 * 4, 21), bias = numbers(4, 22), x = numbers(2 * 3 * 6 * 5 * 4, 23);
+    const settings = { "filters": 4, "padding": "same", "strides": 2, "groups": 2, "activation": "relu", "kernelInitializer": new Given(kernel), "biasInitializer": new Given(bias) };
+    const volume = await through(new Conv3D({ ...settings, "kernelSize": [1, 3, 3], "strides": [1, 2, 2] }), [3, 6, 5, 4], x);
+    const frames = await through(new gw.layers.TimeDistributed({ "layer": new Conv2D({ ...settings, "kernelSize": 3 }) }), [3, 6, 5, 4], x);
+    assert.deepEqual(volume.shape, [2, 3, 3, 3, 4]);
+    assertSameValues(volume.values, frames.values, "Conv3D one frame deep and Conv2D of each frame");
+
+    // [options, the result's depth, height and width] for a volume of 3 x 4 x 2.
+    for (const [options, size] of [
+        [{ "kernelSize": 3, "strides": 2, "padding": "same" }, [6, 8, 4]],
+        [{ "kernelSize": [2, 3, 3], "strides": [3, 2, 1] }, [9, 9, 4]],
+        [{ "kernelSize": 3, "strides": [2, 2, 3], "padding": "same", "outputPadding": [1, 0, 2] }, [6, 7, 6]],
+        [{ "kernelSize": 2, "dilationRate": [2, 1, 1], "padding": "same" }, [3, 4, 2]]
+    ]) {
+        const layer = new Conv3DTranspose({ "filters": 2, ...options });
+        assert.deepEqual((await through(layer, [3, 4, 2, 3], numbers(72, 24))).shape, [1, ...size, 2], JSON.stringify(options));
+        assert.deepEqual(layer.kernel.shape, [...layer.kernelSize, 2, 3]);
+    }
+    // Each frame spreads over three frames 2 apart, as Conv1DTranspose spreads a step.
+    const spread = new Conv3DTranspose({ "filters": 1, "kernelSize": [3, 1, 1], "strides": [2, 1, 1], "useBias": false, "kernelInitializer": new Given([1, 10, 100]) });
+    assert.deepEqual((await through(spread, [3, 1, 1, 1], [1, 2, 3])).values, [1, 10, 102, 20, 203, 30, 300]);
 });
 
 test("DepthwiseConv1D and DepthwiseConv2D: each channel on its own, channel c's m-th result at c · multiplier + m", async () => {
@@ -110,6 +140,9 @@ test("the convolution layers refuse options they cannot use, and inputs of anoth
     assert.throws(() => new Conv2D({ "filters": 2, "kernelSize": 3, "padding": "causal" }), /"padding" must be "valid" or "same"/);
     assert.throws(() => new DepthwiseConv1D({ "kernelSize": 3, "padding": "causal" }), /"padding" must be "valid" or "same"/);
     assert.throws(() => new Conv1D({ "filters": 2, "kernelSize": [3, 3] }), /"kernelSize" must be a whole number of at least 1, or one of them as \[size\]/);
+    assert.throws(() => new Conv3D({ "filters": 2, "kernelSize": [3, 3] }), /"kernelSize" must be a whole number of at least 1, or three of them as \[depth, height, width\]/);
+    assert.throws(() => new Conv3D({ "filters": 2, "kernelSize": 3, "padding": "causal" }), /"padding" must be "valid" or "same"/);
+    assert.throws(() => new Conv3DTranspose({ "filters": 2, "kernelSize": 3, "strides": [2, 1, 2], "outputPadding": [1, 1, 0] }), /"outputPadding" \[1, 1, 0\] must be less than "strides" \[2, 1, 2\]/);
     assert.throws(() => new Conv1D({ "filters": 3, "kernelSize": 3, "groups": 2 }), /"groups" must be a positive integer that divides "filters" \(3\)/);
     assert.throws(() => new Conv2DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "outputPadding": 2 }), /"outputPadding" \[2, 2\] must be less than "strides" \[2, 2\]/);
     assert.throws(() => new Conv1DTranspose({ "filters": 2, "kernelSize": 3, "outputPadding": -1 }), /"outputPadding" must be a whole number of at least 0/);
@@ -120,6 +153,7 @@ test("the convolution layers refuse options they cannot use, and inputs of anoth
     assert.throws(() => new SeparableConv1D({ "filters": 2, "kernelSize": 3, "pointwiseInitializer": {} }), /"pointwiseInitializer" must be an initializer/);
     await assert.rejects(chain([8, 8, 3], new Conv1D({ "filters": 2, "kernelSize": 3 })), /needs sequences of shape \[steps, channels\] \(channels last\), but got \[8, 8, 3\]/);
     await assert.rejects(chain([8, 3], new DepthwiseConv2D({ "kernelSize": 3 })), /needs images of shape \[height, width, channels\]/);
+    await assert.rejects(chain([8, 8, 3], new Conv3D({ "filters": 2, "kernelSize": 3 })), /needs volumes of shape \[depth, height, width, channels\] \(channels last\), but got \[8, 8, 3\]/);
     await assert.rejects(chain([8, 3], new Conv1D({ "filters": 4, "kernelSize": 3, "groups": 2 })), /the 3 channels of its input \[8, 3\] do not split into 2 groups/);
 });
 
@@ -128,6 +162,8 @@ test("the convolution layers name themselves after their type", () => {
         [new Conv1D({ "filters": 1, "kernelSize": 1 }), "conv1d"],
         [new Conv1DTranspose({ "filters": 1, "kernelSize": 1 }), "conv1dTranspose"],
         [new Conv2DTranspose({ "filters": 1, "kernelSize": 1 }), "conv2dTranspose"],
+        [new Conv3D({ "filters": 1, "kernelSize": 1 }), "conv3d"],
+        [new Conv3DTranspose({ "filters": 1, "kernelSize": 1 }), "conv3dTranspose"],
         [new DepthwiseConv1D({ "kernelSize": 1 }), "depthwiseConv1d"],
         [new DepthwiseConv2D({ "kernelSize": 1 }), "depthwiseConv2d"],
         [new SeparableConv1D({ "filters": 1, "kernelSize": 1 }), "separableConv1d"],
@@ -137,7 +173,7 @@ test("the convolution layers name themselves after their type", () => {
     }
 });
 
-test("a model of the convolution layers trains, saves and loads, and predicts the same", async () => {
+test("models of the convolution layers train, save and load, and predict the same", async () => {
     const count = (length) => Array.from({ "length": length }, (_, index) => index);
     const make = (first) => gw.model.create({
         "inputs": [first],
@@ -174,4 +210,22 @@ test("a model of the convolution layers trains, saves and loads, and predicts th
     assert.deepEqual(predicted.shape, [2, 6, 6, 1]);
     assert.deepEqual(await predict(reloaded, pictures), predicted);
     await Promise.all([decoded.dispose(), reloaded.dispose()]);
+
+    // Volumes: a clip made smaller and larger again.
+    const clip = new gw.layers.Input({ "shape": [4, 4, 4, 1] });
+    const encoded = new Conv3D({ "filters": 3, "kernelSize": 3, "strides": 2, "padding": "same", "activation": "relu" }).connect(clip);
+    const restored = await gw.model.create({ "inputs": [clip], "outputs": [new Conv3DTranspose({ "filters": 1, "kernelSize": [2, 3, 3], "strides": 2, "padding": "same" }).connect(encoded)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }) });
+    const clips = new gw.data.Dataset(async (index) => {
+        const values = count(64).map((value) => Math.sin(value / 5 + index));
+        return { "x": new gw.data.Tensor(values, [4, 4, 4, 1]), "y": new gw.data.Tensor(values, [4, 4, 4, 1]) };
+    }, { "batch": 2 });
+    clips.add(0, 1, 2, 3);
+    const learned = await restored.fit(clips, { "epochs": 6 });
+    assert.ok(learned.at(-1).losses.train[0] < learned[0].losses.train[0], `loss ${learned[0].losses.train[0]} to ${learned.at(-1).losses.train[0]}`);
+    const again = await gw.model.load(await exportBytes(restored));
+    const volumes = [count(128).map((value) => Math.cos(value / 7)), [2, 4, 4, 4, 1]];
+    const made = await predict(restored, volumes);
+    assert.deepEqual(made.shape, [2, 4, 4, 4, 1]);
+    assert.deepEqual(await predict(again, volumes), made);
+    await Promise.all([restored.dispose(), again.dispose()]);
 });

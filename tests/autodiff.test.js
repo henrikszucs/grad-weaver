@@ -350,6 +350,24 @@ test("convolutions with dilations, groups and pads", async () => {
     await checkGradients([image, gradient], (ops, x, g) => squares(ops, ops.conv2dKernelGradient(x, g, [2, 3], ...settings)));
 });
 
+test("convolutions of volumes: conv3d, its transpose and its kernel gradient", async () => {
+    const squares = (ops, value) => ops.reduceSum(ops.mul(value, value));
+    const volume = [spread(144, 1), [2, 4, 3, 3, 2], [BATCH, 4, 3, 3, 2]];
+    const kernel = [spread(48, 2), [2, 2, 2, 2, 3]];
+    await checkGradients([volume, kernel], (ops, x, k) => squares(ops, ops.conv3d(x, k)));
+    // Strided, padded and dilated along the depth: some depths are skipped by every tap.
+    await checkGradients([volume, kernel], (ops, x, k) => squares(ops, ops.conv3d(x, k, [2, 1, 2], "same", [2, 1, 1])));
+    await checkGradients([volume, kernel], (ops, x, k) => squares(ops, ops.conv3d(x, k, [3, 1, 1], "valid", [1, 1, 1], 1, [1, 2, 0, 1, 1, 0])));
+    // Two groups of one channel with three outputs each, dilated across.
+    const grouped = [spread(24, 4), [2, 2, 1, 1, 6]];
+    await checkGradients([volume, grouped], (ops, x, k) => squares(ops, ops.conv3d(x, k, [1, 2, 1], "same", [1, 1, 2], 2)));
+    // The other two are linear in each input, and their gradients are made of the three.
+    const settings = [[2, 1, 2], "valid", [1, 1, 1], 1, [1, 0, 0, 1, 1, 1]];
+    const gradient = [spread(72, 3), [2, 2, 3, 2, 3], [BATCH, 2, 3, 2, 3]];
+    await checkGradients([gradient, kernel], (ops, g, k) => squares(ops, ops.conv3dTranspose(g, k, [4, 3, 3], ...settings)));
+    await checkGradients([volume, gradient], (ops, x, g) => squares(ops, ops.conv3dKernelGradient(x, g, [2, 2, 2], ...settings)));
+});
+
 test("pooling as the layers build it: windows of their own axes, then reduced", async () => {
     const image = [spread(64, 4), [2, 4, 4, 2], [BATCH, 4, 4, 2]];
     const weights = [spread(8, 5), [2, 2, 2]];

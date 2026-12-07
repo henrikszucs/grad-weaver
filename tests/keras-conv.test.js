@@ -1,5 +1,5 @@
 // The convolution layers against Keras's own, given the same weights: Conv1D (with "causal"
-// padding) and Conv2D, their transposes (whose result sizes and padding Keras works out from the
+// padding), Conv2D and Conv3D, their transposes (whose result sizes and padding Keras works out from the
 // padding, the strides, the dilation and the output padding), and the depthwise and separable
 // ones (whose kernels hold Keras's in the same order). One Python run computes every case, since
 // TensorFlow takes a while to load. Skipped where no Python has Keras and TensorFlow, as on CI,
@@ -86,6 +86,8 @@ const SEQUENCE = [7, 6];
 const SHORT = [4, 6];
 const IMAGE = [6, 5, 6];
 const SMALL = [4, 3, 6];
+const VOLUME = [5, 4, 5, 4];
+const CLIP = [3, 3, 2, 4];
 
 const CASES = [
     ["Conv1D", { "filters": 4, "kernelSize": 3, "padding": "causal", "dilationRate": 2 }, SEQUENCE],
@@ -93,6 +95,10 @@ const CASES = [
     ["Conv1D", { "filters": 6, "kernelSize": 3, "strides": 2, "padding": "same", "groups": 3, "activation": "relu" }, SEQUENCE],
     ["Conv1D", { "filters": 2, "kernelSize": 2, "useBias": false }, SEQUENCE],
     ["Conv2D", { "filters": 4, "kernelSize": [3, 2], "padding": "same", "dilationRate": [2, 1], "groups": 2 }, IMAGE],
+    ["Conv3D", { "filters": 3, "kernelSize": 3 }, VOLUME],
+    ["Conv3D", { "filters": 4, "kernelSize": [3, 2, 3], "strides": [2, 1, 2], "padding": "same", "activation": "relu" }, VOLUME],
+    ["Conv3D", { "filters": 4, "kernelSize": [2, 3, 2], "padding": "same", "dilationRate": [2, 1, 2], "groups": 2 }, VOLUME],
+    ["Conv3D", { "filters": 2, "kernelSize": [3, 1, 1], "strides": 3, "useBias": false }, VOLUME],
     ["Conv1DTranspose", { "filters": 3, "kernelSize": 3, "strides": 2, "padding": "same" }, SHORT],
     ["Conv1DTranspose", { "filters": 3, "kernelSize": 4, "strides": 2, "padding": "same" }, SHORT],
     ["Conv1DTranspose", { "filters": 3, "kernelSize": 3, "strides": 2, "padding": "valid" }, SHORT],
@@ -105,6 +111,10 @@ const CASES = [
     ["Conv2DTranspose", { "filters": 2, "kernelSize": 3, "strides": [2, 1], "padding": "valid", "outputPadding": [1, 0] }, SMALL],
     ["Conv2DTranspose", { "filters": 2, "kernelSize": [2, 3], "strides": [3, 2], "padding": "same", "outputPadding": [2, 1], "useBias": false }, SMALL],
     ["Conv2DTranspose", { "filters": 2, "kernelSize": 3, "padding": "same", "dilationRate": [2, 1] }, SMALL],
+    ["Conv3DTranspose", { "filters": 3, "kernelSize": [3, 2, 3], "strides": 2, "padding": "same" }, CLIP],
+    ["Conv3DTranspose", { "filters": 2, "kernelSize": 3, "strides": [3, 2, 1], "padding": "valid", "outputPadding": [2, 1, 0] }, CLIP],
+    ["Conv3DTranspose", { "filters": 2, "kernelSize": [2, 2, 3], "strides": [2, 3, 2], "padding": "same", "outputPadding": [1, 2, 0], "activation": "relu" }, CLIP],
+    ["Conv3DTranspose", { "filters": 2, "kernelSize": 2, "padding": "same", "dilationRate": [2, 1, 1], "useBias": false }, CLIP],
     ["DepthwiseConv1D", { "kernelSize": 3, "padding": "same", "depthMultiplier": 2 }, SEQUENCE],
     ["DepthwiseConv1D", { "kernelSize": 2, "strides": 2 }, SEQUENCE],
     ["DepthwiseConv2D", { "kernelSize": 3, "padding": "same" }, IMAGE],

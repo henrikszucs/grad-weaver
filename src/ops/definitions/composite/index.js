@@ -20,3 +20,4 @@ import "./pad.js";
 import "./one-hot.js";
 import "./reduce.js";
 import "./random.js";
+import "./conv3d.js";

@@ -1,7 +1,7 @@
 // The `layers` namespace: the base class that custom layers extend, with what wires layers into
 // a graph and what `call` receives; then the built-in layers and their options (input, flatten,
-// reshaping and dense; convolution in one and two axes, transposed, depthwise and separable, and
-// pooling; activation layers; dropout and noise; normalization; embedding and the merging
+// reshaping and dense; convolution in one, two and three axes, transposed, depthwise and
+// separable, and pooling; activation layers; dropout and noise; normalization; embedding and the merging
 // layers; and for sequences, positions, attention, its padding mask and TimeDistributed).
 // It stays one block in one file, as every namespace does (see src/index.d.ts), hence its length.
 
@@ -168,7 +168,9 @@ export namespace layers {
     /**
      * What every convolution layer takes. `Size` is one number per spatial axis: [size] for the
      * layers of sequences [batch, steps, channels] (1-D), [height, width] for those of images
-     * [batch, height, width, channels] (2-D). A 1-D layer is a conv2d of an image one row high.
+     * [batch, height, width, channels] (2-D), [depth, height, width] for those of volumes
+     * [batch, depth, height, width, channels] (3-D). A 1-D layer is a conv2d of an image one row
+     * high; a 3-D one a conv3d, made of a conv2d per depth tap of its kernel.
      */
     export interface ConvolutionOptions<Size> extends LayerOptions {
         /** A number for every axis, or one per axis. */
@@ -188,7 +190,7 @@ export namespace layers {
         useBias?: boolean;
     }
 
-    /** The options of Conv1D and Conv2D. */
+    /** The options of Conv1D, Conv2D and Conv3D. */
     export interface ConvOptions<Size> extends ConvolutionOptions<Size> {
         /** The number of kernels, which is the number of channels of the result. */
         filters: number;
@@ -238,7 +240,25 @@ export namespace layers {
         constructor(options: Conv2DOptions);
     }
 
-    /** The options of Conv1DTranspose and Conv2DTranspose. */
+    export interface Conv3DOptions extends ConvOptions<[number, number, number]> {
+        /**
+         * "valid" (the default: the kernel stays inside the volume, which shrinks) or "same"
+         * (zeros around the volume keep its size, with strides of 1).
+         */
+        padding?: "valid" | "same";
+    }
+
+    /**
+     * A 3-D convolution over volumes [batch, depth, height, width, channels] (channels last):
+     * clips of frames, scans. Each of `filters` kernels looks at every channel of the voxels it
+     * covers (of its group), and gives one channel of the result. Its kernel is [depth, height,
+     * width, input channels / groups, filters]; one frame deep, it is a Conv2D of each frame.
+     */
+    export class Conv3D extends Layer {
+        constructor(options: Conv3DOptions);
+    }
+
+    /** The options of Conv1DTranspose, Conv2DTranspose and Conv3DTranspose. */
     export interface ConvTransposeOptions<Size> extends ConvolutionOptions<Size> {
         /** The number of channels of the result. */
         filters: number;
@@ -277,6 +297,14 @@ export namespace layers {
      */
     export class Conv2DTranspose extends Layer {
         constructor(options: ConvTransposeOptions<[number, number]>);
+    }
+
+    /**
+     * A transposed 3-D convolution over volumes [batch, depth, height, width, channels], which
+     * makes them larger. Its kernel is [depth, height, width, filters, input channels].
+     */
+    export class Conv3DTranspose extends Layer {
+        constructor(options: ConvTransposeOptions<[number, number, number]>);
     }
 
     /** The options of DepthwiseConv1D and DepthwiseConv2D. */

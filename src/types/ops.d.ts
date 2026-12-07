@@ -94,7 +94,8 @@ export namespace ops {
      * lessEqual, greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and
      * clip; the activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish and
      * logSigmoid; flip, roll, pad, tile, repeat, stack and oneHot; reduceMin, argMin, logSumExp,
-     * reduceAny and reduceAll; and randomNormal.
+     * reduceAny and reduceAll; randomNormal; and conv3d, conv3dTranspose and
+     * conv3dKernelGradient.
      */
     export interface OpBuilder {
         /**
@@ -357,6 +358,26 @@ export namespace ops {
          * x's channels / groups, gradient's channels].
          */
         conv2dKernelGradient(x: SymbolicTensor, gradient: SymbolicTensor, size: [number, number], strides?: [number, number], padding?: "valid" | "same", dilations?: [number, number], groups?: number, pads?: [number, number, number, number] | null): SymbolicTensor;
+        /**
+         * A 3-D convolution of volumes [batch, depth, height, width, channels] (channels last)
+         * with a kernel [depth, height, width, input channels / groups, output channels]: conv2d's
+         * settings along three axes, `strides` and `dilations` [depth, down, across] (default
+         * [1, 1, 1]) and `pads` [front, back, top, bottom, left, right]. Composite: a conv2d per
+         * depth tap of the kernel, of the depths that tap reads, and the taps' results added in
+         * order, each rounded to the dtype before the next is added.
+         */
+        conv3d(x: SymbolicTensor, kernel: SymbolicTensor, strides?: [number, number, number], padding?: "valid" | "same", dilations?: [number, number, number], groups?: number, pads?: [number, number, number, number, number, number] | null): SymbolicTensor;
+        /**
+         * The transpose of conv3d, conv3d's gradient with respect to its input: `size` is the
+         * [depth, height, width] of the result. Composite, a conv2dTranspose per depth tap.
+         */
+        conv3dTranspose(x: SymbolicTensor, kernel: SymbolicTensor, size: [number, number, number], strides?: [number, number, number], padding?: "valid" | "same", dilations?: [number, number, number], groups?: number, pads?: [number, number, number, number, number, number] | null): SymbolicTensor;
+        /**
+         * conv3d's gradient with respect to a kernel of `size` [depth, height, width]: [depth,
+         * height, width, x's channels / groups, gradient's channels]. Composite, a
+         * conv2dKernelGradient per depth tap.
+         */
+        conv3dKernelGradient(x: SymbolicTensor, gradient: SymbolicTensor, size: [number, number, number], strides?: [number, number, number], padding?: "valid" | "same", dilations?: [number, number, number], groups?: number, pads?: [number, number, number, number, number, number] | null): SymbolicTensor;
         /**
          * Rows of `x` picked by integer indices: x is [rows, ...row], without the batch
          * dimension (a table, such as the vectors of an Embedding), and the result is

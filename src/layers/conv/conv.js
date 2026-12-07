@@ -1,6 +1,6 @@
-// Conv1D and Conv2D, the convolution layers: conv2d (a 1-D one at height 1), with dilations and
-// groups. Their kernels are [size, in / groups, filters] and [height, width, in / groups, filters],
-// as Keras's and PyTorch's (permuted) are.
+// Conv1D, Conv2D and Conv3D, the convolution layers: conv2d (a 1-D one at height 1) and conv3d,
+// with dilations and groups. Their kernels are [...size, in / groups, filters] (size: [size],
+// [height, width] or [depth, height, width]), as Keras's and PyTorch's (permuted) are.
 
 import { formatShape } from "../../core/graph/shape.js";
 import { HeNormal } from "../../initializers/index.js";
@@ -9,7 +9,7 @@ import { Convolution, requireCount } from "./convolution.js";
 
 /**
  * A convolution: `filters` kernels, each looking at every channel of its group in the positions
- * it covers, give the channels of the result: activation(conv2d(x, kernel) + bias).
+ * it covers, give the channels of the result: activation(conv2d(x, kernel) + bias), or conv3d's.
  */
 class Conv extends Convolution {
     static options = ["filters", "groups", "kernelInitializer"];
@@ -43,7 +43,9 @@ class Conv extends Convolution {
 
     call([x], ops) {
         const { strides, padding, dilations, pads } = this.settings();
-        return this.finish(ops.conv2d(this.lift(x, ops), this.kernelOf(this.kernel, ops), strides, padding, dilations, this.groups, pads), ops);
+        const [input, kernel] = [this.lift(x, ops), this.kernelOf(this.kernel, ops)];
+        const convolved = this.constructor.rank === 3 ? ops.conv3d(input, kernel, strides, padding, dilations, this.groups, pads) : ops.conv2d(input, kernel, strides, padding, dilations, this.groups, pads);
+        return this.finish(convolved, ops);
     }
 }
 
@@ -62,4 +64,15 @@ export class Conv2D extends Conv {
     static className = "Conv2D";
     static options = [];
     static rank = 2;
+}
+
+/**
+ * A 3-D convolution over volumes [batch, depth, height, width, channels]: clips of frames, scans.
+ * conv3d is composite, a conv2d per depth tap of the kernel (ops/definitions/composite/conv3d.js).
+ */
+export class Conv3D extends Conv {
+    static typeName = "conv3d";
+    static className = "Conv3D";
+    static options = [];
+    static rank = 3;
 }

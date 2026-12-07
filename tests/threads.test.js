@@ -152,6 +152,26 @@ test("depthwise and grouped convolutions on several threads are bit for bit the 
     }
 });
 
+test("convolutions of volumes on several threads are bit for bit the interpreter's", () => {
+    // Each depth tap's 2-D op has more work than threads take: its depths are images in the batch.
+    for (const dtype of ["float32", "float64"]) {
+        const settings = [[2, 1, 1], "same", [1, 1, 2], 2, null];
+        const { graph, ops } = newGraph();
+        const xShape = [2, 8, 16, 16, 16];
+        const kernelShape = [3, 3, 3, 8, 16];
+        const x = ops.input("x", xShape, dtype);
+        const kernel = ops.input("kernel", kernelShape, dtype);
+        const result = ops.conv3d(x, kernel, ...settings);
+        const gradient = ops.input("gradient", result.shape, dtype);
+        const fetches = [result, ops.conv3dTranspose(gradient, kernel, xShape.slice(1, 4), ...settings), ops.conv3dKernelGradient(x, gradient, kernelShape.slice(0, 3), ...settings)];
+        runBoth(graph, fetches, {
+            "x": [numbers(sizeOf(xShape)), xShape, dtype],
+            "kernel": [numbers(sizeOf(kernelShape)), kernelShape, dtype],
+            "gradient": [numbers(sizeOf(result.shape)), result.shape, dtype]
+        });
+    }
+});
+
 test("a model trains the same on one thread and on four", async () => {
     const samples = Array.from({ "length": 64 }, () => ({
         "x": Array.from({ "length": 16 * 16 * 3 }, () => random.normal()),

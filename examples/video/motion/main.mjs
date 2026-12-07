@@ -1,6 +1,8 @@
 // Video classification: which way does the square move? A clip is a few frames, so its input
 // has one dimension more than an image: time. The tutorial trains the same network three
-// times, on 1, 2 and 4 frames of each clip, to show why a video model needs several frames.
+// times, on 1, 2 and 4 frames of each clip, to show why a video model needs several frames;
+// then a network made for clips, of 3-D convolutions, which slide over the frames as well as
+// across them.
 //
 // Run it:  node examples/video/motion/main.mjs
 //
@@ -85,15 +87,39 @@ function makeDataset(clips, frameCount) {
     return dataset;
 }
 
-// --- The network, trained on 1, 2 and 4 frames ----------------------------------------------
+// --- The networks ---------------------------------------------------------------------------
 
 // The frames are flattened into one row of numbers, like the rows of an image. Time is just
 // another dimension of the input; the network learns which pixels to compare across frames.
-async function train(frameCount) {
-    const input = new gw.layers.Input({ "shape": [frameCount, SIZE, SIZE] });
+// It has 4 · 144 · 64 + 64 + 64 · 5 + 5 = 37,253 weights for 4 frames: one for every pixel of
+// every frame, so a square moving left in a corner and one moving left in the middle are
+// different patterns to it, each learned on its own.
+function dense(input) {
     const flat = new gw.layers.Flatten().connect(input);
     const hidden = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(flat);
-    const scores = new gw.layers.Dense({ "units": DIRECTIONS.length }).connect(hidden);
+    return new gw.layers.Dense({ "units": DIRECTIONS.length }).connect(hidden);
+}
+
+// A 3-D convolution slides a small kernel over the frames as well as across them: [2, 3, 3]
+// looks at 3 x 3 pixels of two frames, one after the other, which is enough to see a move of
+// one pixel, and the same weights look everywhere, so a movement is learned once for every
+// place. The clip of every frame, [frames, height, width], gets a channel, as images have:
+// [frames, height, width, 1]. The second convolution looks at more frames and a wider area, in
+// steps of two pixels. 152 + 2,320 + 2,565 = 5,037 weights in all, seven times fewer than the
+// dense network's.
+function convolutional(input) {
+    const volume = new gw.layers.Reshape({ "targetShape": [FRAMES, SIZE, SIZE, 1] }).connect(input);
+    const moves = new gw.layers.Conv3D({ "filters": 8, "kernelSize": [2, 3, 3], "activation": "relu" }).connect(volume);
+    const wider = new gw.layers.Conv3D({ "filters": 16, "kernelSize": [2, 3, 3], "strides": [1, 2, 2], "activation": "relu" }).connect(moves);
+    const flat = new gw.layers.Flatten().connect(wider);
+    return new gw.layers.Dense({ "units": DIRECTIONS.length }).connect(flat);
+}
+
+// --- Training ---------------------------------------------------------------------------------
+
+async function train(frameCount, network = dense) {
+    const input = new gw.layers.Input({ "shape": [frameCount, SIZE, SIZE] });
+    const scores = network(input);
 
     const model = await gw.model.create({
         "inputs": [input],
@@ -109,16 +135,16 @@ async function train(frameCount) {
 
 // One frame shows where the square is, not where it goes: that network can only guess. Two
 // frames show the movement.
-const report = (frameCount, accuracy) => console.log(`${String(frameCount).padStart(6)}                    ${(accuracy * 100).toFixed(1)}%`);
-console.log("Frames the network sees   share of new clips it gets right");
-for (const frameCount of [1, 2]) {
+const report = (label, accuracy) => console.log(`${label.padEnd(26)}${(accuracy * 100).toFixed(1)}%`);
+console.log("Network, frames it sees   share of new clips it gets right");
+for (const frameCount of [1, 2, FRAMES]) {
     const { model, accuracy } = await train(frameCount);
-    report(frameCount, accuracy);
+    report(`dense, ${frameCount}`, accuracy);
     await model.dispose();
 }
-// The network that sees every frame is kept, to look at one clip with it.
-const { model, accuracy } = await train(FRAMES);
-report(FRAMES, accuracy);
+// The convolutional network sees every frame, and is kept, to look at one clip with it.
+const { model, accuracy } = await train(FRAMES, convolutional);
+report(`Conv3D, ${FRAMES}`, accuracy);
 
 // --- Look at one clip -----------------------------------------------------------------------
 

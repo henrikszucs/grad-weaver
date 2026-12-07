@@ -1,7 +1,7 @@
-// Conv1DTranspose and Conv2DTranspose, the transposed convolution layers (also called
-// deconvolutions), which make sequences and images larger: conv2dTranspose, with the size of the
-// result and the padding worked out as Keras works them out. Their kernels are
-// [size, filters, in] and [height, width, filters, in], as Keras's are.
+// Conv1DTranspose, Conv2DTranspose and Conv3DTranspose, the transposed convolution layers (also
+// called deconvolutions), which make sequences, images and volumes larger: conv2dTranspose and
+// conv3dTranspose, with the size of the result and the padding worked out as Keras works them
+// out. Their kernels are [...size, filters, in], as Keras's are.
 
 import { HeNormal } from "../../initializers/index.js";
 import { sizesOf } from "../image.js";
@@ -33,7 +33,7 @@ export function transposedAxis(size, kernel, stride, dilation, padding, outputPa
 /**
  * A transposed convolution: each position of the input spreads its channels over the positions
  * the kernel covers, `strides` apart, which gives `filters` channels: activation(conv2dTranspose(x,
- * kernel) + bias). It is the gradient of a convolution with the same settings with respect to its
+ * kernel) + bias), or conv3dTranspose's. It is the gradient of a convolution with the same settings with respect to its
  * input, and the result is as large as that convolution's input was.
  */
 class ConvTranspose extends Convolution {
@@ -74,7 +74,9 @@ class ConvTranspose extends Convolution {
         const { strides, dilations } = this.settings();
         const size = rows.map(({ out }) => out);
         const pads = rows.flatMap(({ before, after }) => [before, after]);
-        return this.finish(ops.conv2dTranspose(image, this.kernelOf(this.kernel, ops), size, strides, "valid", dilations, 1, pads), ops);
+        const kernel = this.kernelOf(this.kernel, ops);
+        const spread = this.constructor.rank === 3 ? ops.conv3dTranspose(image, kernel, size, strides, "valid", dilations, 1, pads) : ops.conv2dTranspose(image, kernel, size, strides, "valid", dilations, 1, pads);
+        return this.finish(spread, ops);
     }
 }
 
@@ -92,4 +94,12 @@ export class Conv2DTranspose extends ConvTranspose {
     static className = "Conv2DTranspose";
     static options = [];
     static rank = 2;
+}
+
+/** A transposed 3-D convolution over volumes [batch, depth, height, width, channels]. */
+export class Conv3DTranspose extends ConvTranspose {
+    static typeName = "conv3dTranspose";
+    static className = "Conv3DTranspose";
+    static options = [];
+    static rank = 3;
 }

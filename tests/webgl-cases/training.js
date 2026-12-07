@@ -2,7 +2,7 @@
 // (the README model, a convolutional network with dropout and normalization, whose random
 // numbers and integer work run on the host, sequences through TimeDistributed, the
 // normalizations and noise, the recurrent layers, the attention variants and the convolution
-// layers of one and two axes); what "auto" takes; and removing the resource.
+// layers of one, two and three axes); what "auto" takes; and removing the resource.
 
 import gw from "../../src/index.js";
 import { probeContext } from "../../src/backend/webgl/context.js";
@@ -183,9 +183,10 @@ add("Attention, AdditiveAttention and GroupQueryAttention, with masks and dropou
     check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
 });
 
-add("the convolution layers of one and two axes train as on the CPU, none of their work on the host", async ({ backend }) => {
+add("the convolution layers of one, two and three axes train as on the CPU, none of their work on the host", async ({ backend }) => {
     const random = new Random(16, "convolutions");
-    // 36 numbers, seen as a sequence of 12 steps of 3 and as an image of 6 x 6: is their sum above zero?
+    // 36 numbers, seen as a sequence of 12 steps of 3, as an image of 6 x 6 and as a clip of 4 frames
+    // of 3 x 3: is their sum above zero?
     const samples = Array.from({ "length": 48 }, () => {
         const x = Array.from({ "length": 36 }, () => random.normal());
         return { x, "y": x.reduce((sum, value) => sum + value, 0) > 0 ? [1, 0] : [0, 1] };
@@ -203,7 +204,11 @@ add("the convolution layers of one and two axes train as on the CPU, none of the
         y = new L.SeparableConv2D({ "filters": 4, "kernelSize": 3, "padding": "same" }).connect(y);
         y = new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "groups": 2, "activation": "relu" }).connect(y);
         y = new L.Conv2DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": "same", "outputPadding": 1 }).connect(y);
-        const joined = new L.Concatenate().connect(new L.Flatten().connect(x), new L.Flatten().connect(y));
+        let z = new L.Reshape({ "targetShape": [4, 3, 3, 1] }).connect(input);
+        z = new L.Conv3D({ "filters": 4, "kernelSize": [3, 2, 2], "strides": [2, 1, 1], "padding": "same", "activation": "relu" }).connect(z);
+        z = new L.Conv3D({ "filters": 4, "kernelSize": 2, "padding": "same", "dilationRate": [2, 1, 1], "groups": 2 }).connect(z);
+        z = new L.Conv3DTranspose({ "filters": 2, "kernelSize": [3, 2, 2], "strides": [2, 1, 1], "padding": "same" }).connect(z);
+        const joined = new L.Concatenate().connect(new L.Flatten().connect(x), new L.Flatten().connect(y), new L.Flatten().connect(z));
         return { input, "output": new L.Dense({ "units": 2 }).connect(joined) };
     };
     const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [36], "loss": () => new gw.losses.SoftmaxCrossEntropy(), "epochs": 3, "batch": 12 }, 1e-3);

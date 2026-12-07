@@ -10,7 +10,7 @@ The network picks one answer out of a fixed set of classes. It gives one score p
 | [image/mnist/](../image/mnist/) | handwritten digits, 10 classes | a convolutional network, a real dataset, training on the GPU, looking at the mistakes |
 | [image/cifar10/](../image/cifar10/) | colour photos, 10 classes | a convolutional network for photos, batch normalization and dropout, overfitting |
 | [image/shapes/](../image/shapes/) | drawn shapes, 4 classes | images as input, without a download |
-| [video/motion/](../video/motion/) | clips of 4 frames, 5 classes | why one frame is not enough |
+| [video/motion/](../video/motion/) | clips of 4 frames, 5 classes | why one frame is not enough; 3-D convolutions |
 | [nlp/sentiment/](../nlp/sentiment/) | short reviews, 2 classes | one score for two classes, binary cross-entropy |
 
 Run one with `node examples/<category>/<task>/main.mjs`, for example `node examples/classification/iris/main.mjs`.

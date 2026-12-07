@@ -576,6 +576,38 @@ test("in PyTorch: the 1-D, transposed, depthwise and separable convolution layer
     await model.dispose();
 });
 
+test("in PyTorch: the 3-D convolution layers, and conv3d and its transpose with every setting", { skip }, async () => {
+    const L = gw.layers;
+    // conv3d, or conv3dTranspose to `size`, with [strides, padding, dilations, groups, pads] and a
+    // kernel [2, 3, 2, channels / groups, 4].
+    class Convolved extends gw.layers.Layer {
+        constructor(options) {
+            super(options);
+            this.settings = options.settings;
+            this.size = options.size ?? null;
+        }
+
+        build([shape]) {
+            const groups = this.settings[3];
+            this.kernel = this.addVariable("kernel", [2, 3, 2, (this.size === null ? shape[3] : 4) / groups, 4], { "initializer": new gw.initializers.HeNormal() });
+        }
+
+        call([x], ops) {
+            const kernel = ops.read(this.kernel);
+            return this.size === null ? ops.conv3d(x, kernel, ...this.settings) : ops.conv3dTranspose(x, kernel, this.size, ...this.settings);
+        }
+    }
+    const clip = new Input({ "shape": [5, 6, 5, 4] });
+    const encoded = new L.Conv3D({ "filters": 4, "kernelSize": [3, 3, 2], "strides": [2, 1, 2], "padding": "same", "dilationRate": [1, 2, 1], "groups": 2, "activation": "relu" }).connect(clip);
+    const decoded = new L.Conv3DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": "same", "outputPadding": [0, 1, 1] }).connect(encoded);
+    const padded = new Convolved({ "settings": [[2, 1, 2], "valid", [2, 1, 1], 2, [1, 2, 0, 1, 1, 0]] }).connect(clip);
+    // The transpose of a convolution of [5, 6, 5] with those settings, back to [5, 6, 5].
+    const spread = new Convolved({ "settings": [[2, 1, 2], "valid", [2, 1, 1], 2, [1, 2, 0, 1, 1, 0]], "size": [5, 6, 5] }).connect(padded);
+    const model = await create([clip], [decoded, padded, spread]);
+    await agrees(model, [[numbers(2 * 5 * 6 * 5 * 4, 14), [2, 5, 6, 5, 4]]], { "tolerance": 1e-4 });
+    await model.dispose();
+});
+
 test("in PyTorch: a shared layer reads one set of weights", { skip }, async () => {
     const input = new Input({ "shape": [5] });
     const shared = new Dense({ "units": 5, "activation": "tanh", "name": "shared" });

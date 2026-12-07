@@ -57,12 +57,14 @@ src/
         registry.js, attributes.js, rewrites.js; define.js (gw.ops.define: ops of the user's own)
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
                            equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd; reduce.js: the
-                           reductions, argMax; scan.js: cumulativeSum); rules.js (dtype rules); composite/:
+                           reductions, argMax; scan.js: cumulativeSum; conv.js with conv-shapes.js, the shape
+                           rules of 2 and 3 spatial axes); rules.js (dtype rules); composite/:
                            the ops defined by a decomposition (softmax.js, normalize.js, layer-ops.js,
                            matmul-transposed.js, max-grad.js, attention.js, attention-grad.js,
                            elementwise.js: comparisons, trunc, clip, ...; activations.js: softplus, elu, ...;
                            arrange.js: flip, roll, tile, repeat, stack; pad.js; one-hot.js; reduce.js:
-                           reduceMin, argMin, logSumExp, reduceAny, reduceAll; random.js: randomNormal)
+                           reduceMin, argMin, logSumExp, reduceAny, reduceAll; random.js: randomNormal;
+                           conv3d.js: conv3d, its transpose and kernel gradient, with conv3d-taps.js)
         reference/         the reference kernels, one file per family, named as its definitions file;
                            registry.js, util.js (unary, binary, broadcasting, around(): a value around an
                            axis), functions.js (erf, round half to even, the floored remainder); index.js
@@ -140,7 +142,7 @@ src/
         pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
                            helpers.js (Python), names.js, dtypes.js, safetensors.js
     layers/                layer.js (Layer, buildInner); core.js, reshaping.js (Reshape, Permute,
-                           RepeatVector), pooling.js, image.js (sizes, image and sequence checks),
+                           RepeatVector), pooling.js, image.js (sizes; sequence, image and volume checks),
                            activation.js (Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax),
                            dropout.js (with SpatialDropout1D/2D/3D),
                            noise.js (GaussianNoise, GaussianDropout, AlphaDropout), normalization.js,
@@ -149,8 +151,8 @@ src/
                            (Subtract, Multiply, Average, Maximum, Minimum, Dot), mask.js (PaddingMask),
                            wrappers.js (TimeDistributed)
         conv/              convolution.js (Convolution: options, 1-D as a row, the bias; requireCount),
-                           conv.js (Conv1D, Conv2D), transpose.js (Conv1DTranspose, Conv2DTranspose;
-                           transposedAxis: Keras's sizes), depthwise.js (DepthwiseConv1D/2D,
+                           conv.js (Conv1D, Conv2D, Conv3D), transpose.js (Conv1DTranspose,
+                           Conv2DTranspose, Conv3DTranspose; transposedAxis: Keras's sizes), depthwise.js (DepthwiseConv1D/2D,
                            SeparableConv1D/2D), index.js
         attention/         inputs.js (what the attention layers are connected to, their shared options),
                            heads.js (AttentionHeads: projections into heads, attend()), multi-head.js

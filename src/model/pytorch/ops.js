@@ -9,7 +9,7 @@
 
 import { getDType, integerRange, promote, sameDType } from "../../core/dtype/index.js";
 import { normalizeAxes, normalizeAxis } from "../../core/graph/shape.js";
-import { convolutionAxes } from "../../ops/definitions/conv.js";
+import { spatialAxes } from "../../ops/definitions/conv-shapes.js";
 import { transposeAxes } from "../../ops/definitions/shape.js";
 import { literal } from "./names.js";
 import { torchDType } from "./dtypes.js";
@@ -49,9 +49,31 @@ function reduction(node) {
     return { axes, "args": `dim=${tuple(axes)}, keepdim=${node.attrs.keepDims ? "True" : "False"}` };
 }
 
-// The arguments of the helpers _conv2d and _conv2d_transpose after their inputs: the strides,
-// `pads` (top, bottom, left, right), the dilations and the groups.
+// The arguments of the helpers _conv2d, _conv3d and their transposes after their inputs: the
+// strides, `pads` ([before, after] along each axis), the dilations and the groups.
 const convolutionArguments = (node, pads) => [node.attrs.strides, pads, node.attrs.dilations].map(tuple).concat(node.attrs.groups).join(", ");
+
+// A convolution of `rank` spatial axes (conv2d, conv3d), padded first.
+function convolution(helper, rank) {
+    return (node, ctx) => {
+        const [x, kernel] = node.inputs;
+        const pads = spatialAxes(x.shape.slice(1, rank + 1), kernel.shape, node.attrs).flatMap(({ before, after }) => [before, after]);
+        return `${ctx.helper(helper)}(${ctx.tensor(x, result(node))}, ${ctx.tensor(kernel, result(node))}, ${convolutionArguments(node, pads)})`;
+    };
+}
+
+// The full transposed convolution, then cut to the size of the convolution's input (or padded
+// with zeros where the convolution did not reach its last rows).
+function transposedConvolution(helper) {
+    return (node, ctx) => {
+        const [x, kernel] = node.inputs;
+        const pads = spatialAxes(node.attrs.size, kernel.shape, node.attrs).flatMap(({ before }, index) => {
+            const full = (x.shape[index + 1] - 1) * node.attrs.strides[index] + (kernel.shape[index] - 1) * node.attrs.dilations[index] + 1;
+            return [-before, node.attrs.size[index] - (full - before)];
+        });
+        return `${ctx.helper(helper)}(${ctx.tensor(x, result(node))}, ${ctx.tensor(kernel, result(node))}, ${convolutionArguments(node, pads)})`;
+    };
+}
 
 export const OPS = {
     "add": operator("+"),
@@ -133,22 +155,10 @@ export const OPS = {
     "broadcastTo": (node, ctx) => `${ctx.ref(node.inputs[0])}.expand(${ctx.dims(node.attrs.shape)})`,
     "dim": (node, ctx) => `torch.tensor(${ctx.ref(node.inputs[0])}.shape[${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)}], dtype=torch.int32, device=${ctx.device()})`,
     "matmul": call("torch.matmul"),
-    "conv2d": (node, ctx) => {
-        const [x, kernel] = node.inputs;
-        const pads = convolutionAxes(x.shape[1], x.shape[2], kernel.shape, node.attrs).flatMap(({ before, after }) => [before, after]);
-        return `${ctx.helper("_conv2d")}(${ctx.tensor(x, result(node))}, ${ctx.tensor(kernel, result(node))}, ${convolutionArguments(node, pads)})`;
-    },
-    // The full transposed convolution, then cut to the size of the convolution's input (or
-    // padded with zeros where the convolution did not reach its last rows).
-    "conv2dTranspose": (node, ctx) => {
-        const [x, kernel] = node.inputs;
-        const [height, width] = node.attrs.size;
-        const pads = convolutionAxes(height, width, kernel.shape, node.attrs).flatMap(({ before }, index) => {
-            const full = (x.shape[index + 1] - 1) * node.attrs.strides[index] + (kernel.shape[index] - 1) * node.attrs.dilations[index] + 1;
-            return [-before, node.attrs.size[index] - (full - before)];
-        });
-        return `${ctx.helper("_conv2d_transpose")}(${ctx.tensor(x, result(node))}, ${ctx.tensor(kernel, result(node))}, ${convolutionArguments(node, pads)})`;
-    },
+    "conv2d": convolution("_conv2d", 2),
+    "conv2dTranspose": transposedConvolution("_conv2d_transpose"),
+    "conv3d": convolution("_conv3d", 3),
+    "conv3dTranspose": transposedConvolution("_conv3d_transpose"),
     "gather": (node, ctx) => `${ctx.helper("_gather")}(${ctx.ref(node.inputs[0])}, ${ctx.ref(node.inputs[1])})`,
     "concat": (node, ctx) => `torch.cat([${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")}], dim=${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)})`,
     "slice": (node, ctx) => `${ctx.ref(node.inputs[0])}.narrow(${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)}, ${node.attrs.start}, ${node.attrs.size})`,
@@ -210,4 +220,4 @@ export const OPS = {
 };
 
 // Ops that only a training step has, which the inference pass of a model does not hold.
-export const NOT_EXPORTED = new Set(["assign", "randomUniform", "randomNormal", "conv2dKernelGradient", "scatterAdd", "indexAdd", "normalizeGrad"]);
+export const NOT_EXPORTED = new Set(["assign", "randomUniform", "randomNormal", "conv2dKernelGradient", "conv3dKernelGradient", "scatterAdd", "indexAdd", "normalizeGrad"]);

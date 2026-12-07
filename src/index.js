@@ -20,7 +20,7 @@ import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } fr
 import { GlorotUniform, HeNormal, Initializer, Ones, Orthogonal, RandomUniform, Zeros } from "./initializers/index.js";
 import {
     Activation, Add, AdditiveAttention, AlphaDropout, Attention, Average, AveragePooling2D, BatchNormalization, Bidirectional, Concatenate,
-    Conv1D, Conv1DTranspose, Conv2D, Conv2DTranspose, Dense, DepthwiseConv1D, DepthwiseConv2D, Dot, Dropout, ELU, Embedding, Flatten,
+    Conv1D, Conv1DTranspose, Conv2D, Conv2DTranspose, Conv3D, Conv3DTranspose, Dense, DepthwiseConv1D, DepthwiseConv2D, Dot, Dropout, ELU, Embedding, Flatten,
     GaussianDropout, GaussianNoise, GlobalAveragePooling2D, GlobalMaxPooling2D, GroupNormalization, GroupQueryAttention, GRU, Input,
     Layer, LayerNormalization, LeakyReLU, LSTM, MaxPooling2D, Maximum, Minimum, MultiHeadAttention, Multiply, PaddingMask, Permute,
     PositionEmbedding, PReLU, ReLU, RepeatVector, Reshape, RMSNormalization, SeparableConv1D, SeparableConv2D, SimpleRNN, Softmax,
@@ -44,7 +44,7 @@ export const ops = { BATCH, define };
 export const activations = { "define": activationRegistry.define };
 export const initializers = { Initializer, Zeros, Ones, HeNormal, GlorotUniform, RandomUniform, Orthogonal };
 export const layers = {
-    Layer, Input, Flatten, Reshape, Permute, RepeatVector, Dense, Conv1D, Conv2D, Conv1DTranspose, Conv2DTranspose, DepthwiseConv1D,
+    Layer, Input, Flatten, Reshape, Permute, RepeatVector, Dense, Conv1D, Conv2D, Conv3D, Conv1DTranspose, Conv2DTranspose, Conv3DTranspose, DepthwiseConv1D,
     DepthwiseConv2D, SeparableConv1D, SeparableConv2D, MaxPooling2D, AveragePooling2D, GlobalAveragePooling2D, GlobalMaxPooling2D, Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax, Dropout, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D,
     GaussianNoise, GaussianDropout, AlphaDropout, BatchNormalization, LayerNormalization, GroupNormalization, RMSNormalization,
     UnitNormalization, Embedding, PositionEmbedding, Concatenate, Add, Subtract, Multiply, Average, Maximum, Minimum, Dot,
