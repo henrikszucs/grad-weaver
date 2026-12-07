@@ -185,21 +185,31 @@ test("the service worker keeps every file of the site for offline use, and only 
 test("every page of the documentation's navigation has its file, and every file a place in it", async () => {
     const { DOC_PAGES } = await import("../docs/website/js/routes.js");
     const files = new Set(filesUnder("pages/docs"));
-    const slugs = DOC_PAGES.map((page) => page.slug);
-    assert.equal(new Set(slugs).size, slugs.length);
-    assert.deepEqual([...files].sort(), slugs.map((slug) => `pages/docs/${slug}.html`).sort());
-    // Each page starts with its title, which the router puts the sections' links after, and its
-    // sections have ids for their addresses (#/docs/<page>/<section>), each used once.
-    for (const slug of slugs) {
-        const html = readFileSync(join(SITE, "pages", "docs", `${slug}.html`), "utf8");
-        assert.match(html, /^<h1[ >]/, slug);
-        const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
-        assert.equal(new Set(ids).size, ids.length, `${slug}: ids are unique`);
-        for (const [, target, section] of html.matchAll(/href="#\/docs\/([\w-]+)(?:\/([\w-]+))?"/g)) {
-            assert.ok(slugs.includes(target), `${slug} links to ${target}`);
+    const paths = DOC_PAGES.map((page) => page.path);
+    const read = (path) => readFileSync(join(SITE, "pages", "docs", `${path}.html`), "utf8");
+    const idsOf = (html) => [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+    assert.equal(new Set(paths).size, paths.length);
+    assert.deepEqual([...files].sort(), paths.map((path) => `pages/docs/${path}.html`).sort());
+    // A subpage's address is its page's and its slug, as a section's is its page's and its id:
+    // no slug may be an id of its page.
+    for (const page of DOC_PAGES.filter((each) => each.parent !== null)) {
+        assert.ok(!idsOf(read(page.parent.path)).includes(page.path.split("/").pop()), `${page.path} is not a section of ${page.parent.path}`);
+    }
+    // Each page starts with its title, which the router puts the sections' menu after, and its
+    // sections have ids for their addresses (#/docs/<page>/<section>), each used once. A link
+    // names a page, a subpage, or a section of either.
+    for (const path of paths) {
+        const html = read(path);
+        assert.match(html, /^<h1[ >]/, path);
+        const ids = idsOf(html);
+        assert.equal(new Set(ids).size, ids.length, `${path}: ids are unique`);
+        for (const [, address] of html.matchAll(/href="#\/docs\/([\w/-]+)"/g)) {
+            const parts = address.split("/");
+            const target = [parts.slice(0, 2).join("/"), parts[0]].find((each) => paths.includes(each) && parts.length - each.split("/").length <= 1);
+            assert.ok(target !== undefined, `${path} links to ${address}`);
+            const section = parts[target.split("/").length];
             if (section !== undefined) {
-                const linked = readFileSync(join(SITE, "pages", "docs", `${target}.html`), "utf8");
-                assert.match(linked, new RegExp(` id="${section}"`), `${slug} links to ${target}/${section}`);
+                assert.ok(idsOf(read(target)).includes(section), `${path} links to ${address}`);
             }
         }
     }

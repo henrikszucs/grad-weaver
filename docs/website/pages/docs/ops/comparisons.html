@@ -1,0 +1,43 @@
+<h1 class="h4">Comparisons and logic</h1>
+<p class="lead">
+    Comparisons give bools, false where either side is NaN (but <code>notEqual</code>, true there); the logical ops take bools. No gradient flows through them. What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
+</p>
+
+<h2 class="h6" id="comparing">Comparisons</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>greater(a, b)</code></td><td>a &gt; b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>greaterEqual(a, b)</code> <span class="op-kind">composite</span></td><td>a ≥ b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>less(a, b)</code> <span class="op-kind">composite</span></td><td>a &lt; b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>lessEqual(a, b)</code> <span class="op-kind">composite</span></td><td>a ≤ b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>equal(a, b)</code></td><td>a = b, as numbers, of any dtypes</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>notEqual(a, b)</code> <span class="op-kind">composite</span></td><td>a ≠ b</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="logical">Logical ops</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>logicalAnd(a, b)</code></td><td>Both</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logicalOr(a, b)</code></td><td>Either</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logicalXor(a, b)</code> <span class="op-kind">composite</span></td><td>Exactly one</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logicalNot(x)</code></td><td>Not</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="tests">Tests of floats</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>isNaN(x)</code></td><td>Where x is NaN</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host</span></div></td></tr>
+            <tr><td><code>isFinite(x)</code></td><td>Where x is neither NaN nor infinite</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host</span></div></td></tr>
+        </tbody>
+    </table>
+</div>

@@ -1,6 +1,9 @@
 // The pages of the documentation, in reading order and in groups: the side navigation, the drawer
-// and the previous and next links are made from this list. A page's file is
-// pages/docs/<slug>.html; sw.js lists it for offline use (tests/website.test.js checks both).
+// and the previous and next links are made from this list. A page may have subpages (`pages`),
+// which the navigation shows in a submenu under it. A page's file is pages/docs/<slug>.html, a
+// subpage's pages/docs/<page>/<slug>.html; sw.js lists each for offline use
+// (tests/website.test.js checks both). A subpage's slug is never one of its page's section ids,
+// which share its addresses (#/docs/<page>/<subpage> and #/docs/<page>/<section>).
 
 export const DOCS = [
     {
@@ -23,10 +26,32 @@ export const DOCS = [
         "group": "Reference",
         "pages": [
             { "slug": "api", "title": "API overview", "icon": "menu_book" },
-            { "slug": "ops", "title": "Ops", "icon": "functions" }
+            {
+                "slug": "ops",
+                "title": "Ops",
+                "icon": "functions",
+                "pages": [
+                    { "slug": "values", "title": "Values and shapes" },
+                    { "slug": "arithmetic", "title": "Arithmetic" },
+                    { "slug": "functions", "title": "Functions" },
+                    { "slug": "comparisons", "title": "Comparisons and logic" },
+                    { "slug": "activations", "title": "Activations" },
+                    { "slug": "products", "title": "Products and convolutions" },
+                    { "slug": "reductions", "title": "Reductions and normalization" },
+                    { "slug": "attention", "title": "Attention and quantization" }
+                ]
+            }
         ]
     }
 ];
 
-/** Every page of the documentation, in order. */
-export const DOC_PAGES = DOCS.flatMap((group) => group.pages);
+/**
+ * Every page of the documentation, each followed by its subpages, in reading order:
+ * { path, title, icon, group, parent }, where `path` names its file and address ("ops",
+ * "ops/arithmetic") and `parent` is its page's entry, or null.
+ */
+export const DOC_PAGES = DOCS.flatMap(({ group, pages }) => pages.flatMap((page) => {
+    const entry = { "path": page.slug, "title": page.title, "icon": page.icon, group, "parent": null };
+    const children = (page.pages ?? []).map((child) => ({ "path": `${page.slug}/${child.slug}`, "title": child.title, "icon": child.icon ?? null, group, "parent": entry }));
+    return [entry, ...children];
+}));

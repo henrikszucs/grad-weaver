@@ -29,21 +29,23 @@ index.html              the shell: header, navigation, the dialogs; the page goe
 manifest.webmanifest    the app's name, icons and colours, for installing it
 sw.js                   the service worker: PRECACHE, the files kept for offline use
 css/palette.css         the default palette, blue: Material dynamic colour of #1565c0, in place of beercss's purple
-css/site.css            the shell's styles, on top of beercss; css/content.css: the pages' (code, tables, home, ops labels)
+css/site.css            the shell's styles, on top of beercss; css/docs.css: the documentation's navigation, a page's
+                        menu of its sections and its pager; css/content.css: the pages' (code, tables, home, ops labels)
 js/app.js               the entry: appearance, router, the service worker, the install button
 js/router.js            moves between pages by the hash, without loading the page again
-js/pages.js             what the router adds to pages: docs navigation, section links, pager, tools
-js/routes.js            the documentation's pages, in order and in groups
+js/pages.js             what the router adds to pages: docs navigation (groups and submenus that fold), a page's
+                        menu of its sections, a subpage's way up, pager, tools
+js/routes.js            the documentation's pages, in order and in groups, and their subpages
 js/theme.js             light, dark or system mode, and the colour; kept in localStorage
 js/code.js              colours and a copy button for code blocks
 js/notify.js            short messages (beercss's snackbar)
 js/tools/index.js       the registry of tools (empty yet)
-pages/                  the content: home.html, tools.html, not-found.html, docs/<page>.html
+pages/                  the content: home.html, tools.html, not-found.html, docs/<page>.html, docs/<page>/<subpage>.html
 icons/                  the project icon (from src/icons/), and its PNGs for the manifest
 vendor/                 beercss and material-dynamic-colors, as published (see vendor/README.md)
 ```
 
-A page is an HTML fragment, fetched once and kept in memory. The router shows it in `#page`, marks the navigation, sets the title, and for a documentation page adds the links to its sections (its `h2`s with an `id`) and to the pages before and after it. Each history entry keeps its scroll position. `index.html` applies the saved mode and colour in a small script before anything is drawn, so that the page does not flash.
+A page is an HTML fragment, fetched once and kept in memory. The router shows it in `#page`, marks the navigation (opening the group and the submenu of the page shown), sets the title, and for a documentation page adds a folded menu of its sections (its `h2`s with an `id`), the links to the pages before and after it, and for a subpage the way up to its page. Each history entry keeps its scroll position. `index.html` applies the saved mode and colour in a small script before anything is drawn, so that the page does not flash.
 
 The service worker saves every file in `PRECACHE` when it installs. Afterwards the site's own files come from the network first and from the saved copy when offline; `vendor/` and `icons/` come from the saved copy first, since they do not change under their names: raise `VERSION` in `sw.js` when they do.
 
@@ -53,7 +55,9 @@ The service worker saves every file in `PRECACHE` when it installs. Afterwards t
 2. Add it to `DOCS` in `js/routes.js`, in its group, with a [Material Symbols](https://fonts.google.com/icons) icon.
 3. Add the file to `PRECACHE` in `sw.js`.
 
-Link to it as `#/docs/<slug>`, or to a section as `#/docs/<slug>/<id>`. `tests/website.test.js` checks that every page is in the navigation and in `PRECACHE`, and that the links between pages lead somewhere.
+Link to it as `#/docs/<slug>`, or to a section as `#/docs/<slug>/<id>`.
+
+A long page becomes a page and its subpages, as Ops is: each subpage is `pages/docs/<page>/<slug>.html`, an entry in its page's `pages` in `DOCS` (an icon is optional), and a line in `PRECACHE`. The navigation shows them in a submenu under the page, folded until one of them is shown, and the pager goes through them after the page. Link to one as `#/docs/<page>/<slug>`, or to its section as `#/docs/<page>/<slug>/<id>`; a subpage's slug must not be one of its page's section ids, which share those addresses. `tests/website.test.js` checks that every page is in the navigation and in `PRECACHE`, and that the links between pages lead somewhere.
 
 ## Adding a tool
 

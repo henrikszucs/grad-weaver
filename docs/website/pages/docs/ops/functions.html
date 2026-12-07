@@ -1,0 +1,45 @@
+<h1 class="h4">Functions</h1>
+<p class="lead">
+    Element-wise. A float keeps its dtype; integers and bools give float32, but through the rounding ops, which keep an integer as it is. What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
+</p>
+
+<h2 class="h6" id="exponentials">Exponentials and logarithms</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>exp(x)</code></td><td>e<sup>x</sup></td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>log(x)</code></td><td>The natural logarithm</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>log1p(x)</code></td><td>log(1 + x), accurate near 0</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>expm1(x)</code></td><td>e<sup>x</sup> − 1, accurate near 0</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="curves">tanh, sine, cosine and erf</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>tanh(x)</code></td><td>The hyperbolic tangent</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>sin(x)</code></td><td>The sine, in radians</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>cos(x)</code></td><td>The cosine, in radians</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>erf(x)</code></td><td>The error function</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="rounding">Rounding and signs</h2>
+<p>No gradient flows through them.</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>floor(x)</code></td><td>The largest whole number not above x</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>ceil(x)</code></td><td>The smallest whole number not below x</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>round(x)</code></td><td>The nearest whole number, halfway cases to the even one (2.5 gives 2)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>trunc(x)</code> <span class="op-kind">composite</span></td><td>Toward zero</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>sign(x)</code></td><td>−1, 0 or 1, as <code>Math.sign</code></td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>

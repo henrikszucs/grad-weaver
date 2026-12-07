@@ -1,0 +1,207 @@
+/*
+ * The documentation's styles, on top of beercss: its navigation (groups and submenus that fold),
+ * a page's menu of its sections, the way up from a subpage, and the links to the pages before
+ * and after it. The shell's are in site.css.
+ */
+
+/* --- Navigation --------------------------------------------------------------------------- */
+
+.docs-side {
+    position: sticky;
+    inset-block-start: 5rem;
+    align-self: start;
+    max-block-size: calc(100dvh - 6rem);
+    overflow-y: auto;
+}
+
+/* beercss lays a nav out as a centred row: the documentation's is a column. */
+.docs-nav {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+}
+
+.docs-nav a {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    text-align: start;
+    gap: 0.75rem;
+    min-block-size: 2.75rem;
+    margin-block: 0.125rem;
+    padding: 0 1rem;
+    border-radius: 2rem;
+    color: var(--on-surface-variant);
+}
+
+.docs-nav a.active {
+    background-color: var(--secondary-container);
+    color: var(--on-secondary-container);
+    font-weight: 600;
+}
+
+/* The page whose subpage is shown. */
+.docs-nav a.within {
+    color: var(--on-surface);
+    font-weight: 600;
+}
+
+/* A chevron that turns when its part opens. */
+.docs-nav .chevron,
+.toc .chevron {
+    transition: transform var(--speed2);
+}
+
+details[open] > summary > .chevron {
+    transform: rotate(180deg);
+}
+
+/* A group: its name, which folds it. */
+.docs-group > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0.75rem 0 0.125rem;
+    padding: 0.5rem 0.75rem 0.5rem 1rem;
+    border-radius: 2rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06rem;
+    text-transform: uppercase;
+    color: var(--on-surface-variant);
+}
+
+.docs-group:first-child > summary {
+    margin-block-start: 0.25rem;
+}
+
+.docs-group > summary:hover,
+.docs-sub > summary:hover {
+    background-color: var(--surface-container-high);
+}
+
+.docs-group > summary .chevron {
+    font-size: 1.25rem;
+}
+
+/* A page with subpages: its link, with the button of its submenu at the end of the row. */
+.docs-parent {
+    position: relative;
+}
+
+.docs-parent > a {
+    padding-inline-end: 3.25rem;
+}
+
+/* Not beercss's relative position: the button is placed in the page's row, not the submenu's. */
+.docs-sub {
+    position: static;
+}
+
+.docs-sub > summary {
+    position: absolute;
+    inset-block-start: 0.125rem;
+    inset-inline-end: 0.25rem;
+    display: grid;
+    place-items: center;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    border-radius: 50%;
+    color: var(--on-surface-variant);
+}
+
+/* Subpages, under their page's name, a line along them. */
+.docs-children {
+    margin-inline-start: 1.75rem;
+    padding-inline-start: 0.5rem;
+    border-inline-start: 0.0625rem solid var(--outline-variant);
+}
+
+.docs-children a {
+    min-block-size: 2.5rem;
+    font-size: 0.9375rem;
+}
+
+#docs-drawer .docs-nav {
+    margin-block-start: 0.5rem;
+}
+
+/* --- A page ------------------------------------------------------------------------------- */
+
+/* "On this page": the sections of a page, in a menu that unfolds. */
+.toc {
+    margin-block: 1rem 0.5rem;
+    border: 0.0625rem solid var(--outline-variant);
+    border-radius: 1rem;
+}
+
+.toc > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 1rem;
+    color: var(--on-surface-variant);
+    font-weight: 500;
+}
+
+.toc[open] > summary {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+}
+
+.toc > summary > .max {
+    flex: 1;
+}
+
+.toc > nav {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0 0.5rem 0.5rem;
+}
+
+.toc > nav > a {
+    display: flex;
+    justify-content: flex-start;
+    padding: 0.5rem 1rem 0.5rem 3.25rem;
+    border-radius: 2rem;
+}
+
+/* A subpage's way up: its page, then its own name. */
+.doc-up {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-block-end: 0.25rem;
+    color: var(--on-surface-variant);
+    font-size: 0.875rem;
+}
+
+.doc-up > i {
+    font-size: 1.125rem;
+}
+
+.doc-pager {
+    margin-block-start: 3rem;
+    gap: 1rem;
+}
+
+.doc-pager a {
+    flex: 1 1 14rem;
+    display: flex;
+    flex-direction: column;
+    padding: 1rem 1.25rem;
+    border: 0.0625rem solid var(--outline-variant);
+    border-radius: 1rem;
+}
+
+.doc-pager a.next {
+    text-align: end;
+}
+
+.doc-pager small {
+    color: var(--on-surface-variant);
+}

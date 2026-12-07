@@ -1,0 +1,34 @@
+<h1 class="h4">Activations</h1>
+<p class="lead">
+    Each but relu calculates in floats: a float keeps its dtype, integers and bools become float32. Layers take most of them by name too (<code>"activation": "mish"</code>). What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
+</p>
+
+<h2 class="h6" id="elementwise">Element by element</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>relu(x)</code></td><td>max(x, 0)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>sigmoid(x)</code> <span class="op-kind">composite</span></td><td>1 / (1 + e<sup>−x</sup>), without overflow</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logSigmoid(x)</code> <span class="op-kind">composite</span></td><td>log(sigmoid(x)), without overflow</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>softplus(x)</code> <span class="op-kind">composite</span></td><td>log(1 + e<sup>x</sup>), without overflow</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>softsign(x)</code> <span class="op-kind">composite</span></td><td>x / (1 + |x|)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>elu(x, alpha)</code> <span class="op-kind">composite</span></td><td>x above 0, alpha (e<sup>x</sup> − 1) elsewhere; alpha defaults to 1</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>selu(x)</code> <span class="op-kind">composite</span></td><td>The scaled elu of self-normalizing networks</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>hardSigmoid(x)</code> <span class="op-kind">composite</span></td><td>relu6(x + 3) / 6</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>hardSilu(x)</code> <span class="op-kind">composite</span></td><td>x hardSigmoid(x), also called hard swish</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>mish(x)</code> <span class="op-kind">composite</span></td><td>x tanh(softplus(x))</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="along-an-axis">Along an axis</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>softmax(x, axis)</code> <span class="op-kind">composite</span></td><td>Probabilities along an axis (the last by default)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>logSoftmax(x, axis)</code> <span class="op-kind">composite</span></td><td>The log of softmax, without the log of 0</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>

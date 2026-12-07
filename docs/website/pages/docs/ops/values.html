@@ -1,0 +1,46 @@
+<h1 class="h4">Values and shapes</h1>
+<p class="lead">
+    What comes into a graph and what it keeps, and the ops that move elements around. What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
+</p>
+
+<h2 class="h6" id="graph">Values and the graph</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>input(name, shape, dtype)</code></td><td>A value fed in when the graph runs; <code>shape</code> may hold <code>BATCH</code></td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>constant(value, shape, dtype)</code></td><td>A constant</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>read(variable)</code></td><td>A variable's value</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>assign(variable, value)</code></td><td>Gives a variable a new value at the end of the step</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>dim(x, axis)</code></td><td>The size of one dimension as a scalar (the batch size): from the shapes, never the data</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>cast(x, dtype)</code></td><td>Another dtype; casting to a narrow dtype quantizes</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>stopGradient(x)</code></td><td>Passes the value through, and no gradient</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="shapes">Shapes and picking</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>reshape(x, shape)</code></td><td>The same elements in another shape (one dimension may be −1)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>transpose(x, axes)</code></td><td>The axes in another order</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>broadcastTo(x, shape)</code></td><td>Repeated to a larger shape</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>concat(values, axis)</code></td><td>Joined along an axis</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>slice(x, axis, start, size)</code></td><td>A part of an axis</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>gather(x, indices)</code></td><td>Rows of a table by integer indices (an Embedding's)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host for int32 indices</span></div></td></tr>
+            <tr><td><code>scatterAdd(indices, values, rows)</code></td><td>The sums of the rows that each index names; gather's gradient</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host for int32 indices</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="random">Random numbers</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>randomUniform(step, shape, seed, stream)</code></td><td>Numbers in [0, 1) from Philox4x32-10, the same on every backend</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host</span></div></td></tr>
+        </tbody>
+    </table>
+</div>

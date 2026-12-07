@@ -1,6 +1,7 @@
 // Moves between the site's pages without loading the page again. The address's hash names the
-// page: "#/" the home page, "#/docs/<page>" a page of the documentation and
-// "#/docs/<page>/<section>" one of its sections, "#/tools" and "#/tools/<tool>". A page's content
+// page: "#/" the home page, "#/docs/<page>" a page of the documentation, "#/docs/<page>/<subpage>"
+// one of its subpages, and a section of either after them ("#/docs/<page>/<section>",
+// "#/docs/<page>/<subpage>/<section>"), "#/tools" and "#/tools/<tool>". A page's content
 // is an HTML fragment in pages/, fetched once and kept; the shell around it (index.html) stays.
 // Hashes work on any static host and in any folder, with no server that maps paths to
 // index.html. Each history entry keeps its scroll position, so Back returns to where one was.
@@ -33,13 +34,18 @@ export function routeOf(hash) {
     if (parts.length === 0) {
         return { "key": "home", "nav": "home", "file": "pages/home.html", "title": null, section };
     }
-    if (area === "docs" && parts.length <= 3) {
+    if (area === "docs") {
         if (name === undefined) {
-            return { "redirect": `#/docs/${DOC_PAGES[0].slug}` };
+            return { "redirect": `#/docs/${DOC_PAGES[0].path}` };
         }
-        const doc = DOC_PAGES.find((each) => each.slug === name);
-        if (doc) {
-            return { "key": `docs/${name}`, "nav": "docs", "file": `pages/docs/${name}.html`, "title": doc.title, doc, section };
+        // A subpage, else a page; a section may follow either.
+        for (const length of [2, 1]) {
+            const path = parts.slice(1, 1 + length).join("/");
+            const doc = DOC_PAGES.find((each) => each.path === path);
+            if (doc && parts.length <= 2 + length) {
+                const title = doc.parent === null ? doc.title : `${doc.title} · ${doc.parent.title}`;
+                return { "key": `docs/${path}`, "nav": "docs", "file": `pages/docs/${path}.html`, title, doc, "section": parts[1 + length] ?? null };
+            }
         }
     }
     if (area === "tools" && parts.length <= 2) {
@@ -98,8 +104,23 @@ function markNavigation(route) {
             link.removeAttribute("aria-current");
         }
     }
-    for (const link of document.querySelectorAll(".docs-nav a[data-slug]")) {
-        link.classList.toggle("active", link.dataset.slug === route.doc?.slug);
+    // The page shown, and the page whose subpage it is; their group and submenu open.
+    const path = route.doc?.path;
+    const parent = route.doc?.parent?.path;
+    for (const link of document.querySelectorAll(".docs-nav a[data-path]")) {
+        link.classList.toggle("active", link.dataset.path === path);
+        link.classList.toggle("within", link.dataset.path === parent);
+        if (link.dataset.path === path) {
+            link.setAttribute("aria-current", "page");
+            link.closest(".docs-group").open = true;
+        } else {
+            link.removeAttribute("aria-current");
+        }
+    }
+    for (const submenu of document.querySelectorAll(".docs-nav .docs-sub")) {
+        if (submenu.dataset.parent === (parent ?? path)) {
+            submenu.open = true;
+        }
     }
     const docs = route.nav === "docs";
     side.hidden = !docs;

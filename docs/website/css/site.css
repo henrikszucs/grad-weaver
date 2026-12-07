@@ -1,6 +1,6 @@
 /*
- * The shell's styles, on top of beercss: the header, the page, the documentation's navigation
- * and the appearance dialog; the pages' content has its own in content.css. Colours are
+ * The shell's styles, on top of beercss: the header, the page and the appearance dialog; the
+ * documentation's navigation has its own in docs.css, the pages' content in content.css. Colours are
  * Material roles (var(--primary), var(--surface-container), ...), so they follow the mode and
  * the colour chosen.
  */
@@ -114,85 +114,6 @@ main.responsive {
 .site-footer {
     margin-block-start: 4rem;
     padding-block-end: 1rem;
-    color: var(--on-surface-variant);
-}
-
-/* --- Documentation navigation ------------------------------------------------------------- */
-
-.docs-side {
-    position: sticky;
-    inset-block-start: 5rem;
-    align-self: start;
-    max-block-size: calc(100dvh - 6rem);
-    overflow-y: auto;
-}
-
-.docs-nav {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.125rem;
-}
-
-.docs-nav .docs-group {
-    margin: 1rem 1rem 0.25rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.06rem;
-    text-transform: uppercase;
-    color: var(--on-surface-variant);
-}
-
-.docs-nav .docs-group:first-child {
-    margin-block-start: 0.5rem;
-}
-
-.docs-nav a {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    text-align: start;
-    gap: 0.75rem;
-    min-block-size: 2.75rem;
-    padding: 0 1rem;
-    border-radius: 2rem;
-    color: var(--on-surface-variant);
-}
-
-.docs-nav a.active {
-    background-color: var(--secondary-container);
-    color: var(--on-secondary-container);
-    font-weight: 600;
-}
-
-#docs-drawer .docs-nav {
-    margin-block-start: 0.5rem;
-}
-
-/* "On this page": the sections of a documentation page. */
-.toc {
-    margin-block: 1rem 0.5rem;
-}
-
-.doc-pager {
-    margin-block-start: 3rem;
-    gap: 1rem;
-}
-
-.doc-pager a {
-    flex: 1 1 14rem;
-    display: flex;
-    flex-direction: column;
-    padding: 1rem 1.25rem;
-    border: 0.0625rem solid var(--outline-variant);
-    border-radius: 1rem;
-}
-
-.doc-pager a.next {
-    text-align: end;
-}
-
-.doc-pager small {
     color: var(--on-surface-variant);
 }
 

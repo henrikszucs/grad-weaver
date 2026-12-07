@@ -1,36 +1,65 @@
-// What the router adds to the pages it shows: the documentation's navigation, a documentation
-// page's links to its sections and to the pages before and after it, the list of tools, and a
-// tool's page.
+// What the router adds to the pages it shows: the documentation's navigation (its groups and
+// submenus fold), a documentation page's menu of its sections, the way up from a subpage, the
+// links to the pages before and after it, the list of tools, and a tool's page.
 
 import { DOC_PAGES, DOCS } from "./routes.js";
 import { TOOLS } from "./tools/index.js";
 
 export const escape = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** The links of the documentation's pages, in their groups, for the side navigation and the drawer. */
+const CHEVRON = "<i class=\"chevron\">expand_more</i>";
+
+const docLink = (doc) => `<a class="wave" href="#/docs/${doc.path}" data-path="${doc.path}">${doc.icon === null ? "" : `<i>${doc.icon}</i>`}<span>${escape(doc.title)}</span></a>`;
+
+/**
+ * The links of the documentation's pages, for the side navigation and the drawer: each group
+ * folds (open at first), and a page with subpages has a submenu of them, folded at first. The
+ * router opens the group and the submenu of the page shown.
+ */
 export function docsNavigation() {
-    return DOCS.map((group) => `<div class="docs-group">${escape(group.group)}</div>` + group.pages.map((doc) => `
-        <a class="wave" href="#/docs/${doc.slug}" data-slug="${doc.slug}"><i>${doc.icon}</i><span>${escape(doc.title)}</span></a>`).join("")).join("");
+    return DOCS.map(({ group, pages }) => {
+        const entries = pages.map(({ slug }) => {
+            const page = DOC_PAGES.find((doc) => doc.path === slug);
+            const children = DOC_PAGES.filter((doc) => doc.parent === page);
+            if (children.length === 0) {
+                return docLink(page);
+            }
+            return `<div class="docs-parent">${docLink(page)}<details class="docs-sub" data-parent="${page.path}">`
+                + `<summary class="circle" aria-label="The pages of ${escape(page.title)}" title="The pages of ${escape(page.title)}">${CHEVRON}</summary>`
+                + `<div class="docs-children">${children.map(docLink).join("")}</div></details></div>`;
+        }).join("");
+        return `<details class="docs-group" open><summary>${escape(group)}${CHEVRON}</summary><div class="docs-pages">${entries}</div></details>`;
+    }).join("");
 }
 
-/** A documentation page gets the links to its sections, and to the pages before and after it. */
+/**
+ * A documentation page gets a menu of its sections (folded at first), a subpage the way up to
+ * its page, and every page the links to the pages before and after it.
+ */
 export function finishDoc(page, doc) {
     const sections = [...page.querySelectorAll("h2[id]")];
     const title = page.querySelector("h1");
     if (sections.length > 1 && title) {
-        const toc = document.createElement("nav");
-        toc.className = "toc wrap small-space";
-        toc.setAttribute("aria-label", "On this page");
-        toc.innerHTML = sections.map((heading) => `<a class="chip" href="#/docs/${doc.slug}/${heading.id}">${escape(heading.textContent)}</a>`).join("");
+        const toc = document.createElement("details");
+        toc.className = "toc";
+        toc.innerHTML = `<summary><i>toc</i><span class="max">On this page</span>${CHEVRON}</summary>`
+            + `<nav aria-label="On this page">${sections.map((heading) => `<a class="wave" href="#/docs/${doc.path}/${heading.id}">${escape(heading.textContent)}</a>`).join("")}</nav>`;
         const lead = title.nextElementSibling?.classList.contains("lead") ? title.nextElementSibling : title;
         lead.after(toc);
+    }
+    if (doc.parent !== null && title) {
+        const up = document.createElement("nav");
+        up.className = "doc-up";
+        up.setAttribute("aria-label", "Up");
+        up.innerHTML = `<a class="link" href="#/docs/${doc.parent.path}">${escape(doc.parent.title)}</a><i>chevron_right</i><span>${escape(doc.title)}</span>`;
+        title.before(up);
     }
     const index = DOC_PAGES.indexOf(doc);
     const [before, after] = [DOC_PAGES[index - 1], DOC_PAGES[index + 1]];
     const pager = document.createElement("nav");
     pager.className = "doc-pager wrap";
-    pager.innerHTML = (before ? `<a class="wave" href="#/docs/${before.slug}"><small>Previous</small><span>${escape(before.title)}</span></a>` : "")
-        + (after ? `<a class="wave next" href="#/docs/${after.slug}"><small>Next</small><span>${escape(after.title)}</span></a>` : "");
+    pager.innerHTML = (before ? `<a class="wave" href="#/docs/${before.path}"><small>Previous</small><span>${escape(before.title)}</span></a>` : "")
+        + (after ? `<a class="wave next" href="#/docs/${after.path}"><small>Next</small><span>${escape(after.title)}</span></a>` : "");
     page.append(pager);
 }
 
