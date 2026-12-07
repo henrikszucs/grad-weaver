@@ -8,10 +8,10 @@
     <table class="stripes ops">
         <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
         <tbody>
-            <tr><td><code>reduceSum(x, axes, keepDims)</code></td><td>The sum</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>reduceMean(x, axes, keepDims)</code></td><td>The mean</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>reduceMax(x, axes, keepDims)</code></td><td>The largest element, as <code>Math.max</code></td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>reduceMaxGrad(x, y, g, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>reduceMax's gradient, as one op (max pooling's)</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>reduceSum(x, axes, keepDims)</code></td><td>The sum</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>reduceMean(x, axes, keepDims)</code></td><td>The mean</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>reduceMax(x, axes, keepDims)</code></td><td>The largest element, as <code>Math.max</code></td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>reduceMaxGrad(x, y, g, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>reduceMax's gradient, as one op (max pooling's)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
         </tbody>
     </table>
 </div>
@@ -21,9 +21,9 @@
     <table class="stripes ops">
         <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
         <tbody>
-            <tr><td><code>variance(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>The mean squared distance from the mean, in two passes</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>normalize(x, scale, offset, axes, epsilon)</code> <span class="op-kind">composite</span></td><td>(x − mean) / sqrt(variance + epsilon) × scale + offset, the statistics over <code>axes</code>: batch and layer normalization</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>normalizeGrad(x, scale, gradient, mean, variance, axes, epsilon)</code> <span class="op-kind">composite</span></td><td>normalize's gradient with respect to x, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>variance(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>The mean squared distance from the mean, in two passes</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>normalize(x, scale, offset, axes, epsilon)</code> <span class="op-kind">composite</span></td><td>(x − mean) / sqrt(variance + epsilon) × scale + offset, the statistics over <code>axes</code>: batch and layer normalization</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>normalizeGrad(x, scale, gradient, mean, variance, axes, epsilon)</code> <span class="op-kind">composite</span></td><td>normalize's gradient with respect to x, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
         </tbody>
     </table>
 </div>

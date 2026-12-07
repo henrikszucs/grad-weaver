@@ -28,7 +28,7 @@
         <thead><tr><th>Option</th><th>What it does</th><th>Backends</th></tr></thead>
         <tbody>
             <tr><td><code>learningRate</code></td><td>How far a step moves the weights: a number (0.001 by default), or a function of the step number, a schedule, which the host calls for each step.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>clipNorm</code></td><td>Scales every gradient down together when their global norm, the root of the sum of their squares, exceeds it. Off by default. The sums are <a class="link" href="#/docs/ops/reductions/reducing">reduceSum</a>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>clipNorm</code></td><td>Scales every gradient down together when their global norm, the root of the sum of their squares, exceeds it. Off by default. The sums are <a class="link" href="#/docs/ops/reductions/reducing">reduceSum</a>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
         </tbody>
     </table>
 </div>

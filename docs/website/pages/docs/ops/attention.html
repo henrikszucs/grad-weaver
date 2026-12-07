@@ -8,8 +8,8 @@
     <table class="stripes ops">
         <thead><tr><th>Op</th><th>What it does</th><th>Backends</th></tr></thead>
         <tbody>
-            <tr><td><code>attention(query, key, value, mask, causal)</code> <span class="op-kind">composite</span></td><td>Per head, the values weighed by softmax over query · key (scale the query first), with a mask and causal; the kernels take heads of up to 32 numbers (64 on long sequences)</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
-            <tr><td><code>attentionGrad(query, key, value, mask, output, gradient, causal)</code> <span class="op-kind">composite</span></td><td>attention's gradients, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
+            <tr><td><code>attention(query, key, value, mask, causal)</code> <span class="op-kind">composite</span></td><td>Per head, the values weighed by softmax over query · key (scale the query first), with a mask and causal; the kernels take heads of up to 32 numbers (64 on long sequences)</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
+            <tr><td><code>attentionGrad(query, key, value, mask, output, gradient, causal)</code> <span class="op-kind">composite</span></td><td>attention's gradients, as one op</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
         </tbody>
     </table>
 </div>

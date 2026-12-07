@@ -8,7 +8,7 @@
     <table class="stripes ops">
         <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
         <tbody>
-            <tr><td><code>Conv2D</code></td><td>A 2-D convolution, "valid" or "same". Runs as one <a class="link" href="#/docs/ops/products/convolutions">conv2dBias</a> op. Options: <code>filters</code>, <code>kernelSize</code>, <code>strides</code>, <code>padding</code>, <code>activation</code>, <code>useBias</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>Conv2D</code></td><td>A 2-D convolution, "valid" or "same". Runs as one <a class="link" href="#/docs/ops/products/convolutions">conv2dBias</a> op. Options: <code>filters</code>, <code>kernelSize</code>, <code>strides</code>, <code>padding</code>, <code>activation</code>, <code>useBias</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
         </tbody>
     </table>
 </div>
@@ -19,10 +19,10 @@
     <table class="stripes ops">
         <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
         <tbody>
-            <tr><td><code>MaxPooling2D</code></td><td>The largest value of each window and channel; values that tie share the gradient. Options: <code>poolSize</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>AveragePooling2D</code></td><td>The mean of each window and channel. Options: <code>poolSize</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>GlobalMaxPooling2D</code></td><td>The largest value of each channel over the whole image: [batch, channels].</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>GlobalAveragePooling2D</code></td><td>The mean of each channel over the whole image: [batch, channels].</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>MaxPooling2D</code></td><td>The largest value of each window and channel; values that tie share the gradient. Options: <code>poolSize</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>AveragePooling2D</code></td><td>The mean of each window and channel. Options: <code>poolSize</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>GlobalMaxPooling2D</code></td><td>The largest value of each channel over the whole image: [batch, channels].</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>GlobalAveragePooling2D</code></td><td>The mean of each channel over the whole image: [batch, channels].</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
         </tbody>
     </table>
 </div>

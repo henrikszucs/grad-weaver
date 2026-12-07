@@ -3,7 +3,7 @@
     The built-in losses of <code>gw.losses</code>, the targets each takes, and how each backend
     runs it. A model takes one loss per output (<code>losses</code> in
     <a class="link" href="#/docs/models/create">Creating a model</a>). A loss runs as the ops it
-    emits, and its labels are theirs: <span class="backend own">wasm · SIMD</span> marks its reductions. What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
+    emits, and its labels are theirs. What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
 </p>
 
 <h2 class="h6" id="regression">Numbers</h2>
@@ -11,7 +11,7 @@
     <table class="stripes ops">
         <thead><tr><th>Loss</th><th>What it does</th><th>Backends</th></tr></thead>
         <tbody>
-            <tr><td><code>MeanSquaredError</code></td><td>The mean of the squared differences over the values of a sample. Its targets have the output's shape and dtype; integers and bools are cast to float32 first, where a difference cannot wrap.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>MeanSquaredError</code></td><td>The mean of the squared differences over the values of a sample. Its targets have the output's shape and dtype; integers and bools are cast to float32 first, where a difference cannot wrap.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
         </tbody>
     </table>
 </div>
@@ -26,9 +26,9 @@
     <table class="stripes ops">
         <thead><tr><th>Loss</th><th>What it does</th><th>Backends</th></tr></thead>
         <tbody>
-            <tr><td><code>SoftmaxCrossEntropy</code></td><td>One class out of several: a score per class along the last axis, against targets one-hot or of probabilities that add up to 1. With more axes than [batch, classes], the mean over the positions.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
-            <tr><td><code>SparseSoftmaxCrossEntropy</code></td><td>SoftmaxCrossEntropy with the true class as its number: targets [batch, ...] of int32, far smaller than one-hot ones over a vocabulary. A number outside the classes counts as 0, and so does <code>ignoreClass</code> (padding, say); for one-hot targets of the same classes, the loss is SoftmaxCrossEntropy's bit for bit. Options: <code>ignoreClass</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host for class numbers</span></div></td></tr>
-            <tr><td><code>BinaryCrossEntropy</code></td><td>Yes or no: each value a score, above 0 meaning yes, against targets of 1 or 0, or probabilities. Several values per sample give their mean.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>SoftmaxCrossEntropy</code></td><td>One class out of several: a score per class along the last axis, against targets one-hot or of probabilities that add up to 1. With more axes than [batch, classes], the mean over the positions.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>SparseSoftmaxCrossEntropy</code></td><td>SoftmaxCrossEntropy with the true class as its number: targets [batch, ...] of int32, far smaller than one-hot ones over a vocabulary. A number outside the classes counts as 0, and so does <code>ignoreClass</code> (padding, say); for one-hot targets of the same classes, the loss is SoftmaxCrossEntropy's bit for bit. Options: <code>ignoreClass</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host for class numbers</span></div></td></tr>
+            <tr><td><code>BinaryCrossEntropy</code></td><td>Yes or no: each value a score, above 0 meaning yes, against targets of 1 or 0, or probabilities. Several values per sample give their mean.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
         </tbody>
     </table>
 </div>

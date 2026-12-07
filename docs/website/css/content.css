@@ -175,12 +175,6 @@
     color: var(--on-secondary-container);
 }
 
-/* A kernel of its own in WebAssembly SIMD. */
-.backend.own {
-    background-color: var(--primary);
-    color: var(--on-primary);
-}
-
 /* Runs as the simpler ops it is made of. */
 .backend.parts {
     background-color: var(--tertiary-container);
