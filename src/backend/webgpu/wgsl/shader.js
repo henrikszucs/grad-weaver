@@ -1,9 +1,10 @@
 // The Shader class, which builds the source of one compute shader for a device: buffers in the
 // type each dtype is stored in, loads and stores, conversions and rounding between dtypes, and
-// the helper functions (rounding.js, functions.js) that these need.
+// the helper functions (rounding.js, functions.js, math.js) that these need.
 
 import { layoutOf } from "../dtypes/index.js";
 import { MAX_F32, MIN_F32, QUANTIZE_F32, SIGMOID_F32, TANH_F32, WRAP_TO_U32 } from "./functions.js";
+import { MATH } from "./math.js";
 import { floatRounding, tableRounding } from "./rounding.js";
 
 // The zero of each type that values are calculated in.
@@ -105,6 +106,11 @@ export class Shader {
     // The tanh of an f32 value (see TANH_F32).
     tanh(expression) {
         return `${this.#helper("tanhF32", "tanhF32", TANH_F32)}(${expression})`;
+    }
+
+    // A call of a function of math.js (powF32, erfF32, ...) with arguments, which it adds once.
+    math(name, ...args) {
+        return `${this.#helper(name, name, MATH[name])}(${args.join(", ")})`;
     }
 
     // The larger of two values of a compute type; for f32, as Math.max finds it.

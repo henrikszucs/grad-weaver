@@ -337,7 +337,15 @@ function everyOp() {
     const quantized = ops.add(ops.reduceSum(ops.dequantize(codes, quarter)),
         ops.add(ops.reduceSum(ops.quantizedMatmul(codes, quarter, ops.constant([1, -2, 3, 4, -5, 6, 7, -8, 0, 2, -1, 5], [6, 2], "int4"), ops.constant([0.5, 2], [2]))),
             ops.reduceSum(ops.fakeQuantize(flat, "int4"))));
-    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites, quantized] };
+    // The element-wise math, the bools and the activations.
+    const positive = ops.add(ops.abs(flat), 1);
+    const math = [ops.pow(positive, 2), ops.sin(flat), ops.cos(flat), ops.floor(flat), ops.ceil(flat), ops.round(flat), ops.trunc(flat), ops.sign(flat), ops.mod(flat, 3), ops.erf(flat),
+        ops.log1p(positive), ops.expm1(flat), ops.square(flat), ops.reciprocal(positive), ops.rsqrt(positive), ops.clip(flat, -1, 1), ops.elu(flat, 0.5),
+        ...["softplus", "softsign", "selu", "hardSigmoid", "hardSilu", "mish", "logSigmoid"].map((name) => ops[name](flat))];
+    const tests = [ops.equal(flat, 0), ops.less(flat, 1), ops.lessEqual(flat, 1), ops.greaterEqual(flat, 1), ops.notEqual(flat, 1), ops.isNaN(flat), ops.isFinite(flat)];
+    const logic = ops.logicalXor(ops.logicalNot(ops.logicalAnd(tests[0], tests[1])), ops.logicalOr(tests[2], tests[3]));
+    const elementwise = [...math, ...[...tests, logic].map((value) => ops.cast(value, "float32"))].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
+    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites, quantized, elementwise] };
 }
 
 test("every op and attribute type survives a round trip", async () => {

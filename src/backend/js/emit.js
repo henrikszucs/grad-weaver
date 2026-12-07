@@ -7,71 +7,15 @@
 // The generated code gives bit-for-bit the results of running the instructions one by one
 // with the reference kernels. The reference stores every intermediate result in a typed
 // array, which rounds it (to float32, say) or wraps it (to int8). The generated code keeps
-// intermediates in local variables, so it applies the same rounding or wrapping explicitly.
+// intermediates in local variables, so it applies the same rounding or wrapping explicitly. The
+// code of each op is in expressions.js; every function generated gets its FUNCTIONS as argument F.
 
 import { sameShape, sizeOf } from "../../core/graph/shape.js";
-import { getDType, integerRange } from "../../core/dtype/index.js";
-import { broadcastMap, wrapsAt32Bits } from "../../ops/reference/util.js";
+import { getDType } from "../../core/dtype/index.js";
+import { broadcastMap } from "../../ops/reference/util.js";
+import { EXPRESSION, FUNCTIONS, SAME_DTYPE, STORE } from "./expressions.js";
 import { defineJob, SHARED } from "./threads/jobs.js";
 import { runJob } from "./threads/run.js";
-
-// What storing a number in a typed array of each dtype does to it, as an expression.
-const STORE = {
-    "float64": (e) => e,
-    "float32": (e) => `Math.fround(${e})`,
-    "int32": (e) => `(${e} | 0)`,
-    "int16": (e) => `(${e} << 16 >> 16)`,
-    "int8": (e) => `(${e} << 24 >> 24)`,
-    "uint32": (e) => `(${e} >>> 0)`,
-    "uint16": (e) => `(${e} & 65535)`,
-    "uint8": (e) => `(${e} & 255)`,
-    // Only produced by comparisons, selections between booleans, and casts.
-    "bool": (e) => e
-};
-if (typeof Math.f16round === "function") {
-    STORE.float16 = (e) => `Math.f16round(${e})`;
-}
-
-// The expression of each op, from the expressions of its operands (always plain identifiers)
-// and the dtype of its result. An op that needs statements first adds them to `lines`, with
-// local names that start with `name`, the name of its result.
-const EXPRESSION = {
-    "add": ([a, b]) => `${a} + ${b}`,
-    "sub": ([a, b]) => `${a} - ${b}`,
-    "mul": ([a, b], dtype) => (wrapsAt32Bits(dtype) ? `Math.imul(${a}, ${b})` : `${a} * ${b}`),
-    "div": ([a, b]) => `${a} / ${b}`,
-    "greater": ([a, b]) => `(${a} > ${b} ? 1 : 0)`,
-    "maximum": ([a, b]) => `Math.max(${a}, ${b})`,
-    "minimum": ([a, b]) => `Math.min(${a}, ${b})`,
-    "neg": ([a]) => `-${a}`,
-    "abs": ([a]) => `Math.abs(${a})`,
-    "relu": ([a]) => `(${a} < 0 ? 0 : ${a})`,
-    "sqrt": ([a]) => `Math.sqrt(${a})`,
-    "exp": ([a]) => `Math.exp(${a})`,
-    "log": ([a]) => `Math.log(${a})`,
-    "tanh": ([a]) => `Math.tanh(${a})`,
-    "select": ([condition, a, b]) => `(${condition} ? ${a} : ${b})`,
-    "cast": ([a]) => a,
-    // The decomposition of sigmoid (ops/definitions/composite/softmax.js), rounded where it
-    // stores values.
-    "sigmoid": ([a], dtype, name, lines) => {
-        const store = STORE[dtype];
-        lines.push(`    const ${name}s = ${store(`Math.exp(-Math.abs(${a}))`)};`, `    const ${name}t = ${store(`${name}s + 1`)};`);
-        return `(${a} > 0 ? ${store(`1 / ${name}t`)} : ${store(`${name}s / ${name}t`)})`;
-    }
-};
-
-// Composite ops whose code above holds only where every operand has the result's dtype (the
-// dtypes inside their decomposition differ otherwise).
-const SAME_DTYPE = new Set(["sigmoid"]);
-
-// quantize for float32 operands, as the reference kernel calculates it: the quotient rounded to
-// float32, then to the nearest integer (halfway cases to the even one), saturated; NaN gives 0.
-EXPRESSION.quantize = ([x, scale], dtype, name, lines) => {
-    const { smallest, largest } = integerRange(dtype);
-    lines.push(`    const ${name}q = Math.fround(${x} / ${scale});`, `    const ${name}r = Math.round(${name}q);`);
-    return `(${name}q !== ${name}q ? 0 : Math.min(${largest}, Math.max(${smallest}, ${name}r - ${name}q === 0.5 && ${name}r % 2 !== 0 ? ${name}r - 1 : ${name}r)))`;
-};
 
 // Generating code needs `new Function`, which a strict content security policy forbids.
 let allowed = null;
@@ -104,7 +48,7 @@ let sources = 0;
 // that shares its work; on a worker, compiled from what the pool shared, on first use.
 const functions = new Map();
 
-const compile = (source) => new Function("I", "M", "O", "start", "end", `"use strict";\n${source}`);
+const compile = (source) => new Function("I", "M", "O", "start", "end", "F", `"use strict";\n${source}`);
 
 function functionOf(key) {
     let kernel = functions.get(key);
@@ -124,7 +68,7 @@ defineJob("elementwise", {
     "grain": 256,
     "units": (job) => job.count,
     "work": (job) => job.work,
-    "run": (job, start, end) => functionOf(job.key)(job.inputs, job.maps, job.outputs, start, end)
+    "run": (job, start, end) => functionOf(job.key)(job.inputs, job.maps, job.outputs, start, end, FUNCTIONS)
 });
 
 /**
@@ -197,7 +141,7 @@ export function emitElementwise(group, values, shapes, device = null) {
     }
     const { kernel, key } = entry;
     if (pool === null) {
-        return { "run": (inputs, outputs) => kernel(inputs, maps, outputs, 0, count), source };
+        return { "run": (inputs, outputs) => kernel(inputs, maps, outputs, 0, count, FUNCTIONS), source };
     }
     // The pool's workers get the source once; runJob() decides whether a run is worth sharing.
     pool.share(key, source);
@@ -208,7 +152,7 @@ export function emitElementwise(group, values, shapes, device = null) {
             // variables and the batches it is fed elsewhere), which costs about what the few
             // operations of an element do: only single values are worth it.
             if (!inputs.every((input) => input.buffer instanceof SharedArrayBuffer || input.length === 1)) {
-                kernel(inputs, maps, outputs, 0, count);
+                kernel(inputs, maps, outputs, 0, count, FUNCTIONS);
                 return undefined;
             }
             functions.set(key, kernel);

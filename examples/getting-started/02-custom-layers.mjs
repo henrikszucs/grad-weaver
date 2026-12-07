@@ -7,7 +7,7 @@
 import gw from "gradweaver";
 
 // A custom activation, registered under a name: x clipped to the range from -1 to 1.
-gw.activations.define("hardTanh", (x, ops) => ops.minimum(ops.maximum(x, -1), 1));
+gw.activations.define("hardTanh", (x, ops) => ops.clip(x, -1, 1));
 
 // A layer without weights and with two inputs. (gw.layers.Add is the built-in one; this shows how
 // a layer is written.)

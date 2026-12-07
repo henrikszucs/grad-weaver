@@ -1,6 +1,7 @@
 // "js" kernels of the composite ops softmax and logSoftmax (ops/definitions/composite/softmax.js),
 // one row along the axis at a time, doing their decompositions' arithmetic (see composite.js).
-// sigmoid, the third op of that file, is element-wise: it has code in backend/js/emit.js instead.
+// sigmoid, the third op of that file, is element-wise: it has code in backend/js/expressions.js
+// instead.
 
 import { normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";

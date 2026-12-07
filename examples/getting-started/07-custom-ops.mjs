@@ -7,39 +7,40 @@
 
 import gw from "gradweaver";
 
-// An op made of other ops (composite): softsign(x) = x / (1 + |x|). The decomposition is what it
-// computes, so it runs on every backend, and its gradient is the decomposition's.
+// An op made of other ops (composite): the inverse square root unit, isru(x) = x / sqrt(1 + x^2).
+// The decomposition is what it computes, so it runs on every backend, and its gradient is the
+// decomposition's.
 gw.ops.define({
-    "name": "softsign",
+    "name": "isru",
     "inputs": ["x"],
     "shape": ([x]) => x,
     "dtype": ([x]) => x,
-    "decompose": (ops, [x]) => ops.div(x, ops.add(ops.abs(x), 1))
+    "decompose": (ops, [x]) => ops.div(x, ops.sqrt(ops.add(ops.mul(x, x), 1)))
 });
 
-// An op computed in JavaScript (primitive): softplus(x) = log(1 + e^x), with Math.log1p, which no
-// op has. Its reference kernel is what it computes, and runs on the "js" and "wasm" backends; its
-// gradient rule says how to train through it: the gradient times sigmoid(x).
+// An op computed in JavaScript (primitive): asinh(x), the inverse hyperbolic sine, with Math.asinh,
+// which no op has. Its reference kernel is what it computes, and runs on the "js" and "wasm"
+// backends; its gradient rule says how to train through it: the gradient over sqrt(1 + x^2).
 gw.ops.define({
-    "name": "softplus",
+    "name": "asinh",
     "inputs": ["x"],
     "shape": ([x]) => x,
     "dtype": ([x]) => x,
     "reference": ([x], attrs, output) => {
         const values = output.data ?? new Float32Array(x.data.length);
         x.data.forEach((value, i) => {
-            values[i] = value > 30 ? value : Math.log1p(Math.exp(value));
+            values[i] = Math.asinh(value);
         });
         return values;
     },
-    "grad": (ops, [x], outputs, [gradient]) => [ops.mul(gradient, ops.sigmoid(x))]
+    "grad": (ops, [x], outputs, [gradient]) => [ops.div(gradient, ops.sqrt(ops.add(ops.mul(x, x), 1)))]
 });
 
 // The op builder has them as methods, so activations, layers and losses use them like any other.
 // (Its type does not know them: TypeScript code declares them on ops.OpBuilder, see ops.define in
 // the declarations; here `ops` is marked "any" for the editor.)
-gw.activations.define("softsign", (x, /** @type {any} */ ops) => ops.softsign(x));
-gw.activations.define("softplus", (x, /** @type {any} */ ops) => ops.softplus(x));
+gw.activations.define("isru", (x, /** @type {any} */ ops) => ops.isru(x));
+gw.activations.define("asinh", (x, /** @type {any} */ ops) => ops.asinh(x));
 
 // What a plugin does: the mean of the squares over some axes, which MeanSquaredError computes, as
 // one op. Its decomposition is reduceMean(x * x), what it computes everywhere.
@@ -125,8 +126,8 @@ const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tens
 dataset.add(...samples);
 
 const input = new gw.layers.Input({ "shape": [4] });
-const first = new gw.layers.Dense({ "units": 32, "activation": "softsign", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
-const second = new gw.layers.Dense({ "units": 16, "activation": "softplus", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(first);
+const first = new gw.layers.Dense({ "units": 32, "activation": "isru", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
+const second = new gw.layers.Dense({ "units": 16, "activation": "asinh", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(first);
 const output = new gw.layers.Dense({ "units": 1 }).connect(second);
 const model = await gw.model.create({
     "inputs": [input],
@@ -137,12 +138,11 @@ const model = await gw.model.create({
 const logs = await model.fit(dataset, { "epochs": 5 });
 console.log(`Loss after 5 epochs: ${logs[logs.length - 1].losses.train[0].toFixed(4)}`);
 
-// model.plan() shows which kernel runs each op of the training step: softsign as its
-// decomposition (its abs, add and div fused with the ops around them into generated code),
-// softplus with its reference kernel, and the loss's reduceMean(d * d) as meanSquare, with the
-// plugin's kernel.
+// model.plan() shows which kernel runs each op of the training step: isru as its decomposition
+// (its mul, add, sqrt and div fused with the ops around them into generated code), asinh with its
+// reference kernel, and the loss's reduceMean(d * d) as meanSquare, with the plugin's kernel.
 for (const node of model.plan().nodes) {
-    if (node.op === "softplus" || node.op === "meanSquare" || node.op.includes("abs,")) {
+    if (node.op === "asinh" || node.op === "meanSquare" || (node.op.includes("sqrt, div") && node.layer.startsWith("dense"))) {
         console.log(`${node.op}: ${node.kernel}`);
     }
 }

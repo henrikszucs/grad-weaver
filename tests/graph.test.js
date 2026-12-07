@@ -275,6 +275,67 @@ test("tanh is real like exp; maximum and minimum broadcast and promote, keeping 
     }
 });
 
+test("the math ops: real functions give floats, rounding and the remainder keep the dtype, comparisons and tests give bools", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const row = ops.input("row", [4]);
+    const half = ops.input("half", [4], "float16");
+    const narrow = ops.input("narrow", [4], "fp8_e4m3");
+    const small = ops.input("small", [4], "int8");
+    const bytes = ops.input("bytes", [4], "uint8");
+    const flags = ops.input("flags", [BATCH, 1], "bool");
+    for (const name of ["sin", "cos", "erf", "log1p", "expm1", "reciprocal", "rsqrt", "softplus", "softsign", "elu", "selu", "hardSigmoid", "hardSilu", "mish", "logSigmoid"]) {
+        assert.deepEqual(ops[name](x).shape, [BATCH, 4], name);
+        assert.equal(ops[name](x).dtype, "float32", name);
+        assert.equal(ops[name](half).dtype, "float16", name);
+        assert.equal(ops[name](narrow).dtype, "fp8_e4m3", name);
+        assert.equal(ops[name](small).dtype, "float32", name);
+        assert.equal(ops[name](flags).dtype, "float32", name);
+        assert.equal(getOp(name).elementwise, true, name);
+    }
+    // pow is real, as division: a power of integers can be a fraction.
+    assert.deepEqual(ops.pow(x, row).shape, [BATCH, 4]);
+    assert.equal(ops.pow(small, 2).dtype, "float32");
+    assert.equal(ops.pow(half, 2).dtype, "float16");
+    assert.equal(ops.pow(half, ops.input("double", [4], "float64")).dtype, "float64");
+    for (const name of ["floor", "ceil", "round", "trunc", "sign", "square"]) {
+        assert.equal(ops[name](x).dtype, "float32", name);
+        assert.equal(ops[name](small).dtype, "int8", name);
+        assert.equal(ops[name](narrow).dtype, "fp8_e4m3", name);
+        assert.equal(ops[name](flags).dtype, "int32", name);
+    }
+    assert.equal(ops.mod(small, bytes).dtype, "int16");
+    assert.equal(ops.mod(bytes, 7).dtype, "uint8");
+    assert.equal(ops.mod(x, small).dtype, "float32");
+    assert.deepEqual(ops.mod(flags, row).shape, [BATCH, 4]);
+    // clip promotes its three inputs; plain numbers take the dtype of x where it holds them.
+    assert.equal(ops.clip(bytes, 1, 200).dtype, "uint8");
+    assert.equal(ops.clip(bytes, -1, 200).dtype, "float32");
+    assert.equal(ops.clip(small, bytes, bytes).dtype, "int16");
+    assert.deepEqual(ops.clip(row, flags, 1).shape, [BATCH, 4]);
+    for (const name of ["equal", "less", "lessEqual", "greaterEqual", "notEqual"]) {
+        assert.equal(ops[name](small, x).dtype, "bool", name);
+        assert.deepEqual(ops[name](flags, row).shape, [BATCH, 4], name);
+        assert.throws(() => ops[name](x, ops.input(`${name}Wrong`, [3])), /cannot be broadcast/, name);
+    }
+    for (const name of ["isNaN", "isFinite"]) {
+        assert.equal(ops[name](small).dtype, "bool", name);
+        assert.deepEqual(ops[name](x).shape, [BATCH, 4], name);
+    }
+    // The logical ops take bools only.
+    const more = ops.greater(x, row);
+    for (const name of ["logicalAnd", "logicalOr", "logicalXor"]) {
+        assert.equal(ops[name](more, flags).dtype, "bool", name);
+        assert.deepEqual(ops[name](more, flags).shape, [BATCH, 4], name);
+        assert.throws(() => ops[name](more, x), new RegExp(`The inputs of "${name}" must be bool, but they are bool, float32: compare or cast them first`), name);
+    }
+    assert.equal(ops.logicalNot(flags).dtype, "bool");
+    assert.throws(() => ops.logicalNot(small), /The inputs of "logicalNot" must be bool, but they are int8/);
+    // elu's alpha is an attribute.
+    assert.equal(ops.elu(x, 0.5).node.attrs.alpha, 0.5);
+    assert.equal(ops.elu(x).node.attrs.alpha, 1);
+});
+
 test("reduceMax keeps the dtype, and softmax, logSoftmax and sigmoid keep the shape", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 4]);

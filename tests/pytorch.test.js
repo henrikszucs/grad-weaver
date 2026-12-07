@@ -273,6 +273,50 @@ test("in PyTorch: Dense layers with every built-in activation", { skip }, async 
     await model.dispose();
 });
 
+test("in PyTorch: Dense layers with the activations of composite ops and of erf", { skip }, async () => {
+    const input = new Input({ "shape": [6] });
+    let last = input;
+    for (const activation of ["geluExact", "elu", "selu", "softplus", "softsign", "hardSigmoid", "hardSilu", "mish", "exp"]) {
+        last = new Dense({ "units": 5, activation }).connect(last);
+    }
+    const model = await create([input], [new Dense({ "units": 3 }).connect(last)]);
+    await trainBriefly(model, [[6]], [[3]]);
+    await agrees(model, [[numbers(18, 5).map((value) => value * 3), [3, 6]]]);
+    await model.dispose();
+});
+
+test("in PyTorch: the math ops, comparisons and logical ops, on floats and integers", { skip }, async () => {
+    class MathOps extends gw.layers.Layer {
+        call([y, ints], ops) {
+            const positive = ops.add(ops.abs(y), 0.5);
+            const floats = [
+                ops.pow(positive, y), ops.pow(y, 3), ops.pow(y, 2), ops.sin(y), ops.cos(ops.mul(y, 20)), ops.erf(y), ops.log1p(positive), ops.expm1(y),
+                ops.floor(ops.mul(y, 3)), ops.ceil(ops.mul(y, 3)), ops.round(ops.mul(y, 2)), ops.trunc(ops.mul(y, 3)), ops.sign(y),
+                ops.mod(ops.mul(y, 5), 1.5), ops.mod(y, -0.75), ops.square(y), ops.reciprocal(positive), ops.rsqrt(positive),
+                ops.clip(y, -0.5, 0.25), ops.logSigmoid(y), ops.elu(y, 0.5),
+                // Halfway cases go to the even number.
+                ops.round(ops.add(ops.mul(y, 0), ops.constant([0.5, 1.5, 2.5, -0.5, -2.5, 3.5], [6])))
+            ];
+            const flags = [
+                ops.equal(ints, 2), ops.notEqual(ints, 2), ops.less(y, 0), ops.lessEqual(ints, 0), ops.greaterEqual(y, ops.cast(ints, "float32")),
+                ops.logicalAnd(ops.greater(y, 0), ops.less(ints, 3)), ops.logicalOr(ops.greater(y, 1), ops.equal(ints, 0)),
+                ops.logicalXor(ops.greater(y, 0), ops.greater(ints, 0)), ops.logicalNot(ops.greater(y, 0)),
+                ops.isNaN(ops.log(y)), ops.isFinite(ops.div(1, ops.floor(y)))
+            ];
+            // By 0 (where ints is 2) and by negative numbers.
+            const integers = [ops.mod(ints, ops.sub(ints, 2)), ops.mod(ints, -3), ops.sign(ints), ops.square(ints), ops.clip(ints, -1, 2), ops.round(ints)];
+            const joined = (values, dtype) => ops.concat(values.map((value) => ops.cast(value, dtype)), 1);
+            return [joined(floats, "float32"), joined(flags, "bool"), joined(integers, "int32")];
+        }
+    }
+    const x = new Input({ "shape": [4] });
+    const ints = new Input({ "shape": [6], "dtype": "int32" });
+    const math = new MathOps().connect(new Dense({ "units": 6 }).connect(x), ints);
+    const model = await create([x, ints], [0, 1, 2].map((index) => math.output(index)));
+    await agrees(model, [[numbers(8, 6), [2, 4]], [[-5, -2, 0, 2, 3, 7, 4, -1, 2, -7, 1, 0], [2, 6], "int32"]]);
+    await model.dispose();
+});
+
 test("in PyTorch: convolution, pooling, batch normalization and dropout, channels last", { skip }, async () => {
     const image = new Input({ "shape": [9, 8, 3] });
     let x = new gw.layers.Conv2D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": "same", "activation": "relu" }).connect(image);

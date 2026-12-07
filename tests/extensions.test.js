@@ -14,14 +14,15 @@ import { exportBytes, waveSamples } from "./models.js";
 const { Layer, Input, Dense } = gw.layers;
 const { HeNormal } = gw.initializers;
 
-// softsign(x) = x / (1 + |x|), composite; leaky(x, slope), composite with an attribute; square(x),
-// primitive, with a reference kernel and a gradient rule; cube(x), primitive without one.
+// isru(x) = x / sqrt(1 + x^2) (the inverse square root unit), composite; leaky(x, slope), composite
+// with an attribute; sqr(x) = x^2, primitive, with a reference kernel and a gradient rule; cube(x),
+// primitive without one.
 gw.ops.define({
-    "name": "softsign",
+    "name": "isru",
     "inputs": ["x"],
     "shape": ([x]) => x,
     "dtype": ([x]) => x,
-    "decompose": (ops, [x]) => ops.div(x, ops.add(ops.abs(x), 1))
+    "decompose": (ops, [x]) => ops.div(x, ops.sqrt(ops.add(ops.mul(x, x), 1)))
 });
 gw.ops.define({
     "name": "leaky",
@@ -33,7 +34,7 @@ gw.ops.define({
     "decompose": (ops, [x], { slope }) => ops.maximum(x, ops.mul(x, slope))
 });
 gw.ops.define({
-    "name": "square",
+    "name": "sqr",
     "inputs": ["x"],
     "shape": ([x]) => x,
     "dtype": ([x]) => x,
@@ -102,10 +103,10 @@ async function train(backend, apply, { epochs = 2, keep = false, name } = {}) {
 }
 
 test("a composite op of one's own is a method of the op builder, and trains as its decomposition does", async () => {
-    const own = await train(CPU.name, (x, ops) => ops.leaky(ops.softsign(x), 0.3));
+    const own = await train(CPU.name, (x, ops) => ops.leaky(ops.isru(x), 0.3));
     const builtIn = await train(CPU.name, (x, ops) => {
-        const softsign = ops.div(x, ops.add(ops.abs(x), 1));
-        return ops.maximum(softsign, ops.mul(softsign, 0.3));
+        const isru = ops.div(x, ops.sqrt(ops.add(ops.mul(x, x), 1)));
+        return ops.maximum(isru, ops.mul(isru, 0.3));
     });
     assert.deepEqual(own.losses, builtIn.losses);
     assert.deepEqual(own.predictions, builtIn.predictions);
@@ -118,7 +119,7 @@ test("a composite op of one's own is a method of the op builder, and trains as i
 test("a primitive op of one's own runs its reference kernel on \"js\" and \"wasm\", with its gradient rule", async () => {
     const builtIn = await train("js", (x, ops) => ops.mul(x, x));
     for (const backend of ["js", "wasm"]) {
-        const own = await train(backend, (x, ops) => ops.square(x));
+        const own = await train(backend, (x, ops) => ops.sqr(x));
         assert.deepEqual(own.losses, builtIn.losses, backend);
         assert.deepEqual(own.predictions, builtIn.predictions, backend);
     }
@@ -132,7 +133,7 @@ test("ops.define() checks what it is given", () => {
     assert.throws(() => gw.ops.define(op({ "name": "constructor" })), /the op builder has a method of that name/);
     assert.throws(() => gw.ops.define(op({ "name": "input" })), /the op builder has a method of that name/);
     assert.throws(() => gw.ops.define(op({ "name": "add" })), /There is already an op named "add"/);
-    assert.throws(() => gw.ops.define(op({ "name": "softsign" })), /There is already an op named "softsign"/);
+    assert.throws(() => gw.ops.define(op({ "name": "isru" })), /There is already an op named "isru"/);
     assert.throws(() => gw.ops.define(op({ "name": "both", "reference": () => null })), /and not both/);
     assert.throws(() => gw.ops.define(op({ "name": "neither", "decompose": undefined })), /needs "decompose"/);
     assert.throws(() => gw.ops.define(op({ "name": "flagged", "elementwise": true })), /unknown field "elementwise"/);
@@ -144,9 +145,9 @@ test("ops.define() checks what it is given", () => {
 test("a kernel of a plugin for \"js\" is chosen by cost, also on \"wasm\", and gives its results", async () => {
     let calls = 0;
     gw.backend.registerKernel({
-        "op": "square",
+        "op": "sqr",
         "backend": "js",
-        "name": "plugin.square.loop",
+        "name": "plugin.sqr.loop",
         "interfaceVersion": gw.backend.interfaceVersion,
         "dtypes": ["float32"],
         "cost": () => 0.01,
@@ -163,9 +164,9 @@ test("a kernel of a plugin for \"js\" is chosen by cost, also on \"wasm\", and g
     const builtIn = await train("js", (x, ops) => ops.mul(x, x));
     for (const backend of ["js", "wasm"]) {
         const before = calls;
-        const own = await train(backend, (x, ops) => ops.square(x), { "keep": true });
+        const own = await train(backend, (x, ops) => ops.sqr(x), { "keep": true });
         assert.ok(calls > before, `${backend}: the plugin's kernel ran`);
-        assert.ok(own.model.plan().nodes.some((node) => node.kernel === "plugin.square.loop"), backend);
+        assert.ok(own.model.plan().nodes.some((node) => node.kernel === "plugin.sqr.loop"), backend);
         assert.deepEqual(own.losses, builtIn.losses, backend);
         own.model.dispose();
         await gw.backend.removeResource(own.resource);
@@ -202,7 +203,7 @@ test("a composite op whose only kernel has limits is its decomposition, and its 
 });
 
 test("registerKernel() refuses a kernel written for another backend interface, or that is malformed", () => {
-    const kernel = (fields) => ({ "op": "square", "backend": "js", "name": "plugin.square.other", "interfaceVersion": 1, "create": () => ({ "run": () => null }), ...fields });
+    const kernel = (fields) => ({ "op": "sqr", "backend": "js", "name": "plugin.sqr.other", "interfaceVersion": 1, "create": () => ({ "run": () => null }), ...fields });
     assert.equal(gw.backend.interfaceVersion, 1);
     assert.throws(() => gw.backend.registerKernel(kernel({ "interfaceVersion": 2 })), /was written for version 2 of the backend interface, but this version of GradWeaver implements version 1/);
     assert.throws(() => gw.backend.registerKernel(kernel({ "interfaceVersion": undefined })), /declares no version of the backend interface/);
@@ -213,8 +214,8 @@ test("registerKernel() refuses a kernel written for another backend interface, o
     assert.throws(() => gw.backend.registerKernel(kernel({ "requiresGpu": true })), /unknown field "requiresGpu"/);
     assert.throws(() => gw.backend.registerKernel(kernel({ "dtypes": "float32" })), /"dtypes" must be an array of dtype names/);
     // A name is taken once. (This kernel costs too much to be chosen over the others.)
-    gw.backend.registerKernel(kernel({ "name": "plugin.square.twice", "cost": () => 1000 }));
-    assert.throws(() => gw.backend.registerKernel(kernel({ "name": "plugin.square.twice", "cost": () => 1000 })), /already registered/);
+    gw.backend.registerKernel(kernel({ "name": "plugin.sqr.twice", "cost": () => 1000 }));
+    assert.throws(() => gw.backend.registerKernel(kernel({ "name": "plugin.sqr.twice", "cost": () => 1000 })), /already registered/);
 });
 
 test("a kernel of a plugin for \"webgpu\" runs an op of one's own on the GPU", async (context) => {
@@ -223,9 +224,9 @@ test("a kernel of a plugin for \"webgpu\" runs an op of one's own on the GPU", a
         return;
     }
     gw.backend.registerKernel({
-        "op": "square",
+        "op": "sqr",
         "backend": "webgpu",
-        "name": "plugin.square.wgsl",
+        "name": "plugin.sqr.wgsl",
         "interfaceVersion": gw.backend.interfaceVersion,
         "dtypes": ["float32"],
         "create": (node, device) => {
@@ -246,16 +247,16 @@ test("a kernel of a plugin for \"webgpu\" runs an op of one's own on the GPU", a
             };
         }
     });
-    const gpu = await train("webgpu", (x, ops) => ops.square(x), { "keep": true });
-    assert.ok(gpu.model.plan().nodes.some((node) => node.kernel === "plugin.square.wgsl"));
-    const cpu = await train("js", (x, ops) => ops.square(x));
+    const gpu = await train("webgpu", (x, ops) => ops.sqr(x), { "keep": true });
+    assert.ok(gpu.model.plan().nodes.some((node) => node.kernel === "plugin.sqr.wgsl"));
+    const cpu = await train("js", (x, ops) => ops.sqr(x));
     gpu.losses.forEach((loss, epoch) => assert.ok(Math.abs(loss - cpu.losses[epoch]) < 1e-4, `epoch ${epoch}: ${loss} against ${cpu.losses[epoch]}`));
     gpu.model.dispose();
     await gw.backend.removeResource(gpu.resource);
 });
 
 test("a model with ops of one's own saves, loads and exports to PyTorch", async () => {
-    const trained = await train(CPU.name, (x, ops) => ops.square(ops.softsign(x)), { "keep": true });
+    const trained = await train(CPU.name, (x, ops) => ops.sqr(ops.isru(x)), { "keep": true });
     const loaded = await gw.model.load(await exportBytes(trained.model), { "resources": [trained.resource] });
     using probe = new gw.data.Tensor(samples.slice(0, 4).flatMap((sample) => sample.x), [4, 8]);
     const predicted = await loaded.predict(probe);
@@ -263,14 +264,14 @@ test("a model with ops of one's own saves, loads and exports to PyTorch", async 
     predicted.dispose();
     loaded.dispose();
     // A composite op is written as its decomposition; a primitive one has no PyTorch counterpart.
-    await assert.rejects(trained.model.export(() => {}, { "format": "pytorch" }), /op "square" has no PyTorch counterpart yet, and no decomposition/);
+    await assert.rejects(trained.model.export(() => {}, { "format": "pytorch" }), /op "sqr" has no PyTorch counterpart yet, and no decomposition/);
     trained.model.dispose();
-    const composite = await train(CPU.name, (x, ops) => ops.softsign(x), { "keep": true });
+    const composite = await train(CPU.name, (x, ops) => ops.isru(x), { "keep": true });
     const files = {};
     await composite.model.export((chunk, file) => {
         files[file] = Buffer.concat([files[file] ?? Buffer.alloc(0), chunk]);
     }, { "format": "pytorch" });
-    assert.match(files["model.py"].toString(), /torch\.abs/);
+    assert.match(files["model.py"].toString(), /torch\.sqrt/);
     composite.model.dispose();
     await gw.backend.removeResource(composite.resource);
     await gw.backend.removeResource(trained.resource);
@@ -303,7 +304,7 @@ test("a rewrite rule puts a composite op of one's own in place of its pattern wh
             }
         })
     });
-    assert.throws(() => gw.compiler.registerRewrite({ "name": "to-square", "replacement": "square", "match": () => null }), /must be a composite op/);
+    assert.throws(() => gw.compiler.registerRewrite({ "name": "to-sqr", "replacement": "sqr", "match": () => null }), /must be a composite op/);
     assert.throws(() => gw.compiler.registerRewrite({ "name": "odd", "replacement": "squareAdd", "match": () => null, "when": "always" }), /unknown field "when"/);
     // add(mul(x, x), x), in the layer named "squared" only.
     gw.compiler.registerRewrite({

@@ -6,6 +6,7 @@ import { BATCH } from "../src/core/graph/batch.js";
 import { Random } from "../src/core/random.js";
 import { getDType } from "../src/core/dtype/index.js";
 import { quantizeValues } from "../src/model/quantize.js";
+import { erf } from "../src/ops/reference/functions.js";
 import { assertClose, evaluate, newGraph } from "./helpers.js";
 
 // Builds a graph with one float32 input per entry of `inputs`, applies `build`, and runs it.
@@ -189,6 +190,148 @@ test("greater and select", async () => {
 
     const flags = await compute([a], (ops, x) => ops.select(ops.greater(x, 2), 1, 0));
     assert.deepEqual(flags.values, [0, 1, 1]);
+});
+
+// The values of a unary op on float64 inputs, and on float32 ones (rounded once, as stored).
+async function unaryOf(name, x) {
+    const doubles = await compute([[x, [x.length], "float64"]], (ops, v) => ops[name](v));
+    const singles = await compute([[x, [x.length]]], (ops, v) => ops[name](v));
+    return { "doubles": doubles.values, "singles": singles.values };
+}
+
+test("pow: Math.pow, for negative bases, zeros, NaN and infinities too; integers give float32", async () => {
+    const x = [2, -2, -2, -8, 0, -0, -0, 0, NaN, 1, 4, Infinity, -Infinity, 1.1];
+    const y = [10, 3, 0.5, 1 / 3, -1, -3, 3, 0, 0, NaN, -0.5, -1, 3, 3];
+    const doubles = await compute([[x, [x.length], "float64"], [y, [y.length], "float64"]], (ops, a, b) => ops.pow(a, b));
+    assert.deepEqual(doubles.values, x.map((value, i) => Math.pow(value, y[i])));
+    // A negative base to an odd power, -0 to a negative odd one, NaN to the power 0, and NaN for a
+    // negative base to a fraction and for 1 to the power NaN (where C's pow gives 1).
+    assert.deepEqual([doubles.values[1], doubles.values[5], doubles.values[8]], [-8, -Infinity, 1]);
+    assert.ok([2, 3, 9].every((i) => Number.isNaN(doubles.values[i])));
+    const ints = await compute([[[2, 3, -2], [3], "int32"], [[-1, 2, 3], [3], "int8"]], (ops, a, b) => ops.pow(a, b));
+    assert.equal(ints.dtype, "float32");
+    assert.deepEqual(ints.values, [0.5, 9, -8]);
+    assert.deepEqual((await compute([[[1.1], [1]]], (ops, a) => ops.pow(a, 3))).values, [Math.fround(Math.pow(Math.fround(1.1), 3))]);
+});
+
+test("sin and cos: Math.sin and Math.cos, with signed zeros, NaN and infinities", async () => {
+    const x = [-Math.PI, -1, -0, 0, 0.5, Math.PI / 2, 100, 1e6, NaN, Infinity];
+    for (const [name, exact] of [["sin", Math.sin], ["cos", Math.cos]]) {
+        const { doubles, singles } = await unaryOf(name, x);
+        assert.deepEqual(doubles, x.map(exact), name);
+        assert.deepEqual(singles, x.map((value) => Math.fround(exact(Math.fround(value)))), name);
+    }
+    assert.ok(Object.is((await unaryOf("sin", [-0])).doubles[0], -0));
+    assert.deepEqual((await compute([[[-1, 0, 3], [3], "int8"]], (ops, v) => ops.cos(v))).values, [-1, 0, 3].map((value) => Math.fround(Math.cos(value))));
+});
+
+test("floor, ceil, round and trunc: halfway cases to the even integer, -0 kept; integers stay", async () => {
+    const x = [-2.5, -1.5, -0.5, -0.3, -0, 0, 0.3, 0.5, 1.5, 2.5, 2.7, -2.7, 2 ** 52 - 0.5, NaN, Infinity];
+    const rounded = [-2, -2, -0, -0, -0, 0, 0, 0, 2, 2, 3, -3, 2 ** 52, NaN, Infinity];
+    for (const [name, expected] of [["floor", x.map(Math.floor)], ["ceil", x.map(Math.ceil)], ["round", rounded], ["trunc", x.map(Math.trunc)]]) {
+        assert.deepEqual((await unaryOf(name, x)).doubles, expected, name);
+        assert.deepEqual(await compute([[[-3, 0, 5], [3], "int8"]], (ops, v) => ops[name](v)), { "shape": [3], "dtype": "int8", "values": [-3, 0, 5] }, name);
+        assert.deepEqual(await compute([[[1, 0], [2], "bool"]], (ops, v) => ops[name](v)), { "shape": [2], "dtype": "int32", "values": [1, 0] }, name);
+    }
+    assert.deepEqual((await compute([[[0.5, 1.5, 2.5, -3.5], [4], "float16"]], (ops, v) => ops.round(v))).values, [0, 2, 2, -4]);
+});
+
+test("sign: Math.sign, with -0 and NaN as they are; of integers and bools", async () => {
+    assert.deepEqual((await unaryOf("sign", [-3, -0, 0, 2.5, NaN, -Infinity])).doubles, [-1, -0, 0, 1, NaN, -1]);
+    assert.deepEqual((await compute([[[-5, 0, 5], [3], "int8"]], (ops, v) => ops.sign(v))).values, [-1, 0, 1]);
+    assert.deepEqual((await compute([[[0, 7], [2], "uint8"]], (ops, v) => ops.sign(v))).values, [0, 1]);
+});
+
+test("mod: the floored remainder, with the sign of the divisor; by 0, NaN in a float and 0 in an integer", async () => {
+    const a = [5, -5, 5, -5, 5.5, -0, 4, -4, 1, Infinity, 3];
+    const b = [3, 3, -3, -3, 2, 3, 2, 2, 0, 2, Infinity];
+    const floats = await compute([[a, [a.length], "float64"], [b, [b.length], "float64"]], (ops, x, y) => ops.mod(x, y));
+    assert.deepEqual(floats.values, [2, 1, -1, -2, 1.5, -0, 0, -0, NaN, NaN, 3]);
+    const ints = await compute([[[7, -7, 7, -7, 5, -(2 ** 31), 0], [7], "int32"], [[3, 3, -3, -3, 0, -1, 5], [7], "int32"]], (ops, x, y) => ops.mod(x, y));
+    assert.deepEqual(ints, { "shape": [7], "dtype": "int32", "values": [1, 2, -2, -1, 0, 0, 0] });
+    assert.deepEqual((await compute([[[250, 7], [2], "uint8"]], (ops, x) => ops.mod(x, ops.constant([7, 0], [2], "uint8")))).values, [5, 0]);
+    // A plain number takes the dtype of x; float32 rounds the double result once.
+    assert.deepEqual((await compute([[[-5.3, 5.3], [2]]], (ops, x) => ops.mod(x, 2))).values, [-5.3, 5.3].map((value) => Math.fround(((Math.fround(value) % 2) + 2) % 2)));
+});
+
+test("erf: fdlibm's, within a unit in the last place of the true value; odd, with signed zeros, NaN and infinities", async () => {
+    // erf to the nearest double (mpmath, with 200 bits).
+    const exact = [[1e-10, 1.1283791670955126e-10], [0.25, 0.27632639016823696], [0.5, 0.5204998778130465], [0.84375, 0.7672256612323416], [1, 0.8427007929497149],
+        [1.25, 0.9229001282564583], [2, 0.9953222650189527], [3, 0.9999779095030014], [4, 0.9999999845827421], [5.9, 0.9999999999999999]];
+    const x = exact.flatMap(([value]) => [value, -value]);
+    const { doubles, singles } = await unaryOf("erf", x);
+    exact.forEach(([value, expected], k) => {
+        for (const [sign, got] of [[1, doubles[2 * k]], [-1, doubles[2 * k + 1]]]) {
+            assert.ok(Math.abs(got - sign * expected) <= 2 ** -52 * expected, `erf(${sign * value}) = ${got}, not ${sign * expected}`);
+        }
+    });
+    assert.deepEqual(singles, doubles.map((value, k) => Math.fround(erf(Math.fround(x[k])))));
+    assert.deepEqual((await unaryOf("erf", [-0, 0, 6, -100, NaN, Infinity, -Infinity])).doubles, [-0, 0, 1, -1, NaN, 1, -1]);
+});
+
+test("log1p and expm1: Math.log1p and Math.expm1, accurate near 0", async () => {
+    const x = [-1, -0.5, -0, 0, 1e-10, 1, 1e300, NaN, Infinity, -2];
+    assert.deepEqual((await unaryOf("log1p", x)).doubles, x.map(Math.log1p));
+    assert.deepEqual((await unaryOf("expm1", [-Infinity, -1, -0, 0, 1e-10, 1, 710, NaN])).doubles, [-Infinity, -1, -0, 0, 1e-10, 1, 710, NaN].map(Math.expm1));
+    // Where log(1 + x) loses every digit.
+    assert.equal((await unaryOf("log1p", [1e-17])).doubles[0], 1e-17);
+    assert.equal((await unaryOf("expm1", [1e-17])).singles[0], Math.fround(1e-17));
+});
+
+test("equal, and less, lessEqual, greaterEqual and notEqual made of it and greater: as numbers, false for NaN", async () => {
+    const a = [[1, 0, -0, NaN, 2, 3, NaN], [7]];
+    const b = [[1, -0, 0, NaN, 3, 2, 1], [7]];
+    for (const [name, expected] of [["equal", [1, 1, 1, 0, 0, 0, 0]], ["notEqual", [0, 0, 0, 1, 1, 1, 1]], ["less", [0, 0, 0, 0, 1, 0, 0]],
+        ["lessEqual", [1, 1, 1, 0, 1, 0, 0]], ["greaterEqual", [1, 1, 1, 0, 0, 1, 0]]]) {
+        assert.deepEqual(await compute([a, b], (ops, x, y) => ops[name](x, y)), { "shape": [7], "dtype": "bool", "values": expected }, name);
+    }
+    // Of different dtypes, as numbers: -1 is not 4294967295, and an int8 -1 is a float -1.
+    assert.deepEqual((await compute([[[-1, 7], [2], "int32"], [[4294967295, 7], [2], "uint32"]], (ops, x, y) => ops.equal(x, y))).values, [0, 1]);
+    assert.deepEqual((await compute([[[-1, 2], [2], "int8"], [[-1, 2.5], [2]]], (ops, x, y) => ops.equal(x, y))).values, [1, 0]);
+    assert.deepEqual((await compute([[[3, 0, 5], [3], "uint8"]], (ops, x) => ops.lessEqual(x, 3))).values, [1, 1, 0]);
+});
+
+test("logicalAnd, logicalOr, logicalNot and logicalXor of bools, broadcast", async () => {
+    const a = [[0, 0, 1, 1], [4], "bool"];
+    const b = [[0, 1, 0, 1], [4], "bool"];
+    for (const [name, expected] of [["logicalAnd", [0, 0, 0, 1]], ["logicalOr", [0, 1, 1, 1]], ["logicalXor", [0, 1, 1, 0]]]) {
+        assert.deepEqual(await compute([a, b], (ops, x, y) => ops[name](x, y)), { "shape": [4], "dtype": "bool", "values": expected }, name);
+    }
+    assert.deepEqual((await compute([a], (ops, x) => ops.logicalNot(x))).values, [1, 1, 0, 0]);
+    const column = [[1, 0], [2, 1], "bool"];
+    assert.deepEqual(await compute([column, a], (ops, x, y) => ops.logicalAnd(x, y)), { "shape": [2, 4], "dtype": "bool", "values": [0, 0, 1, 1, 0, 0, 0, 0] });
+});
+
+test("isNaN and isFinite: an integer is never NaN, and always finite", async () => {
+    const x = [NaN, Infinity, -Infinity, 0, -1e308];
+    assert.deepEqual(await compute([[x, [5], "float64"]], (ops, v) => ops.isNaN(v)), { "shape": [5], "dtype": "bool", "values": [1, 0, 0, 0, 0] });
+    assert.deepEqual((await compute([[x, [5], "float64"]], (ops, v) => ops.isFinite(v))).values, [0, 0, 0, 1, 1]);
+    // float32 holds no -1e308: it is -Infinity there.
+    assert.deepEqual((await compute([[x, [5]]], (ops, v) => ops.isFinite(v))).values, [0, 0, 0, 1, 0]);
+    assert.deepEqual((await compute([[[-128, 0], [2], "int8"]], (ops, v) => ops.isNaN(v))).values, [0, 0]);
+    assert.deepEqual((await compute([[[-128, 0], [2], "int8"]], (ops, v) => ops.isFinite(v))).values, [1, 1]);
+});
+
+test("square, reciprocal, rsqrt, clip and the activations' ops calculate their decompositions", async () => {
+    // An int32 square wraps, as mul does.
+    assert.deepEqual((await compute([[[46341, -3], [2], "int32"]], (ops, v) => ops.square(v))).values, [Math.imul(46341, 46341), 9]);
+    assert.deepEqual(await compute([[[2, 0, -4], [3], "int32"]], (ops, v) => ops.reciprocal(v)), { "shape": [3], "dtype": "float32", "values": [0.5, Infinity, -0.25] });
+    assert.deepEqual((await unaryOf("rsqrt", [4, 0, -1, 0.25])).doubles, [0.5, Infinity, NaN, 2]);
+    // NaN stays NaN; where min is above max, every value is max.
+    const x = [[-5, 0.5, 5, NaN, -0], [5], "float64"];
+    assert.deepEqual((await compute([x], (ops, v) => ops.clip(v, -1, 1))).values, [-1, 0.5, 1, NaN, -0]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.clip(v, 2, 1))).values, [1, 1, 1, NaN, 1]);
+    const softplus = (value) => Math.max(value, 0) + Math.log1p(Math.exp(-Math.abs(value)));
+    const points = [-1000, -1, 0, 1, 1000];
+    const of = async (name) => (await unaryOf(name, points)).doubles;
+    assert.deepEqual(await of("softplus"), points.map(softplus));
+    assert.deepEqual(await of("logSigmoid"), points.map((value) => -softplus(-value)));
+    assert.deepEqual(await of("softsign"), points.map((value) => value / (Math.abs(value) + 1)));
+    assert.deepEqual(await of("mish"), points.map((value) => value * Math.tanh(softplus(value))));
+    assert.deepEqual(await of("hardSigmoid"), points.map((value) => Math.min(Math.max(value + 3, 0), 6) / 6));
+    assert.deepEqual((await compute([[points, [5], "float64"]], (ops, v) => ops.elu(v, 0.5))).values, points.map((value) => (value > 0 ? value : Math.expm1(value) * 0.5)));
+    // A packed float: calculated in float32, rounded to its values once (elu(-1) = -0.63 is -0.625).
+    assert.deepEqual((await compute([[[-1, 2], [2], "fp8_e4m3"]], (ops, v) => ops.elu(v))).values, [-0.625, 2]);
 });
 
 test("cast", async () => {

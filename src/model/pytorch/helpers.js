@@ -29,6 +29,15 @@ export const HELPERS = {
     spread = torch.sqrt((deviations * deviations).mean(dim=axes, keepdim=True) + epsilon)
     return deviations / spread * scale + offset`,
 
+    "_sign": `def _sign(x):
+    """-1, 0 or 1, as Math.sign: -0 and NaN stay as they are, where torch.sign gives 0."""
+    return torch.where((x == 0) | torch.isnan(x), x, torch.sign(x))`,
+
+    "_remainder": `def _remainder(a, b):
+    """The floored remainder of integers, 0 by 0 and by -1 (where torch.remainder fails)."""
+    whole = (b == 0) | (b == -1) if b.is_signed() else b == 0
+    return torch.where(whole, torch.zeros_like(a), torch.remainder(a, torch.where(whole, torch.ones_like(b), b)))`,
+
     "_quantize": `def _quantize(x, scale, smallest, largest, dtype):
     """The integer codes of x: x / scale rounded half to even and saturated; NaN gives 0."""
     quotient = x / scale

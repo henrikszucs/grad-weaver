@@ -24,6 +24,24 @@ function compare(shader, a, b) {
         : `(${b.name} < 0i || ${a.name} > bitcast<u32>(${b.name}))`;
 }
 
+// a == b for operands of any dtypes, as numbers: false for NaN (tested on the bits, because WGSL
+// may assume that there is none).
+function equality(shader, a, b) {
+    const left = shader.computeOf(a.dtype);
+    const right = shader.computeOf(b.dtype);
+    if (left === "f32" || right === "f32") {
+        const x = shader.widen(a.name, a.dtype, "f32");
+        return `(${x} == ${shader.widen(b.name, b.dtype, "f32")} && (bitcast<u32>(${x}) & 0x7fffffffu) <= 0x7f800000u)`;
+    }
+    if (left === right) {
+        return `${a.name} == ${b.name}`;
+    }
+    return left === "i32" ? `(${a.name} >= 0i && bitcast<u32>(${a.name}) == ${b.name})` : `(${b.name} >= 0i && ${a.name} == bitcast<u32>(${b.name}))`;
+}
+
+// A float function of one operand (floor, ...); an integer is its own result.
+const onFloats = (name) => ([a], dtype, shader) => (shader.computeOf(dtype) === "f32" ? `${name}(${operand(shader, a, dtype)})` : operand(shader, a, dtype));
+
 // The expression of each op, from its operands ({ name, dtype }: identifiers), the dtype of its
 // result and the shader, in the type the result is calculated in, before it is rounded to the
 // result's dtype. Operands are first converted to that type, as the host calculates on the
@@ -60,6 +78,35 @@ const EXPRESSION = {
     "log": ([a], dtype, shader) => `log(${operand(shader, a, dtype)})`,
     // Not WGSL's tanh, which is inaccurate on some GPUs and gives NaN on others (see TANH_F32).
     "tanh": ([a], dtype, shader) => shader.tanh(operand(shader, a, dtype)),
+    // pow, sin, cos, erf, log1p, expm1 and the floored remainder of floats and of i32 as math.js
+    // calculates them: WGSL lacks some, and the others are not accurate enough everywhere.
+    "pow": ([a, b], dtype, shader) => shader.math("powF32", operand(shader, a, dtype), operand(shader, b, dtype)),
+    "sin": ([a], dtype, shader) => shader.math("trigF32", operand(shader, a, dtype), "false"),
+    "cos": ([a], dtype, shader) => shader.math("trigF32", operand(shader, a, dtype), "true"),
+    "erf": ([a], dtype, shader) => shader.math("erfF32", operand(shader, a, dtype)),
+    "log1p": ([a], dtype, shader) => shader.math("log1pF32", operand(shader, a, dtype)),
+    "expm1": ([a], dtype, shader) => shader.math("expm1F32", operand(shader, a, dtype)),
+    "mod": ([a, b], dtype, shader) => {
+        const [x, y] = [operand(shader, a, dtype), operand(shader, b, dtype)];
+        const type = shader.computeOf(dtype);
+        return type === "u32" ? `(${x} % max(${y}, 1u))` : shader.math(type === "f32" ? "modF32" : "modI32", x, y);
+    },
+    "floor": onFloats("floor"),
+    "ceil": onFloats("ceil"),
+    // Halfway cases to the even integer, as on the host.
+    "round": onFloats("round"),
+    // As Math.sign: -0 stays -0 and NaN stays NaN, being neither above nor below 0.
+    "sign": ([a], dtype, shader) => {
+        const x = operand(shader, a, dtype);
+        return { "f32": `select(select(${x}, -1.0, ${x} < 0.0), 1.0, ${x} > 0.0)`, "i32": `sign(${x})`, "u32": `min(${x}, 1u)` }[shader.computeOf(dtype)];
+    },
+    "equal": ([a, b], dtype, shader) => `select(0u, 1u, ${equality(shader, a, b)})`,
+    "logicalAnd": ([a, b]) => `select(0u, 1u, ${a.name} != 0u && ${b.name} != 0u)`,
+    "logicalOr": ([a, b]) => `select(0u, 1u, ${a.name} != 0u || ${b.name} != 0u)`,
+    "logicalNot": ([a]) => `select(0u, 1u, ${a.name} == 0u)`,
+    // On the bits; an integer is never NaN, and always finite.
+    "isNaN": ([a], dtype, shader) => (shader.computeOf(a.dtype) === "f32" ? `select(0u, 1u, (bitcast<u32>(${a.name}) & 0x7fffffffu) > 0x7f800000u)` : "0u"),
+    "isFinite": ([a], dtype, shader) => (shader.computeOf(a.dtype) === "f32" ? `select(0u, 1u, (bitcast<u32>(${a.name}) & 0x7fffffffu) < 0x7f800000u)` : "1u"),
     "select": ([condition, a, b], dtype, shader) => `select(${operand(shader, b, dtype)}, ${operand(shader, a, dtype)}, ${condition.name} != 0u)`,
     // Rounds by itself (see Shader.convert()).
     "cast": ([a], dtype, shader) => shader.convert(a.name, a.dtype, dtype),
@@ -88,7 +135,7 @@ const EXPRESSION = {
 const SAME_DTYPE = new Set(["sigmoid"]);
 
 // Ops whose expression is already a value of the result's dtype.
-const ROUNDED = new Set(["greater", "cast"]);
+const ROUNDED = new Set(["greater", "equal", "logicalAnd", "logicalOr", "logicalNot", "isNaN", "isFinite", "cast"]);
 
 function operand(shader, { name, dtype }, resultDType) {
     return shader.widen(name, dtype, shader.computeOf(resultDType));

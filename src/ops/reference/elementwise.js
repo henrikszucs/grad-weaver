@@ -1,31 +1,9 @@
-// Reference kernels of the element-wise ops (ops/definitions/elementwise.js). An operand of
-// another shape is broadcast to the result's through an index map (util.js).
+// Reference kernels of the element-wise ops of ops/definitions/elementwise.js. An operand of
+// another shape is broadcast to the result's through an index map (unary() and binary() of util.js).
 
 import { castValues } from "../../core/dtype/index.js";
 import { allocate, defineReferenceKernel } from "./registry.js";
-import { broadcastMap, wrapsAt32Bits } from "./util.js";
-
-function unary(compute) {
-    return ([x], attrs, output) => {
-        const result = allocate(output);
-        for (let i = 0; i < result.length; i++) {
-            result[i] = compute(x.data[i]);
-        }
-        return result;
-    };
-}
-
-function binary(compute) {
-    return ([a, b], attrs, output) => {
-        const result = allocate(output);
-        const mapA = broadcastMap(a.shape, output.shape);
-        const mapB = broadcastMap(b.shape, output.shape);
-        for (let i = 0; i < result.length; i++) {
-            result[i] = compute(a.data[mapA ? mapA[i] : i], b.data[mapB ? mapB[i] : i]);
-        }
-        return result;
-    };
-}
+import { binary, broadcastMap, unary, wrapsAt32Bits } from "./util.js";
 
 defineReferenceKernel("add", binary((a, b) => a + b));
 defineReferenceKernel("sub", binary((a, b) => a - b));

@@ -82,7 +82,7 @@ export namespace ops {
      * Emits ops into the graph. More ops are added as the op catalog grows, and an op of one's
      * own (`ops.define`) is a method of it too: `ops.<name>(...inputs, ...attributes)`. In
      * TypeScript, declare it by augmenting this interface:
-     * `declare module "gradweaver" { namespace ops { interface OpBuilder { softsign(x: SymbolicTensor): SymbolicTensor } } }`.
+     * `declare module "gradweaver" { namespace ops { interface OpBuilder { isru(x: SymbolicTensor): SymbolicTensor } } }`.
      *
      * Some ops are composite: defined by the simpler ops they are made of (their decomposition),
      * which is what they compute. A backend runs one with a kernel of its own where it has one
@@ -90,7 +90,10 @@ export namespace ops {
      * compiler runs the decomposition instead. Their kernels give the decomposition's results:
      * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
      * sigmoid, variance, normalize, normalizeGrad, reduceMaxGrad, attention, attentionGrad,
-     * dense, conv2dBias, matmulTransposed, dequantize and quantizedMatmul.
+     * dense, conv2dBias, matmulTransposed, dequantize and quantizedMatmul; the comparisons less,
+     * lessEqual, greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and
+     * clip; and the activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish and
+     * logSigmoid.
      */
     export interface OpBuilder {
         /**
@@ -170,6 +173,99 @@ export namespace ops {
          */
         minimum(a: Operand, b: Operand): SymbolicTensor;
         select(condition: SymbolicTensor, a: Operand, b: Operand): SymbolicTensor;
+        /**
+         * x to the power y, as `Math.pow`: 1 where y is 0 (even for NaN), NaN for a negative x and
+         * a y that is not whole. The dtype is a float: the one the two promote to, "float32" for
+         * integers and bools. The gradient with respect to x is 0 where y is 0, and with respect
+         * to y it is 0 where x is 0 and y is not negative (as in PyTorch).
+         */
+        pow(x: Operand, y: Operand): SymbolicTensor;
+        /** The sine of x, in radians. A float keeps its dtype; integers and bools give "float32". */
+        sin(x: SymbolicTensor): SymbolicTensor;
+        /** The cosine of x, in radians. Dtypes as for sin. */
+        cos(x: SymbolicTensor): SymbolicTensor;
+        /**
+         * The largest whole number not above x; -0 and NaN stay. An integer stays as it is (a bool
+         * becomes "int32"). No gradient flows through floor, ceil, round, trunc or sign.
+         */
+        floor(x: SymbolicTensor): SymbolicTensor;
+        /** The smallest whole number not below x. Dtypes as for floor. */
+        ceil(x: SymbolicTensor): SymbolicTensor;
+        /**
+         * The nearest whole number, halfway cases to the even one (2.5 gives 2, as in NumPy and
+         * PyTorch, not as `Math.round`); -0.4 gives -0. Dtypes as for floor.
+         */
+        round(x: SymbolicTensor): SymbolicTensor;
+        /** Toward zero: ceil below 0, floor elsewhere. Dtypes as for floor. Composite. */
+        trunc(x: SymbolicTensor): SymbolicTensor;
+        /** -1, 0 or 1 as `Math.sign`: -0 and NaN stay. Dtypes as for floor. */
+        sign(x: SymbolicTensor): SymbolicTensor;
+        /**
+         * The remainder of x / y with the sign of y (floored, as Python's % and PyTorch's
+         * remainder): x - y * floor(x / y). Floats by 0 give NaN, integers by 0 give 0. The dtype
+         * is the one the two promote to (bools as "int32").
+         */
+        mod(x: Operand, y: Operand): SymbolicTensor;
+        /** The error function, from -1 to 1. Dtypes as for sin. */
+        erf(x: SymbolicTensor): SymbolicTensor;
+        /** log(1 + x), accurate where x is near 0. Dtypes as for sin. */
+        log1p(x: SymbolicTensor): SymbolicTensor;
+        /** exp(x) - 1, accurate where x is near 0. Dtypes as for sin. */
+        expm1(x: SymbolicTensor): SymbolicTensor;
+        /** x * x, in the dtype of x (a bool becomes "int32"). Composite. */
+        square(x: SymbolicTensor): SymbolicTensor;
+        /** 1 / x. Dtypes as for sin. Composite. */
+        reciprocal(x: SymbolicTensor): SymbolicTensor;
+        /** 1 / sqrt(x). Dtypes as for sin. Composite. */
+        rsqrt(x: SymbolicTensor): SymbolicTensor;
+        /**
+         * x limited to [min, max]: minimum(maximum(x, min), max), so NaN stays NaN, and where min
+         * is above max the result is max (as in NumPy and PyTorch). The dtype is the one the
+         * three promote to. Composite.
+         */
+        clip(x: SymbolicTensor, min: Operand, max: Operand): SymbolicTensor;
+        /**
+         * a == b as numbers, for operands of any dtypes: a bool, false where either is NaN, true
+         * for -0 and +0. No gradient flows through comparisons, logical ops, isNaN or isFinite.
+         */
+        equal(a: Operand, b: Operand): SymbolicTensor;
+        /** a != b, true where either is NaN. Composite. */
+        notEqual(a: Operand, b: Operand): SymbolicTensor;
+        /** a < b, false where either is NaN. Composite. */
+        less(a: Operand, b: Operand): SymbolicTensor;
+        /** a <= b, false where either is NaN. Composite. */
+        lessEqual(a: Operand, b: Operand): SymbolicTensor;
+        /** a >= b, false where either is NaN. Composite. */
+        greaterEqual(a: Operand, b: Operand): SymbolicTensor;
+        /** True where both are; the inputs must be bools (compare or cast first). */
+        logicalAnd(a: SymbolicTensor, b: SymbolicTensor): SymbolicTensor;
+        /** True where either is; bools. */
+        logicalOr(a: SymbolicTensor, b: SymbolicTensor): SymbolicTensor;
+        /** True where exactly one is; bools. Composite. */
+        logicalXor(a: SymbolicTensor, b: SymbolicTensor): SymbolicTensor;
+        /** True where x is false; a bool. */
+        logicalNot(x: SymbolicTensor): SymbolicTensor;
+        /** True where x is NaN (never for an integer or a bool). */
+        isNaN(x: SymbolicTensor): SymbolicTensor;
+        /** True where x is neither NaN nor infinite (always for an integer or a bool). */
+        isFinite(x: SymbolicTensor): SymbolicTensor;
+        /**
+         * The activation functions that are not ops of their own above, each calculated in floats:
+         * a float keeps its dtype, integers and bools give "float32". All composite, and
+         * differentiated through their decompositions. softplus is log(1 + exp(x)), which cannot
+         * overflow; softsign x / (1 + |x|); elu x above 0 and alpha (exp(x) - 1) elsewhere
+         * (`alpha` defaults to 1); selu the scaled elu of Klambauer et al. (2017); hardSigmoid
+         * relu6(x + 3) / 6; hardSilu x hardSigmoid(x) (hard swish); mish x tanh(softplus(x));
+         * logSigmoid log(sigmoid(x)), which cannot overflow.
+         */
+        softplus(x: SymbolicTensor): SymbolicTensor;
+        softsign(x: SymbolicTensor): SymbolicTensor;
+        elu(x: SymbolicTensor, alpha?: number): SymbolicTensor;
+        selu(x: SymbolicTensor): SymbolicTensor;
+        hardSigmoid(x: SymbolicTensor): SymbolicTensor;
+        hardSilu(x: SymbolicTensor): SymbolicTensor;
+        mish(x: SymbolicTensor): SymbolicTensor;
+        logSigmoid(x: SymbolicTensor): SymbolicTensor;
         reduceSum(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
         reduceMean(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
         /**

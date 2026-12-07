@@ -7,14 +7,29 @@ import { test } from "node:test";
 import gw from "../src/index.js";
 import { resolve } from "../src/activations/index.js";
 import { gradients } from "../src/core/compiler/autodiff.js";
+import { erf } from "../src/ops/reference/functions.js";
 import { assertClose, evaluate, newGraph } from "./helpers.js";
 
-// What each activation calculates, in doubles. gelu is the tanh approximation of GPT-2 and BERT.
+// SELU's constants, and hardSigmoid: relu6(x + 3) / 6.
+const [ALPHA, SCALE] = [1.6732632423543772, 1.0507009873554805];
+const hardSigmoid = (x) => Math.min(Math.max(x + 3, 0), 6) / 6;
+
+// What each activation calculates, in doubles. gelu is the tanh approximation of GPT-2 and BERT,
+// geluExact x Phi(x).
 const FORMULAS = {
     "tanh": Math.tanh,
     "gelu": (x) => 0.5 * x * (1 + Math.tanh(Math.sqrt(2 / Math.PI) * (x + 0.044715 * x ** 3))),
     "silu": (x) => x / (1 + Math.exp(-x)),
-    "leakyRelu": (x) => (x > 0 ? x : 0.2 * x)
+    "leakyRelu": (x) => (x > 0 ? x : 0.2 * x),
+    "geluExact": (x) => 0.5 * x * (1 + erf(x / Math.SQRT2)),
+    "elu": (x) => (x > 0 ? x : Math.expm1(x)),
+    "selu": (x) => SCALE * (x > 0 ? x : ALPHA * Math.expm1(x)),
+    "softplus": (x) => Math.log1p(Math.exp(x)),
+    "softsign": (x) => x / (1 + Math.abs(x)),
+    "hardSigmoid": hardSigmoid,
+    "hardSilu": (x) => x * hardSigmoid(x),
+    "mish": (x) => x * Math.tanh(Math.log1p(Math.exp(x))),
+    "exp": Math.exp
 };
 
 const X = [-6, -3, -1.5, -1, -0.5, -0.1, 0, 0.1, 0.5, 1, 1.5, 3, 6];
@@ -27,7 +42,7 @@ async function activate(name, values, dtype = "float32") {
     return result;
 }
 
-test("tanh, gelu, silu and leakyRelu calculate their formulas", async () => {
+test("each activation calculates its formula", async () => {
     for (const [name, formula] of Object.entries(FORMULAS)) {
         assertClose((await activate(name, X, "float64")).values, X.map(formula), 1e-14);
         assertClose((await activate(name, X)).values, X.map(formula), 1e-6);
@@ -36,7 +51,9 @@ test("tanh, gelu, silu and leakyRelu calculate their formulas", async () => {
     // GELU's tanh approximation, as GPT-2 and BERT's code (and PyTorch's gelu with
     // approximate="tanh") give it; the exact GELU of 1 would be 0.8413447.
     assert.deepEqual((await activate("gelu", [1, -1], "float64")).values, [0.8411919906082768, -0.15880800939172324]);
-    assert.throws(() => resolve("swish"), /Unknown activation "swish"\. Known activations: linear, relu, sigmoid, softmax, tanh, gelu, silu, leakyRelu\./);
+    // The exact one (scipy.special.erf's): 0.5 (1 + erf(1 / sqrt(2))) = 0.8413447460685429.
+    assertClose((await activate("geluExact", [1, -1], "float64")).values, [0.8413447460685429, -0.15865525393145707], 1e-15);
+    assert.throws(() => resolve("swish"), /Unknown activation "swish"\. Known activations: linear, relu, sigmoid, softmax, tanh, gelu, silu, leakyRelu, geluExact, elu, selu, softplus, softsign, hardSigmoid, hardSilu, mish, exp\./);
     assert.throws(() => gw.activations.define("gelu", (x) => x), /Activation "gelu" is already defined/);
 });
 
@@ -51,6 +68,16 @@ test("the activations at NaN, signed zeros and far from 0, where nothing overflo
         assert.deepEqual((await activate("gelu", far, dtype)).values, [-0, 1e4, -0, 1000], dtype);
         assert.deepEqual((await activate("silu", far, dtype)).values, [-0, 1e4, -0, 1000], dtype);
         assert.deepEqual((await activate("tanh", far, dtype)).values, [-1, 1, -1, 1], dtype);
+        // softplus is written so that exp() cannot overflow, and the others with it.
+        assert.deepEqual((await activate("softplus", far, dtype)).values, [0, 1e4, 0, 1000], dtype);
+        assert.deepEqual((await activate("mish", far, dtype)).values, [-0, 1e4, -0, 1000], dtype);
+        assert.deepEqual((await activate("hardSilu", far, dtype)).values, [-0, 1e4, -0, 1000], dtype);
+        assert.deepEqual((await activate("elu", far, dtype)).values, [-1, 1e4, -1, 1000], dtype);
+    }
+    for (const name of ["geluExact", "elu", "selu", "softplus", "softsign", "hardSigmoid", "hardSilu", "mish", "exp"]) {
+        const values = (await activate(name, [NaN, -0, 0])).values;
+        assert.ok(Number.isNaN(values[0]), name);
+        assert.ok(Object.is(values[1], name === "softplus" || name === "hardSigmoid" || name === "exp" ? Math.fround(FORMULAS[name](0)) : -0), `${name}(-0)`);
     }
 });
 

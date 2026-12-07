@@ -26,6 +26,19 @@ const operator = (symbol) => (node, ctx) => {
 };
 const call = (name) => (node, ctx) => `${name}(${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")})`;
 
+// a <symbol> b compared as numbers: two dtypes are compared as float64, which holds every value
+// of both.
+const comparison = (symbol) => (node, ctx) => {
+    const [a, b] = node.inputs;
+    const common = sameDType(a.dtype, b.dtype) ? a.dtype : "float64";
+    const left = ctx.isLiteral(a) && ctx.isLiteral(b) ? ctx.tensor(a, common) : ctx.as(a, common);
+    return `${left} ${symbol} ${ctx.as(b, common)}`;
+};
+// A logical function of bools.
+const logical = (name) => (node, ctx) => `${name}(${node.inputs.map((input) => ctx.tensor(input, "bool")).join(", ")})`;
+// A rounding function: an integer is whole already, and PyTorch rounds no integers.
+const rounding = (name) => (node, ctx) => (getDType(result(node)).kind === "float" ? call(name)(node, ctx) : ctx.tensor(node.inputs[0], result(node)));
+
 // The axes of a reduction, and whether there is anything to reduce: dim=() means "all" to some
 // PyTorch functions, so no axes is no op.
 function reduction(node) {
@@ -50,13 +63,13 @@ export const OPS = {
     "sub": operator("-"),
     "mul": operator("*"),
     "div": operator("/"),
-    // Compared as numbers: two dtypes are compared as float64, which holds every value of both.
-    "greater": (node, ctx) => {
-        const [a, b] = node.inputs;
-        const common = sameDType(a.dtype, b.dtype) ? a.dtype : "float64";
-        const left = ctx.isLiteral(a) && ctx.isLiteral(b) ? ctx.tensor(a, common) : ctx.as(a, common);
-        return `${left} > ${ctx.as(b, common)}`;
-    },
+    "greater": comparison(">"),
+    "equal": comparison("=="),
+    "logicalAnd": logical("torch.logical_and"),
+    "logicalOr": logical("torch.logical_or"),
+    "logicalNot": logical("torch.logical_not"),
+    "isNaN": (node, ctx) => `torch.isnan(${ctx.tensor(node.inputs[0], node.inputs[0].dtype)})`,
+    "isFinite": (node, ctx) => `torch.isfinite(${ctx.tensor(node.inputs[0], node.inputs[0].dtype)})`,
     "maximum": call("torch.maximum"),
     "minimum": call("torch.minimum"),
     "neg": call("torch.neg"),
@@ -66,6 +79,19 @@ export const OPS = {
     "exp": call("torch.exp"),
     "log": call("torch.log"),
     "tanh": call("torch.tanh"),
+    // PyTorch's pow follows C's where JavaScript's differs: 1 to a NaN or infinite power is 1.
+    "pow": call("torch.pow"),
+    "sin": call("torch.sin"),
+    "cos": call("torch.cos"),
+    "floor": rounding("torch.floor"),
+    "ceil": rounding("torch.ceil"),
+    "round": rounding("torch.round"),
+    "sign": (node, ctx) => `${ctx.helper("_sign")}(${ctx.tensor(node.inputs[0], result(node))})`,
+    // An integer by 0 fails in PyTorch.
+    "mod": (node, ctx) => (getDType(result(node)).kind === "float" ? call("torch.remainder")(node, ctx) : `${ctx.helper("_remainder")}(${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")})`),
+    "erf": call("torch.erf"),
+    "log1p": call("torch.log1p"),
+    "expm1": call("torch.expm1"),
     "sigmoid": call("torch.sigmoid"),
     "cast": (node, ctx) => ctx.tensor(node.inputs[0], result(node)),
     "select": (node, ctx) => {

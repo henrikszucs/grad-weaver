@@ -234,6 +234,36 @@ test("gathering, joining and random numbers compile to the interpreter's results
 
 // --- Composite ops ----------------------------------------------------------------------------
 
+test("the math ops, comparisons and logical ops run as generated code, bit for bit as the interpreter, for every dtype", () => {
+    const xs = [-2.5, -0.5, -0, 0, 0.5, 1.5, 2.5, NaN, Infinity, -Infinity, 3, -7, 1e-9, 100, 0.84375, 1.3, 4.2, 7, -128, 255];
+    const ys = [2, 3, -2, 2, 0.5, -1, 0, 1, 2, 2, -0, 3, 0.5, -3, 2.5, -0.25, 1, NaN, -1, 7];
+    for (const dtype of ["float32", "float64", "float16", "int32", "uint32", "int8", "uint8", "bool"]) {
+        for (const other of new Set(["float32", "int32", dtype])) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, xs.length / 2], dtype);
+            const y = ops.input("y", [xs.length / 2], other);
+            const flags = ops.greater(x, y);
+            const fetches = [
+                ops.pow(x, y), ops.sin(x), ops.cos(x), ops.floor(x), ops.ceil(x), ops.round(x), ops.sign(x), ops.mod(x, y), ops.mod(y, x),
+                ops.erf(x), ops.log1p(x), ops.expm1(x), ops.equal(x, y), ops.isNaN(x), ops.isFinite(y),
+                ops.logicalAnd(flags, ops.greater(y, 0)), ops.logicalOr(flags, ops.isNaN(x)), ops.logicalNot(flags),
+                // Composite ops, lowered and fused with the rest.
+                ops.lessEqual(x, y), ops.notEqual(x, y), ops.trunc(x), ops.clip(x, -1, 1), ops.softplus(x), ops.elu(x), ops.mish(x), ops.hardSilu(x),
+                ops.mul(ops.round(ops.mul(x, 3)), ops.mod(ops.add(x, 1), y))
+            ];
+            const feeds = { "x": [xs, [2, xs.length / 2], dtype], "y": [ys.slice(0, xs.length / 2), [xs.length / 2], other] };
+            runBoth(graph, { fetches }, feeds);
+            runBoth(graph, { fetches }, feeds, { "fusion": false });
+            const executable = new Executable(graph, { fetches }, options());
+            const generated = executable.plan(2).nodes.filter((node) => node.kernel === "js.generated").map((node) => node.op).join(" ");
+            executable.dispose();
+            for (const op of ["pow", "sin", "erf", "mod", "round", "equal", "logicalAnd", "isNaN"]) {
+                assert.ok(generated.includes(op), `${op} is generated code (${dtype}, ${other})`);
+            }
+        }
+    }
+});
+
 test("composite ops run with kernels of their own, bit for bit as their decompositions", () => {
     const random = new Random(13, "composite");
     const special = [NaN, Infinity, -Infinity, -0];

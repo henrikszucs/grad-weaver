@@ -65,3 +65,15 @@ define("silu", onFloats((x, ops) => ops.mul(x, ops.sigmoid(x))));
 // and tf.nn.leaky_relu (PyTorch's is 0.01). A select, so that the gradient is the incoming one or
 // 0.2 times it.
 define("leakyRelu", onFloats((x, ops) => ops.select(ops.greater(x, 0), x, ops.mul(x, 0.2))));
+// The exact GELU, x Phi(x) with the normal distribution's Phi: 0.5 x (1 + erf(x / sqrt(2))), as
+// PyTorch's gelu (approximate="none") and Keras's gelu (approximate=False) calculate it.
+define("geluExact", onFloats((x, ops) => ops.mul(ops.mul(x, 0.5), ops.add(ops.erf(ops.mul(x, Math.SQRT1_2)), 1))));
+// The composite ops of activations (ops/definitions/composite/activations.js), each in floats.
+define("elu", (x, ops) => ops.elu(x));
+define("selu", (x, ops) => ops.selu(x));
+define("softplus", (x, ops) => ops.softplus(x));
+define("softsign", (x, ops) => ops.softsign(x));
+define("hardSigmoid", (x, ops) => ops.hardSigmoid(x));
+define("hardSilu", (x, ops) => ops.hardSilu(x));
+define("mish", (x, ops) => ops.mish(x));
+define("exp", (x, ops) => ops.exp(x));

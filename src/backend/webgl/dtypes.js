@@ -32,6 +32,9 @@ const FLOAT_PRODUCT_BITS = 8;
 // The ops whose results are long sums of products or values.
 const LONG_SUMS = new Set(["matmul", "matmulTransposed", "reduceSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd"]);
 
+// The ops that need the bits of a float, which GLSL ES 1.00 does not see.
+const BITS = new Set(["isNaN", "isFinite"]);
+
 /**
  * The layout of a dtype on a WebGL version, or null if only the host holds it:
  * - compute:  the GLSL type it is calculated in: "float", "int" or "uint"
@@ -123,6 +126,8 @@ export function supports(op, dtype, version) {
         if (rounding?.kind === "clamp" && (LONG_SUMS.has(op) || (op === "mul" && rounding.bits > PACKED_INT_PRODUCT_BITS))) {
             return null;
         }
+    } else if (BITS.has(op)) {
+        return null;
     } else if (kind !== "float") {
         // Integers in float32: a sum of many can pass 2^24, and so can a product of 16-bit ones.
         if (LONG_SUMS.has(op) || (op === "mul" && rounding?.kind === "wrap" && rounding.bits > FLOAT_PRODUCT_BITS)) {

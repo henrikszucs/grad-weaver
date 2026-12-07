@@ -1,5 +1,6 @@
-// GPU cases: element-wise work over every dtype (casts, maximum and minimum, tanh), rounding to
-// narrow dtypes and calculating in them widened, broadcasting, and fused groups.
+// GPU cases: element-wise work over every dtype (casts, maximum and minimum, tanh, the math ops,
+// comparisons and logical ops), rounding to narrow dtypes and calculating in them widened,
+// broadcasting, and fused groups.
 
 import gw from "../../src/index.js";
 import { getDType } from "../../src/core/dtype/index.js";
@@ -223,6 +224,65 @@ add("transpose and broadcastTo", async ({ device }) => {
         "x": [Array.from({ "length": 24 }, (_, index) => index), [2, 3, 4]],
         "column": [[-1, 0, 7], [3, 1], "int32"]
     });
+});
+
+add("rounding, signs, the remainder of integers, comparisons and the logical ops are the host's bit for bit, for every dtype the GPU holds", async ({ device, plain }) => {
+    const left = [NaN, 1, -0, 0, 2.5, -2.5, 0.5, -0.5, 1.5, 7, -7, 300, 65504, -0.3, Infinity, -1.25];
+    const right = [1, NaN, 0, -0, 2, 3, -2, 3, 0, 3, -3, 7, 1, -1, 2, 0.75];
+    const feeds = { "a": [[...left, ...right], [2, 16]], "b": [[...right, ...left], [2, 16]] };
+    for (const target of [device, plain]) {
+        const { graph, ops } = newGraph();
+        const a = ops.input("a", [BATCH, 16]);
+        const b = ops.input("b", [BATCH, 16]);
+        const fetches = [];
+        for (const dtype of ["float32", "float16", "fp8_e4m3", "int32", "uint32", "int8", "uint16", "int4", "bool"]) {
+            const [x, y] = [ops.cast(a, dtype), ops.cast(b, dtype)];
+            fetches.push(ops.floor(x), ops.ceil(x), ops.round(x), ops.trunc(x), ops.sign(x), ops.equal(x, y), ops.lessEqual(x, y), ops.isNaN(x), ops.isFinite(x));
+            if (getDType(dtype).kind !== "float") {
+                // By 0 and by -1 too, and the most negative int32 by -1.
+                fetches.push(ops.mod(x, y), ops.mod(y, x));
+            }
+        }
+        const flags = ops.greater(a, b);
+        fetches.push(ops.equal(ops.cast(a, "int32"), ops.cast(b, "uint32")), ops.equal(ops.cast(a, "int8"), b), ops.mod(ops.constant(-(2 ** 31), [], "int32"), ops.cast(b, "int32")),
+            ops.logicalAnd(flags, ops.isNaN(b)), ops.logicalOr(flags, ops.isNaN(a)), ops.logicalXor(flags, ops.isFinite(b)), ops.logicalNot(flags));
+        await compare(target, graph, { fetches }, feeds, { "exact": true });
+        await compare(target, graph, { fetches }, feeds, { "exact": true, "fusion": false });
+        const placed = kernelsOf(target, graph, { fetches }).nodes.filter((node) => /floor|ceil|round|sign|equal|mod|logical|isNaN|isFinite/.test(node.op));
+        check(placed.length > 0 && placed.every((node) => node.kernel.startsWith("webgpu.")), `on the GPU: ${placed.map((node) => node.kernel).join(", ")}`);
+    }
+});
+
+add("pow, sin, cos, erf, log1p, expm1, the remainder of floats and the activations' ops agree within float32 precision", async ({ device }) => {
+    const random = new Random(23, "math");
+    const count = 64;
+    const special = [-0, 0, 1e-6, -1e-6, 0.5, -0.5, 1, -1];
+    const x = Array.from({ "length": count }, (_, i) => (i < special.length ? special[i] : random.normal() * 3));
+    // Whole exponents among them, which a negative base may have; never 0 (see below).
+    const whole = [2, -1, 1, 3, -2];
+    const y = Array.from({ "length": count }, (_, i) => (i % 5 === 0 ? whole[(i / 5) % whole.length] : random.normal() * 2));
+    const { graph, ops } = newGraph();
+    const a = ops.input("a", [BATCH, count / 2]);
+    const b = ops.input("b", [BATCH, count / 2]);
+    const positive = ops.add(ops.abs(a), 0.25);
+    const tiny = ops.mul(a, 1e-3);
+    const fetches = [
+        tiny, ops.log1p(tiny), ops.expm1(tiny),
+        ops.pow(positive, b), ops.pow(a, b), ops.pow(a, 2), ops.pow(a, 3), ops.pow(a, -1), ops.pow(a, 0), ops.pow(positive, 0.5), ops.pow(ops.mul(a, 0), b),
+        ops.sin(a), ops.cos(a), ops.sin(ops.mul(a, 100)), ops.cos(ops.mul(a, 100)), ops.erf(a), ops.erf(ops.mul(a, 0.3)),
+        ops.log1p(positive), ops.expm1(a), ops.mod(a, b), ops.mod(ops.mul(a, 10), 3), ops.mod(a, -0.75),
+        ops.softplus(a), ops.mish(a), ops.selu(a), ops.logSigmoid(a), ops.hardSilu(a), ops.rsqrt(positive), ops.clip(a, -1, 1),
+        // NaN by 0, which WGSL makes from bits: its division by 0 need not give an infinity.
+        ops.mod(a, ops.mul(b, 0))
+    ];
+    const feeds = { "a": [x, [2, count / 2]], "b": [y, [2, count / 2]] };
+    const [small, log1p, expm1] = await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5 });
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5, "fusion": false });
+    // Near 0, log1p and expm1 keep their digits: within float32 precision of the value itself.
+    small.forEach((value, i) => {
+        check(Math.abs(log1p[i] - Math.log1p(value)) <= 1e-6 * Math.abs(value) && Math.abs(expm1[i] - Math.expm1(value)) <= 1e-6 * Math.abs(value), `log1p and expm1 of ${value}: ${log1p[i]}, ${expm1[i]}`);
+    });
+    check(kernelsOf(device, graph, { fetches }).nodes.every((node) => node.kernel.startsWith("webgpu.")), "every unit on the GPU");
 });
 
 add("random element-wise graphs: the GPU agrees with the interpreter", async ({ device }) => {

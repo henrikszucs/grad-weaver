@@ -7,6 +7,8 @@
 // See "Op registry" in docs/plans/2026-11-27-core-architecture.md.
 
 import "./softmax.js";
+import "./elementwise.js";
+import "./activations.js";
 import "./normalize.js";
 import "./layer-ops.js";
 import "./matmul-transposed.js";

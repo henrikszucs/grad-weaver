@@ -1,6 +1,8 @@
-// Index helpers for the reference kernels. Written for clarity, not speed.
+// Index helpers for the reference kernels, and the loops of the element-wise ones. Written for
+// clarity, not speed.
 
 import { sameShape, sizeOf } from "../../core/graph/shape.js";
+import { allocate } from "./registry.js";
 
 // True for the dtypes whose products and long sums do not fit a double exactly: 32-bit
 // integers. Their kernels multiply with Math.imul and wrap sums as they go, which gives the
@@ -71,4 +73,29 @@ export function broadcastMap(shape, resultShape) {
         return null;
     }
     return offsetMap(resultShape, broadcastSteps(shape, resultShape));
+}
+
+// The kernel of an element-wise op of one input that calculates compute(x) for each element.
+export function unary(compute) {
+    return ([x], attrs, output) => {
+        const result = allocate(output);
+        for (let i = 0; i < result.length; i++) {
+            result[i] = compute(x.data[i]);
+        }
+        return result;
+    };
+}
+
+// The kernel of an element-wise op of two inputs, broadcast to the result's shape, that calculates
+// compute(a, b) for each element.
+export function binary(compute) {
+    return ([a, b], attrs, output) => {
+        const result = allocate(output);
+        const mapA = broadcastMap(a.shape, output.shape);
+        const mapB = broadcastMap(b.shape, output.shape);
+        for (let i = 0; i < result.length; i++) {
+            result[i] = compute(a.data[mapA ? mapA[i] : i], b.data[mapB ? mapB[i] : i]);
+        }
+        return result;
+    };
 }

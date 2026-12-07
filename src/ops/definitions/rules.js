@@ -15,6 +15,16 @@ export function real(dtype) {
     return getDType(dtype).kind === "float" ? dtype : "float32";
 }
 
+// The dtype rule of a logical op (logicalAnd, ...), whose inputs must be bools: "bool".
+export function logicalOf(name) {
+    return (dtypes) => {
+        if (!dtypes.every((dtype) => dtype === "bool")) {
+            throw new TypeError(`The inputs of "${name}" must be bool, but they are ${dtypes.join(", ")}: compare or cast them first.`);
+        }
+        return "bool";
+    };
+}
+
 /**
  * Undoes broadcasting for a gradient. An input of shape `shape` was broadcast to the shape of
  * `gradient`; every element of the input fed several elements of the result, so their

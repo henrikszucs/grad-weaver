@@ -4,6 +4,8 @@
 
 import "./state.js";
 import "./elementwise.js";
+import "./math.js";
+import "./logical.js";
 import "./shape.js";
 import "./linalg.js";
 import "./reduce.js";

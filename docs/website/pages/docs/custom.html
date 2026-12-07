@@ -10,9 +10,19 @@
     layers then take.
 </p>
 <pre><code class="language-js">// x clipped to the range from -1 to 1
-gw.activations.define("hardTanh", (x, ops) =&gt; ops.minimum(ops.maximum(x, -1), 1));
+gw.activations.define("hardTanh", (x, ops) =&gt; ops.clip(x, -1, 1));
 
 const layer = new gw.layers.Dense({ "units": 64, "activation": "hardTanh" });</code></pre>
+<p>
+    Besides arithmetic, the op builder has the math functions (<code>pow</code>, <code>sin</code>,
+    <code>cos</code>, <code>erf</code>, <code>log1p</code>, <code>expm1</code>, <code>floor</code>,
+    <code>round</code>, <code>mod</code> and more), comparisons and logical ops
+    (<code>equal</code>, <code>less</code>, <code>logicalAnd</code>, <code>isNaN</code> and more),
+    and the activation functions as ops (<code>softplus</code>, <code>elu</code>,
+    <code>mish</code> and more): the
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/src/types/ops.d.ts">declarations</a>
+    list them all.
+</p>
 
 <h2 class="h6" id="layers">Layers</h2>
 <p>
@@ -76,35 +86,35 @@ const sum = new Sum().connect(hidden, scaled);</code></pre>
     <em>composite</em> op is made of other ops, so it runs on every backend and its gradient is
     its decomposition's:
 </p>
-<pre><code class="language-js">// softsign(x) = x / (1 + |x|)
+<pre><code class="language-js">// The inverse square root unit: isru(x) = x / sqrt(1 + x^2)
 gw.ops.define({
-    "name": "softsign",
+    "name": "isru",
     "inputs": ["x"],
     "shape": ([x]) =&gt; x,
     "dtype": ([x]) =&gt; x,
-    "decompose": (ops, [x]) =&gt; ops.div(x, ops.add(ops.abs(x), 1))
+    "decompose": (ops, [x]) =&gt; ops.div(x, ops.sqrt(ops.add(ops.mul(x, x), 1)))
 });
 
-gw.activations.define("softsign", (x, ops) =&gt; ops.softsign(x));</code></pre>
+gw.activations.define("isru", (x, ops) =&gt; ops.isru(x));</code></pre>
 <p>
     A <em>primitive</em> op is computed in JavaScript by its reference kernel, which runs on the
     <code>"js"</code> and <code>"wasm"</code> backends; a <code>grad</code> rule says how to train
     through it.
 </p>
-<pre><code class="language-js">// softplus(x) = log(1 + e^x)
+<pre><code class="language-js">// The inverse hyperbolic sine, with Math.asinh
 gw.ops.define({
-    "name": "softplus",
+    "name": "asinh",
     "inputs": ["x"],
     "shape": ([x]) =&gt; x,
     "dtype": ([x]) =&gt; x,
     "reference": ([x], attrs, output) =&gt; {
         const values = output.data ?? new Float32Array(x.data.length);
         x.data.forEach((value, i) =&gt; {
-            values[i] = value &gt; 30 ? value : Math.log1p(Math.exp(value));
+            values[i] = Math.asinh(value);
         });
         return values;
     },
-    "grad": (ops, [x], outputs, [gradient]) =&gt; [ops.mul(gradient, ops.sigmoid(x))]
+    "grad": (ops, [x], outputs, [gradient]) =&gt; [ops.div(gradient, ops.sqrt(ops.add(ops.mul(x, x), 1)))]
 });</code></pre>
 <p>
     In TypeScript, declare such an op on <code>ops.OpBuilder</code> by module augmentation, so

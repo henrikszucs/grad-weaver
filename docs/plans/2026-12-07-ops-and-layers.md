@@ -1,6 +1,6 @@
 # Plan: The missing ops and layers
 
-**Status:** proposed (2026-12-07). The decisions below are proposals until confirmed.
+**Status:** step 1 of 12 done (2026-12-07): the element-wise ops, on every backend. The decisions below are proposals until confirmed.
 **Date:** 2026-12-07
 **Related:** milestones 2 and 7 of [the core plan](2026-11-27-core-architecture.md#milestones), whose ops and layers this extends, and whose scope already says that recurrent layers are unrolled over sequences of a fixed length; `src/layers/pooling.js`, whose error says that windows that overlap or leave a rest are planned; [resizing in fromPixels()](done/2026-12-03-resizing-pixels.md), whose geometry `resize` shares.
 
@@ -92,12 +92,12 @@ The primitives:
 
 | Op | Definition | Gradient | On a GPU |
 | --- | --- | --- | --- |
-| `pow(x, y)` | x^y, with `Math.pow` | y · x^(y−1) for x; log(x) · x^y for y | a GPU's pow is exp2(y · log2(x)), undefined for x < 0: the shaders handle a negative base with an integer exponent, and 0 |
+| `pow(x, y)` | x^y, with `Math.pow` | y · x^(y−1) for x, 0 where y is 0; log(x) · x^y for y, 0 where x is 0 and y is not negative (as PyTorch masks them) | a GPU's pow is exp2(y · log2(x)), undefined for x < 0: the shaders handle a negative base with an integer exponent, and 0 |
 | `sin`, `cos` | `Math.sin`, `Math.cos` (the engine's, as `Math.exp` is) | cos, −sin | GPUs lose accuracy far from 0, so the shaders reduce the argument first |
 | `floor`, `ceil`, `round`, `sign` | `round` takes the nearest integer, ties to even, as PyTorch, NumPy and WGSL do. `Math.round` rounds ties up, so the reference rounds itself | 0 | GLSL ES 1.0 has no `round` |
 | `mod(x, y)` | floored: the result has the sign of y, as PyTorch's `remainder`, TensorFlow's `floormod` and Python's `%`; not JavaScript's `%` | 1 for x; −floor(x / y) for y | |
 | `erf` | JavaScript has no `Math.erf`, so the reference writes out fdlibm's double-precision approximation, which C libraries use | 2/√π · exp(−x²) | the same formula, in float32 |
-| `log1p`, `expm1` | `Math.log1p`, `Math.expm1` | 1 / (1 + x); exp(x) | WGSL and GLSL have neither, so the shaders use compensated formulas (log(u) · x / (u − 1), with u = 1 + x) |
+| `log1p`, `expm1` | `Math.log1p`, `Math.expm1` | 1 / (1 + x); exp(x) | WGSL and GLSL have neither. As built, the shaders use series near 0 (log1p as 2 atanh(x / (2 + x)), expm1 by its Taylor series), not the compensated formulas first proposed (log(u) · x / (u − 1), with u = 1 + x): those need a log accurate relative to its result near 1, and WGSL promises only an absolute 2^−21 there |
 | `equal`, `logicalAnd`, `logicalOr`, `logicalNot` | bools | none | |
 | `isNaN`, `isFinite` | bools | none | from the bits (a bitcast), since shader compilers may assume there is no NaN |
 
@@ -296,7 +296,7 @@ They are unrolled when the graph is built, as the core plan's scope says ([decis
 
 Steps 1 to 3 are the ops the rest use. Steps 4 to 11 are each a family of layers, and can come in any order after them. Each step lands with its own declarations (`src/types/`), `docs/architecture/api.md`, the website's documentation, its PyTorch export entries, and its tests.
 
-1. **Element-wise ops:** the primitives and composite ops above, with their reference kernels, the three emitters' entries, their gradients and PyTorch's ops (`torch.sin`, `torch.erf`, `torch.remainder` and the rest); the new activation names.
+1. **Element-wise ops:** the primitives and composite ops above, with their reference kernels, the three emitters' entries, their gradients and PyTorch's ops (`torch.sin`, `torch.erf`, `torch.remainder` and the rest); the new activation names. Done (2026-12-07): the compiled steps agree with the interpreter bit for bit on `"js"` and `"wasm"`; rounding, signs, comparisons, the logical ops and the remainder of integers are bit for bit the host's on WebGPU and `"webgl2"` (values only on `"webgl"`, whose `isNaN` and `isFinite` run on the host), and the rest within float32 precision, on SwiftShader; export to PyTorch agrees. The shaders' functions are in `src/backend/{gpu,webgpu/wgsl,webgl/glsl}/math.js`, erf's constants and the reference's rounding and remainder in `src/ops/reference/functions.js`.
 2. **Picking and shapes:** `indexSelect` and `indexAdd` on every backend; `flip`, `roll`, `pad`, `tile`, `repeat`, `stack`, `split`, `oneHot`.
 3. **Reductions, scans and random numbers:** `argMax` on every backend; `argMin`, `reduceMin`, `logSumExp`, `reduceAny`, `reduceAll`; `cumulativeSum` on every backend; `randomNormal`.
 4. **Convolution attributes:** `pads`, `dilations` and `groups` on conv2d, conv2dTranspose and conv2dKernelGradient (shape rules, `convolutionPadding()`, every backend's kernels, the export); Conv2D's `dilationRate` and `groups`.

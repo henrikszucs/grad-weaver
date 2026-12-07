@@ -90,6 +90,47 @@ test("tanh, maximum and minimum", async () => {
     await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.minimum(ops.maximum(a, -1), 1), a)));
 });
 
+test("pow, sin, cos, mod, erf, log1p and expm1", async () => {
+    await checkGradients([POSITIVE, A], (ops, x, y) => ops.reduceSum(ops.pow(x, y)));
+    await checkGradients([A, ROW], (ops, a, row) => ops.reduceSum(ops.mul(ops.pow(a, 3), row)));
+    await checkGradients([A, ROW], (ops, a, row) => ops.reduceSum(ops.mul(ops.sin(a), ops.cos(row))));
+    // Away from the multiples of the divisor, where the remainder jumps.
+    await checkGradients([A, [[2.5, -1.5, 0.8], [3]]], (ops, a, row) => ops.reduceSum(ops.mul(ops.mod(a, row), a)));
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.erf(a), a)));
+    await checkGradients([POSITIVE], (ops, a) => ops.reduceSum(ops.log1p(a)));
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.expm1(a), a)));
+});
+
+test("pow's gradient is 0 where x^(y-1) or log(x) is infinite: for x where y is 0, for y where x is 0", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [3], "float64");
+    const y = ops.input("y", [3], "float64");
+    const [toX, toY] = gradients(graph, ops, ops.reduceSum(ops.pow(x, y)), [x, y]);
+    const [atX, atY] = await evaluate(graph, [toX, toY], { "feeds": { "x": [[0, 0, 2], [3], "float64"], "y": [[0, 2, 0], [3], "float64"] } });
+    assert.deepEqual(atX.values, [0, 0, 0]);
+    assert.deepEqual(atY.values, [0, 0, Math.log(2)]);
+});
+
+test("rounding, comparisons, the logical ops and the tests pass no gradient", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [3]);
+    const flags = ops.greater(x, 0);
+    for (const made of [ops.floor(x), ops.ceil(x), ops.round(x), ops.trunc(x), ops.sign(x),
+        ...[ops.equal(x, 1), ops.lessEqual(x, 1), ops.isNaN(x), ops.logicalXor(flags, ops.logicalNot(flags))].map((value) => ops.cast(value, "float32"))]) {
+        assert.deepEqual(gradients(graph, ops, ops.reduceSum(made), [x]), [null], made.node.op);
+    }
+});
+
+test("the composite ops are differentiated through their decompositions", async () => {
+    // Away from the kinks: clip's bounds, 0 for elu and selu, -3 and 3 for hardSigmoid and hardSilu.
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.clip(a, -1, 1.8), a)));
+    for (const name of ["softplus", "softsign", "elu", "selu", "hardSigmoid", "hardSilu", "mish", "logSigmoid", "square"]) {
+        await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(ops[name](a), b)));
+    }
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.elu(a, 0.3)));
+    await checkGradients([POSITIVE], (ops, a) => ops.reduceSum(ops.add(ops.reciprocal(a), ops.rsqrt(a))));
+});
+
 test("where maximum and minimum tie, or meet NaN, each input gets half the gradient", async () => {
     const { graph, ops } = newGraph();
     const a = ops.input("a", [5], "float64");

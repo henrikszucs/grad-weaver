@@ -18,6 +18,16 @@ export namespace activations {
      * - "silu": x sigmoid(x), also called swish
      * - "leakyRelu": x where it is above 0, 0.2 x elsewhere (the default slope of Keras's
      *   leaky_relu)
+     * - "geluExact": the exact GELU, 0.5 x (1 + erf(x / sqrt(2))) (PyTorch's gelu with
+     *   approximate="none", Keras's with approximate=False)
+     * - "elu": x where it is above 0, exp(x) - 1 elsewhere
+     * - "selu": the scaled elu of self-normalizing networks (Klambauer et al., 2017)
+     * - "softplus": log(1 + exp(x)), which cannot overflow
+     * - "softsign": x / (1 + |x|)
+     * - "hardSigmoid": relu6(x + 3) / 6 (Keras 3's and PyTorch's)
+     * - "hardSilu": x hardSigmoid(x), also called hard swish
+     * - "mish": x tanh(softplus(x))
+     * - "exp": exp(x)
      *
      * A float keeps its dtype through each of them; integers and bools give "float32", except
      * through "linear" and "relu".

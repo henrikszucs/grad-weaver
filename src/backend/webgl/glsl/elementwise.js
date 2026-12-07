@@ -31,8 +31,36 @@ function compare(glsl, a, b) {
         : `((uint(${b.name}) & 0x80000000u) != 0u || ${a.name} > uint(${b.name}))`;
 }
 
+// a == b for operands of any dtypes, as numbers: false for NaN where the dialect sees the bits.
+function equality(glsl, a, b) {
+    const left = glsl.computeOf(a.dtype);
+    const right = glsl.computeOf(b.dtype);
+    if (left === "float" || right === "float") {
+        const x = widen(glsl, a.name, a.dtype, "float");
+        const y = widen(glsl, b.name, b.dtype, "float");
+        return glsl.version === 2 ? `(${x} == ${y} && (floatBitsToUint(${x}) & 0x7fffffffu) <= 0x7f800000u)` : `${x} == ${y}`;
+    }
+    if (left === right) {
+        return `${a.name} == ${b.name}`;
+    }
+    // A signed and an unsigned integer, the sign read from the bits as in compare().
+    return left === "int"
+        ? `((uint(${a.name}) & 0x80000000u) == 0u && uint(${a.name}) == ${b.name})`
+        : `((uint(${b.name}) & 0x80000000u) == 0u && ${a.name} == uint(${b.name}))`;
+}
+
 // An operand ({ name, dtype }: an identifier) in the type the result is calculated in.
 const operand = (glsl, { name, dtype }, result) => widen(glsl, name, dtype, glsl.computeOf(result));
+
+// A call of a function of math.js on operands in the type the result is calculated in.
+const math = (name) => (operands, dtype, glsl, ...rest) => `${glsl.use(name)}(${[...operands.map((x) => operand(glsl, x, dtype)), ...rest].join(", ")})`;
+
+// A float function of one operand (floor, ...); an integer is its own result (on "webgl" a whole
+// float, which the function keeps).
+const onFloats = (name) => ([a], dtype, glsl) => (glsl.computeOf(dtype) === "float" ? `${typeof name === "function" ? name(glsl) : name}(${operand(glsl, a, dtype)})` : operand(glsl, a, dtype));
+
+// The bits of a float operand, for the tests of NaN and infinities (GLSL ES 3.00 only).
+const magnitude = (a) => `(floatBitsToUint(${a.name}) & 0x7fffffffu)`;
 
 // The expression of each op, from its operands, the dtype of its result and the Glsl, in the type
 // the result is calculated in, before it is rounded to the result's dtype. Operands are first
@@ -68,6 +96,42 @@ const EXPRESSION = {
     // Not GLSL's tanh, which GLSL ES 1.00 lacks and some GPUs calculate through exp(), which
     // overflows (see functions.js).
     "tanh": ([a], dtype, glsl) => `${glsl.use("tanhF32")}(${operand(glsl, a, dtype)})`,
+    // pow, sin, cos, erf, log1p, expm1 and the floored remainder as math.js calculates them.
+    "pow": math("powF32"),
+    "sin": (operands, dtype, glsl) => math("trigF32")(operands, dtype, glsl, "false"),
+    "cos": (operands, dtype, glsl) => math("trigF32")(operands, dtype, glsl, "true"),
+    "erf": math("erfF32"),
+    "log1p": math("log1pF32"),
+    "expm1": math("expm1F32"),
+    // On "webgl" an integer dtype is held in floats: by 0, it gives 0, as on the host.
+    "mod": ([a, b], dtype, glsl) => {
+        const [x, y] = [operand(glsl, a, dtype), operand(glsl, b, dtype)];
+        switch (glsl.computeOf(dtype)) {
+            case "uint":
+                return `(${x} % max(${y}, 1u))`;
+            case "int":
+                return `${glsl.use("modI32")}(${x}, ${y})`;
+            default:
+                return glsl.layout(dtype).kind === "float" ? `${glsl.use("modF32")}(${x}, ${y})` : `(${y} == 0.0 ? 0.0 : ${glsl.use("modF32")}(${x}, ${y}))`;
+        }
+    },
+    "floor": onFloats("floor"),
+    "ceil": onFloats("ceil"),
+    // Halfway cases to the even integer, as on the host.
+    "round": onFloats((glsl) => (glsl.version === 2 ? "roundEven" : glsl.use("roundEvenF"))),
+    // As Math.sign: -0 stays -0 and NaN stays NaN, being neither above nor below 0.
+    "sign": ([a], dtype, glsl) => {
+        const x = operand(glsl, a, dtype);
+        return { "float": `(${x} > 0.0 ? 1.0 : (${x} < 0.0 ? -1.0 : ${x}))`, "int": `sign(${x})`, "uint": `min(${x}, 1u)` }[glsl.computeOf(dtype)];
+    },
+    "equal": ([a, b], dtype, glsl) => boolOf(glsl, equality(glsl, a, b)),
+    "logicalAnd": ([a, b], dtype, glsl) => boolOf(glsl, `${isTrue(glsl, a.name)} && ${isTrue(glsl, b.name)}`),
+    "logicalOr": ([a, b], dtype, glsl) => boolOf(glsl, `${isTrue(glsl, a.name)} || ${isTrue(glsl, b.name)}`),
+    "logicalNot": ([a], dtype, glsl) => boolOf(glsl, `!(${isTrue(glsl, a.name)})`),
+    // On the bits, which "webgl" does not see (dtypes.js leaves them to the host there); an
+    // integer is never NaN, and always finite.
+    "isNaN": ([a], dtype, glsl) => boolOf(glsl, glsl.computeOf(a.dtype) === "float" ? `${magnitude(a)} > 0x7f800000u` : "false"),
+    "isFinite": ([a], dtype, glsl) => boolOf(glsl, glsl.computeOf(a.dtype) === "float" ? `${magnitude(a)} < 0x7f800000u` : "true"),
     "select": ([condition, a, b], dtype, glsl) => `(${isTrue(glsl, condition.name)} ? ${operand(glsl, a, dtype)} : ${operand(glsl, b, dtype)})`,
     // Rounds by itself (see convert() in values.js).
     "cast": ([a], dtype, glsl) => convert(glsl, a.name, a.dtype, dtype),
@@ -96,7 +160,7 @@ const EXPRESSION = {
 const SAME_DTYPE = new Set(["sigmoid"]);
 
 // Ops whose expression is already a value of the result's dtype.
-const ROUNDED = new Set(["greater", "cast"]);
+const ROUNDED = new Set(["greater", "equal", "logicalAnd", "logicalOr", "logicalNot", "isNaN", "isFinite", "cast"]);
 
 /** The element-wise ops the emitter has code for: each also gets a kernel of its own (kernels/). */
 export function elementwiseOps() {
