@@ -9,32 +9,12 @@
     <table class="stripes">
         <thead><tr><th>Framework</th><th>Import</th></tr></thead>
         <tbody>
-            <tr><td>PyTorch (a state dict, safetensors)</td><td><span class="planned">Not implemented yet</span></td></tr>
-            <tr><td>ONNX</td><td><span class="planned">Not implemented yet</span></td></tr>
-            <tr><td>TensorFlow (Keras, SavedModel)</td><td><span class="planned">Not implemented yet</span></td></tr>
+            <tr><td><a class="link" href="#/docs/import/pytorch">PyTorch</a> (a state dict, safetensors)</td><td><span class="planned">Not implemented yet</span></td></tr>
+            <tr><td><a class="link" href="#/docs/import/onnx">ONNX</a></td><td><span class="planned">Not implemented yet</span></td></tr>
+            <tr><td><a class="link" href="#/docs/import/tensorflow">TensorFlow</a> (Keras, SavedModel)</td><td><span class="planned">Not implemented yet</span></td></tr>
         </tbody>
     </table>
 </div>
-
-<h2 class="h6" id="pytorch">PyTorch</h2>
-<div class="backends"><span class="planned">Not implemented yet</span></div>
-<p>
-    GradWeaver cannot load a PyTorch model or its weights yet. Until it can, you can bring trained
-    weights over by hand (<a class="link" href="#/docs/import/by-hand">below</a>).
-</p>
-
-<h2 class="h6" id="onnx">ONNX</h2>
-<div class="backends"><span class="planned">Not implemented yet</span></div>
-<p>
-    GradWeaver cannot load an ONNX file yet.
-</p>
-
-<h2 class="h6" id="tensorflow">TensorFlow</h2>
-<div class="backends"><span class="planned">Not implemented yet</span></div>
-<p>
-    GradWeaver cannot load a Keras model or a TensorFlow SavedModel yet. Until it can, you can
-    bring trained weights over by hand, below.
-</p>
 
 <h2 class="h6" id="by-hand">Until then: weights by hand</h2>
 <p>
@@ -44,21 +24,22 @@
     <code>PositionEmbedding</code> and <code>PReLU</code> take one for each of their weights. The
     normalization layers take none, so their weights cannot come over this way.
 </p>
-<p>First write the weights out in a form JavaScript reads, here from a PyTorch state dict:</p>
-<pre><code class="language-python">import json
-import torch
-
-state = torch.load("model.pt", map_location="cpu")
-json.dump({name: tensor.tolist() for name, tensor in state.items()}, open("weights.json", "w"))</code></pre>
-<p>Then give the values to the layers. Mind the layouts, which differ between frameworks:</p>
+<ol>
+    <li>Write the weights out as JSON, with the other framework: its page shows how (<a class="link" href="#/docs/import/pytorch">PyTorch</a>, <a class="link" href="#/docs/import/onnx">ONNX</a>, <a class="link" href="#/docs/import/tensorflow">TensorFlow</a>).</li>
+    <li>Bring each weight into GradWeaver's layout, which the framework's page compares with its own.</li>
+    <li>Give the values to the layers, through initializers.</li>
+</ol>
+<p>GradWeaver's layouts:</p>
 <ul>
-    <li>A <code>Dense</code> kernel is <code>[inputs, units]</code>. PyTorch's <code>nn.Linear</code> keeps <code>[units, inputs]</code>: transpose it. Keras's <code>Dense</code> matches.</li>
-    <li>A <code>Conv2D</code> kernel is <code>[height, width, in, out]</code>, as Keras's. PyTorch's <code>nn.Conv2d</code> keeps <code>[out, in, height, width]</code>.</li>
-    <li>Images are channels last in GradWeaver and channels first in PyTorch, so a <code>Dense</code> after a <code>Flatten</code> of an image needs its rows reordered too.</li>
+    <li>A <code>Dense</code> kernel is <code>[inputs, units]</code>, and its bias <code>[units]</code>.</li>
+    <li>A <code>Conv2D</code> kernel is <code>[height, width, in, out]</code>.</li>
+    <li>Images are channels last: <code>[batch, height, width, channels]</code>.</li>
 </ul>
+<p>Here, a PyTorch <code>nn.Linear(784, 128)</code> becomes a <code>Dense</code> layer:</p>
 <pre><code class="language-js">import { readFile } from "node:fs/promises";
 
-// Starting values you already have, instead of random ones.
+// Starting values you already have, instead of random ones. Nested lists, as the other
+// framework writes them, become one flat list, row by row.
 class Given extends gw.initializers.Initializer {
     constructor(values) {
         super();
@@ -66,14 +47,14 @@ class Given extends gw.initializers.Initializer {
     }
 
     initialize(shape) {
-        return this.values;
+        return this.values.flat(Infinity);
     }
 }
 
 const weights = JSON.parse(await readFile("weights.json", "utf8"));
-// nn.Linear(784, 128): weight [128, 784], to a kernel [784, 128], flat, row by row.
+// nn.Linear(784, 128): its weight [128, 784], transposed to a kernel [784, 128].
 const linear = weights["fc.weight"];
-const kernel = linear[0].flatMap((_, input) =&gt; linear.map((row) =&gt; row[input]));
+const kernel = linear[0].map((_, input) =&gt; linear.map((row) =&gt; row[input]));
 
 const input = new gw.layers.Input({ "shape": [784] });
 const hidden = new gw.layers.Dense({

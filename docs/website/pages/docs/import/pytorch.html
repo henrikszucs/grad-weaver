@@ -1,0 +1,29 @@
+<h1 class="h4">Import from PyTorch</h1>
+<p class="lead">
+    A model trained in PyTorch, or its weights (a state dict, a safetensors file), loaded into
+    GradWeaver.
+</p>
+<div class="backends"><span class="planned">Not implemented yet</span></div>
+<p>
+    GradWeaver cannot load a PyTorch model or its weights yet. Until it can, bring the weights
+    over by hand (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
+</p>
+
+<h2 class="h6" id="weights">The weights as JSON</h2>
+<pre><code class="language-python">import json
+import torch
+
+# A state dict: the model's weights by name, such as "fc.weight" and "fc.bias".
+state = torch.load("model.pt", map_location="cpu")
+weights = {}
+for name, tensor in state.items():
+    weights[name] = tensor.tolist()
+with open("weights.json", "w") as file:
+    json.dump(weights, file)</code></pre>
+
+<h2 class="h6" id="layouts">Layouts</h2>
+<ul>
+    <li><code>nn.Linear</code> keeps its weight as <code>[units, inputs]</code>: transpose it for a <code>Dense</code> kernel, <code>[inputs, units]</code>.</li>
+    <li><code>nn.Conv2d</code> keeps <code>[out, in, height, width]</code>: reorder it to <code>[height, width, in, out]</code> for a <code>Conv2D</code> kernel.</li>
+    <li>Images are channels first in PyTorch and channels last in GradWeaver, so a <code>Dense</code> after a <code>Flatten</code> of an image needs its inputs reordered too.</li>
+</ul>

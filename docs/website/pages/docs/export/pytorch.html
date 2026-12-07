@@ -1,0 +1,47 @@
+<h1 class="h4">Export to PyTorch</h1>
+<p class="lead">
+    A trained model as a PyTorch module: <code>model.py</code>, its code, and
+    <code>model.safetensors</code>, its weights. It computes what <code>predict()</code> does.
+</p>
+
+<h2 class="h6" id="exporting">Exporting</h2>
+<p>
+    Export with <code>{ "format": "pytorch" }</code>. Your callback gets each chunk with the name
+    of its file: <code>"model.py"</code> or <code>"model.safetensors"</code>.
+</p>
+<pre><code class="language-js">import { createWriteStream } from "node:fs";
+import { finished } from "node:stream/promises";
+
+const files = new Map();
+await model.export((chunk, name) =&gt; {
+    if (!files.has(name)) {
+        files.set(name, createWriteStream(name));
+    }
+    files.get(name).write(chunk);
+}, { "format": "pytorch" });
+await Promise.all([...files.values()].map((file) =&gt; finished(file.end())));</code></pre>
+
+<h2 class="h6" id="in-python">In Python</h2>
+<p>
+    With <code>torch</code> and <code>safetensors</code> installed, <code>load()</code> makes the
+    model with its weights.
+</p>
+<pre><code class="language-python">import torch
+from model import load
+
+model = load("model.safetensors")
+x = torch.zeros(1, 784)         # one sample, with the batch axis first
+print(model(x))</code></pre>
+
+<h2 class="h6" id="what-you-get">What you get</h2>
+<ul>
+    <li><code>model.py</code> has <code>class Model(nn.Module)</code> with one submodule per layer, named after your layers: a weight <code>"hidden/kernel"</code> is <code>model.hidden.kernel</code>.</li>
+    <li>Images stay channels last, <code>[batch, height, width, channels]</code>, as in GradWeaver.</li>
+    <li>
+        Its <code>forward()</code> is the model's inference pass: Dropout is left out and
+        BatchNormalization uses its averages. Its trained weights are parameters, so PyTorch can
+        fine-tune them.
+    </li>
+    <li>With <code>"quantize": "int8"</code> or <code>"int4"</code> too, the matrices are saved as small integers and scales, and computed from them.</li>
+    <li>A model with a dtype that PyTorch does not have is refused, and so is <code>"optimizer": true</code>: the export holds the model, not the training state.</li>
+</ul>

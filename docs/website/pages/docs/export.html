@@ -9,67 +9,9 @@
     <table class="stripes">
         <thead><tr><th>Framework</th><th>Export</th></tr></thead>
         <tbody>
-            <tr><td>PyTorch</td><td><code>model.py</code>, a PyTorch module, and <code>model.safetensors</code>, its weights</td></tr>
-            <tr><td>ONNX</td><td><span class="planned">Not implemented yet</span></td></tr>
-            <tr><td>TensorFlow (Keras, SavedModel)</td><td><span class="planned">Not implemented yet</span></td></tr>
+            <tr><td><a class="link" href="#/docs/export/pytorch">PyTorch</a></td><td><code>model.py</code>, a PyTorch module, and <code>model.safetensors</code>, its weights</td></tr>
+            <tr><td><a class="link" href="#/docs/export/onnx">ONNX</a></td><td><span class="planned">Not implemented yet</span></td></tr>
+            <tr><td><a class="link" href="#/docs/export/tensorflow">TensorFlow</a> (Keras, SavedModel)</td><td><span class="planned">Not implemented yet</span></td></tr>
         </tbody>
     </table>
 </div>
-
-<h2 class="h6" id="pytorch">PyTorch</h2>
-<p>
-    Export with <code>{ "format": "pytorch" }</code>. Your callback gets each chunk with the name
-    of its file: <code>"model.py"</code> or <code>"model.safetensors"</code>.
-</p>
-<pre><code class="language-js">import { createWriteStream } from "node:fs";
-import { finished } from "node:stream/promises";
-
-const files = new Map();
-await model.export((chunk, name) =&gt; {
-    if (!files.has(name)) {
-        files.set(name, createWriteStream(name));
-    }
-    files.get(name).write(chunk);
-}, { "format": "pytorch" });
-await Promise.all([...files.values()].map((file) =&gt; finished(file.end())));</code></pre>
-<p>
-    In Python, with <code>torch</code> and <code>safetensors</code> installed, <code>load()</code>
-    makes the model with its weights. It computes what <code>predict()</code> does.
-</p>
-<pre><code class="language-python">import torch
-from model import load
-
-model = load("model.safetensors")
-x = torch.zeros(1, 784)         # one sample, with the batch axis first
-print(model(x))</code></pre>
-<ul>
-    <li><code>model.py</code> has <code>class Model(nn.Module)</code> with one submodule per layer, named after your layers: a weight <code>"hidden/kernel"</code> is <code>model.hidden.kernel</code>.</li>
-    <li>Images stay channels last, <code>[batch, height, width, channels]</code>, as in GradWeaver.</li>
-    <li>
-        Its <code>forward()</code> is the model's inference pass: Dropout is left out and
-        BatchNormalization uses its averages. Its trained weights are parameters, so PyTorch can
-        fine-tune them.
-    </li>
-    <li>With <code>"quantize": "int8"</code> or <code>"int4"</code> too, the matrices are saved as small integers and scales, and computed from them.</li>
-    <li>A model with a dtype that PyTorch does not have is refused, and so is <code>"optimizer": true</code>: the export holds the model, not the training state.</li>
-</ul>
-
-<h2 class="h6" id="onnx">ONNX</h2>
-<div class="backends"><span class="planned">Not implemented yet</span></div>
-<p>
-    ONNX is a common file format for models, which many runtimes and tools read. GradWeaver cannot
-    write it yet. Until it can, PyTorch can make an ONNX file from the exported module, with
-    <code>torch.onnx.export()</code> and the <code>onnx</code> and <code>onnxscript</code>
-    packages. GradWeaver does not test this route.
-</p>
-<pre><code class="language-python">import torch
-from model import load
-
-model = load("model.safetensors")
-torch.onnx.export(model, (torch.zeros(1, 784),), "model.onnx")</code></pre>
-
-<h2 class="h6" id="tensorflow">TensorFlow</h2>
-<div class="backends"><span class="planned">Not implemented yet</span></div>
-<p>
-    GradWeaver cannot write a Keras model or a TensorFlow SavedModel yet.
-</p>

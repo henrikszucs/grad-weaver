@@ -28,14 +28,33 @@ export const DOCS = [
         "group": "Performance",
         "pages": [
             { "slug": "training", "title": "Training faster", "icon": "speed" },
-            { "slug": "inference", "title": "Faster predictions", "icon": "bolt" }
+            { "slug": "inference", "title": "Faster predictions", "icon": "bolt" },
+            { "slug": "comparison", "title": "Speed comparison", "icon": "compare" }
         ]
     },
     {
         "group": "Third-party support",
         "pages": [
-            { "slug": "export", "title": "Model export", "icon": "output" },
-            { "slug": "import", "title": "Model import", "icon": "input" }
+            {
+                "slug": "export",
+                "title": "Model export",
+                "icon": "output",
+                "pages": [
+                    { "slug": "pytorch", "title": "PyTorch" },
+                    { "slug": "onnx", "title": "ONNX" },
+                    { "slug": "tensorflow", "title": "TensorFlow" }
+                ]
+            },
+            {
+                "slug": "import",
+                "title": "Model import",
+                "icon": "input",
+                "pages": [
+                    { "slug": "pytorch", "title": "PyTorch" },
+                    { "slug": "onnx", "title": "ONNX" },
+                    { "slug": "tensorflow", "title": "TensorFlow" }
+                ]
+            }
         ]
     },
     {

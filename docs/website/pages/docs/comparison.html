@@ -1,0 +1,115 @@
+<h1 class="h4">Speed comparison</h1>
+<p class="lead">
+    The same training and evaluation tasks in GradWeaver, PyTorch, TensorFlow and TensorFlow.js:
+    the same models, data, batch sizes and number of steps, timed alike.
+</p>
+<div class="backends"><span class="planned">Draft: the numbers below are placeholders</span></div>
+
+<h2 class="h6" id="tasks">The tasks</h2>
+<p>
+    Each task is one of the repository's benchmarks: a model and its dataset. Every framework
+    builds the same model, with the same starting weights and settings.
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Task</th><th>Model</th><th>Batch</th></tr></thead>
+        <tbody>
+            <tr><td>MNIST</td><td>Dense 784 → 128 (relu) → 10</td><td>128</td></tr>
+            <tr><td>MNIST, convolutional</td><td>Two 3 × 3 convolutions (32, 64 filters), each with 2 × 2 max pooling, then Dense 64 → 10</td><td>128</td></tr>
+            <tr><td>Fashion-MNIST</td><td>Dense 784 → 128 (relu) → 10</td><td>128</td></tr>
+            <tr><td>CIFAR-10</td><td>Dense 3072 → 512 → 256 (relu) → 10</td><td>128</td></tr>
+            <tr><td>CIFAR-10, convolutional</td><td>Three 3 × 3 convolutions (32, 64, 64 filters), then Dense 64 → 10</td><td>128</td></tr>
+            <tr><td>CIFAR-100</td><td>Dense 3072 → 512 → 256 (relu) → 100</td><td>128</td></tr>
+            <tr><td>California housing</td><td>Dense 8 → 64 → 64 → 1</td><td>64</td></tr>
+            <tr><td>Shakespeare</td><td>A small Transformer: 64 characters, width 64, 2 blocks of 4 heads</td><td>64</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="method">How it is measured</h2>
+<p>
+    Placeholder text. This section will say how each framework runs the tasks, which steps are
+    timed, how many times, and on which machine.
+</p>
+
+<h2 class="h6" id="training">Training</h2>
+<p>
+    Placeholder text. Milliseconds per training step: a forward pass, the gradients and the
+    optimizer's update. Lower is faster.
+</p>
+<h3 class="h6 small" id="training-gpu">On a GPU</h3>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Task</th><th>GradWeaver</th><th>PyTorch</th><th>TensorFlow</th><th>TensorFlow.js</th></tr></thead>
+        <tbody>
+            <tr><td>MNIST</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>MNIST, convolutional</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>Fashion-MNIST</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-10</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-10, convolutional</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-100</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>California housing</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>Shakespeare</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+        </tbody>
+    </table>
+</div>
+<h3 class="h6 small" id="training-cpu">On the CPU</h3>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Task</th><th>GradWeaver</th><th>PyTorch</th><th>TensorFlow</th><th>TensorFlow.js</th></tr></thead>
+        <tbody>
+            <tr><td>MNIST</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>MNIST, convolutional</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>Fashion-MNIST</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-10</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-10, convolutional</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-100</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>California housing</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>Shakespeare</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="evaluation">Evaluation</h2>
+<p>
+    Placeholder text. Milliseconds per evaluation step: a forward pass, the loss and the metrics,
+    without gradients. Lower is faster.
+</p>
+<h3 class="h6 small" id="evaluation-gpu">On a GPU</h3>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Task</th><th>GradWeaver</th><th>PyTorch</th><th>TensorFlow</th><th>TensorFlow.js</th></tr></thead>
+        <tbody>
+            <tr><td>MNIST</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>MNIST, convolutional</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>Fashion-MNIST</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-10</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-10, convolutional</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-100</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>California housing</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>Shakespeare</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+        </tbody>
+    </table>
+</div>
+<h3 class="h6 small" id="evaluation-cpu">On the CPU</h3>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Task</th><th>GradWeaver</th><th>PyTorch</th><th>TensorFlow</th><th>TensorFlow.js</th></tr></thead>
+        <tbody>
+            <tr><td>MNIST</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>MNIST, convolutional</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>Fashion-MNIST</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-10</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-10, convolutional</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>CIFAR-100</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>California housing</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+            <tr><td>Shakespeare</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td><td>x.xx ms</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="own-machine">On your own machine</h2>
+<p>
+    Placeholder text. This section will show how to run the same comparison on your own machine,
+    and how to read its results.
+</p>
