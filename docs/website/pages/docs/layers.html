@@ -23,14 +23,18 @@
         <tbody>
             <tr><td><span class="backend parts">webgl2 · as its parts</span></td><td>No program for the layer's main op there: the simpler ops it is made of run instead, on the GPU</td></tr>
             <tr><td><span class="backend host">webgl · host</span></td><td>Part of the work runs on the CPU (the host), and values travel between the GPU and the CPU</td></tr>
+            <tr><td><span class="planned">Not implemented yet</span></td><td>The layer is planned, but GradWeaver does not have it yet: the pages list every layer of each family, with its Keras name</td></tr>
         </tbody>
     </table>
 </div>
 
 <h2 class="h6" id="families">The layers, by family</h2>
+<p>Each family lists the layers GradWeaver has, then those it does not have yet.</p>
 <ul class="list border ops-families">
-    <li><a class="wave" href="#/docs/layers/core"><div class="max"><div class="family">Core and merging</div><div class="small-text">Input, Flatten, Dense, Add, Concatenate</div></div><i>chevron_right</i></a></li>
-    <li><a class="wave" href="#/docs/layers/convolution"><div class="max"><div class="family">Convolution and pooling</div><div class="small-text">Conv2D, MaxPooling2D, AveragePooling2D, GlobalMaxPooling2D, GlobalAveragePooling2D</div></div><i>chevron_right</i></a></li>
-    <li><a class="wave" href="#/docs/layers/normalization"><div class="max"><div class="family">Normalization and dropout</div><div class="small-text">BatchNormalization, LayerNormalization, Dropout</div></div><i>chevron_right</i></a></li>
-    <li><a class="wave" href="#/docs/layers/sequences"><div class="max"><div class="family">Sequences and attention</div><div class="small-text">Embedding, PositionEmbedding, MultiHeadAttention, PaddingMask</div></div><i>chevron_right</i></a></li>
+    <li><a class="wave" href="#/docs/layers/core"><div class="max"><div class="family">Core, shapes and merging</div><div class="small-text">Input, Flatten, Reshape, Permute, RepeatVector, Dense, Add, Subtract, Multiply, Average, Maximum, Minimum, Dot, Concatenate</div></div><i>chevron_right</i></a></li>
+    <li><a class="wave" href="#/docs/layers/activation"><div class="max"><div class="family">Activation layers</div><div class="small-text">Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax</div></div><i>chevron_right</i></a></li>
+    <li><a class="wave" href="#/docs/layers/convolution"><div class="max"><div class="family">Convolution and pooling</div><div class="small-text">Conv2D, MaxPooling2D, AveragePooling2D, GlobalMaxPooling2D, GlobalAveragePooling2D · not yet: Conv1D, Conv3D, the transposed, depthwise and separable convolutions, pooling in 1-D and 3-D, adaptive pooling</div></div><i>chevron_right</i></a></li>
+    <li><a class="wave" href="#/docs/layers/resizing"><div class="max"><div class="family">Resizing, cropping and padding</div><div class="small-text">not yet: Resize, SpaceToDepth, DepthToSpace, Cropping, ZeroPadding</div></div><i>chevron_right</i></a></li>
+    <li><a class="wave" href="#/docs/layers/normalization"><div class="max"><div class="family">Normalization, dropout and noise</div><div class="small-text">BatchNormalization, LayerNormalization, GroupNormalization, RMSNormalization, UnitNormalization, Dropout, SpatialDropout, GaussianNoise, GaussianDropout, AlphaDropout</div></div><i>chevron_right</i></a></li>
+    <li><a class="wave" href="#/docs/layers/sequences"><div class="max"><div class="family">Sequences and attention</div><div class="small-text">Embedding, PositionEmbedding, MultiHeadAttention, PaddingMask, TimeDistributed · not yet: Attention, AdditiveAttention, GroupQueryAttention, SimpleRNN, LSTM, GRU, Bidirectional, ConvLSTM</div></div><i>chevron_right</i></a></li>
 </ul>

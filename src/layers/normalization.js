@@ -1,6 +1,7 @@
 // The normalization layers, BatchNormalization and LayerNormalization, and the helpers they
-// share. Both normalize with the normalize op, which takes a native float, so other inputs are
-// cast to float32 first.
+// share with GroupNormalization (group-normalization.js) and the normalizations by a length
+// (norms.js). Both normalize with the normalize op, which takes a native float, so other inputs
+// are cast to float32 first.
 
 import { getDType } from "../core/dtype/index.js";
 import { normalizeAxis } from "../core/graph/shape.js";
@@ -9,7 +10,7 @@ import { Layer, layerState } from "./layer.js";
 
 // The axis of a normalization layer, given over the whole input with the batch dimension first
 // (as in Keras: -1 is the last axis), as an axis of an input of `rank` dimensions.
-function featureAxis(layer, axis, rank) {
+export function featureAxis(layer, axis, rank) {
     const along = normalizeAxis(axis, rank);
     if (along === 0) {
         throw new RangeError(`Layer "${layer.name}": "axis" cannot be the batch dimension.`);
@@ -19,14 +20,14 @@ function featureAxis(layer, axis, rank) {
 
 // What a normalization layer calculates on: its input in a native float (float16, float32 or
 // float64), which the normalize op needs; integers and narrow floats become float32.
-function normalizable(ops, x) {
+export function normalizable(ops, x) {
     const { kind, packed } = getDType(x.dtype);
     return kind === "float" && !packed ? x : ops.cast(x, "float32");
 }
 
 // A variable of a normalization layer in the dtype it calculates in, or a constant if the layer
 // has none (center or scale turned off). `shape` makes it broadcast along the right axes.
-function parameterOf(ops, variable, fallback, dtype, shape) {
+export function parameterOf(ops, variable, fallback, dtype, shape) {
     if (!variable) {
         return ops.constant(fallback, [], dtype);
     }

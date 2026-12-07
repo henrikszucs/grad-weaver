@@ -31,9 +31,11 @@ export const DOCS = [
                 "title": "Layers",
                 "icon": "layers",
                 "pages": [
-                    { "slug": "core", "title": "Core and merging" },
+                    { "slug": "core", "title": "Core, shapes and merging" },
+                    { "slug": "activation", "title": "Activation layers" },
                     { "slug": "convolution", "title": "Convolution and pooling" },
-                    { "slug": "normalization", "title": "Normalization and dropout" },
+                    { "slug": "resizing", "title": "Resizing, cropping and padding" },
+                    { "slug": "normalization", "title": "Normalization, dropout and noise" },
                     { "slug": "sequences", "title": "Sequences and attention" }
                 ]
             },

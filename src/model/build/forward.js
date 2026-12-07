@@ -85,7 +85,8 @@ export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, 
         // are first known. Shapes are passed without the batch dimension.
         const originalState = layerState(state.original);
         if (!originalState.built) {
-            originalState.building = { graph, "seedName": seedNames.get(state.original) };
+            // `taken`: a layer that holds another builds it into the model too (buildInner()).
+            originalState.building = { graph, "seedName": seedNames.get(state.original), taken };
             // Taken before build() runs: if it fails, the layer is given back.
             originalState.built = true;
             taken.push(originalState);

@@ -1,0 +1,30 @@
+<h1 class="h4">Resizing, cropping and padding</h1>
+<p class="lead">
+    Layers that change the size of images, sequences and volumes: scaling them down or up, moving pixels into channels and back, and cutting or adding borders. Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/layers/labels">the labels</a>).
+</p>
+
+<h2 class="h6" id="scaling">Scaling</h2>
+<p>
+    One layer scales both ways, down (downsampling) and up (upsampling), so it takes the place of Keras's Resizing and UpSampling1D, UpSampling2D and UpSampling3D. Each new pixel is a weighted mix of the pixels near its place, as a filter says: "nearest" copies the closest one, "linear" (bilinear) and "cubic" (bicubic) blend them smoothly, "lanczos3" and "lanczos5" keep edges sharp, and "area" averages what each new pixel covers.
+</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td><code>Resize</code></td><td>Scales each sample to a <code>size</code>, or by a <code>scale</code> (2 doubles it, 0.5 halves it), with a filter (<code>method</code>, "linear" by default). When it shrinks, it is antialiased: every input pixel counts, so that thin lines do not break up.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>SpaceToDepth</code></td><td>Shrinks an image without losing any value: each block of pixels becomes one pixel with more channels.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>DepthToSpace</code></td><td>The reverse: channels become blocks of pixels, which makes an image larger, as super-resolution models do (PyTorch calls it pixel shuffle).<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="borders">Cropping and padding</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td><code>Cropping1D</code>, <code>Cropping2D</code>, <code>Cropping3D</code></td><td>Cuts away the edges of a sequence, an image or a volume.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>ZeroPadding1D</code>, <code>ZeroPadding2D</code>, <code>ZeroPadding3D</code></td><td>Adds a border of zeros around a sequence, an image or a volume.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+        </tbody>
+    </table>
+</div>

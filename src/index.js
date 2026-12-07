@@ -18,7 +18,13 @@ import { Dataset } from "./data/dataset.js";
 import { Codebook, DType, Float, Integer } from "./dtypes/index.js";
 import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } from "./errors.js";
 import { GlorotUniform, HeNormal, Initializer, Ones, RandomUniform, Zeros } from "./initializers/index.js";
-import { Add, AveragePooling2D, BatchNormalization, Concatenate, Conv2D, Dense, Dropout, Embedding, Flatten, GlobalAveragePooling2D, GlobalMaxPooling2D, Input, Layer, LayerNormalization, MaxPooling2D, MultiHeadAttention, PaddingMask, PositionEmbedding } from "./layers/index.js";
+import {
+    Activation, Add, AlphaDropout, Average, AveragePooling2D, BatchNormalization, Concatenate, Conv2D, Dense, Dot, Dropout, ELU, Embedding,
+    Flatten, GaussianDropout, GaussianNoise, GlobalAveragePooling2D, GlobalMaxPooling2D, GroupNormalization, Input, Layer, LayerNormalization,
+    LeakyReLU, MaxPooling2D, Maximum, Minimum, MultiHeadAttention, Multiply, PaddingMask, Permute, PositionEmbedding, PReLU, ReLU,
+    RepeatVector, Reshape, RMSNormalization, Softmax, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D, Subtract, TimeDistributed,
+    UnitNormalization
+} from "./layers/index.js";
 import { BinaryCrossEntropy, Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy } from "./losses/index.js";
 import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR, SparseCategoricalAccuracy } from "./metrics/index.js";
 import { create, load, Model } from "./model/index.js";
@@ -37,8 +43,11 @@ export const ops = { BATCH, define };
 export const activations = { "define": activationRegistry.define };
 export const initializers = { Initializer, Zeros, Ones, HeNormal, GlorotUniform, RandomUniform };
 export const layers = {
-    Layer, Input, Flatten, Dense, Conv2D, MaxPooling2D, AveragePooling2D, GlobalAveragePooling2D, GlobalMaxPooling2D,
-    Dropout, BatchNormalization, LayerNormalization, Embedding, PositionEmbedding, Concatenate, Add, MultiHeadAttention, PaddingMask
+    Layer, Input, Flatten, Reshape, Permute, RepeatVector, Dense, Conv2D, MaxPooling2D, AveragePooling2D, GlobalAveragePooling2D,
+    GlobalMaxPooling2D, Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax, Dropout, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D,
+    GaussianNoise, GaussianDropout, AlphaDropout, BatchNormalization, LayerNormalization, GroupNormalization, RMSNormalization,
+    UnitNormalization, Embedding, PositionEmbedding, Concatenate, Add, Subtract, Multiply, Average, Maximum, Minimum, Dot,
+    MultiHeadAttention, PaddingMask, TimeDistributed
 };
 export const losses = { Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy };
 export const metrics = { Metric, PSNR, CategoricalAccuracy, SparseCategoricalAccuracy, BinaryAccuracy, MeanAbsoluteError };

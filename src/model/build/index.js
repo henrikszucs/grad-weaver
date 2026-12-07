@@ -60,6 +60,7 @@ export function buildModel(options, { parallel = false } = {}) {
     const release = () => {
         taken.forEach((state) => {
             state.built = false;
+            state.wrapper = null;
         });
         taken.length = 0;
     };

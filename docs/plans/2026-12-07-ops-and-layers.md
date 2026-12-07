@@ -1,6 +1,6 @@
 # Plan: The missing ops and layers
 
-**Status:** step 1 of 12 done (2026-12-07): the element-wise ops, on every backend. The decisions below are proposals until confirmed.
+**Status:** steps 1 and 9 of 12 done (2026-12-07): the element-wise ops, on every backend; the reshaping, merging, activation, normalization and regularization layers, and TimeDistributed. The decisions below are proposals until confirmed.
 **Date:** 2026-12-07
 **Related:** milestones 2 and 7 of [the core plan](2026-11-27-core-architecture.md#milestones), whose ops and layers this extends, and whose scope already says that recurrent layers are unrolled over sequences of a fixed length; `src/layers/pooling.js`, whose error says that windows that overlap or leave a rest are planned; [resizing in fromPixels()](done/2026-12-03-resizing-pixels.md), whose geometry `resize` shares.
 
@@ -270,7 +270,7 @@ Strided convolutions and pooling shrink images too, with learnt or fixed windows
 | RMSNormalization | x · rsqrt(mean(x²) + ε) · scale |
 | UnitNormalization | x divided by its L2 norm along the axis |
 | SpatialDropout1D/2D/3D | Dropout with one random number per sample and channel, broadcast |
-| GaussianNoise, GaussianDropout, AlphaDropout | `randomNormal` and `randomUniform`, while training only, as Dropout |
+| GaussianNoise, GaussianDropout, AlphaDropout | `randomUniform` (normal numbers by Box–Muller from two draws, until `randomNormal`), while training only, as Dropout |
 | TimeDistributed | the inner layer on [batch · steps, ...]: a reshape merges the steps into the batch |
 
 TimeDistributed and Bidirectional hold a layer inside a layer. The model file, `model.plan()` and the module names of the PyTorch export must all describe that; step 9 checks what `layer.js` and the file format allow. New layer types and ops change neither `GRAPH_FORMAT` nor `MODEL_FORMAT`: they add to what a file can hold, without changing what existing data means.
@@ -304,7 +304,7 @@ Steps 1 to 3 are the ops the rest use. Steps 4 to 11 are each a family of layers
 6. **3-D:** `conv3d` and `conv3dTranspose`; the Conv3D and Conv3DTranspose layers, measured against a direct loop; Conv3D in an example (`examples/video/motion/`, whose clips are volumes of frames).
 7. **Pooling:** `maxPool` and `avgPool`; the pooling layers in 1-D, 2-D and 3-D, with strides and padding; the global ones in 1-D and 3-D.
 8. **Resampling:** `resample` on every backend, with its shared tables (every filter, antialiasing, the borders, the transpose); `resize`, `spaceToDepth` and `depthToSpace`; the layers Resize, SpaceToDepth, DepthToSpace, Cropping1D/2D/3D and ZeroPadding1D/2D/3D. Measure scaling a 1024 × 1024 image to half its size and to double, with each filter, on each backend.
-9. **Other layers:** the reshaping, merging, activation, normalization and regularization layers, and TimeDistributed.
+9. **Other layers:** the reshaping, merging, activation, normalization and regularization layers, and TimeDistributed. Done (2026-12-07), made of the ops that exist, so no backend, file format or export entry changed: the compiled steps agree with the interpreter bit for bit on `"js"` and `"wasm"`, the GPUs within float32 precision (on `"webgl"` the random numbers are drawn on the host, as Dropout's), and export to PyTorch agrees. GaussianNoise and GaussianDropout draw normal numbers by Box–Muller from two `randomUniform` draws (`src/layers/noise.js`); step 3's `randomNormal` may replace that, which changes the numbers a seed gives. A model file holds the graph, not the layers, so TimeDistributed needed nothing of it: it builds its layer inside its own `build()` (`buildInner()` in `src/layers/layer.js`), which names the layer's variables after it (`<TimeDistributed>/<layer>/kernel`, nested submodules in the PyTorch export), gives the layer back with the model, and freezes it with the wrapper; `model.plan()` lists its ops under the wrapper's name. Bidirectional (step 10) holds its layers the same way.
 10. **Recurrent layers:** SimpleRNN, LSTM, GRU, Bidirectional, and the Orthogonal initializer; an LSTM next to the Transformer in `examples/nlp/shakespeare/`.
 11. **Attention variants:** Attention, AdditiveAttention, GroupQueryAttention.
 12. **Document:** the core plan's milestones and status line; `docs/architecture/core.md` (ops) and `model.md` (layers); the README's tables of what works; `examples/README.md`; this plan marked done.

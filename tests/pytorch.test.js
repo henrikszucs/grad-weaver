@@ -483,3 +483,42 @@ test("in PyTorch: a shared layer reads one set of weights", { skip }, async () =
     await agrees(model, [[numbers(10, 8), [2, 5]]]);
     await model.dispose();
 });
+
+test("in PyTorch: the reshaping, merging, activation and normalization layers", { skip }, async () => {
+    const L = gw.layers;
+    const steps = new Input({ "shape": [3, 4] });
+    const flat = new Input({ "shape": [4] });
+    let x = new L.PReLU({ "sharedAxes": [1] }).connect(new Dense({ "units": 6 }).connect(steps));
+    x = new L.GroupNormalization({ "groups": 2 }).connect(new L.SpatialDropout1D({ "rate": 0.5 }).connect(x));
+    x = new L.Reshape({ "targetShape": [-1] }).connect(new L.Permute({ "dims": [2, 1] }).connect(x));
+    x = new L.ReLU({ "maxValue": 2, "negativeSlope": 0.1, "threshold": 0.2 }).connect(new Dense({ "units": 4 }).connect(x));
+    x = new L.RMSNormalization().connect(new L.GaussianNoise({ "stddev": 0.5 }).connect(x));
+    const other = new L.ELU({ "alpha": 0.5 }).connect(new Dense({ "units": 4 }).connect(flat));
+    const merged = [
+        new L.Subtract().connect(x, other), new L.Multiply().connect(x, other, flat), new L.Average().connect(x, other),
+        new L.Maximum().connect(x, other), new L.Minimum().connect(x, other), new L.Dot({ "axes": 1, "normalize": true }).connect(x, other)
+    ];
+    let y = new L.LeakyReLU().connect(new L.Concatenate().connect(...merged));
+    y = new L.UnitNormalization().connect(new L.AlphaDropout({ "rate": 0.2 }).connect(new L.GaussianDropout({ "rate": 0.2 }).connect(y)));
+    const repeated = new L.RepeatVector({ "n": 3 }).connect(new Dense({ "units": 4, "activation": "selu" }).connect(y));
+    const product = new L.Dot({ "axes": [2, 2] }).connect(repeated, steps);
+    const scores = new L.Softmax().connect(new L.Activation({ "activation": "tanh" }).connect(new L.Flatten().connect(product)));
+    const model = await create([steps, flat], [scores]);
+    await trainBriefly(model, [[3, 4], [4]], [[9]]);
+    await agrees(model, [[numbers(24, 9), [2, 3, 4]], [numbers(8, 10), [2, 4]]], { "tolerance": 1e-4 });
+    await model.dispose();
+});
+
+test("in PyTorch: TimeDistributed, its layer's weights a submodule of its own", { skip }, async () => {
+    const video = new Input({ "shape": [2, 5, 5, 1] });
+    const frames = new gw.layers.TimeDistributed({ "name": "frames", "layer": new gw.layers.Conv2D({ "name": "conv", "filters": 3, "kernelSize": 3, "activation": "relu" }) }).connect(video);
+    const pooled = new gw.layers.TimeDistributed({ "layer": new gw.layers.GlobalMaxPooling2D() }).connect(frames);
+    const model = await create([video], [new gw.layers.TimeDistributed({ "name": "head", "layer": new Dense({ "name": "dense", "units": 2 }) }).connect(pooled)]);
+    await trainBriefly(model, [[2, 5, 5, 1]], [[2, 2]]);
+    const source = (await exported(model))["model.py"];
+    for (const line of ["self.frames.conv = nn.Module()", "self.frames.conv.kernel = nn.Parameter", "self.head.dense.bias = nn.Parameter"]) {
+        assert.ok(source.includes(line), line);
+    }
+    await agrees(model, [[numbers(100, 11), [2, 2, 5, 5, 1]]], { "tolerance": 1e-4 });
+    await model.dispose();
+});

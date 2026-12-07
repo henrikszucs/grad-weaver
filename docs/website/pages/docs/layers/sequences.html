@@ -21,6 +21,34 @@
         <tbody>
             <tr><td><code>MultiHeadAttention</code></td><td>Each step looks at the sequence and takes in what matters to it, once per head, as in Keras (the <a class="link" href="#/docs/ops/attention/attending">attention</a> op). Options: <code>heads</code>, <code>keyDim</code> (both required), <code>valueDim</code>, <code>outputDim</code>, <code>causal</code> (a step sees only itself and earlier steps), <code>mask</code> (the last input is a mask), <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
             <tr><td><code>PaddingMask</code></td><td>True for each real token, false for padding (filler that makes sequences the same length): the mask of a MultiHeadAttention with <code>mask: true</code>. Options: <code>padding</code> (its number, 0 by default).</td></tr>
+            <tr><td><code>Attention</code></td><td>Attention with one head and no weights of its own: each query step weighs the value steps by how well its vector matches theirs (the dot product, Luong's attention).<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>AdditiveAttention</code></td><td>Attention whose match is learned by a small network instead of a dot product (Bahdanau's attention).<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>GroupQueryAttention</code></td><td>MultiHeadAttention in which several query heads share one key and value head: less memory for long sequences, as in recent language models.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="recurrent">Recurrent layers</h2>
+<p>A recurrent layer reads a sequence step by step and keeps a state, a memory of what it has read so far.</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td><code>SimpleRNN</code></td><td>The simplest recurrent layer: each step's state is made from the input and the state before.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>LSTM</code></td><td>Long short-term memory: learned gates decide what to keep, what to forget and what to output, so it remembers over many steps.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>GRU</code></td><td>A gated recurrent unit: an LSTM with fewer gates, so fewer weights.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>Bidirectional</code></td><td>Runs a recurrent layer forwards and a copy backwards, and joins what they read, so each step knows what comes before it and after it.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>ConvLSTM1D</code>, <code>ConvLSTM2D</code>, <code>ConvLSTM3D</code></td><td>An LSTM whose steps are sequences, images or volumes, with convolutions in place of its products, as for predicting the next frames of a video.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="wrappers">Wrappers</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td><code>TimeDistributed</code></td><td>Applies another layer to every step of a sequence, with the same weights, such as a Conv2D to every frame of a video. Options: <code>layer</code> (required).</td></tr>
         </tbody>
     </table>
 </div>

@@ -133,9 +133,14 @@ src/
         file/              the model.gw format: format.js, writer.js, byte-reader.js, reader.js
         pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
                            helpers.js (Python), names.js, dtypes.js, safetensors.js
-    layers/                layer.js (Layer); core.js, conv.js, pooling.js, image.js, dropout.js,
-                           normalization.js, embedding.js (with PositionEmbedding), concatenate.js,
-                           add.js, attention.js (MultiHeadAttention), mask.js (PaddingMask)
+    layers/                layer.js (Layer, buildInner); core.js, reshaping.js (Reshape, Permute,
+                           RepeatVector), conv.js, pooling.js, image.js, activation.js (Activation, ReLU,
+                           LeakyReLU, PReLU, ELU, Softmax), dropout.js (with SpatialDropout1D/2D/3D),
+                           noise.js (GaussianNoise, GaussianDropout, AlphaDropout), normalization.js,
+                           group-normalization.js, norms.js (RMSNormalization, UnitNormalization),
+                           embedding.js (with PositionEmbedding), concatenate.js, add.js, merging.js
+                           (Subtract, Multiply, Average, Maximum, Minimum, Dot), attention.js
+                           (MultiHeadAttention), mask.js (PaddingMask), wrappers.js (TimeDistributed)
     metrics/               metric.js (Metric), accuracy.js, regression.js
     optimizers/            optimizer.js (Optimizer), adam.js, adamw.js, settings.js (saving built-in optimizers)
     data/                  dataset.js (Dataset), sample.js (a loaded sample's life), stack.js (batches),

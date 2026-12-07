@@ -1,7 +1,8 @@
 // The `layers` namespace: the base class that custom layers extend, with what wires layers into
-// a graph and what `call` receives; then the built-in layers and their options (input, flatten
-// and dense; convolution and pooling; dropout and normalization; embedding and concatenation;
-// and for sequences, adding, positions, attention and its padding mask).
+// a graph and what `call` receives; then the built-in layers and their options (input, flatten,
+// reshaping and dense; convolution and pooling; activation layers; dropout and noise;
+// normalization; embedding and the merging layers; and for sequences, positions, attention, its
+// padding mask and TimeDistributed).
 // It stays one block in one file, as every namespace does (see src/index.d.ts), hence its length.
 
 import { activations } from "./activations.js";
@@ -103,6 +104,39 @@ export namespace layers {
 
     export class Flatten extends Layer {}
 
+    export interface ReshapeOptions extends LayerOptions {
+        /** The shape of a sample, without the batch dimension. One dimension may be -1, worked out from the others. */
+        targetShape: number[];
+    }
+
+    /** Gives each sample a new shape with the same number of values: [batch, 784] to [batch, 28, 28, 1]. */
+    export class Reshape extends Layer {
+        constructor(options: ReshapeOptions);
+    }
+
+    export interface PermuteOptions extends LayerOptions {
+        /**
+         * Each of the axes 1 to n once, in their new order, counting the batch dimension as axis
+         * 0 (as in Keras): [2, 1] swaps the two axes of [batch, steps, features].
+         */
+        dims: number[];
+    }
+
+    /** Puts the axes of each sample in another order (the transpose op). */
+    export class Permute extends Layer {
+        constructor(options: PermuteOptions);
+    }
+
+    export interface RepeatVectorOptions extends LayerOptions {
+        /** How many times. */
+        n: number;
+    }
+
+    /** Repeats each sample's vector: [batch, features] becomes [batch, n, features]. */
+    export class RepeatVector extends Layer {
+        constructor(options: RepeatVectorOptions);
+    }
+
     export interface DenseOptions extends LayerOptions {
         units: number;
         /** Default: none (linear). */
@@ -180,6 +214,80 @@ export namespace layers {
     /** The largest value of each channel over the whole image: [batch, channels]. */
     export class GlobalMaxPooling2D extends Layer {}
 
+    export interface ActivationOptions extends LayerOptions {
+        /** A registered name, such as "tanh", or a function (x, ops) => value. */
+        activation: activations.Activation;
+    }
+
+    /** Applies an activation. */
+    export class Activation extends Layer {
+        constructor(options: ActivationOptions);
+    }
+
+    export interface ReLUOptions extends LayerOptions {
+        /** The largest result, from 0 up. Default: none. */
+        maxValue?: number;
+        /** The slope below the threshold, from 0 up. Default 0. */
+        negativeSlope?: number;
+        /** Where the slope changes. Default 0. */
+        threshold?: number;
+    }
+
+    /**
+     * ReLU with Keras's options: x from `threshold` up, at most `maxValue`, and
+     * negativeSlope · (x − threshold) below the threshold. Without them it is the relu op. Like
+     * every activation layer it calculates on floats: an integer or bool input becomes float32,
+     * and a float keeps its dtype.
+     */
+    export class ReLU extends Layer {
+        constructor(options?: ReLUOptions);
+    }
+
+    export interface LeakyReLUOptions extends LayerOptions {
+        /** From 0 up. Default 0.3, Keras's (the "leakyRelu" activation's is 0.2). */
+        negativeSlope?: number;
+    }
+
+    /** x where it is above 0, and negativeSlope · x elsewhere. */
+    export class LeakyReLU extends Layer {
+        constructor(options?: LeakyReLUOptions);
+    }
+
+    export interface PReLUOptions extends LayerOptions {
+        /** Default: Zeros, so that it starts as ReLU. */
+        alphaInitializer?: initializers.Initializer;
+        /**
+         * The axes that share one slope, counting the batch dimension as axis 0: [1, 2] gives an
+         * image one slope per channel. Default: none, a slope per element of a sample.
+         */
+        sharedAxes?: number | number[];
+    }
+
+    /** LeakyReLU whose slopes are trained: relu(x) − alpha · relu(−x). Its variable is `alpha`. */
+    export class PReLU extends Layer {
+        constructor(options?: PReLUOptions);
+    }
+
+    export interface ELUOptions extends LayerOptions {
+        /** Default 1. */
+        alpha?: number;
+    }
+
+    /** x from 0 up, and alpha · (exp(x) − 1) below 0 (the elu op). */
+    export class ELU extends Layer {
+        constructor(options?: ELUOptions);
+    }
+
+    export interface SoftmaxOptions extends LayerOptions {
+        /** Counting the batch dimension as axis 0, which it cannot be. Default -1. */
+        axis?: number;
+    }
+
+    /** Turns scores into probabilities that add up to 1 along an axis (the softmax op). */
+    export class Softmax extends Layer {
+        constructor(options?: SoftmaxOptions);
+    }
+
     export interface DropoutOptions extends LayerOptions {
         /** The share of values set to zero while the model trains, from 0 up to, but not including, 1. */
         rate: number;
@@ -195,6 +303,51 @@ export namespace layers {
      * resumed.
      */
     export class Dropout extends Layer {
+        constructor(options: DropoutOptions);
+    }
+
+    /**
+     * Dropout of whole channels while the model trains, as Keras's SpatialDropout1D: a channel of
+     * a sample is dropped at every step, or kept at every one. For sequences
+     * [batch, steps, channels].
+     */
+    export class SpatialDropout1D extends Dropout {}
+
+    /** Dropout of whole channels of images, [batch, height, width, channels]. */
+    export class SpatialDropout2D extends Dropout {}
+
+    /** Dropout of whole channels of volumes, [batch, depth, height, width, channels]. */
+    export class SpatialDropout3D extends Dropout {}
+
+    export interface GaussianNoiseOptions extends LayerOptions {
+        /** The standard deviation of the noise, from 0 up. */
+        stddev: number;
+        /** Default 0. */
+        seed?: number;
+    }
+
+    /**
+     * Adds normally distributed noise to every value while the model trains, and passes its input
+     * through otherwise. Its draws follow the seed, the layer and the step, as Dropout's.
+     */
+    export class GaussianNoise extends Layer {
+        constructor(options: GaussianNoiseOptions);
+    }
+
+    /**
+     * Multiplies every value by normal noise of mean 1 and deviation sqrt(rate / (1 - rate))
+     * while the model trains: a smooth dropout. It passes its input through otherwise.
+     */
+    export class GaussianDropout extends Layer {
+        constructor(options: DropoutOptions);
+    }
+
+    /**
+     * Dropout for networks of SELU activations, as Keras's AlphaDropout: while the model trains,
+     * a share `rate` of the values becomes SELU's smallest output, and an affine map keeps the
+     * mean and variance. It passes its input through otherwise.
+     */
+    export class AlphaDropout extends Layer {
         constructor(options: DropoutOptions);
     }
 
@@ -248,6 +401,58 @@ export namespace layers {
         constructor(options?: LayerNormalizationOptions);
     }
 
+    export interface GroupNormalizationOptions extends LayerOptions {
+        /** How many groups the channels form; it must divide their number. Default 32. */
+        groups?: number;
+        /** The axis of the channels, counting the batch dimension as axis 0. Default -1. */
+        axis?: number;
+        /** Added to the variance. Default 0.001. */
+        epsilon?: number;
+        /** Shift by a trained beta, one per channel. Default true. */
+        center?: boolean;
+        /** Scale by a trained gamma, one per channel. Default true. */
+        scale?: boolean;
+    }
+
+    /**
+     * Splits the channels into groups and normalizes each group of each sample to mean 0 and
+     * variance 1, over its channels and every other axis but the batch; then scales and shifts
+     * each channel by trained amounts. It trains and predicts alike. One group normalizes a
+     * whole sample; as many groups as channels is instance normalization.
+     */
+    export class GroupNormalization extends Layer {
+        constructor(options?: GroupNormalizationOptions);
+    }
+
+    export interface RMSNormalizationOptions extends LayerOptions {
+        /** The axis or axes, counting the batch dimension as axis 0. Default -1. */
+        axis?: number | number[];
+        /** Added to the mean square. Default 1e-6. */
+        epsilon?: number;
+    }
+
+    /**
+     * Divides each sample's features by their root mean square, then scales each by a trained
+     * amount (its variable `scale`, one per element of the axes): x / sqrt(mean(x²) + epsilon) ·
+     * scale. It does not move the mean.
+     */
+    export class RMSNormalization extends Layer {
+        constructor(options?: RMSNormalizationOptions);
+    }
+
+    export interface UnitNormalizationOptions extends LayerOptions {
+        /** The axis or axes, counting the batch dimension as axis 0. Default -1. */
+        axis?: number | number[];
+    }
+
+    /**
+     * Divides each sample's vector by its length, so that its length becomes 1: x times the
+     * smaller of 1 / length and 1e12, so that zeros stay zeros. It has no weights.
+     */
+    export class UnitNormalization extends Layer {
+        constructor(options?: UnitNormalizationOptions);
+    }
+
     export interface EmbeddingOptions extends LayerOptions {
         /** The number of rows: indices go from 0 to inputDim - 1. */
         inputDim: number;
@@ -286,6 +491,48 @@ export namespace layers {
      */
     export class Add extends Layer {
         constructor(options?: LayerOptions);
+    }
+
+    /** The first input minus the second (exactly two), element by element. */
+    export class Subtract extends Layer {
+        constructor(options?: LayerOptions);
+    }
+
+    /** The product of two or more inputs, element by element. */
+    export class Multiply extends Layer {
+        constructor(options?: LayerOptions);
+    }
+
+    /** The mean of two or more inputs, element by element; the mean of integers is a float32. */
+    export class Average extends Layer {
+        constructor(options?: LayerOptions);
+    }
+
+    /** The largest of two or more inputs, element by element (NaN where one is NaN). */
+    export class Maximum extends Layer {
+        constructor(options?: LayerOptions);
+    }
+
+    /** The smallest of two or more inputs, element by element (NaN where one is NaN). */
+    export class Minimum extends Layer {
+        constructor(options?: LayerOptions);
+    }
+
+    export interface DotOptions extends LayerOptions {
+        /** The axis of the product, or one for each input, counting the batch dimension as axis 0. */
+        axes: number | [number, number];
+        /** Divide each input by its length along its axis first: the result is then a cosine. Default false. */
+        normalize?: boolean;
+    }
+
+    /**
+     * For each sample, the dot product of two inputs along an axis of each: the sum of their
+     * elements multiplied in pairs. The result has the other axes of the first input, then those
+     * of the second: [batch, n] and [batch, n] give [batch, 1], and [batch, m, n] and
+     * [batch, n, k] with axes [2, 1] give [batch, m, k], as Keras's Dot.
+     */
+    export class Dot extends Layer {
+        constructor(options: DotOptions);
     }
 
     export interface PositionEmbeddingOptions extends LayerOptions {
@@ -369,5 +616,23 @@ export namespace layers {
      */
     export class PaddingMask extends Layer {
         constructor(options?: PaddingMaskOptions);
+    }
+
+    export interface TimeDistributedOptions extends LayerOptions {
+        /**
+         * The layer to apply to every step: a layer of its own, created for this one (not
+         * connected, not made by `share()`, not part of a model). Its variables are named after
+         * this layer: "<this layer>/<that layer>/kernel".
+         */
+        layer: Layer;
+    }
+
+    /**
+     * Applies a layer to every step of a sequence, with the same weights: [batch, steps, ...]
+     * gives [batch, steps, ...] of the layer's result for each step, such as a Conv2D for every
+     * frame of a video. Freezing it (`trainable: false`) freezes its layer too.
+     */
+    export class TimeDistributed extends Layer {
+        constructor(options: TimeDistributedOptions);
     }
 }

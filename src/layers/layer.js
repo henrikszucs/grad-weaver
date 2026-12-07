@@ -61,6 +61,42 @@ export function requireInitializer(layer, option, value, example = "HeNormal") {
     return value;
 }
 
+/**
+ * For a layer that holds another inside it (TimeDistributed): builds `inner` within the build()
+ * of `outer`, with the input shapes `inputShapes`. The inner layer's variables are named after
+ * the outer one ("<outer>/<inner>/kernel"), its initializers draw from streams of the outer
+ * one's, and it belongs to the model as long as the outer layer does. It must be a layer of its
+ * own: not connected, not a model input, not made by share(), and not part of a model already.
+ */
+export function buildInner(outer, inner, inputShapes) {
+    const outerState = outer[STATE].original[STATE];
+    const building = outerState.building;
+    if (!building) {
+        throw new Error(`Layer "${outer.name}": buildInner() can only be called inside build().`);
+    }
+    const state = inner[STATE];
+    if (state.original !== inner || state.sources.length > 0 || state.input) {
+        throw new TypeError(`Layer "${outer.name}" holds layer "${inner.name}", which must be a layer of its own: not connected, not a model input, and not made by share().`);
+    }
+    if (state.built) {
+        throw new Error(`Layer "${inner.name}" is already part of a model. Create a new layer for "${outer.name}" to hold.`);
+    }
+    state.building = {
+        "graph": building.graph,
+        "seedName": `${building.seedName}/layer`,
+        "prefix": `${building.prefix ?? outerState.name}/${inner.name}`,
+        "taken": building.taken
+    };
+    state.built = true;
+    state.wrapper = outer[STATE].original;
+    building.taken.push(state);
+    try {
+        inner.build(inputShapes);
+    } finally {
+        state.building = null;
+    }
+}
+
 export class Layer {
     static className = "Layer";
     static options = ["name", "trainable", "shape", "dtype"];
@@ -89,11 +125,14 @@ export class Layer {
             // The layer whose variables this node uses: itself, unless made by share().
             "original": this,
             // Set by the model while build() runs: where addVariable() puts variables, and
-            // the name of the random streams its initializers draw from.
+            // the name of the random streams its initializers draw from (see buildInner()).
             "building": null,
             // True while a model holds this layer's variables: a layer belongs to one model at
             // a time.
-            "built": false
+            "built": false,
+            // The layer that holds this one inside it (TimeDistributed), while a model holds
+            // both: freezing it freezes this one too.
+            "wrapper": null
         });
     }
 
@@ -102,7 +141,8 @@ export class Layer {
     }
 
     get trainable() {
-        return this[STATE].original[STATE].trainable;
+        const state = this[STATE].original[STATE];
+        return state.trainable && (state.wrapper?.trainable ?? true);
     }
 
     // Makes the outputs of `sources` the inputs of this layer, in order. Returns this layer.
@@ -177,7 +217,7 @@ export class Layer {
         const dtype = getDType(options.dtype ?? "float32");
         // A frozen layer freezes all of its variables. Only float variables are trained:
         // a gradient does not exist for integers and booleans.
-        const trainable = original[STATE].trainable && Boolean(options.trainable ?? true) && dtype.kind === "float";
+        const trainable = original.trainable && Boolean(options.trainable ?? true) && dtype.kind === "float";
         // Master weights: a trained variable in a float narrower than float32 is kept and
         // updated in float32 (float64 for a packed float wider than float32), and every read
         // rounds it to its own dtype. An update smaller than the gap between two values of the
@@ -186,7 +226,7 @@ export class Layer {
         if (trainable && dtype.name !== "float32" && dtype.name !== "float64") {
             masterDType = dtype.packed ? dtype.widen : "float32";
         }
-        return building.graph.addVariable(`${original.name}/${name}`, shape, {
+        return building.graph.addVariable(`${building.prefix ?? original.name}/${name}`, shape, {
             "dtype": dtype.name,
             masterDType,
             "initializer": options.initializer ?? null,

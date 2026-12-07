@@ -1,0 +1,22 @@
+<h1 class="h4">Activation layers</h1>
+<p class="lead">
+    Layers that apply an activation: a function that bends every value, such as ReLU, which turns negative values into 0. Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/layers/labels">the labels</a>).
+</p>
+<p>
+    Most of the time you do not need them: Dense and Conv2D take an <code>activation</code> option, such as <code>"relu"</code> (<a class="link" href="#/docs/ops/activations/elementwise">the activations</a>). These layers are for an activation on its own, one with options, or one that learns.
+</p>
+
+<h2 class="h6" id="layers">The layers</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td><code>Activation</code></td><td>Applies an activation by its name, such as <code>"tanh"</code>, or a function of your own. Options: <code>activation</code> (required).</td></tr>
+            <tr><td><code>ReLU</code></td><td>ReLU with options: values from <code>threshold</code> up pass through, up to <code>maxValue</code>; values below it are multiplied by <code>negativeSlope</code>. With none of them it is plain ReLU (the <a class="link" href="#/docs/ops/activations/elementwise">relu</a> op). Options: <code>maxValue</code>, <code>negativeSlope</code> (0 by default), <code>threshold</code> (0 by default).</td></tr>
+            <tr><td><code>LeakyReLU</code></td><td>Negative values are multiplied by a small slope instead of becoming 0. Options: <code>negativeSlope</code> (0.3 by default, as in Keras).</td></tr>
+            <tr><td><code>PReLU</code></td><td>LeakyReLU whose slope is learned while the model trains: one slope per value of a sample, or shared along the axes in <code>sharedAxes</code>. Options: <code>alphaInitializer</code> (Zeros by default), <code>sharedAxes</code>.</td></tr>
+            <tr><td><code>ELU</code></td><td>Values from 0 up pass through; negative ones become <code>alpha · (e<sup>x</sup> − 1)</code>, a smooth curve down to −alpha (the <a class="link" href="#/docs/ops/activations/elementwise">elu</a> op). Options: <code>alpha</code> (1 by default).</td></tr>
+            <tr><td><code>Softmax</code></td><td>Turns scores into probabilities that add up to 1 along an axis (the <a class="link" href="#/docs/ops/activations/along-an-axis">softmax</a> op). Options: <code>axis</code> (the last by default).</td></tr>
+        </tbody>
+    </table>
+</div>

@@ -51,13 +51,19 @@
             <tr><td><code>MaxPooling2D</code>, <code>AveragePooling2D</code></td><td>The largest value, or the mean, of windows of <code>poolSize</code> that do not overlap</td></tr>
             <tr><td><code>GlobalAveragePooling2D</code>, <code>GlobalMaxPooling2D</code></td><td>One value per channel over the whole image</td></tr>
             <tr><td><code>Flatten</code></td><td>Each sample as one flat row of numbers</td></tr>
+            <tr><td><code>Reshape</code>, <code>Permute</code>, <code>RepeatVector</code></td><td>Each sample in a new shape (<code>targetShape</code>), its axes in another order (<code>dims</code>), or its vector repeated <code>n</code> times</td></tr>
+            <tr><td><code>Activation</code>, <code>ReLU</code>, <code>LeakyReLU</code>, <code>PReLU</code>, <code>ELU</code>, <code>Softmax</code></td><td>An activation as a layer of its own; PReLU learns its slopes</td></tr>
             <tr><td><code>Dropout</code></td><td>Sets a share (<code>rate</code>) of values to zero while training, from a <code>seed</code></td></tr>
+            <tr><td><code>SpatialDropout1D</code>, <code>2D</code>, <code>3D</code>, <code>GaussianNoise</code>, <code>GaussianDropout</code>, <code>AlphaDropout</code></td><td>Dropout of whole channels, and random noise, while training</td></tr>
             <tr><td><code>BatchNormalization</code>, <code>LayerNormalization</code></td><td>Normalize values: over the batch, or over each sample's features</td></tr>
+            <tr><td><code>GroupNormalization</code>, <code>RMSNormalization</code>, <code>UnitNormalization</code></td><td>Normalize groups of channels, divide by the root mean square, or make each vector's length 1</td></tr>
             <tr><td><code>Embedding</code></td><td>Integer indices (word numbers, say) to trained vectors: <code>inputDim</code>, <code>outputDim</code></td></tr>
             <tr><td><code>PositionEmbedding</code></td><td>Adds a trained vector to each position of a sequence</td></tr>
             <tr><td><code>MultiHeadAttention</code></td><td>Attention as in Keras: <code>heads</code>, <code>keyDim</code>, <code>causal</code>, <code>dropout</code>, a padding <code>mask</code></td></tr>
             <tr><td><code>PaddingMask</code></td><td>Marks where a sequence is not padding, for attention's mask</td></tr>
-            <tr><td><code>Add</code>, <code>Concatenate</code></td><td>Join the outputs of several layers</td></tr>
+            <tr><td><code>TimeDistributed</code></td><td>Applies a <code>layer</code> to every step of a sequence, with the same weights</td></tr>
+            <tr><td><code>Add</code>, <code>Subtract</code>, <code>Multiply</code>, <code>Average</code>, <code>Maximum</code>, <code>Minimum</code>, <code>Concatenate</code></td><td>Join the outputs of several layers</td></tr>
+            <tr><td><code>Dot</code></td><td>The dot product of two inputs along an axis of each (<code>axes</code>), or their cosine with <code>normalize</code></td></tr>
         </tbody>
     </table>
 </div>

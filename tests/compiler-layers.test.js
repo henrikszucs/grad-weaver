@@ -1,0 +1,95 @@
+// The layers of reshaping, merging, activation, normalization, noise and TimeDistributed in
+// whole models compiled for the CPU backend: they train exactly like the interpreter, random
+// draws included.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import gw from "../src/index.js";
+import "../src/backend/js/index.js";
+import { Random } from "../src/core/random.js";
+import { Executable } from "../src/core/runtime/executable/index.js";
+import { run } from "../src/core/runtime/interpreter.js";
+import { VariableStore } from "../src/core/runtime/variables/index.js";
+import { Tensor, VALUES } from "../src/core/tensor/index.js";
+import { buildModel, LEARNING_RATE, RANDOM_STEP } from "../src/model/build/index.js";
+import { CPU } from "./helpers.js";
+
+const L = gw.layers;
+const device = await CPU.module.createDevice({ "resource": "test-device" });
+
+// Trains the model of `inputs` and `outputs` for 12 steps of batches of 5 and 3, compiled and in
+// the interpreter, and compares every fetch and, at the end, every variable bit for bit.
+function trainsExactly(inputs, outputs, seed) {
+    const built = buildModel({ inputs, outputs, "losses": outputs.map(() => new gw.losses.MeanSquaredError()), "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }) });
+    const { graph, train } = built;
+    const random = new Random(seed, "layers");
+    const reference = new VariableStore(graph);
+    const compiled = new VariableStore(graph);
+    const executable = new Executable(graph, train, { "backend": CPU.name, device });
+    const sample = (shape) => shape.filter((dimension) => typeof dimension === "number");
+    try {
+        for (let step = 0; step < 12; step++) {
+            const batch = step % 3 === 2 ? 3 : 5;
+            const feeds = { [LEARNING_RATE]: new Tensor([0.01], [], { "dtype": "float64" }) };
+            if (graph.inputs.has(RANDOM_STEP)) {
+                feeds[RANDOM_STEP] = new Tensor([step], [], { "dtype": "uint32" });
+            }
+            [...built.inputNames, ...built.targetNames].forEach((name) => {
+                const shape = [batch, ...sample(graph.inputs.get(name).shape)];
+                feeds[name] = new Tensor(Array.from({ "length": shape.reduce((a, b) => a * b, 1) }, () => random.normal()), shape);
+            });
+            const expected = run(graph, { feeds, "fetches": train.fetches, "variables": reference, "assign": train.assigns });
+            const actual = executable.run({ feeds, "variables": compiled });
+            actual.forEach((tensor, index) => assert.deepEqual(tensor[VALUES], expected[index][VALUES], `fetch ${index} at step ${step}`));
+            [...expected, ...actual, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
+        }
+        for (const name of graph.variables.keys()) {
+            assert.deepEqual(compiled.get(name).data, reference.get(name).data, name);
+        }
+        return graph;
+    } finally {
+        executable.dispose();
+        built.release();
+    }
+}
+
+test("sequences through TimeDistributed, PReLU, the normalizations, dropout and noise train exactly like the interpreter", () => {
+    const input = new L.Input({ "shape": [4, 3] });
+    let x = new L.TimeDistributed({ "layer": new L.Dense({ "units": 6 }) }).connect(input);
+    x = new L.PReLU({ "sharedAxes": [1], "alphaInitializer": new gw.initializers.RandomUniform({ "min": 0, "max": 0.3 }) }).connect(x);
+    x = new L.SpatialDropout1D({ "rate": 0.25 }).connect(x);
+    x = new L.GroupNormalization({ "groups": 3 }).connect(x);
+    x = new L.GaussianNoise({ "stddev": 0.1 }).connect(x);
+    x = new L.Reshape({ "targetShape": [-1] }).connect(new L.Permute({ "dims": [2, 1] }).connect(x));
+    x = new L.ReLU({ "maxValue": 2, "negativeSlope": 0.1, "threshold": 0.1 }).connect(new L.Dense({ "units": 8 }).connect(x));
+    x = new L.RMSNormalization().connect(new L.GaussianDropout({ "rate": 0.2 }).connect(x));
+    x = new L.AlphaDropout({ "rate": 0.1 }).connect(new L.Dense({ "units": 6, "activation": "selu" }).connect(x));
+    const graph = trainsExactly([input], [new L.Softmax().connect(new L.Dense({ "units": 3 }).connect(x))], 21);
+    assert.ok([...graph.variables.keys()].some((name) => /^timeDistributed_\d+\/dense_\d+\/kernel$/.test(name)));
+});
+
+test("merging two inputs, the activation layers and RepeatVector train exactly like the interpreter", () => {
+    const left = new L.Input({ "shape": [5] });
+    const right = new L.Input({ "shape": [5] });
+    const a = new L.Dense({ "units": 5 }).connect(left);
+    const b = new L.Dense({ "units": 5 }).connect(right);
+    const merged = [
+        new L.Subtract().connect(a, b), new L.Multiply().connect(a, b, a), new L.Average().connect(a, b),
+        new L.Maximum().connect(a, b), new L.Minimum().connect(a, b, right),
+        new L.Dot({ "axes": 1 }).connect(a, b), new L.Dot({ "axes": -1, "normalize": true }).connect(a, right)
+    ];
+    let x = new L.LeakyReLU().connect(new L.Concatenate().connect(...merged));
+    x = new L.UnitNormalization().connect(new L.ELU({ "alpha": 0.5 }).connect(new L.Dense({ "units": 4 }).connect(x)));
+    x = new L.Flatten().connect(new L.RepeatVector({ "n": 2 }).connect(x));
+    // A product of matrices per sample: [2, 4] by [4, 3].
+    const matrix = new L.Reshape({ "targetShape": [4, 3] }).connect(new L.Dense({ "units": 12 }).connect(right));
+    const product = new L.Dot({ "axes": [2, 1] }).connect(new L.Reshape({ "targetShape": [2, 4] }).connect(x), matrix);
+    trainsExactly([left, right], [new L.Activation({ "activation": "tanh" }).connect(new L.Flatten().connect(product))], 22);
+});
+
+test("TimeDistributed of a Conv2D over frames trains exactly like the interpreter", () => {
+    const video = new L.Input({ "shape": [3, 5, 5, 2] });
+    const frames = new L.TimeDistributed({ "layer": new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }) }).connect(video);
+    const pooled = new L.TimeDistributed({ "layer": new L.GlobalAveragePooling2D() }).connect(new L.TimeDistributed({ "layer": new L.SpatialDropout2D({ "rate": 0.25 }) }).connect(frames));
+    trainsExactly([video], [new L.TimeDistributed({ "layer": new L.Dense({ "units": 2 }) }).connect(pooled)], 23);
+});

@@ -1,6 +1,7 @@
 // WebGL cases: models that train on "webgl2" and "webgl" as on the CPU, within float32 precision
-// (the README model, and a convolutional network with dropout and normalization, whose random
-// numbers and integer work run on the host); what "auto" takes; and removing the resource.
+// (the README model, a convolutional network with dropout and normalization, whose random
+// numbers and integer work run on the host, and sequences through TimeDistributed, the
+// normalizations and noise); what "auto" takes; and removing the resource.
 
 import gw from "../../src/index.js";
 import { probeContext } from "../../src/backend/webgl/context.js";
@@ -101,6 +102,33 @@ add("a convolutional network with dropout and normalization trains as on the CPU
     for (const op of ["conv2d", "conv2dTranspose", "conv2dKernelGradient", "reduceMax"]) {
         check(kernels.has(`${backend}.${op}.direct`), `${op} runs on the GPU: ${[...kernels].join(", ")}`);
     }
+});
+
+add("sequences through TimeDistributed, the normalizations and noise train as on the CPU", async ({ backend }) => {
+    const random = new Random(14, "sequences");
+    const samples = Array.from({ "length": 48 }, () => {
+        const x = Array.from({ "length": 12 }, () => random.normal());
+        return { x, "y": x[0] + x[5] > 0 ? [1, 0] : [0, 1] };
+    });
+    const layers = () => {
+        const L = gw.layers;
+        const he = (seed) => new gw.initializers.HeNormal({ seed });
+        const input = new L.Input({ "shape": [3, 4] });
+        let x = new L.TimeDistributed({ "layer": new L.Dense({ "units": 6, "kernelInitializer": he(1) }) }).connect(input);
+        x = new L.SpatialDropout1D({ "rate": 0.25 }).connect(new L.PReLU({ "sharedAxes": [1] }).connect(x));
+        x = new L.GaussianNoise({ "stddev": 0.1 }).connect(new L.GroupNormalization({ "groups": 3 }).connect(x));
+        x = new L.Reshape({ "targetShape": [-1] }).connect(new L.Permute({ "dims": [2, 1] }).connect(x));
+        x = new L.RMSNormalization().connect(new L.ReLU({ "negativeSlope": 0.1, "threshold": 0.1 }).connect(new L.Dense({ "units": 4, "kernelInitializer": he(2) }).connect(x)));
+        x = new L.Dot({ "axes": 1, "normalize": true }).connect(x, new L.Maximum().connect(x, new L.ELU().connect(x)));
+        x = new L.AlphaDropout({ "rate": 0.1 }).connect(new L.GaussianDropout({ "rate": 0.2 }).connect(new L.Dense({ "units": 6, "activation": "selu", "kernelInitializer": he(3) }).connect(x)));
+        return { input, "output": new L.Dense({ "units": 2, "kernelInitializer": he(4) }).connect(new L.UnitNormalization().connect(x)) };
+    };
+    const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [3, 4], "loss": () => new gw.losses.SoftmaxCrossEntropy(), "epochs": 3, "batch": 12 }, 1e-3);
+    // Of the layers' work, only the random numbers are drawn on the host (the loss, the optimizer
+    // and the model's batch size, outside any layer, keep small values in float64 there too).
+    const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
+    const hosted = plan.nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel) && node.op !== "randomUniform");
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
 });
 
 add("\"auto\" passes over a software renderer, and the backend runs there when it is named", async ({ backend }) => {

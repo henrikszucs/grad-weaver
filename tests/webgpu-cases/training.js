@@ -1,4 +1,5 @@
 // GPU cases: models that train on the GPU as on the CPU (convolutional networks, classifiers,
+// the reshaping, merging, activation, normalization and noise layers and TimeDistributed,
 // Transformers, the README model, layers of narrow dtypes and the diagnostics of what of them
 // runs widened or on the host), saving and loading them, and how training uses the GPU: loading
 // the next batch while a step runs, steps that follow each other, and removing the resource
@@ -204,6 +205,63 @@ add("dropout, normalization, an embedding and a concatenation train on the GPU a
     for (const name of ["webgpu.randomUniform.philox", "webgpu.gather.rows", "webgpu.scatterAdd.direct", "webgpu.concat.copy", "webgpu.slice.copy"]) {
         check(kernels.has(name), `${name} runs on the GPU`);
     }
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
+// Sequences through TimeDistributed, the activation layers, the normalizations, dropout of whole
+// channels and noise, then merged with a second input; the random draws are the same on both.
+add("the reshaping, merging, activation, normalization and noise layers train on the GPU as on the CPU", async () => {
+    const random = new Random(14, "sequences");
+    const samples = Array.from({ "length": 48 }, () => {
+        const steps = Array.from({ "length": 12 }, () => random.normal());
+        const extra = Array.from({ "length": 4 }, () => random.normal());
+        return { steps, extra, "label": steps[0] + steps[5] + extra[0] > 0 ? [1, 0] : [0, 1] };
+    });
+    const train = async (resource) => {
+        const L = gw.layers;
+        const he = (seed) => new gw.initializers.HeNormal({ seed });
+        const steps = new L.Input({ "shape": [3, 4] });
+        const extra = new L.Input({ "shape": [4] });
+        let x = new L.TimeDistributed({ "layer": new L.Dense({ "units": 6, "kernelInitializer": he(1) }) }).connect(steps);
+        x = new L.SpatialDropout1D({ "rate": 0.25 }).connect(new L.PReLU({ "sharedAxes": [1] }).connect(x));
+        x = new L.GaussianNoise({ "stddev": 0.1 }).connect(new L.GroupNormalization({ "groups": 3 }).connect(x));
+        x = new L.Reshape({ "targetShape": [-1] }).connect(new L.Permute({ "dims": [2, 1] }).connect(x));
+        x = new L.RMSNormalization().connect(new L.ReLU({ "negativeSlope": 0.1, "threshold": 0.1 }).connect(new L.Dense({ "units": 4, "kernelInitializer": he(2) }).connect(x)));
+        const other = new L.ELU().connect(new L.Dense({ "units": 4, "kernelInitializer": he(3) }).connect(extra));
+        const merged = new L.Concatenate().connect(
+            new L.Subtract().connect(x, other), new L.Multiply().connect(x, other), new L.Average().connect(x, other),
+            new L.Maximum().connect(x, other), new L.Minimum().connect(x, other), new L.Dot({ "axes": 1, "normalize": true }).connect(x, other)
+        );
+        let y = new L.UnitNormalization().connect(new L.GaussianDropout({ "rate": 0.2 }).connect(new L.LeakyReLU().connect(merged)));
+        y = new L.AlphaDropout({ "rate": 0.1 }).connect(new L.Dense({ "units": 6, "activation": "selu", "kernelInitializer": he(4) }).connect(y));
+        const scores = new L.Dense({ "units": 2, "kernelInitializer": he(5) }).connect(new L.Flatten().connect(new L.RepeatVector({ "n": 2 }).connect(y)));
+        const model = await gw.model.create({
+            "inputs": [steps, extra],
+            "outputs": [new L.Activation({ "activation": "linear" }).connect(scores)],
+            "losses": [new gw.losses.SoftmaxCrossEntropy()],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async (sample) => ({ "x": [new Tensor(sample.steps, [3, 4]), new Tensor(sample.extra, [4])], "y": new Tensor(sample.label, [2]) }), { "batch": 12 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 3 });
+        return { model, history };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-3, `loss of epoch ${index}`);
+    });
+    // The layers run on the GPU (the loss, the optimizer and the model's batch size, outside any
+    // layer, keep small values in float64, on the host).
+    const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
+    const hosted = trained.model.plan().nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel));
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
     await reference.model.dispose();
     await trained.model.dispose();
     await gw.backend.removeResource(cpu);
