@@ -1,0 +1,362 @@
+# Plan: The missing ops and layers
+
+**Status:** proposed (2026-12-07). The decisions below are proposals until confirmed.
+**Date:** 2026-12-07
+**Related:** milestones 2 and 7 of [the core plan](2026-11-27-core-architecture.md#milestones), whose ops and layers this extends, and whose scope already says that recurrent layers are unrolled over sequences of a fixed length; `src/layers/pooling.js`, whose error says that windows that overlap or leave a rest are planned; [resizing in fromPixels()](done/2026-12-03-resizing-pixels.md), whose geometry `resize` shares.
+
+## Goal
+
+Build the Keras models that GradWeaver cannot build today:
+
+- convolutions in one, two and three dimensions, dilated, grouped, depthwise and separable, and their transposes;
+- pooling with any window, stride and padding, in one to three dimensions;
+- scaling images down and up (downsampling and upsampling) with the classic filters: nearest, bilinear, bicubic, Lanczos and area, with antialiasing when shrinking;
+- the layers Keras has for reshaping, merging, activation, normalization and regularization;
+- recurrent layers;
+- the element-wise ops, reductions and index ops that these need and that models ask for.
+
+Every new op follows the rules every op follows: it runs on every backend (bit for bit the interpreter's on the CPU, within float32 precision on a GPU), it has a gradient, it is saved and loaded, and it exports to PyTorch.
+
+## What exists
+
+- **53 ops** (`listOps()`, with their kernels from `listKernels()`):
+  - 16 element-wise: add, sub, mul, div, greater, maximum, minimum, neg, abs, relu, sqrt, exp, log, tanh, cast, select;
+  - three reductions: sum, mean, max;
+  - shape ops: reshape, transpose, broadcastTo, concat, slice;
+  - matmul, and the conv2d family: conv2d, conv2dTranspose, conv2dKernelGradient;
+  - gather and scatterAdd, randomUniform, quantize;
+  - composite ops: softmax, logSoftmax, sigmoid, the normalizations, attention, dense, conv2dBias and others.
+- **The layers:** Input, Dense, Conv2D, MaxPooling2D, AveragePooling2D, GlobalMaxPooling2D, GlobalAveragePooling2D, BatchNormalization, LayerNormalization, Dropout, Embedding, PositionEmbedding, MultiHeadAttention, PaddingMask, Add, Concatenate, Flatten.
+- **The activations by name:** linear, relu, sigmoid, softmax, tanh, gelu (the tanh approximation), silu and leakyRelu.
+- **Convolution** is two-dimensional and channels last: images are [batch, height, width, channels], kernels [height, width, in, out]. It takes strides and "valid" or "same" padding; there is no dilation, no groups and no explicit padding. Every backend's kernels take the padding from `convolutionPadding()` (`src/ops/definitions/conv.js`). They skip the taps outside the image rather than adding zeros, since zero times an infinite weight would be NaN.
+- **Pooling** reshapes the image so that each window gets axes of its own, then reduces those axes. So it takes only windows that do not overlap, in an image whose size they divide.
+- **`gather`** picks rows of a table, a tensor without the batch dimension, such as an Embedding's vectors. No op picks along an axis of an activation.
+- **The GPU backends have a kernel for nearly every primitive op**: they lack the structural ones (input, read, reshape and the like), and `"webgl"` lacks randomUniform. They lower composite ops. A new primitive op without a GPU kernel would make a model on a GPU fail to compile (`kernel-missing`), unless `compile.fallback` names a `"js"` resource.
+
+## What is missing
+
+Compared with Keras 3's layers (its API index, read for this plan) and PyTorch's `torch.nn`:
+
+| Family | Missing |
+| --- | --- |
+| Convolution | Conv1D, Conv3D, Conv1DTranspose, Conv2DTranspose, Conv3DTranspose, DepthwiseConv1D, DepthwiseConv2D, SeparableConv1D, SeparableConv2D; dilation, groups, and explicit or causal padding for all of them |
+| Pooling | windows with strides and padding; MaxPooling1D/3D, AveragePooling1D/3D, GlobalMaxPooling1D/3D, GlobalAveragePooling1D/3D; adaptive pooling |
+| Resampling | scaling with bilinear, bicubic, Lanczos and area filters, in 1-D to 3-D, up and down, to a size or by a factor (Keras's Resizing scales 2-D images to a size, and its UpSampling1D/2D/3D enlarge by whole factors); space to depth and back (PyTorch's PixelUnshuffle and PixelShuffle); Cropping1D/2D/3D; ZeroPadding1D/2D/3D, and PyTorch's reflection, replication and circular padding |
+| Reshaping | Reshape, Permute, RepeatVector |
+| Merging | Subtract, Multiply, Average, Maximum, Minimum, Dot |
+| Activation | the layers Activation, ReLU, LeakyReLU, PReLU, ELU and Softmax; the activations elu, selu, softplus, softsign, hard sigmoid, hard SiLU, mish and exact GELU |
+| Normalization | GroupNormalization, RMSNormalization, UnitNormalization |
+| Regularization | SpatialDropout1D/2D/3D, GaussianNoise, GaussianDropout, AlphaDropout |
+| Recurrent | SimpleRNN, LSTM, GRU, Bidirectional, TimeDistributed; ConvLSTM1D/2D/3D |
+| Attention | Attention, AdditiveAttention, GroupQueryAttention |
+| Element-wise ops | pow, sin, cos, floor, ceil, round, trunc, sign, mod, erf, log1p, expm1, equal, less, lessEqual, greaterEqual, notEqual, logical and, or, not and xor, isNaN, isFinite, clip, square, reciprocal, rsqrt |
+| Reductions and scans | reduceMin, argMax, argMin, logSumExp, any, all, cumulative sum; reduceProd, cumulative product, topK, sort |
+| Shape and index ops | picking along an axis, pad, flip, tile, repeat, stack, split, roll, oneHot |
+| Random numbers | normally distributed ones |
+
+**Not in this plan.** Each of these is for a plan of its own:
+
+- optimizers (SGD, RMSprop, learning-rate schedules);
+- losses (MAE, Huber, KL divergence);
+- initializers other than Orthogonal;
+- channels-first layouts (Keras's `data_format`);
+- layers that would put code in a file (Lambda; a model file never holds code);
+- layers that add losses (ActivityRegularization).
+
+## Design
+
+### Composite first
+
+A new op is a composite op wherever an exact decomposition into existing ops exists. Such an op:
+
+- runs on every backend as soon as it is defined, since each backend lowers it;
+- is differentiated through its decomposition by autodiff;
+- exports through its decomposition, or as one PyTorch call where `OPS` maps it;
+- can get a kernel of its own later, where a measurement shows that it pays. That kernel does its decomposition's arithmetic (bit for bit on the CPU, as attention's kernels do).
+
+The new primitives are only those that no decomposition can make:
+
+| Primitive | Why | Kernels it needs |
+| --- | --- | --- |
+| the element-wise ops below | functions the current ops cannot make | a reference kernel, and an entry in each emitter's `EXPRESSION` table (js, WGSL, GLSL), which makes them fuse and run on every GPU |
+| `indexSelect`, `indexAdd` | picking along any axis of an activation, and its gradient | a reference kernel, and a shader on WebGPU and on WebGL |
+| `resample` | scaling along one axis with a filter, in one pass: picking each tap separately would copy the input once per tap (Lanczos takes 6 to 10, more when shrinking with antialiasing) | a reference kernel and a faster `"js"` one, and a shader on each GPU |
+| `argMax` | an index, which no reduction gives | a reference kernel and a faster `"js"` one, and a shader on each GPU |
+| `cumulativeSum` | a scan | a reference kernel, and a shader on each GPU |
+
+The conv2d family gains attributes rather than new ops ([below](#convolution)).
+
+### Element-wise ops
+
+The primitives:
+
+| Op | Definition | Gradient | On a GPU |
+| --- | --- | --- | --- |
+| `pow(x, y)` | x^y, with `Math.pow` | y · x^(y−1) for x; log(x) · x^y for y | a GPU's pow is exp2(y · log2(x)), undefined for x < 0: the shaders handle a negative base with an integer exponent, and 0 |
+| `sin`, `cos` | `Math.sin`, `Math.cos` (the engine's, as `Math.exp` is) | cos, −sin | GPUs lose accuracy far from 0, so the shaders reduce the argument first |
+| `floor`, `ceil`, `round`, `sign` | `round` takes the nearest integer, ties to even, as PyTorch, NumPy and WGSL do. `Math.round` rounds ties up, so the reference rounds itself | 0 | GLSL ES 1.0 has no `round` |
+| `mod(x, y)` | floored: the result has the sign of y, as PyTorch's `remainder`, TensorFlow's `floormod` and Python's `%`; not JavaScript's `%` | 1 for x; −floor(x / y) for y | |
+| `erf` | JavaScript has no `Math.erf`, so the reference writes out fdlibm's double-precision approximation, which C libraries use | 2/√π · exp(−x²) | the same formula, in float32 |
+| `log1p`, `expm1` | `Math.log1p`, `Math.expm1` | 1 / (1 + x); exp(x) | WGSL and GLSL have neither, so the shaders use compensated formulas (log(u) · x / (u − 1), with u = 1 + x) |
+| `equal`, `logicalAnd`, `logicalOr`, `logicalNot` | bools | none | |
+| `isNaN`, `isFinite` | bools | none | from the bits (a bitcast), since shader compilers may assume there is no NaN |
+
+Composite ops over them:
+
+- `less` is greater with its inputs swapped;
+- `lessEqual` and `greaterEqual` are greater or equal, so false for NaN;
+- `notEqual`, `logicalXor`, `trunc`, `square`, `reciprocal`, `rsqrt`, `clip`;
+- `softplus`, as max(x, 0) + log1p(exp(−|x|)), which does not overflow;
+- `softsign`, `elu`, `selu`, `hardSigmoid`, `hardSilu`, `mish`, `logSigmoid`.
+
+The new activation names: "elu", "selu", "softplus", "softsign", "hardSigmoid", "hardSilu", "mish", "exp", and "geluExact" (x Φ(x), with erf; [decision 8](#decisions)).
+
+### Picking along an axis: `indexSelect` and `indexAdd`
+
+**`indexSelect(x, indices, axis)`.** x is any tensor, and `indices` holds 1-D integers. The result is x with `indices.length` slices along `axis`: slice i is slice `indices[i]` of x, or zeros where the index names no slice (as `gather` does). The axis must not be the batch dimension.
+
+**`indexAdd(values, indices, axis, size)`.** The result has `size` slices along the axis. Each is the sum of the slices of `values` whose index names it, added in the order of the indices.
+
+Each op is the other's gradient, so gradients of any order stay between the two (as with gather and scatterAdd).
+
+The indices are a tensor, usually a constant that a composite op makes from shapes. So the GPU kernels read them from a buffer, as `gather`'s do, and a model can also pick with indices it computes.
+
+The composite ops built on them:
+
+- `flip(x, axes)`, and `roll(x, shift, axis)`;
+- `pad(x, pads, mode, value)`, with PyTorch's padding modes:
+  - "constant": an index of −1 gives zeros, and another value comes through `select`;
+  - "reflect", "replicate", "circular";
+- the windows of pooling, the depth taps of 3-D convolution, and nearest-neighbour scaling (below).
+
+Slices could make each of these too, but with one slice per index: hundreds of ops for the rows of one image.
+
+### Reductions and scans
+
+- **`argMax(x, axis, keepDims)`** returns int32: the first index of the largest value. NaN counts as the largest (the first NaN wins), as in `reduceMax`. Values compare as numbers, so −0 and +0 tie and the first one wins. It has no gradient. Primitive.
+- **`argMin(x)`** is `argMax(neg(x))`, exactly: neg turns the smallest value into the largest, NaN stays NaN, and ties stay ties.
+- **`reduceMin(x)`** is `neg(reduceMax(neg(x)))`, which is exact for NaN and for ±0: of +0 and −0, max(−x) is +0, and its negation is −0, the smaller of the two.
+- **`logSumExp`, `reduceAny` and `reduceAll`** are composite. `logSumExp` is the largest value plus the log of the sum of exp(x − largest). `reduceAny` and `reduceAll` take bools: a cast, then reduceMax or reduceMin.
+- **`cumulativeSum(x, axis, exclusive, reverse)`.** Each element's sum is taken in doubles, in order, and rounded once, as in `reduceSum`. Its gradient is the cumulative sum of the gradient, taken the other way. On a GPU, an invocation walks each row in float32. Primitive.
+- **`randomNormal(shape, seed, stream)`** uses Box–Muller on `randomUniform`'s numbers (log, sqrt, cos), so it is repeatable from a seed on every backend. Composite.
+
+Not in this plan: reduceProd, cumulativeProd, topK and sort ([open question 3](#open-questions)).
+
+### Convolution
+
+Each kind, by its Keras name, and what it is made of:
+
+| Layer | Made of |
+| --- | --- |
+| Conv2D, with `dilationRate` and `groups` | conv2d with the new attributes |
+| Conv1D | conv2d on an image of height 1 |
+| Conv3D | `conv3d`, a composite op over conv2d |
+| DepthwiseConv1D, DepthwiseConv2D | conv2d with as many groups as channels |
+| SeparableConv1D, SeparableConv2D | a depthwise conv2d, then a 1 × 1 conv2d (pointwise) |
+| Conv1DTranspose, Conv2DTranspose | conv2dTranspose |
+| Conv3DTranspose | `conv3dTranspose`, a composite op over conv2dTranspose |
+
+**The conv2d family gets three attributes** ([decision 2](#decisions)), in the same op version. Their defaults keep what a saved graph means: a graph saved before them loads unchanged, since `resolveAttributes()` gives a missing attribute its default.
+
+- **`pads`** is [top, bottom, left, right], or null (the default), in which case `padding` decides as now. Taps in the padding are skipped, as now.
+  - It gives Conv1D's "causal" padding (all of it before), PyTorch's numbers, and Conv2DTranspose's `outputPadding`.
+  - Every kernel takes its padding from `convolutionPadding()`, so the change is there and in the shape rules.
+- **`dilations`** is [down, across], default [1, 1]. Tap (a, b) reads position out · stride − before + a · dilation.
+  - This changes the index arithmetic of every kernel, and which taps are inside the image. The kernels: the `"js"` reference, rows, conv-blocks and kernel-gradient kernels; `"wasm"`'s convolution text (or its kernels decline dilation, and leave dilated convolutions to the `"js"` ones); WebGPU's direct, tiled and split shaders; WebGL's.
+  - Strides above 1 together with a dilation above 1 are refused, as Keras refuses them.
+- **`groups`** defaults to 1. The kernel is [height, width, in / groups, out], out is a multiple of groups, and each result channel sums over its own group's input channels only.
+  - The reference kernels and the direct GPU shaders take any number of groups.
+  - The blocked, tiled, split and SIMD kernels decline more than one group (`supports()`), until step 5 has measured depthwise convolutions and given them a path of their own where it pays.
+
+PyTorch's conv2d takes all three (asymmetric pads through `F.pad`), so the export stays one call.
+
+**Conv1D** is conv2d on [batch, 1, steps, channels], with its kernel [size, in, out] reshaped to [1, size, in, out]. That is exact, and runs on every backend's tuned kernels. Its padding can also be "causal": (size − 1) · dilation before, none after.
+
+**Depthwise** is conv2d with groups = channels and a kernel [height, width, 1, channels · depthMultiplier]. The layer keeps its variable in Keras's shape, [height, width, channels, depthMultiplier], which holds the same numbers in the same order.
+
+**Separable** is a depthwise convolution, then a pointwise 1 × 1 conv2d, then the bias: a layer, with no op of its own.
+
+**Transposed:** Conv2DTranspose works out the size of its result as Keras does (from the padding, strides, dilation and `outputPadding`), and calls conv2dTranspose with explicit pads. Conv1DTranspose works through an image of height 1.
+
+**3-D: `conv3d` and `conv3dTranspose` are composite ops** ([decision 3](#decisions)). x is [batch, depth, height, width, channels], and the kernel [depth, height, width, in, out]. For each depth tap t, in order:
+
+1. The result depths whose input depth for t is inside the volume form a range.
+2. `indexSelect` takes those input depths.
+3. A reshape puts them into the batch: [batch · depths, height, width, channels], which the batch dimension allows.
+4. conv2d computes them with the tap's slice of the kernel.
+5. `indexSelect`, with −1 elsewhere, puts them at their result depths.
+
+The taps' results are added in order. So taps outside the volume are skipped along the depth, as conv2d skips them across, and each tap's sum is rounded before the next one is added: that is the op's definition.
+
+- `conv3dTranspose` is the same steps, transposed (conv2dTranspose, `indexAdd`).
+- Strides, padding, dilation and groups along the depth come with it.
+- The gradients come through the decomposition. The export is one `F.conv3d`.
+
+**Why not a primitive conv3d:** it would need three new ops (it and its two gradients), with kernels on every backend, for a layer that is used less. The decomposition reuses the tuned 2-D kernels, the GPUs' tiled products among them. It costs one conv2d per depth tap, and a copy of the input's depths per tap. A direct kernel can come later if a measurement asks for it, and would round each depth tap's sum as the decomposition does.
+
+### Pooling
+
+`maxPool(x, window, strides, padding)` and `avgPool(...)` are composite ops for one, two or three spatial axes, on [batch, ..., channels]. Strides default to the window, as in Keras.
+
+- Per spatial axis, `indexSelect` picks each window's positions: out × window indices, reshaped to [out, window]. Then reduceMax or reduceMean reduces the window axes.
+- Where windows tile the axis (strides equal to the window, "valid" padding, and a size that they divide), the decomposition is today's reshape, so today's results do not change.
+- With "valid" padding and a rest, a slice drops the rest first.
+- With "same" padding, a position outside the image never counts:
+  - max pooling selects −∞ there;
+  - average pooling divides each window's sum by the number of its positions inside the image, as TensorFlow and Keras do (PyTorch's default counts the padding).
+- The gradients come through the decomposition: reduceMaxGrad, where ties share, and `indexAdd`.
+
+The layers:
+
+- MaxPooling1D/2D/3D and AveragePooling1D/2D/3D, with `poolSize`, `strides` and `padding`;
+- GlobalMaxPooling1D/3D and GlobalAveragePooling1D/3D: reductions, with Keras's `keepDims`.
+
+### Resampling: scaling images down and up
+
+Scaling an image is the classic resampling: each result pixel is a weighted sum of the input pixels near the place it maps to, with the weights given by a filter. Downsampling and upsampling are the same operation with a scale above or below 1, so one op serves both, and the layers are built on it.
+
+**The filters** (the `method`):
+
+| Method | Filter | Taps per axis, without antialiasing |
+| --- | --- | ---: |
+| "nearest" | the pixel whose centre is nearest, as PyTorch's "nearest-exact" and TensorFlow 2's nearest; a copy, with no arithmetic | 1 |
+| "linear" | a triangle: bilinear in 2-D, trilinear in 3-D | 2 |
+| "cubic" | Keys's cubic convolution with a = −0.5: bicubic in 2-D | 4 |
+| "lanczos3", "lanczos5" | sinc windowed by sinc, over 3 or 5 lobes | 6, 10 |
+| "area" | a box: each input pixel weighted by how much of it the result pixel covers | 1 to ⌈scale⌉ + 1 |
+
+The 2-D names "bilinear" and "bicubic" (Keras's and TensorFlow's) are accepted for "linear" and "cubic".
+
+**The geometry** follows TensorFlow 2's `resize`, which is what Keras's Resizing computes ([decision 5](#decisions)):
+
+- **Half-pixel centres.** Result pixel i maps to (i + 0.5) · in / out − 0.5, in input pixels. This is PyTorch's `align_corners=False`, and the geometry of `fromPixels()`'s bilinear scaling, which `core/tensor/resize.js` holds and this extends.
+- **`antialias`**, when shrinking, widens the filter by the scale in / out, so that every input pixel counts. PIL always does this, and TensorFlow and PyTorch do it with `antialias=True`. Without it, shrinking by more than the filter's width skips pixels and aliases.
+- **At the borders,** nearest, linear and cubic without antialiasing repeat the edge pixel: the index is clamped, as in TensorFlow and PyTorch. Lanczos, area and every antialiased filter use only the taps inside the image, and scale their weights to sum to 1, as TensorFlow's `scale_and_translate` and PIL do.
+
+**`resample(x, axis, size, method, antialias, transposed)`** is a primitive: x scaled along one axis to `size`.
+
+- **Its attributes are the geometry, not tables.** Every kernel builds the taps (their indices and weights) with one shared function, on the host, in doubles, and rounds the weights to the dtype once. So every backend multiplies by the same numbers. A GPU gets the table in a buffer, rather than evaluating sin for Lanczos in float32.
+- **Arithmetic.** Each result element is the sum of its taps, weight times pixel, taken in doubles from +0 in tap order and rounded once, like an element of a product. "nearest" copies instead.
+- **`transposed` is its gradient.** It uses the same tables inverted: each input position gets the sum of the gradients of the result positions it fed, times their weights, in order. The gradient of the transposed op is the op again, so gradients of any order stay within one op.
+- **Locality.** A pixel's NaN or infinity reaches only the results whose taps cover it.
+- **Kernels:** the reference kernel; a `"js"` kernel that walks rows, on threads as the reductions do; on WebGPU and WebGL, an invocation per result element that loops over its taps.
+- **The export to PyTorch** is a helper that applies the same tables (`index_select`, the weights, a sum). `F.interpolate` alone would compute other numbers for bicubic (PyTorch's uses a = −0.75), and has no Lanczos.
+
+**`resize(x, size, method, antialias)`** is a composite op: `resample` along each spatial axis in turn, for one to three axes, on [batch, ..., channels]. It is separable, as every implementation of these filters is, and the result is rounded to the dtype between the axes.
+
+**The layers:**
+
+- **Resize** is the layer for scaling with these filters, up or down ([decision 11](#decisions)). Its options:
+  - either `size`, the result's size per spatial axis, or `scale`, a factor per axis (any positive number; the result's size is floor(size · scale), at least 1);
+  - `method`, "linear" by default;
+  - `antialias`, default true, which matters only when shrinking.
+
+  It works on 1-D, 2-D and 3-D inputs, according to the input's rank ([batch, steps, channels], [batch, height, width, channels] or [batch, depth, height, width, channels]).
+
+  It takes the place of Keras's Resizing, which scales only 2-D images and only to a size, and of Keras's UpSampling1D/2D/3D, which are Resize by whole factors. With "nearest" and a whole scale, Resize repeats each pixel with a reshape and a broadcastTo instead of `resample`: the same values, exact and cheap.
+- **SpaceToDepth and DepthToSpace** (`blockSize`) use `spaceToDepth` and `depthToSpace`, composite ops made of a reshape and a transpose. SpaceToDepth shrinks while keeping every pixel, and DepthToSpace reverses it. They use TensorFlow's channel order, which fits channels last; PyTorch's `pixel_shuffle` orders an NCHW tensor's channels differently, so the export permutes them.
+- **Cropping1D/2D/3D** are slices, and **ZeroPadding1D/2D/3D** use `pad`.
+
+Strided convolutions and pooling shrink images too, with learnt or fixed windows. Blur pooling (a fixed low-pass filter, then a stride) is Resize with antialiasing.
+
+### Other layers
+
+| Layer | Made of |
+| --- | --- |
+| Reshape, Permute, RepeatVector | reshape, transpose, broadcastTo |
+| Subtract, Multiply, Average, Maximum, Minimum, Dot | sub; mul; add and div; maximum; minimum; matmul (Dot's `normalize` divides by the norms) |
+| Activation; ReLU (`maxValue`, `negativeSlope`, `threshold`); LeakyReLU, PReLU, ELU, Softmax | activations and element-wise ops. PReLU's slopes are a variable, per channel or shared along `sharedAxes` |
+| GroupNormalization | a reshape of the channels into [groups, channels / groups], then `normalize` over the spatial axes and the group's channels |
+| RMSNormalization | x · rsqrt(mean(x²) + ε) · scale |
+| UnitNormalization | x divided by its L2 norm along the axis |
+| SpatialDropout1D/2D/3D | Dropout with one random number per sample and channel, broadcast |
+| GaussianNoise, GaussianDropout, AlphaDropout | `randomNormal` and `randomUniform`, while training only, as Dropout |
+| TimeDistributed | the inner layer on [batch · steps, ...]: a reshape merges the steps into the batch |
+
+TimeDistributed and Bidirectional hold a layer inside a layer. The model file, `model.plan()` and the module names of the PyTorch export must all describe that; step 9 checks what `layer.js` and the file format allow. New layer types and ops change neither `GRAPH_FORMAT` nor `MODEL_FORMAT`: they add to what a file can hold, without changing what existing data means.
+
+### Recurrent layers
+
+SimpleRNN, LSTM and GRU take Keras's options: `units`, `activation`, `recurrentActivation`, `useBias`, `returnSequences`, `returnState`, `goBackwards`, `unitForgetBias`, and for GRU `resetAfter`, which Keras turns on by default. Bidirectional takes `mergeMode`.
+
+They are unrolled when the graph is built, as the core plan's scope says ([decision 9](#decisions)). The number of steps is known then, so each step's cell becomes ops in the graph.
+
+- **The input's share of every gate**, for all steps at once, is one matmul: [batch · steps, in] × [in, gates · units]. Each element sums the same terms in the same order as a step's own product would. Each step then adds the previous state times the recurrent kernel, and applies the gates.
+- **Masks:** a PaddingMask's mask keeps the state through masked steps (`select`), as in Keras.
+- **Gate order** is Keras's: i, f, c, o for LSTM, and z, r, h for GRU. The tests compare with PyTorch's `nn.LSTM` and `nn.GRU`, whose orders are i, f, g, o and r, z, n, given the same weights.
+- **Initial weights:** the recurrent kernels start Orthogonal, Keras's default. That is a new initializer, computed on the host from the seed (QR of normally distributed numbers).
+- **Graph size:** the graph grows with the steps, by about fifteen ops a step for an LSTM, which is fine for hundreds of steps. A model of thousands of steps would want a fused op with kernels, as attention has ([open question 4](#open-questions)). Until then, a diagnostic says so.
+
+### Attention variants
+
+- **Attention** (dot-product, Luong's) and **AdditiveAttention** (Bahdanau's) are layers over existing ops.
+- **GroupQueryAttention** is MultiHeadAttention whose key and value heads repeat (broadcastTo and reshape) to match the query's heads. That keeps the attention op and its kernels.
+
+## Steps
+
+Steps 1 to 3 are the ops the rest use. Steps 4 to 11 are each a family of layers, and can come in any order after them. Each step lands with its own declarations (`src/types/`), `docs/architecture/api.md`, the website's documentation, its PyTorch export entries, and its tests.
+
+1. **Element-wise ops:** the primitives and composite ops above, with their reference kernels, the three emitters' entries, their gradients and PyTorch's ops (`torch.sin`, `torch.erf`, `torch.remainder` and the rest); the new activation names.
+2. **Picking and shapes:** `indexSelect` and `indexAdd` on every backend; `flip`, `roll`, `pad`, `tile`, `repeat`, `stack`, `split`, `oneHot`.
+3. **Reductions, scans and random numbers:** `argMax` on every backend; `argMin`, `reduceMin`, `logSumExp`, `reduceAny`, `reduceAll`; `cumulativeSum` on every backend; `randomNormal`.
+4. **Convolution attributes:** `pads`, `dilations` and `groups` on conv2d, conv2dTranspose and conv2dKernelGradient (shape rules, `convolutionPadding()`, every backend's kernels, the export); Conv2D's `dilationRate` and `groups`.
+5. **Convolution layers in 1-D and 2-D:** Conv1D (with "causal"), Conv1DTranspose, Conv2DTranspose, DepthwiseConv1D, DepthwiseConv2D, SeparableConv1D, SeparableConv2D. Measure depthwise convolutions on each backend at a MobileNet layer's size, and give them a fast path where the direct kernels are too slow.
+6. **3-D:** `conv3d` and `conv3dTranspose`; the Conv3D and Conv3DTranspose layers, measured against a direct loop; Conv3D in an example (`examples/video/motion/`, whose clips are volumes of frames).
+7. **Pooling:** `maxPool` and `avgPool`; the pooling layers in 1-D, 2-D and 3-D, with strides and padding; the global ones in 1-D and 3-D.
+8. **Resampling:** `resample` on every backend, with its shared tables (every filter, antialiasing, the borders, the transpose); `resize`, `spaceToDepth` and `depthToSpace`; the layers Resize, SpaceToDepth, DepthToSpace, Cropping1D/2D/3D and ZeroPadding1D/2D/3D. Measure scaling a 1024 × 1024 image to half its size and to double, with each filter, on each backend.
+9. **Other layers:** the reshaping, merging, activation, normalization and regularization layers, and TimeDistributed.
+10. **Recurrent layers:** SimpleRNN, LSTM, GRU, Bidirectional, and the Orthogonal initializer; an LSTM next to the Transformer in `examples/nlp/shakespeare/`.
+11. **Attention variants:** Attention, AdditiveAttention, GroupQueryAttention.
+12. **Document:** the core plan's milestones and status line; `docs/architecture/core.md` (ops) and `model.md` (layers); the README's tables of what works; `examples/README.md`; this plan marked done.
+
+## Testing
+
+- **Every new primitive**, as AGENTS.md asks:
+  - its rules in `tests/graph.test.js`;
+  - its values in `tests/kernels.test.js`, with NaN, ±0, ±∞ and every dtype it takes;
+  - a numerical gradient check in `tests/autodiff.test.js`;
+  - its GPU cases in `tests/webgpu-cases/` and `tests/webgl-cases/`, including the arguments where the shaders' functions lose accuracy: large angles, negative bases, ties of round;
+  - its PyTorch op.
+- **Every composite op** is its decomposition, so the tests check what the decomposition means:
+  - against a direct float64 loop written in the test (a dilated, grouped or 3-D convolution, a pooling window, a resampling), within float32 precision, with NaN and infinities placed where padding and skipped taps must not reach them;
+  - and compiled steps against the interpreter, bit for bit on the CPU.
+- **Resampling** is checked against values worked out by hand: a 2 × 2 image doubled, a 4 × 4 image halved with each filter, and the borders. It is also checked against PyTorch where PyTorch computes the same numbers: nearest-exact, bilinear with and without antialiasing, and bicubic with antialiasing, whose a = −0.5 follows PIL. For Lanczos and area, it is checked against a direct float64 loop in the test. Each table is also checked against its transpose: ⟨resample(x), y⟩ = ⟨x, transposed(y)⟩.
+- **Every new layer:**
+  - in `tests/layers.test.js`: shapes, options, errors, saving and loading;
+  - in `tests/pytorch.test.js`: exported, run in PyTorch and compared with `predict()`. That checks each layer against PyTorch's own convolution, pooling, interpolation and recurrent modules.
+- **Training:** a model of each family is trained a few steps on every backend (`tests/compiler-models.test.js` and the GPU cases), bit for bit on 1 and on 3 threads.
+
+## Risks
+
+- **GPU math functions.** WGSL and GLSL leave the accuracy of sin, cos and pow loose. GLSL ES 1.0 (`"webgl"`) has no round and no isnan, and shader compilers may assume there is no NaN. The shaders reduce arguments and test bits, and the GPU cases test where these would fail.
+- **Filters differ between libraries.** Bicubic's coefficient (−0.5 or −0.75), the treatment of borders, and when antialiasing applies all vary: TensorFlow, PyTorch, PIL and OpenCV give different pixels near the borders and when shrinking. The plan follows TensorFlow 2, which is what Keras gives, and the tests pin down each choice.
+- **erf is ours.** With no `Math.erf`, the reference's approximation defines it. PyTorch's differs in the last bits, as its exp does.
+- **Slow decompositions.** Depthwise convolutions in the direct kernels, Conv3D as one conv2d per depth tap, pooling windows and resampling taps as copies of the input, unrolled recurrent layers. Each step measures its layers; a kernel of its own comes where it pays, and does its decomposition's arithmetic.
+- **New attributes on conv2d.** An older GradWeaver cannot load a graph that sets them; it names the attribute. That is the usual direction of compatibility.
+- **Layers inside layers** (TimeDistributed, Bidirectional) are new to the file format and to the export.
+- **Size.** Twelve steps. Steps 4 to 11 are independent once 1 to 3 are done, so their order can follow what is needed first.
+
+## Decisions
+
+Proposed with this draft:
+
+1. **Composite first.** The only new primitives are the element-wise ops listed, `indexSelect` and `indexAdd`, `resample`, `argMax` and `cumulativeSum`. Everything else is a composite op or a layer.
+2. **`pads`, `dilations` and `groups` are attributes of the conv2d family**, in the same op version.
+3. **Conv1D is conv2d at height 1.** Conv3D and its transpose are composite ops over conv2d, in which each depth tap's sum is rounded before the next is added.
+4. **Pooling is a composite op** over windows picked with `indexSelect`, using today's reshape where the windows tile the image. Average pooling with "same" padding divides by the positions inside the image.
+5. **Resampling follows TensorFlow 2's `resize`**, which is also what Keras's Resizing computes. That means half-pixel centres; nearest as TensorFlow's (PyTorch's "nearest-exact"); Keys's cubic with a = −0.5 (also PIL's, where PyTorch and OpenCV use −0.75); Lanczos with 3 and 5 lobes; clamped borders without antialiasing, and in-image taps with normalized weights for Lanczos, area and every antialiased filter. One `resample` op scales one axis in one pass, its weights computed once on the host, and images are scaled one axis after another.
+6. **Keras's layer names and options**, in camelCase as Conv2D's are now, except for Resize ([decision 11](#decisions)). The new convolution layers' kernels start HeNormal, as Conv2D's do; recurrent kernels start Orthogonal, as Keras's do.
+7. **round takes ties to even, and mod is floored**, as in PyTorch, NumPy and TensorFlow.
+8. **"gelu" stays the tanh approximation**, as now, and **"geluExact"** is the one with erf. Keras's default is the exact one.
+9. **Recurrent layers are unrolled.** A fused op comes only if long sequences need one.
+10. **Channels last only:** [batch, steps, channels], [batch, height, width, channels] and [batch, depth, height, width, channels].
+11. **Downsampling and upsampling are scaling with these filters, in one layer named Resize**, like the op. It takes a size or a factor, in 1-D to 3-D, and is antialiased by default, since shrinking rarely wants aliasing. It takes the place of Keras's Resizing (2-D, sizes only), of Keras's UpSampling1D/2D/3D (whole factors), and of a separate layer for shrinking: one layer for one operation, with one set of defaults. Blur pooling is Resize with antialiasing, not a layer of its own.
+
+## Open questions
+
+1. **Which fast kernels come first**, once steps 5 to 8 have measured: depthwise convolutions, a direct conv3d, pooling windows, or resampling.
+2. **Adaptive pooling.** Keras 3 has AdaptiveAveragePooling and AdaptiveMaxPooling in 1-D to 3-D, as PyTorch does. Their windows differ from one result position to the next, which `indexSelect` can pick. Should they join step 7?
+3. **reduceProd, cumulativeProd, topK, sort, argsort.** Their gradients and GPU kernels (a sort on a GPU) are work of their own.
+4. **A fused recurrent op**, as attention has: for sequences of thousands of steps, and for speed.
+5. **ConvLSTM1D/2D/3D**: a recurrent cell whose products are convolutions, after steps 5 and 10.
+6. **Resize's other options:** cropping or padding to the aspect ratio. Also, `fromPixels()`'s scaling could take the same filters (it has bilinear only), since its geometry is the same.
