@@ -34,6 +34,7 @@ npm run lint        # eslint . (config: eslint.config.mjs); npm run lint -- --fi
 npm run bench       # builds first, then training speed per backend on the datasets (tests/bench/train.mjs)
 npm run bench:compare  # builds first, then the same models in GradWeaver, PyTorch, TensorFlow and TensorFlow.js; --devices gpu, --threads 8, --baseline <file>
 node tests/bench/kernels.mjs   # GPU time of single kernels at the shapes of cifar10-cnn; --kernels op=kernel compares variants
+node tests/bench/cpu-attention.mjs   # CPU time of attention and its gradient on "js" and "wasm" at shakespeare's shapes and others; --threads 1,8, --backends
 node tests/bench/browser.mjs   # training speed in a browser (after npm run build): webgl2, webgl, webgl:bytes, webgpu, wasm
 node tests/bench/browser-profile.mjs mnist-cnn   # where a WebGL step's time goes, per program (GPU timer queries); --serial
 node tests/bench/browser-kernels.mjs   # GPU time of single WebGL kernels at mnist-cnn's shapes and shakespeare's; --kernels

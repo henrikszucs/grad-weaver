@@ -26,7 +26,7 @@ export function put(result, index, column, sum, epilogue) {
 }
 
 // Rows [i, i + 4) by columns [j, j + 4).
-function block(a, aRow, ais, aks, b, bColumn, bks, bjs, inner, result, index, columns, j, epilogue) {
+function block(a, aRow, ais, aks, b, bColumn, bks, bjs, inner, result, index, stride, j, epilogue) {
     const a0 = aRow, a1 = aRow + ais, a2 = aRow + 2 * ais, a3 = aRow + 3 * ais;
     const j1 = bjs, j2 = 2 * bjs, j3 = 3 * bjs;
     let s00 = 0, s01 = 0, s02 = 0, s03 = 0, s10 = 0, s11 = 0, s12 = 0, s13 = 0;
@@ -39,7 +39,7 @@ function block(a, aRow, ais, aks, b, bColumn, bks, bjs, inner, result, index, co
         s20 += x2 * y0; s21 += x2 * y1; s22 += x2 * y2; s23 += x2 * y3;
         s30 += x3 * y0; s31 += x3 * y1; s32 += x3 * y2; s33 += x3 * y3;
     }
-    const i1 = index + columns, i2 = i1 + columns, i3 = i2 + columns;
+    const i1 = index + stride, i2 = i1 + stride, i3 = i2 + stride;
     put(result, index, j, s00, epilogue); put(result, index + 1, j + 1, s01, epilogue);
     put(result, index + 2, j + 2, s02, epilogue); put(result, index + 3, j + 3, s03, epilogue);
     put(result, i1, j, s10, epilogue); put(result, i1 + 1, j + 1, s11, epilogue);
@@ -51,19 +51,20 @@ function block(a, aRow, ais, aks, b, bColumn, bks, bjs, inner, result, index, co
 }
 
 /**
- * result[start + i * columns + j] for rows i < rows and columns j < columns: the sum over k of
+ * result[start + i * stride + j] for rows i < rows and columns j < columns: the sum over k of
  * a[aStart + i * ais + k * aks] * b[bStart + k * bks + j * bjs]. The strides read an operand as
- * it is, or transposed where it is. `epilogue` is null, or { bias, round, relu } for dense.
- * Only the rows [rowStart, rowEnd) are computed, so that threads can share the rows.
+ * it is, or transposed where it is; the result's rows are `stride` apart, `columns` by default.
+ * `epilogue` is null, or { bias, round, relu } for dense. Only the rows [rowStart, rowEnd) are
+ * computed, so that threads can share the rows.
  */
-export function multiplyBlocks(a, aStart, ais, aks, b, bStart, bks, bjs, result, start, rows, inner, columns, epilogue = null, rowStart = 0, rowEnd = rows) {
+export function multiplyBlocks(a, aStart, ais, aks, b, bStart, bks, bjs, result, start, rows, inner, columns, epilogue = null, rowStart = 0, rowEnd = rows, stride = columns) {
     const rowsEnd = rowEnd - ((rowEnd - rowStart) % 4);
     const columnsEnd = columns - (columns % 4);
     for (let i = rowStart; i < rowsEnd; i += 4) {
         const aRow = aStart + i * ais;
-        const index = start + i * columns;
+        const index = start + i * stride;
         for (let j = 0; j < columnsEnd; j += 4) {
-            block(a, aRow, ais, aks, b, bStart + j * bjs, bks, bjs, inner, result, index + j, columns, j, epilogue);
+            block(a, aRow, ais, aks, b, bStart + j * bjs, bks, bjs, inner, result, index + j, stride, j, epilogue);
         }
         // Columns left over: four rows by one column.
         for (let j = columnsEnd; j < columns; j++) {
@@ -74,15 +75,15 @@ export function multiplyBlocks(a, aStart, ais, aks, b, bStart, bks, bjs, result,
                 s0 += a[aRow + ak] * y; s1 += a[a1 + ak] * y; s2 += a[a2 + ak] * y; s3 += a[a3 + ak] * y;
             }
             put(result, index + j, j, s0, epilogue);
-            put(result, index + columns + j, j, s1, epilogue);
-            put(result, index + 2 * columns + j, j, s2, epilogue);
-            put(result, index + 3 * columns + j, j, s3, epilogue);
+            put(result, index + stride + j, j, s1, epilogue);
+            put(result, index + 2 * stride + j, j, s2, epilogue);
+            put(result, index + 3 * stride + j, j, s3, epilogue);
         }
     }
     // Rows left over: one row by four columns, then one element at a time.
     for (let i = rowsEnd; i < rowEnd; i++) {
         const aRow = aStart + i * ais;
-        const index = start + i * columns;
+        const index = start + i * stride;
         for (let j = 0; j < columnsEnd; j += 4) {
             let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
             for (let k = 0, ak = aRow, bk = bStart + j * bjs; k < inner; k++, ak += aks, bk += bks) {

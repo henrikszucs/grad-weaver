@@ -1,64 +1,39 @@
 // The loops of the "js" kernels of attention and attentionGrad (attention.js), over a range of
 // units, each a head of a sample, so that threads can share them. They do their decompositions'
-// arithmetic (see composite.js): every product summed as js.matmul.rows sums it, a row of results
-// at a time, each result's terms in order, in doubles, rounded once; softmax as js.softmax.rows. A
-// pair that is hidden gets no score and no gradient of its score, whose values the decompositions
-// replace. They keep the scores and weights of one head only.
+// arithmetic (see composite.js): each of a head's six products in blocks of 4 by 4 results
+// (multiplyBlocks(), as js.matmul.rows), each result's terms in order, in doubles, rounded once;
+// softmax as js.softmax.rows (attention-softmax.js). A pair that is hidden gets no score and no
+// gradient of its score, whose values the decompositions replace, and a term that is +-0 is left
+// out where that changes no sum (attention-bounds.js). They keep the scores and weights of one
+// head only, in arrays of the dtype, whose stores round as the decompositions do: so in a model
+// of one dtype, multiplyBlocks() sees one kind of array, from attention and the matrix products
+// alike (V8 optimizes a function for the kinds of arrays it has seen; Float64Arrays here made a
+// shakespeare training step 8% slower).
 
-import { MASKED } from "../../../ops/definitions/composite/attention.js";
 import { gradientSizes } from "../../../ops/definitions/composite/attention.js";
 import { broadcastSteps } from "../../../ops/reference/util.js";
+import { finiteRows, termsOf } from "./attention-bounds.js";
+import { allowedPairs, SOFTMAX } from "./attention-softmax.js";
+import { multiplyBlocks } from "./blocks.js";
+
+const ARRAYS = { "float32": Float32Array, "float64": Float64Array };
 
 /**
- * The scores and weights of one head of one sample at a time, [steps][positions], as the
- * decompositions round them: a score is MASKED where the mask (broadcast to the scores [batch,
- * heads, steps, positions]) or the causal mask hides its pair (`allowed` 0), and the weights are
- * softmax's of each step's scores.
+ * The weights of one head of one sample at a time, [steps][positions], as the decompositions
+ * round them: a score is MASKED where the mask (broadcast to the scores [batch, heads, steps,
+ * positions]) or the causal mask hides its pair (`allowed` 0), and the weights are softmax's of
+ * each step's scores.
  */
 export class Heads {
-    constructor(query, key, mask, causal, round, value = null) {
+    constructor(query, key, mask, causal, dtype) {
         [this.batch, this.steps, this.heads, this.keyDim] = query.shape;
         this.positions = key.shape[1];
         this.maskStrides = broadcastSteps(mask.shape, [this.batch, this.heads, this.steps, this.positions]);
-        Object.assign(this, { query, key, mask, causal, round });
-        this.scores = new Float64Array(this.steps * this.positions);
-        this.weights = new Float64Array(this.steps * this.positions);
+        Object.assign(this, { query, key, mask, causal, "softmax": SOFTMAX[dtype] });
+        this.Floats = ARRAYS[dtype];
+        this.sums = new this.Floats(this.steps * this.positions);
+        this.weights = new this.Floats(this.steps * this.positions);
         this.allowed = new Uint8Array(this.steps * this.positions);
-        this.columns = new Float64Array(Math.max(this.keyDim, value === null ? 0 : value.shape[3]) * this.positions);
-        this.columnsOf = null;
-    }
-
-    /**
-     * Fills `sums` with the dot products of row `at` of `rows` (`size` numbers) with the rows of
-     * head h of sample b of `sequence` (positions of `size` numbers), for positions 0 to `end`:
-     * a row of positions at a time, as js.matmul.rows sums a product, each position's terms in order.
-     */
-    dots(rows, at, sequence, b, h, size, end, sums) {
-        const { positions, heads, columns } = this;
-        // The sequence's rows of this head as columns, [size][positions], once per head.
-        const head = b * heads + h;
-        if (this.columnsOf !== sequence || this.columnsAt !== head) {
-            const start = this.rowAt(b, 0, h, positions, size);
-            for (let j = 0; j < positions; j++) {
-                for (let d = 0; d < size; d++) {
-                    columns[d * positions + j] = sequence[start + j * heads * size + d];
-                }
-            }
-            [this.columnsOf, this.columnsAt] = [sequence, head];
-        }
-        sums.fill(0, 0, end);
-        for (let d = 0; d < size; d++) {
-            const factor = rows[at + d];
-            const column = d * positions;
-            for (let j = 0; j < end; j++) {
-                sums[j] += factor * columns[column + j];
-            }
-        }
-    }
-
-    // The positions that step i can see at most: up to itself with the causal mask.
-    seen(i) {
-        return this.causal ? Math.min(this.positions, i + 1) : this.positions;
     }
 
     // Where row `index` of head h of sample b starts in a sequence of `length` rows of `size`.
@@ -66,37 +41,49 @@ export class Heads {
         return ((b * length + index) * this.heads + h) * size;
     }
 
-    // Computes the scores and weights of head h of sample b.
-    compute(b, h) {
-        const { steps, positions, keyDim, round, scores, weights, allowed } = this;
-        const mask = this.mask.data;
-        const [sb, sh, si, sj] = this.maskStrides;
-        const sums = new Float64Array(positions);
-        for (let i = 0; i < steps; i++) {
-            const end = this.seen(i);
-            this.dots(this.query.data, this.rowAt(b, i, h, steps, keyDim), this.key.data, b, h, keyDim, end, sums);
-            const maskAt = b * sb + h * sh + i * si;
-            const row = i * positions;
-            // Math.max over the row in order, as reduceMax: NaN wins, and +0 beats -0.
-            let largest = -Infinity;
-            for (let j = 0; j < positions; j++) {
-                const kept = j < end && mask[maskAt + j * sj] !== 0;
-                const score = kept ? round(sums[j]) : MASKED;
-                allowed[row + j] = kept ? 1 : 0;
-                scores[row + j] = score;
-                largest = Math.max(largest, score);
-            }
-            let sum = 0;
-            for (let j = 0; j < positions; j++) {
-                const exp = round(Math.exp(round(scores[row + j] - largest)));
-                weights[row + j] = exp;
-                sum += exp;
-            }
-            const total = round(sum);
-            for (let j = 0; j < positions; j++) {
-                weights[row + j] = round(weights[row + j] / total);
-            }
+    /**
+     * sums[i][j], [steps][positions]: the dot products of the head's rows of `rows` (steps of
+     * `size` numbers from `rowsStart`) with those of `sequence` (positions from `sequenceStart`),
+     * for the positions that a block of 4 steps may see: up to its last step with the causal mask.
+     */
+    pairs(rows, rowsStart, sequence, sequenceStart, size, sums) {
+        const { steps, positions, causal } = this;
+        const stride = this.heads * size;
+        for (let i = 0; i < steps; i += 4) {
+            const last = Math.min(steps, i + 4);
+            const seen = causal ? Math.min(positions, last) : positions;
+            multiplyBlocks(rows, rowsStart, stride, 1, sequence, sequenceStart, 1, stride, sums, 0, steps, size, seen, null, i, last, positions);
         }
+    }
+
+    // Computes the weights of head h of sample b.
+    compute(b, h) {
+        const { steps, positions, keyDim, sums, weights, allowed } = this;
+        this.pairs(this.query.data, this.rowAt(b, 0, h, steps, keyDim), this.key.data, this.rowAt(b, 0, h, positions, keyDim), keyDim, sums);
+        const [sb, sh, si, sj] = this.maskStrides;
+        allowedPairs(this.mask.data, b * sb + h * sh, si, sj, this, allowed);
+        this.softmax(sums, weights, allowed, steps, positions);
+    }
+}
+
+/**
+ * The product of `factors` ([rows][terms], row r's term k at r * rowStride + k * termStride) and
+ * `sequence` (term k's `size` numbers from sequenceStart + k * stride), into rows of `result`
+ * `stride` apart from `start`, in blocks of 4 rows; where the sequence is finite (looked at once a
+ * block could leave terms out), a block sums only the terms between its first and last factor
+ * that is not zero.
+ */
+function productOf(factors, rowStride, termStride, rows, terms, sequence, sequenceStart, stride, size, result, start) {
+    let finite = null;
+    for (let i = 0; i < rows; i += 4) {
+        const last = Math.min(rows, i + 4);
+        let [from, to] = termsOf(factors, rowStride, termStride, i, last, terms);
+        if (from > 0 || to < terms) {
+            finite ??= finiteRows(sequence, sequenceStart, terms, stride, size);
+            [from, to] = finite ? [from, to] : [0, terms];
+        }
+        multiplyBlocks(factors, from * termStride, rowStride, termStride, sequence, sequenceStart + from * stride, stride, 1,
+            result, start, rows, to - from, size, null, i, last, stride);
     }
 }
 
@@ -104,53 +91,39 @@ export class Heads {
 export const headsOf = ({ query }) => query.shape[0] * query.shape[2];
 
 /** attention for the units [start, end): { query, key, value, mask: { data, shape }, causal, output }. */
-export function attend({ query, key, value, mask, causal, output }, round, start, end) {
-    const all = new Heads(query, key, mask, causal, round);
+export function attend({ query, key, value, mask, causal, dtype, output }, round, start, end) {
+    const all = new Heads(query, key, mask, causal, dtype);
     const { steps, heads, positions, weights } = all;
     const valueDim = value.shape[3];
-    const [v, out] = [value.data, output];
-    const sums = new Float64Array(valueDim);
-    const stride = heads * valueDim;
     for (let unit = start; unit < end; unit++) {
         const [b, h] = [Math.floor(unit / heads), unit % heads];
         all.compute(b, h);
-        const valueStart = all.rowAt(b, 0, h, positions, valueDim);
         // The weights times the values, each step's sum over the positions in order.
-        for (let i = 0; i < steps; i++) {
-            sums.fill(0);
-            for (let j = 0; j < positions; j++) {
-                const weight = weights[i * positions + j];
-                const vAt = valueStart + j * stride;
-                for (let d = 0; d < valueDim; d++) {
-                    sums[d] += weight * v[vAt + d];
-                }
-            }
-            out.set(sums, all.rowAt(b, i, h, steps, valueDim));
-        }
+        productOf(weights, positions, 1, steps, positions, value.data, all.rowAt(b, 0, h, positions, valueDim), heads * valueDim, valueDim,
+            output, all.rowAt(b, 0, h, steps, valueDim));
     }
 }
 
 /** attentionGrad for the units [start, end): { query, key, value, mask, result, gradient, causal, output }. */
-export function attendGrad({ query, key, value, mask, result, gradient, causal, output }, round, start, end) {
-    const all = new Heads(query, key, mask, causal, round, value);
+export function attendGrad({ query, key, value, mask, result, gradient, causal, dtype, output }, round, start, end) {
+    const all = new Heads(query, key, mask, causal, dtype);
     const { steps, heads, keyDim, positions, weights, allowed } = all;
     const valueDim = value.shape[3];
     const [querySize, keySize, valueSize] = gradientSizes(query.shape, key.shape, value.shape);
-    const products = new Float64Array(positions);
-    const [q, k, v, o, g, out] = [query.data, key.data, value.data, result.data, gradient.data, output];
-    const scoresGrad = new Float64Array(steps * positions);
-    const keySums = new Float64Array(keyDim);
-    const valueSums = new Float64Array(valueDim);
+    const [q, k, v, o, g] = [query.data, key.data, value.data, result.data, gradient.data];
+    const products = new all.Floats(steps * positions);
+    const scoresGrad = new all.Floats(steps * positions);
     const [keyStride, valueStride] = [heads * keyDim, heads * valueDim];
     for (let unit = start; unit < end; unit++) {
         const [b, h] = [Math.floor(unit / heads), unit % heads];
         const sampleStart = b * (querySize + keySize + valueSize);
         all.compute(b, h);
-        // Where the rows of this head start: steps of the query and gradient, positions of
-        // the key and value.
+        // Where the rows of this head start: steps of the query and gradient, positions of the
+        // key and value.
         const [queryStart, gradientStart] = [all.rowAt(b, 0, h, steps, keyDim), all.rowAt(b, 0, h, steps, valueDim)];
-        const keyStart = all.rowAt(b, 0, h, positions, keyDim);
+        const [keyStart, valueStart] = [all.rowAt(b, 0, h, positions, keyDim), all.rowAt(b, 0, h, positions, valueDim)];
         // The scores' gradient: w (g . v - g . o), each op rounding as it stores, 0 where hidden.
+        all.pairs(g, gradientStart, v, valueStart, valueDim, products);
         for (let i = 0; i < steps; i++) {
             const gAt = gradientStart + i * valueStride;
             let dot = 0;
@@ -158,43 +131,15 @@ export function attendGrad({ query, key, value, mask, result, gradient, causal, 
                 dot += round(g[gAt + d] * o[gAt + d]);
             }
             dot = round(dot);
-            all.dots(g, gAt, v, b, h, valueDim, all.seen(i), products);
-            for (let j = 0; j < positions; j++) {
-                const at = i * positions + j;
-                scoresGrad[at] = allowed[at] ? round(weights[at] * round(round(products[j]) - dot)) : 0;
+            for (let j = 0, at = i * positions; j < positions; j++, at++) {
+                scoresGrad[at] = allowed[at] ? round(weights[at] * round(round(products[at]) - dot)) : 0;
             }
         }
         // The query's: each step's sum over the positions of the scores' gradient times the key.
-        for (let i = 0; i < steps; i++) {
-            keySums.fill(0);
-            for (let j = 0; j < positions; j++) {
-                const factor = scoresGrad[i * positions + j];
-                const kAt = keyStart + j * keyStride;
-                for (let d = 0; d < keyDim; d++) {
-                    keySums[d] += factor * k[kAt + d];
-                }
-            }
-            out.set(keySums, sampleStart + (i * heads + h) * keyDim);
-        }
-        // The key's and the value's: each position's sums over the steps, of the scores'
-        // gradient times the query, and of the weight times the gradient.
-        for (let j = 0; j < positions; j++) {
-            keySums.fill(0);
-            valueSums.fill(0);
-            for (let i = 0; i < steps; i++) {
-                const factor = scoresGrad[i * positions + j];
-                const weight = weights[i * positions + j];
-                const qAt = queryStart + i * keyStride;
-                const gAt = gradientStart + i * valueStride;
-                for (let d = 0; d < keyDim; d++) {
-                    keySums[d] += factor * q[qAt + d];
-                }
-                for (let d = 0; d < valueDim; d++) {
-                    valueSums[d] += weight * g[gAt + d];
-                }
-            }
-            out.set(keySums, sampleStart + querySize + (j * heads + h) * keyDim);
-            out.set(valueSums, sampleStart + querySize + keySize + (j * heads + h) * valueDim);
-        }
+        productOf(scoresGrad, positions, 1, steps, positions, k, keyStart, keyStride, keyDim, output, sampleStart + h * keyDim);
+        // The key's and the value's: each position's sums over the steps, of the scores' gradient
+        // times the query, and of the weight times the gradient (read transposed where they are).
+        productOf(scoresGrad, 1, positions, positions, steps, q, queryStart, keyStride, keyDim, output, sampleStart + querySize + h * keyDim);
+        productOf(weights, 1, positions, positions, steps, g, gradientStart, valueStride, valueDim, output, sampleStart + querySize + keySize + h * valueDim);
     }
 }

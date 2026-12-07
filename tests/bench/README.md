@@ -7,6 +7,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `train.mjs` (`npm run bench`) | GradWeaver's training speed on every backend this machine has |
 | `compare.mjs` (`npm run bench:compare`) | the same models trained in GradWeaver, PyTorch, TensorFlow and TensorFlow.js |
 | `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
+| `cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
 | `browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
 | `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
 | `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
@@ -107,6 +108,13 @@ node tests/bench/browser-kernels.mjs Gradient --runs 50 --kernels conv2dKernelGr
 ```
 
 Two things make these numbers mislead if forgotten. A GPU runs draws that do not depend on each other side by side, and a timer query then counts part of one draw's time towards another: in a step of `mnist-cnn`, a convolution's input gradient seemed to take 30 to 40 ms and its kernel gradient 9 to 13, where alone they took 11 and 35 (the sum stays right); `--serial` waits for each draw before the next (`gl.finish()`), which gives each its own time. And a GPU may compress memory: on the AMD GPU, a kernel that read textures of zeros took 9 ms where on random values it took 23, so `browser-kernels.mjs` fills its operands with random values.
+
+The CPU's attention kernels alone (from the sources, `src/`; operands kept as variables, the time of a step that only sums one taken off; the median of the runs):
+
+```sh
+node tests/bench/cpu-attention.mjs                         # shakespeare's shapes, not causal, 256 steps, heads of 32; "js" and "wasm"; 1 thread and 8
+node tests/bench/cpu-attention.mjs shakespeare --threads 1 --backends js --runs 30
+```
 
 What quantized files cost (after `npm run build`; on the CPU, `"wasm"` by default, whose results are `"js"`'s). Each model trains in float32 on its whole training set, then is exported with `quantize: "int8"` and `"int4"` and loaded again; all three are measured on the whole test set: accuracy, mean loss, and the test samples a file gives another class than the float32 model. The models: the classifier of [08-smaller-models.mjs](../../examples/getting-started/08-smaller-models.mjs) (`tutorial`, on its made-up data), and the benchmarks on images:
 
@@ -243,3 +251,7 @@ It was made before the split kernels of reductions and kernel gradients (`"webgl
 ### Quantized files, fine-tuned, 2026-12-06
 
 `2026-12-06-wsl-quantized-finetuned.json`, from `quantized.mjs --seeds 3 --threads 16 --finetune 2` in WSL (`"wasm"`), at commit `1008e23`: the models above (the same seeds give the same models, to the digit), each fine-tuned for 2 epochs at a tenth of its training's learning rate with every plan, the float32 control among them. [The integer-weights plan](../../docs/plans/done/2026-12-06-integer-weights.md#trained-through-the-rounding-step-5) has the table and what it shows: against the control, int8 is within 0.1 point on every model, and int4 within 0.06 on the MNIST models and 1.1 under on `cifar10-cnn`, whose export was 9.3 under the trained model.
+
+### CPU attention, 2026-12-07
+
+`2026-12-07-wsl-cpu-attention.json` and `2026-12-07-wsl-cpu-attention-8-threads.json`, from `--devices cpu --steps 30 --runs 3 --frameworks gradweaver` with `shakespeare` alone, on 1 thread and on 8, in WSL: a training step after [the CPU attention plan](../../docs/plans/done/2026-12-06-cpu-attention.md#results), which has the tables (the step before and after, and `cpu-attention.mjs` per kernel). Milliseconds per step: `"wasm"` 408 and 82.6, `"js"` 770 and 145 (893 and 164 before).

@@ -1,0 +1,41 @@
+{
+    "environment": {
+        "date": "2026-12-06T23:44:34.726Z",
+        "node": "v26.13.0",
+        "platform": "linux x64",
+        "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF (20 threads)",
+        "gpu": null
+    },
+    "steps": 30,
+    "warmup": 10,
+    "runs": 3,
+    "skipped": {},
+    "results": [
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "wasm",
+            "threads": 1,
+            "msPerStep": 408.4086451500001,
+            "samplesPerSecond": 156.70579151549086,
+            "result": {
+                "accuracy": 0.2625
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.0.0",
+            "device": "js",
+            "threads": 1,
+            "msPerStep": 769.8530955999998,
+            "samplesPerSecond": 83.13274359197109,
+            "result": {
+                "accuracy": 0.2625
+            }
+        }
+    ]
+}

@@ -69,7 +69,10 @@ src/
                            reference.js, reduce.js, matmul.js with blocks.js (the products' register
                            blocks), conv.js with conv-blocks.js and kernel-gradient.js, softmax.js,
                            normalize.js and max-grad.js with groups.js (walking a reduction's groups),
-                           attention.js with attention-heads.js (a head's loops), composite.js;
+                           attention.js with attention-heads.js (a head's loops),
+                           attention-bounds.js (the terms of ±0 its products leave out) and
+                           attention-softmax.js (the weights: masks, softmax per dtype), both
+                           "wasm"'s too, composite.js;
                            threads/: pool.js (the worker threads of a device), options.js (a pool
                            from a resource's options), start.js (starting them, workerUrl; how the
                            calling thread waits), worker.js (what a worker runs), scratch.js (shared
