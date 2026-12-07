@@ -40,7 +40,7 @@
 
     <header class="fixed site-header">
         <nav>
-            <button id="docs-menu" class="circle transparent" data-ui="#docs-drawer" aria-label="Documentation pages" title="Documentation pages" hidden>
+            <button id="side-menu" class="circle transparent" data-ui="#side-drawer" aria-label="Documentation: pages" title="Documentation: pages" hidden>
                 <i>menu</i>
             </button>
             <a href="#/" class="brand" aria-label="GradWeaver home">
@@ -78,8 +78,9 @@
 
     <main class="responsive">
         <div class="grid large-space">
-            <aside id="docs-side" class="l3 l docs-side" hidden>
-                <nav class="docs-nav" aria-label="Documentation"></nav>
+            <aside id="side" class="l3 l side" hidden>
+                <nav class="side-nav" data-area="docs" aria-label="Documentation"></nav>
+                <nav class="side-nav" data-area="demos" aria-label="Demos" hidden></nav>
             </aside>
             <div id="page" class="s12 m12 l12" tabindex="-1">
                 <noscript>
@@ -100,14 +101,15 @@
         </footer>
     </main>
 
-    <dialog id="docs-drawer" class="left">
+    <dialog id="side-drawer" class="left">
         <header>
             <nav>
-                <h6 class="max">Documentation</h6>
-                <button class="circle transparent" data-ui="#docs-drawer" aria-label="Close"><i>close</i></button>
+                <h6 class="max" id="side-title">Documentation</h6>
+                <button class="circle transparent" data-ui="#side-drawer" aria-label="Close"><i>close</i></button>
             </nav>
         </header>
-        <nav class="docs-nav" aria-label="Documentation"></nav>
+        <nav class="side-nav" data-area="docs" aria-label="Documentation"></nav>
+        <nav class="side-nav" data-area="demos" aria-label="Demos" hidden></nav>
     </dialog>
 
     <dialog id="appearance">

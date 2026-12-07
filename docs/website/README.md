@@ -29,19 +29,22 @@ index.html              the shell: header, navigation, the dialogs; the page goe
 manifest.webmanifest    the app's name, icons and colours, for installing it
 sw.js                   the service worker: PRECACHE, the files kept for offline use
 css/palette.css         the default palette, blue: Material dynamic colour of #1565c0, in place of beercss's purple
-css/site.css            the shell's styles, on top of beercss; css/docs.css: the documentation's navigation, a page's
-                        menu of its sections and its pager; css/content.css: the pages' (code, tables, home, backend labels)
+css/site.css            the shell's styles, on top of beercss; css/docs.css: the side navigation (of the docs and the
+                        demos), a page's menu of its sections and its pager; css/content.css: the pages' (code, tables,
+                        home, backend labels)
 js/app.js               the entry: appearance, router, the service worker, the install button
 js/router.js            moves between pages by the hash, without loading the page again
-js/pages.js             what the router adds to pages: docs navigation (groups and submenus that fold), a page's
-                        menu of its sections, a subpage's way up, pager, the lists of tools and demos
+js/navigation.js        the side navigation of the docs and the demos (groups and submenus that fold), in a column on
+                        large screens and the drawer on others, and marking the page shown in it
+js/pages.js             what the router adds to pages: a page's menu of its sections, a subpage's way up, pager,
+                        the lists of tools and demos (the demos a section per group), an item's page
 js/routes.js            the documentation's pages, in order and in groups, and their subpages
 js/shelves.js           the pages that list items, each with a page of its own: tools and demos
 js/theme.js             light, dark or system mode, and the colour; kept in localStorage
 js/code.js              colours and a copy button for code blocks
 js/notify.js            short messages (beercss's snackbar)
 js/tools/index.js       the registry of tools (empty yet)
-js/demos/               the demos: index.js (their registry), library.js (loads lib/ and a resource), data.js,
+js/demos/               the demos: index.js (their registry and their groups), library.js (loads lib/ and a resource), data.js,
                         networks.js and diffusion.js (shared with the scripts that train them), a module per demo
 css/demos.css           the demos' styles: the drawing pad, pictures, chances as bars
 pages/                  the content: home.html, demos.html, tools.html, not-found.html, docs/<page>.html,
@@ -69,7 +72,7 @@ A long page becomes a page and its subpages, as Ops and Layers are: each subpage
 
 ## Adding a tool or a demo
 
-A tool is an entry in `TOOLS` (`js/tools/index.js`) and a module in `js/tools/`, whose `mount(element)` draws the tool and may return a function that cleans it up when the page is left. Its page is `#/tools/<slug>`, and the Tools page lists it. Add the module to `PRECACHE` too. A demo is the same in `DEMOS` (`js/demos/index.js`) and `js/demos/`, with its page at `#/demos/<slug>`; it gets the library and a resource from `library()` in `js/demos/library.js`, and frees its models in the function it returns.
+A tool is an entry in `TOOLS` (`js/tools/index.js`) and a module in `js/tools/`, whose `mount(element)` draws the tool and may return a function that cleans it up when the page is left. Its page is `#/tools/<slug>`, and the Tools page lists it. Add the module to `PRECACHE` too. A demo is the same in `DEMOS` (`js/demos/index.js`) and `js/demos/`, with its page at `#/demos/<slug>`, and names its `groups`: the Demos navigation groups the demos by task, as the documentation groups its pages (kinds of data, such as Image tasks and Tabular data, then kinds of answer, such as Classification, Regression and Generation; `DEMO_GROUPS`), and a demo shows in each group it names. The Demos page has a section per group, at `#/demos/<group>`, so a demo's slug must not be a group's (`tests/website.test.js` checks); a group without a demo says "Not implemented yet". A demo's page has the way up to the Demos page, its groups, and the links to the demos before and after it. The demo gets the library and a resource from `library()` in `js/demos/library.js`, and frees its models in the function it returns.
 
 ## The demos' data and weights
 

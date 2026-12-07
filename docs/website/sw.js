@@ -27,6 +27,7 @@ const PRECACHE = [
     "css/demos.css",
     "js/app.js",
     "js/code.js",
+    "js/navigation.js",
     "js/notify.js",
     "js/pages.js",
     "js/router.js",

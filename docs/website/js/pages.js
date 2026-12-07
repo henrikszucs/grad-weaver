@@ -1,94 +1,112 @@
-// What the router adds to the pages it shows: the documentation's navigation (its groups and
-// submenus fold), a documentation page's menu of its sections, the way up from a subpage, the
-// links to the pages before and after it, and the shelves' pages: the list of tools or demos, and
-// an item's page.
+// What the router adds to the pages it shows: a documentation page's menu of its sections, the
+// way up from a subpage, and the links to the pages before and after it; and the shelves' pages:
+// the list of tools or demos (the demos a section per group, as a documentation page is), and
+// an item's page. The side navigation is navigation.js's.
 
-import { DOC_PAGES, DOCS } from "./routes.js";
+import { DOC_PAGES } from "./routes.js";
 import { SHELVES } from "./shelves.js";
 
 export const escape = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const CHEVRON = "<i class=\"chevron\">expand_more</i>";
-
-const docLink = (doc) => `<a class="wave" href="#/docs/${doc.path}" data-path="${doc.path}">${doc.icon === null ? "" : `<i>${doc.icon}</i>`}<span>${escape(doc.title)}</span></a>`;
+export const CHEVRON = "<i class=\"chevron\">expand_more</i>";
 
 /**
- * The links of the documentation's pages, for the side navigation and the drawer: each group
- * folds (open at first if it says `open`, as Basics and Reference do), and a page with subpages
- * has a submenu of them, folded at first. The router opens the group and the submenu of the page
- * shown.
+ * A page of two sections or more gets a menu of them ("On this page", folded at first) after its
+ * title and lead: links to `${base}/<id>` for each of its h2s with an id.
  */
-export function docsNavigation() {
-    return DOCS.map(({ group, open = false, pages }) => {
-        const entries = pages.map(({ slug }) => {
-            const page = DOC_PAGES.find((doc) => doc.path === slug);
-            const children = DOC_PAGES.filter((doc) => doc.parent === page);
-            if (children.length === 0) {
-                return docLink(page);
-            }
-            return `<div class="docs-parent">${docLink(page)}<details class="docs-sub" data-parent="${page.path}">`
-                + `<summary class="circle" aria-label="The pages of ${escape(page.title)}" title="The pages of ${escape(page.title)}">${CHEVRON}</summary>`
-                + `<div class="docs-children">${children.map(docLink).join("")}</div></details></div>`;
-        }).join("");
-        return `<details class="docs-group"${open ? " open" : ""}><summary>${escape(group)}${CHEVRON}</summary><div class="docs-pages">${entries}</div></details>`;
-    }).join("");
-}
-
-/**
- * A documentation page gets a menu of its sections (folded at first), a subpage the way up to
- * its page, and every page the links to the pages before and after it.
- */
-export function finishDoc(page, doc) {
+function addContents(page, base) {
     const sections = [...page.querySelectorAll("h2[id]")];
     const title = page.querySelector("h1");
     if (sections.length > 1 && title) {
         const toc = document.createElement("details");
         toc.className = "toc";
         toc.innerHTML = `<summary><i>toc</i><span class="max">On this page</span>${CHEVRON}</summary>`
-            + `<nav aria-label="On this page">${sections.map((heading) => `<a class="wave" href="#/docs/${doc.path}/${heading.id}">${escape(heading.textContent)}</a>`).join("")}</nav>`;
+            + `<nav aria-label="On this page">${sections.map((heading) => `<a class="wave" href="${base}/${heading.id}">${escape(heading.textContent)}</a>`).join("")}</nav>`;
         const lead = title.nextElementSibling?.classList.contains("lead") ? title.nextElementSibling : title;
         lead.after(toc);
     }
-    if (doc.parent !== null && title) {
-        const up = document.createElement("nav");
-        up.className = "doc-up";
-        up.setAttribute("aria-label", "Up");
-        up.innerHTML = `<a class="link" href="#/docs/${doc.parent.path}">${escape(doc.parent.title)}</a><i>chevron_right</i><span>${escape(doc.title)}</span>`;
-        title.before(up);
-    }
-    const index = DOC_PAGES.indexOf(doc);
-    const [before, after] = [DOC_PAGES[index - 1], DOC_PAGES[index + 1]];
-    const pager = document.createElement("nav");
-    pager.className = "doc-pager wrap";
-    pager.innerHTML = (before ? `<a class="wave" href="#/docs/${before.path}"><small>Previous</small><span>${escape(before.title)}</span></a>` : "")
-        + (after ? `<a class="wave next" href="#/docs/${after.path}"><small>Next</small><span>${escape(after.title)}</span></a>` : "");
-    page.append(pager);
 }
 
-/** A shelf's page lists its items (as cards), or says that there are none yet. */
+// The way up: a link to the page above, then this page's own name.
+const wayUp = (href, above, title) => `<nav class="doc-up" aria-label="Up"><a class="link" href="${href}">${escape(above)}</a><i>chevron_right</i><span>${escape(title)}</span></nav>`;
+
+// The links to the pages before and after: [href, title] or undefined each.
+const pager = (before, after) => "<nav class=\"doc-pager wrap\">"
+    + (before ? `<a class="wave" href="${before[0]}"><small>Previous</small><span>${escape(before[1])}</span></a>` : "")
+    + (after ? `<a class="wave next" href="${after[0]}"><small>Next</small><span>${escape(after[1])}</span></a>` : "")
+    + "</nav>";
+
+/**
+ * A documentation page gets a menu of its sections, a subpage the way up to its page, and every
+ * page the links to the pages before and after it.
+ */
+export function finishDoc(page, doc) {
+    addContents(page, `#/docs/${doc.path}`);
+    const title = page.querySelector("h1");
+    if (doc.parent !== null && title) {
+        title.insertAdjacentHTML("beforebegin", wayUp(`#/docs/${doc.parent.path}`, doc.parent.title, doc.title));
+    }
+    const index = DOC_PAGES.indexOf(doc);
+    const address = (each) => each && [`#/docs/${each.path}`, each.title];
+    page.insertAdjacentHTML("beforeend", pager(address(DOC_PAGES[index - 1]), address(DOC_PAGES[index + 1])));
+}
+
+// An item's card, its title a heading of `level` (h2 on a list, h3 in a group's section).
+const card = (area, item, level) => `<div class="s12 m6 l4">
+    <a class="tool-card" href="#/${area}/${item.slug}"><article class="round wave">
+        <i class="large">${item.icon}</i><${level} class="${level === "h2" ? "h6" : "h6 small"}">${escape(item.title)}</${level}><p>${escape(item.description)}</p>
+    </article></a>
+</div>`;
+
+/**
+ * A shelf's page lists its items as cards in its [data-item-list] (a grid), or says that there
+ * are none yet. A shelf with groups (its list not a grid) gets a section per group (its id the group's slug), with the cards of its items, or a label
+ * where it has none yet; an item may be in several. Then the page gets its menu of sections.
+ */
 export function listItems(page, area) {
     const list = page.querySelector("[data-item-list]");
     const empty = page.querySelector("[data-item-empty]");
     if (list === null) {
         return;
     }
-    const { items } = SHELVES[area];
-    list.innerHTML = items.map((item) => `<div class="s12 m6 l4">
-        <a class="tool-card" href="#/${area}/${item.slug}"><article class="round wave">
-            <i class="large">${item.icon}</i><h2 class="h6">${escape(item.title)}</h2><p>${escape(item.description)}</p>
-        </article></a>
-    </div>`).join("");
+    const { items, groups } = SHELVES[area];
+    if (groups === null) {
+        list.innerHTML = items.map((item) => card(area, item, "h2")).join("");
+    } else {
+        list.innerHTML = groups.map(({ slug, title, description }) => {
+            const members = items.filter((item) => item.groups.includes(slug));
+            const cards = members.length === 0
+                ? "<p><span class=\"planned\">Not implemented yet</span></p>"
+                : `<div class="grid">${members.map((item) => card(area, item, "h3")).join("")}</div>`;
+            return `<h2 class="h6" id="${slug}">${escape(title)}</h2><p>${escape(description)}</p>${cards}`;
+        }).join("");
+        addContents(page, `#/${area}`);
+    }
     if (empty !== null) {
         empty.hidden = items.length > 0;
     }
 }
 
-/** An item's page (a tool's, a demo's), before the item is drawn into its .tool-body. */
+/**
+ * An item's page (a tool's, a demo's), before the item is drawn into its .tool-body. In a shelf
+ * with groups it is laid out as a documentation page: the way up to the list, the item's groups
+ * (links to their sections of the list), and the links to the items before and after it.
+ */
 export function itemPage(area, item) {
-    return `<nav><a class="button transparent" href="#/${area}"><i>arrow_back</i><span>${escape(SHELVES[area].all)}</span></a></nav>
-        <h1 class="h4">${escape(item.title)}</h1>
-        <p class="lead">${escape(item.description)}</p>
-        <div class="tool-body"></div>`;
+    const shelf = SHELVES[area];
+    const heading = `<h1 class="h4">${escape(item.title)}</h1><p class="lead">${escape(item.description)}</p>`;
+    if (shelf.groups === null) {
+        return `<nav><a class="button transparent" href="#/${area}"><i>arrow_back</i><span>${escape(shelf.all)}</span></a></nav>
+            ${heading}<div class="tool-body"></div>`;
+    }
+    const groups = shelf.groups.filter((group) => item.groups.includes(group.slug))
+        .map((group) => `<a class="chip" href="#/${area}/${group.slug}">${escape(group.title)}</a>`).join("");
+    const index = shelf.items.indexOf(item);
+    const address = (each) => each && [`#/${area}/${each.slug}`, each.title];
+    return `${wayUp(`#/${area}`, shelf.title, item.title)}${heading}
+        <nav class="item-groups wrap" aria-label="Groups">${groups}</nav>
+        <div class="tool-body"></div>
+        ${pager(address(shelf.items[index - 1]), address(shelf.items[index + 1]))}`;
 }
 
 /**

@@ -214,3 +214,23 @@ test("every page of the documentation's navigation has its file, and every file 
         }
     }
 });
+
+test("every demo is in a group of the Demos navigation, and #/demos/<name> names one thing", async () => {
+    const { DEMO_GROUPS, DEMOS, demosOf } = await import("../docs/website/js/demos/index.js");
+    const groups = DEMO_GROUPS.map((group) => group.slug);
+    const slugs = DEMOS.map((demo) => demo.slug);
+    assert.equal(new Set(groups).size, groups.length);
+    assert.equal(new Set(slugs).size, slugs.length);
+    for (const demo of DEMOS) {
+        assert.ok(demo.groups.length > 0, `${demo.slug} is in a group`);
+        assert.deepEqual(demo.groups.filter((group) => !groups.includes(group)), [], `${demo.slug} names groups that exist`);
+    }
+    assert.deepEqual(demosOf("classification").map((demo) => demo.slug), DEMOS.filter((demo) => demo.groups.includes("classification")).map((demo) => demo.slug));
+    // The address of a demo, else a section of the Demos page: a group's (pages.js makes them)
+    // or one of the page's own.
+    const ids = [...readFileSync(join(SITE, "pages", "demos.html"), "utf8").matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+    for (const slug of slugs) {
+        assert.ok(!groups.includes(slug) && !ids.includes(slug), `#/demos/${slug} is only the demo's`);
+    }
+    assert.deepEqual(ids.filter((id) => groups.includes(id)), [], "a group's section is not one of the page's own");
+});

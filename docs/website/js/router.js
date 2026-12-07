@@ -1,22 +1,21 @@
 // Moves between the site's pages without loading the page again. The address's hash names the
 // page: "#/" the home page, "#/docs/<page>" a page of the documentation, "#/docs/<page>/<subpage>"
 // one of its subpages, and a section of either after them ("#/docs/<page>/<section>",
-// "#/docs/<page>/<subpage>/<section>"), and the shelves: "#/tools", "#/tools/<tool>", "#/demos"
-// and "#/demos/<demo>" (shelves.js). A page's content
-// is an HTML fragment in pages/, fetched once and kept; the shell around it (index.html) stays.
+// "#/docs/<page>/<subpage>/<section>"), and the shelves: "#/tools", "#/tools/<tool>", "#/demos",
+// "#/demos/<demo>" and a section of the demos' page, "#/demos/<group>" (shelves.js). A page's
+// content is an HTML fragment in pages/, fetched once and kept; the shell around it (index.html)
+// stays.
 // Hashes work on any static host and in any folder, with no server that maps paths to
 // index.html. Each history entry keeps its scroll position, so Back returns to where one was.
 
 import { enhanceCode } from "./code.js";
-import { docsNavigation, finishDoc, itemPage, listItems, mountItem } from "./pages.js";
+import { markSide, startNavigation } from "./navigation.js";
+import { finishDoc, itemPage, listItems, mountItem } from "./pages.js";
 import { DOC_PAGES } from "./routes.js";
 import { shelfOf } from "./shelves.js";
 
 const SITE = "GradWeaver";
 const page = document.getElementById("page");
-const side = document.getElementById("docs-side");
-const menu = document.getElementById("docs-menu");
-const drawer = document.getElementById("docs-drawer");
 const loading = document.getElementById("loading");
 const fragments = new Map();
 // The page shown: { key, cleanup }; null while none is (at the start, after a failure).
@@ -51,12 +50,17 @@ export function routeOf(hash) {
     }
     const shelf = shelfOf(area);
     if (shelf !== null && parts.length <= 2) {
+        const list = { "key": area, "nav": area, "file": `pages/${area}.html`, "title": shelf.title, "shelf": area, "section": null };
         if (name === undefined) {
-            return { "key": area, "nav": area, "file": `pages/${area}.html`, "title": shelf.title, "shelf": area, "section": null };
+            return list;
         }
         const item = shelf.items.find((each) => each.slug === name);
         if (item) {
             return { "key": `${area}/${name}`, "nav": area, "file": null, "title": item.title, "shelf": area, item, "section": null };
+        }
+        // A shelf with groups: its page's sections, a group's or another.
+        if (shelf.groups !== null) {
+            return { ...list, "section": name };
         }
     }
     return { "key": "missing", "nav": null, "file": "pages/not-found.html", "title": "Page not found", "section": null };
@@ -89,7 +93,7 @@ function failure() {
     </div>`;
 }
 
-// The navigation shows where one is: the header's links, the phone's bottom bar, the docs' list.
+// The navigation shows where one is: the header's links, the phone's bottom bar, the side's.
 function markNavigation(route) {
     for (const link of document.querySelectorAll("[data-nav]")) {
         const here = link.dataset.nav === route.nav;
@@ -106,31 +110,7 @@ function markNavigation(route) {
             link.removeAttribute("aria-current");
         }
     }
-    // The page shown, and the page whose subpage it is; their group and submenu open.
-    const path = route.doc?.path;
-    const parent = route.doc?.parent?.path;
-    for (const link of document.querySelectorAll(".docs-nav a[data-path]")) {
-        link.classList.toggle("active", link.dataset.path === path);
-        link.classList.toggle("within", link.dataset.path === parent);
-        if (link.dataset.path === path) {
-            link.setAttribute("aria-current", "page");
-            link.closest(".docs-group").open = true;
-        } else {
-            link.removeAttribute("aria-current");
-        }
-    }
-    for (const submenu of document.querySelectorAll(".docs-nav .docs-sub")) {
-        if (submenu.dataset.parent === (parent ?? path)) {
-            submenu.open = true;
-        }
-    }
-    const docs = route.nav === "docs";
-    side.hidden = !docs;
-    menu.hidden = !docs;
-    page.className = docs ? "s12 m12 l9" : "s12 m12 l12";
-    if (drawer.open) {
-        globalThis.ui?.("#docs-drawer");
-    }
+    page.className = markSide(route) ? "s12 m12 l9" : "s12 m12 l12";
 }
 
 function reveal(section, smooth) {
@@ -202,9 +182,7 @@ async function render() {
 }
 
 export function startRouter() {
-    for (const nav of document.querySelectorAll(".docs-nav")) {
-        nav.innerHTML = docsNavigation();
-    }
+    startNavigation();
     history.scrollRestoration = "manual";
     let saving = 0;
     addEventListener("scroll", () => {

@@ -1,12 +1,12 @@
 /*
- * The documentation's styles, on top of beercss: its navigation (groups and submenus that fold),
- * a page's menu of its sections, the way up from a subpage, and the links to the pages before
- * and after it. The shell's are in site.css.
+ * The documentation's styles, on top of beercss: the side navigation, which the demos have too
+ * (groups and submenus that fold), a page's menu of its sections, the way up from a subpage, and
+ * the links to the pages before and after it. The shell's are in site.css.
  */
 
 /* --- Navigation --------------------------------------------------------------------------- */
 
-.docs-side {
+.side {
     position: sticky;
     inset-block-start: 5rem;
     align-self: start;
@@ -15,14 +15,14 @@
 }
 
 /* beercss lays a nav out as a centred row: the documentation's is a column. */
-.docs-nav {
+.side-nav {
     display: flex;
     flex-direction: column;
     align-items: stretch;
     gap: 0;
 }
 
-.docs-nav a {
+.side-nav a {
     display: flex;
     align-items: center;
     justify-content: flex-start;
@@ -35,20 +35,20 @@
     color: var(--on-surface-variant);
 }
 
-.docs-nav a.active {
+.side-nav a.active {
     background-color: var(--secondary-container);
     color: var(--on-secondary-container);
     font-weight: 600;
 }
 
 /* The page whose subpage is shown. */
-.docs-nav a.within {
+.side-nav a.within {
     color: var(--on-surface);
     font-weight: 600;
 }
 
 /* A chevron that turns when its part opens. */
-.docs-nav .chevron,
+.side-nav .chevron,
 .toc .chevron {
     transition: transform var(--speed2);
 }
@@ -58,7 +58,7 @@ details[open] > summary > .chevron {
 }
 
 /* A group: its name, which folds it. */
-.docs-group > summary {
+.side-group > summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -72,34 +72,34 @@ details[open] > summary > .chevron {
     color: var(--on-surface-variant);
 }
 
-.docs-group:first-child > summary {
+.side-group:first-child > summary {
     margin-block-start: 0.25rem;
 }
 
-.docs-group > summary:hover,
-.docs-sub > summary:hover {
+.side-group > summary:hover,
+.side-sub > summary:hover {
     background-color: var(--surface-container-high);
 }
 
-.docs-group > summary .chevron {
+.side-group > summary .chevron {
     font-size: 1.25rem;
 }
 
 /* A page with subpages: its link, with the button of its submenu at the end of the row. */
-.docs-parent {
+.side-parent {
     position: relative;
 }
 
-.docs-parent > a {
+.side-parent > a {
     padding-inline-end: 3.25rem;
 }
 
 /* Not beercss's relative position: the button is placed in the page's row, not the submenu's. */
-.docs-sub {
+.side-sub {
     position: static;
 }
 
-.docs-sub > summary {
+.side-sub > summary {
     position: absolute;
     inset-block-start: 0.125rem;
     inset-inline-end: 0.25rem;
@@ -112,18 +112,23 @@ details[open] > summary > .chevron {
 }
 
 /* Subpages, under their page's name, a line along them. */
-.docs-children {
+.side-children {
     margin-inline-start: 1.75rem;
     padding-inline-start: 0.5rem;
     border-inline-start: 0.0625rem solid var(--outline-variant);
 }
 
-.docs-children a {
+.side-children a {
     min-block-size: 2.5rem;
     font-size: 0.9375rem;
 }
 
-#docs-drawer .docs-nav {
+/* A group with nothing in it yet: its label, where a link would be. */
+.side-empty {
+    margin: 0.25rem 0 0.25rem 1rem;
+}
+
+#side-drawer .side-nav {
     margin-block-start: 0.5rem;
 }
 
@@ -204,4 +209,14 @@ details[open] > summary > .chevron {
 
 .doc-pager small {
     color: var(--on-surface-variant);
+}
+
+/* A demo's groups, under its description: links to their sections of the Demos page. */
+.item-groups {
+    gap: 0.5rem;
+    margin-block: 0 1.5rem;
+}
+
+.item-groups > .chip {
+    margin: 0;
 }

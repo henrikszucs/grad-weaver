@@ -45,9 +45,9 @@
     margin: 0;
 }
 
-/* The documentation's menu button: only where the side navigation is not shown. */
+/* The side navigation's menu button: only where the side column is not shown. */
 @media (min-width: 993px) {
-    #docs-menu {
+    #side-menu {
         display: none;
     }
 }
