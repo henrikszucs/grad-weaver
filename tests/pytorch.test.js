@@ -540,3 +540,25 @@ test("in PyTorch: recurrent layers both ways, with a padding mask, their weights
     await agrees(model, [[[1, 2, 3, 0, 0, 4, 5, 1, 2, 3, 0, 0, 0, 0, 0], [3, 5], "int32"]], { "tolerance": 1e-4 });
     await model.dispose();
 });
+
+test("in PyTorch: Attention scored both ways, AdditiveAttention and GroupQueryAttention, with masks", { skip }, async () => {
+    const L = gw.layers;
+    const tokens = new Input({ "shape": [5], "dtype": "int32" });
+    const embedded = new L.Embedding({ "inputDim": 6, "outputDim": 4 }).connect(tokens);
+    const allowed = new L.PaddingMask().connect(tokens);
+    const parts = [
+        new L.Attention({ "name": "dot", "useScale": true, "causal": true }).connect(embedded),
+        new L.Attention({ "scoreMode": "concat", "useScale": true, "mask": true, "dropout": 0.2 }).connect(embedded, embedded, embedded, allowed),
+        new L.AdditiveAttention({ "mask": true }).connect(embedded, allowed),
+        new L.GroupQueryAttention({ "name": "gqa", "headDim": 2, "queryHeads": 4, "keyValueHeads": 2, "causal": true, "mask": true }).connect(embedded, allowed)
+    ];
+    const model = await create([tokens], [new Dense({ "units": 2 }).connect(new L.Concatenate().connect(...parts))]);
+    await trainBriefly(model, [[5]], [[5, 2]], ["int32"]);
+    const source = (await exported(model))["model.py"];
+    // The trained number of a scale: a parameter of no dimensions, as in Keras.
+    for (const line of ["self.dot.scale = nn.Parameter", "self.gqa.key.kernel = nn.Parameter"]) {
+        assert.ok(source.includes(line), line);
+    }
+    await agrees(model, [[[1, 2, 3, 0, 0, 4, 5, 1, 2, 3, 0, 0, 0, 2, 1], [3, 5], "int32"]], { "tolerance": 1e-4 });
+    await model.dispose();
+});

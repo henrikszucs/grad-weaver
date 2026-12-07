@@ -601,6 +601,107 @@ export namespace layers {
         constructor(options: MultiHeadAttentionOptions);
     }
 
+    export interface GroupQueryAttentionOptions extends LayerOptions {
+        /** The size of each head's queries, keys and values. */
+        headDim: number;
+        /** The number of query heads. */
+        queryHeads: number;
+        /**
+         * The number of key and value heads, which must divide queryHeads: each serves
+         * queryHeads / keyValueHeads query heads. One gives multi-query attention; as many as
+         * the query heads, MultiHeadAttention.
+         */
+        keyValueHeads: number;
+        /** As MultiHeadAttention's: step t sees positions 0 to t only. Default false. */
+        causal?: boolean;
+        /** As MultiHeadAttention's: the last connected input is a mask. Default false. */
+        mask?: boolean;
+        /** The share of attention weights set to zero while the model trains. Default 0. */
+        dropout?: number;
+        /** The seed of that dropout. Default 0. */
+        seed?: number;
+        /** Default: true. */
+        useBias?: boolean;
+        /** Default: GlorotUniform. */
+        kernelInitializer?: initializers.Initializer;
+        /** Default: Zeros. */
+        biasInitializer?: initializers.Initializer;
+    }
+
+    /**
+     * Grouped-query attention (Ainslie et al. 2023), as Keras's GroupQueryAttention:
+     * MultiHeadAttention in which several query heads share one key and value head, as in recent
+     * language models, so that a long sequence has fewer keys and values to compute and keep.
+     * Connected as MultiHeadAttention is. The query is projected to queryHeads heads of headDim
+     * numbers, the key and the value to keyValueHeads heads each; query heads 0 to r - 1
+     * (r = queryHeads / keyValueHeads) use key and value head 0, the next r head 1, and so on. The
+     * heads' results, joined, are projected to the query's features. Its kernels are matrices:
+     * query [features, queryHeads * headDim], key and value [features, keyValueHeads * headDim],
+     * output [queryHeads * headDim, features].
+     */
+    export class GroupQueryAttention extends Layer {
+        constructor(options: GroupQueryAttentionOptions);
+    }
+
+    export interface ScoredAttentionOptions extends LayerOptions {
+        /** As MultiHeadAttention's: step t sees positions 0 to t only. Default false. */
+        causal?: boolean;
+        /**
+         * As MultiHeadAttention's: the last connected input, after the sequences, is a mask of
+         * which positions each step may look at, [batch, positions] or [batch, steps, positions].
+         * Default false.
+         */
+        mask?: boolean;
+        /** The share of attention weights set to zero while the model trains. Default 0. */
+        dropout?: number;
+        /** The seed of that dropout. Default 0. */
+        seed?: number;
+    }
+
+    export interface AttentionOptions extends ScoredAttentionOptions {
+        /**
+         * true: a trained number, starting at 1, multiplies the scores (with "concat", the sums
+         * inside tanh). Default false.
+         */
+        useScale?: boolean;
+        /**
+         * How a step of the query scores a position of the key: "dot", their dot product
+         * (Luong's attention), or "concat", the sum over the features of tanh of their sum,
+         * times a trained number (concatScoreWeight). Default "dot".
+         */
+        scoreMode?: "dot" | "concat";
+    }
+
+    /**
+     * Dot-product attention, as Keras's Attention: one head, and no projections of its own.
+     * Connected as MultiHeadAttention is, to a query [batch, steps, features], and optionally a
+     * value [batch, positions, valueFeatures] and a key [batch, positions, features] (the value
+     * defaults to the query, the key to the value): each step of the query takes the values,
+     * weighed by softmax over the positions of its scores against the key. The result is
+     * [batch, steps, valueFeatures]. The query and the key need one number of features; Dense
+     * layers before it project them where they differ.
+     */
+    export class Attention extends Layer {
+        constructor(options?: AttentionOptions);
+    }
+
+    export interface AdditiveAttentionOptions extends ScoredAttentionOptions {
+        /**
+         * true: a trained vector of one number per feature (starting GlorotUniform) weighs the
+         * features of the scores; false: they are added as they are. Default true.
+         */
+        useScale?: boolean;
+    }
+
+    /**
+     * Additive attention (Bahdanau's), as Keras's AdditiveAttention: as Attention, but each step
+     * of the query scores each position of the key by sum(scale * tanh(query + key)) over the
+     * features. Like Keras's, it has no projections of its own: Dense layers before it make them.
+     */
+    export class AdditiveAttention extends Layer {
+        constructor(options?: AdditiveAttentionOptions);
+    }
+
     export interface PaddingMaskOptions extends LayerOptions {
         /** The value that marks padding, a finite number. Default 0. */
         padding?: number;
@@ -610,8 +711,8 @@ export namespace layers {
      * Which positions of a sequence hold real values: an input [batch, ...] of any dtype
      * (usually token numbers, int32) gives bools of the same shape, true where the value differs
      * from `padding` and false where it equals it, compared exactly (a NaN counts as padding).
-     * Connect it to the tokens, and connect it to a MultiHeadAttention with `mask: true` as its
-     * last input, so that no step looks at the padding:
+     * Connect it to the tokens, and connect it to an attention layer (or a recurrent one) with
+     * `mask: true` as its last input, so that no step looks at the padding:
      * `new MultiHeadAttention({ heads, keyDim, mask: true }).connect(embedded, new PaddingMask().connect(tokens))`.
      */
     export class PaddingMask extends Layer {

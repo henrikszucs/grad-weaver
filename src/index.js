@@ -19,9 +19,10 @@ import { Codebook, DType, Float, Integer } from "./dtypes/index.js";
 import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } from "./errors.js";
 import { GlorotUniform, HeNormal, Initializer, Ones, Orthogonal, RandomUniform, Zeros } from "./initializers/index.js";
 import {
-    Activation, Add, AlphaDropout, Average, AveragePooling2D, BatchNormalization, Bidirectional, Concatenate, Conv2D, Dense, Dot, Dropout,
-    ELU, Embedding, Flatten, GaussianDropout, GaussianNoise, GlobalAveragePooling2D, GlobalMaxPooling2D, GroupNormalization, GRU, Input,
-    Layer, LayerNormalization, LeakyReLU, LSTM, MaxPooling2D, Maximum, Minimum, MultiHeadAttention, Multiply, PaddingMask, Permute,
+    Activation, Add, AdditiveAttention, AlphaDropout, Attention, Average, AveragePooling2D, BatchNormalization, Bidirectional, Concatenate,
+    Conv2D, Dense, Dot, Dropout, ELU, Embedding, Flatten, GaussianDropout, GaussianNoise, GlobalAveragePooling2D, GlobalMaxPooling2D,
+    GroupNormalization, GroupQueryAttention, GRU, Input, Layer, LayerNormalization, LeakyReLU, LSTM, MaxPooling2D, Maximum, Minimum,
+    MultiHeadAttention, Multiply, PaddingMask, Permute,
     PositionEmbedding, PReLU, ReLU, RepeatVector, Reshape, RMSNormalization, SimpleRNN, Softmax, SpatialDropout1D, SpatialDropout2D,
     SpatialDropout3D, Subtract, TimeDistributed, UnitNormalization
 } from "./layers/index.js";
@@ -47,7 +48,8 @@ export const layers = {
     GlobalMaxPooling2D, Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax, Dropout, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D,
     GaussianNoise, GaussianDropout, AlphaDropout, BatchNormalization, LayerNormalization, GroupNormalization, RMSNormalization,
     UnitNormalization, Embedding, PositionEmbedding, Concatenate, Add, Subtract, Multiply, Average, Maximum, Minimum, Dot,
-    MultiHeadAttention, PaddingMask, SimpleRNN, LSTM, GRU, Bidirectional, TimeDistributed
+    MultiHeadAttention, GroupQueryAttention, Attention, AdditiveAttention, PaddingMask, SimpleRNN, LSTM, GRU, Bidirectional,
+    TimeDistributed
 };
 export const losses = { Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy };
 export const metrics = { Metric, PSNR, CategoricalAccuracy, SparseCategoricalAccuracy, BinaryAccuracy, MeanAbsoluteError };

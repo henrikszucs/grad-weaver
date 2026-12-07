@@ -1,7 +1,7 @@
 // GPU cases: models that train on the GPU as on the CPU (convolutional networks, classifiers,
 // the reshaping, merging, activation, normalization and noise layers and TimeDistributed, the
-// recurrent layers, Transformers, the README model, layers of narrow dtypes and the diagnostics of what of them
-// runs widened or on the host), saving and loading them, and how training uses the GPU: loading
+// recurrent layers, Transformers and the attention variants, the README model, layers of narrow
+// dtypes and the diagnostics of what of them runs widened or on the host), saving and loading them, and how training uses the GPU: loading
 // the next batch while a step runs, steps that follow each other, and removing the resource
 // during fit().
 
@@ -288,6 +288,55 @@ add("the recurrent layers train on the GPU as on the CPU", async () => {
         const model = await gw.model.create({
             "inputs": [input],
             "outputs": [new L.Dense({ "units": 2 }).connect(last)],
+            "losses": [new gw.losses.SoftmaxCrossEntropy()],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async (sample) => ({ "x": new Tensor(sample.steps, [6]), "y": new Tensor(sample.label, [2]) }), { "batch": 12 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 3 });
+        return { model, history };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-3, `loss of epoch ${index}`);
+    });
+    const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
+    const hosted = trained.model.plan().nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel));
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
+// The attention variants, with a padding mask (zeros in front), the causal mask and dropout:
+// Attention scored both ways, AdditiveAttention, and GroupQueryAttention with two query heads for
+// each key and value head.
+add("Attention, AdditiveAttention and GroupQueryAttention train on the GPU as on the CPU", async () => {
+    const random = new Random(17, "attention variants");
+    const samples = Array.from({ "length": 48 }, () => {
+        const padding = random.below(4);
+        const steps = Array.from({ "length": 6 }, (_, step) => (step < padding ? 0 : random.normal()));
+        return { steps, "label": steps.reduce((sum, value) => sum + value, 0) > 0 ? [1, 0] : [0, 1] };
+    });
+    const train = async (resource) => {
+        const L = gw.layers;
+        const input = new L.Input({ "shape": [6] });
+        const mask = new L.PaddingMask().connect(input);
+        const x = new L.Dense({ "units": 4 }).connect(new L.Reshape({ "targetShape": [6, 1] }).connect(input));
+        const parts = [
+            new L.Attention({ "useScale": true, "causal": true }).connect(x),
+            new L.Attention({ "scoreMode": "concat", "mask": true }).connect(x, x, x, mask),
+            new L.AdditiveAttention({ "mask": true, "dropout": 0.2 }).connect(x, x, mask),
+            new L.GroupQueryAttention({ "headDim": 2, "queryHeads": 4, "keyValueHeads": 2, "causal": true, "mask": true }).connect(x, mask)
+        ];
+        const model = await gw.model.create({
+            "inputs": [input],
+            "outputs": [new L.Dense({ "units": 2 }).connect(new L.Flatten().connect(new L.Concatenate().connect(...parts)))],
             "losses": [new gw.losses.SoftmaxCrossEntropy()],
             "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
             "resources": [resource]

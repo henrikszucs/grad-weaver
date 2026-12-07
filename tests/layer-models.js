@@ -1,6 +1,6 @@
-// Helpers of the layer tests: a model of layers in a row and its predictions, and the outputs of
-// one step's training and inference passes as the interpreter runs them, with the variables
-// after the step.
+// Helpers of the layer tests: a model of layers in a row and its predictions, the outputs of one
+// step's training and inference passes as the interpreter runs them, with the variables after the
+// step, and one layer of several inputs in the interpreter, its variables at hand.
 
 import gw from "../src/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
@@ -74,4 +74,39 @@ export function passes(shape, layers, values, batchShape, { step = 0, dtype = "f
     } finally {
         built.release();
     }
+}
+
+/**
+ * One layer connected to inputs of `shapes` (without the batch dimension) and `dtypes`, built
+ * into a model that is not trained, its variables in a store. run() gives its output, `{ shape,
+ * values }`, in the inference pass (or with `training` the training pass of `step`) for a batch of
+ * samples, each input's given flat; weight(name) and setWeight(name, values) read and set one of
+ * its variables by its short name ("query/kernel"), and variables() gives them all, by their full
+ * names, with their shapes. release() frees the model.
+ */
+export function layerOn(layer, shapes, dtypes = []) {
+    const dtypeOf = (index) => dtypes[index] ?? "float32";
+    const inputs = shapes.map((shape, index) => new gw.layers.Input({ shape, "dtype": dtypeOf(index) }));
+    layer.connect(...inputs);
+    const built = buildModel({ inputs, "outputs": [layer], ...parts() });
+    const store = new VariableStore(built.graph);
+    return {
+        "weight": (name) => Array.from(store.get(`${layer.name}/${name}`).data),
+        "setWeight": (name, values) => store.set(`${layer.name}/${name}`, Float32Array.from(values)),
+        // Every variable of the layer: { <full name>: { shape, values } }.
+        "variables": () => Object.fromEntries([...built.graph.variables.values()].filter(({ name }) => name.startsWith(`${layer.name}/`))
+            .map(({ name, shape }) => [name, { "shape": [...shape], "values": Array.from(store.get(name).data) }])),
+        run(samples, batch, { training = false, step = 0 } = {}) {
+            const feeds = Object.fromEntries(built.inputNames.map((name, index) => [name, new Tensor(samples[index], [batch, ...shapes[index]], { "dtype": dtypeOf(index) })]));
+            if (built.graph.inputs.has(RANDOM_STEP)) {
+                feeds[RANDOM_STEP] = new Tensor([step], [], { "dtype": "uint32" });
+            }
+            const fetch = (training ? built.parts.outputs.training : built.parts.outputs.inference)[0];
+            const [output] = run(built.graph, { feeds, "fetches": [fetch], "variables": store, "assign": [] });
+            const result = { "shape": [...output.shape], "values": Array.from(output[VALUES]) };
+            [output, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
+            return result;
+        },
+        "release": () => built.release()
+    };
 }

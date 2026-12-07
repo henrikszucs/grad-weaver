@@ -47,9 +47,9 @@ function attention(options, shapes, dtypes = []) {
 
 // --- A calculation by hand, in doubles --------------------------------------------------------
 
-// What the layer makes of a masked score (MASKED in src/layers/attention.js). Less a real score,
-// exp() of it is 0 in doubles too; and a step whose every score is masked weighs all positions
-// alike, as in the layer.
+// What the layer makes of a masked score (MASKED in src/ops/definitions/composite/attention.js).
+// Less a real score, exp() of it is 0 in doubles too; and a step whose every score is masked
+// weighs all positions alike, as in the layer.
 const MASKED = -1e9;
 
 const rowsOf = (values, rows, columns) => Array.from({ "length": rows }, (_, row) => values.slice(row * columns, (row + 1) * columns));

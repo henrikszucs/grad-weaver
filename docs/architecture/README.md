@@ -139,8 +139,12 @@ src/
                            noise.js (GaussianNoise, GaussianDropout, AlphaDropout), normalization.js,
                            group-normalization.js, norms.js (RMSNormalization, UnitNormalization),
                            embedding.js (with PositionEmbedding), concatenate.js, add.js, merging.js
-                           (Subtract, Multiply, Average, Maximum, Minimum, Dot), attention.js
-                           (MultiHeadAttention), mask.js (PaddingMask), wrappers.js (TimeDistributed)
+                           (Subtract, Multiply, Average, Maximum, Minimum, Dot), mask.js (PaddingMask),
+                           wrappers.js (TimeDistributed)
+        attention/         inputs.js (what the attention layers are connected to, their shared options),
+                           heads.js (AttentionHeads: projections into heads, attend()), multi-head.js
+                           (MultiHeadAttention), grouped.js (GroupQueryAttention), scored.js (Attention,
+                           AdditiveAttention)
         recurrent/         recurrent.js (Recurrent: the variables, unrolling the steps, masks), cells.js
                            (SimpleRNN, LSTM, GRU: one step each), bidirectional.js (Bidirectional)
     metrics/               metric.js (Metric), accuracy.js, regression.js

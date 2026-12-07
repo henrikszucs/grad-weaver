@@ -15,18 +15,33 @@
 </div>
 
 <h2 class="h6" id="attention">Attention</h2>
+<p>
+    Attention lets each step of a sequence (the query) look at the steps of another sequence, or of its own, and take in what matters to it. Every attention layer takes the same inputs: the query [batch, steps, features], then optionally a value sequence and a key sequence (the value defaults to the query, which is self-attention, and the key to the value), and with <code>mask: true</code> a mask last, such as a PaddingMask's. A step that may look at no position at all weighs every position alike.
+</p>
+<p>
+    MultiHeadAttention and GroupQueryAttention learn projections of the sequences into several heads, as Transformers use them; GroupQueryAttention needs less memory. Attention and AdditiveAttention compare the sequences as they come, with one head, as in the encoder and decoder networks that came before Transformers.
+</p>
 <div class="scroll">
     <table class="stripes ops">
         <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
         <tbody>
             <tr><td><code>MultiHeadAttention</code></td><td>Each step looks at the sequence and takes in what matters to it, once per head, as in Keras (the <a class="link" href="#/docs/ops/attention/attending">attention</a> op). Options: <code>heads</code>, <code>keyDim</code> (both required), <code>valueDim</code>, <code>outputDim</code>, <code>causal</code> (a step sees only itself and earlier steps), <code>mask</code> (the last input is a mask), <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
-            <tr><td><code>PaddingMask</code></td><td>True for each real token, false for padding (filler that makes sequences the same length): the mask of a MultiHeadAttention with <code>mask: true</code>. Options: <code>padding</code> (its number, 0 by default).</td></tr>
-            <tr><td><code>Attention</code></td><td>Attention with one head and no weights of its own: each query step weighs the value steps by how well its vector matches theirs (the dot product, Luong's attention).<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
-            <tr><td><code>AdditiveAttention</code></td><td>Attention whose match is learned by a small network instead of a dot product (Bahdanau's attention).<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
-            <tr><td><code>GroupQueryAttention</code></td><td>MultiHeadAttention in which several query heads share one key and value head: less memory for long sequences, as in recent language models.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>GroupQueryAttention</code></td><td>MultiHeadAttention in which several query heads share one key and value head: fewer keys and values to compute and keep for long sequences, as in recent language models. Options: <code>headDim</code> (the size of every head), <code>queryHeads</code>, <code>keyValueHeads</code> (which must divide <code>queryHeads</code>; all three required), <code>causal</code>, <code>mask</code>, <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
+            <tr><td><code>Attention</code></td><td>Attention with one head and no projections of its own: each query step weighs the value steps by how well its vector matches the key's there, their dot product (Luong's attention), or with <code>scoreMode: "concat"</code> the sum of tanh of their sum. Options: <code>useScale</code> (a trained number scales the scores), <code>scoreMode</code>, <code>causal</code>, <code>mask</code>, <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
+            <tr><td><code>AdditiveAttention</code></td><td>Attention with one head whose score is the sum over the features of scale · tanh(query + key), the scale a trained vector (Bahdanau's attention). Like Keras's, it has no projections of its own: put Dense layers before it for those. Options: <code>useScale</code> (true by default), <code>causal</code>, <code>mask</code>, <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend host">webgl · host for its dropout</span></div></td></tr>
+            <tr><td><code>PaddingMask</code></td><td>True for each real token, false for padding (filler that makes sequences the same length): the mask of an attention layer or a recurrent layer with <code>mask: true</code>. Options: <code>padding</code> (its number, 0 by default).</td></tr>
         </tbody>
     </table>
 </div>
+
+<pre><code class="language-js">// A small language model's attention: each token sees itself and the ones before it, with
+// 8 query heads that share 2 key and value heads.
+const attended = new gw.layers.GroupQueryAttention({
+    "headDim": 16, "queryHeads": 8, "keyValueHeads": 2, "causal": true
+}).connect(vectors);   // [batch, steps, features], as vectors
+
+// A decoder that looks at what an encoder read: [batch, decoderSteps, encoderFeatures].
+const context = new gw.layers.Attention().connect(decoded, encoded);</code></pre>
 
 <h2 class="h6" id="recurrent">Recurrent layers</h2>
 <p>

@@ -94,7 +94,7 @@ export const SpatialDropout3D = spatialDropout(5, "spatialDropout3d", "SpatialDr
  * x with a share `rate` of its values set to zero and the rest scaled up by 1 / (1 - rate), with
  * one draw of the layer's random numbers (context.randomUniform) of `shape`, which broadcasts to
  * x's (by default x's own). For layers that drop values in their training pass: Dropout,
- * SpatialDropout, and the attention weights of MultiHeadAttention.
+ * SpatialDropout, and the attention weights of the attention layers.
  */
 export function dropValues(ops, context, x, rate, seed, shape = x.shape) {
     // A value is dropped where its draw, uniform in [0, 1), is below the rate.

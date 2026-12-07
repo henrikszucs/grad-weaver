@@ -1,6 +1,6 @@
-// The layers of reshaping, merging, activation, normalization, noise, TimeDistributed and the
-// recurrent layers in whole models compiled for the CPU backend: they train exactly like the
-// interpreter, random draws included.
+// The layers of reshaping, merging, activation, normalization, noise, TimeDistributed, the
+// recurrent layers and the attention variants in whole models compiled for the CPU backend: they
+// train exactly like the interpreter, random draws included.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -106,4 +106,21 @@ test("the recurrent layers, both ways, with masks and Bidirectional, train exact
     last.connect(x);
     const graph = trainsExactly([input, steps], [new L.Dense({ "units": 2 }).connect(last.output(1))], 31);
     assert.ok(graph.variables.has(`${last.name}/recurrentKernel`));
+});
+
+test("Attention, AdditiveAttention and GroupQueryAttention, with masks and dropout, train exactly like the interpreter", () => {
+    const query = new L.Input({ "shape": [4, 3] });
+    const memory = new L.Input({ "shape": [6, 3] });
+    // A mask of numbers: the relu of normally distributed ones hides about half the positions.
+    const positions = new L.Input({ "shape": [6] });
+    const mask = new L.ReLU().connect(positions);
+    const parts = [
+        new L.Attention({ "useScale": true, "causal": true, "dropout": 0.2 }).connect(query),
+        new L.Attention({ "scoreMode": "concat", "useScale": true, "mask": true }).connect(query, memory, memory, mask),
+        new L.AdditiveAttention({ "mask": true, "dropout": 0.3, "seed": 4 }).connect(query, memory, mask),
+        new L.GroupQueryAttention({ "headDim": 2, "queryHeads": 4, "keyValueHeads": 2, "causal": true, "mask": true, "dropout": 0.1 }).connect(query, memory, mask),
+        new L.GroupQueryAttention({ "headDim": 3, "queryHeads": 2, "keyValueHeads": 1 }).connect(query, memory)
+    ];
+    const graph = trainsExactly([query, memory, positions], [new L.Dense({ "units": 2 }).connect(new L.Concatenate().connect(...parts))], 37);
+    assert.ok([...graph.variables.keys()].some((name) => name.endsWith("/concatScoreWeight")));
 });

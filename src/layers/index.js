@@ -3,7 +3,7 @@
 
 export { Activation, ELU, LeakyReLU, PReLU, ReLU, Softmax } from "./activation.js";
 export { Add } from "./add.js";
-export { MultiHeadAttention } from "./attention.js";
+export { AdditiveAttention, Attention, GroupQueryAttention, MultiHeadAttention } from "./attention/index.js";
 export { Concatenate } from "./concatenate.js";
 export { Conv2D } from "./conv.js";
 export { Dense, Flatten, Input } from "./core.js";
