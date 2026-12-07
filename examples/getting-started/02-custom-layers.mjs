@@ -25,7 +25,8 @@ class Scale extends gw.layers.Layer {
     }
 
     build([inputShape]) {
-        this.factor = this.addVariable("factor", [inputShape.at(-1)]);
+        // One factor per feature, starting at 1: the layer first passes its input through.
+        this.factor = this.addVariable("factor", [inputShape.at(-1)], { "initializer": new gw.initializers.Ones() });
     }
 
     call([x], ops, context) {

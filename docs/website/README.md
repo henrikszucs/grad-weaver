@@ -1,6 +1,6 @@
 # The GradWeaver website
 
-The project's website: an introduction (`#/`), the documentation (`#/docs/...`) and a page for interactive tools (`#/tools`). It is a static progressive web app: a page that never loads again while one moves around it, which works offline and installs as an app. Plain HTML, CSS and JavaScript modules, styled with [beercss](https://www.beercss.com) (Material Design 3); nothing is built.
+The project's website: an introduction (`#/`), the documentation (`#/docs/...`), demos of small networks that run in the page (`#/demos`) and a page for interactive tools (`#/tools`). It is a static progressive web app: a page that never loads again while one moves around it, which works offline and installs as an app. Plain HTML, CSS and JavaScript modules, styled with [beercss](https://www.beercss.com) (Material Design 3); nothing is built here, but the library the demos load, `lib/gradweaver.mjs`, is written by the repository's build (`npm run build`).
 
 ## Trying it
 
@@ -34,20 +34,28 @@ css/site.css            the shell's styles, on top of beercss; css/docs.css: the
 js/app.js               the entry: appearance, router, the service worker, the install button
 js/router.js            moves between pages by the hash, without loading the page again
 js/pages.js             what the router adds to pages: docs navigation (groups and submenus that fold), a page's
-                        menu of its sections, a subpage's way up, pager, tools
+                        menu of its sections, a subpage's way up, pager, the lists of tools and demos
 js/routes.js            the documentation's pages, in order and in groups, and their subpages
+js/shelves.js           the pages that list items, each with a page of its own: tools and demos
 js/theme.js             light, dark or system mode, and the colour; kept in localStorage
 js/code.js              colours and a copy button for code blocks
 js/notify.js            short messages (beercss's snackbar)
 js/tools/index.js       the registry of tools (empty yet)
-pages/                  the content: home.html, tools.html, not-found.html, docs/<page>.html, docs/<page>/<subpage>.html
+js/demos/               the demos: index.js (their registry), library.js (loads lib/ and a resource), data.js,
+                        networks.js and diffusion.js (shared with the scripts that train them), a module per demo
+css/demos.css           the demos' styles: the drawing pad, pictures, chances as bars
+pages/                  the content: home.html, demos.html, tools.html, not-found.html, docs/<page>.html,
+                        docs/<page>/<subpage>.html
+lib/                    gradweaver.mjs: the library, which npm run build copies here from dist/ (without its map)
+demos/                  the demos' data (data/: MNIST and Fashion-MNIST, IDX gzipped) and weights (models/: .gw);
+                        see demos/README.md
 icons/                  the project icon (from src/icons/), and its PNGs for the manifest
 vendor/                 beercss and material-dynamic-colors, as published (see vendor/README.md)
 ```
 
 A page is an HTML fragment, fetched once and kept in memory. The router shows it in `#page`, marks the navigation (opening the group and the submenu of the page shown), sets the title, and for a documentation page adds a folded menu of its sections (its `h2`s with an `id`), the links to the pages before and after it, and for a subpage the way up to its page. Each history entry keeps its scroll position. `index.html` applies the saved mode and colour in a small script before anything is drawn, so that the page does not flash.
 
-The service worker saves every file in `PRECACHE` when it installs. Afterwards the site's own files come from the network first and from the saved copy when offline; `vendor/` and `icons/` come from the saved copy first, since they do not change under their names: raise `VERSION` in `sw.js` when they do.
+The service worker saves every file in `PRECACHE` when it installs. Afterwards the site's own files come from the network first and from the saved copy when offline; `vendor/`, `icons/` and the demos' data and weights (`demos/`) come from the saved copy first, since they do not change under their names: raise `VERSION` in `sw.js` when they do. The demos' heavy files (`lib/`, `demos/`, about 6 MB in all) are not in `PRECACHE`, which every visitor downloads: a demo saves them when it first fetches them.
 
 ## Adding a documentation page
 
@@ -59,9 +67,22 @@ Link to it as `#/docs/<slug>`, or to a section as `#/docs/<slug>/<id>`.
 
 A long page becomes a page and its subpages, as Ops and Layers are: each subpage is `pages/docs/<page>/<slug>.html`, an entry in its page's `pages` in `DOCS` (an icon is optional), and a line in `PRECACHE`. The navigation shows them in a submenu under the page, folded until one of them is shown, and the pager goes through them after the page. Link to one as `#/docs/<page>/<slug>`, or to its section as `#/docs/<page>/<slug>/<id>`; a subpage's slug must not be one of its page's section ids, which share those addresses. `tests/website.test.js` checks that every page is in the navigation and in `PRECACHE`, and that the links between pages lead somewhere.
 
-## Adding a tool
+## Adding a tool or a demo
 
-A tool is an entry in `TOOLS` (`js/tools/index.js`) and a module in `js/tools/`, whose `mount(element)` draws the tool and may return a function that cleans it up when the page is left. Its page is `#/tools/<slug>`, and the Tools page lists it. Add the module to `PRECACHE` too.
+A tool is an entry in `TOOLS` (`js/tools/index.js`) and a module in `js/tools/`, whose `mount(element)` draws the tool and may return a function that cleans it up when the page is left. Its page is `#/tools/<slug>`, and the Tools page lists it. Add the module to `PRECACHE` too. A demo is the same in `DEMOS` (`js/demos/index.js`) and `js/demos/`, with its page at `#/demos/<slug>`; it gets the library and a resource from `library()` in `js/demos/library.js`, and frees its models in the function it returns.
+
+## The demos' data and weights
+
+The demos run networks that were trained beforehand, and train new ones in the page, on files the site ships in `demos/`. They are made from the datasets (`npm run dependency -- mnist fashion-mnist`):
+
+```sh
+node src/website/demos/data.js                 # demos/data/: the first images of MNIST and Fashion-MNIST
+node src/website/demos/train.js mnist          # demos/models/mnist.gw, a few minutes on the CPU
+node src/website/demos/train.js fashion-mnist  # demos/models/fashion-mnist.gw
+node src/website/demos/train.js diffusion      # demos/models/diffusion.gw, about 80 minutes on 20 threads
+```
+
+The networks are those of `js/demos/networks.js`, which the page builds too: train them again when they change, and raise `VERSION` in `sw.js`. `tests/website-demos.test.js` checks that the shipped weights still load into the library and are still right.
 
 ## Conventions
 

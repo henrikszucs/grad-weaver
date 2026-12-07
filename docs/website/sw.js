@@ -4,7 +4,11 @@
 // name (vendor/, icons/) come from the saved copy first. Navigations offline get the shell,
 // index.html, which shows any saved page.
 //
-// Raise VERSION when vendor/ or icons/ change: the new worker then replaces the saved copies.
+// Raise VERSION when vendor/, icons/ or demos/ change: the new worker then replaces the saved
+// copies. The demos' heavy files, the library (lib/) and their data and weights (demos/), are not
+// in PRECACHE, which every visitor downloads: they are saved when a demo first fetches them,
+// demos/ to be read from the saved copy first, lib/ from the network first, as the site's own.
+//
 // Every file the site needs offline is in PRECACHE; tests/website.test.js checks that each one
 // exists and that none of pages/, js/, css/ and icons/ is missing. Keep the list plain strings in
 // double quotes: the test reads it.
@@ -20,6 +24,7 @@ const PRECACHE = [
     "css/site.css",
     "css/docs.css",
     "css/content.css",
+    "css/demos.css",
     "js/app.js",
     "js/code.js",
     "js/notify.js",
@@ -27,9 +32,22 @@ const PRECACHE = [
     "js/router.js",
     "js/routes.js",
     "js/theme.js",
+    "js/demos/classifier.js",
+    "js/demos/clothing.js",
+    "js/demos/data.js",
+    "js/demos/diffusion.js",
+    "js/demos/digits.js",
+    "js/demos/drawing.js",
+    "js/demos/generate.js",
+    "js/demos/index.js",
+    "js/demos/library.js",
+    "js/demos/networks.js",
+    "js/demos/pictures.js",
+    "js/shelves.js",
     "js/tools/index.js",
     "pages/home.html",
     "pages/not-found.html",
+    "pages/demos.html",
     "pages/tools.html",
     "pages/docs/getting-started.html",
     "pages/docs/models.html",
@@ -67,7 +85,8 @@ const PRECACHE = [
     "vendor/material-dynamic-colors/material-dynamic-colors.min.js"
 ];
 
-const UNCHANGING = /\/(vendor|icons)\//;
+// demos/data/ and demos/models/, not js/demos/, whose modules are the site's own files.
+const UNCHANGING = /\/(vendor|icons)\/|\/demos\/(data|models)\//;
 
 self.addEventListener("install", (event) => {
     // "reload": past the browser's HTTP cache, so that the saved copies are the server's.

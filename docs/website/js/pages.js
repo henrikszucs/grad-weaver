@@ -1,9 +1,10 @@
 // What the router adds to the pages it shows: the documentation's navigation (its groups and
 // submenus fold), a documentation page's menu of its sections, the way up from a subpage, the
-// links to the pages before and after it, the list of tools, and a tool's page.
+// links to the pages before and after it, and the shelves' pages: the list of tools or demos, and
+// an item's page.
 
 import { DOC_PAGES, DOCS } from "./routes.js";
-import { TOOLS } from "./tools/index.js";
+import { SHELVES } from "./shelves.js";
 
 export const escape = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -63,46 +64,47 @@ export function finishDoc(page, doc) {
     page.append(pager);
 }
 
-/** The Tools page lists the tools, or says that there are none yet. */
-export function listTools(page) {
-    const list = page.querySelector("[data-tool-list]");
-    const empty = page.querySelector("[data-tool-empty]");
+/** A shelf's page lists its items (as cards), or says that there are none yet. */
+export function listItems(page, area) {
+    const list = page.querySelector("[data-item-list]");
+    const empty = page.querySelector("[data-item-empty]");
     if (list === null) {
         return;
     }
-    list.innerHTML = TOOLS.map((tool) => `<div class="s12 m6 l4">
-        <a class="tool-card" href="#/tools/${tool.slug}"><article class="round wave">
-            <i class="large">${tool.icon}</i><h2 class="h6">${escape(tool.title)}</h2><p>${escape(tool.description)}</p>
+    const { items } = SHELVES[area];
+    list.innerHTML = items.map((item) => `<div class="s12 m6 l4">
+        <a class="tool-card" href="#/${area}/${item.slug}"><article class="round wave">
+            <i class="large">${item.icon}</i><h2 class="h6">${escape(item.title)}</h2><p>${escape(item.description)}</p>
         </article></a>
     </div>`).join("");
     if (empty !== null) {
-        empty.hidden = TOOLS.length > 0;
+        empty.hidden = items.length > 0;
     }
 }
 
-/** A tool's page, before the tool is drawn into its .tool-body. */
-export function toolPage(tool) {
-    return `<nav><a class="button transparent" href="#/tools"><i>arrow_back</i><span>All tools</span></a></nav>
-        <h1 class="h4">${escape(tool.title)}</h1>
-        <p class="lead">${escape(tool.description)}</p>
+/** An item's page (a tool's, a demo's), before the item is drawn into its .tool-body. */
+export function itemPage(area, item) {
+    return `<nav><a class="button transparent" href="#/${area}"><i>arrow_back</i><span>${escape(SHELVES[area].all)}</span></a></nav>
+        <h1 class="h4">${escape(item.title)}</h1>
+        <p class="lead">${escape(item.description)}</p>
         <div class="tool-body"></div>`;
 }
 
 /**
- * Draws a tool into the page; resolves to what cleans it up, or null. `shown()` says whether the
- * page is still the tool's once the module has loaded: if not, the tool is cleaned up at once.
+ * Draws an item into the page; resolves to what cleans it up, or null. `shown()` says whether
+ * the page is still the item's once the module has loaded: if not, it is cleaned up at once.
  */
-export async function mountTool(page, tool, shown) {
+export async function mountItem(page, item, shown) {
     const body = page.querySelector(".tool-body");
     try {
-        const cleanup = (await (await tool.load()).mount(body)) ?? null;
+        const cleanup = (await (await item.load()).mount(body)) ?? null;
         if (!shown()) {
             cleanup?.();
             return null;
         }
         return cleanup;
     } catch (error) {
-        body.innerHTML = `<p class="note"><i>error</i><span>The tool could not start: ${escape(error.message)}</span></p>`;
+        body.innerHTML = `<p class="note"><i>error</i><span>This page could not start: ${escape(error.message)}</span></p>`;
         return null;
     }
 }

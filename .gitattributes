@@ -2,6 +2,9 @@
 # GitHub leave it out: the bundles are minified, and the sources in src/ are what to review.
 dist/** -diff linguist-generated=true
 
+# The website's copy of the ES module, which the build writes too (docs/website/lib/).
+docs/website/lib/** -diff linguist-generated=true
+
 # The website's copies of other projects' built files (docs/website/vendor/README.md): kept as
 # published, so diffs and GitHub's language statistics leave them out too.
 docs/website/vendor/** -diff linguist-vendored=true

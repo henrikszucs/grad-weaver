@@ -1,6 +1,7 @@
 // Bundles src/index.js with Rollup, then minifies each bundle with UglifyJS.
 // Output: dist/gradweaver.mjs (ES module) and dist/gradweaver.cjs (CommonJS),
-// each with a source map that points back to the original sources.
+// each with a source map that points back to the original sources; and a copy of the ES module
+// for the website's demos (docs/website/lib/gradweaver.mjs), which a static host serves alone.
 //
 // The build is the same on every platform: the sources are read with LF line ends whatever the
 // checkout has (git on Windows may check them out with CRLF), since the maps embed them. And
@@ -15,6 +16,7 @@ import UglifyJS from "uglify-js";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const ENTRY = path.join(ROOT, "src", "index.js");
 const DIST = path.join(ROOT, "dist");
+const WEBSITE_LIB = path.join(ROOT, "docs", "website", "lib");
 
 // Functions are inlined only where they have no variables of their own (`inline: 2`, not 3).
 // Inlining one with variables into a loop declares them with `var` in the loop and resets them
@@ -88,6 +90,16 @@ async function build() {
         await fs.writeFile(path.join(DIST, `${file}.map`), map);
         console.log(`dist/${file} (${Buffer.byteLength(code)} bytes)`);
     }
+    // The website's copy, without the line that names the source map, which the site leaves out.
+    const { code } = results.find((each) => each.file === "gradweaver.mjs");
+    await fs.mkdir(WEBSITE_LIB, { "recursive": true });
+    await fs.writeFile(path.join(WEBSITE_LIB, "gradweaver.mjs"), websiteCopy(code));
+    console.log("docs/website/lib/gradweaver.mjs");
+}
+
+/** The ES module as the website serves it: without its last line, `//# sourceMappingURL=...`. */
+function websiteCopy(code) {
+    return code.replace(/\n\/\/# sourceMappingURL=\S+\s*$/, "\n");
 }
 
 build().catch((error) => {

@@ -43,7 +43,8 @@ class Scale extends gw.layers.Layer {
     }
 
     build([inputShape]) {
-        this.factor = this.addVariable("factor", [inputShape.at(-1)]);
+        // One factor per feature, starting at 1: the layer first passes its input through.
+        this.factor = this.addVariable("factor", [inputShape.at(-1)], { "initializer": new gw.initializers.Ones() });
     }
 
     call([x], ops, context) {
@@ -107,7 +108,8 @@ gw.ops.define({
     "shape": ([x]) =&gt; x,
     "dtype": ([x]) =&gt; x,
     "reference": ([x], attrs, output) =&gt; {
-        const values = output.data ?? new Float32Array(x.data.length);
+        // output.data is the array to write into; where there is none, a copy of x has its kind.
+        const values = output.data ?? x.data.slice();
         x.data.forEach((value, i) =&gt; {
             values[i] = Math.asinh(value);
         });

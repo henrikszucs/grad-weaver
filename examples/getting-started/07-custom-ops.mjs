@@ -27,7 +27,8 @@ gw.ops.define({
     "shape": ([x]) => x,
     "dtype": ([x]) => x,
     "reference": ([x], attrs, output) => {
-        const values = output.data ?? new Float32Array(x.data.length);
+        // output.data is the array to write into; where there is none, a copy of x has its kind.
+        const values = output.data ?? x.data.slice();
         x.data.forEach((value, i) => {
             values[i] = Math.asinh(value);
         });

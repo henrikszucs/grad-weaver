@@ -1,15 +1,16 @@
 // Moves between the site's pages without loading the page again. The address's hash names the
 // page: "#/" the home page, "#/docs/<page>" a page of the documentation, "#/docs/<page>/<subpage>"
 // one of its subpages, and a section of either after them ("#/docs/<page>/<section>",
-// "#/docs/<page>/<subpage>/<section>"), "#/tools" and "#/tools/<tool>". A page's content
+// "#/docs/<page>/<subpage>/<section>"), and the shelves: "#/tools", "#/tools/<tool>", "#/demos"
+// and "#/demos/<demo>" (shelves.js). A page's content
 // is an HTML fragment in pages/, fetched once and kept; the shell around it (index.html) stays.
 // Hashes work on any static host and in any folder, with no server that maps paths to
 // index.html. Each history entry keeps its scroll position, so Back returns to where one was.
 
 import { enhanceCode } from "./code.js";
-import { docsNavigation, finishDoc, listTools, mountTool, toolPage } from "./pages.js";
+import { docsNavigation, finishDoc, itemPage, listItems, mountItem } from "./pages.js";
 import { DOC_PAGES } from "./routes.js";
-import { TOOLS } from "./tools/index.js";
+import { shelfOf } from "./shelves.js";
 
 const SITE = "GradWeaver";
 const page = document.getElementById("page");
@@ -22,7 +23,7 @@ const fragments = new Map();
 let current = null;
 let renders = 0;
 
-/** What a hash shows: { key, nav, file, title, doc?, tool?, section } or { redirect }. */
+/** What a hash shows: { key, nav, file, title, doc?, shelf?, item?, section } or { redirect }. */
 export function routeOf(hash) {
     let parts;
     try {
@@ -48,13 +49,14 @@ export function routeOf(hash) {
             }
         }
     }
-    if (area === "tools" && parts.length <= 2) {
+    const shelf = shelfOf(area);
+    if (shelf !== null && parts.length <= 2) {
         if (name === undefined) {
-            return { "key": "tools", "nav": "tools", "file": "pages/tools.html", "title": "Tools", "section": null };
+            return { "key": area, "nav": area, "file": `pages/${area}.html`, "title": shelf.title, "shelf": area, "section": null };
         }
-        const tool = TOOLS.find((each) => each.slug === name);
-        if (tool) {
-            return { "key": `tools/${name}`, "nav": "tools", "file": null, "title": tool.title, tool, "section": null };
+        const item = shelf.items.find((each) => each.slug === name);
+        if (item) {
+            return { "key": `${area}/${name}`, "nav": area, "file": null, "title": item.title, "shelf": area, item, "section": null };
         }
     }
     return { "key": "missing", "nav": null, "file": "pages/not-found.html", "title": "Page not found", "section": null };
@@ -158,7 +160,7 @@ async function render() {
     }, 150);
     let content = null;
     try {
-        content = route.file === null ? toolPage(route.tool) : await fragment(route.file);
+        content = route.file === null ? itemPage(route.shelf, route.item) : await fragment(route.file);
     } catch {
         content = null;
     } finally {
@@ -178,8 +180,8 @@ async function render() {
         if (route.doc) {
             finishDoc(page, route.doc);
         }
-        if (route.key === "tools") {
-            listTools(page);
+        if (route.shelf && !route.item) {
+            listItems(page, route.shelf);
         }
         for (const link of page.querySelectorAll("a[href^=\"http\"]")) {
             link.target = "_blank";
@@ -191,8 +193,8 @@ async function render() {
     if (!first) {
         page.focus({ "preventScroll": true });
     }
-    if (route.tool && content !== null) {
-        const cleanup = await mountTool(page, route.tool, () => token === renders);
+    if (route.item && content !== null) {
+        const cleanup = await mountItem(page, route.item, () => token === renders);
         if (current !== null && token === renders) {
             current.cleanup = cleanup;
         }

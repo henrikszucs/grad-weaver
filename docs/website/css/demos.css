@@ -1,0 +1,161 @@
+/*
+ * The styles of the demos (js/demos/): the status of a demo's network, the drawing pad, the
+ * pictures and the photos to pick, a network's chances as bars, and the pictures made from noise.
+ */
+
+.demo-status {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-block: 0 1rem;
+    padding: 0.75rem 1rem;
+}
+
+.demo-controls {
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-block: 1rem 0.5rem;
+}
+
+.demo-controls .field {
+    margin: 0;
+    min-inline-size: 12rem;
+}
+
+.demo-under {
+    align-items: center;
+    gap: 0.75rem;
+    margin-block-start: 0.5rem;
+    max-inline-size: 280px;
+}
+
+.demo-credit {
+    margin-block-start: 1.5rem;
+    color: var(--on-surface-variant);
+}
+
+/* A 28 x 28 picture, shown larger with its pixels sharp. */
+.demo-picture {
+    display: block;
+    inline-size: 100%;
+    aspect-ratio: 1;
+    image-rendering: pixelated;
+    border-radius: 0.25rem;
+    background-color: #000;
+}
+
+.demo-picture.small {
+    inline-size: 3.5rem;
+}
+
+/* The drawing pad: drawing on it does not scroll the page. */
+.demo-pad {
+    display: block;
+    inline-size: 100%;
+    max-inline-size: 280px;
+    aspect-ratio: 1;
+    border-radius: 0.75rem;
+    background-color: #000;
+    touch-action: none;
+    cursor: crosshair;
+}
+
+/* The photos to pick from. */
+.demo-photos {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.5rem;
+    max-inline-size: 320px;
+}
+
+.demo-photo {
+    block-size: auto;
+    min-block-size: 0;
+    padding: 0;
+    margin: 0;
+    border-radius: 0.5rem;
+    background: none;
+    box-shadow: 0 0 0 2px transparent;
+}
+
+.demo-photo.chosen {
+    box-shadow: 0 0 0 3px var(--primary);
+}
+
+/* A network's chances: a row per class, the highest in the primary colour. */
+.demo-bars {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.demo-bars li {
+    display: grid;
+    grid-template-columns: 8rem 1fr 3rem;
+    align-items: center;
+    gap: 0.5rem;
+    min-block-size: 1.75rem;
+}
+
+.demo-bars .bar {
+    block-size: 0.75rem;
+    border-radius: 0.375rem;
+    background-color: var(--surface-container-highest);
+    overflow: hidden;
+}
+
+.demo-bars .bar > span {
+    display: block;
+    block-size: 100%;
+    inline-size: 0;
+    background-color: var(--secondary);
+    transition: inline-size var(--speed2, 0.2s);
+}
+
+.demo-bars .value {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+
+.demo-bars li.best .name,
+.demo-bars li.best .value {
+    font-weight: 600;
+}
+
+.demo-bars li.best .bar > span {
+    background-color: var(--primary);
+}
+
+/* The true class of a photo. */
+.demo-bars li.truth .name::after {
+    content: " ✓";
+    color: var(--primary);
+}
+
+/* The pictures made from noise, each with its kind under it. */
+.demo-generated {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 0.75rem 0.5rem;
+    max-inline-size: 48rem;
+}
+
+.demo-generated figure {
+    margin: 0;
+    min-inline-size: 0;
+}
+
+.demo-generated figcaption {
+    margin-block-start: 0.25rem;
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--on-surface-variant);
+}
+
+@media (max-width: 600px) {
+    .demo-generated {
+        grid-template-columns: repeat(4, 1fr);
+    }
+}

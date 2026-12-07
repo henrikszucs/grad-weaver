@@ -11,17 +11,18 @@ const PLATFORM = [
 ];
 
 // The website's pages and service worker (docs/website/) use these as well: the browser's storage,
-// history and media queries, the service worker's caches and clients, and beercss's ui().
+// history and media queries, the service worker's caches and clients, beercss's ui(), and what the
+// demos use to unzip their data.
 const WEBSITE = [
-    "CSS", "Request", "addEventListener", "caches", "clearTimeout", "getComputedStyle", "history", "isSecureContext", "localStorage", "location",
-    "matchMedia", "scrollY", "ui"
+    "Blob", "CSS", "DecompressionStream", "Request", "Response", "addEventListener", "caches", "clearTimeout", "getComputedStyle", "history",
+    "isSecureContext", "localStorage", "location", "matchMedia", "scrollY", "ui"
 ];
 
 export default [
     {
-        // Build output, the Python environments of the optional tests (PyTorch has .js files), and
-        // the website's copies of other projects' built files.
-        "ignores": ["dist/", ".venvs/", "docs/website/vendor/"]
+        // Build output (also the website's copy of it), the Python environments of the optional
+        // tests (PyTorch has .js files), and the website's copies of other projects' built files.
+        "ignores": ["dist/", "docs/website/lib/", ".venvs/", "docs/website/vendor/"]
     },
     {
         "files": ["docs/website/**/*.js"],
