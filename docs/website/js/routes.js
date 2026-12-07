@@ -27,6 +27,17 @@ export const DOCS = [
         "pages": [
             { "slug": "api", "title": "API overview", "icon": "menu_book" },
             {
+                "slug": "layers",
+                "title": "Layers",
+                "icon": "layers",
+                "pages": [
+                    { "slug": "core", "title": "Core and merging" },
+                    { "slug": "convolution", "title": "Convolution and pooling" },
+                    { "slug": "normalization", "title": "Normalization and dropout" },
+                    { "slug": "sequences", "title": "Sequences and attention" }
+                ]
+            },
+            {
                 "slug": "ops",
                 "title": "Ops",
                 "icon": "functions",

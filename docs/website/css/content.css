@@ -1,7 +1,14 @@
 /*
  * The styles of the pages' content, on top of beercss: code blocks and their colours, tables,
- * the home page, the tools and the labels of the ops page. The shell's styles are in site.css.
+ * the home page, the tools and the backend labels of the ops and layers pages. The shell's
+ * styles are in site.css.
  */
+
+/* beercss makes a link a box (inline-flex), which a line breaks around but not inside: a link
+   in a sentence wraps with its words instead, and keeps "(" on its line. */
+#page :is(p, li, td) > a.link {
+    display: inline;
+}
 
 /* --- Code --------------------------------------------------------------------------------- */
 

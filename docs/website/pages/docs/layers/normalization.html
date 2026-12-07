@@ -1,0 +1,26 @@
+<h1 class="h4">Normalization and dropout</h1>
+<p class="lead">
+    Layers that keep training stable, and that keep a model from learning its training data by heart. What the labels mean: <a class="link" href="#/docs/layers/labels">Layers</a>.
+</p>
+
+<h2 class="h6" id="normalization">Normalization</h2>
+<p>While training, they run as <a class="link" href="#/docs/ops/reductions/normalization">normalize</a>, one op with its gradient; BatchNormalization predicts with element-wise ops on its running averages.</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>BatchNormalization</code></td><td>Each feature to mean 0 and variance 1 over the batch, then a trained scale and shift; running averages of the mean and variance for predicting. Options: <code>axis</code>, <code>momentum</code>, <code>epsilon</code>, <code>center</code>, <code>scale</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>LayerNormalization</code></td><td>Each sample over its features, then a trained scale and shift: it trains and predicts alike. Options: <code>axis</code>, <code>epsilon</code>, <code>center</code>, <code>scale</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="dropout">Dropout</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>Dropout</code></td><td>While training, sets a share of the values to zero and scales the rest up; which ones follows the seed, the same on every backend (<a class="link" href="#/docs/ops/values/random">randomUniform</a>). Options: <code>rate</code>, <code>seed</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend">wasm</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host for its random numbers</span></div></td></tr>
+        </tbody>
+    </table>
+</div>

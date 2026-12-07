@@ -1,0 +1,28 @@
+<h1 class="h4">Convolution and pooling</h1>
+<p class="lead">
+    Layers on images, channels last: [batch, height, width, channels]. What the labels mean: <a class="link" href="#/docs/layers/labels">Layers</a>.
+</p>
+
+<h2 class="h6" id="convolution">Convolution</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>Conv2D</code></td><td>A 2-D convolution, "valid" or "same". Runs as one <a class="link" href="#/docs/ops/products/convolutions">conv2dBias</a> op. Options: <code>filters</code>, <code>kernelSize</code>, <code>strides</code>, <code>padding</code>, <code>activation</code>, <code>useBias</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="pooling">Pooling</h2>
+<p>Windows of <code>poolSize</code> (2 by default) that do not overlap: the image's height and width are multiples of it. They run as <a class="link" href="#/docs/ops/reductions/reducing">reduceMax</a> or <code>reduceMean</code>.</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Layer</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>MaxPooling2D</code></td><td>The largest value of each window and channel; values that tie share the gradient. Options: <code>poolSize</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>AveragePooling2D</code></td><td>The mean of each window and channel. Options: <code>poolSize</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>GlobalMaxPooling2D</code></td><td>The largest value of each channel over the whole image: [batch, channels].</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>GlobalAveragePooling2D</code></td><td>The mean of each channel over the whole image: [batch, channels].</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>

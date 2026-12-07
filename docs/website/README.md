@@ -30,7 +30,7 @@ manifest.webmanifest    the app's name, icons and colours, for installing it
 sw.js                   the service worker: PRECACHE, the files kept for offline use
 css/palette.css         the default palette, blue: Material dynamic colour of #1565c0, in place of beercss's purple
 css/site.css            the shell's styles, on top of beercss; css/docs.css: the documentation's navigation, a page's
-                        menu of its sections and its pager; css/content.css: the pages' (code, tables, home, ops labels)
+                        menu of its sections and its pager; css/content.css: the pages' (code, tables, home, backend labels)
 js/app.js               the entry: appearance, router, the service worker, the install button
 js/router.js            moves between pages by the hash, without loading the page again
 js/pages.js             what the router adds to pages: docs navigation (groups and submenus that fold), a page's
@@ -57,7 +57,7 @@ The service worker saves every file in `PRECACHE` when it installs. Afterwards t
 
 Link to it as `#/docs/<slug>`, or to a section as `#/docs/<slug>/<id>`.
 
-A long page becomes a page and its subpages, as Ops is: each subpage is `pages/docs/<page>/<slug>.html`, an entry in its page's `pages` in `DOCS` (an icon is optional), and a line in `PRECACHE`. The navigation shows them in a submenu under the page, folded until one of them is shown, and the pager goes through them after the page. Link to one as `#/docs/<page>/<slug>`, or to its section as `#/docs/<page>/<slug>/<id>`; a subpage's slug must not be one of its page's section ids, which share those addresses. `tests/website.test.js` checks that every page is in the navigation and in `PRECACHE`, and that the links between pages lead somewhere.
+A long page becomes a page and its subpages, as Ops and Layers are: each subpage is `pages/docs/<page>/<slug>.html`, an entry in its page's `pages` in `DOCS` (an icon is optional), and a line in `PRECACHE`. The navigation shows them in a submenu under the page, folded until one of them is shown, and the pager goes through them after the page. Link to one as `#/docs/<page>/<slug>`, or to its section as `#/docs/<page>/<slug>/<id>`; a subpage's slug must not be one of its page's section ids, which share those addresses. `tests/website.test.js` checks that every page is in the navigation and in `PRECACHE`, and that the links between pages lead somewhere.
 
 ## Adding a tool
 
