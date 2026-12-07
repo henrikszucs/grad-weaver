@@ -17,5 +17,7 @@ The images are unchanged: 28 × 28 grey pixels, 0 black to 255 white.
 
 GradWeaver model files (`.gw`) of the networks in `js/demos/networks.js`, trained on all 60,000 training images of their dataset:
 
-- `mnist.gw`, `fashion-mnist.gw`: the classifiers, their weights stored as int8.
-- `diffusion.gw`: the network of the diffusion demo, which estimates the noise in a picture of clothing, told the kind of clothing (or not, 15% of the time, for guidance); its weights as trained (float32).
+- `mnist.gw`, `fashion-mnist.gw`: the classifiers.
+- `diffusion.gw`: the network of the diffusion demo, which estimates the noise in a picture of clothing, told the kind of clothing (or not, 15% of the time, for guidance).
+
+Their weights are stored as int8, a quarter of the size of float32.

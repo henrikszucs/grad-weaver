@@ -13,7 +13,7 @@
 // exists and that none of pages/, js/, css/ and icons/ is missing. Keep the list plain strings in
 // double quotes: the test reads it.
 
-const VERSION = "1";
+const VERSION = "2";
 const CACHE = `gradweaver-site-${VERSION}`;
 
 const PRECACHE = [
