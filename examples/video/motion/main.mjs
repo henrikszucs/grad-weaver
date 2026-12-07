@@ -2,7 +2,7 @@
 // has one dimension more than an image: time. The tutorial trains the same network three
 // times, on 1, 2 and 4 frames of each clip, to show why a video model needs several frames;
 // then a network made for clips, of 3-D convolutions, which slide over the frames as well as
-// across them.
+// across them, and global max pooling, which finds a movement wherever it is.
 //
 // Run it:  node examples/video/motion/main.mjs
 //
@@ -105,14 +105,16 @@ function dense(input) {
 // one pixel, and the same weights look everywhere, so a movement is learned once for every
 // place. The clip of every frame, [frames, height, width], gets a channel, as images have:
 // [frames, height, width, 1]. The second convolution looks at more frames and a wider area, in
-// steps of two pixels. 152 + 2,320 + 2,565 = 5,037 weights in all, seven times fewer than the
-// dense network's.
+// steps of two pixels. Where the square moves does not matter, only which way: global max
+// pooling keeps the strongest response of each of the 16 kernels anywhere in the clip, and the
+// last layer reads those 16 numbers. 152 + 2,320 + 85 = 2,557 weights in all, fourteen times
+// fewer than the dense network's.
 function convolutional(input) {
     const volume = new gw.layers.Reshape({ "targetShape": [FRAMES, SIZE, SIZE, 1] }).connect(input);
     const moves = new gw.layers.Conv3D({ "filters": 8, "kernelSize": [2, 3, 3], "activation": "relu" }).connect(volume);
     const wider = new gw.layers.Conv3D({ "filters": 16, "kernelSize": [2, 3, 3], "strides": [1, 2, 2], "activation": "relu" }).connect(moves);
-    const flat = new gw.layers.Flatten().connect(wider);
-    return new gw.layers.Dense({ "units": DIRECTIONS.length }).connect(flat);
+    const strongest = new gw.layers.GlobalMaxPooling3D().connect(wider);
+    return new gw.layers.Dense({ "units": DIRECTIONS.length }).connect(strongest);
 }
 
 // --- Training ---------------------------------------------------------------------------------

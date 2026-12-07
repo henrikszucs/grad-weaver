@@ -365,29 +365,101 @@ export namespace layers {
         constructor(options: SeparableConvOptions<[number, number]>);
     }
 
-    export interface Pooling2DOptions extends LayerOptions {
+    /** The options of the pooling layers over windows, of one, two or three spatial axes. */
+    export interface PoolingOptions<Size> extends LayerOptions {
+        /** The window, a number or one per spatial axis. Default 2. */
+        poolSize?: number | Size;
         /**
-         * The window, a number or [height, width]. Default 2. It moves by its own size, so that
-         * windows do not overlap; the image's height and width must be multiples of it.
+         * The step between two windows, a number or one per spatial axis. Default: the window,
+         * so that windows do not overlap.
          */
-        poolSize?: number | [number, number];
+        strides?: number | Size | null;
+        /**
+         * "valid" (the default): windows inside the input, a rest at the end left out. "same":
+         * windows also over the input's edges, ceil(size / stride) of them along each axis, as a
+         * convolution's kernel goes (an odd padding puts its extra position after the input); a
+         * position outside the input never counts.
+         */
+        padding?: "valid" | "same";
     }
 
-    /** The largest value of each window and channel; values that tie share the gradient. */
+    /** The options of MaxPooling2D and AveragePooling2D. */
+    export type Pooling2DOptions = PoolingOptions<[number, number]>;
+
+    /**
+     * The largest value of each window and channel of sequences [batch, steps, channels]: the op
+     * maxPool. NaN if the window holds one; values that tie share the gradient.
+     */
+    export class MaxPooling1D extends Layer {
+        constructor(options?: PoolingOptions<[number]>);
+    }
+
+    /** The largest value of each window and channel of images [batch, height, width, channels]. */
     export class MaxPooling2D extends Layer {
         constructor(options?: Pooling2DOptions);
     }
 
-    /** The mean of each window and channel. */
+    /** The largest value of each window and channel of volumes [batch, depth, height, width, channels]. */
+    export class MaxPooling3D extends Layer {
+        constructor(options?: PoolingOptions<[number, number, number]>);
+    }
+
+    /**
+     * The mean of each window and channel of sequences, over the window's positions inside the
+     * input: the op avgPool.
+     */
+    export class AveragePooling1D extends Layer {
+        constructor(options?: PoolingOptions<[number]>);
+    }
+
+    /** The mean of each window and channel of images. */
     export class AveragePooling2D extends Layer {
         constructor(options?: Pooling2DOptions);
     }
 
-    /** The mean of each channel over the whole image: [batch, height, width, channels] becomes [batch, channels]. */
-    export class GlobalAveragePooling2D extends Layer {}
+    /** The mean of each window and channel of volumes. */
+    export class AveragePooling3D extends Layer {
+        constructor(options?: PoolingOptions<[number, number, number]>);
+    }
+
+    /** The options of the global pooling layers. */
+    export interface GlobalPoolingOptions extends LayerOptions {
+        /**
+         * Default false: the result is [batch, channels]. true keeps the spatial axes, each of
+         * size 1: [batch, 1, channels] of a sequence, [batch, 1, 1, channels] of an image.
+         */
+        keepDims?: boolean;
+    }
+
+    /** The largest value of each channel over the whole sequence: [batch, steps, channels] becomes [batch, channels]. */
+    export class GlobalMaxPooling1D extends Layer {
+        constructor(options?: GlobalPoolingOptions);
+    }
 
     /** The largest value of each channel over the whole image: [batch, channels]. */
-    export class GlobalMaxPooling2D extends Layer {}
+    export class GlobalMaxPooling2D extends Layer {
+        constructor(options?: GlobalPoolingOptions);
+    }
+
+    /** The largest value of each channel over the whole volume: [batch, channels]. */
+    export class GlobalMaxPooling3D extends Layer {
+        constructor(options?: GlobalPoolingOptions);
+    }
+
+    /** The mean of each channel over the whole sequence: [batch, steps, channels] becomes [batch, channels]. */
+    export class GlobalAveragePooling1D extends Layer {
+        constructor(options?: GlobalPoolingOptions);
+    }
+
+    /** The mean of each channel over the whole image: [batch, height, width, channels] becomes [batch, channels]. */
+    export class GlobalAveragePooling2D extends Layer {
+        constructor(options?: GlobalPoolingOptions);
+    }
+
+    /** The mean of each channel over the whole volume: [batch, channels]. */
+    export class GlobalAveragePooling3D extends Layer {
+        constructor(options?: GlobalPoolingOptions);
+    }
 
     export interface ActivationOptions extends LayerOptions {
         /** A registered name, such as "tanh", or a function (x, ops) => value. */

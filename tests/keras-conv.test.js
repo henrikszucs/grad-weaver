@@ -1,10 +1,10 @@
 // The convolution layers against Keras's own, given the same weights: Conv1D (with "causal"
-// padding), Conv2D and Conv3D, their transposes (whose result sizes and padding Keras works out from the
-// padding, the strides, the dilation and the output padding), and the depthwise and separable
-// ones (whose kernels hold Keras's in the same order). One Python run computes every case, since
-// TensorFlow takes a while to load. Skipped where no Python has Keras and TensorFlow, as on CI,
-// which does not install them. Keras runs on the CPU, since TensorFlow's convolutions on a GPU may
-// round their products to TF32. Keras refuses strides above 1 with dilations above 1 in
+// padding), Conv2D and Conv3D, their transposes (whose result sizes and padding Keras works out
+// from the padding, the strides, the dilation and the output padding), and the depthwise and
+// separable ones (whose kernels hold Keras's in the same order). One Python run computes every
+// case, since TensorFlow takes a while to load. Skipped where no Python has Keras and TensorFlow,
+// as on CI, which does not install them. Keras runs on the CPU, since TensorFlow's convolutions on
+// a GPU may round their products to TF32. Keras refuses strides above 1 with dilations above 1 in
 // transposes, and TensorFlow in depthwise convolutions, so no case has both.
 
 import { spawnSync } from "node:child_process";

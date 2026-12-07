@@ -217,6 +217,42 @@ add("the convolution layers of one, two and three axes train as on the CPU, none
     check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
 });
 
+add("the pooling layers of one, two and three axes train as on the CPU, none of their work on the host", async ({ backend }) => {
+    const random = new Random(18, "pooling");
+    // 36 numbers, seen as a sequence of 12 steps of 3, as an image of 6 x 6 and as a clip of 4
+    // frames of 3 x 3: windows that overlap, leave a rest or reach into the padding, and the
+    // global ones.
+    const samples = Array.from({ "length": 48 }, () => {
+        const x = Array.from({ "length": 36 }, () => random.normal());
+        return { x, "y": x.reduce((sum, value) => sum + value, 0) > 0 ? [1, 0] : [0, 1] };
+    });
+    const layers = () => {
+        const L = gw.layers;
+        const input = new L.Input({ "shape": [36] });
+        let x = new L.Reshape({ "targetShape": [12, 3] }).connect(input);
+        x = new L.Conv1D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(x);
+        x = new L.MaxPooling1D({ "poolSize": 3, "strides": 2, "padding": "same" }).connect(x);
+        x = new L.AveragePooling1D({ "poolSize": 2, "strides": 1, "padding": "same" }).connect(x);
+        x = new L.GlobalMaxPooling1D().connect(x);
+        let y = new L.Reshape({ "targetShape": [6, 6, 1] }).connect(input);
+        y = new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(y);
+        y = new L.MaxPooling2D({ "poolSize": 3, "strides": [2, 1], "padding": "same" }).connect(y);
+        y = new L.AveragePooling2D({ "poolSize": [2, 3], "strides": [1, 2] }).connect(y);
+        y = new L.GlobalAveragePooling2D().connect(y);
+        let z = new L.Reshape({ "targetShape": [4, 3, 3, 1] }).connect(input);
+        z = new L.Conv3D({ "filters": 2, "kernelSize": 2, "padding": "same", "activation": "relu" }).connect(z);
+        z = new L.MaxPooling3D({ "poolSize": 2, "strides": 1, "padding": "same" }).connect(z);
+        z = new L.AveragePooling3D({ "poolSize": [2, 3, 3], "strides": 2, "padding": "same" }).connect(z);
+        z = new L.GlobalMaxPooling3D().connect(z);
+        const joined = new L.Concatenate().connect(x, y, z);
+        return { input, "output": new L.Dense({ "units": 2 }).connect(joined) };
+    };
+    const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [36], "loss": () => new gw.losses.SoftmaxCrossEntropy(), "epochs": 3, "batch": 12 }, 1e-3);
+    const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
+    const hosted = plan.nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel));
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
+});
+
 add("\"auto\" passes over a software renderer, and the backend runs there when it is named", async ({ backend }) => {
     const { available, software } = probeContext(backend === "webgl2" ? 2 : 1);
     check(available, "available");

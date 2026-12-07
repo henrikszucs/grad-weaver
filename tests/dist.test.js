@@ -92,7 +92,15 @@ async function exercise(gw) {
             new gw.layers.SeparableConv1D({ "filters": 1, "kernelSize": 1 }).name,
             new gw.layers.SeparableConv2D({ "filters": 1, "kernelSize": 1 }).name,
             new gw.layers.Conv3D({ "filters": 1, "kernelSize": 1 }).name,
-            new gw.layers.Conv3DTranspose({ "filters": 1, "kernelSize": 1 }).name
+            new gw.layers.Conv3DTranspose({ "filters": 1, "kernelSize": 1 }).name,
+            new gw.layers.MaxPooling1D().name,
+            new gw.layers.MaxPooling3D().name,
+            new gw.layers.AveragePooling1D().name,
+            new gw.layers.AveragePooling3D().name,
+            new gw.layers.GlobalMaxPooling1D().name,
+            new gw.layers.GlobalMaxPooling3D().name,
+            new gw.layers.GlobalAveragePooling1D().name,
+            new gw.layers.GlobalAveragePooling3D().name
         ],
         "errorName": new gw.errors.ResourceLostError("gpu0").name,
         "dtypeName": new gw.dtypes.Float({ "exponentBits": 3, "mantissaBits": 2 }).name
@@ -114,7 +122,8 @@ function check(result) {
         "dropout", "batchNormalization", "layerNormalization", "embedding", "concatenate",
         "add", "positionEmbedding", "multiHeadAttention", "paddingMask", "sparseSoftmaxCrossEntropy", "sparseCategoricalAccuracy",
         "conv1d", "conv1dTranspose", "conv2dTranspose", "depthwiseConv1d", "depthwiseConv2d", "separableConv1d", "separableConv2d",
-        "conv3d", "conv3dTranspose"];
+        "conv3d", "conv3dTranspose", "maxPooling1d", "maxPooling3d", "averagePooling1d", "averagePooling3d", "globalMaxPooling1d",
+        "globalMaxPooling3d", "globalAveragePooling1d", "globalAveragePooling3d"];
     typeNames.forEach((name, index) => assert.match(result.classNames[index], new RegExp(`^${name}_\\d+$`)));
     assert.equal(result.errorName, "ResourceLostError");
     assert.equal(result.dtypeName, "float6_e3m2");

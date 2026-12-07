@@ -103,9 +103,12 @@ test("pooling: windows that do not overlap, and pooling over the whole image", a
     await globalMax.dispose();
 });
 
-test("pooling refuses images whose size is not a multiple of its window", async () => {
-    await assert.rejects(chain([5, 4, 1], new gw.layers.MaxPooling2D()), /multiples of its window 2 x 2, but the image is 5 x 4/);
-    await assert.rejects(chain([6, 6, 1], new gw.layers.AveragePooling2D({ "poolSize": 4 })), /multiples of its window 4 x 4/);
+test("pooling with \"valid\" padding leaves out a rest, and refuses a window larger than the image", async () => {
+    // Before, an image whose size was not a multiple of the window was refused.
+    const rest = await chain([5, 4, 1], new gw.layers.MaxPooling2D());
+    assert.deepEqual(await predict(rest, Array.from({ "length": 20 }, (_, index) => index + 1), [1, 5, 4, 1]), { "shape": [1, 2, 2, 1], "values": [6, 8, 14, 16] });
+    await rest.dispose();
+    await assert.rejects(chain([3, 6, 1], new gw.layers.AveragePooling2D({ "poolSize": 4 })), /has a window of 4 x 4, larger than its input 3 x 6: give it padding "same", or a smaller window/);
     await assert.rejects(chain([16], new gw.layers.GlobalAveragePooling2D()), /channels last/);
     assert.throws(() => new gw.layers.MaxPooling2D({ "poolSize": 0 }), /"poolSize" must be a whole number/);
 });

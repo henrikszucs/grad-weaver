@@ -441,6 +441,34 @@ test("convolutions of volumes: shapes along three axes, dtypes and what they rej
     assert.throws(() => ops.conv3dKernelGradient(x, ops.input("gradient", [BATCH, 2, 2, 2, 6]), [3, 3, 2]), /not the gradient's/);
 });
 
+test("pooling: shapes in one to three dimensions, strides that default to the window, dtypes and what it rejects", () => {
+    const { ops } = newGraph();
+    const sequence = ops.input("sequence", [BATCH, 9, 3]);
+    const image = ops.input("image", [BATCH, 7, 8, 3]);
+    const volume = ops.input("volume", [BATCH, 4, 5, 6, 2]);
+    assert.deepEqual(ops.maxPool(sequence, [2]).shape, [BATCH, 4, 3]);
+    assert.deepEqual(ops.maxPool(sequence, [3], [2]).shape, [BATCH, 4, 3]);
+    assert.deepEqual(ops.avgPool(sequence, [3], [2], "same").shape, [BATCH, 5, 3]);
+    assert.deepEqual(ops.avgPool(image, [2, 3]).shape, [BATCH, 3, 2, 3]);
+    assert.deepEqual(ops.maxPool(image, [3, 3], [1, 2], "same").shape, [BATCH, 7, 4, 3]);
+    assert.deepEqual(ops.maxPool(volume, [2, 2, 2]).shape, [BATCH, 2, 2, 3, 2]);
+    assert.deepEqual(ops.avgPool(volume, [3, 1, 2], [2, 2, 4], "same").shape, [BATCH, 2, 3, 2, 2]);
+    // A window larger than the input fits it only with padding.
+    assert.deepEqual(ops.maxPool(sequence, [12], [1], "same").shape, [BATCH, 9, 3]);
+    assert.equal(ops.maxPool(ops.input("ints", [1, 4, 2], "int32"), [2]).dtype, "int32");
+    assert.equal(ops.maxPool(ops.input("bools", [1, 4, 2], "bool"), [2]).dtype, "bool");
+    assert.equal(ops.avgPool(ops.input("bytes", [1, 4, 2], "uint8"), [2]).dtype, "float32");
+    assert.equal(ops.avgPool(ops.input("halves", [1, 4, 2], "float16"), [2], [1], "same").dtype, "float16");
+
+    assert.throws(() => ops.maxPool(image, [2]), /with a window along one axis needs \[batch, steps, channels\], but got \[batch, 7, 8, 3\]/);
+    assert.throws(() => ops.avgPool(sequence, [2, 2, 2, 2]), /a window of one to three sizes of at least 1/);
+    assert.throws(() => ops.maxPool(image, [2, 0]), /a window of one to three sizes of at least 1, one for each spatial axis, but got \[2, 0\]/);
+    assert.throws(() => ops.maxPool(image, [2, 2], [1]), /needs a stride of at least 1 for each axis of its window \[2, 2\], but got \[1\]/);
+    assert.throws(() => ops.maxPool(image, [2, 2], [2, 2], "causal"), /takes the padding "valid" or "same", not "causal"/);
+    assert.throws(() => ops.avgPool(sequence, [10]), /"avgPool": a 10 window does not fit \[batch, 9, 3\] without padding/);
+    assert.throws(() => ops.avgPool(ops.input("loose", [2, BATCH, 3]), [2]), /needs \[batch, steps, channels\]/);
+});
+
 test("gather and scatterAdd: shapes, dtypes, and what they refuse", () => {
     const { ops } = newGraph();
     const table = ops.input("table", [10, 4, 2]);

@@ -368,6 +368,62 @@ add("the convolution layers of one, two and three axes train on the GPU as on th
     await gw.backend.removeResource(gpu);
 });
 
+// The pooling layers of one, two and three axes, on 36 numbers seen as a sequence of 12 steps of
+// 3, as an image of 6 x 6 and as a clip of 4 frames of 3 x 3: windows that overlap, leave a rest
+// or reach into the padding, and the global ones.
+add("the pooling layers of one, two and three axes train on the GPU as on the CPU", async () => {
+    const random = new Random(18, "pooling");
+    const samples = Array.from({ "length": 48 }, () => {
+        const x = Array.from({ "length": 36 }, () => random.normal());
+        return { x, "label": x.reduce((sum, value) => sum + value, 0) > 0 ? [1, 0] : [0, 1] };
+    });
+    const train = async (resource) => {
+        const L = gw.layers;
+        const input = new L.Input({ "shape": [36] });
+        let x = new L.Reshape({ "targetShape": [12, 3] }).connect(input);
+        x = new L.Conv1D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(x);
+        x = new L.MaxPooling1D({ "poolSize": 3, "strides": 2, "padding": "same" }).connect(x);
+        x = new L.AveragePooling1D({ "poolSize": 2, "strides": 1, "padding": "same" }).connect(x);
+        x = new L.GlobalMaxPooling1D().connect(x);
+        let y = new L.Reshape({ "targetShape": [6, 6, 1] }).connect(input);
+        y = new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(y);
+        y = new L.MaxPooling2D({ "poolSize": 3, "strides": [2, 1], "padding": "same" }).connect(y);
+        y = new L.AveragePooling2D({ "poolSize": [2, 3], "strides": [1, 2] }).connect(y);
+        y = new L.GlobalAveragePooling2D().connect(y);
+        let z = new L.Reshape({ "targetShape": [4, 3, 3, 1] }).connect(input);
+        z = new L.Conv3D({ "filters": 2, "kernelSize": 2, "padding": "same", "activation": "relu" }).connect(z);
+        z = new L.MaxPooling3D({ "poolSize": 2, "strides": 1, "padding": "same" }).connect(z);
+        z = new L.AveragePooling3D({ "poolSize": [2, 3, 3], "strides": 2, "padding": "same" }).connect(z);
+        z = new L.GlobalMaxPooling3D().connect(z);
+        const joined = new L.Concatenate().connect(x, y, z);
+        const model = await gw.model.create({
+            "inputs": [input],
+            "outputs": [new L.Dense({ "units": 2 }).connect(joined)],
+            "losses": [new gw.losses.SoftmaxCrossEntropy()],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async (sample) => ({ "x": new Tensor(sample.x, [36]), "y": new Tensor(sample.label, [2]) }), { "batch": 12 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 3 });
+        return { model, history };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-3, `loss of epoch ${index}`);
+    });
+    const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
+    const hosted = trained.model.plan().nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel));
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
 // The attention variants, with a padding mask (zeros in front), the causal mask and dropout:
 // Attention scored both ways, AdditiveAttention, and GroupQueryAttention with two query heads for
 // each key and value head.

@@ -1,9 +1,10 @@
 // Convolution, the class every convolution layer extends: the options they all take, and how a
-// layer of one spatial axis is a conv2d (a layer of three is a conv3d, of two a conv2d). A sequence [batch, steps, channels] is an image
-// [batch, 1, steps, channels], and its kernel [size, ...] one of a row, [1, size, ...]: exact,
-// and it runs on every backend's kernels for images. The bias is added and the activation applied
-// before the result goes back to [batch, steps, channels], so that a backend that runs conv2d,
-// its bias and relu as one op (conv2dBias, ops/rewrites.js) runs a 1-D layer so too.
+// layer of one spatial axis is a conv2d (a layer of three is a conv3d, of two a conv2d). A sequence
+// [batch, steps, channels] is an image [batch, 1, steps, channels], and its kernel [size, ...] one
+// of a row, [1, size, ...]: exact, and it runs on every backend's kernels for images. The bias is
+// added and the activation applied before the result goes back to [batch, steps, channels], so that
+// a backend that runs conv2d, its bias and relu as one op (conv2dBias, ops/rewrites.js) runs a 1-D
+// layer so too.
 
 import { resolve as resolveActivation } from "../../activations/index.js";
 import { Zeros } from "../../initializers/index.js";

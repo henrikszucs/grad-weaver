@@ -304,6 +304,41 @@ test("convolutions of volumes compile to the interpreter's results, bit for bit"
     }
 });
 
+test("pooling compiles to the interpreter's results, bit for bit, in every dtype", () => {
+    const random = new Random(31, "pooling");
+    const numbers = (count, dtype) => Array.from({ "length": count }, () => {
+        if (dtype === "bool") {
+            return random.below(2);
+        }
+        return random.below(20) === 0 ? NaN : random.normal() * 50;
+    });
+    const size = (shape) => shape.reduce((a, b) => a * b, 1);
+    // [sizes, channels, window, strides, padding]: windows that tile, overlap, leave gaps or a
+    // rest, and padding, in one to three dimensions.
+    const cases = [
+        [[9], 3, [3], [2], "same"],
+        [[8], 2, [2], null, "valid"],
+        [[7, 6], 3, [3, 3], [2, 1], "same"],
+        [[6, 7], 2, [2, 2], [3, 3], "valid"],
+        [[4, 5, 6], 2, [2, 3, 2], [1, 2, 2], "same"],
+        [[4, 4, 5], 1, [2, 2, 2], null, "valid"]
+    ];
+    for (const dtype of ["float32", "float64", "int32", "uint8", "fp8_e4m3", "bool"]) {
+        for (const [sizes, channels, window, strides, padding] of cases) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, ...sizes, channels], dtype);
+            const fetches = [ops.maxPool(x, window, strides, padding), ops.avgPool(x, window, strides, padding)];
+            const xShape = [2, ...sizes, channels];
+            const values = numbers(size(xShape), dtype);
+            if (dtype !== "bool") {
+                values[0] = Infinity;
+                values[values.length - 1] = -Infinity;
+            }
+            runBoth(graph, { fetches }, { "x": [values, xShape, dtype] });
+        }
+    }
+});
+
 test("gathering, joining and random numbers compile to the interpreter's results, bit for bit", () => {
     const random = new Random(8, "gathering");
     const numbers = (count) => Array.from({ "length": count }, () => (random.below(20) === 0 ? NaN : random.normal() * 10));

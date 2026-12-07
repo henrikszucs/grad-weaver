@@ -19,19 +19,16 @@
 </div>
 
 <h2 class="h6" id="pooling">Pooling</h2>
-<p>Pooling shrinks an image: it keeps one value per window of <code>poolSize</code> × <code>poolSize</code> pixels (2 by default). Windows do not overlap, so the height and width must be multiples of <code>poolSize</code> (<a class="link" href="#/docs/ops/reductions/reducing">reduceMax</a>, <code>reduceMean</code>). Windows that move by other <code>strides</code>, and <code>padding</code>, are not there yet.</p>
+<p>Pooling shrinks an image, a sequence or a volume: it keeps one value of each window of <code>poolSize</code> positions along each axis, for each channel (the <a class="link" href="#/docs/ops/products/pooling">maxPool</a> and <code>avgPool</code> ops). The global layers keep one value of each channel over the whole input (<a class="link" href="#/docs/ops/reductions/reducing">reduceMax</a>, <code>reduceMean</code>).</p>
 <div class="scroll">
     <table class="stripes ops">
         <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>MaxPooling2D</code></td><td>The largest value of each window and channel. Options: <code>poolSize</code>.</td></tr>
-            <tr><td><code>AveragePooling2D</code></td><td>The mean of each window and channel. Options: <code>poolSize</code>.</td></tr>
-            <tr><td><code>GlobalMaxPooling2D</code></td><td>The largest value of each channel over the whole image: [batch, channels].</td></tr>
-            <tr><td><code>GlobalAveragePooling2D</code></td><td>The mean of each channel over the whole image: [batch, channels].</td></tr>
-            <tr><td><code>MaxPooling1D</code>, <code>MaxPooling3D</code></td><td>MaxPooling2D for sequences and for volumes.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
-            <tr><td><code>AveragePooling1D</code>, <code>AveragePooling3D</code></td><td>AveragePooling2D for sequences and for volumes.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
-            <tr><td><code>GlobalMaxPooling1D</code>, <code>GlobalMaxPooling3D</code></td><td>The largest value of each channel over a whole sequence or volume.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
-            <tr><td><code>GlobalAveragePooling1D</code>, <code>GlobalAveragePooling3D</code></td><td>The mean of each channel over a whole sequence or volume.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+            <tr><td><code>MaxPooling2D</code></td><td>The largest value of each window and channel of an image. Options: <code>poolSize</code> (2 by default; a number, or [height, width]), <code>strides</code> (by default the window, so that windows do not overlap; 2 with a window of 3 makes them overlap), <code>padding</code> ("valid", the default, keeps the windows inside the image and leaves out a rest at the end; "same" also places them over its edges, ceil(size / stride) along each axis, where the positions outside never count). Values that tie for the largest share its gradient.</td></tr>
+            <tr><td><code>AveragePooling2D</code></td><td>The mean of each window and channel, over the window's positions inside the image, as in Keras. Options: those of MaxPooling2D.</td></tr>
+            <tr><td><code>MaxPooling1D</code>, <code>MaxPooling3D</code>, <code>AveragePooling1D</code>, <code>AveragePooling3D</code></td><td>MaxPooling2D and AveragePooling2D for sequences, [batch, steps, channels], and for volumes, [batch, depth, height, width, channels]. Options: those of MaxPooling2D, with one size or three.</td></tr>
+            <tr><td><code>GlobalMaxPooling1D</code>, <code>GlobalMaxPooling2D</code>, <code>GlobalMaxPooling3D</code></td><td>The largest value of each channel over the whole sequence, image or volume: [batch, channels]. Option: <code>keepDims</code> (true keeps the spatial axes, each of size 1).</td></tr>
+            <tr><td><code>GlobalAveragePooling1D</code>, <code>GlobalAveragePooling2D</code>, <code>GlobalAveragePooling3D</code></td><td>The mean of each channel over the whole sequence, image or volume. Option: <code>keepDims</code>.</td></tr>
             <tr><td><code>AdaptiveMaxPooling</code>, <code>AdaptiveAveragePooling</code></td><td>Pooling to a given result size, such as 7 × 7 from an image of any size: the windows are worked out from the sizes.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
         </tbody>
     </table>

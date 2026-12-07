@@ -94,8 +94,8 @@ export namespace ops {
      * lessEqual, greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and
      * clip; the activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish and
      * logSigmoid; flip, roll, pad, tile, repeat, stack and oneHot; reduceMin, argMin, logSumExp,
-     * reduceAny and reduceAll; randomNormal; and conv3d, conv3dTranspose and
-     * conv3dKernelGradient.
+     * reduceAny and reduceAll; randomNormal; conv3d, conv3dTranspose and
+     * conv3dKernelGradient; and maxPool and avgPool.
      */
     export interface OpBuilder {
         /**
@@ -378,6 +378,27 @@ export namespace ops {
          * conv2dKernelGradient per depth tap.
          */
         conv3dKernelGradient(x: SymbolicTensor, gradient: SymbolicTensor, size: [number, number, number], strides?: [number, number, number], padding?: "valid" | "same", dilations?: [number, number, number], groups?: number, pads?: [number, number, number, number, number, number] | null): SymbolicTensor;
+        /**
+         * The largest value of each window of x [batch, ...sizes, channels] and channel, along
+         * one, two or three spatial axes (a sequence, an image, a volume: as many as `window` has
+         * sizes), as reduceMax finds it: NaN if the window holds one. The windows are `strides`
+         * apart (default: the window, so that they tile). "valid" padding (the default) keeps
+         * them inside x, leaving out a rest at the end; "same" places them as a convolution's
+         * kernel, ceil(size / stride) along each axis, with the extra position of an odd padding
+         * after x, and the padding holds the dtype's lowest value, so that it never counts.
+         * Keeps the dtype. Composite: x's windows (slices and reshapes), then reduceMax, whose
+         * gradient values that tie share.
+         */
+        maxPool(x: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same"): SymbolicTensor;
+        /**
+         * The mean of each window and channel, with maxPool's windows, over the window's
+         * positions inside x: the padding is not counted, as in TensorFlow and Keras. A float
+         * keeps its dtype, integers and bools give "float32". Composite: where no window reaches
+         * into the padding, reduceMean of the windows; otherwise the windows' sums in float32
+         * (float64 for float64), divided by the number of positions inside x, then rounded to the
+         * result's dtype.
+         */
+        avgPool(x: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same"): SymbolicTensor;
         /**
          * Rows of `x` picked by integer indices: x is [rows, ...row], without the batch
          * dimension (a table, such as the vectors of an Embedding), and the result is

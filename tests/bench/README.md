@@ -10,6 +10,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
 | `depthwise.mjs` | the time of depthwise convolutions, their input and kernel gradients, and the pointwise convolution after each, at the sizes of MobileNet's layers, on `"js"`, `"wasm"` and WebGPU |
 | `conv3d.mjs` | the time of conv3d, its input and kernel gradients (composite: a conv2d per depth tap), the 2-D work alone, and a direct loop, at the sizes of video networks' layers, on `"js"`, `"wasm"` and WebGPU |
+| `pooling.mjs` | the time of maxPool and avgPool (composite: windows of slices and reshapes, then a reduction), alone and with their gradients, and a direct loop of max pooling, at the sizes of pooling layers in 1-D to 3-D networks, on `"js"`, `"wasm"` and WebGPU |
 | `browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
 | `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
 | `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
@@ -130,6 +131,13 @@ The convolutions of volumes (from the sources, as above), which are made of a co
 ```sh
 node tests/bench/conv3d.mjs                                # four layers of video networks, batch 2; "js" and "wasm"; 1 thread and 8
 node tests/bench/conv3d.mjs 16x28x28 --threads 8 --backends wasm,webgpu --no-direct
+```
+
+Pooling (from the sources, as above), whose windows are slices and reshapes of the input, then `reduceMax` or `reduceMean`: each op alone and with its gradient, beside a direct loop of max pooling in plain JavaScript on one thread, of the kind a kernel of pooling's own would start from. Step 7 of [the ops and layers plan](../../docs/plans/2026-12-07-ops-and-layers.md) has the numbers:
+
+```sh
+node tests/bench/pooling.mjs                               # six pooling layers of 1-D to 3-D networks, batch 2; "js" and "wasm"; 1 thread and 8
+node tests/bench/pooling.mjs 112x112 --threads 8 --backends wasm,webgpu --no-direct
 ```
 
 What quantized files cost (after `npm run build`; on the CPU, `"wasm"` by default, whose results are `"js"`'s). Each model trains in float32 on its whole training set, then is exported with `quantize: "int8"` and `"int4"` and loaded again; all three are measured on the whole test set: accuracy, mean loss, and the test samples a file gives another class than the float32 model. The models: the classifier of [08-smaller-models.mjs](../../examples/getting-started/08-smaller-models.mjs) (`tutorial`, on its made-up data), and the benchmarks on images:

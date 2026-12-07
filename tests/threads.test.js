@@ -172,6 +172,17 @@ test("convolutions of volumes on several threads are bit for bit the interpreter
     }
 });
 
+test("pooling on several threads is bit for bit the interpreter's", () => {
+    // Windows that overlap, with padding: 2^18 elements, enough work for the threads.
+    for (const dtype of ["float32", "int32"]) {
+        const { graph, ops } = newGraph();
+        const xShape = [16, 32, 32, 16];
+        const x = ops.input("x", xShape, dtype);
+        const fetches = [ops.maxPool(x, [3, 3], [2, 2], "same"), ops.avgPool(x, [3, 3], [2, 2], "same"), ops.avgPool(x, [2, 2])];
+        runBoth(graph, fetches, { "x": [numbers(sizeOf(xShape)).map((value) => (dtype === "int32" ? Math.round(value * 100) : value)), xShape, dtype] });
+    }
+});
+
 test("a model trains the same on one thread and on four", async () => {
     const samples = Array.from({ "length": 64 }, () => ({
         "x": Array.from({ "length": 16 * 16 * 3 }, () => random.normal()),

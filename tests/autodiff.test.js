@@ -402,6 +402,19 @@ const weighed = (ops, value) => {
     return ops.reduceSum(ops.mul(ops.mul(value, value), weights));
 };
 
+test("maxPool and avgPool: windows that overlap, leave gaps or a rest, with padding, in one to three dimensions", async () => {
+    const sequence = [spread(28, 21), [2, 7, 2], [BATCH, 7, 2]];
+    await checkGradients([sequence], (ops, x) => weighed(ops, ops.maxPool(x, [3], [2])));
+    await checkGradients([sequence], (ops, x) => weighed(ops, ops.avgPool(x, [3], [1], "same")));
+    const image = [spread(80, 22), [2, 5, 4, 2], [BATCH, 5, 4, 2]];
+    await checkGradients([image], (ops, x) => weighed(ops, ops.maxPool(x, [3, 2], [2, 1], "same")));
+    await checkGradients([image], (ops, x) => weighed(ops, ops.avgPool(x, [2, 2], [3, 3])));
+    await checkGradients([image], (ops, x) => weighed(ops, ops.avgPool(x, [3, 3], [2, 2], "same")));
+    const volume = [spread(72, 23), [2, 3, 4, 3, 1], [BATCH, 3, 4, 3, 1]];
+    await checkGradients([volume], (ops, x) => weighed(ops, ops.maxPool(x, [2, 2, 2], [1, 2, 1], "same")));
+    await checkGradients([volume], (ops, x) => weighed(ops, ops.avgPool(x, [2, 3, 2], null, "same")));
+});
+
 test("indexSelect, indexAdd, flip, roll, pad, tile, repeat and stack", async () => {
     // Index 2 is picked twice, -1 names no slice, and 1 of three is picked once, as is 0.
     const indices = (ops) => ops.constant([2, 0, 2, -1, 1], [5], "int32");

@@ -152,7 +152,7 @@ test("a built-in class refuses an option it does not have, and a class of the us
     const { layers, losses, metrics, optimizers, initializers } = gw;
     const refused = (create, pattern) => assert.throws(create, (error) => error instanceof TypeError && pattern.test(error.message), String(pattern));
     refused(() => new layers.Dense({ "units": 2, "activaton": "relu" }), /gw\.layers\.Dense has no option "activaton"\. Its options: units, activation, kernelInitializer, biasInitializer, useBias, name, trainable, shape, dtype\./);
-    refused(() => new layers.MaxPooling2D({ "poolSize": 2, "strides": 2 }), /gw\.layers\.MaxPooling2D has no option "strides"\. Its options: poolSize, name, trainable, shape, dtype\./);
+    refused(() => new layers.MaxPooling2D({ "poolSize": 2, "stride": 2 }), /gw\.layers\.MaxPooling2D has no option "stride"\. Its options: poolSize, strides, padding, name, trainable, shape, dtype\./);
     refused(() => new layers.Input({ "shape": [2], "units": 2 }), /gw\.layers\.Input has no option "units"/);
     refused(() => new layers.Layer({ "units": 2 }), /gw\.layers\.Layer has no option "units"/);
     refused(() => new layers.BatchNormalization({ "momentun": 0.9 }), /gw\.layers\.BatchNormalization has no option "momentun"/);
@@ -170,7 +170,8 @@ test("a built-in class refuses an option it does not have, and a class of the us
     new layers.Dense({ "units": 1, "activation": "relu", "kernelInitializer": new initializers.GlorotUniform({ "seed": 1 }), "biasInitializer": new initializers.Zeros(), "useBias": false, "name": "known", "trainable": false, "shape": [2], "dtype": "float32" });
     new layers.MultiHeadAttention({ "heads": 1, "keyDim": 1, "valueDim": 1, "outputDim": 1, "causal": true, "mask": true, "dropout": 0.1, "seed": 1, "useBias": false, "kernelInitializer": new initializers.Ones(), "biasInitializer": new initializers.Zeros() });
     new layers.Conv2D({ "filters": 1, "kernelSize": 1, "strides": 1, "padding": "same", "activation": "relu", "kernelInitializer": new initializers.HeNormal(), "biasInitializer": new initializers.Zeros(), "useBias": true });
-    new layers.AveragePooling2D({ "poolSize": [1, 2] });
+    new layers.AveragePooling2D({ "poolSize": [1, 2], "strides": 1, "padding": "same" });
+    new layers.GlobalMaxPooling3D({ "keepDims": true });
     new optimizers.AdamW({ "learningRate": 0.1, "clipNorm": 1, "beta1": 0.5, "beta2": 0.5, "epsilon": 1e-3, "weightDecay": 0 });
     new metrics.SparseCategoricalAccuracy({ "name": "right", "output": 0, "ignoreClass": 0 });
 

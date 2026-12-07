@@ -16,7 +16,10 @@ export { Average, Dot, Maximum, Minimum, Multiply, Subtract } from "./merging.js
 export { AlphaDropout, GaussianDropout, GaussianNoise } from "./noise.js";
 export { BatchNormalization, LayerNormalization } from "./normalization.js";
 export { RMSNormalization, UnitNormalization } from "./norms.js";
-export { AveragePooling2D, GlobalAveragePooling2D, GlobalMaxPooling2D, MaxPooling2D } from "./pooling.js";
+export {
+    AveragePooling1D, AveragePooling2D, AveragePooling3D, GlobalAveragePooling1D, GlobalAveragePooling2D, GlobalAveragePooling3D, GlobalMaxPooling1D,
+    GlobalMaxPooling2D, GlobalMaxPooling3D, MaxPooling1D, MaxPooling2D, MaxPooling3D
+} from "./pooling/index.js";
 export { Bidirectional, GRU, LSTM, SimpleRNN } from "./recurrent/index.js";
 export { Permute, RepeatVector, Reshape } from "./reshaping.js";
 export { TimeDistributed } from "./wrappers.js";

@@ -608,6 +608,48 @@ test("in PyTorch: the 3-D convolution layers, and conv3d and its transpose with 
     await model.dispose();
 });
 
+test("in PyTorch: the pooling layers in 1-D to 3-D, and maxPool and avgPool of integers and bools", { skip }, async () => {
+    const L = gw.layers;
+    const flat = (layer) => new L.Flatten().connect(layer);
+    const sequence = new Input({ "shape": [7, 3] });
+    const steps = new Dense({ "units": 3 }).connect(sequence);
+    const image = new Input({ "shape": [6, 5, 3] });
+    const volume = new Input({ "shape": [5, 4, 5, 2] });
+    const pooled = new L.Concatenate().connect(...[
+        new L.MaxPooling1D({ "poolSize": 3, "strides": 2, "padding": "same" }).connect(steps),
+        new L.AveragePooling1D({ "poolSize": 3, "strides": 1, "padding": "same" }).connect(steps),
+        new L.GlobalMaxPooling1D({ "keepDims": true }).connect(steps),
+        new L.MaxPooling2D({ "poolSize": [3, 2], "strides": [2, 1], "padding": "same" }).connect(image),
+        new L.AveragePooling2D({ "poolSize": 3, "strides": 2, "padding": "same" }).connect(image),
+        new L.AveragePooling2D({ "poolSize": [2, 3] }).connect(image),
+        new L.MaxPooling3D({ "poolSize": [2, 3, 2], "strides": [1, 2, 2], "padding": "same" }).connect(volume),
+        new L.AveragePooling3D({ "poolSize": 3, "strides": 2, "padding": "same" }).connect(volume),
+        new L.GlobalAveragePooling3D({ "keepDims": true }).connect(volume)
+    ].map(flat));
+    // Integers, whose padding is the smallest int32, and bools, whose largest is "any".
+    class Pooled extends gw.layers.Layer {
+        call([ints], ops) {
+            const rows = (value) => ops.reshape(value, [value.shape[0], -1]);
+            return [
+                ops.concat([ops.maxPool(ints, [3], [2], "same"), ops.maxPool(ints, [2], [1])].map(rows), 1),
+                rows(ops.maxPool(ops.greater(ints, 2), [3], [1], "same")),
+                rows(ops.avgPool(ints, [4], [3], "same"))
+            ];
+        }
+    }
+    const ints = new Input({ "shape": [7, 2], "dtype": "int32" });
+    const integers = new Pooled().connect(ints);
+    const model = await create([sequence, image, volume, ints], [pooled, ...[0, 1, 2].map((index) => integers.output(index))]);
+    const smallest = -(2 ** 31);
+    await agrees(model, [
+        [numbers(2 * 7 * 3, 15), [2, 7, 3]],
+        [numbers(2 * 6 * 5 * 3, 16), [2, 6, 5, 3]],
+        [numbers(2 * 5 * 4 * 5 * 2, 17), [2, 5, 4, 5, 2]],
+        [[smallest, 3, 5, -1, smallest, smallest, 2, 7, 0, 4, smallest, 1, 9, -6, 3, 3, smallest, 2, 8, 1, 0, -4, 6, smallest, 5, 5, 1, 2], [2, 7, 2], "int32"]
+    ], { "tolerance": 1e-5 });
+    await model.dispose();
+});
+
 test("in PyTorch: a shared layer reads one set of weights", { skip }, async () => {
     const input = new Input({ "shape": [5] });
     const shared = new Dense({ "units": 5, "activation": "tanh", "name": "shared" });

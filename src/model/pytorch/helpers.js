@@ -55,6 +55,27 @@ export const HELPERS = {
     y = F.conv_transpose3d(x.permute(0, 4, 1, 2, 3), kernel.permute(4, 3, 0, 1, 2), stride=strides, dilation=dilations, groups=groups)
     return F.pad(y, (pads[4], pads[5], pads[2], pads[3], pads[0], pads[1])).permute(0, 2, 3, 4, 1)`,
 
+    "_pool_windows": `def _pool_windows(x, window, strides, pads, fill):
+    """The windows of x [batch, ...sizes, channels], as [batch, ...out, channels, ...window]: x
+    padded by pads (before and after each spatial axis) with \`fill\`, then unfolded."""
+    for axis, (size, stride) in enumerate(zip(window, strides)):
+        blocks = [torch.full(x.shape[:axis + 1] + (count,) + x.shape[axis + 2:], fill, dtype=x.dtype, device=x.device) for count in pads[2 * axis:2 * axis + 2]]
+        x = torch.cat([blocks[0], x, blocks[1]], axis + 1).unfold(axis + 1, size, stride)
+    return x`,
+
+    "_max_pool": `def _max_pool(x, window, strides, pads, fill):
+    """The largest value of each window (NaN if it holds one), the padding holding the lowest
+    value of x's dtype; of bools, "any"."""
+    windows = _pool_windows(x, window, strides, pads, fill)
+    dims = tuple(range(-len(window), 0))
+    return windows.any(dim=dims) if x.dtype == torch.bool else windows.amax(dim=dims)`,
+
+    "_avg_pool": `def _avg_pool(x, window, strides, pads):
+    """The mean of each window over its positions inside x: the padding is not counted."""
+    dims = tuple(range(-len(window), 0))
+    sums = _pool_windows(x, window, strides, pads, 0).sum(dim=dims)
+    return sums / _pool_windows(torch.ones_like(x[..., :1]), window, strides, pads, 0).sum(dim=dims)`,
+
     "_normalize": `def _normalize(x, scale, offset, axes, epsilon):
     """(x - mean) / sqrt(variance + epsilon) * scale + offset, the statistics over \`axes\`."""
     deviations = x - x.mean(dim=axes, keepdim=True)

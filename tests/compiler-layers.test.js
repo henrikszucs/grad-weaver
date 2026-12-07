@@ -119,6 +119,25 @@ test("the convolution layers of three axes train exactly like the interpreter", 
     trainsExactly([clip], [volume], 25);
 });
 
+test("the pooling layers in one to three dimensions train exactly like the interpreter", () => {
+    const sequence = new L.Input({ "shape": [9, 3] });
+    let x = new L.Conv1D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(sequence);
+    x = new L.MaxPooling1D({ "poolSize": 3, "strides": 2, "padding": "same" }).connect(x);
+    x = new L.AveragePooling1D({ "poolSize": 2, "strides": 1, "padding": "same" }).connect(x);
+    const steps = new L.Dense({ "units": 2 }).connect(new L.GlobalMaxPooling1D().connect(x));
+    const image = new L.Input({ "shape": [7, 6, 2] });
+    let y = new L.Conv2D({ "filters": 3, "kernelSize": 3, "padding": "same" }).connect(image);
+    y = new L.MaxPooling2D({ "poolSize": 3, "strides": [2, 1], "padding": "same" }).connect(y);
+    y = new L.AveragePooling2D({ "poolSize": [2, 3], "strides": [1, 2] }).connect(y);
+    const pixels = new L.Dense({ "units": 2 }).connect(new L.GlobalAveragePooling2D().connect(y));
+    const clip = new L.Input({ "shape": [4, 5, 5, 1] });
+    let z = new L.Conv3D({ "filters": 2, "kernelSize": 2, "padding": "same", "activation": "relu" }).connect(clip);
+    z = new L.MaxPooling3D({ "poolSize": [2, 3, 3], "strides": 2, "padding": "same" }).connect(z);
+    z = new L.AveragePooling3D({ "poolSize": 2, "strides": 1, "padding": "same" }).connect(z);
+    const volume = new L.Flatten().connect(new L.GlobalMaxPooling3D({ "keepDims": true }).connect(z));
+    trainsExactly([sequence, image, clip], [steps, pixels, volume], 26);
+});
+
 test("the recurrent layers, both ways, with masks and Bidirectional, train exactly like the interpreter", () => {
     const input = new L.Input({ "shape": [5, 3] });
     // A mask of numbers: the relu of normally distributed ones makes about half the steps padding.
