@@ -317,6 +317,29 @@ test("in PyTorch: the math ops, comparisons and logical ops, on floats and integ
     await model.dispose();
 });
 
+test("in PyTorch: picking along an axis, padding and rearranging, on floats and integers", { skip }, async () => {
+    class Arranged extends gw.layers.Layer {
+        call([y, ints], ops) {
+            const sequence = ops.reshape(y, [-1, 2, 3]);
+            // Indices that name no slice: negative, and not below the axis's size.
+            const picks = ops.constant([2, 0, -1, 2, 5], [5], "int32");
+            const rearranged = (x) => [
+                ops.indexSelect(x, picks, -1), ops.flip(x, x.shape.length === 3 ? [1, 2] : [1]), ops.roll(x, -4, -1),
+                ...["constant", "reflect", "replicate", "circular"].map((mode) => ops.pad(x, x.shape.length === 3 ? [0, 0, 1, 2, 4, 1] : [0, 0, 4, 1], mode, 2)),
+                ops.tile(x, x.shape.map((_, axis) => (axis === 0 ? 1 : axis + 1))), ops.repeat(x, 2, 1), ops.stack([x, ops.neg(x)], -1), ...ops.split(x, [1, x.shape[1] - 1], 1)
+            ];
+            const flat = (values, dtype) => ops.concat(values.map((value) => ops.cast(ops.reshape(value, [value.shape[0], -1]), dtype)), 1);
+            return [flat(rearranged(sequence), "float32"), flat([...rearranged(ints), ops.oneHot(ints, 5, "int32")], "int32")];
+        }
+    }
+    const x = new Input({ "shape": [6] });
+    const ints = new Input({ "shape": [6], "dtype": "int32" });
+    const arranged = new Arranged().connect(new Dense({ "units": 6 }).connect(x), ints);
+    const model = await create([x, ints], [0, 1].map((index) => arranged.output(index)));
+    await agrees(model, [[numbers(12, 7), [2, 6]], [[-2, 0, 4, 1, 7, 3, 2, 2, -1, 0, 5, 1], [2, 6], "int32"]]);
+    await model.dispose();
+});
+
 test("in PyTorch: convolution, pooling, batch normalization and dropout, channels last", { skip }, async () => {
     const image = new Input({ "shape": [9, 8, 3] });
     let x = new gw.layers.Conv2D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": "same", "activation": "relu" }).connect(image);

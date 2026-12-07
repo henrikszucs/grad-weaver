@@ -16,6 +16,8 @@ import { torchDType } from "./dtypes.js";
 
 const tuple = (items) => (items.length === 1 ? `(${items[0]},)` : `(${items.join(", ")})`);
 const result = (node) => node.outputs[0].dtype;
+// An axis of the node's first input, counted from 0.
+const axisOf = (node, axis) => normalizeAxis(axis, node.inputs[0].shape.length);
 
 // a <symbol> b in the result's dtype. Two literals would make a Python number: the first
 // becomes a tensor.
@@ -147,6 +149,13 @@ export const OPS = {
     "gather": (node, ctx) => `${ctx.helper("_gather")}(${ctx.ref(node.inputs[0])}, ${ctx.ref(node.inputs[1])})`,
     "concat": (node, ctx) => `torch.cat([${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")}], dim=${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)})`,
     "slice": (node, ctx) => `${ctx.ref(node.inputs[0])}.narrow(${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)}, ${node.attrs.start}, ${node.attrs.size})`,
+    "indexSelect": (node, ctx) => `${ctx.helper("_index_select")}(${ctx.tensor(node.inputs[0], result(node))}, ${ctx.tensor(node.inputs[1], node.inputs[1].dtype)}, ${axisOf(node, node.attrs.axis)})`,
+    // Composite ops that PyTorch has as they are: written as one call, not as their decompositions.
+    "flip": (node, ctx) => `torch.flip(${ctx.tensor(node.inputs[0], result(node))}, ${tuple(node.attrs.axes.map((axis) => axisOf(node, axis)))})`,
+    "roll": (node, ctx) => `torch.roll(${ctx.tensor(node.inputs[0], result(node))}, ${node.attrs.shift}, ${axisOf(node, node.attrs.axis)})`,
+    "tile": (node, ctx) => `${ctx.tensor(node.inputs[0], result(node))}.repeat(${tuple(node.attrs.reps)})`,
+    "repeat": (node, ctx) => `torch.repeat_interleave(${ctx.tensor(node.inputs[0], result(node))}, ${node.attrs.repeats}, dim=${axisOf(node, node.attrs.axis)})`,
+    "stack": (node, ctx) => `torch.stack([${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")}], dim=${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length + 1)})`,
     "softmax": (node, ctx) => `torch.softmax(${ctx.tensor(node.inputs[0], result(node))}, dim=${node.attrs.axis})`,
     "logSoftmax": (node, ctx) => `torch.log_softmax(${ctx.tensor(node.inputs[0], result(node))}, dim=${node.attrs.axis})`,
     "normalize": (node, ctx) => {
@@ -168,4 +177,4 @@ export const OPS = {
 };
 
 // Ops that only a training step has, which the inference pass of a model does not hold.
-export const NOT_EXPORTED = new Set(["assign", "randomUniform", "conv2dKernelGradient", "scatterAdd", "normalizeGrad"]);
+export const NOT_EXPORTED = new Set(["assign", "randomUniform", "conv2dKernelGradient", "scatterAdd", "indexAdd", "normalizeGrad"]);

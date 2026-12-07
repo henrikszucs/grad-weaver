@@ -232,6 +232,33 @@ test("gathering, joining and random numbers compile to the interpreter's results
     }
 });
 
+test("picking along an axis, padding and rearranging compile to the interpreter's results, bit for bit, for every dtype", () => {
+    const random = new Random(9, "picking");
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(10) === 0 ? [NaN, -0, Infinity][random.below(3)] : random.normal() * 10));
+    for (const dtype of ["float32", "float64", "int32", "uint32", "int8", "fp8_e4m3", "bool", "int4"]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 3, 4], dtype);
+        const indices = ops.input("indices", [6], "int32");
+        const fetches = [
+            ops.indexSelect(x, indices, 1),
+            ops.indexSelect(x, ops.constant([3, 3, 0], [3], "uint8"), -1),
+            ops.indexAdd(ops.indexSelect(x, indices, 2), indices, 2, 5),
+            ops.flip(x, [1, 2]),
+            ops.roll(x, 5, 2),
+            ...["constant", "reflect", "replicate", "circular"].map((mode) => ops.pad(x, [0, 0, 2, 1, 5, 0], mode, 1)),
+            ops.tile(x, [1, 2, 3]),
+            ops.repeat(x, 2, 1),
+            ops.stack([x, ops.flip(x, [1])], 2),
+            ...ops.split(x, [1, 3], 2),
+            ops.oneHot(indices, 4, dtype)
+        ];
+        runBoth(graph, { fetches }, {
+            "x": [numbers(24), [2, 3, 4], dtype],
+            "indices": [[2, -1, 0, 3, 2, 9], [6], "int32"]
+        });
+    }
+});
+
 // --- Composite ops ----------------------------------------------------------------------------
 
 test("the math ops, comparisons and logical ops run as generated code, bit for bit as the interpreter, for every dtype", () => {

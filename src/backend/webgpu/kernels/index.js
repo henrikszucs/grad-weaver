@@ -7,7 +7,7 @@ import { normalizeAxis } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf, supports } from "../dtypes/index.js";
-import { attentionGradShader, attentionShader, broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTransposeShader, convSplitPays, convSplitShader, convTiledShader, gatherRowsShader, matmulShader, matmulSplitPays, matmulSplitShader, normalizeGradShader, normalizeShader, randomUniformShader, reduceMaxGradShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
+import { attentionGradShader, attentionShader, broadcastShader, concatPartShader, conv2dKernelGradientShader, conv2dKernelGradientTiledShader, conv2dShader, conv2dTransposeShader, convSplitPays, convSplitShader, convTiledShader, gatherRowsShader, indexAddShader, indexSelectShader, matmulShader, matmulSplitPays, matmulSplitShader, normalizeGradShader, normalizeShader, randomUniformShader, reduceMaxGradShader, reduceShader, reduceSplitShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, varianceShader } from "../shaders/index.js";
 import { canEmit, elementwiseOps, elementwiseShader } from "../wgsl/index.js";
 import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 
@@ -68,6 +68,8 @@ registerKernel({ "name": "webgpu.transpose.generated", ...shaderKernel("transpos
 registerKernel({ "name": "webgpu.broadcastTo.generated", ...shaderKernel("broadcastTo", broadcastShader) });
 registerKernel({ "name": "webgpu.gather.rows", ...shaderKernel("gather", gatherRowsShader) });
 registerKernel({ "name": "webgpu.scatterAdd.direct", ...shaderKernel("scatterAdd", scatterAddShader) });
+registerKernel({ "name": "webgpu.indexSelect.direct", ...shaderKernel("indexSelect", indexSelectShader) });
+registerKernel({ "name": "webgpu.indexAdd.direct", ...shaderKernel("indexAdd", indexAddShader) });
 registerKernel({ "name": "webgpu.slice.copy", ...shaderKernel("slice", sliceShader) });
 registerKernel({ "name": "webgpu.randomUniform.philox", ...shaderKernel("randomUniform", randomUniformShader) });
 

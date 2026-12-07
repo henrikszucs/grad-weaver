@@ -7,7 +7,7 @@ import { Random } from "../src/core/random.js";
 import { getDType } from "../src/core/dtype/index.js";
 import { quantizeValues } from "../src/model/quantize.js";
 import { erf } from "../src/ops/reference/functions.js";
-import { assertClose, evaluate, newGraph } from "./helpers.js";
+import { assertClose, assertSameValues, evaluate, newGraph } from "./helpers.js";
 
 // Builds a graph with one float32 input per entry of `inputs`, applies `build`, and runs it.
 async function compute(inputs, build) {
@@ -595,6 +595,151 @@ test("gather and scatterAdd are adjoint: <gather(x, i), y> = <x, scatterAdd(i, y
     const left = picked.values.reduce((sum, value, index) => sum + value * y[index], 0);
     const right = summed.values.reduce((sum, value, index) => sum + value * x[index], 0);
     assert.ok(Math.abs(left - right) < 1e-5 * Math.max(1, Math.abs(left)), `${left} != ${right}`);
+});
+
+// --- Picking along an axis, and rearranging ---------------------------------------------------
+
+/**
+ * A direct loop: element `index` of a result of `shape` is element `source(index)` of x, a
+ * [values, shape] (an index of x there), or 0 where `source` gives null.
+ */
+function rearranged([values, shape], resultShape, source) {
+    const offsetOf = (index) => index.reduce((offset, position, axis) => offset * shape[axis] + position, 0);
+    const count = resultShape.reduce((product, size) => product * size, 1);
+    return Array.from({ "length": count }, (_, flat) => {
+        const index = [];
+        for (let axis = resultShape.length - 1, rest = flat; axis >= 0; axis--) {
+            index[axis] = rest % resultShape[axis];
+            rest = Math.floor(rest / resultShape[axis]);
+        }
+        const from = source(index);
+        return from === null ? 0 : values[offsetOf(from)];
+    });
+}
+
+test("indexSelect: slices along an axis by index, zeros for an index that names none, any dtype", async () => {
+    const x = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [2, 3, 2]];
+    const middle = await compute([x, [[2, 0, 2, -1, 3], [5], "int32"]], (ops, value, indices) => ops.indexSelect(value, indices, 1));
+    assert.deepEqual(middle, { "shape": [2, 5, 2], "dtype": "float32", "values": [5, 6, 1, 2, 5, 6, 0, 0, 0, 0, 11, 12, 7, 8, 11, 12, 0, 0, 0, 0] });
+    const last = await compute([x, [[1, 1, 0], [3], "uint8"]], (ops, value, indices) => ops.indexSelect(value, indices, -1));
+    assert.deepEqual(last.values, [2, 2, 1, 4, 4, 3, 6, 6, 5, 8, 8, 7, 10, 10, 9, 12, 12, 11]);
+    const first = await compute([x, [[1], [1], "int8"]], (ops, value, indices) => ops.indexSelect(value, indices, 0));
+    assert.deepEqual(first, { "shape": [1, 3, 2], "dtype": "float32", "values": [7, 8, 9, 10, 11, 12] });
+    // Special values are copied as they are, of any dtype.
+    const special = await compute([[[NaN, -0, Infinity, -Infinity], [4], "float64"], [[3, 1, 0, 2, 9], [5], "int16"]], (ops, value, indices) => ops.indexSelect(value, indices, 0));
+    assertSameValues(special.values, [-Infinity, -0, NaN, Infinity, 0], "special values");
+    const narrow = await compute([[[0.3, 2.7, -1.1], [3], "fp8_e4m3"], [[2, 7, 0], [3], "uint32"]], (ops, value, indices) => ops.indexSelect(value, indices, 0));
+    assert.deepEqual(narrow, { "shape": [3], "dtype": "fp8_e4m3", "values": [-1.125, 0, 0.3125] });
+    const flags = await compute([[[1, 0, 1], [3], "bool"], [[2, 2, 1, -5], [4], "int32"]], (ops, value, indices) => ops.indexSelect(value, indices, 0));
+    assert.deepEqual(flags, { "shape": [4], "dtype": "bool", "values": [1, 1, 0, 0] });
+    const none = await compute([x, [[], [0], "int32"]], (ops, value, indices) => ops.indexSelect(value, indices, 1));
+    assert.deepEqual(none, { "shape": [2, 0, 2], "dtype": "float32", "values": [] });
+});
+
+test("indexAdd: slices added up in the order of the indices, ints wrapping at 32 bits", async () => {
+    const values = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [2, 3, 2]];
+    const sums = await compute([values, [[2, 0, 2], [3], "int32"]], (ops, x, indices) => ops.indexAdd(x, indices, 1, 4));
+    assert.deepEqual(sums, { "shape": [2, 4, 2], "dtype": "float32", "values": [3, 4, 0, 0, 6, 8, 0, 0, 9, 10, 0, 0, 18, 20, 0, 0] });
+    const counted = await compute([[[1, 0, 1, 1], [2, 2], "bool"], [[1, -1], [2], "int8"]], (ops, flags, indices) => ops.indexAdd(flags, indices, 1, 2));
+    assert.deepEqual(counted, { "shape": [2, 2], "dtype": "int32", "values": [0, 1, 0, 1] });
+    const wrapped = await compute([[[2 ** 31 - 1, 5], [1, 2], "int32"], [[0, 0], [2], "uint8"]], (ops, x, indices) => ops.indexAdd(x, indices, 1, 1));
+    assert.deepEqual(wrapped.values, [-(2 ** 31) + 4]);
+    // NaN spreads only to its own slice, and infinities of both signs make one.
+    const special = await compute([[[NaN, 1, -0, Infinity, -Infinity], [5]], [[0, 1, 1, 2, 2], [5], "int32"]], (ops, x, indices) => ops.indexAdd(x, indices, 0, 3));
+    assertSameValues(special.values, [NaN, 1, NaN], "special values");
+});
+
+test("indexSelect and indexAdd are adjoint: <indexSelect(x, i), y> = <x, indexAdd(y, i)>", async () => {
+    const random = new Random(4, "adjoint along an axis");
+    const x = Array.from({ "length": 24 }, () => random.normal());
+    const indices = Array.from({ "length": 7 }, () => random.below(6) - 1);
+    const y = Array.from({ "length": 42 }, () => random.normal());
+    const picked = await compute([[x, [2, 4, 3]], [indices, [7], "int32"]], (ops, value, at) => ops.indexSelect(value, at, 1));
+    const summed = await compute([[y, [2, 7, 3]], [indices, [7], "int32"]], (ops, value, at) => ops.indexAdd(value, at, 1, 4));
+    const left = picked.values.reduce((sum, value, index) => sum + value * y[index], 0);
+    const right = summed.values.reduce((sum, value, index) => sum + value * x[index], 0);
+    assert.ok(Math.abs(left - right) < 1e-5 * Math.max(1, Math.abs(left)), `${left} != ${right}`);
+});
+
+test("flip and roll: the elements reversed, and moved around, as a direct loop gives them", async () => {
+    const random = new Random(5, "rearranged");
+    const x = [Array.from({ "length": 24 }, () => random.normal()), [2, 3, 4], "float64"];
+    const flipped = await compute([x], (ops, value) => ops.flip(value, [1, -1]));
+    assert.deepEqual(flipped.values, rearranged(x, [2, 3, 4], ([a, b, c]) => [a, 2 - b, 3 - c]));
+    for (const shift of [1, -1, 6, -9, 0, 4]) {
+        const rolled = await compute([x], (ops, value) => ops.roll(value, shift, 2));
+        assert.deepEqual(rolled.values, rearranged(x, [2, 3, 4], ([a, b, c]) => [a, b, (((c - shift) % 4) + 4) % 4]), `shift ${shift}`);
+    }
+    // Rows swapped, then each row reversed: special values as they are, in their dtype.
+    const special = await compute([[[NaN, -0, Infinity, 1], [2, 2], "float16"]], (ops, value) => ops.flip(ops.roll(value, 1, 0), [1]));
+    assert.equal(special.dtype, "float16");
+    assertSameValues(special.values, [1, Infinity, -0, NaN], "special values");
+    const flags = await compute([[[1, 0, 0], [3], "bool"]], (ops, value) => ops.roll(ops.flip(value, [0]), -1, 0));
+    assert.deepEqual(flags, { "shape": [3], "dtype": "bool", "values": [0, 1, 0] });
+});
+
+test("pad: a border in each mode, also wider than the axis, of special values and any dtype", async () => {
+    const x = [[1, NaN, -0], [1, 3], "float64"];
+    const pad = async (pads, mode, value) => (await compute([x], (ops, v) => ops.pad(v, [0, 0, ...pads], mode, value))).values;
+    // As NumPy's np.pad gives them, in its modes "reflect", "edge" and "wrap".
+    assertSameValues(await pad([4, 5], "reflect"), [1, NaN, -0, NaN, 1, NaN, -0, NaN, 1, NaN, -0, NaN], "reflect");
+    assertSameValues(await pad([2, 3], "replicate"), [1, 1, 1, NaN, -0, -0, -0, -0], "replicate");
+    assertSameValues(await pad([4, 2], "circular"), [-0, 1, NaN, -0, 1, NaN, -0, 1, NaN], "circular");
+    assertSameValues(await pad([1, 1], "constant", 2.5), [2.5, 1, NaN, -0, 2.5], "constant");
+    assertSameValues(await pad([0, 2]), [1, NaN, -0, 0, 0], "zeros by default");
+    assertSameValues(await pad([0, 0], "reflect"), [1, NaN, -0], "no border");
+    const one = await compute([[[7], [1], "int8"]], (ops, v) => ops.pad(v, [2, 1], "reflect"));
+    assert.deepEqual(one, { "shape": [4], "dtype": "int8", "values": [7, 7, 7, 7] });
+    // Two axes: the rows, then the columns of the rows padded.
+    const corners = await compute([[[1, 2, 3, 4], [2, 2], "float64"]], (ops, v) => ops.pad(v, [1, 1, 1, 0], "replicate"));
+    assert.deepEqual(corners, { "shape": [4, 3], "dtype": "float64", "values": [1, 1, 2, 1, 1, 2, 3, 3, 4, 3, 3, 4] });
+    const framed = await compute([[[1, 2, 3, 4], [2, 2], "uint8"]], (ops, v) => ops.pad(v, [1, 0, 0, 1], "constant", 9));
+    assert.deepEqual(framed, { "shape": [3, 3], "dtype": "uint8", "values": [9, 9, 9, 1, 2, 9, 3, 4, 9] });
+    // The value as the dtype holds it.
+    const narrow = await compute([[[2.7], [1], "fp8_e4m3"]], (ops, v) => ops.pad(v, [1, 0], "constant", 0.3));
+    assert.deepEqual(narrow.values, [0.3125, 2.75]);
+});
+
+test("tile, repeat, stack and split: copies as a whole, of each element, joined and cut, as a direct loop gives them", async () => {
+    const x = [[1, NaN, -0, 4, 5, 6], [2, 3], "float64"];
+    const tiled = await compute([x], (ops, v) => ops.tile(v, [2, 3]));
+    assert.deepEqual(tiled.shape, [4, 9]);
+    assertSameValues(tiled.values, rearranged(x, [4, 9], ([a, b]) => [a % 2, b % 3]), "tile");
+    const rows = await compute([x], (ops, v) => ops.repeat(v, 3, 0));
+    assertSameValues(rows.values, rearranged(x, [6, 3], ([a, b]) => [Math.floor(a / 3), b]), "repeat rows");
+    const columns = await compute([x], (ops, v) => ops.repeat(v, 2, -1));
+    assertSameValues(columns.values, rearranged(x, [2, 6], ([a, b]) => [a, Math.floor(b / 2)]), "repeat columns");
+    const small = await compute([[[1, -2], [2], "int8"]], (ops, v) => ops.tile(ops.repeat(v, 2, 0), [2]));
+    assert.deepEqual(small, { "shape": [8], "dtype": "int8", "values": [1, 1, -2, -2, 1, 1, -2, -2] });
+
+    const y = [[7, 8, 9, 10, 11, 12], [2, 3], "float64"];
+    // x, y and x one after the other are a [3, 2, 3] value; the new axis picks one of them.
+    const joined = [[...x[0], ...y[0], ...x[0]], [3, 2, 3]];
+    for (const axis of [0, 1, 2, -1]) {
+        const at = axis < 0 ? axis + 3 : axis;
+        const stacked = await compute([x, y], (ops, a, b) => ops.stack([a, b, a], axis));
+        const shape = [2, 3];
+        shape.splice(at, 0, 3);
+        assert.deepEqual(stacked.shape, shape);
+        assertSameValues(stacked.values, rearranged(joined, shape, (index) => [index[at], ...index.filter((_, position) => position !== at)]), `stack along ${axis}`);
+    }
+    const { graph, ops } = newGraph();
+    const parts = ops.split(ops.input("x", [2, 3], "float64"), [2, 1], 1);
+    const [left, right] = await evaluate(graph, parts, { "feeds": { "x": x } });
+    assertSameValues(left.values, [1, NaN, 4, 5], "the first part");
+    assertSameValues(right.values, [-0, 6], "the second part");
+});
+
+test("oneHot: 1 at each index's class, zeros for an index that names none", async () => {
+    const classes = await compute([[[0, 2, -1, 3, 1, 2], [2, 3], "int32"]], (ops, indices) => ops.oneHot(indices, 3));
+    assert.deepEqual(classes, { "shape": [2, 3, 3], "dtype": "float32", "values": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1] });
+    const bytes = await compute([[[255, 1], [2], "uint8"]], (ops, indices) => ops.oneHot(indices, 2, "int8"));
+    assert.deepEqual(bytes, { "shape": [2, 2], "dtype": "int8", "values": [0, 0, 0, 1] });
+    const flags = await compute([[[1], [], "int16"]], (ops, index) => ops.oneHot(index, 4, "bool"));
+    assert.deepEqual(flags, { "shape": [4], "dtype": "bool", "values": [0, 1, 0, 0] });
+    // More classes than the indices' dtype has numbers.
+    const wide = await compute([[[255], [1], "uint8"]], (ops, indices) => ops.oneHot(indices, 300));
+    assert.deepEqual([wide.values.indexOf(1), wide.values.lastIndexOf(1)], [255, 255]);
 });
 
 test("concat and slice: along any axis but the batch, and back", async () => {

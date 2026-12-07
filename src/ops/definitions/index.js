@@ -11,6 +11,7 @@ import "./linalg.js";
 import "./reduce.js";
 import "./conv.js";
 import "./gather.js";
+import "./pick.js";
 import "./random.js";
 import "./composite/index.js";
 import "./quantize.js";

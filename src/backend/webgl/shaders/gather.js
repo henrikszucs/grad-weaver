@@ -10,8 +10,9 @@ import { hashString } from "../../../core/random.js";
 import { toTexels } from "../dtypes.js";
 import { exactFloat, Glsl, round, widen, ZERO } from "../glsl/index.js";
 
-// The row an index of a dtype names: whether it names one, and the row as an index.
-function rowOf(glsl, indexDType, rows) {
+// The row an index of a dtype names: whether it names one, and the row as an index. indexSelect
+// and indexAdd use it too (pick.js), for slices.
+export function rowOf(glsl, indexDType, rows) {
     switch (glsl.computeOf(indexDType)) {
         case "int":
             return { "valid": (index) => `(${index} >= 0 && ${index} < ${rows})`, "row": (index) => index };
@@ -23,7 +24,7 @@ function rowOf(glsl, indexDType, rows) {
 }
 
 // A value of a dtype as Glsl.moved holds it, as a literal: a word, or a float.
-function movedLiteral(glsl, value, dtype) {
+export function movedLiteral(glsl, value, dtype) {
     const [held] = toTexels(castValues(Float64Array.of(value), dtype), dtype, glsl.target.texels === "words" ? "words" : "floats");
     return glsl.target.texels === "words" ? `${held}u` : exactFloat(held, 1);
 }

@@ -138,7 +138,7 @@ export function storageDTypeOf(dtype, target) {
 }
 
 // The ops whose results are long sums of products or values.
-const LONG_SUMS = new Set(["matmul", "reduceSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd"]);
+const LONG_SUMS = new Set(["matmul", "reduceSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd", "indexAdd"]);
 
 /**
  * The kernel registry's dtype entry for an op whose result has this dtype on the GPU, or null if
@@ -150,7 +150,7 @@ export function supports(op, dtype) {
         return null;
     }
     if (found.rounding?.kind === "clamp") {
-        // Saturating integers: a sum of many (matmul, reduceSum, the convolutions, scatterAdd)
+        // Saturating integers: a sum of many (matmul, reduceSum, the convolutions, scatterAdd, indexAdd)
         // can wrap in i32, and so can a product of wide ones.
         if (LONG_SUMS.has(op) || (op === "mul" && found.rounding.bits > PACKED_INT_PRODUCT_BITS)) {
             return null;

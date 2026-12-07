@@ -10,6 +10,17 @@ export const HELPERS = {
     known = known.reshape(known.shape + (1,) * (table.dim() - 1))
     return torch.where(known, picked, torch.zeros((), dtype=table.dtype, device=table.device))`,
 
+    "_index_select": `def _index_select(x, indices, dim):
+    """Slices of \`x\` along \`dim\` picked by \`indices\`; an index that names no slice gives zeros."""
+    size = x.shape[dim]
+    known = (indices >= 0) & (indices < size)
+    shape = [1] * x.dim()
+    shape[dim] = indices.shape[0]
+    if size == 0:
+        return torch.zeros(x.shape[:dim] + indices.shape + x.shape[dim + 1:], dtype=x.dtype, device=x.device)
+    picked = torch.index_select(x, dim, indices.clamp(0, size - 1).long())
+    return torch.where(known.reshape(shape), picked, torch.zeros((), dtype=x.dtype, device=x.device))`,
+
     "_conv2d": `def _conv2d(x, kernel, strides, pads):
     """A 2-D convolution of images [batch, height, width, channels] with a kernel
     [height, width, in, out], padded by pads = (top, bottom, left, right)."""

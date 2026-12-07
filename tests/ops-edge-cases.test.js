@@ -317,6 +317,13 @@ function everyOp() {
     const joined = ops.slice(ops.concat([flat, ops.neg(flat)], 1), 1, 3, 6);
     const draws = ops.randomUniform(ops.input("step", [], "uint32"), [BATCH, 2], 3, "every op");
     const gathered = ops.add(ops.add(ops.reduceSum(ops.scatterAdd(indices, picked, 3)), ops.reduceSum(joined)), ops.reduceSum(draws));
+    // Picking along an axis, and the ops that rearrange.
+    const along = ops.constant([2, 0, -1, 2], [4], "int16");
+    const slices = ops.indexAdd(ops.indexSelect(x, along, 2), along, -1, 3);
+    const arranged = [
+        ops.flip(x, [1, 2]), ops.roll(x, -1, 2), ops.pad(x, [0, 0, 1, 0, 2, 2], "reflect"), ops.pad(x, [0, 0, 1, 1, 0, 0], "constant", 2),
+        ops.tile(x, [1, 2, 1]), ops.repeat(x, 2, 1), ops.stack([x, x], 3), ops.oneHot(ops.cast(x, "int8"), 3)
+    ].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b), ops.reduceSum(slices));
     // The composite ops.
     const one = ops.constant(1, [], "float32");
     const normal = ops.normalize(flat, ops.constant(2, [], "float32"), one, [1], 0.01);
@@ -345,7 +352,7 @@ function everyOp() {
     const tests = [ops.equal(flat, 0), ops.less(flat, 1), ops.lessEqual(flat, 1), ops.greaterEqual(flat, 1), ops.notEqual(flat, 1), ops.isNaN(flat), ops.isFinite(flat)];
     const logic = ops.logicalXor(ops.logicalNot(ops.logicalAnd(tests[0], tests[1])), ops.logicalOr(tests[2], tests[3]));
     const elementwise = [...math, ...[...tests, logic].map((value) => ops.cast(value, "float32"))].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
-    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites, quantized, elementwise] };
+    return { graph, "outputs": [ops.add(total, size), special, convolutions, gathered, composites, quantized, elementwise, arranged] };
 }
 
 test("every op and attribute type survives a round trip", async () => {

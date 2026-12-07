@@ -503,6 +503,43 @@ add("gathering and joining: gather, scatterAdd, concat and slice, over dtypes an
     check(kernelsOf(device, graph, { "fetches": [ops.concat(many, 1)] }).nodes.some((node) => node.kernel === "webgpu.concat.copy"), "the concat runs on the GPU");
 });
 
+add("picking along an axis and the ops made of it: indexSelect, indexAdd, flip, roll, pad, tile, repeat, stack, oneHot, over dtypes and bad indices", async ({ device, plain }) => {
+    const random = new Random(11, "picking");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 4);
+    for (const target of [device, plain]) {
+        for (const dtype of ["float32", "int32", "uint8", "int8", "float16", "fp8_e4m3", "bool", "int4"]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, 3, 4], dtype);
+            // Indices that name no slice: negative, and not below the axis's size.
+            const indices = ops.input("indices", [6], "int32");
+            const small = ops.input("small", [5], "uint16");
+            const fetches = [
+                ops.indexSelect(x, indices, 1),
+                ops.indexSelect(x, small, -1),
+                ops.indexAdd(ops.indexSelect(x, indices, 2), indices, 2, 5),
+                ops.indexAdd(ops.indexSelect(x, small, 1), small, 1, 4),
+                ops.flip(x, [1, 2]),
+                ops.roll(x, 5, 2),
+                ...["constant", "reflect", "replicate", "circular"].map((mode) => ops.pad(x, [0, 0, 2, 1, 5, 0], mode, 1)),
+                ops.tile(x, [1, 2, 3]),
+                ops.repeat(x, 2, 1),
+                ops.stack([x, ops.flip(x, [1])], 2),
+                ops.oneHot(indices, 4, dtype)
+            ];
+            await compare(target, graph, { fetches }, {
+                "x": [numbers(24), [2, 3, 4], dtype],
+                "indices": [[2, -1, 0, 3, 2, 9], [6], "int32"],
+                "small": [[3, 0, 7, 1, 1], [5], "uint16"]
+            }, { "tolerance": stepOf });
+        }
+    }
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3, 4]);
+    const fetches = [ops.pad(x, [0, 0, 1, 1, 1, 1], "reflect"), ops.indexAdd(x, ops.input("indices", [4], "int32"), 2, 6)];
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+    check(["webgpu.indexSelect.direct", "webgpu.indexAdd.direct"].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
+});
+
 add("random numbers on the GPU are bit for bit the host's, for any step, seed and stream", async ({ device }) => {
     for (const [step, seed, stream] of [[0, 0, ""], [1, 7, "drop"], [2 ** 32 - 1, 2 ** 32 - 1, "/layer#12:random3"]]) {
         const { graph, ops } = newGraph();

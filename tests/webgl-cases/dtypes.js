@@ -184,6 +184,37 @@ add("gather, scatterAdd, concat and slice over dtypes and bad indices; int32 ind
     same(kernels, backend === "webgl2" ? ["webgl2.gather.direct", "webgl2.gather.direct"] : ["js.gather.reference", "webgl.gather.direct"], "where gather runs");
 });
 
+add("indexSelect, indexAdd and the ops made of them over dtypes and bad indices; int32 indices on the host of \"webgl\"", async ({ device, backend }) => {
+    const random = new Random(11, "webgl picking");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 4);
+    for (const dtype of ["float32", "int32", "uint8", "int8", "float16", "fp8_e4m3", "bool", "int4"]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 3, 4], dtype);
+        // Indices that name no slice: negative, and not below the axis's size.
+        const indices = ops.input("indices", [6], "int32");
+        const small = ops.input("small", [5], "uint16");
+        const fetches = [
+            ops.indexSelect(x, indices, 1), ops.indexSelect(x, small, -1),
+            ops.indexAdd(ops.indexSelect(x, indices, 2), indices, 2, 5), ops.indexAdd(ops.indexSelect(x, small, 1), small, 1, 4),
+            ops.flip(x, [1, 2]), ops.roll(x, 5, 2),
+            ...["constant", "reflect", "replicate", "circular"].map((mode) => ops.pad(x, [0, 0, 2, 1, 5, 0], mode, 1)),
+            ops.tile(x, [1, 2, 3]), ops.repeat(x, 2, 1), ops.stack([x, ops.flip(x, [1])], 2), ops.oneHot(small, 4, dtype)
+        ];
+        await compare(device, graph, { fetches }, {
+            "x": [numbers(24), [2, 3, 4], dtype],
+            "indices": [[2, -1, 0, 3, 2, 9], [6], "int32"],
+            "small": [[3, 0, 7, 1, 1], [5], "uint16"]
+        }, { "tolerance": stepOf, backend });
+    }
+    // The decompositions pick with int16 indices, which both hold.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3, 4]);
+    const step = { "fetches": [ops.flip(x, [1]), ops.indexAdd(x, ops.input("indices", [4], "int32"), 2, 6), ops.indexAdd(x, ops.input("small", [4], "uint16"), 2, 6)] };
+    // The plan puts host work first: the order of the list says nothing.
+    const kernels = kernelsOf(device, graph, step, 2, {}, backend).nodes.filter((node) => node.op.startsWith("index")).map((node) => node.kernel).sort();
+    same(kernels, [`${backend}.indexSelect.direct`, backend === "webgl2" ? "webgl2.indexAdd.direct" : "js.indexAdd.reference", `${backend}.indexAdd.direct`].sort(), "where they run");
+});
+
 add("random numbers are bit for bit the host's, for any step, seed and stream; on the device of \"webgl2\"", async ({ device, backend }) => {
     for (const [step, seed, stream] of [[0, 0, ""], [1, 7, "drop"], [2 ** 32 - 1, 2 ** 32 - 1, "/layer#12:random3"]]) {
         const { graph, ops } = newGraph();

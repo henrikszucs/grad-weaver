@@ -359,6 +359,32 @@ test("gather, scatterAdd, concat and slice", async () => {
     });
 });
 
+test("indexSelect, indexAdd, flip, roll, pad, tile, repeat and stack", async () => {
+    // Index 2 is picked twice, -1 names no slice, and 1 of three is picked once, as is 0.
+    const indices = (ops) => ops.constant([2, 0, 2, -1, 1], [5], "int32");
+    const x = [spread(12, 3), [2, 3, 2]];
+    // A weight for each element of a result, so that each element's gradient differs: a sum of
+    // squares alone is the same for the elements in any order. (One weight for every sample.)
+    const weighed = (ops, value) => {
+        const shape = value.shape.filter((size) => typeof size === "number");
+        const weights = ops.constant(spread(shape.reduce((a, b) => a * b, 1), 11), shape, "float64");
+        return ops.reduceSum(ops.mul(ops.mul(value, value), weights));
+    };
+    await checkGradients([x], (ops, v) => weighed(ops, ops.indexSelect(v, indices(ops), 1)));
+    await checkGradients([[spread(20, 5), [2, 5, 2]]], (ops, v) => weighed(ops, ops.indexAdd(v, indices(ops), 1, 3)));
+    await checkGradients([x], (ops, v) => weighed(ops, ops.flip(v, [1, 2])));
+    await checkGradients([x], (ops, v) => weighed(ops, ops.roll(v, -4, 1)));
+    for (const mode of ["constant", "reflect", "replicate", "circular"]) {
+        await checkGradients([x], (ops, v) => weighed(ops, ops.pad(v, [0, 0, 2, 4, 1, 0], mode, 0.5)));
+    }
+    await checkGradients([x], (ops, v) => weighed(ops, ops.tile(v, [1, 2, 3])));
+    await checkGradients([x], (ops, v) => weighed(ops, ops.repeat(v, 3, 1)));
+    await checkGradients([x, [spread(12, 7), [2, 3, 2]]], (ops, a, b) => weighed(ops, ops.stack([a, b, a], 2)));
+    await checkGradients([x], (ops, v) => weighed(ops, ops.concat(ops.split(v, [2, 1], 1).reverse(), 1)));
+    // Along an axis behind the batch dimension, whose size the graph learns when it runs.
+    await checkGradients([[...x, [BATCH, 3, 2]]], (ops, v) => weighed(ops, ops.flip(ops.pad(v, [0, 0, 1, 1, 0, 0], "reflect"), [1])));
+});
+
 test("slices of one value along one axis that do not overlap: their gradients join into one concat", async () => {
     // [2, 7] sliced at [0, 2), [3, 5), [5, 6) and [6, 7) of axis 1: column 2 is never taken, and
     // the last slice is not used by the loss. The value is used whole as well.

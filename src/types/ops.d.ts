@@ -335,6 +335,57 @@ export namespace ops {
         /** `size` elements of an axis, from `start` on. Not along the batch dimension. */
         slice(x: SymbolicTensor, axis: number, start: number, size: number): SymbolicTensor;
         /**
+         * x cut into parts along an axis (default 0; not the batch dimension): of the sizes in
+         * `sizes`, which add up to the axis's size, or `sizes` parts of one size. Made of
+         * slices, since an op has a fixed number of results.
+         */
+        split(x: SymbolicTensor, sizes: number | number[], axis?: number): SymbolicTensor[];
+        /**
+         * x with the slices along `axis` that `indices` (1-D integers) name, in their order: the
+         * result has as many slices there as there are indices. One list serves every sample, so
+         * the axis cannot be the batch dimension. An index that names no slice (negative, or not
+         * below the axis's size) gives zeros, as in gather. The gradient with respect to x is
+         * indexAdd.
+         */
+        indexSelect(x: SymbolicTensor, indices: SymbolicTensor, axis: number): SymbolicTensor;
+        /**
+         * `size` slices along `axis`, each the sum of the slices of `values` whose index names
+         * it, added in the order of the indices; `values` has a slice there per index. An index
+         * that names no slice adds nothing. The gradient of indexSelect, and the other way around.
+         */
+        indexAdd(values: SymbolicTensor, indices: SymbolicTensor, axis: number, size: number): SymbolicTensor;
+        /** The order of the elements reversed along each of `axes`. Composite. */
+        flip(x: SymbolicTensor, axes: number[]): SymbolicTensor;
+        /**
+         * The elements moved `shift` places along an axis (back, for a negative shift), those
+         * that pass the end coming in at the start, as torch.roll. Composite.
+         */
+        roll(x: SymbolicTensor, shift: number, axis: number): SymbolicTensor;
+        /**
+         * A border around x. `pads` holds [before, after] for each axis in order, [0, 0] for the
+         * batch dimension: [batch, height, width, channels] with one pixel around each image is
+         * [0, 0, 1, 1, 1, 1, 0, 0]. `mode` says what the border holds: "constant" (the default)
+         * `value` (default 0, as x's dtype holds it); "reflect" x mirrored at its edges without
+         * repeating them (abc as cb abc ba); "replicate" the edge repeated; "circular" x from
+         * its other end. A border wider than the axis goes on the same way. Composite.
+         */
+        pad(x: SymbolicTensor, pads: number[], mode?: "constant" | "reflect" | "replicate" | "circular", value?: number): SymbolicTensor;
+        /**
+         * x repeated as a whole along each axis, `reps[axis]` times (1 for the batch dimension):
+         * abc to abcabc. Composite.
+         */
+        tile(x: SymbolicTensor, reps: number[]): SymbolicTensor;
+        /** Each element repeated `repeats` times in a row along an axis: abc to aabbcc. Composite. */
+        repeat(x: SymbolicTensor, repeats: number, axis: number): SymbolicTensor;
+        /** Values of one shape and dtype joined along a new axis at `axis` (default 0). Composite. */
+        stack(values: SymbolicTensor[], axis?: number): SymbolicTensor;
+        /**
+         * Class numbers as vectors: [...indices, depth], 1 at each index's class and 0 elsewhere,
+         * in `dtype` (default "float32"). An index that names no class (negative, or not below
+         * `depth`) gives zeros, as in TensorFlow. Composite.
+         */
+        oneHot(indices: SymbolicTensor, depth: number, dtype?: DTypeLike): SymbolicTensor;
+        /**
          * Numbers uniform in [0, 1) as float32, of `shape` (which may hold BATCH): multiples of
          * 2^-24 from the counter-based generator Philox4x32-10. They are a pure function of the
          * seed (default 0), the stream (a name, default ""), the step and their position, so

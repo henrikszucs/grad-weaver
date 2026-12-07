@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gradients } from "../src/core/compiler/autodiff.js";
-import { BATCH } from "../src/core/graph/batch.js";
+import { BATCH, batchTimes } from "../src/core/graph/batch.js";
 import { fusesWell } from "../src/ops/definitions/composite/attention.js";
 import { defineOp, getOp, listOps } from "../src/ops/registry.js";
 import { hasReferenceKernel } from "../src/ops/reference/index.js";
@@ -400,6 +400,84 @@ test("gather and scatterAdd: shapes, dtypes, and what they refuse", () => {
     assert.throws(() => ops.scatterAdd(indices, ops.input("short", [BATCH, 2, 4]), 10), /begins with the shape of the indices, \[batch, 3\]/);
     assert.throws(() => ops.scatterAdd(ops.input("rowIndices", [3], "int32"), ops.input("batchRows", [3, BATCH]), 10), /the rows of \[3, batch\] have the batch dimension/);
     assert.throws(() => ops.scatterAdd(indices, picked, -1), /at least 0 rows/);
+});
+
+test("indexSelect and indexAdd: shapes, dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 5, 3]);
+    const indices = ops.input("indices", [4], "int32");
+    const picked = ops.indexSelect(x, indices, 1);
+    assert.deepEqual(picked.shape, [BATCH, 4, 3]);
+    assert.equal(picked.dtype, "float32");
+    assert.deepEqual(ops.indexSelect(x, ops.input("small", [7], "uint4"), -1).shape, [BATCH, 5, 7]);
+    assert.equal(ops.indexSelect(ops.input("bytes", [2, 6], "uint8"), indices, 1).dtype, "uint8");
+    // In front of the batch dimension, and of a multiple of it.
+    assert.deepEqual(ops.indexSelect(ops.input("front", [3, BATCH]), indices, 0).shape, [4, BATCH]);
+    assert.deepEqual(ops.indexSelect(ops.reshape(x, [-1, 3]), indices, 1).shape, [batchTimes(5), 4]);
+    assert.deepEqual(ops.indexAdd(picked, indices, 1, 5).shape, [BATCH, 5, 3]);
+    assert.deepEqual(ops.indexAdd(picked, indices, -2, 0).shape, [BATCH, 0, 3]);
+    assert.equal(ops.indexAdd(ops.input("flags", [BATCH, 4], "bool"), indices, 1, 2).dtype, "int32");
+
+    assert.throws(() => ops.indexSelect(x, ops.input("floats", [4]), 1), /indexSelect needs integer indices, not float32/);
+    assert.throws(() => ops.indexSelect(x, indices, 0), /indexSelect cannot pick along the batch dimension \(axis 0 of \[batch, 5, 3\]\)/);
+    assert.throws(() => ops.indexSelect(ops.reshape(x, [-1, 3]), indices, 0), /cannot pick along the batch dimension \(axis 0 of \[batch\*5, 3\]\)/);
+    assert.throws(() => ops.indexSelect(x, ops.input("table", [2, 2], "int32"), 1), /a 1-D list of indices of a known length, but got \[2, 2\]/);
+    assert.throws(() => ops.indexSelect(x, ops.input("perSample", [BATCH], "int32"), 1), /of a known length, but got \[batch\]/);
+    assert.throws(() => ops.indexSelect(x, indices, 3), /Axis 3 is out of range/);
+    assert.throws(() => ops.indexAdd(x, indices, 1, 5), /a slice of values per index: 4 along axis 1, but \[batch, 5, 3\] has 5/);
+    assert.throws(() => ops.indexAdd(picked, indices, 1, -1), /a size of at least 0, not -1/);
+    assert.throws(() => ops.indexAdd(picked, ops.input("bools", [4], "bool"), 1, 5), /indexAdd needs integer indices, not bool/);
+    assert.throws(() => ops.indexAdd(ops.input("batchFirst", [4, BATCH]), indices, 1, 5), /indexAdd cannot pick along the batch dimension/);
+});
+
+test("flip, roll, pad, tile, repeat, stack, split and oneHot: shapes, dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2, 3], "int8");
+    assert.deepEqual(ops.flip(x, [1, -1]).shape, [BATCH, 2, 3]);
+    assert.equal(ops.flip(x, [2]).dtype, "int8");
+    assert.deepEqual(ops.roll(x, -7, 2).shape, [BATCH, 2, 3]);
+    assert.deepEqual(ops.pad(x, [0, 0, 1, 2, 3, 0]).shape, [BATCH, 5, 6]);
+    assert.deepEqual(ops.pad(x, [0, 0, 0, 0, 7, 7], "reflect").shape, [BATCH, 2, 17]);
+    assert.equal(ops.pad(x, [0, 0, 1, 1, 1, 1], "constant", 3).dtype, "int8");
+    assert.deepEqual(ops.pad(ops.input("empty", [BATCH, 0]), [0, 0, 1, 1]).shape, [BATCH, 2]);
+    assert.deepEqual(ops.tile(x, [1, 3, 2]).shape, [BATCH, 6, 6]);
+    assert.deepEqual(ops.repeat(x, 4, -1).shape, [BATCH, 2, 12]);
+    assert.deepEqual(ops.stack([x, x, x], 1).shape, [BATCH, 3, 2, 3]);
+    assert.deepEqual(ops.stack([x, x], -1).shape, [BATCH, 2, 3, 2]);
+    assert.deepEqual(ops.stack([x]).shape, [1, BATCH, 2, 3]);
+    assert.equal(ops.stack([ops.input("e4m3", [2], "fp8_e4m3"), ops.input("e4m3nan", [2], "float8_e4m3_nan")]).dtype, "fp8_e4m3");
+    assert.deepEqual(ops.split(x, [1, 0, 2], 2).map((part) => part.shape), [[BATCH, 2, 1], [BATCH, 2, 0], [BATCH, 2, 2]]);
+    assert.deepEqual(ops.split(x, 3, -1).map((part) => part.shape), [[BATCH, 2, 1], [BATCH, 2, 1], [BATCH, 2, 1]]);
+    assert.deepEqual(ops.split(x, 1, 1).map((part) => part.node.op), ["slice"]);
+    const classes = ops.oneHot(ops.input("labels", [BATCH, 4], "uint8"), 10);
+    assert.deepEqual(classes.shape, [BATCH, 4, 10]);
+    assert.equal(classes.dtype, "float32");
+    assert.equal(ops.oneHot(ops.input("label", [], "int32"), 3, "bool").dtype, "bool");
+    assert.deepEqual(ops.oneHot(ops.input("scalarLabel", [], "int4"), 3, "int8").shape, [3]);
+
+    assert.throws(() => ops.flip(x, [0]), /flip cannot work along the batch dimension \(axis 0 of \[batch, 2, 3\]\)/);
+    assert.throws(() => ops.flip(x, [1, -2]), /flip needs each axis once, but got \[1, -2\]/);
+    assert.throws(() => ops.roll(x, 1, 0), /roll cannot work along the batch dimension/);
+    assert.throws(() => ops.pad(x, [0, 0, 1, 1]), /a pair \[before, after\] for each of the 3 axes of \[batch, 2, 3\]: 6 numbers, not 4/);
+    assert.throws(() => ops.pad(x, [1, 0, 0, 0, 0, 0]), /pad cannot pad the batch dimension/);
+    assert.throws(() => ops.pad(x, [0, 0, -1, 0, 0, 0]), /no fewer than 0 elements, but got \[-1, 0\] for axis 1/);
+    assert.throws(() => ops.pad(x, [0, 0, 1, 1, 0, 0], "edge"), /"constant", "reflect", "replicate" or "circular", not "edge"/);
+    assert.throws(() => ops.pad(ops.input("nothing", [BATCH, 0]), [0, 0, 1, 1], "reflect"), /in mode "reflect" picks from the axis, but axis 1 of \[batch, 0\] is empty/);
+    assert.throws(() => ops.pad(x, [0, 0, 1, 1, 0, 0], "constant", NaN), /attribute "value" must be of type number/);
+    assert.throws(() => ops.tile(x, [1, 2]), /a number of copies for each of the 3 axes of \[batch, 2, 3\], but got \[1, 2\]/);
+    assert.throws(() => ops.tile(x, [2, 1, 1]), /tile cannot copy along the batch dimension/);
+    assert.throws(() => ops.tile(x, [1, 0, 1]), /tile needs whole numbers of copies of at least 1, not 0/);
+    assert.throws(() => ops.repeat(x, 2, 0), /repeat cannot work along the batch dimension/);
+    assert.throws(() => ops.repeat(x, 0, 1), /repeat needs whole numbers of copies of at least 1, not 0/);
+    assert.throws(() => ops.stack([x, ops.input("other", [BATCH, 3, 2], "int8")]), /stack needs values of one shape, but got \[batch, 2, 3\], \[batch, 3, 2\]/);
+    assert.throws(() => ops.stack([x, ops.cast(x, "int16")]), /stack needs values of one dtype, but got int8, int16/);
+    assert.throws(() => ops.stack([x], 4), /Axis 4 is out of range/);
+    assert.throws(() => ops.split(x, [1, 1], 2), /sizes that add up to 3, the size of axis 2 of \[batch, 2, 3\], but got \[1, 1\]/);
+    assert.throws(() => ops.split(x, 2, 2), /cannot cut axis 2 of \[batch, 2, 3\], of 3, into 2 parts of one size/);
+    assert.throws(() => ops.split(x, 2, 0), /split cannot cut the batch dimension/);
+    assert.throws(() => ops.split([1, 2], 2), /split takes a value of the graph/);
+    assert.throws(() => ops.oneHot(ops.input("floatLabels", [3]), 2), /oneHot needs integer indices, not float32/);
+    assert.throws(() => ops.oneHot(ops.input("moreLabels", [3], "int32"), -1), /a depth of at least 0, not -1/);
 });
 
 test("concat and slice: shapes, dtypes, and what they refuse", () => {

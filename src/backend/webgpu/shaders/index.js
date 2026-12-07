@@ -14,6 +14,7 @@ export { gatherRowsShader, scatterAddShader } from "./gather.js";
 export { matmulShader, matmulSplitPays, matmulSplitShader } from "./matmul.js";
 export { reduceMaxGradShader } from "./max-grad.js";
 export { normalizeGradShader, normalizeShader, varianceShader } from "./normalize.js";
+export { indexAddShader, indexSelectShader } from "./pick.js";
 export { randomUniformShader } from "./random.js";
 export { reduceSplitShader, splitPays } from "./reduce-split.js";
 export { reduceShader } from "./reduce.js";

@@ -11,6 +11,7 @@ export { conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, splitPays 
 export { conv2dKernelGradientPackedPasses, packedGradientPays } from "./kernel-gradient-packed.js";
 export { blockedGradientPays, conv2dKernelGradientBlockedPasses } from "./kernel-gradient-blocked.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
+export { indexAddShader, indexSelectShader } from "./pick.js";
 export { conv2dPackedPasses, conv2dTransposePackedPasses, packedPays } from "./packed.js";
 export { matmulShader, productSum, reduceShader } from "./products.js";
 export { matmulPackedPasses, matmulPackedPays } from "./products-packed.js";

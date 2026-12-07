@@ -5,7 +5,8 @@ import "../../ops/definitions/index.js";
 import { getDType, inferDType, integerRange, isScaledWeight, isTypedArray, requireNumbers, valuesFrom } from "../dtype/index.js";
 import { listOps } from "../../ops/registry.js";
 import { SymbolicTensor, Variable } from "./graph.js";
-import { formatShape, inferShape, sizeOf, validateShape } from "./shape.js";
+import { isBatch } from "./batch.js";
+import { formatShape, inferShape, normalizeAxis, sizeOf, validateShape } from "./shape.js";
 
 export function createBuilder(graph) {
     const builder = {};
@@ -43,6 +44,8 @@ export function createBuilder(graph) {
     // A -1 in the new shape is worked out from x's (see inferShape()); the node holds the result.
     const reshape = builder.reshape;
     builder.reshape = (x, shape, ...rest) => reshape(x, x instanceof SymbolicTensor && Array.isArray(shape) ? inferShape(x.shape, shape) : shape, ...rest);
+    // x cut into parts along an axis: slices, since an op has a fixed number of results.
+    builder.split = (x, sizes, axis = 0) => split(builder, x, sizes, axis);
 
     return Object.freeze(builder);
 }
@@ -128,6 +131,36 @@ function constant(graph, value, shape, dtype) {
         "shape": resolvedShape,
         "dtype": resolvedDType
     })[0];
+}
+
+/**
+ * The parts of x along an axis (not the batch dimension), as slices: of the sizes in `sizes`,
+ * which add up to the axis's size, or `sizes` parts of one size where it is a number.
+ */
+function split(builder, x, sizes, axis) {
+    if (!(x instanceof SymbolicTensor)) {
+        throw new TypeError("split takes a value of the graph.");
+    }
+    const along = normalizeAxis(axis, x.shape.length);
+    const length = x.shape[along];
+    if (isBatch(length)) {
+        throw new RangeError(`split cannot cut the batch dimension (axis ${axis} of ${formatShape(x.shape)}).`);
+    }
+    let parts = sizes;
+    if (typeof sizes === "number") {
+        if (!Number.isInteger(sizes) || sizes < 1 || length % sizes !== 0) {
+            throw new RangeError(`split cannot cut axis ${axis} of ${formatShape(x.shape)}, of ${length}, into ${sizes} parts of one size.`);
+        }
+        parts = new Array(sizes).fill(length / sizes);
+    }
+    if (!Array.isArray(parts) || !parts.every((size) => Number.isInteger(size) && size >= 0) || parts.reduce((sum, size) => sum + size, 0) !== length) {
+        throw new RangeError(`split needs sizes that add up to ${length}, the size of axis ${axis} of ${formatShape(x.shape)}, but got ${Array.isArray(parts) ? `[${parts.join(", ")}]` : String(parts)}.`);
+    }
+    let start = 0;
+    return parts.map((size) => {
+        start += size;
+        return builder.slice(x, along, start - size, size);
+    });
 }
 
 function variableName(variable) {

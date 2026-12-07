@@ -56,10 +56,11 @@ src/
     ops/
         registry.js, attributes.js, rewrites.js; define.js (gw.ops.define: ops of the user's own)
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
-                           equal, the logical ops, isNaN); rules.js (dtype rules); composite/: the ops
-                           defined by a decomposition (softmax.js, normalize.js, layer-ops.js,
-                           matmul-transposed.js, max-grad.js, attention.js, attention-grad.js,
-                           elementwise.js: comparisons, trunc, clip, ...; activations.js: softplus, elu, ...)
+                           equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd); rules.js (dtype
+                           rules); composite/: the ops defined by a decomposition (softmax.js, normalize.js,
+                           layer-ops.js, matmul-transposed.js, max-grad.js, attention.js, attention-grad.js,
+                           elementwise.js: comparisons, trunc, clip, ...; activations.js: softplus, elu, ...;
+                           arrange.js: flip, roll, tile, repeat, stack; pad.js; one-hot.js)
         reference/         the reference kernels, one file per family, named as its definitions file;
                            registry.js, util.js (unary, binary, broadcasting), functions.js (erf, round
                            half to even, the floored remainder); index.js registers them all
@@ -111,7 +112,7 @@ src/
                            and rounding.js: values of every dtype, indexing.js, elementwise.js: the emitter);
                            shaders/ (products.js, products-packed.js, products-blocked.js, shape.js, conv.js, packed.js,
                            conv-blocked.js, kernel-gradient.js, kernel-gradient-packed.js, kernel-gradient-blocked.js,
-                           reduce-split.js, gather.js, groups.js and normalize.js: composite ops); kernels/ (index.js
+                           reduce-split.js, gather.js, pick.js, groups.js and normalize.js: composite ops); kernels/ (index.js
                            registers every kernel, helpers.js: kernels of one draw or several)
         gpu/               what every GPU backend can share: formats.js (how narrow floats and codebooks round),
                            math.js (float32 literals, polynomials, the constants of sin, cos, log1p, expm1)

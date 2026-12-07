@@ -6,8 +6,8 @@ import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
 
 // The row an index names, and whether it names one, for an index held as i32 or u32 (narrower
 // integers are held in those). An index that names no row picks zeros and adds nothing (see
-// ops/definitions/gather.js).
-function rowOf(shader, indexDType, rows) {
+// ops/definitions/gather.js). indexSelect and indexAdd use it too (pick.js), for slices.
+export function rowOf(shader, indexDType, rows) {
     return shader.computeOf(indexDType) === "i32"
         ? { "valid": (index) => `(${index} >= 0i && ${index} < ${rows}i)`, "row": (index) => `u32(max(${index}, 0i))`, "named": (index, row) => `${index} == i32(${row})` }
         : { "valid": (index) => `(${index} < ${rows}u)`, "row": (index) => index, "named": (index, row) => `${index} == ${row}` };
