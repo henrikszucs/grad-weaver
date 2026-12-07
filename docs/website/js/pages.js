@@ -14,11 +14,12 @@ const docLink = (doc) => `<a class="wave" href="#/docs/${doc.path}" data-path="$
 
 /**
  * The links of the documentation's pages, for the side navigation and the drawer: each group
- * folds (open at first), and a page with subpages has a submenu of them, folded at first. The
- * router opens the group and the submenu of the page shown.
+ * folds (open at first if it says `open`, as Basics and Reference do), and a page with subpages
+ * has a submenu of them, folded at first. The router opens the group and the submenu of the page
+ * shown.
  */
 export function docsNavigation() {
-    return DOCS.map(({ group, pages }) => {
+    return DOCS.map(({ group, open = false, pages }) => {
         const entries = pages.map(({ slug }) => {
             const page = DOC_PAGES.find((doc) => doc.path === slug);
             const children = DOC_PAGES.filter((doc) => doc.parent === page);
@@ -29,7 +30,7 @@ export function docsNavigation() {
                 + `<summary class="circle" aria-label="The pages of ${escape(page.title)}" title="The pages of ${escape(page.title)}">${CHEVRON}</summary>`
                 + `<div class="docs-children">${children.map(docLink).join("")}</div></details></div>`;
         }).join("");
-        return `<details class="docs-group" open><summary>${escape(group)}${CHEVRON}</summary><div class="docs-pages">${entries}</div></details>`;
+        return `<details class="docs-group"${open ? " open" : ""}><summary>${escape(group)}${CHEVRON}</summary><div class="docs-pages">${entries}</div></details>`;
     }).join("");
 }
 

@@ -1,5 +1,6 @@
 // The pages of the documentation, in reading order and in groups: the side navigation, the drawer
-// and the previous and next links are made from this list. A page may have subpages (`pages`),
+// and the previous and next links are made from this list. A group with `open` is unfolded at
+// first; the others are folded unless the page shown is in them. A page may have subpages (`pages`),
 // which the navigation shows in a submenu under it. A page's file is pages/docs/<slug>.html, a
 // subpage's pages/docs/<page>/<slug>.html; sw.js lists each for offline use
 // (tests/website.test.js checks both). A subpage's slug is never one of its page's section ids,
@@ -8,6 +9,7 @@
 export const DOCS = [
     {
         "group": "Basics",
+        "open": true,
         "pages": [
             { "slug": "getting-started", "title": "Getting started", "icon": "rocket_launch" },
             { "slug": "models", "title": "Models and training", "icon": "model_training" },
@@ -38,6 +40,7 @@ export const DOCS = [
     },
     {
         "group": "Reference",
+        "open": true,
         "pages": [
             { "slug": "api", "title": "API overview", "icon": "menu_book" },
             {
