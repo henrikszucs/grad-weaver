@@ -202,7 +202,9 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
     const value = (shape, dtype = "float32") => ({ shape, dtype });
     // A node of shapes, or of [shape, dtype] pairs.
     const node = (op, inputs, output, attrs = {}) => ({ op, "inputs": inputs.map((each) => (typeof each[0] === "number" ? value(each) : value(...each))), "output": typeof output[0] === "number" ? value(output) : value(...output), attrs });
-    const conv = { "strides": [2, 1], "padding": "same" };
+    // Kernels get every attribute, resolved; dilated, for the index arithmetic of taps apart.
+    const conv = { "strides": [2, 1], "padding": "same", "pads": null, "dilations": [1, 2], "groups": 1 };
+    const grouped = { ...conv, "groups": 2 };
     const codebook = new gw.dtypes.Codebook({ "levels": [-1, -0.25, 0, 0.5, 2] }).name;
     // Element-wise work on every kind of dtype held on both: casts that round, wrap and saturate,
     // comparisons, selections, integer arithmetic and quantization, as one group.
@@ -229,6 +231,9 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
         [conv2dShader, node("conv2d", [[2, 7, 6, 3], [3, 3, 3, 4]], [2, 4, 6, 4], conv)],
         [conv2dTransposeShader, node("conv2dTranspose", [[2, 4, 6, 4], [3, 3, 3, 4]], [2, 7, 6, 3], { ...conv, "size": [7, 6] })],
         [conv2dKernelGradientShader, node("conv2dKernelGradient", [[2, 7, 6, 3], [2, 4, 6, 4]], [3, 3, 3, 4], { ...conv, "size": [3, 3] })],
+        [conv2dShader, node("conv2d", [[2, 7, 6, 4], [3, 3, 2, 4]], [2, 4, 6, 4], grouped)],
+        [conv2dTransposeShader, node("conv2dTranspose", [[2, 4, 6, 4], [3, 3, 2, 4]], [2, 7, 6, 4], { ...grouped, "size": [7, 6] })],
+        [conv2dKernelGradientShader, node("conv2dKernelGradient", [[2, 7, 6, 4], [2, 4, 6, 4]], [3, 3, 2, 4], { ...grouped, "size": [3, 3] })],
         [matmulShader, node("matmul", [[[3, 5], "int8"], [[5, 4], "float16"]], [[3, 4], "float16"])],
         [matmulShader, node("matmulTransposed", [[5, 2, 3], [4, 5]], [2, 3, 4], { "axesA": [1, 2, 0], "axesB": [1, 0] })],
         [reduceShader, node("reduceMax", [[[3, 4], "int16"]], [[3], "int16"], { "axes": [1], "keepDims": false })],

@@ -671,6 +671,114 @@ test("conv2dTranspose and conv2dKernelGradient are the adjoints of conv2d", asyn
     }
 });
 
+// conv2d computed plainly: the image padded with zeros by `pads` [top, bottom, left, right], then
+// for each result element, the taps (dilated) and its group's channels summed in float64.
+function plainConv2d(x, [batch, height, width, channels], kernel, [kernelHeight, kernelWidth, groupChannels, outChannels], { strides, dilations, groups, pads }) {
+    const paddedHeight = height + pads[0] + pads[1];
+    const paddedWidth = width + pads[2] + pads[3];
+    const padded = new Float64Array(batch * paddedHeight * paddedWidth * channels);
+    x.forEach((value, index) => {
+        const c = index % channels;
+        const w = Math.floor(index / channels) % width;
+        const h = Math.floor(index / (channels * width)) % height;
+        const b = Math.floor(index / (channels * width * height));
+        padded[((b * paddedHeight + h + pads[0]) * paddedWidth + w + pads[2]) * channels + c] = value;
+    });
+    const outHeight = Math.floor((paddedHeight - (kernelHeight - 1) * dilations[0] - 1) / strides[0]) + 1;
+    const outWidth = Math.floor((paddedWidth - (kernelWidth - 1) * dilations[1] - 1) / strides[1]) + 1;
+    const values = [];
+    for (let b = 0; b < batch; b++) {
+        for (let oh = 0; oh < outHeight; oh++) {
+            for (let ow = 0; ow < outWidth; ow++) {
+                for (let o = 0; o < outChannels; o++) {
+                    const group = Math.floor(o / (outChannels / groups));
+                    let sum = 0;
+                    for (let i = 0; i < kernelHeight; i++) {
+                        for (let j = 0; j < kernelWidth; j++) {
+                            for (let c = 0; c < groupChannels; c++) {
+                                const h = oh * strides[0] + i * dilations[0];
+                                const w = ow * strides[1] + j * dilations[1];
+                                sum += padded[((b * paddedHeight + h) * paddedWidth + w) * channels + group * groupChannels + c] * kernel[((i * kernelWidth + j) * groupChannels + c) * outChannels + o];
+                            }
+                        }
+                    }
+                    values.push(sum);
+                }
+            }
+        }
+    }
+    return { "shape": [batch, outHeight, outWidth, outChannels], values };
+}
+
+test("conv2d with dilations, groups and pads: a plain loop over the padded image", async () => {
+    // One row of two channels in two groups, taps 2 apart: channel 0 adds x[w] and x[w + 2],
+    // channel 1 subtracts them.
+    const row = [[1, 10, 2, 20, 3, 30, 4, 40, 5, 50], [1, 1, 5, 2]];
+    const taps = [[1, 1, 1, -1], [1, 2, 1, 2]];
+    assert.deepEqual((await compute([row, taps], (ops, x, k) => ops.conv2d(x, k, [1, 1], "valid", [1, 2], 2))).values, [4, -20, 6, -20, 8, -20]);
+    // Pads before the row only (causal): the first results see zeros where x[w - 2] would be.
+    assert.deepEqual((await compute([row, taps], (ops, x, k) => ops.conv2d(x, k, [1, 1], "valid", [1, 2], 2, [0, 0, 2, 0]))).values, [1, -10, 2, -20, 4, -20, 6, -20, 8, -20]);
+
+    const random = new Random(14, "dilated");
+    const values = (count) => Array.from({ "length": count }, () => random.normal());
+    for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, dilations, groups, pads] of [
+        [7, 8, 3, 3, 4, 6, [1, 1], [2, 2], 2, [2, 2, 2, 2]],
+        [9, 6, 3, 2, 6, 3, [2, 1], [1, 2], 3, [0, 1, 3, 0]],
+        [6, 7, 2, 3, 3, 3, [2, 2], [2, 3], 3, [1, 0, 0, 0]],
+        [5, 9, 1, 3, 4, 8, [1, 1], [1, 3], 4, [0, 0, 6, 0]],
+        [8, 8, 3, 3, 2, 4, [1, 1], [3, 3], 1, [0, 0, 0, 0]]
+    ]) {
+        const xShape = [2, height, width, inChannels];
+        const kernelShape = [kernelHeight, kernelWidth, inChannels / groups, outChannels];
+        const x = values(xShape.reduce((a, b) => a * b));
+        const kernel = values(kernelShape.reduce((a, b) => a * b));
+        const actual = await compute([[x, xShape, "float64"], [kernel, kernelShape, "float64"]], (ops, image, k) => ops.conv2d(image, k, strides, "valid", dilations, groups, pads));
+        const expected = plainConv2d(x, xShape, kernel, kernelShape, { strides, dilations, groups, pads });
+        assert.deepEqual(actual.shape, expected.shape);
+        assertClose(actual.values, expected.values, 1e-12);
+    }
+    // "same" pads a dilated kernel by the span it covers: 3 taps 2 apart span 5 rows, 3 taps 3
+    // apart 7 columns, and with strides of 2 the result keeps half the rows, rounded up.
+    for (const strides of [[1, 1], [2, 2]]) {
+        const xShape = [1, 7, 8, 2];
+        const kernelShape = [3, 3, 2, 2];
+        const x = values(112);
+        const kernel = values(36);
+        const pads = strides[0] === 1 ? [2, 2, 3, 3] : [2, 2, 2, 3];
+        const actual = await compute([[x, xShape, "float64"], [kernel, kernelShape, "float64"]], (ops, image, k) => ops.conv2d(image, k, strides, "same", [2, 3]));
+        const expected = plainConv2d(x, xShape, kernel, kernelShape, { strides, "dilations": [2, 3], "groups": 1, pads });
+        assert.deepEqual(actual.shape, expected.shape);
+        assertClose(actual.values, expected.values, 1e-12);
+    }
+    // int32 wraps in a grouped convolution too.
+    const wrapped = await compute([[[2 ** 30, 7, 3, 7], [1, 1, 2, 2], "int32"], [[3, 5], [1, 1, 1, 2], "int32"]], (ops, x, k) => ops.conv2d(x, k, [1, 1], "valid", [1, 1], 2));
+    assert.deepEqual(wrapped.values, [-(2 ** 30), 35, 9, 35]);
+});
+
+test("conv2dTranspose and conv2dKernelGradient stay the adjoints with dilations, groups and pads", async () => {
+    const random = new Random(15, "adjoint settings");
+    const values = (count) => Array.from({ "length": count }, () => random.normal());
+    const dot = (a, b) => a.reduce((sum, value, index) => sum + value * b[index], 0);
+    for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding, dilations, groups, pads] of [
+        [7, 8, 3, 3, 4, 6, [1, 1], "same", [2, 2], 2, null],
+        [9, 6, 3, 2, 6, 3, [2, 1], "valid", [1, 2], 3, [0, 1, 3, 0]],
+        [6, 7, 2, 3, 3, 6, [2, 2], "same", [2, 3], 3, null],
+        [5, 9, 1, 3, 4, 8, [1, 1], "valid", [1, 3], 4, [0, 0, 6, 0]],
+        [8, 9, 3, 3, 2, 2, [3, 2], "valid", [1, 1], 2, [2, 1, 0, 2]]
+    ]) {
+        const settings = [strides, padding, dilations, groups, pads];
+        const kernelSize = [kernelHeight, kernelWidth];
+        const x = [values(2 * height * width * inChannels), [2, height, width, inChannels], "float64"];
+        const kernel = [values(kernelHeight * kernelWidth * inChannels / groups * outChannels), [kernelHeight, kernelWidth, inChannels / groups, outChannels], "float64"];
+        const y = await compute([x, kernel], (ops, image, k) => ops.conv2d(image, k, ...settings));
+        const g = [values(y.values.length), y.shape, "float64"];
+        const back = await compute([g, kernel], (ops, gradient, k) => ops.conv2dTranspose(gradient, k, [height, width], ...settings));
+        const kernelGradient = await compute([x, g], (ops, image, gradient) => ops.conv2dKernelGradient(image, gradient, kernelSize, ...settings));
+        const expected = dot(y.values, g[0]);
+        assertClose([dot(x[0], back.values), dot(kernel[0], kernelGradient.values)], [expected, expected], 1e-12);
+    }
+});
+
 test("gather: rows by index, zeros for an index that names no row, any dtype", async () => {
     const table = [[1, 2, 3, 4, 5, 6], [3, 2]];
     const picked = await compute([table, [[2, 0, 2, -1, 3, 1], [2, 3], "int32"]], (ops, x, indices) => ops.gather(x, indices));

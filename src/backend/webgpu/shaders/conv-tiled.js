@@ -4,7 +4,8 @@
 // width, in, out]. The sums are as long as conv.js's and in the same type, in another order.
 // - conv2d (and conv2dBias): [positions, kernel elements of a patch] x [kernel elements, out]
 // - conv2dTranspose:         [positions of the image, (kernel row, column, out)] x [.., in]
-//   Both in one pass, or split (split-product.js) where a wide layer's sums are long.
+//   Both in one pass, or split (split-product.js) where a wide layer's sums are long. Of one
+//   group: a grouped convolution's product has zeros outside its groups, and runs directly.
 // - conv2dKernelGradient:    [(kernel row, column, in), positions] x [positions, out], whose
 //                            sum over the batch and every position is long: a split product
 //                            (split-product.js), its chunks added up in a second pass
@@ -52,7 +53,7 @@ function conv2dProductOf(shader, node) {
     const [, height, width, inChannels] = x.shape;
     const [, kernelWidth] = kernel.shape;
     const [, outHeight, outWidth] = node.output.shape;
-    const { down, across, top, left } = convolutionGeometry(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
     const type = shader.computeOf(dtype);
     const { M, N, K } = sizesOf(node);
     return {
@@ -69,8 +70,8 @@ function conv2dProductOf(shader, node) {
                 `let c = k % ${inChannels}u;`,
                 `let j = (k / ${inChannels}u) % ${kernelWidth}u;`,
                 `let i = k / ${inChannels * kernelWidth}u;`,
-                `let ih = i32(oh * ${down}u + i) - ${top};`,
-                `let iw = i32(ow * ${across}u + j) - ${left};`,
+                `let ih = i32(oh * ${down}u + i * ${tapDown}u) - ${top};`,
+                `let iw = i32(ow * ${across}u + j * ${tapAcross}u) - ${left};`,
                 ...imageValue(shader, x, type, [height, width, inChannels])
             ],
             "aAlongK": true,
@@ -88,7 +89,7 @@ function conv2dTransposeProductOf(shader, node) {
     const [, inHeight, inWidth, outChannels] = x.shape;
     const [, kernelWidth, channels] = kernel.shape;
     const [, height, width] = node.output.shape;
-    const { down, across, top, left } = convolutionGeometry(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
     const type = shader.computeOf(dtype);
     const { M, N, K } = sizesOf(node);
     return {
@@ -98,7 +99,7 @@ function conv2dTransposeProductOf(shader, node) {
             K,
             type,
             // m: (b, h, w) of the result; k: (i, j, o). The result element at (h, w) got from the
-            // convolution's result at (oh, ow) where oh * down + i - top = h.
+            // convolution's result at (oh, ow) where oh * down + i * tapDown - top = h.
             "loadA": [
                 `let w = m % ${width}u;`,
                 `let h = (m / ${width}u) % ${height}u;`,
@@ -106,8 +107,8 @@ function conv2dTransposeProductOf(shader, node) {
                 `let o = k % ${outChannels}u;`,
                 `let j = (k / ${outChannels}u) % ${kernelWidth}u;`,
                 `let i = k / ${outChannels * kernelWidth}u;`,
-                `let shiftedH = i32(h) + ${top} - i32(i);`,
-                `let shiftedW = i32(w) + ${left} - i32(j);`,
+                `let shiftedH = i32(h) + ${top} - i32(i * ${tapDown}u);`,
+                `let shiftedW = i32(w) + ${left} - i32(j * ${tapAcross}u);`,
                 `if (shiftedH < 0 || shiftedW < 0 || shiftedH % ${down} != 0 || shiftedW % ${across} != 0) {`,
                 `    return ${ZERO[type]};`,
                 "}",
@@ -148,7 +149,7 @@ export function conv2dKernelGradientTiledShader(node, target) {
     const [batch, height, width, inChannels] = x.shape;
     const [, outHeight, outWidth, outChannels] = gradient.shape;
     const [kernelHeight, kernelWidth] = node.attrs.size;
-    const { down, across, top, left } = convolutionGeometry(node, height, width, node.attrs.size);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, node.attrs.size);
     const type = shader.computeOf(dtype);
     const M = kernelHeight * kernelWidth * inChannels;
     const N = outChannels;
@@ -166,8 +167,8 @@ export function conv2dKernelGradientTiledShader(node, target) {
             `let ow = k % ${outWidth}u;`,
             `let oh = (k / ${outWidth}u) % ${outHeight}u;`,
             `let b = k / ${outWidth * outHeight}u;`,
-            `let ih = i32(oh * ${down}u + i) - ${top};`,
-            `let iw = i32(ow * ${across}u + j) - ${left};`,
+            `let ih = i32(oh * ${down}u + i * ${tapDown}u) - ${top};`,
+            `let iw = i32(ow * ${across}u + j * ${tapAcross}u) - ${left};`,
             ...imageValue(shader, x, type, [height, width, inChannels])
         ],
         "aAlongK": false,

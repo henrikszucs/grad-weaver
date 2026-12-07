@@ -85,25 +85,26 @@ test("products on several threads are bit for bit the interpreter's", () => {
     }
 });
 
-test("convolutions on several threads are bit for bit the interpreter's: borders, strides, both paddings", () => {
+test("convolutions on several threads are bit for bit the interpreter's: borders, strides, both paddings, dilations and pads", () => {
     for (const dtype of ["float32", "float64"]) {
-        for (const [batch, height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of [
-            [4, 16, 17, 3, 3, 8, 16, [1, 1], "same"], [16, 16, 15, 3, 2, 12, 16, [2, 2], "same"], [6, 17, 16, 5, 5, 8, 12, [1, 2], "valid"]
+        for (const [batch, height, width, kernelHeight, kernelWidth, inChannels, outChannels, ...settings] of [
+            [4, 16, 17, 3, 3, 8, 16, [1, 1], "same"], [16, 16, 15, 3, 2, 12, 16, [2, 2], "same"], [6, 17, 16, 5, 5, 8, 12, [1, 2], "valid"],
+            [4, 16, 17, 3, 3, 8, 16, [1, 1], "valid", [2, 3], 1, [3, 1, 2, 4]]
         ]) {
             const { graph, ops } = newGraph();
             const xShape = [batch, height, width, inChannels];
             const kernelShape = [kernelHeight, kernelWidth, inChannels, outChannels];
             const x = ops.input("x", xShape, dtype);
             const kernel = ops.input("kernel", kernelShape, dtype);
-            const result = ops.conv2d(x, kernel, strides, padding);
+            const result = ops.conv2d(x, kernel, ...settings);
             // Every op below has more work than threads take.
             assert.ok(sizeOf(result.shape) * kernelHeight * kernelWidth * inChannels >= THREAD_WORK);
             const gradient = ops.input("gradient", result.shape, dtype);
             const fetches = [
                 result,
-                ops.relu(ops.add(ops.conv2d(x, kernel, strides, padding), ops.input("bias", [outChannels], dtype))),
-                ops.conv2dTranspose(gradient, kernel, [height, width], strides, padding),
-                ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], strides, padding)
+                ops.relu(ops.add(ops.conv2d(x, kernel, ...settings), ops.input("bias", [outChannels], dtype))),
+                ops.conv2dTranspose(gradient, kernel, [height, width], ...settings),
+                ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], ...settings)
             ];
             runBoth(graph, fetches, {
                 "x": [numbers(sizeOf(xShape)), xShape, dtype],

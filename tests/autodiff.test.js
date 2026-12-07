@@ -333,6 +333,23 @@ test("conv2d, its transpose and its kernel gradient", async () => {
     await checkGradients([image, gradient], (ops, x, g) => squares(ops, ops.conv2dKernelGradient(x, g, [3, 3], [2, 2], "same")));
 });
 
+test("convolutions with dilations, groups and pads", async () => {
+    const image = [spread(160, 1), [2, 5, 4, 4], [BATCH, 5, 4, 4]];
+    const squares = (ops, value) => ops.reduceSum(ops.mul(value, value));
+    // Two groups of 2 channels, dilated: each output channel sees its group's channels only.
+    const grouped = [spread(108, 2), [3, 3, 2, 6]];
+    await checkGradients([image, grouped], (ops, x, k) => squares(ops, ops.conv2d(x, k, [1, 1], "same", [2, 1], 2)));
+    // Depthwise, strided and dilated, with pads of its own.
+    const depthwise = [spread(16, 4), [2, 2, 1, 4]];
+    await checkGradients([image, depthwise], (ops, x, k) => squares(ops, ops.conv2d(x, k, [2, 1], "valid", [2, 3], 4, [1, 2, 3, 0])));
+    // The transpose and the kernel gradient of a grouped, dilated convolution with pads.
+    const settings = [[2, 2], "valid", [2, 1], 2, [2, 0, 1, 1]];
+    const gradient = [spread(48, 3), [2, 3, 2, 4], [BATCH, 3, 2, 4]];
+    const kernel = [spread(48, 5), [2, 3, 2, 4]];
+    await checkGradients([gradient, kernel], (ops, g, k) => squares(ops, ops.conv2dTranspose(g, k, [5, 4], ...settings)));
+    await checkGradients([image, gradient], (ops, x, g) => squares(ops, ops.conv2dKernelGradient(x, g, [2, 3], ...settings)));
+});
+
 test("pooling as the layers build it: windows of their own axes, then reduced", async () => {
     const image = [spread(64, 4), [2, 4, 4, 2], [BATCH, 4, 4, 2]];
     const weights = [spread(8, 5), [2, 2, 2]];

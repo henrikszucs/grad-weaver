@@ -111,7 +111,7 @@ export function conv2dBlockedPasses(node, target) {
     const [kernelHeight, kernelWidth, , outChannels] = kernel.shape;
     const groups = Math.ceil(channels / 4);
     const image = batch * height * width * groups;
-    const { down, across, top, left } = geometryOf(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, kernel.shape);
     const { passes, scratch } = conv2dPackedPasses(node, target);
     return blockPasses(node, target, {
         "texels": scratch,
@@ -120,12 +120,12 @@ export function conv2dBlockedPasses(node, target) {
             const index = glsl.index;
             return [
                 `${glsl.loop("ki", kernelHeight)} {`,
-                glsl.code`    ${index} ih = row * ${down} + ki - ${top};`,
+                glsl.code`    ${index} ih = row * ${down} + ki * ${tapDown} - ${top};`,
                 glsl.code`    if (ih < ${0} || ih >= ${height}) {`,
                 "        continue;",
                 "    }",
                 `    ${glsl.loop("kj", kernelWidth)} {`,
-                ...[0, 1, 2, 3].map((j) => glsl.code`        ${index} ${iw(j)} = (block * ${4} + ${j}) * ${across} + kj - ${left};`),
+                ...[0, 1, 2, 3].map((j) => glsl.code`        ${index} ${iw(j)} = (block * ${4} + ${j}) * ${across} + kj * ${tapAcross} - ${left};`),
                 ...blockSums(glsl, groups, {
                     "valid": (j) => glsl.code`${iw(j)} >= ${0} && ${iw(j)} < ${width}`,
                     "xBase": (j) => glsl.code`((b * ${height} + ih) * ${width} + ${iw(j)}) * ${groups}`,
@@ -147,7 +147,7 @@ export function conv2dTransposeBlockedPasses(node, target) {
     const [, height, width] = node.output.shape;
     const groups = Math.ceil(outChannels / 4);
     const image = batch * inHeight * inWidth * groups;
-    const { down, across, top, left } = geometryOf(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, kernel.shape);
     const { passes, scratch } = conv2dTransposePackedPasses(node, target);
     return blockPasses(node, target, {
         "texels": scratch,
@@ -156,13 +156,13 @@ export function conv2dTransposeBlockedPasses(node, target) {
             const index = glsl.index;
             return [
                 `${glsl.loop("ki", kernelHeight)} {`,
-                glsl.code`    ${index} shiftedH = row + ${top} - ki;`,
+                glsl.code`    ${index} shiftedH = row + ${top} - ki * ${tapDown};`,
                 glsl.code`    if (shiftedH < ${0} || ${glsl.mod("shiftedH", down)} != ${0} || ${glsl.div("shiftedH", down)} >= ${inHeight}) {`,
                 "        continue;",
                 "    }",
                 `    ${index} oh = ${glsl.div("shiftedH", down)};`,
                 `    ${glsl.loop("kj", kernelWidth)} {`,
-                ...[0, 1, 2, 3].map((j) => glsl.code`        ${index} ${shifted(j)} = block * ${4} + ${j} + ${left} - kj;`),
+                ...[0, 1, 2, 3].map((j) => glsl.code`        ${index} ${shifted(j)} = block * ${4} + ${j} + ${left} - kj * ${tapAcross};`),
                 ...blockSums(glsl, groups, {
                     "valid": (j) => glsl.code`${shifted(j)} >= ${0} && ${glsl.mod(shifted(j), across)} == ${0} && ${glsl.div(shifted(j), across)} < ${inWidth}`,
                     "xBase": (j) => glsl.code`((b * ${inHeight} + oh) * ${inWidth} + ${glsl.div(shifted(j), across)}) * ${groups}`,

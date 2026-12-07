@@ -6,6 +6,7 @@
 
 import { formatShape } from "../../../core/graph/shape.js";
 import { defineOp, getOp } from "../../registry.js";
+import { CONVOLUTION_ATTRS } from "../conv.js";
 
 const ACTIVATIONS = ["linear", "relu"];
 
@@ -48,12 +49,12 @@ defineOp({
     "decompose": (ops, [x, kernel, bias], { activation }) => activated(ops, ops.add(ops.matmul(x, kernel), bias), activation)
 });
 
-// activation(conv2d(x, kernel) + bias): a Conv2D layer.
+// activation(conv2d(x, kernel) + bias): a Conv2D layer, with conv2d's attributes.
 defineOp({
     "name": "conv2dBias",
     "inputs": ["x", "kernel", "bias"],
-    "attrs": { ...layerAttrs, "strides": { "type": "ints", "default": [1, 1] }, "padding": { "type": "string", "default": "valid" } },
-    "args": ["strides", "padding", "activation"],
-    ...layerOp("conv2dBias", "conv2d", ["strides", "padding"]),
-    "decompose": (ops, [x, kernel, bias], { strides, padding, activation }) => activated(ops, ops.add(ops.conv2d(x, kernel, strides, padding), bias), activation)
+    "attrs": { ...layerAttrs, ...CONVOLUTION_ATTRS },
+    "args": ["strides", "padding", "activation", "dilations", "groups", "pads"],
+    ...layerOp("conv2dBias", "conv2d", ["strides", "padding", "dilations", "groups", "pads"]),
+    "decompose": (ops, [x, kernel, bias], { strides, padding, activation, dilations, groups, pads }) => activated(ops, ops.add(ops.conv2d(x, kernel, strides, padding, dilations, groups, pads), bias), activation)
 });

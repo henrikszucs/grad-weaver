@@ -3,7 +3,7 @@
 // every result position whose input is inside the image, in the reference's order (batch, result
 // row, result column), in doubles from +0. Positions whose input falls outside are skipped, as
 // the reference skips them, so the results are bit for bit the reference's. Not for dtypes that
-// wrap at 32 bits.
+// wrap at 32 bits, nor for more than one group.
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 
@@ -44,6 +44,7 @@ export function kernelGradientBlocks(x, gradient, output, attrs, unitStart = 0, 
     const [, kernelWidth] = attrs.size;
     const [top, left] = convolutionPadding(height, width, attrs.size, attrs);
     const [down, across] = attrs.strides;
+    const [dilationDown, dilationAcross] = attrs.dilations;
     const xs = x.data;
     const gs = gradient.data;
     const result = output.data;
@@ -57,8 +58,11 @@ export function kernelGradientBlocks(x, gradient, output, attrs, unitStart = 0, 
         const i = Math.floor(tap / kernelWidth);
         const j = tap % kernelWidth;
         const c = (unit % channelBlocks) * 4;
-        const [ohStart, ohEnd] = inside(outHeight, down, i - top, height);
-        const [owStart, owEnd] = inside(outWidth, across, j - left, width);
+        // Tap (i, j)'s input of result (oh, ow), offset from (oh * down, ow * across).
+        const rowOffset = i * dilationDown - top;
+        const columnOffset = j * dilationAcross - left;
+        const [ohStart, ohEnd] = inside(outHeight, down, rowOffset, height);
+        const [owStart, owEnd] = inside(outWidth, across, columnOffset, width);
         const rows = Math.min(4, inChannels - c);
         const x1 = Math.min(1, rows - 1), x2 = Math.min(2, rows - 1), x3 = Math.min(3, rows - 1);
         for (let o = 0; o < outChannels; o += 4) {
@@ -67,7 +71,7 @@ export function kernelGradientBlocks(x, gradient, output, attrs, unitStart = 0, 
             let s00 = 0, s01 = 0, s02 = 0, s03 = 0, s10 = 0, s11 = 0, s12 = 0, s13 = 0;
             let s20 = 0, s21 = 0, s22 = 0, s23 = 0, s30 = 0, s31 = 0, s32 = 0, s33 = 0;
             for (let b = 0; b < batch; b++) {
-                let xRow = ((b * height + ohStart * down + i - top) * width + owStart * across + j - left) * inChannels + c;
+                let xRow = ((b * height + ohStart * down + rowOffset) * width + owStart * across + columnOffset) * inChannels + c;
                 let gRow = ((b * outHeight + ohStart) * outWidth + owStart) * outChannels + o;
                 for (let oh = ohStart; oh < ohEnd; oh++, xRow += xRowStep, gRow += gRowStep) {
                     for (let ow = owStart, xi = xRow, gi = gRow; ow < owEnd; ow++, xi += xStep, gi += outChannels) {

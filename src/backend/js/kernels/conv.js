@@ -3,15 +3,17 @@
 // device's threads where it has several (threads/); for dtypes that wrap at 32 bits, a row of
 // channels at a time, wrapping as they go (Math.imul). Each result element gets its additions in
 // the order and precision of the reference kernel, so the results are bit for bit the same.
+// A convolution of several groups runs the reference's loop (grouped()).
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import "../../../ops/definitions/index.js";
+import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { sizeOf } from "../../../core/graph/shape.js";
 import { registerKernel } from "../../kernels.js";
 import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
-import { epilogueOf } from "./blocks.js";
+import { epilogueOf, put } from "./blocks.js";
 import { convolveBlocks, transposeBlocks } from "./conv-blocks.js";
 import { kernelGradientBlocks, kernelGradientUnits } from "./kernel-gradient.js";
 
@@ -50,18 +52,19 @@ function convolveRows(x, kernel, output, attrs) {
     const [, outHeight, outWidth] = output.shape;
     const [top, left] = convolutionPadding(height, width, kernel.shape, attrs);
     const [down, across] = attrs.strides;
+    const [dilationDown, dilationAcross] = attrs.dilations;
     const sums = new Float64Array(outChannels);
     for (let b = 0; b < batch; b++) {
         for (let oh = 0; oh < outHeight; oh++) {
             for (let ow = 0; ow < outWidth; ow++) {
                 sums.fill(0);
                 for (let i = 0; i < kernelHeight; i++) {
-                    const ih = oh * down + i - top;
+                    const ih = oh * down + i * dilationDown - top;
                     if (ih < 0 || ih >= height) {
                         continue;
                     }
                     for (let j = 0; j < kernelWidth; j++) {
-                        const iw = ow * across + j - left;
+                        const iw = ow * across + j * dilationAcross - left;
                         if (iw < 0 || iw >= width) {
                             continue;
                         }
@@ -87,19 +90,22 @@ function transposeRows(x, kernel, output, attrs) {
     const [, height, width] = output.shape;
     const [top, left] = convolutionPadding(height, width, kernel.shape, attrs);
     const [down, across] = attrs.strides;
+    const [dilationDown, dilationAcross] = attrs.dilations;
     const sums = new Float64Array(channels);
     for (let b = 0; b < batch; b++) {
         for (let h = 0; h < height; h++) {
             for (let w = 0; w < width; w++) {
                 sums.fill(0);
                 for (let i = 0; i < kernelHeight; i++) {
-                    const oh = (h + top - i) / down;
-                    if (h + top - i < 0 || !Number.isInteger(oh) || oh >= inHeight) {
+                    const shiftedH = h + top - i * dilationDown;
+                    const oh = shiftedH / down;
+                    if (shiftedH < 0 || !Number.isInteger(oh) || oh >= inHeight) {
                         continue;
                     }
                     for (let j = 0; j < kernelWidth; j++) {
-                        const ow = (w + left - j) / across;
-                        if (w + left - j < 0 || !Number.isInteger(ow) || ow >= inWidth) {
+                        const shiftedW = w + left - j * dilationAcross;
+                        const ow = shiftedW / across;
+                        if (shiftedW < 0 || !Number.isInteger(ow) || ow >= inWidth) {
                             continue;
                         }
                         const xOffset = ((b * inHeight + oh) * inWidth + ow) * outChannels;
@@ -127,6 +133,7 @@ function kernelGradientRows(x, gradient, output, attrs) {
     const [kernelHeight, kernelWidth] = attrs.size;
     const [top, left] = convolutionPadding(height, width, attrs.size, attrs);
     const [down, across] = attrs.strides;
+    const [dilationDown, dilationAcross] = attrs.dilations;
     const sums = new Float64Array(outChannels);
     for (let i = 0; i < kernelHeight; i++) {
         for (let j = 0; j < kernelWidth; j++) {
@@ -134,12 +141,12 @@ function kernelGradientRows(x, gradient, output, attrs) {
                 sums.fill(0);
                 for (let b = 0; b < batch; b++) {
                     for (let oh = 0; oh < outHeight; oh++) {
-                        const ih = oh * down + i - top;
+                        const ih = oh * down + i * dilationDown - top;
                         if (ih < 0 || ih >= height) {
                             continue;
                         }
                         for (let ow = 0; ow < outWidth; ow++) {
-                            const iw = ow * across + j - left;
+                            const iw = ow * across + j * dilationAcross - left;
                             if (iw < 0 || iw >= width) {
                                 continue;
                             }
@@ -155,7 +162,21 @@ function kernelGradientRows(x, gradient, output, attrs) {
     return output.data;
 }
 
-// A kernel of a convolution: run(inputs, output, attrs, wrapped, device).
+// A convolution of several groups: the reference kernel's loop; for conv2dBias, conv2d's, then
+// the bias added and the activation applied as put() stores them.
+function grouped(op, inputs, output, attrs) {
+    const result = getReferenceKernel(op === "conv2dBias" ? "conv2d" : op)(inputs.slice(0, 2), attrs, output);
+    if (op === "conv2dBias") {
+        const epilogue = epilogueOf({ "epilogue": { "bias": inputs[2].data, "dtype": output.dtype, "relu": attrs.activation === "relu" } });
+        const channels = output.shape[3];
+        for (let index = 0; index < result.length; index++) {
+            put(result, index, index % channels, result[index], epilogue);
+        }
+    }
+    return result;
+}
+
+// A kernel of a convolution: run(inputs, output, attrs, wrapped, device) for one group.
 function convolutionKernel(op, name, run, dtypes = undefined) {
     registerKernel({
         op,
@@ -165,7 +186,7 @@ function convolutionKernel(op, name, run, dtypes = undefined) {
         "cost": () => 0.25,
         "create": (node, device) => {
             const wrapped = wrapsAt32Bits(node.output.dtype);
-            return { "run": (inputs, output) => run(inputs, output, node.attrs, wrapped, device) };
+            return { "run": (inputs, output) => (node.attrs.groups > 1 ? grouped(op, inputs, output, node.attrs) : run(inputs, output, node.attrs, wrapped, device)) };
         }
     });
 }

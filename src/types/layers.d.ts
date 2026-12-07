@@ -177,6 +177,17 @@ export namespace layers {
          * (zeros around the image keep its size).
          */
         padding?: "valid" | "same";
+        /**
+         * Default 1; a number, or [down, across]: the step between two taps of the kernel, which
+         * then covers more of the image with as many weights (a dilated, or atrous, convolution).
+         */
+        dilationRate?: number | [number, number];
+        /**
+         * Default 1. The input channels and the filters are split into this many groups, and
+         * each filter looks at its own group's channels only: it must divide both. As many
+         * groups as channels is a depthwise convolution.
+         */
+        groups?: number;
         /** Default: none (linear). */
         activation?: activations.Activation;
         /** Default: HeNormal. */
@@ -189,8 +200,8 @@ export namespace layers {
 
     /**
      * A 2-D convolution over images [batch, height, width, channels] (channels last): each of
-     * `filters` kernels looks at every channel of the pixels it covers, and gives one channel of
-     * the result. Its kernel is [height, width, input channels, filters].
+     * `filters` kernels looks at every channel of the pixels it covers (of its group), and gives
+     * one channel of the result. Its kernel is [height, width, input channels / groups, filters].
      */
     export class Conv2D extends Layer {
         constructor(options: Conv2DOptions);

@@ -47,7 +47,7 @@
         <tbody>
             <tr><td><code>Input</code></td><td>A model input, of a <code>shape</code> (and <code>dtype</code>)</td></tr>
             <tr><td><code>Dense</code></td><td>A fully connected layer on the last axis: <code>units</code>, <code>activation</code></td></tr>
-            <tr><td><code>Conv2D</code></td><td>A 2-D convolution: small filters slide over an image. <code>filters</code>, <code>kernelSize</code>, <code>strides</code>, <code>padding</code> (<code>"valid"</code> or <code>"same"</code>)</td></tr>
+            <tr><td><code>Conv2D</code></td><td>A 2-D convolution: small filters slide over an image. <code>filters</code>, <code>kernelSize</code>, <code>strides</code>, <code>padding</code> (<code>"valid"</code> or <code>"same"</code>), <code>dilationRate</code>, <code>groups</code></td></tr>
             <tr><td><code>MaxPooling2D</code>, <code>AveragePooling2D</code></td><td>The largest value, or the mean, of windows of <code>poolSize</code> that do not overlap</td></tr>
             <tr><td><code>GlobalAveragePooling2D</code>, <code>GlobalMaxPooling2D</code></td><td>One value per channel over the whole image</td></tr>
             <tr><td><code>Flatten</code></td><td>Each sample as one flat row of numbers</td></tr>

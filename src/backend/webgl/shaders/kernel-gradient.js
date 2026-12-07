@@ -5,7 +5,8 @@
 // idle: a pixel per chunk of positions of an element draws its partial sum into the kernel's own
 // texture, then a pixel per element adds up its chunks. Neighbouring pixels take neighbouring
 // elements of one chunk, which read neighbouring memory. Kernel selection takes the split kernel
-// where splitPays() (float32 only, whose sums may take any order on a GPU).
+// where splitPays() (float32 only, whose sums may take any order on a GPU). Both take any
+// groups: kernel element (i, j, c, o) reads the image's channel c of o's group.
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { Glsl, inputsOf } from "../glsl/index.js";
@@ -24,22 +25,23 @@ function parts(glsl, node) {
     const [x, gradient] = node.inputs;
     const [, height, width, inChannels] = x.shape;
     const [, outHeight, outWidth, outChannels] = gradient.shape;
-    const [, kernelWidth] = node.attrs.size;
-    const { down, across, top, left } = geometryOf(node, height, width, node.attrs.size);
+    const [, kernelWidth, groupChannels] = node.output.shape;
+    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, node.attrs.size);
+    const groupOutputs = outChannels / node.attrs.groups;
     const index = glsl.index;
     return {
         "element": (e) => [
             `${index} o = ${glsl.mod(e, outChannels)};`,
-            `${index} c = ${glsl.mod(glsl.div(e, outChannels), inChannels)};`,
-            `${index} kj = ${glsl.mod(glsl.div(e, outChannels * inChannels), kernelWidth)};`,
-            `${index} ki = ${glsl.div(e, outChannels * inChannels * kernelWidth)};`
+            glsl.code`${index} c = ${glsl.div("o", groupOutputs)} * ${groupChannels} + ${glsl.mod(glsl.div(e, outChannels), groupChannels)};`,
+            `${index} kj = ${glsl.mod(glsl.div(e, outChannels * groupChannels), kernelWidth)};`,
+            `${index} ki = ${glsl.div(e, outChannels * groupChannels * kernelWidth)};`
         ],
         "position": (p, add) => [
             `${index} ow = ${glsl.mod(p, outWidth)};`,
             `${index} oh = ${glsl.mod(glsl.div(p, outWidth), outHeight)};`,
             `${index} b = ${glsl.div(p, outWidth * outHeight)};`,
-            glsl.code`${index} ih = oh * ${down} + ki - ${top};`,
-            glsl.code`${index} iw = ow * ${across} + kj - ${left};`,
+            glsl.code`${index} ih = oh * ${down} + ki * ${tapDown} - ${top};`,
+            glsl.code`${index} iw = ow * ${across} + kj * ${tapAcross} - ${left};`,
             glsl.code`if (ih >= ${0} && ih < ${height} && iw >= ${0} && iw < ${width}) {`,
             `    ${add(glsl.code`input0_at(((b * ${height} + ih) * ${width} + iw) * ${inChannels} + c)`, glsl.code`input1_at(${p} * ${outChannels} + o)`)}`,
             "}"

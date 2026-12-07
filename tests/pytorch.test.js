@@ -517,6 +517,46 @@ test("in PyTorch: the transposed convolution of a decoder", { skip }, async () =
     }
 });
 
+test("in PyTorch: dilated, grouped and padded convolutions, and their transposes", { skip }, async () => {
+    // The ops with every setting, [strides, padding, dilations, groups, pads]: conv2d, or
+    // conv2dTranspose to `size`, with a kernel [3, 2, channels / groups, 6].
+    class Convolved extends gw.layers.Layer {
+        constructor(options) {
+            super(options);
+            this.settings = options.settings;
+            this.size = options.size ?? null;
+        }
+
+        build([shape]) {
+            const groups = this.settings[3];
+            const channels = this.size === null ? shape[2] / groups : 6 / groups;
+            this.kernel = this.addVariable("kernel", [3, 2, channels, 6], { "initializer": new gw.initializers.HeNormal() });
+        }
+
+        call([x], ops) {
+            const kernel = ops.read(this.kernel);
+            return this.size === null ? ops.conv2d(x, kernel, ...this.settings) : ops.conv2dTranspose(x, kernel, this.size, ...this.settings);
+        }
+    }
+    const image = new Input({ "shape": [9, 10, 6] });
+    const outputs = [
+        new gw.layers.Conv2D({ "filters": 4, "kernelSize": 3, "dilationRate": [2, 3], "padding": "same" }).connect(image),
+        new gw.layers.Conv2D({ "filters": 6, "kernelSize": [3, 2], "strides": 2, "dilationRate": 2, "groups": 3, "padding": "same", "activation": "relu" }).connect(image),
+        new gw.layers.Conv2D({ "filters": 12, "kernelSize": 3, "groups": 6 }).connect(image),
+        new Convolved({ "settings": [[2, 1], "valid", [1, 2], 2, [2, 1, 3, 0]] }).connect(image)
+    ];
+    // Transposed: [4, 5] made [7, 11] by strides of 2 with pads, and [9, 10] by "same".
+    const small = new Input({ "shape": [4, 5, 6] });
+    outputs.push(
+        new Convolved({ "settings": [[2, 2], "valid", [1, 2], 2, [1, 2, 0, 1]], "size": [7, 11] }).connect(small),
+        new Convolved({ "settings": [[2, 2], "same", [1, 1], 3, null], "size": [8, 10] }).connect(small),
+        new Convolved({ "settings": [[1, 1], "same", [2, 2], 6, null], "size": [4, 5] }).connect(small)
+    );
+    const model = await create([image, small], outputs);
+    await agrees(model, [[numbers(2 * 9 * 10 * 6, 3), [2, 9, 10, 6]], [numbers(2 * 4 * 5 * 6, 4), [2, 4, 5, 6]]], { "tolerance": 1e-5 });
+    await model.dispose();
+});
+
 test("in PyTorch: a shared layer reads one set of weights", { skip }, async () => {
     const input = new Input({ "shape": [5] });
     const shared = new Dense({ "units": 5, "activation": "tanh", "name": "shared" });

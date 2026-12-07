@@ -9,7 +9,7 @@
 
 import { getDType, integerRange, promote, sameDType } from "../../core/dtype/index.js";
 import { normalizeAxes, normalizeAxis } from "../../core/graph/shape.js";
-import { convolved } from "../../ops/definitions/conv.js";
+import { convolutionAxes } from "../../ops/definitions/conv.js";
 import { transposeAxes } from "../../ops/definitions/shape.js";
 import { literal } from "./names.js";
 import { torchDType } from "./dtypes.js";
@@ -49,16 +49,9 @@ function reduction(node) {
     return { axes, "args": `dim=${tuple(axes)}, keepdim=${node.attrs.keepDims ? "True" : "False"}` };
 }
 
-// pads = (top, bottom, left, right) of a convolution of an image [batch, height, width, channels].
-function convolutionPads(image, kernel, { strides, padding }) {
-    const pads = [1, 2].map((axis, index) => {
-        const size = image.shape[axis];
-        const { out, before } = convolved(size, kernel.shape[index], strides[index], padding);
-        const total = padding === "same" ? Math.max((out - 1) * strides[index] + kernel.shape[index] - size, 0) : 0;
-        return [before, total - before];
-    });
-    return pads.flat();
-}
+// The arguments of the helpers _conv2d and _conv2d_transpose after their inputs: the strides,
+// `pads` (top, bottom, left, right), the dilations and the groups.
+const convolutionArguments = (node, pads) => [node.attrs.strides, pads, node.attrs.dilations].map(tuple).concat(node.attrs.groups).join(", ");
 
 export const OPS = {
     "add": operator("+"),
@@ -142,20 +135,19 @@ export const OPS = {
     "matmul": call("torch.matmul"),
     "conv2d": (node, ctx) => {
         const [x, kernel] = node.inputs;
-        const pads = convolutionPads(x, kernel, node.attrs);
-        return `${ctx.helper("_conv2d")}(${ctx.tensor(x, result(node))}, ${ctx.tensor(kernel, result(node))}, ${tuple(node.attrs.strides)}, ${tuple(pads)})`;
+        const pads = convolutionAxes(x.shape[1], x.shape[2], kernel.shape, node.attrs).flatMap(({ before, after }) => [before, after]);
+        return `${ctx.helper("_conv2d")}(${ctx.tensor(x, result(node))}, ${ctx.tensor(kernel, result(node))}, ${convolutionArguments(node, pads)})`;
     },
     // The full transposed convolution, then cut to the size of the convolution's input (or
     // padded with zeros where the convolution did not reach its last rows).
     "conv2dTranspose": (node, ctx) => {
         const [x, kernel] = node.inputs;
-        const pads = [1, 2].map((axis, index) => {
-            const size = node.attrs.size[index];
-            const { before } = convolved(size, kernel.shape[index], node.attrs.strides[index], node.attrs.padding);
-            const full = (x.shape[axis] - 1) * node.attrs.strides[index] + kernel.shape[index];
-            return [-before, size - (full - before)];
-        }).flat();
-        return `${ctx.helper("_conv2d_transpose")}(${ctx.tensor(x, result(node))}, ${ctx.tensor(kernel, result(node))}, ${tuple(node.attrs.strides)}, ${tuple(pads)})`;
+        const [height, width] = node.attrs.size;
+        const pads = convolutionAxes(height, width, kernel.shape, node.attrs).flatMap(({ before }, index) => {
+            const full = (x.shape[index + 1] - 1) * node.attrs.strides[index] + (kernel.shape[index] - 1) * node.attrs.dilations[index] + 1;
+            return [-before, node.attrs.size[index] - (full - before)];
+        });
+        return `${ctx.helper("_conv2d_transpose")}(${ctx.tensor(x, result(node))}, ${ctx.tensor(kernel, result(node))}, ${convolutionArguments(node, pads)})`;
     },
     "gather": (node, ctx) => `${ctx.helper("_gather")}(${ctx.ref(node.inputs[0])}, ${ctx.ref(node.inputs[1])})`,
     "concat": (node, ctx) => `torch.cat([${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")}], dim=${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)})`,

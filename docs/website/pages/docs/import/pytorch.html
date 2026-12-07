@@ -24,6 +24,6 @@ with open("weights.json", "w") as file:
 <h2 class="h6" id="layouts">Layouts</h2>
 <ul>
     <li><code>nn.Linear</code> keeps its weight as <code>[units, inputs]</code>: transpose it for a <code>Dense</code> kernel, <code>[inputs, units]</code>.</li>
-    <li><code>nn.Conv2d</code> keeps <code>[out, in, height, width]</code>: reorder it to <code>[height, width, in, out]</code> for a <code>Conv2D</code> kernel.</li>
+    <li><code>nn.Conv2d</code> keeps <code>[out, in, height, width]</code>: reorder it to <code>[height, width, in, out]</code> for a <code>Conv2D</code> kernel. Its <code>dilation</code> and <code>groups</code> are the layer's <code>dilationRate</code> and <code>groups</code>, and a grouped kernel's <code>in</code> is the channels of one group in both.</li>
     <li>Images are channels first in PyTorch and channels last in GradWeaver, so a <code>Dense</code> after a <code>Flatten</code> of an image needs its inputs reordered too.</li>
 </ul>

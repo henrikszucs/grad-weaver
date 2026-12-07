@@ -33,7 +33,7 @@ export function conv2dKernelGradientBlockedPasses(node, target, pixels = PIXELS)
     const [batch, height, width, inChannels] = x.shape;
     const [, outHeight, outWidth, outChannels] = gradient.shape;
     const [kernelHeight, kernelWidth] = node.attrs.size;
-    const { down, across, top, left } = geometryOf(node, height, width, node.attrs.size);
+    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, node.attrs.size);
     const inGroups = Math.ceil(inChannels / 4);
     const outGroups = Math.ceil(outChannels / 4);
     const taps = kernelHeight * kernelWidth;
@@ -91,12 +91,12 @@ export function conv2dKernelGradientBlockedPasses(node, target, pixels = PIXELS)
                 `${glsl.loop("r", chunkRows)} {`,
                 glsl.code`    ${index} row = chunk * ${chunkRows} + r;`,
                 `    ${index} oh = ${glsl.mod("row", outHeight)};`,
-                glsl.code`    ${index} ih = oh * ${down} + ki - ${top};`,
+                glsl.code`    ${index} ih = oh * ${down} + ki * ${tapDown} - ${top};`,
                 glsl.code`    if (row < ${rows} && ih >= ${0} && ih < ${height}) {`,
                 glsl.code`        ${index} xRow = ${packedGradient} + (${glsl.div("row", outHeight)} * ${height} + ih) * ${width * inGroups} + cg;`,
                 glsl.code`        ${index} gRow = row * ${outWidth * outGroups} + og;`,
                 `        ${glsl.loop("ow", outWidth)} {`,
-                glsl.code`            ${index} iw = ow * ${across} + kj - ${left};`,
+                glsl.code`            ${index} iw = ow * ${across} + kj * ${tapAcross} - ${left};`,
                 glsl.code`            if (iw >= ${0} && iw < ${width}) {`,
                 glsl.code`                vec4 x = input0_at4(xRow + iw * ${inGroups});`,
                 glsl.code`                vec4 g = input0_at4(gRow + ow * ${outGroups});`,

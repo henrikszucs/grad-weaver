@@ -386,6 +386,57 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides, 
     }
 });
 
+add("convolutions with dilations, groups and pads: the direct kernels take all three, the products one group", async ({ device, plain }) => {
+    const random = new Random(19, "conv settings");
+    const values = (count) => Array.from({ "length": count }, () => random.normal());
+    const geometries = [
+        // height, width, kernel height and width, channels in and out, then strides, padding,
+        // dilations, groups and pads
+        [9, 8, 3, 3, 4, 6, [1, 1], "same", [2, 2], 1, null],
+        [10, 9, 3, 2, 3, 5, [2, 1], "valid", [1, 3], 1, [2, 1, 0, 3]],
+        [6, 13, 1, 3, 4, 4, [1, 1], "valid", [1, 2], 1, [0, 0, 4, 0]],
+        // Sums of 288 terms: chunks of the split kernels.
+        [6, 6, 3, 3, 32, 8, [1, 1], "same", [2, 1], 1, null],
+        [8, 8, 3, 3, 4, 8, [1, 1], "same", [2, 2], 2, null],
+        [7, 9, 3, 3, 6, 6, [2, 1], "valid", [1, 2], 6, [1, 1, 2, 2]]
+    ];
+    const tiled = { "conv2d": "webgpu.conv2d.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
+    const direct = { "conv2d": "webgpu.conv2d.direct", "conv2dTranspose": "webgpu.conv2dTranspose.direct", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.direct" };
+    const split = { "conv2d": "webgpu.conv2d.split", "conv2dTranspose": "webgpu.conv2dTranspose.split" };
+    for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, ...settings] of geometries) {
+        const groups = settings[3];
+        const kernelShape = [kernelHeight, kernelWidth, inChannels / groups, outChannels];
+        for (const [target, kernels] of groups === 1 ? [[device, tiled], [device, direct], [device, split], [plain, {}]] : [[device, direct], [plain, {}]]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, height, width, inChannels]);
+            const kernel = ops.input("kernel", kernelShape);
+            const result = ops.conv2d(x, kernel, ...settings);
+            const gradient = ops.input("gradient", result.shape);
+            const fetches = [
+                result,
+                // conv2dBias, where no kernel is forced.
+                ops.relu(ops.add(ops.conv2d(ops.mul(x, 0.5), kernel, ...settings), ops.input("bias", [outChannels]))),
+                ops.conv2dTranspose(gradient, kernel, [height, width], ...settings),
+                ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], ...settings)
+            ];
+            const batch = 2;
+            const resultShape = [batch, ...result.shape.slice(1)];
+            const feeds = {
+                "x": [values(batch * height * width * inChannels), [batch, height, width, inChannels]],
+                "kernel": [values(kernelShape.reduce((a, b) => a * b, 1)), kernelShape],
+                "bias": [values(outChannels), [outChannels]],
+                "gradient": [values(resultShape.reduce((a, b) => a * b, 1)), resultShape]
+            };
+            await compare(target, graph, { fetches }, feeds, { "tolerance": 1e-4, kernels });
+            if (groups > 1) {
+                // A grouped convolution runs directly, conv2dBias too.
+                const plan = kernelsOf(target, graph, { fetches }, batch, kernels).nodes.map((node) => node.kernel).filter((name) => name.includes(".conv2d"));
+                check(plan.length === 4 && plan.every((name) => name.endsWith(".direct")), `grouped: ${plan.join(", ")}`);
+            }
+        }
+    }
+});
+
 add("tiled products with blocks of several results per invocation: matmul, dense, quantizedMatmul, the convolutions", async ({ device }) => {
     // These products are too small for blocks on a real device, which keeps a small product in
     // single results, so that it makes enough workgroups. A device that asks for one workgroup

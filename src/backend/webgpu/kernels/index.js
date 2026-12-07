@@ -43,25 +43,30 @@ registerKernel({ "name": "webgpu.cumulativeSum.rows", ...shaderKernel("cumulativ
 // faster preferred by cost (tests/bench/kernels.mjs measures them): as products, up to 3 times
 // faster forward and up to 200 times for the gradients of wide layers; directly only the gradient
 // with respect to an image of fewer than 8 channels, whose tiles would be mostly padding. Both
-// stay, to compare with (compile.kernels) and for the tests.
+// stay, to compare with (compile.kernels) and for the tests. The products are of one group: a
+// grouped convolution runs directly.
 const FEW_CHANNELS = 8;
-registerKernel({ "name": "webgpu.conv2d.tiled", ...shaderKernel("conv2d", convTiledShader), "cost": () => 0.5 });
+const oneGroup = (node) => node.attrs.groups === 1;
+registerKernel({ "name": "webgpu.conv2d.tiled", ...shaderKernel("conv2d", convTiledShader), "supports": oneGroup, "cost": () => 0.5 });
 registerKernel({
     "name": "webgpu.conv2dTranspose.tiled",
     ...shaderKernel("conv2dTranspose", convTiledShader),
+    "supports": oneGroup,
     "cost": (node) => (node.output.shape[3] < FEW_CHANNELS ? 2 : 0.5)
 });
 registerKernel({
     "name": "webgpu.conv2dKernelGradient.tiled",
-    ...passesKernel("conv2dKernelGradient", conv2dKernelGradientTiledShader, { "cost": () => 0.5 })
+    ...passesKernel("conv2dKernelGradient", conv2dKernelGradientTiledShader, { "cost": () => 0.5 }),
+    "supports": oneGroup
 });
 // A wide layer's sums, split into chunks that run side by side (split-product.js), where that
 // pays (convSplitPays()): before the tiled kernels.
 const convSplitCost = (node, device) => (convSplitPays(node, device.target) ? 0.25 : 2);
-registerKernel({ "name": "webgpu.conv2d.split", ...passesKernel("conv2d", convSplitShader, { "cost": convSplitCost }) });
+registerKernel({ "name": "webgpu.conv2d.split", ...passesKernel("conv2d", convSplitShader, { "cost": convSplitCost }), "supports": oneGroup });
 registerKernel({
     "name": "webgpu.conv2dTranspose.split",
-    ...passesKernel("conv2dTranspose", convSplitShader, { "cost": (node, device) => (node.output.shape[3] < FEW_CHANNELS ? 2 : convSplitCost(node, device)) })
+    ...passesKernel("conv2dTranspose", convSplitShader, { "cost": (node, device) => (node.output.shape[3] < FEW_CHANNELS ? 2 : convSplitCost(node, device)) }),
+    "supports": oneGroup
 });
 registerKernel({ "name": "webgpu.conv2d.direct", ...shaderKernel("conv2d", conv2dShader) });
 registerKernel({ "name": "webgpu.conv2dTranspose.direct", ...shaderKernel("conv2dTranspose", conv2dTransposeShader) });
@@ -110,9 +115,9 @@ for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
 // A Dense or Conv2D layer as one op (ops/rewrites.js): the product with the bias and the
 // activation applied as each result is stored. float32 only; elsewhere no rewrite happens.
 registerKernel({ "name": "webgpu.dense.tiled", ...shaderKernel("dense", matmulShader), "dtypes": ["float32"] });
-registerKernel({ "name": "webgpu.conv2dBias.tiled", ...shaderKernel("conv2dBias", convTiledShader), "dtypes": ["float32"], "cost": () => 0.5 });
+registerKernel({ "name": "webgpu.conv2dBias.tiled", ...shaderKernel("conv2dBias", convTiledShader), "dtypes": ["float32"], "supports": oneGroup, "cost": () => 0.5 });
 registerKernel({ "name": "webgpu.conv2dBias.direct", ...shaderKernel("conv2dBias", conv2dShader), "dtypes": ["float32"] });
-registerKernel({ "name": "webgpu.conv2dBias.split", ...passesKernel("conv2dBias", convSplitShader, { "cost": convSplitCost }), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.conv2dBias.split", ...passesKernel("conv2dBias", convSplitShader, { "cost": convSplitCost }), "dtypes": ["float32"], "supports": oneGroup });
 
 // The product of two quantized matrices: the tiled matmul on int32 sums of the codes, rescaled.
 registerKernel({ "name": "webgpu.quantizedMatmul.tiled", ...shaderKernel("quantizedMatmul", matmulShader), "dtypes": ["float32"] });

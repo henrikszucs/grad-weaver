@@ -1,7 +1,7 @@
 // "wasm" kernels of the convolutions: conv2d, conv2dBias, conv2dTranspose and conv2dKernelGradient,
 // in WebAssembly SIMD (conv-text.js, kernel-gradient-text.js), for float32 and float64 operands of
-// the result's dtype; other dtypes run on the "js" kernels. Their results are bit for bit those of
-// the "js" kernels and the reference.
+// the result's dtype, of one group; other dtypes run on the "js" kernels, more groups on the
+// reference kernels. Their results are bit for bit those of the "js" kernels and the reference.
 //
 // Every operand is in the device's memory (core/runtime/executable/host-memory.js), so a kernel
 // passes byte addresses. conv2dTranspose copies its kernel into scratch memory with each tap's two
@@ -41,17 +41,17 @@ function inside(count, stride, offset, size) {
 /**
  * A convolution job: { key, x, w, out, bias, sizes, rows, pixelRanges, channelRanges, work }: byte
  * addresses, the sizes conv-text.js's functions take after them (H, W, Cin, OH, OW, Cout, kh, kw,
- * top, left, down, across), and the ranges of whole blocks. Its units are the result rows.
+ * top, left, down, across, dh, dw), and the ranges of whole blocks. Its units are the result rows.
  */
 defineJob("wasm.convolve", {
     "units": (job) => job.rows,
     "work": (job) => job.work,
     "run": (job, start, end) => {
         const exports = exportsOf(job.key);
-        const [H, W, Cin, OH, OW, Cout, kh, kw, top, left, down, across] = job.sizes;
+        const [H, W, Cin, OH, OW, Cout, kh, kw, top, left, down, across, dh, dw] = job.sizes;
         for (const [R, owStart, owEnd] of job.pixelRanges) {
             for (const [C, oStart, oEnd] of job.channelRanges) {
-                exports[`conv${R}x${C}`](job.x, H, W, Cin, job.w, job.out, OH, OW, Cout, kh, kw, top, left, down, across, start, end, owStart, owEnd, oStart, oEnd, job.bias);
+                exports[`conv${R}x${C}`](job.x, H, W, Cin, job.w, job.out, OH, OW, Cout, kh, kw, top, left, down, across, dh, dw, start, end, owStart, owEnd, oStart, oEnd, job.bias);
             }
         }
     }
@@ -71,7 +71,7 @@ function convolution(node, device, epilogue, transpose) {
     const [top, left] = transpose ? convolutionPadding(outHeight, outWidth, kernel, node.attrs) : convolutionPadding(height, width, kernel, node.attrs);
     const job = {
         key, "x": 0, "w": 0, "out": 0, "bias": 0,
-        "sizes": [height, width, terms, outHeight, outWidth, channels, kernelHeight, kernelWidth, top, left, ...node.attrs.strides],
+        "sizes": [height, width, terms, outHeight, outWidth, channels, kernelHeight, kernelWidth, top, left, ...node.attrs.strides, ...node.attrs.dilations],
         "rows": batch * outHeight,
         "pixelRanges": rangesOf(outWidth, ROWS),
         "channelRanges": rangesOf(channels, COLUMNS),
@@ -140,14 +140,18 @@ function kernelGradient(node, device) {
     const [kernelHeight, kernelWidth] = node.attrs.size;
     const [top, left] = convolutionPadding(height, width, node.attrs.size, node.attrs);
     const [down, across] = node.attrs.strides;
+    const [dilationDown, dilationAcross] = node.attrs.dilations;
     const taps = [];
     for (let i = 0; i < kernelHeight; i++) {
         for (let j = 0; j < kernelWidth; j++) {
-            const [ohStart, ohEnd] = inside(outHeight, down, i - top, height);
-            const [owStart, owEnd] = inside(outWidth, across, j - left, width);
+            // The tap's input of result (oh, ow), offset from (oh * down, ow * across).
+            const rowOffset = i * dilationDown - top;
+            const columnOffset = j * dilationAcross - left;
+            const [ohStart, ohEnd] = inside(outHeight, down, rowOffset, height);
+            const [owStart, owEnd] = inside(outWidth, across, columnOffset, width);
             const rows = Math.max(0, ohEnd - ohStart);
             const columns = Math.max(0, owEnd - owStart);
-            const xAt = rows > 0 && columns > 0 ? ((ohStart * down + i - top) * width + owStart * across + j - left) * inChannels * size : 0;
+            const xAt = rows > 0 && columns > 0 ? ((ohStart * down + rowOffset) * width + owStart * across + columnOffset) * inChannels * size : 0;
             const gAt = ((ohStart * outWidth + owStart) * outChannels) * size;
             taps.push([xAt, gAt, rows, columns, (i * kernelWidth + j) * inChannels * outChannels * size]);
         }
@@ -175,6 +179,6 @@ const CREATE = {
     "conv2dKernelGradient": kernelGradient
 };
 for (const [op, create] of Object.entries(CREATE)) {
-    // Every node of float32 or float64 throughout.
-    registerWasmKernel(op, "simd", { "supports": (node) => sameDType(node), create });
+    // Every node of float32 or float64 throughout, of one group.
+    registerWasmKernel(op, "simd", { "supports": (node) => sameDType(node) && node.attrs.groups === 1, create });
 }

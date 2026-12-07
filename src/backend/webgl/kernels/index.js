@@ -19,6 +19,9 @@ export const WEBGL_BACKENDS = Object.keys(VERSIONS);
 // where its draws write four textures at once too (the blocked kernels').
 const packedTexels = (node, device) => device.target?.texels !== "bytes";
 const fourOutputs = (node, device) => packedTexels(node, device) && (device.target?.maxDrawBuffers ?? 1) >= 4;
+// The packed and blocked convolutions are of one group: a grouped one runs directly.
+const packedConvolution = (node, device) => packedTexels(node, device) && node.attrs.groups === 1;
+const blockedConvolution = (node, device) => fourOutputs(node, device) && node.attrs.groups === 1;
 
 // Each op with a shader of its own, and the shader. A product of transposes (matmulTransposed,
 // which ops/rewrites.js puts where a transpose feeds a matmul) reads its inputs through them.
@@ -91,25 +94,25 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     // enough channels: chosen over the direct kernels by cost.
     const packedCost = (node, device) => (packedPays(node, device) ? 0.5 : 2);
     for (const [op, build] of [["conv2d", conv2dPackedPasses], ["conv2dBias", conv2dPackedPasses], ["conv2dTranspose", conv2dTransposePackedPasses]]) {
-        registerKernel({ "name": `${backend}.${op}.packed`, ...passesKernel(backend, op, build, { "dtypes": ["float32"], "cost": packedCost, "supports": packedTexels }) });
+        registerKernel({ "name": `${backend}.${op}.packed`, ...passesKernel(backend, op, build, { "dtypes": ["float32"], "cost": packedCost, "supports": packedConvolution }) });
     }
     // And in blocks of 4 positions x 4 output channels a pixel (shaders/conv-blocked.js), where a
     // draw writes four textures.
     const blockedCost = (node, device) => (blockedConvPays(node, device) ? 0.4 : 2);
     for (const [op, build] of [["conv2d", conv2dBlockedPasses], ["conv2dBias", conv2dBlockedPasses], ["conv2dTranspose", conv2dTransposeBlockedPasses]]) {
-        registerKernel({ "name": `${backend}.${op}.blocked`, ...passesKernel(backend, op, build, { "dtypes": ["float32"], "cost": blockedCost, "supports": fourOutputs }) });
+        registerKernel({ "name": `${backend}.${op}.blocked`, ...passesKernel(backend, op, build, { "dtypes": ["float32"], "cost": blockedCost, "supports": blockedConvolution }) });
     }
     // The kernel gradient the same way, with chunks (shaders/kernel-gradient-packed.js): chosen
     // over both kernels above where it pays.
     registerKernel({
         "name": `${backend}.conv2dKernelGradient.packed`,
-        ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientPackedPasses, { "dtypes": ["float32"], "cost": (node, device) => (packedGradientPays(node, device) ? 0.25 : 2), "supports": packedTexels })
+        ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientPackedPasses, { "dtypes": ["float32"], "cost": (node, device) => (packedGradientPays(node, device) ? 0.25 : 2), "supports": packedConvolution })
     });
     // And in blocks of 4 x 4 elements a pixel, for images of 4 channels or more
     // (shaders/kernel-gradient-blocked.js), where a draw writes four textures.
     registerKernel({
         "name": `${backend}.conv2dKernelGradient.blocked`,
-        ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientBlockedPasses, { "dtypes": ["float32"], "cost": (node, device) => (blockedGradientPays(node, device) ? 0.2 : 2), "supports": fourOutputs })
+        ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientBlockedPasses, { "dtypes": ["float32"], "cost": (node, device) => (blockedGradientPays(node, device) ? 0.2 : 2), "supports": blockedConvolution })
     });
     // Reductions of few long sums, split into chunks (shaders/reduce-split.js), the same way.
     for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {

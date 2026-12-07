@@ -30,17 +30,17 @@ export const HELPERS = {
         sums = torch.cat([torch.zeros_like(sums.narrow(dim, 0, 1)), sums.narrow(dim, 0, sums.shape[dim] - 1)], dim)
     return sums.flip(dim) if reverse else sums`,
 
-    "_conv2d": `def _conv2d(x, kernel, strides, pads):
+    "_conv2d": `def _conv2d(x, kernel, strides, pads, dilations, groups):
     """A 2-D convolution of images [batch, height, width, channels] with a kernel
-    [height, width, in, out], padded by pads = (top, bottom, left, right)."""
+    [height, width, in / groups, out], padded by pads = (top, bottom, left, right)."""
     x = F.pad(x.permute(0, 3, 1, 2), (pads[2], pads[3], pads[0], pads[1]))
-    return F.conv2d(x, kernel.permute(3, 2, 0, 1), stride=strides).permute(0, 2, 3, 1)`,
+    return F.conv2d(x, kernel.permute(3, 2, 0, 1), stride=strides, dilation=dilations, groups=groups).permute(0, 2, 3, 1)`,
 
-    "_conv2d_transpose": `def _conv2d_transpose(x, kernel, strides, pads):
+    "_conv2d_transpose": `def _conv2d_transpose(x, kernel, strides, pads, dilations, groups):
     """The transpose of _conv2d: the full transposed convolution of images [batch, height,
-    width, channels] with a kernel [height, width, in, out], then cut or padded with zeros by
-    pads = (top, bottom, left, right) to the size of the convolution's input."""
-    y = F.conv_transpose2d(x.permute(0, 3, 1, 2), kernel.permute(3, 2, 0, 1), stride=strides)
+    width, channels] with a kernel [height, width, in / groups, out], then cut or padded with
+    zeros by pads = (top, bottom, left, right) to the size of the convolution's input."""
+    y = F.conv_transpose2d(x.permute(0, 3, 1, 2), kernel.permute(3, 2, 0, 1), stride=strides, dilation=dilations, groups=groups)
     return F.pad(y, (pads[2], pads[3], pads[0], pads[1])).permute(0, 2, 3, 1)`,
 
     "_normalize": `def _normalize(x, scale, offset, axes, epsilon):

@@ -4,7 +4,8 @@
 // then column; then channels ascending), in doubles from +0, and a tap that falls outside the
 // input is skipped, never added as a zero (zero times an infinity is NaN): bit for bit the
 // reference. Where only some of a block's results see a tap (at a border, or with strides), each
-// of them sums that tap on its own. Not for dtypes that wrap at 32 bits.
+// of them sums that tap on its own. Not for dtypes that wrap at 32 bits, nor for more than one
+// group.
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import { put } from "./blocks.js";
@@ -112,20 +113,22 @@ export function convolveBlocks(x, kernel, output, attrs, epilogue, rowStart = 0,
     const [kernelHeight, kernelWidth, , outChannels] = kernel.shape;
     const [top, left] = convolutionPadding(height, width, kernel.shape, attrs);
     const [down, across] = attrs.strides;
+    const [dilationDown, dilationAcross] = attrs.dilations;
     const inputs = new Int32Array(4 * kernelHeight * kernelWidth);
     const weights = new Int32Array(kernelHeight * kernelWidth);
-    // Result (oh, ow + p) reads the input at (oh * down + i - top, (ow + p) * across + j - left).
+    // Result (oh, ow + p) reads the input at (oh * down + i * dilationDown - top,
+    // (ow + p) * across + j * dilationAcross - left).
     const locate = (b, oh, ow, pixels) => {
         let taps = 0;
         for (let i = 0; i < kernelHeight; i++) {
-            const ih = oh * down + i - top;
+            const ih = oh * down + i * dilationDown - top;
             if (ih < 0 || ih >= height) {
                 continue;
             }
             for (let j = 0; j < kernelWidth; j++) {
                 let seen = false;
                 for (let p = 0; p < 4; p++) {
-                    const iw = (ow + p) * across + j - left;
+                    const iw = (ow + p) * across + j * dilationAcross - left;
                     const inside = p < pixels && iw >= 0 && iw < width;
                     inputs[4 * taps + p] = inside ? ((b * height + ih) * width + iw) * inChannels : -1;
                     seen ||= inside;
@@ -147,8 +150,9 @@ export function convolveBlocks(x, kernel, output, attrs, epilogue, rowStart = 0,
  * conv2dTranspose of x [batch, inHeight, inWidth, out] with kernel [kh, kw, channels, out] into
  * output.data [batch, height, width, channels]: result (h, w, c) sums, over the taps (i, j) whose
  * input ((h + top - i) / down, (w + left - j) / across) is a whole position inside x, and the
- * out channels o, x times kernel[i, j, c, o]. Only the result rows [rowStart, rowEnd) are
- * computed, a row being b * height + h.
+ * out channels o, x times kernel[i, j, c, o] (with dilations, (h + top - i * dilationDown) and
+ * (w + left - j * dilationAcross)). Only the result rows [rowStart, rowEnd) are computed, a row
+ * being b * height + h.
  */
 export function transposeBlocks(x, kernel, output, attrs, rowStart = 0, rowEnd = output.shape[0] * output.shape[1]) {
     const [, inHeight, inWidth, outChannels] = x.shape;
@@ -156,12 +160,13 @@ export function transposeBlocks(x, kernel, output, attrs, rowStart = 0, rowEnd =
     const [, height, width] = output.shape;
     const [top, left] = convolutionPadding(height, width, kernel.shape, attrs);
     const [down, across] = attrs.strides;
+    const [dilationDown, dilationAcross] = attrs.dilations;
     const inputs = new Int32Array(4 * kernelHeight * kernelWidth);
     const weights = new Int32Array(kernelHeight * kernelWidth);
     const locate = (b, h, w, pixels) => {
         let taps = 0;
         for (let i = 0; i < kernelHeight; i++) {
-            const shiftedH = h + top - i;
+            const shiftedH = h + top - i * dilationDown;
             if (shiftedH < 0 || shiftedH % down !== 0 || shiftedH / down >= inHeight) {
                 continue;
             }
@@ -169,7 +174,7 @@ export function transposeBlocks(x, kernel, output, attrs, rowStart = 0, rowEnd =
             for (let j = 0; j < kernelWidth; j++) {
                 let seen = false;
                 for (let p = 0; p < 4; p++) {
-                    const shiftedW = w + p + left - j;
+                    const shiftedW = w + p + left - j * dilationAcross;
                     const inside = p < pixels && shiftedW >= 0 && shiftedW % across === 0 && shiftedW / across < inWidth;
                     inputs[4 * taps + p] = inside ? (row + shiftedW / across) * outChannels : -1;
                     seen ||= inside;

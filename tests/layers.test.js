@@ -48,6 +48,32 @@ test("Conv2D: its kernel and bias, and the shape of its result", async () => {
     await valid.dispose();
 });
 
+test("Conv2D with dilationRate and groups: taps apart, and filters that see their group's channels", async () => {
+    // Taps 2 rows and 3 columns apart: a 3 x 3 kernel spans 5 x 7, so "valid" leaves 4 x 2 of 8 x 8.
+    const dilated = new gw.layers.Conv2D({ "filters": 2, "kernelSize": 3, "dilationRate": [2, 3], "useBias": false, "kernelInitializer": new gw.initializers.Ones() });
+    const model = await chain([8, 8, 1], dilated);
+    assert.deepEqual(dilated.kernel.shape, [3, 3, 1, 2]);
+    const image = Array.from({ "length": 64 }, (_, index) => index);
+    const result = await predict(model, image, [1, 8, 8, 1]);
+    assert.deepEqual(result.shape, [1, 4, 2, 2]);
+    // The first result sums rows 0, 2, 4 by columns 0, 3, 6.
+    const first = [0, 2, 4].flatMap((row) => [0, 3, 6].map((column) => image[row * 8 + column])).reduce((a, b) => a + b);
+    assert.deepEqual(result.values.slice(0, 2), [first, first]);
+    await model.dispose();
+
+    // Two groups: filters 0 and 1 see channels 0 and 1, filters 2 and 3 channels 2 and 3. A kernel
+    // of ones gives each filter the sum of its group's channels.
+    const grouped = new gw.layers.Conv2D({ "filters": 4, "kernelSize": 1, "groups": 2, "useBias": false, "kernelInitializer": new gw.initializers.Ones() });
+    const pixels = await chain([1, 1, 4], grouped);
+    assert.deepEqual(grouped.kernel.shape, [1, 1, 2, 4]);
+    assert.deepEqual((await predict(pixels, [1, 10, 100, 1000], [1, 1, 1, 4])).values, [11, 11, 1100, 1100]);
+    await pixels.dispose();
+
+    assert.throws(() => new gw.layers.Conv2D({ "filters": 3, "kernelSize": 3, "groups": 2 }), /"groups" must be a positive integer that divides "filters" \(3\)/);
+    assert.throws(() => new gw.layers.Conv2D({ "filters": 2, "kernelSize": 3, "dilationRate": 0 }), /"dilationRate" must be a whole number/);
+    await assert.rejects(chain([8, 8, 3], new gw.layers.Conv2D({ "filters": 4, "kernelSize": 3, "groups": 2 })), /the 3 channels of its input \[8, 8, 3\] do not split into 2 groups/);
+});
+
 test("Conv2D refuses options it cannot use, and inputs that are not images", async () => {
     assert.throws(() => new gw.layers.Conv2D({ "filters": 0, "kernelSize": 3 }), /"filters" must be a positive integer/);
     assert.throws(() => new gw.layers.Conv2D({ "filters": 2 }), /"kernelSize" must be a whole number/);

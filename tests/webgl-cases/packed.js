@@ -146,6 +146,44 @@ add("convolutions with four values per texel and in blocks, as the direct kernel
     check(/cannot run op "conv2d" here/.test(refused?.message), `a forced blocked kernel is refused: ${refused?.message}`);
 });
 
+add("dilated and padded convolutions in every kind of kernel, grouped ones directly", async ({ device, backend }) => {
+    const random = new Random(43, "webgl dilated convolutions");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const packed = device.target.texels !== "bytes";
+    const blocked = packed && device.target.maxDrawBuffers >= 4;
+    // [strides, padding, dilations, groups, pads]
+    for (const settings of [[[2, 1], "valid", [1, 2], 1, [2, 1, 3, 0]], [[1, 1], "same", [2, 3], 1, null], [[1, 2], "same", [2, 1], 3, null]]) {
+        const groups = settings[3];
+        const { graph, ops } = newGraph();
+        // 6 channels in, 9 out: rows that end in a part of a texel.
+        const x = ops.mul(ops.input("x", [BATCH, 9, 11, 6]), 1.5);
+        const kernel = ops.input("kernel", [3, 3, 6 / groups, 9]);
+        const y = ops.conv2d(x, kernel, ...settings);
+        const g = ops.input("g", y.shape);
+        const fetches = [
+            y,
+            ops.relu(ops.add(ops.conv2d(ops.mul(x, 0.5), kernel, ...settings), ops.input("bias", [9]))),
+            ops.conv2dTranspose(g, kernel, [9, 11], ...settings),
+            ops.conv2dKernelGradient(x, g, [3, 3], ...settings)
+        ];
+        const gShape = [2, ...y.shape.slice(1)];
+        const feeds = { "x": [numbers(1188), [2, 9, 11, 6]], "kernel": [numbers(54 * 9 / groups), [3, 3, 6 / groups, 9]], "g": [numbers(gShape.reduce((a, b) => a * b, 1)), gShape], "bias": [numbers(9), [9]] };
+        const products = groups > 1 ? ["direct"] : [...(blocked ? ["blocked"] : []), ...(packed ? ["packed"] : []), "direct"];
+        for (const kind of products) {
+            const kernels = Object.fromEntries(["conv2d", "conv2dBias", "conv2dTranspose"].map((op) => [op, `${backend}.${op}.${kind}`]));
+            await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, kernels });
+        }
+        const gradients = groups > 1 ? ["direct", "split"] : [...(blocked ? ["blocked", "blocked-test"] : []), ...(packed ? ["packed", "packed-test"] : []), "direct", "split"];
+        for (const kind of gradients) {
+            await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, "kernels": { "conv2dKernelGradient": `${backend}.conv2dKernelGradient.${kind}` } });
+        }
+        if (groups > 1) {
+            const chosen = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.filter((node) => /conv/.test(node.op)).map((node) => node.kernel);
+            check(chosen.length === 4 && chosen.every((name) => name.endsWith(".direct") || name.endsWith(".split")), `grouped: ${chosen.join(", ")}`);
+        }
+    }
+});
+
 add("products of transposes read them as they are (matmulTransposed), directly, packed and in blocks, as the transposes and products", async ({ device, single, backend }) => {
     const random = new Random(41, "webgl transposed products");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal());

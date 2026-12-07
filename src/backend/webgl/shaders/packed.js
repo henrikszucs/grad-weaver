@@ -90,7 +90,7 @@ export function conv2dPackedPasses(node, target) {
     const [, outHeight, outWidth] = node.output.shape;
     const groups = Math.ceil(channels / 4);
     const image = batch * height * width * groups;
-    const { down, across, top, left } = geometryOf(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, kernel.shape);
     const pack = packPass(new Glsl(target), node, {
         "rows": batch * height * width,
         "kernelRows": kernelHeight * kernelWidth * outChannels,
@@ -106,12 +106,12 @@ export function conv2dPackedPasses(node, target) {
         `${index} oh = ${glsl.mod(glsl.div("i", outChannels * outWidth), outHeight)};`,
         `${index} b = ${glsl.div("i", outChannels * outWidth * outHeight)};`,
         `${glsl.loop("ki", kernelHeight)} {`,
-        glsl.code`    ${index} ih = oh * ${down} + ki - ${top};`,
+        glsl.code`    ${index} ih = oh * ${down} + ki * ${tapDown} - ${top};`,
         glsl.code`    if (ih < ${0} || ih >= ${height}) {`,
         "        continue;",
         "    }",
         `    ${glsl.loop("kj", kernelWidth)} {`,
-        glsl.code`        ${index} iw = ow * ${across} + kj - ${left};`,
+        glsl.code`        ${index} iw = ow * ${across} + kj * ${tapAcross} - ${left};`,
         glsl.code`        if (iw < ${0} || iw >= ${width}) {`,
         "            continue;",
         "        }",
@@ -134,7 +134,7 @@ export function conv2dTransposePackedPasses(node, target) {
     const [, height, width] = node.output.shape;
     const groups = Math.ceil(outChannels / 4);
     const image = batch * inHeight * inWidth * groups;
-    const { down, across, top, left } = geometryOf(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, kernel.shape);
     const pack = packPass(new Glsl(target), node, {
         "rows": batch * inHeight * inWidth,
         "kernelRows": kernelHeight * kernelWidth * channels,
@@ -149,13 +149,13 @@ export function conv2dTransposePackedPasses(node, target) {
         `${index} h = ${glsl.mod(glsl.div("i", channels * width), height)};`,
         `${index} b = ${glsl.div("i", channels * width * height)};`,
         `${glsl.loop("ki", kernelHeight)} {`,
-        glsl.code`    ${index} shiftedH = h + ${top} - ki;`,
+        glsl.code`    ${index} shiftedH = h + ${top} - ki * ${tapDown};`,
         glsl.code`    if (shiftedH < ${0} || ${glsl.mod("shiftedH", down)} != ${0} || ${glsl.div("shiftedH", down)} >= ${inHeight}) {`,
         "        continue;",
         "    }",
         `    ${index} oh = ${glsl.div("shiftedH", down)};`,
         `    ${glsl.loop("kj", kernelWidth)} {`,
-        glsl.code`        ${index} shiftedW = w + ${left} - kj;`,
+        glsl.code`        ${index} shiftedW = w + ${left} - kj * ${tapAcross};`,
         glsl.code`        if (shiftedW < ${0} || ${glsl.mod("shiftedW", across)} != ${0} || ${glsl.div("shiftedW", across)} >= ${inWidth}) {`,
         "            continue;",
         "        }",

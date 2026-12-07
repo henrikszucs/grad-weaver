@@ -20,10 +20,10 @@
     <table class="stripes ops">
         <thead><tr><th>Op</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>conv2d(x, kernel, strides, padding)</code></td><td>Slides a kernel over the images. Padding "valid" (default) shrinks them; "same" keeps their size at strides of 1</td></tr>
-            <tr><td><code>conv2dBias(x, kernel, bias, strides, padding, activation)</code> <span class="op-kind">composite</span></td><td>A Conv2D layer's math in one op, with activation "linear" or "relu"</td></tr>
-            <tr><td><code>conv2dTranspose(x, kernel, size, strides, padding)</code></td><td>A transposed convolution, which makes images larger, to <code>size</code> [height, width]</td></tr>
-            <tr><td><code>conv2dKernelGradient(x, gradient, size, strides, padding)</code></td><td>conv2d's gradient for its kernel, of <code>size</code> [height, width]</td></tr>
+            <tr><td><code>conv2d(x, kernel, strides, padding, dilations, groups, pads)</code></td><td>Slides a kernel over the images. Padding "valid" (default) shrinks them; "same" keeps their size at strides of 1. <code>dilations</code> [down, across] spaces the kernel's taps apart, so that it covers more of the image with as many weights. <code>groups</code> splits the channels into groups, each output channel seeing only its own group's; as many groups as channels is a depthwise convolution. <code>pads</code> [top, bottom, left, right] sets the zeros around the image yourself, in place of <code>padding</code></td></tr>
+            <tr><td><code>conv2dBias(x, kernel, bias, strides, padding, activation, dilations, groups, pads)</code> <span class="op-kind">composite</span></td><td>A Conv2D layer's math in one op, with activation "linear" or "relu"</td></tr>
+            <tr><td><code>conv2dTranspose(x, kernel, size, strides, padding, dilations, groups, pads)</code></td><td>A transposed convolution, which makes images larger, to <code>size</code> [height, width]: the way back of conv2d with the same settings</td></tr>
+            <tr><td><code>conv2dKernelGradient(x, gradient, size, strides, padding, dilations, groups, pads)</code></td><td>conv2d's gradient for its kernel, of <code>size</code> [height, width]</td></tr>
         </tbody>
     </table>
 </div>

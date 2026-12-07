@@ -320,33 +320,43 @@ export namespace ops {
         stopGradient(x: SymbolicTensor): SymbolicTensor;
         /**
          * A 2-D convolution of images [batch, height, width, channels] (channels last) with a
-         * kernel [height, width, input channels, output channels]. `strides` is [down, across],
-         * default [1, 1]. `padding`: "valid" (the default: the kernel stays inside the image,
-         * which shrinks) or "same" (zeros around the image, so that with strides of 1 the result
-         * keeps its size; an odd total padding puts the extra zero after the image, as in
-         * TensorFlow).
+         * kernel [height, width, input channels / groups, output channels].
+         * - `strides`: [down, across], default [1, 1].
+         * - `padding`: "valid" (the default: the kernel stays inside the image, which shrinks)
+         *   or "same" (zeros around the image, so that with strides of 1 the result keeps its
+         *   size; an odd total padding puts the extra zero after the image, as in TensorFlow).
+         * - `dilations`: [down, across], default [1, 1]: the step between two taps of the
+         *   kernel, so that tap (i, j) reads the image i * down rows and j * across columns
+         *   from the first. Strides and dilations may both be above 1, as in PyTorch.
+         * - `groups`: default 1. The input channels and the output channels are split into this
+         *   many runs, and each output channel sums over its own run of input channels only;
+         *   as many groups as channels is a depthwise convolution.
+         * - `pads`: [top, bottom, left, right], the zeros around the image, in place of what
+         *   `padding` gives; null (the default) leaves it to `padding`.
          */
-        conv2d(x: SymbolicTensor, kernel: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
+        conv2d(x: SymbolicTensor, kernel: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same", dilations?: [number, number], groups?: number, pads?: [number, number, number, number] | null): SymbolicTensor;
         /**
-         * What a Conv2D layer computes, as one op: activation(conv2d(x, kernel, strides, padding)
-         * + bias), with a bias of one value per output channel. `activation` is "linear" (the
-         * default) or "relu". Composite; the compiler puts it where a backend has a kernel for
-         * it, so a layer need not use it.
+         * What a Conv2D layer computes, as one op: activation(conv2d(x, kernel, ...) + bias),
+         * with a bias of one value per output channel and conv2d's settings. `activation` is
+         * "linear" (the default) or "relu". Composite; the compiler puts it where a backend has
+         * a kernel for it, so a layer need not use it.
          */
-        conv2dBias(x: SymbolicTensor, kernel: SymbolicTensor, bias: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same", activation?: "linear" | "relu"): SymbolicTensor;
+        conv2dBias(x: SymbolicTensor, kernel: SymbolicTensor, bias: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same", activation?: "linear" | "relu", dilations?: [number, number], groups?: number, pads?: [number, number, number, number] | null): SymbolicTensor;
         /**
          * The transpose of conv2d, which spreads each element back over the positions the kernel
          * covered: conv2d's gradient with respect to its input, and the op that makes images
-         * larger in decoders. `size` is the [height, width] of the result; convolving the result
-         * with the same settings gives the shape of `x`.
+         * larger in decoders. `size` is the [height, width] of the result, which has
+         * kernel channels * groups channels; convolving the result with the same settings (as
+         * conv2d's) gives the shape of `x`.
          */
-        conv2dTranspose(x: SymbolicTensor, kernel: SymbolicTensor, size: [number, number], strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
+        conv2dTranspose(x: SymbolicTensor, kernel: SymbolicTensor, size: [number, number], strides?: [number, number], padding?: "valid" | "same", dilations?: [number, number], groups?: number, pads?: [number, number, number, number] | null): SymbolicTensor;
         /**
-         * conv2d's gradient with respect to a kernel of `size` [height, width]: each kernel
-         * element is the sum, over the batch and every position, of the image element it
-         * multiplied times `gradient` there.
+         * conv2d's gradient with respect to a kernel of `size` [height, width], with conv2d's
+         * settings: each kernel element is the sum, over the batch and every position, of the
+         * image element it multiplied times `gradient` there. The result is [height, width,
+         * x's channels / groups, gradient's channels].
          */
-        conv2dKernelGradient(x: SymbolicTensor, gradient: SymbolicTensor, size: [number, number], strides?: [number, number], padding?: "valid" | "same"): SymbolicTensor;
+        conv2dKernelGradient(x: SymbolicTensor, gradient: SymbolicTensor, size: [number, number], strides?: [number, number], padding?: "valid" | "same", dilations?: [number, number], groups?: number, pads?: [number, number, number, number] | null): SymbolicTensor;
         /**
          * Rows of `x` picked by integer indices: x is [rows, ...row], without the batch
          * dimension (a table, such as the vectors of an Embedding), and the result is

@@ -380,6 +380,37 @@ test("convolution shape rules reject what cannot work", () => {
     assert.throws(() => ops.conv2d(x, kernel, [1, 1], "full"), /"valid" or "same", not "full"/);
     assert.throws(() => ops.conv2dTranspose(ops.conv2d(x, kernel), kernel, [6, 6]), /gives \[batch, 4, 4, 4\], not the input's/);
     assert.throws(() => ops.conv2dKernelGradient(x, ops.input("gradient", [BATCH, 2, 2, 4]), [3, 3]), /not the gradient's/);
+    // Dilations, groups and pads.
+    assert.throws(() => ops.conv2d(x, kernel, [1, 1], "valid", [3, 1]), /a 3 x 3 kernel \(spanning 7 x 3 with its dilations\) does not fit a 5 x 5 image without padding/);
+    assert.throws(() => ops.conv2d(x, kernel, [1, 1], "valid", [0, 1]), /two dilations of at least 1/);
+    assert.throws(() => ops.conv2d(x, kernel, [1, 1], "valid", [1, 1], 0), /at least 1 group/);
+    assert.throws(() => ops.conv2d(x, kernel, [1, 1], "valid", [1, 1], 2), /in 2 group\(s\) takes 4 channels, but the image .* has 2/);
+    assert.throws(() => ops.conv2d(x, ops.input("odd", [3, 3, 1, 3]), [1, 1], "valid", [1, 1], 2), /the kernel's 3 channels do not split into 2 groups/);
+    assert.throws(() => ops.conv2d(x, kernel, [1, 1], "valid", [1, 1], 1, [1, 1, 1]), /pads of at least 0, \[top, bottom, left, right\]/);
+    assert.throws(() => ops.conv2d(x, kernel, [1, 1], "valid", [1, 1], 1, [1, -1, 0, 0]), /pads of at least 0/);
+    assert.throws(() => ops.conv2dKernelGradient(ops.input("three", [BATCH, 5, 5, 3]), ops.input("g", [BATCH, 3, 3, 4]), [3, 3], [1, 1], "valid", [1, 1], 2), /the image's 3 channels do not split into 2 groups/);
+});
+
+test("convolution shapes with dilations, groups and pads", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 9, 8, 6]);
+    // A 3 x 3 kernel 2 rows and 3 columns apart spans 5 x 7.
+    assert.deepEqual(ops.conv2d(x, ops.input("k", [3, 3, 6, 4]), [1, 1], "valid", [2, 3]).shape, [BATCH, 5, 2, 4]);
+    assert.deepEqual(ops.conv2d(x, ops.input("k2", [3, 3, 6, 4]), [1, 1], "same", [2, 3]).shape, [BATCH, 9, 8, 4]);
+    // Strides and dilations together, as PyTorch allows.
+    assert.deepEqual(ops.conv2d(x, ops.input("k3", [3, 3, 6, 4]), [2, 2], "same", [2, 2]).shape, [BATCH, 5, 4, 4]);
+    // Three groups of 2 channels, each giving 2 of the 6 results; a depthwise kernel.
+    assert.deepEqual(ops.conv2d(x, ops.input("grouped", [3, 3, 2, 6]), [1, 1], "valid", [1, 1], 3).shape, [BATCH, 7, 6, 6]);
+    assert.deepEqual(ops.conv2d(x, ops.input("depthwise", [3, 3, 1, 12]), [1, 1], "same", [1, 1], 6).shape, [BATCH, 9, 8, 12]);
+    // pads [top, bottom, left, right] in place of the padding: causal along the width.
+    assert.deepEqual(ops.conv2d(x, ops.input("row", [1, 3, 6, 4]), [1, 1], "valid", [1, 2], 1, [0, 0, 4, 0]).shape, [BATCH, 9, 8, 4]);
+    assert.deepEqual(ops.conv2d(x, ops.input("k4", [3, 3, 6, 4]), [2, 1], "same", [1, 1], 1, [1, 0, 0, 2]).shape, [BATCH, 4, 8, 4]);
+    // The transpose and the kernel gradient give back the shapes of the image and the kernel.
+    const kernel = ops.input("kernel", [3, 2, 3, 4]);
+    const y = ops.conv2d(x, kernel, [2, 1], "valid", [1, 2], 2, [1, 2, 0, 1]);
+    assert.deepEqual(y.shape, [BATCH, 5, 7, 4]);
+    assert.deepEqual(ops.conv2dTranspose(y, kernel, [9, 8], [2, 1], "valid", [1, 2], 2, [1, 2, 0, 1]).shape, [BATCH, 9, 8, 6]);
+    assert.deepEqual(ops.conv2dKernelGradient(x, y, [3, 2], [2, 1], "valid", [1, 2], 2, [1, 2, 0, 1]).shape, [3, 2, 3, 4]);
 });
 
 test("gather and scatterAdd: shapes, dtypes, and what they refuse", () => {

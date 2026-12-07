@@ -65,21 +65,22 @@ test("products on several threads: matrices, transposes read in place, dense, an
 });
 
 test("convolutions and their gradients on several threads, with strides and borders", () => {
-    for (const [strides, padding] of [[[1, 1], "same"], [[2, 1], "valid"]]) {
+    // Dilated and padded too: [strides, padding, dilations, groups, pads].
+    for (const settings of [[[1, 1], "same"], [[2, 1], "valid"], [[1, 1], "valid", [2, 3], 1, [2, 2, 1, 5]]]) {
         const { graph, ops } = newGraph();
         // At least THREAD_WORK multiply-adds for each op, with the strides too.
         const x = ops.input("x", [6, 25, 23, 9]);
         const kernel = ops.input("kernel", [3, 3, 9, 13]);
         const bias = ops.input("bias", [13]);
-        const outShape = ops.conv2d(x, kernel, strides, padding).shape;
+        const outShape = ops.conv2d(x, kernel, ...settings).shape;
         const gradient = ops.input("gradient", outShape);
         assert.ok(sizeOf(outShape) * 3 * 3 * 9 >= THREAD_WORK);
         const feeds = { "x": [6, 25, 23, 9], "kernel": [3, 3, 9, 13], "bias": [13], "gradient": outShape };
         const only = (...names) => Object.fromEntries(names.map((name) => [name, feeds[name]]));
-        check(graph, ops.conv2d(x, kernel, strides, padding), only("x", "kernel"), "wasm.conv2d.simd");
-        check(graph, ops.relu(ops.add(ops.conv2d(x, kernel, strides, padding), bias)), only("x", "kernel", "bias"), "wasm.conv2dBias.simd");
-        check(graph, ops.conv2dTranspose(gradient, kernel, [25, 23], strides, padding), only("gradient", "kernel"), "wasm.conv2dTranspose.simd");
-        check(graph, ops.conv2dKernelGradient(x, gradient, [3, 3], strides, padding), only("x", "gradient"), "wasm.conv2dKernelGradient.simd");
+        check(graph, ops.conv2d(x, kernel, ...settings), only("x", "kernel"), "wasm.conv2d.simd");
+        check(graph, ops.relu(ops.add(ops.conv2d(x, kernel, ...settings), bias)), only("x", "kernel", "bias"), "wasm.conv2dBias.simd");
+        check(graph, ops.conv2dTranspose(gradient, kernel, [25, 23], ...settings), only("gradient", "kernel"), "wasm.conv2dTranspose.simd");
+        check(graph, ops.conv2dKernelGradient(x, gradient, [3, 3], ...settings), only("x", "gradient"), "wasm.conv2dKernelGradient.simd");
     }
 });
 

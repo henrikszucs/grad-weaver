@@ -32,7 +32,7 @@
 <p>GradWeaver's layouts:</p>
 <ul>
     <li>A <code>Dense</code> kernel is <code>[inputs, units]</code>, and its bias <code>[units]</code>.</li>
-    <li>A <code>Conv2D</code> kernel is <code>[height, width, in, out]</code>.</li>
+    <li>A <code>Conv2D</code> kernel is <code>[height, width, in, out]</code>; with <code>groups</code>, <code>in</code> is the channels of one group.</li>
     <li>Images are channels last: <code>[batch, height, width, channels]</code>.</li>
 </ul>
 <p>Here, a PyTorch <code>nn.Linear(784, 128)</code> becomes a <code>Dense</code> layer:</p>

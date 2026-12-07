@@ -11,13 +11,14 @@
 //     out[b][oh][ow][o] = sum over taps (i, j) whose input (ih, iw) is inside x, and n < Cin, of
 //                         x[b][ih][iw][n] * w[i][j][n][o]
 // with x [B, H, W, Cin], w [kh, kw, Cin, Cout] and out [B, OH, OW, Cout] at byte addresses. For
-// conv2d, (ih, iw) = (oh * down + i - top, ow * across + j - left). For conv2dTranspose, w is its
-// kernel with each tap's two channel axes swapped (the caller copies it so), and (ih, iw) =
-// ((oh + top - i) / down, (ow + left - j) / across), where both divide exactly.
+// conv2d, (ih, iw) = (oh * down + i * dh - top, ow * across + j * dw - left), dh and dw being the
+// dilations. For conv2dTranspose, w is its kernel with each tap's two channel axes swapped (the
+// caller copies it so), and (ih, iw) = ((oh + top - i * dh) / down, (ow + left - j * dw) / across),
+// where both divide exactly.
 
 import { BLOCKS, blockLocals, loadB, multiplyAdd, numbers, range, store, zeroSums } from "./block-text.js";
 
-const PARAMS = ["x", "H", "W", "Cin", "w", "out", "OH", "OW", "Cout", "kh", "kw", "top", "left", "down", "across", "rowStart", "rowEnd", "owStart", "owEnd", "oStart", "oEnd", "bias"];
+const PARAMS = ["x", "H", "W", "Cin", "w", "out", "OH", "OW", "Cout", "kh", "kw", "top", "left", "down", "across", "dh", "dw", "rowStart", "rowEnd", "owStart", "owEnd", "oStart", "oEnd", "bias"];
 
 const get = (name) => `(local.get $${name})`;
 const and = (...conditions) => conditions.reduce((all, condition) => `(i32.and ${all} ${condition})`);
@@ -26,12 +27,12 @@ const and = (...conditions) => conditions.reduce((all, condition) => `(i32.and $
 function inputRow(transpose) {
     if (!transpose) {
         return [
-            `(local.set $ih (i32.sub (i32.add (i32.mul ${get("oh")} ${get("down")}) ${get("i")}) ${get("top")}))`,
+            `(local.set $ih (i32.sub (i32.add (i32.mul ${get("oh")} ${get("down")}) (i32.mul ${get("i")} ${get("dh")})) ${get("top")}))`,
             `(local.set $vh ${and(`(i32.ge_s ${get("ih")} (i32.const 0))`, `(i32.lt_s ${get("ih")} ${get("H")})`)})`
         ];
     }
     return [
-        `(local.set $sh (i32.sub (i32.add ${get("oh")} ${get("top")}) ${get("i")}))`,
+        `(local.set $sh (i32.sub (i32.add ${get("oh")} ${get("top")}) (i32.mul ${get("i")} ${get("dh")})))`,
         `(local.set $ih (i32.div_s ${get("sh")} ${get("down")}))`,
         `(local.set $vh ${and(`(i32.ge_s ${get("sh")} (i32.const 0))`, `(i32.eqz (i32.rem_s ${get("sh")} ${get("down")}))`, `(i32.lt_s ${get("ih")} ${get("H")})`)})`
     ];
@@ -42,12 +43,12 @@ function inputRow(transpose) {
 function inputColumn(p, transpose, size) {
     const lines = transpose
         ? [
-            `(local.set $sw (i32.sub (i32.add (i32.add ${get("ow")} (i32.const ${p})) ${get("left")}) ${get("j")}))`,
+            `(local.set $sw (i32.sub (i32.add (i32.add ${get("ow")} (i32.const ${p})) ${get("left")}) (i32.mul ${get("j")} ${get("dw")})))`,
             `(local.set $iw (i32.div_s ${get("sw")} ${get("across")}))`,
             `(local.set $v${p} ${and(`(i32.ge_s ${get("sw")} (i32.const 0))`, `(i32.eqz (i32.rem_s ${get("sw")} ${get("across")}))`, `(i32.lt_s ${get("iw")} ${get("W")})`)})`
         ]
         : [
-            `(local.set $iw (i32.sub (i32.add (i32.mul (i32.add ${get("ow")} (i32.const ${p})) ${get("across")}) ${get("j")}) ${get("left")}))`,
+            `(local.set $iw (i32.sub (i32.add (i32.mul (i32.add ${get("ow")} (i32.const ${p})) ${get("across")}) (i32.mul ${get("j")} ${get("dw")})) ${get("left")}))`,
             `(local.set $v${p} ${and(`(i32.ge_s ${get("iw")} (i32.const 0))`, `(i32.lt_s ${get("iw")} ${get("W")})`)})`
         ];
     lines.push(`(local.set $ap${p} (i32.add ${get("xRow")} (i32.mul (i32.mul ${get("iw")} ${get("Cin")}) (i32.const ${size}))))`);

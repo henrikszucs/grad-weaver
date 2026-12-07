@@ -96,6 +96,42 @@ for (const dtype of ["float32", "float64"]) {
     });
 }
 
+test("dilated and padded convolutions in WebAssembly, grouped ones on the \"js\" kernels", () => {
+    // [height, width, in, out channels, kernel height and width, strides, padding, dilations,
+    // groups, pads].
+    for (const [height, width, inChannels, outChannels, kernelHeight, kernelWidth, strides, padding, dilations, groups, pads] of [
+        [9, 11, 4, 10, 3, 3, [1, 1], "same", [2, 3], 1, null],
+        [10, 9, 3, 9, 3, 2, [2, 1], "valid", [1, 2], 1, [2, 1, 0, 3]],
+        [5, 13, 2, 3, 1, 3, [1, 1], "valid", [1, 4], 1, [0, 0, 8, 0]],
+        [8, 8, 4, 8, 3, 3, [1, 1], "same", [2, 2], 4, null]
+    ]) {
+        for (const dtype of ["float32", "float64"]) {
+            const settings = [strides, padding, dilations, groups, pads];
+            const kernelShape = [kernelHeight, kernelWidth, inChannels / groups, outChannels];
+            const forms = {
+                "conv2d": (ops, x, kernel) => ops.conv2d(x, kernel, ...settings),
+                "conv2dBias": (ops, x, kernel, bias) => ops.relu(ops.add(ops.conv2d(x, kernel, ...settings), bias)),
+                "conv2dTranspose": (ops, x, kernel, bias, gradient) => ops.conv2dTranspose(gradient, kernel, [height, width], ...settings),
+                "conv2dKernelGradient": (ops, x, kernel, bias, gradient) => ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], ...settings)
+            };
+            for (const [op, build] of Object.entries(forms)) {
+                const { graph, ops } = newGraph();
+                const x = ops.input("x", [2, height, width, inChannels], dtype);
+                const kernel = ops.input("kernel", kernelShape, dtype);
+                const outShape = ops.conv2d(x, kernel, ...settings).shape;
+                const kernels = compare(graph, [build(ops, x, kernel, ops.input("bias", [outChannels], dtype), ops.input("gradient", outShape, dtype))], {
+                    "x": [numbers(2 * height * width * inChannels), [2, height, width, inChannels], dtype],
+                    "kernel": [kernelValues(kernelShape), kernelShape, dtype],
+                    "bias": [numbers(outChannels), [outChannels], dtype],
+                    "gradient": [numbers(outShape.reduce((product, size) => product * size, 1)), outShape, dtype]
+                });
+                const expected = groups === 1 ? `wasm.${op}.simd` : `js.${op}.rows`;
+                assert.deepEqual(kernels.filter((entry) => entry.startsWith("conv")), [`${op}:${expected}`], `${op}, ${dtype}, ${JSON.stringify(settings)}`);
+            }
+        }
+    }
+});
+
 test("convolutions of other dtypes run on the \"js\" kernels", () => {
     const { graph, ops } = newGraph();
     const ints = ops.input("ints", [1, 4, 4, 2], "int32");

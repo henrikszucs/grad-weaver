@@ -205,6 +205,61 @@ test("the convolutions in blocks: full blocks, borders, strides and infinities a
     }
 });
 
+test("dilated, padded and grouped convolutions compile to the interpreter's results, bit for bit", () => {
+    const random = new Random(16, "conv settings");
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(25) === 0 ? NaN : random.normal() * 50));
+    const cornered = (count) => [Infinity, ...numbers(count - 2), -Infinity];
+    const size = (shape) => shape.reduce((a, b) => a * b, 1);
+    // [height, width, kernel height and width, in and out channels, strides, padding, dilations,
+    // groups, pads]: the fast kernels take the first four, the reference the grouped ones.
+    const cases = [
+        [9, 10, 3, 3, 4, 8, [1, 1], "same", [2, 2], 1, null],
+        [11, 9, 3, 2, 5, 6, [2, 1], "valid", [1, 3], 1, [2, 0, 1, 4]],
+        [8, 13, 1, 3, 4, 5, [1, 1], "valid", [1, 2], 1, [0, 0, 4, 0]],
+        [7, 9, 3, 3, 3, 4, [2, 2], "same", [2, 2], 1, null],
+        [9, 10, 3, 3, 4, 8, [1, 1], "same", [2, 1], 2, null],
+        [8, 9, 3, 3, 6, 6, [2, 1], "valid", [1, 2], 6, [1, 1, 2, 2]]
+    ];
+    for (const dtype of ["float32", "float64", "int32", "fp8_e4m3"]) {
+        for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding, dilations, groups, pads] of cases) {
+            const settings = [strides, padding, dilations, groups, pads];
+            const { graph, ops } = newGraph();
+            const xShape = [2, height, width, inChannels];
+            const kernelShape = [kernelHeight, kernelWidth, inChannels / groups, outChannels];
+            const x = ops.input("x", xShape, dtype);
+            const kernel = ops.input("kernel", kernelShape, dtype);
+            const result = ops.conv2d(x, kernel, ...settings);
+            const gradient = ops.input("gradient", result.shape, dtype);
+            const step = {
+                "fetches": [
+                    result,
+                    // A kernel of its own, so that the compiler does not merge the two conv2d.
+                    ops.relu(ops.add(ops.conv2d(x, ops.input("biased", kernelShape, dtype), ...settings), ops.input("bias", [outChannels], dtype))),
+                    ops.conv2dTranspose(gradient, kernel, [height, width], ...settings),
+                    ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], ...settings)
+                ]
+            };
+            runBoth(graph, step, {
+                "x": [cornered(size(xShape)), xShape, dtype],
+                "kernel": [cornered(size(kernelShape)), kernelShape, dtype],
+                "biased": [cornered(size(kernelShape)), kernelShape, dtype],
+                "bias": [numbers(outChannels), [outChannels], dtype],
+                "gradient": [cornered(size(result.shape)), result.shape, dtype]
+            });
+            if (dtype === "float32") {
+                // Grouped, the "wasm" kernels leave the work to the "js" ones, which run the
+                // reference's loop.
+                const executable = new Executable(graph, step, options());
+                const kernels = new Set(executable.plan().nodes.map((node) => node.kernel));
+                for (const op of ["conv2d", "conv2dBias", "conv2dTranspose", "conv2dKernelGradient"]) {
+                    assert.ok(kernels.has(groups === 1 ? cpuKernel(op) : `js.${op}.rows`), `${op}, ${groups} group(s): ${[...kernels].join(", ")}`);
+                }
+                executable.dispose();
+            }
+        }
+    }
+});
+
 test("gathering, joining and random numbers compile to the interpreter's results, bit for bit", () => {
     const random = new Random(8, "gathering");
     const numbers = (count) => Array.from({ "length": count }, () => (random.below(20) === 0 ? NaN : random.normal() * 10));
