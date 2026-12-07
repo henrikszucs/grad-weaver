@@ -15,7 +15,7 @@
         <thead><tr><th>Label</th><th>Means</th></tr></thead>
         <tbody>
             <tr><td><span class="backend">webgpu</span></td><td>Runs on that backend: on a GPU, its ops in shaders of their own, or fused</td></tr>
-            <tr><td><span class="backend own">wasm · SIMD</span></td><td>Its heavy work in a WebAssembly SIMD kernel; plain <code>wasm</code> runs the <code>"js"</code> kernels, with the same results</td></tr>
+            <tr><td><span class="backend own">wasm · SIMD</span></td><td>Its heaviest ops run in kernels of <code>"wasm"</code>'s own, in WebAssembly SIMD: instructions that calculate 4 float32 values at once (2 float64), for float32 and float64. Plain <code>wasm</code> runs the JavaScript kernels of <code>"js"</code>, as fast. The results are those of <code>"js"</code> bit for bit either way</td></tr>
             <tr><td><span class="backend parts">webgl2 · as its parts</span></td><td>Its heavy op has no kernel there: the simpler ops it is made of run instead, on the GPU</td></tr>
             <tr><td><span class="backend host">webgl · host</span></td><td>A part runs on the CPU, and its values move between the GPU and the CPU</td></tr>
         </tbody>

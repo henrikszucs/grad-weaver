@@ -1,0 +1,45 @@
+<h1 class="h4">Metrics</h1>
+<p class="lead">
+    The built-in metrics of <code>gw.metrics</code>, measured while a model trains and when it
+    is evaluated, and how each backend runs them (<code>metrics</code> in
+    <a class="link" href="#/docs/models/create">Creating a model</a>). Every metric takes
+    <code>output</code>, the index of the output it measures (0 by default). What the labels mean: <a class="link" href="#/docs/ops/labels">Ops</a>.
+</p>
+
+<h2 class="h6" id="totals">Totals in float64</h2>
+<p>
+    A metric adds up over the epoch in totals of float64, so that a long epoch stays exact.
+    A GPU holds no float64: there each batch is counted on the GPU, and only its count, one
+    number, is added on the host. <span class="backend own">wasm · SIMD</span> marks the counting of a batch.
+</p>
+
+<h2 class="h6" id="accuracy">Accuracy</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Metric</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>CategoricalAccuracy</code></td><td>The share of positions whose highest score is the true class's, the class with the largest target: for SoftmaxCrossEntropy. A tie counts as right if the true class is among the highest; a NaN among the scores, never.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>SparseCategoricalAccuracy</code></td><td>CategoricalAccuracy with the true class as its number, int32, for SparseSoftmaxCrossEntropy. A number outside the classes is never right; the positions of <code>ignoreClass</code> are not counted. Options: <code>ignoreClass</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend host">webgl · host for class numbers</span></div></td></tr>
+            <tr><td><code>BinaryAccuracy</code></td><td>The share of yes-or-no answers that are right, over every value: a score above <code>threshold</code> (0 by default, for scores; 0.5 for probabilities) means yes, and so does a target above 0.5. Options: <code>threshold</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="errors">Errors</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Metric</th><th>What it does</th><th>Backends</th></tr></thead>
+        <tbody>
+            <tr><td><code>MeanAbsoluteError</code></td><td>The mean of |prediction − target| over every value of the epoch.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend">webgpu</span><span class="backend">webgl2</span><span class="backend">webgl</span></div></td></tr>
+            <tr><td><code>PSNR</code></td><td>The peak signal-to-noise ratio of images, in decibels: 10 log10(maxValue² / mean squared error) over the epoch. It calculates in float64 for every dtype, uint8 pixels too, so on a GPU the output moves to the host. Options: <code>maxValue</code>.</td><td><div class="backends"><span class="backend">js</span><span class="backend own">wasm · SIMD</span><span class="backend host">webgpu · host</span><span class="backend host">webgl2 · host</span><span class="backend host">webgl · host</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="own">Your own</h2>
+<p>
+    A metric of your own extends <code>gw.metrics.Metric</code>: totals declared in
+    <code>build()</code>, a batch added in <code>update(yTrue, yPred, ops)</code>, and the value
+    in <code>result(ops)</code>
+    (<a class="link" href="#/docs/custom/losses-metrics">Custom layers and ops</a>).
+</p>

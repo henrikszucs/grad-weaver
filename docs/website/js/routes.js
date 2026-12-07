@@ -37,6 +37,9 @@ export const DOCS = [
                     { "slug": "sequences", "title": "Sequences and attention" }
                 ]
             },
+            { "slug": "losses", "title": "Losses", "icon": "trending_down" },
+            { "slug": "metrics", "title": "Metrics", "icon": "monitoring" },
+            { "slug": "optimizers", "title": "Optimizers", "icon": "tune" },
             {
                 "slug": "ops",
                 "title": "Ops",

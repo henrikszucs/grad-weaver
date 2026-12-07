@@ -104,7 +104,7 @@ npm run website     # serves docs/website/ at https://localhost:8443/ (self-sign
 - A change of the declarations: the README's "Getting started", the examples, `docs/architecture/api.md`, the website's documentation (`docs/website/pages/docs/`).
 - A backend or a milestone that lands: the core plan's Status line and milestone, the README's tables, the stubs above, the website's backend tables (`docs/website/pages/home.html`, `pages/docs/backends.html`).
 - A public op, or a kernel that changes where one runs (a backend's first kernel for it, a dtype it leaves to the host): its row and backend labels on the website's Ops pages (`docs/website/pages/docs/ops/`, one per family of ops).
-- A built-in layer, or a change to the ops one emits: its row and backend labels on the website's Layers pages (`docs/website/pages/docs/layers/`, one per family of layers).
+- A built-in layer, loss, metric or optimizer, or a change to the ops one emits: its row and backend labels on the website's Layers pages (`docs/website/pages/docs/layers/`, one per family of layers), or its Losses, Metrics or Optimizers page (`losses.html`, `metrics.html`, `optimizers.html` there).
 - A page or subpage of the website: `DOCS` in `docs/website/js/routes.js` and `PRECACHE` in `docs/website/sw.js` (`tests/website.test.js` checks both).
 - A part whose design changes: its document in `docs/architecture/`, and the plan it came from.
 - An example: `examples/README.md`, the README of each category it belongs to, and `.github/workflows/ci.yml` if it trains in seconds on a CPU.
