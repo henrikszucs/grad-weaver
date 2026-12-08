@@ -1,5 +1,5 @@
 // The site's entry: the appearance, the router, and the service worker (sw.js), which keeps the
-// site for offline use and makes it installable as an app.
+// site for offline use (and lets a browser offer to install it as an app, from its own menu).
 
 import { notify } from "./notify.js";
 import { startRouter } from "./router.js";
@@ -7,24 +7,6 @@ import { startTheme } from "./theme.js";
 
 startTheme();
 startRouter();
-
-// Chromium offers to install the site as an app: the header's button shows the offer.
-const install = document.getElementById("install");
-let offer = null;
-addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
-    offer = event;
-    install.hidden = false;
-});
-install.addEventListener("click", async () => {
-    install.hidden = true;
-    await offer?.prompt();
-    offer = null;
-});
-addEventListener("appinstalled", () => {
-    install.hidden = true;
-    offer = null;
-});
 
 // The service worker needs a secure context: HTTPS, or http://localhost. Where the browser
 // refuses it (a certificate it does not trust, say), the site works as before, only not offline.

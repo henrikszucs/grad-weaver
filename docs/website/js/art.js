@@ -3,10 +3,10 @@
 // nearer it is to them (to their edge, so that a large one under the pointer goes as far as a
 // small one) and the deeper they are, and drift back when it leaves. It is only drawing: the
 // listeners are passive and the drawing takes no pointer events, so scrolling, links and buttons
-// work as before; and nothing moves while the system asks for reduced motion.
+// work as before.
 
-const RADIUS = 150;   // how far from an object's edge the push reaches, in the drawing's units (it is 1200 wide)
-const PUSH = 32;      // how far an object under the pointer goes, at depth 1
+const RADIUS = 130;   // how far from an object's edge the push reaches, in the drawing's units (it is 1200 wide)
+const PUSH = 22;      // how far an object under the pointer goes, at depth 1
 const EASE = 0.12;    // the share of the way to where it is going that an object goes in a frame (60 a second)
 
 // Starts the movement on a page that has the home page's drawing; returns a function that stops
@@ -18,7 +18,6 @@ export function startArt(page) {
     if (!hero || objects.length === 0) {
         return null;
     }
-    const still = matchMedia("(prefers-reduced-motion: reduce)");
     // Each object: its box at rest, in the drawing's units, measured when first needed; where it
     // is, and where it is going (offsets from rest). A float has no transform of its own.
     const floats = objects.map((element) => ({ element, "depth": Number(element.dataset.depth) || 1, "x": 0, "y": 0, "toX": 0, "toY": 0 }));
@@ -26,6 +25,7 @@ export function startArt(page) {
     let frame = 0;
     let last = 0;
     let pointer = null;
+    let touched = -Infinity;
 
     function measure() {
         const root = svg.getScreenCTM()?.inverse();
@@ -46,8 +46,7 @@ export function startArt(page) {
     function aim(clientX, clientY) {
         pointer = { clientX, clientY };
         const screen = svg.getScreenCTM();
-        if (still.matches || screen === null) {
-            release();
+        if (screen === null) {
             return;
         }
         if (!measured) {
@@ -105,14 +104,25 @@ export function startArt(page) {
         frame = moving ? requestAnimationFrame(step) : 0;
     }
 
-    // A mouse or a pen moves the objects as it moves; a finger, from when it touches until it
-    // lifts, scrolling included (touch events go on while the page scrolls, pointer events stop).
+    // The mouse moves the objects as it moves; a finger, from when it touches until it lifts,
+    // scrolling included. The mouse events a browser makes up after a tap are left out: they would
+    // keep the objects pushed, with no mouseleave to come.
+    function touch(event) {
+        touched = event.timeStamp;
+        aim(event.touches[0].clientX, event.touches[0].clientY);
+    }
+    const fromTouch = (event) => event.timeStamp - touched < 1000;
     const listeners = [
-        [hero, "pointermove", (event) => event.pointerType !== "touch" && aim(event.clientX, event.clientY)],
-        [hero, "pointerleave", (event) => event.pointerType !== "touch" && release()],
-        [hero, "touchstart", (event) => aim(event.touches[0].clientX, event.touches[0].clientY)],
-        [hero, "touchmove", (event) => aim(event.touches[0].clientX, event.touches[0].clientY)],
-        [hero, "touchend", (event) => event.touches.length === 0 && release()],
+        [hero, "mousemove", (event) => !fromTouch(event) && aim(event.clientX, event.clientY)],
+        [hero, "mouseleave", (event) => !fromTouch(event) && release()],
+        [hero, "touchstart", touch],
+        [hero, "touchmove", touch],
+        [hero, "touchend", (event) => {
+            touched = event.timeStamp;
+            if (event.touches.length === 0) {
+                release();
+            }
+        }],
         [hero, "touchcancel", release],
         // The page scrolling under a still pointer moves the drawing, and so the pointer in it.
         [window, "scroll", () => pointer !== null && aim(pointer.clientX, pointer.clientY)],

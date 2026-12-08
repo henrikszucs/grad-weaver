@@ -53,15 +53,10 @@ nav.bottom > a {
     padding-inline: 0;
 }
 
-/* On a phone the header holds the menu button, the brand and three buttons: closer together, and
-   the brand without its name while the install button is offered. */
+/* On a phone the header holds the menu button, the brand and two buttons: closer together. */
 @media (max-width: 600px) {
     .site-header > nav {
         gap: 0.25rem;
-    }
-
-    .site-header > nav:has(#install:not([hidden])) .brand-name {
-        display: none;
     }
 }
 
