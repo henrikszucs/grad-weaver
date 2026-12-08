@@ -31,7 +31,7 @@ and <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/s
 <tr><td><code>gw.compiler</code></td><td><code>registerRewrite()</code>: rules that make models faster, for plugins</td></tr>
 <tr><td><code>gw.precision</code></td><td><code>planOf()</code>, <code>suggest()</code> and <code>apply()</code>: narrower dtypes (number types) for weights, for smaller files</td></tr>
 <tr><td><code>gw.dtypes</code></td><td>Dtypes of any width: <code>Integer</code>, <code>Float</code> and <code>Codebook</code> describe one (<code>"int5"</code>, <code>"float6_e3m2"</code>); <code>list()</code> names those in use</td></tr>
-<tr><td><code>gw.errors</code></td><td><code>CompileError</code>, <code>OutOfMemoryError</code>, <code>ResourceLostError</code></td></tr>
+<tr><td><code>gw.errors</code></td><td><code>CompileError</code>, <code>OutOfMemoryError</code>, <code>DeviceRefusedError</code>, <code>ResourceLostError</code></td></tr>
 <tr><td><code>gw.memory()</code>, <code>gw.version</code></td><td>The live tensors and the bytes in use per resource; the library's version</td></tr>
 </tbody>
 </table>

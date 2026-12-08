@@ -4,6 +4,7 @@
 // docs/plans/).
 
 import { listDTypes } from "../core/dtype/index.js";
+import { DeviceRefusedError } from "../errors.js";
 import { requireInterfaceVersion } from "./interface.js";
 import js from "./js/index.js";
 import remote from "./remote/index.js";
@@ -42,19 +43,40 @@ export async function isAvailable(backend) {
     return BACKENDS.has(backend) && BACKENDS.get(backend).isAvailable();
 }
 
-// The fastest local backend that this runtime can use and that takes "auto" (WebGL passes on a
-// software renderer), asking one after the other: asking a GPU backend loads its runtime.
-async function autoBackend() {
+// The local backends that this runtime can use and that take "auto" (WebGL passes on a software
+// renderer), fastest first, asked one after the other as they are needed: asking a GPU backend
+// loads its runtime.
+async function* autoBackends() {
     for (const [name, backend] of BACKENDS) {
         if (name !== remote.name && await backend.isAvailable({ "auto": true })) {
-            return name;
+            yield name;
         }
     }
-    return undefined;
+}
+
+// Creates the device of a resource of `backend`, under `id` or one made from the backend's name,
+// taken before the device exists, so that two calls made at the same time cannot both get it.
+async function createResource(backend, id, device, options) {
+    let resolved = id;
+    while (resolved === undefined || resources.has(resolved)) {
+        generated++;
+        resolved = `${backend}_${generated}`;
+    }
+    const record = { "id": resolved, backend, "device": null };
+    resources.set(resolved, record);
+    try {
+        record.device = await BACKENDS.get(backend).createDevice({ "resource": resolved, device, options });
+    } catch (error) {
+        resources.delete(resolved);
+        throw error;
+    }
+    return resolved;
 }
 
 /**
- * Registers a compute resource and resolves to its id.
+ * Registers a compute resource and resolves to its id. A GPU device that calculates below what
+ * its backend needs is refused (DeviceRefusedError, backend/gpu/probe.js); "auto" then goes on
+ * to the next backend.
  * - id:      generated if not provided
  * - backend: "js", "wasm", "webgpu", "webgl2", "webgl", "remote" (another instance's resource,
  *            with options { channel, resource }), or "auto" for the fastest local one available
@@ -71,13 +93,7 @@ export async function addResource(options = {}) {
         throw new TypeError("An application's own device decides the backend: name it rather than \"auto\" (\"webgpu\" for a GPUDevice, \"webgl2\" or \"webgl\" for a WebGL 2 or WebGL 1 context or its canvas).");
     }
     // Only the backend that was asked for is tried: trying a GPU backend loads its runtime.
-    let chosen = backend;
-    if (backend === "auto") {
-        chosen = await autoBackend();
-    } else if (!(await isAvailable(backend))) {
-        chosen = undefined;
-    }
-    if (chosen === undefined) {
+    if (backend !== "auto" && !(await isAvailable(backend))) {
         // Not by asking every backend, which would load the runtime of each.
         const known = BACKENDS.has(backend) ? "is not available in this runtime" : `is not in this version of GradWeaver, whose backends are ${[...BACKENDS.keys()].join(", ")}`;
         throw new Error(`Backend "${backend}" ${known}. gw.backend.isAvailable() tells which can be used here, and "auto" picks the fastest of them.`);
@@ -88,22 +104,20 @@ export async function addResource(options = {}) {
     if (id !== undefined && resources.has(id)) {
         throw new Error(`Resource "${id}" already exists.`);
     }
-    let resolved = id;
-    while (resolved === undefined || resources.has(resolved)) {
-        generated++;
-        resolved = `${chosen}_${generated}`;
+    if (backend !== "auto") {
+        return createResource(backend, id, device, options.options);
     }
-    // The id is taken before the device exists, so that two calls made at the same time
-    // cannot both get it.
-    const record = { "id": resolved, "backend": chosen, "device": null };
-    resources.set(resolved, record);
-    try {
-        record.device = await BACKENDS.get(chosen).createDevice({ "resource": resolved, device, "options": options.options });
-    } catch (error) {
-        resources.delete(resolved);
-        throw error;
+    // "auto": the fastest whose device is not refused ("js" never is).
+    for await (const chosen of autoBackends()) {
+        try {
+            return await createResource(chosen, id, device, options.options);
+        } catch (error) {
+            if (!(error instanceof DeviceRefusedError)) {
+                throw error;
+            }
+        }
     }
-    return resolved;
+    throw new Error("No backend is available in this runtime.");
 }
 
 // Frees a resource. Models that use it can no longer run.

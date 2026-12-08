@@ -58,8 +58,10 @@ js/pages.js             what the router adds to pages: a page's menu of its sect
 js/routes.js            the two books: the documentation's pages, in order and in groups, and their subpages; the
                         lessons, in order and by level
 js/lessons.js           the Learn page's list of lessons, and a lesson's frame (way up, level and number, pager)
-js/news.js              the news: every post, newest first, with its date, kind and summary
-js/posts.js             the News page's list (filtered by kind), the home page's newest posts, and a post's frame
+js/news.js              the news: every post, newest first, with its date, kind and summary (none
+                        until the library's first release)
+js/posts.js             the News page's list (a page of PER_PAGE posts at a time, of every kind or one,
+                        each at an address of its own), the home page's newest posts, and a post's frame
 js/shelves.js           the pages that list items, each with a page of its own: tools and demos
 js/theme.js             light, dark or system mode, and the colour; kept in localStorage
 js/code.js              colours and a copy button for code blocks
@@ -98,6 +100,8 @@ A lesson is `pages/learn/<slug>.html` and an entry in `LESSONS` (`js/routes.js`)
 Write it as a documentation page is written, for a reader who knows some JavaScript and no machine learning: an idea in plain words, then a program that shows it. A whole program is `<pre><code class="language-js" data-run>`, followed by what it prints, `<pre class="output"><code>`: `tests/website-programs.test.js` runs every such program (with `"gradweaver"` taken from `src/`) and compares, so a change of the library that changes the numbers shows there. Make its data from a seeded generator, never `Math.random()`, so that the output is the same on every run. A lesson may end with `<div class="in-short">` and set things to try in `<div class="try-it">`, and draws its figures as inline SVG with the classes of `css/learn.css` only (`line`, `dot`, `node`, `axis`, ...), so that they follow the mode and the colour.
 
 ## Adding a news post
+
+The library is not released yet, and the news starts with its first release: until then there are no posts, and the News page and the home page say so. The News page shows `PER_PAGE` posts at a time (`js/posts.js`), newest first, at `#/news`, `#/news/page/<n>` and, for one kind, `#/news/<kind>` and `#/news/<kind>/page/<n>`, so a post's slug is never `page` or a kind's (`tests/website.test.js` checks).
 
 A post is `pages/news/<slug>.html` and an entry in `NEWS` (`js/news.js`), at the top: its title, its date (`YYYY-MM-DD`), its kind (`release` for release notes, `article`, `announcement`) and a summary, which the News page and the home page show; and a line in `PRECACHE`. Its page is `#/news/<slug>`, with the way up, its kind and date, and the links to the newer and the older post. Release notes name what reached the repository, on the day it did, and link to the documentation of each part.
 

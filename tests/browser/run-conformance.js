@@ -14,8 +14,8 @@ const log = (text) => {
     document.getElementById("log").textContent += `${text}\n`;
 };
 
-// Each configuration by its label: its devices (or null where it is not available here), its
-// cases, and what it runs on.
+// Each configuration by its label: its devices (or { skipped } where it is not available here, or
+// refused), its cases, and what it runs on.
 const SWEEPS = {
     "webgpu": {
         "open": openDevices,
@@ -38,8 +38,8 @@ async function main() {
     for (const label of new URL(document.URL).searchParams.get("on").split(",")) {
         const sweep = SWEEPS[label];
         const devices = await sweep.open();
-        if (!devices) {
-            results.push({ "name": `${label}: the sweep`, "ok": true, "skipped": `${label} is not available in this browser` });
+        if (devices.skipped) {
+            results.push({ "name": `${label}: the sweep`, "ok": true, "skipped": devices.skipped });
             continue;
         }
         ran[label] = await sweep.renderer();

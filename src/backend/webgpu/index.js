@@ -11,6 +11,7 @@ import "../js/index.js";
 import { WebGpuDevice } from "./device/index.js";
 import { adapterFor, findGPU, listAdapters, nameOf } from "./gpu.js";
 import "./kernels/index.js";
+import { requireCapable } from "./probe.js";
 
 // Optional WebGPU features the backend uses when the adapter has them. "shader-f16" lets the
 // device store float16, fp8 and fp4 in 16 bits instead of 32.
@@ -40,6 +41,7 @@ export default {
      *            limits it was made with, which the device computes on and leaves open
      * - options: { features }: the optional WebGPU features to use, of those the backend knows
      *            ("shader-f16"). Default: each one the adapter (or the GPUDevice) has.
+     * A device that calculates below what the backend needs is refused (probe.js).
      */
     async createDevice({ resource, device, options = {} }) {
         const wanted = options?.features ?? OPTIONAL_FEATURES;
@@ -52,7 +54,9 @@ export default {
                 throw new TypeError("The \"device\" option of the \"webgpu\" backend is the index or the name of a GPU (gw.backend.listDevices(\"webgpu\")), or the application's GPUDevice.");
             }
             const name = device.adapterInfo ? nameOf(device.adapterInfo) : "GPU";
-            return new WebGpuDevice(resource, device, wanted.filter((feature) => device.features.has(feature)), name, { "own": false });
+            const given = new WebGpuDevice(resource, device, wanted.filter((feature) => device.features.has(feature)), name, { "own": false });
+            await requireCapable(given, resource, false);
+            return given;
         }
         const { adapter, name } = await adapterFor(device);
         const features = wanted.filter((feature) => adapter.features.has(feature));
@@ -67,6 +71,8 @@ export default {
                 "maxStorageBuffersPerShaderStage": limits.maxStorageBuffersPerShaderStage
             }
         });
-        return new WebGpuDevice(resource, gpuDevice, features, name);
+        const created = new WebGpuDevice(resource, gpuDevice, features, name);
+        await requireCapable(created, resource, true);
+        return created;
     }
 };

@@ -226,6 +226,20 @@
     gap: 1rem;
 }
 
+.news-pages {
+    gap: 0.25rem;
+    margin-block: 1.5rem;
+}
+
+.news-pages > * {
+    margin: 0;
+}
+
+.news-gap {
+    padding-inline: 0.5rem;
+    color: var(--on-surface-variant);
+}
+
 .post-card {
     display: block;
     block-size: 100%;

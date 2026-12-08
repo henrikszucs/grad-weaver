@@ -107,7 +107,8 @@ src/
                            attention.js with attention-heads.js: attention; normalize.js with
                            normalize-text.js and lanes-text.js: normalization; reduce.js with
                            reduce-text.js: the reductions and max pooling's gradient)
-        webgpu/            index.js (the backend), gpu.js (finding WebGPU); device/ (WebGpuDevice, with
+        webgpu/            index.js (the backend), gpu.js (finding WebGPU), probe.js (the probe's shader in
+                           WGSL); device/ (WebGpuDevice, with
                            buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js, buffer-copies.js,
                            allocations.js: the buffers allocated and freed);
                            dtypes/index.js; wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
@@ -115,6 +116,7 @@ src/
                            elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
                            kernels/ (index.js registers every kernel)
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
+                           probe.js (the probe's shader in either dialect),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions);
                            device/ (WebGlDevice, with textures.js, programs.js, draws.js, copies.js, pixels.js,
                            buffer-copies.js,
@@ -129,7 +131,9 @@ src/
                            reduce-split.js, gather.js, pick.js, scan.js: argMax and cumulativeSum, groups.js
                            and normalize.js: composite ops); kernels/ (index.js
                            registers every kernel, helpers.js: kernels of one draw or several)
-        gpu/               what every GPU backend can share: formats.js (how narrow floats and codebooks round),
+        gpu/               what every GPU backend can share: probe.js (the probe a device passes when its
+                           resource is added: its checks and inputs, the verdict, DeviceRefusedError's lines),
+                           formats.js (how narrow floats and codebooks round),
                            math.js (float32 literals, polynomials, the constants of sin, cos, log1p, expm1),
                            trig.js (the exact reduction of large arguments of sin and cos, for both dialects)
         remote/            index.js (the "remote" backend: a device that stands for another instance's

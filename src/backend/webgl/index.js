@@ -13,6 +13,7 @@ import "../js/index.js";
 import { applicationContext, closeContext, listContexts, openContext, probeContext } from "./context.js";
 import { WebGlDevice } from "./device/index.js";
 import "./kernels/index.js";
+import { requireCapable } from "./probe.js";
 
 function backendOf(name, version) {
     return {
@@ -37,6 +38,7 @@ function backendOf(name, version) {
          *            on "webgl" also { texels }: "floats" or "bytes", what a texel holds (default:
          *            floats where the context renders to float textures, else bytes), which tests
          *            set to cover devices that cannot
+         * A device that calculates below what the backend needs is refused (probe.js).
          */
         async createDevice({ resource, device, options = {} }) {
             let powerPreference = "high-performance";
@@ -69,7 +71,9 @@ function backendOf(name, version) {
                 throw new Error(`This browser's WebGL 1 cannot render to float textures, so the "${name}" backend holds values in bytes: texels "floats" is not available.`);
             }
             const held = version === 2 ? "words" : (texels ?? (context.rendersFloats ? "floats" : "bytes"));
-            return new WebGlDevice(resource, context, { drawBuffers, "texels": held });
+            const created = new WebGlDevice(resource, context, { drawBuffers, "texels": held });
+            await requireCapable(created, name, resource, context.own);
+            return created;
         }
     };
 }

@@ -44,8 +44,8 @@ async function bundleCase() {
 
 async function main() {
     const devices = await openDevices();
-    if (!devices) {
-        return { "skipped": "no WebGPU adapter in this browser" };
+    if (devices.skipped) {
+        return { "skipped": devices.skipped };
     }
     const results = [];
     for (const { name, run } of [...cases, { "name": "the bundle finds WebGPU and runs a model on it", "run": bundleCase }]) {

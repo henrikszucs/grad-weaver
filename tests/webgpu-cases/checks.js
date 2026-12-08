@@ -14,22 +14,41 @@ import { Executable } from "../../src/core/runtime/executable/index.js";
 import { run } from "../../src/core/runtime/interpreter.js";
 import { DeviceVariableStore, VariableStore } from "../../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../../src/core/tensor/index.js";
+import { DeviceRefusedError } from "../../src/errors.js";
 
-// Two devices of the GPU, or null where there is none.
+// What `open()` resolves to, or { skipped } where it is refused a device (DeviceRefusedError,
+// whose message says why): the cases treat a refused device as one that is not there.
+export async function unlessRefused(open) {
+    try {
+        return await open();
+    } catch (error) {
+        if (error instanceof DeviceRefusedError) {
+            return { "skipped": error.message };
+        }
+        throw error;
+    }
+}
+
+// Two devices of the GPU, or { skipped } where there is none, or it is refused.
 export async function openDevices() {
     if (!(await webgpu.isAvailable())) {
-        return null;
+        return { "skipped": "no WebGPU adapter here" };
     }
-    const device = await webgpu.createDevice({ "resource": "test-gpu" });
-    const plain = await webgpu.createDevice({ "resource": "test-gpu-32", "options": { "features": [] } });
-    return {
-        device,
-        plain,
-        close() {
+    return unlessRefused(async () => {
+        const device = await webgpu.createDevice({ "resource": "test-gpu" });
+        const plain = await webgpu.createDevice({ "resource": "test-gpu-32", "options": { "features": [] } }).catch((error) => {
             device.destroy();
-            plain.destroy();
-        }
-    };
+            throw error;
+        });
+        return {
+            device,
+            plain,
+            close() {
+                device.destroy();
+                plain.destroy();
+            }
+        };
+    });
 }
 
 // --- Checks -----------------------------------------------------------------------------------
@@ -212,6 +231,16 @@ export function largeArguments(seed) {
         values.push((random.uniform() < 0.5 ? -1 : 1) * 2 ** (13 + random.uniform() * 114) * (1 + random.uniform()));
     }
     return Array.from(Float32Array.from(values));
+}
+
+// A number rounded to 11 significant bits, the precision of half floats (not their range): what
+// a device that calculates at half precision gives (WebKit's WebGL 1), for the probe's cases.
+export function toHalf(value) {
+    if (!Number.isFinite(value) || value === 0) {
+        return value;
+    }
+    const step = 2 ** (Math.floor(Math.log2(Math.abs(value))) - 10);
+    return Math.round(value / step) * step;
 }
 
 export const NARROW = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1", "float6_e3m2", "float16_e6m9_ieee",

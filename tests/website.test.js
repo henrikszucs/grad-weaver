@@ -249,7 +249,10 @@ test("every post of the news has its file, newest first, and every file a post",
     const { KINDS, NEWS } = await import("../docs/website/js/news.js");
     const slugs = NEWS.map((post) => post.slug);
     assert.equal(new Set(slugs).size, slugs.length);
-    assert.deepEqual(filesUnder("pages/news").sort(), slugs.map((slug) => `pages/news/${slug}.html`).sort());
+    // No post is a page of the list's ("#/news/page/2", "#/news/release").
+    assert.ok(!slugs.some((slug) => slug === "page" || Object.hasOwn(KINDS, slug)), "a post's slug is \"page\" or a kind's");
+    const files = existsSync(join(SITE, "pages/news")) ? filesUnder("pages/news") : [];
+    assert.deepEqual(files.sort(), slugs.map((slug) => `pages/news/${slug}.html`).sort());
     for (const [index, post] of NEWS.entries()) {
         assert.match(post.date, /^\d{4}-\d{2}-\d{2}$/, post.slug);
         assert.ok(!Number.isNaN(Date.parse(post.date)), post.slug);
@@ -260,6 +263,36 @@ test("every post of the news has its file, newest first, and every file a post",
         assert.match(html, /^<h1[ >]/, post.slug);
         const ids = idsOf(html);
         assert.equal(new Set(ids).size, ids.length, `${post.slug}: ids are unique`);
+    }
+});
+
+test("the News page shows the posts a page at a time, of every kind or one, each page at an address of its own", async () => {
+    const { NEWS } = await import("../docs/website/js/news.js");
+    const { PER_PAGE, newsAddress, newsListOf } = await import("../docs/website/js/posts.js");
+    const kept = NEWS.splice(0);
+    try {
+        assert.deepEqual(newsListOf([]), { "kind": null, "number": 1 });
+        // Without posts, the list is one page, which says so.
+        assert.deepEqual(newsListOf(["page", "2"]), { "redirect": "#/news" });
+        for (let index = 0; index < 2 * PER_PAGE + 3; index++) {
+            NEWS.push({ "slug": `post-${index}`, "title": "A post", "date": "2026-12-08", "kind": index % 3 === 0 ? "article" : "release", "summary": "What it says." });
+        }
+        assert.deepEqual(newsListOf(["page", "3"]), { "kind": null, "number": 3 });
+        assert.deepEqual(newsListOf(["page", "4"]), { "redirect": "#/news/page/3" });
+        assert.deepEqual(newsListOf(["page", "1"]), { "redirect": "#/news" });
+        assert.deepEqual(newsListOf(["page", "0"]), { "redirect": "#/news" });
+        assert.deepEqual(newsListOf(["article"]), { "kind": "article", "number": 1 });
+        // 8 articles: one page.
+        assert.deepEqual(newsListOf(["article", "page", "2"]), { "redirect": "#/news/article" });
+        assert.deepEqual(newsListOf(["release", "page", "2"]), { "kind": "release", "number": 2 });
+        assert.equal(newsAddress("release", 2), "#/news/release/page/2");
+        assert.equal(newsAddress(null, 1), "#/news");
+        // A post's address, and what is no page.
+        assert.equal(newsListOf(["post-1"]), null);
+        assert.equal(newsListOf(["page", "two"]), null);
+        assert.equal(newsListOf(["page"]), null);
+    } finally {
+        NEWS.splice(0, NEWS.length, ...kept);
     }
 });
 

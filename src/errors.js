@@ -34,6 +34,20 @@ export class CompileError extends GradWeaverError {
     }
 }
 
+// A device was refused when its resource was added: the probe that a GPU device must pass
+// (backend/gpu/probe.js) found it calculating below what its backend needs. `shortfalls` says
+// what it got wrong, a line each; "auto" passes over such a device.
+export class DeviceRefusedError extends GradWeaverError {
+    constructor(resource, backend, device, shortfalls) {
+        super(`Resource "${resource}" was refused: ${device} calculates below what the "${backend}" backend needs:\n${shortfalls.map((shortfall) => `- ${shortfall}`).join("\n")}\nThe backend "auto" passes over such a device.`);
+        this.name = "DeviceRefusedError";
+        this.resource = resource;
+        this.backend = backend;
+        this.device = device;
+        this.shortfalls = shortfalls;
+    }
+}
+
 // A device, or the channel to a remote peer, disappeared.
 export class ResourceLostError extends GradWeaverError {
     constructor(resource, reason) {

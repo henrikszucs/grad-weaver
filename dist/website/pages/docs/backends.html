@@ -24,6 +24,13 @@ await gw.backend.removeResource(id);</code></pre>
 <li><code>"wasm"</code>, on the CPU, otherwise.</li>
 </ol>
 <p><code>await gw.backend.isAvailable("webgpu")</code> checks one backend.</p>
+<p>
+Before a GPU resource is added, a short test runs on the GPU and checks that it calculates
+as the backend needs: in full float32, with NaN and the infinities where the backend keeps
+them. A GPU that falls short is refused with a <code>gw.errors.DeviceRefusedError</code>
+that says what it got wrong, and <code>"auto"</code> picks the next backend instead. WebKit's
+WebGL 1, for one (tested on Linux), says it has float32 and calculates at half precision.
+</p>
 <h2 class="h6" id="backends">The backends</h2>
 <div class="scroll">
 <table class="stripes">

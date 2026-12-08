@@ -9,8 +9,8 @@ import { openDevices } from "./webgpu-cases/checks.js";
 
 export async function runCases(cases) {
     const devices = await openDevices();
-    const skip = devices ? false : "no WebGPU adapter in this runtime";
-    after(() => devices?.close());
+    const skip = devices.skipped ?? false;
+    after(() => devices.close?.());
     for (const { name, run } of cases) {
         test(name, { skip }, () => run(devices));
     }

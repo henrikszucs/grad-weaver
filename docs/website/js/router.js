@@ -3,10 +3,10 @@
 // "#/docs/<page>/<subpage>" one of its subpages, and a section of either after them
 // ("#/docs/<page>/<section>", "#/docs/<page>/<subpage>/<section>"), and the same of the lessons,
 // "#/learn/<lesson>", after their overview, "#/learn" (and its sections, "#/learn/<level>");
-// the news, "#/news" and "#/news/<post>" (news.js); and the shelves: "#/tools", "#/tools/<tool>",
-// "#/demos", "#/demos/<demo>" and a section of the demos' page, "#/demos/<group>" (shelves.js).
-// A page's content is an HTML fragment in pages/, fetched once and kept; the shell around it
-// (index.html) stays.
+// the news, "#/news" (its pages "#/news/page/<n>", of a kind "#/news/<kind>/page/<n>": posts.js)
+// and "#/news/<post>" (news.js); and the shelves: "#/tools", "#/tools/<tool>", "#/demos",
+// "#/demos/<demo>" and a section of the demos' page, "#/demos/<group>" (shelves.js). A page's
+// content is an HTML fragment in pages/, fetched once and kept; the shell (index.html) stays.
 // Hashes work on any static host and in any folder, with no server that maps paths to
 // index.html. Each history entry keeps its scroll position, so Back returns to where one was.
 
@@ -16,7 +16,7 @@ import { markSide, startNavigation } from "./navigation.js";
 import { finishLesson, listLessons } from "./lessons.js";
 import { NEWS } from "./news.js";
 import { finishDoc, itemPage, listItems, mountItem } from "./pages.js";
-import { finishPost, listNews } from "./posts.js";
+import { finishPost, listNews, newsAddress, newsListOf } from "./posts.js";
 import { DOC_PAGES, LESSON_PAGES } from "./routes.js";
 import { shelfOf } from "./shelves.js";
 
@@ -71,8 +71,10 @@ export function routeOf(hash) {
         }
     }
     if (area === "news") {
-        if (name === undefined) {
-            return { "key": "news", "nav": "news", "file": "pages/news.html", "title": "News", "news": true, "section": null };
+        // The list, a page of it ({ redirect } for one that is not there), or a post.
+        const list = newsListOf(parts.slice(1));
+        if (list !== null) {
+            return list.redirect ? list : { "key": newsAddress(list.kind, list.number), "nav": "news", "file": "pages/news.html", "title": "News", "news": list, "section": null };
         }
         const post = NEWS.find((each) => each.slug === name);
         if (post && parts.length <= 3) {
@@ -200,7 +202,7 @@ async function render() {
             listLessons(page);
         }
         if (route.news || route.key === "home") {
-            listNews(page);
+            listNews(page, route.news ?? null);
         }
         if (route.key === "home") {
             current.cleanup = startArt(page);

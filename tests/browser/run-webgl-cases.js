@@ -15,8 +15,8 @@ async function main() {
     for (const configuration of CONFIGURATIONS) {
         const { backend } = configuration;
         const devices = await openDevices(configuration);
-        if (!devices) {
-            results.push({ "name": `${configuration.label}: its cases`, "ok": true, "skipped": `the "${backend}" backend is not available in this browser` });
+        if (devices.skipped) {
+            results.push({ "name": `${configuration.label}: its cases`, "ok": true, "skipped": devices.skipped });
             continue;
         }
         renderers[configuration.label] = probeContext(backend === "webgl2" ? 2 : 1).software ? "software" : "hardware";

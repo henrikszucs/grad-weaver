@@ -20,8 +20,8 @@ export namespace backend {
          * Which backend runs the resource. "auto" picks the fastest local backend that is
          * available: "cuda", "rocm" or "oneapi" if installed, then "webgpu", "webgl2", "webgl", "wasm", "js",
          * passing over WebGL where the browser's renderer is software (SwiftShader, llvmpipe), on
-         * which "wasm" is faster. (Where "directx", "vulkan" and "metal" come in that order is
-         * decided with their design.)
+         * which "wasm" is faster, and over a GPU that its probe refuses (`errors.DeviceRefusedError`).
+         * (Where "directx", "vulkan" and "metal" come in that order is decided with their design.)
          */
         backend: BackendName | "auto";
         /**
@@ -195,7 +195,13 @@ export namespace backend {
      */
     export function listDevices(backend: BackendName): Promise<DeviceInfo[]>;
 
-    /** Registers a compute resource and resolves to its id. */
+    /**
+     * Registers a compute resource and resolves to its id. On a GPU, a probe shader runs first and
+     * checks that the device calculates as its backend needs (float32 arithmetic to 24 bits,
+     * whole numbers up to 2^24, NaN and the infinities where the backend promises them); a device
+     * that falls short rejects with `errors.DeviceRefusedError`, which says what it got wrong, and
+     * "auto" goes on to the next backend.
+     */
     export function addResource(options: ResourceOptions): Promise<string>;
 
     /**

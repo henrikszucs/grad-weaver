@@ -16,7 +16,7 @@ import { memory } from "./core/memory.js";
 import { Tensor } from "./core/tensor/index.js";
 import { Dataset } from "./data/dataset.js";
 import { Codebook, DType, Float, Integer } from "./dtypes/index.js";
-import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } from "./errors.js";
+import { CompileError, DeviceRefusedError, GradWeaverError, OutOfMemoryError, ResourceLostError } from "./errors.js";
 import {
     Constant, GlorotNormal, GlorotUniform, HeNormal, HeUniform, Identity, Initializer, LecunNormal, LecunUniform, Ones, Orthogonal,
     RandomNormal, RandomUniform, TruncatedNormal, VarianceScaling, Zeros
@@ -79,7 +79,7 @@ export const optimizers = {
     "schedules": { LearningRateSchedule, ExponentialDecay, PiecewiseConstantDecay, PolynomialDecay, InverseTimeDecay, CosineDecay, CosineDecayRestarts }
 };
 export const model = { Model, create, load };
-export const errors = { GradWeaverError, CompileError, OutOfMemoryError, ResourceLostError };
+export const errors = { GradWeaverError, CompileError, OutOfMemoryError, ResourceLostError, DeviceRefusedError };
 export const compiler = { registerRewrite };
 export const precision = { planOf, apply, suggest };
 

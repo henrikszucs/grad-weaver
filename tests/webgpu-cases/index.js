@@ -13,6 +13,7 @@ import { cases as elementwise } from "./elementwise.js";
 import { cases as kernels } from "./kernels.js";
 import { cases as mathEdgeCases } from "./math-edge-cases.js";
 import { cases as pixels } from "./pixels.js";
+import { cases as probe } from "./probe.js";
 import { cases as stepEdgeCases } from "./step-edge-cases.js";
 import { cases as tensorDatasets } from "./tensor-datasets.js";
 import { cases as tensors } from "./tensors.js";
@@ -20,4 +21,4 @@ import { cases as training } from "./training.js";
 
 export { openDevices } from "./checks.js";
 
-export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...device, ...training, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases];
+export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...device, ...training, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...probe];

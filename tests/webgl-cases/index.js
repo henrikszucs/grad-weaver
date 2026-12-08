@@ -15,14 +15,16 @@ import { cases as math } from "./math.js";
 import { cases as mathEdgeCases } from "../webgpu-cases/math-edge-cases.js";
 import { cases as packed } from "./packed.js";
 import { cases as pixels } from "./pixels.js";
+import { cases as probe } from "./probe.js";
 import { cases as shared } from "./shared.js";
+import { unlessRefused } from "../webgpu-cases/checks.js";
 import { cases as stepEdgeCases } from "../webgpu-cases/step-edge-cases.js";
 import { cases as tensors } from "./tensors.js";
 import { cases as training } from "./training.js";
 
 // The step cases and the math edge cases (shared with the WebGPU cases) come before the groups that open contexts of their own (shared.js and after):
 // a browser keeps only a few contexts and loses the oldest, the one of these cases' devices.
-export const cases = [...kernels, ...composite, ...packed, ...dtypes, ...math, ...training, ...stepEdgeCases, ...mathEdgeCases, ...shared, ...tensors, ...pixels, ...edgeCases];
+export const cases = [...kernels, ...composite, ...packed, ...dtypes, ...math, ...training, ...stepEdgeCases, ...mathEdgeCases, ...shared, ...tensors, ...pixels, ...probe, ...edgeCases];
 
 // The backends the cases run on, by name.
 export const BACKENDS = { "webgl2": webgl2, "webgl": webgl };
@@ -35,23 +37,28 @@ export const CONFIGURATIONS = [
     { "label": "webgl bytes", "backend": "webgl", "options": { "texels": "bytes" } }
 ];
 
-// The devices of a configuration that a case runs on, or null where its backend is not available
-// here.
+// The devices of a configuration that a case runs on, or { skipped } where its backend is not
+// available here, or its device is refused (WebKit's WebGL 1, which calculates at half precision).
 export async function openDevices({ label, backend, options }) {
     const module = BACKENDS[backend];
     if (!(await module.isAvailable())) {
-        return null;
+        return { "skipped": `the "${backend}" backend is not available in this browser` };
     }
-    const device = await module.createDevice({ "resource": `test-${label}`, options });
-    const single = await module.createDevice({ "resource": `test-${label}-single`, "options": { ...options, "drawBuffers": 1 } });
-    return {
-        device,
-        single,
-        backend,
-        options,
-        close() {
+    return unlessRefused(async () => {
+        const device = await module.createDevice({ "resource": `test-${label}`, options });
+        const single = await module.createDevice({ "resource": `test-${label}-single`, "options": { ...options, "drawBuffers": 1 } }).catch((error) => {
             device.destroy();
-            single.destroy();
-        }
-    };
+            throw error;
+        });
+        return {
+            device,
+            single,
+            backend,
+            options,
+            close() {
+                device.destroy();
+                single.destroy();
+            }
+        };
+    });
 }
