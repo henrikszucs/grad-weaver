@@ -15,8 +15,8 @@
     <table class="stripes ops">
         <thead><tr><th>Optimizer</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>Adam</code></td><td>Adam (Kingma and Ba, 2015) keeps running averages of each weight's gradient and of its square, so each weight gets a step size of its own. Options: <code>learningRate</code>, <code>beta1</code> (0.9), <code>beta2</code> (0.999), <code>epsilon</code> (1e-7), <code>clipNorm</code>.</td></tr>
-            <tr><td><code>AdamW</code></td><td>Adam with weight decay, as in Keras (Loshchilov and Hutter, 2019): each step first shrinks every weight by <code>learningRate × weightDecay</code> of its value, separately from Adam's averages. Options: <code>weightDecay</code> (0.004 by default; 0 gives Adam's results), and Adam's.</td></tr>
+            <tr><td><code>Adam</code></td><td>Adam (Kingma and Ba, 2015) keeps running averages of each weight's gradient and of its square, so each weight gets a step size of its own. Options: <code>beta1</code> (0.9), <code>beta2</code> (0.999), <code>epsilon</code> (1e-7), <code>amsgrad</code> (false: AMSGrad, Reddi et al. 2018, divides by the largest average of squares so far, which it keeps), and <a class="link" href="#/docs/optimizers/options">those of every optimizer</a>. As published, and as PyTorch's: Keras's adds <code>epsilon</code> before it corrects the averages' start at zero, which makes it up to 32 times larger in the first steps and about the same after a few thousand.</td></tr>
+            <tr><td><code>AdamW</code></td><td>Adam with weight decay, as in Keras (Loshchilov and Hutter, 2019): <code>weightDecay</code> is 0.004 by default, where every other optimizer's is 0. With 0 it gives Adam's results.</td></tr>
         </tbody>
     </table>
 </div>
@@ -26,8 +26,38 @@
     <table class="stripes ops">
         <thead><tr><th>Option</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>learningRate</code></td><td>How far each step moves the weights: a number (0.001 by default), or a function of the step number (0 for the first) that gives each step's rate, a schedule.</td></tr>
+            <tr><td><code>learningRate</code></td><td>How far each step moves the weights: a number (0.001 by default), a <a class="link" href="#/docs/optimizers/schedules">schedule</a>, or a function of the step number (0 for the first) that gives each step's rate.</td></tr>
             <tr><td><code>clipNorm</code></td><td>A limit on the size of the gradients: when all of them together (the square root of the sum of their squares) exceed it, they are scaled down to it. Off by default. The sums use <a class="link" href="#/docs/ops/reductions/reducing">reduceSum</a>.</td></tr>
+            <tr><td><code>clipValue</code></td><td>A limit on each value of each gradient: one beyond ±<code>clipValue</code> becomes ±<code>clipValue</code>, in the gradient's dtype. Off by default. With <code>clipNorm</code> too, the values are clipped first.</td></tr>
+            <tr><td><code>weightDecay</code></td><td>Each step first shrinks every trained weight by <code>learningRate × weightDecay</code> of its value, separately from the gradient (decoupled, as Keras's <code>weight_decay</code>), then updates it. A weight kept in a narrower dtype decays its float32 master. 0 by default (<code>AdamW</code>: 0.004).</td></tr>
+            <tr><td><code>excludeFromWeightDecay</code></td><td>Parts of weight names: a weight whose name holds one is not decayed, as <code>["bias", "gamma", "beta"]</code> leaves out biases and normalizations. None by default.</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="schedules">Learning-rate schedules</h2>
+<p>
+    A schedule gives the learning rate of each step, from 0 for the first: pass one as
+    <code>learningRate</code>. They are Keras's, with its options in camelCase, and a saved
+    model keeps them with its optimizer, so a checkpoint resumes the schedule where it
+    stopped. A schedule of your own extends
+    <code>gw.optimizers.schedules.LearningRateSchedule</code> and implements
+    <code>rateAt(step)</code>; like a function, it is not saved.
+</p>
+<pre><code class="language-js">const learningRate = new gw.optimizers.schedules.CosineDecay({
+    "initialLearningRate": 0, "warmupTarget": 0.001, "warmupSteps": 500, "decaySteps": 10000
+});
+const optimizer = new gw.optimizers.AdamW({ learningRate, "excludeFromWeightDecay": ["bias"] });</code></pre>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Schedule</th><th>The rate of a step</th></tr></thead>
+        <tbody>
+            <tr><td><code>ExponentialDecay</code></td><td><code>initialLearningRate × decayRate</code> to the power of <code>step / decaySteps</code>, a whole number of periods with <code>staircase</code>.</td></tr>
+            <tr><td><code>InverseTimeDecay</code></td><td><code>initialLearningRate / (1 + decayRate × step / decaySteps)</code>, whole periods with <code>staircase</code>.</td></tr>
+            <tr><td><code>PiecewiseConstantDecay</code></td><td><code>values[0]</code> up to and including step <code>boundaries[0]</code>, <code>values[1]</code> up to <code>boundaries[1]</code>, and so on; the last value after the last boundary.</td></tr>
+            <tr><td><code>PolynomialDecay</code></td><td>From <code>initialLearningRate</code> to <code>endLearningRate</code> (0.0001) in <code>decaySteps</code> steps, along a <code>power</code> (1: a line), then <code>endLearningRate</code>; with <code>cycle</code>, again from the top over longer periods.</td></tr>
+            <tr><td><code>CosineDecay</code></td><td>Half a cosine from <code>initialLearningRate</code> down to <code>alpha</code> (0) of it in <code>decaySteps</code> steps. With <code>warmupTarget</code>, first a line up to it in <code>warmupSteps</code> steps, and the cosine starts from there.</td></tr>
+            <tr><td><code>CosineDecayRestarts</code></td><td>The cosine started again at the end of each period (SGDR), from <code>firstDecaySteps</code> long, each period <code>tMul</code> (2) times as long and its cosine <code>mMul</code> (1) times as high as the one before.</td></tr>
         </tbody>
     </table>
 </div>
@@ -37,6 +67,21 @@
     An optimizer of your own extends <code>gw.optimizers.Optimizer</code>. Its
     <code>apply(scope, ops, updates, learningRate)</code> writes one update with the op builder:
     an <code>ops.assign</code> for every variable, and state of its own from
-    <code>scope.addVariable</code>. More in
+    <code>scope.addVariable</code>. Or it writes only its rule, as the built-in ones do:
+    <code>this.updateEach(scope, ops, updates, learningRate, rule)</code> gives the rule each
+    gradient in the dtype to calculate in, and the state it asks for with
+    <code>slot(name)</code>, and does the rest: reading the weight (its master if it has one),
+    the weight decay, and assigning it back. It gets every option above.
+</p>
+<pre><code class="language-js">class Descent extends gw.optimizers.Optimizer {
+    apply(scope, ops, updates, learningRate) {
+        this.updateEach(scope, ops, updates, learningRate, ({ gradient, scalar }) => {
+            const change = ops.mul(gradient, scalar(learningRate));
+            return (weight) => ops.sub(weight, change);
+        });
+    }
+}</code></pre>
+<p>
+    More in
     <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/src/types/optimizers.d.ts">src/types/optimizers.d.ts</a>.
 </p>

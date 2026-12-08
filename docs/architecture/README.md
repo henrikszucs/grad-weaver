@@ -169,7 +169,12 @@ src/
         recurrent/         recurrent.js (Recurrent: the variables, unrolling the steps, masks), cells.js
                            (SimpleRNN, LSTM, GRU: one step each), bidirectional.js (Bidirectional)
     metrics/               metric.js (Metric), accuracy.js, regression.js
-    optimizers/            optimizer.js (Optimizer), adam.js, adamw.js, settings.js (saving built-in optimizers)
+    optimizers/            optimizer.js (Optimizer: clipping, weight decay, updateEach() around a rule), adam.js
+                           (Adam, AMSGrad), adamw.js, numbers.js (checking numeric options), settings.js
+                           (saving built-in optimizers)
+        schedules/         schedule.js (LearningRateSchedule), decay.js (ExponentialDecay, InverseTimeDecay),
+                           piecewise.js (PiecewiseConstantDecay, PolynomialDecay), cosine.js (CosineDecay,
+                           CosineDecayRestarts), settings.js (saving built-in schedules)
     data/                  dataset.js (Dataset), sample.js (a loaded sample's life), stack.js (batches),
                            cache.js (the samples kept, on a GPU and the host), memory-size.js ("32MB")
     losses/                index.js (Loss and the built-in losses), classes.js (class numbers as targets)

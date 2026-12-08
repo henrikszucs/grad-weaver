@@ -4,19 +4,25 @@
 
 import { Adam } from "./adam.js";
 import { AdamW } from "./adamw.js";
+import { LearningRateSchedule, scheduleFromSettings, scheduleSettings } from "./schedules/index.js";
 
 // The built-in optimizers, by the name a saved model gives them.
 const BUILT_IN = new Map([Adam, AdamW].map((type) => [type.typeName, type]));
 
+// Whether a learning rate can be saved: a number, or a built-in schedule.
+const savable = (rate) => typeof rate === "number" || (rate instanceof LearningRateSchedule && scheduleSettings(rate) !== null);
+
 /**
  * What a saved model records about its optimizer, so that loading creates it again: the type
- * name and options of a built-in optimizer, or null if it cannot be created from data: a class
- * of the user's own (even a subclass of a built-in one), or a learning rate given as a
- * function. A model loaded without an optimizer can then only train if it is given one.
+ * name and options of a built-in optimizer, its learning rate a number or the settings of a
+ * built-in schedule ({ "type": "cosineDecay", ... }); or null if it cannot be created from data:
+ * a class of the user's own (even a subclass of a built-in one), or a learning rate given as a
+ * function or a schedule of the user's own. A model loaded without an optimizer can then only
+ * train if it is given one.
  */
 export function optimizerSettings(optimizer) {
     const type = optimizer?.constructor;
-    if (!type || !Object.hasOwn(type, "typeName") || BUILT_IN.get(type.typeName) !== type || typeof optimizer.learningRate !== "number") {
+    if (!type || !Object.hasOwn(type, "typeName") || BUILT_IN.get(type.typeName) !== type || !savable(optimizer.learningRate)) {
         return null;
     }
     return { "type": type.typeName, ...optimizer.settings() };
@@ -34,5 +40,8 @@ export function optimizerFromSettings(settings) {
     }
     const options = { ...settings };
     delete options.type;
+    if (options.learningRate !== null && typeof options.learningRate === "object") {
+        options.learningRate = scheduleFromSettings(options.learningRate);
+    }
     return new type(options);
 }

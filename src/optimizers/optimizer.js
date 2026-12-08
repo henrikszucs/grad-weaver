@@ -1,77 +1,167 @@
 // Optimizer: the base class of all optimizers. An optimizer's update rule is written in ops, so
-// a whole training step (forward, loss, backward, update) is one graph.
+// a whole training step (forward, loss, backward, update) is one graph. The base holds what every
+// update shares: the learning rate (a number, a function or a schedule), clipping, decoupled
+// weight decay, the count of updates, and the shape of each variable's update (updateEach()), so
+// that a built-in optimizer writes only its rule.
 
+import { getDType } from "../core/dtype/index.js";
 import { requireClassOptions } from "../core/options.js";
+import { requireNumber } from "./numbers.js";
+import { LearningRateSchedule, scheduleSettings } from "./schedules/index.js";
 
-// An option that must be a finite number; `allowed` says which, for the message.
-export function requireNumber(name, value, fits, allowed) {
-    if (typeof value !== "number" || !Number.isFinite(value) || !fits(value)) {
-        throw new TypeError(`"${name}" must be ${allowed}.`);
-    }
-    return value;
+// 1 − base^t for a float64 scalar t of the graph (a count of updates, at least 1), in float64,
+// as 1 − exp(t · log(base)): these few scalars cost nothing, and 1 − base^t loses digits in
+// float32. 1 for a base of 0.
+export function oneMinusPower(ops, base, t) {
+    return base > 0 ? ops.sub(1, ops.exp(ops.mul(t, Math.log(base)))) : ops.constant(1, [], "float64");
 }
 
 export class Optimizer {
     static className = "Optimizer";
-    static options = ["learningRate", "clipNorm"];
+    static options = ["learningRate", "clipNorm", "clipValue", "weightDecay", "excludeFromWeightDecay"];
+    // The weight decay of an optimizer of this class when none is given (AdamW's is 0.004).
+    static defaultWeightDecay = 0;
 
     /**
      * @param options
-     * - learningRate: a number, or a function of the step number (starting at 0). Default 0.001.
-     *                 It is evaluated on the host and fed into the step.
+     * - learningRate: a number, a schedule (gw.optimizers.schedules), or a function of the step
+     *                 number (starting at 0). Default 0.001. It is evaluated on the host and fed
+     *                 into the step.
      * - clipNorm:     scale all gradients down when their combined norm exceeds this. Default: off.
+     * - clipValue:    clip each value of each gradient to [-clipValue, clipValue], before clipNorm.
+     *                 Default: off.
+     * - weightDecay:  decoupled weight decay: each step first takes w <- w - learningRate *
+     *                 weightDecay * w. Default 0 (AdamW: 0.004).
+     * - excludeFromWeightDecay: parts of variable names; a variable whose name holds one is not
+     *                 decayed. Default: none.
      */
     constructor(options = {}) {
         requireClassOptions(options, new.target, "Optimizer options", "optimizers");
-        const { learningRate = 0.001, clipNorm } = options;
-        if (typeof learningRate !== "function") {
-            requireNumber("learningRate", learningRate, (rate) => rate >= 0, "a non-negative number or a function of the step");
+        const { learningRate = 0.001, clipNorm, clipValue, weightDecay = new.target.defaultWeightDecay, excludeFromWeightDecay = [] } = options;
+        if (typeof learningRate !== "function" && !(learningRate instanceof LearningRateSchedule)) {
+            requireNumber("learningRate", learningRate, (rate) => rate >= 0, "a non-negative number, a schedule or a function of the step");
         }
-        if (clipNorm !== undefined) {
-            requireNumber("clipNorm", clipNorm, (norm) => norm > 0, "a positive number");
+        for (const [name, value] of [["clipNorm", clipNorm], ["clipValue", clipValue]]) {
+            if (value !== undefined) {
+                requireNumber(name, value, (bound) => bound > 0, "a positive number");
+            }
+        }
+        requireNumber("weightDecay", weightDecay, (decay) => decay >= 0, "a non-negative finite number");
+        if (!Array.isArray(excludeFromWeightDecay) || !excludeFromWeightDecay.every((part) => typeof part === "string" && part !== "")) {
+            throw new TypeError("\"excludeFromWeightDecay\" must be an array of non-empty strings, parts of variable names.");
         }
         this.learningRate = learningRate;
         this.clipNorm = clipNorm;
+        this.clipValue = clipValue;
+        this.weightDecay = weightDecay;
+        this.excludeFromWeightDecay = [...excludeFromWeightDecay];
     }
 
-    // The options this optimizer was created with, for saving (see optimizerSettings()).
+    // The options this optimizer was created with, for saving (see optimizerSettings()): those
+    // left at their defaults are left out, but the weight decay of a class whose default is not 0.
     // Subclasses add their own.
     settings() {
-        return { "learningRate": this.learningRate, ...(this.clipNorm === undefined ? {} : { "clipNorm": this.clipNorm }) };
+        const { learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay } = this;
+        return {
+            "learningRate": learningRate instanceof LearningRateSchedule ? scheduleSettings(learningRate) : learningRate,
+            ...(clipNorm === undefined ? {} : { clipNorm }),
+            ...(clipValue === undefined ? {} : { clipValue }),
+            ...(weightDecay === 0 && this.constructor.defaultWeightDecay === 0 ? {} : { weightDecay }),
+            ...(excludeFromWeightDecay.length === 0 ? {} : { "excludeFromWeightDecay": [...excludeFromWeightDecay] })
+        };
     }
 
     // The learning rate for a step (0 for the first one).
     learningRateAt(step) {
-        const rate = typeof this.learningRate === "function" ? this.learningRate(step) : this.learningRate;
+        const { learningRate } = this;
+        const rate = learningRate instanceof LearningRateSchedule ? learningRate.rateAt(step) : (typeof learningRate === "function" ? learningRate(step) : learningRate);
         if (typeof rate !== "number" || !(rate >= 0) || !Number.isFinite(rate)) {
             throw new RangeError(`The learning rate for step ${step} is ${rate}; it must be a non-negative number.`);
         }
         return rate;
     }
 
-    // Scales the gradients down together if their combined (global) norm exceeds clipNorm.
+    // Clips each value of each gradient to [-clipValue, clipValue], keeping its dtype; then
+    // scales the gradients down together if their combined (global) norm exceeds clipNorm.
     clip(ops, gradients) {
-        if (this.clipNorm === undefined || gradients.length === 0) {
-            return gradients;
+        const { clipValue, clipNorm } = this;
+        const clipped = clipValue === undefined ? gradients : gradients.map((gradient) => {
+            const within = ops.clip(gradient, -clipValue, clipValue);
+            return within.dtype === gradient.dtype ? within : ops.cast(within, gradient.dtype);
+        });
+        if (clipNorm === undefined || clipped.length === 0) {
+            return clipped;
         }
         let sum = null;
-        for (const gradient of gradients) {
+        for (const gradient of clipped) {
             const squares = ops.cast(ops.reduceSum(ops.mul(gradient, gradient)), "float32");
             sum = sum ? ops.add(sum, squares) : squares;
         }
         const norm = ops.sqrt(sum);
-        const scale = ops.select(ops.greater(norm, this.clipNorm), ops.div(this.clipNorm, norm), 1);
-        return gradients.map((gradient) => ops.mul(gradient, scale));
+        const scale = ops.select(ops.greater(norm, clipNorm), ops.div(clipNorm, norm), 1);
+        return clipped.map((gradient) => ops.mul(gradient, scale));
     }
 
     /**
      * Emits the ops of one update: an ops.assign() for every variable, and for the optimizer's
-     * own state. Subclasses implement this.
+     * own state. Subclasses implement this, the built-in ones with updateEach().
      * - graph, ops:   where to emit, and where to declare state variables
      * - updates:      [{ variable, gradient }] for every trained variable
      * - learningRate: a float64 scalar value of the graph; cast it to the dtype you calculate in
      */
     apply(graph, ops, updates, learningRate) {
         throw new Error("An optimizer must implement apply(graph, ops, updates, learningRate).");
+    }
+
+    // The number of updates so far, this one included, as a float64 scalar of the graph. It is
+    // counted in the variable "optimizer/step", so that a saved model resumes where it stopped.
+    updateCount(graph, ops) {
+        const step = graph.addVariable("optimizer/step", [], { "dtype": "int32", "trainable": false });
+        const count = ops.add(ops.read(step), 1);
+        ops.assign(step, count);
+        return ops.cast(count, "float64");
+    }
+
+    /**
+     * Emits each variable's update in the shape every built-in optimizer shares, around its rule.
+     * The update is calculated in `dtype`, the gradient's, but float32 at least: in a narrower
+     * float (float16) squared gradients underflow to zero. The rule updates the optimizer's state
+     * from the gradient; then the weight is read (for a variable with master weights its float32
+     * master, so that small updates add up instead of being rounded away), decayed (decayed()),
+     * changed by the rule and assigned in the dtype it is kept in.
+     *
+     * rule({ variable, gradient, dtype, slot, scalar }) emits the update of the state and returns
+     * (weight) => the new weight, both in `dtype`:
+     * - gradient:     the gradient in `dtype`
+     * - slot(name):   a variable of the state, "optimizer/<variable>/<name>", of the variable's
+     *                 shape, in `dtype`, starting at 0
+     * - scalar(value): a float64 scalar of the graph (the learning rate, a coefficient of the
+     *                 step) cast to `dtype`
+     */
+    updateEach(graph, ops, updates, learningRate, rule) {
+        for (const { variable, gradient } of updates) {
+            const dtype = getDType(gradient.dtype).bits < 32 ? "float32" : gradient.dtype;
+            const slot = (name) => graph.addVariable(`optimizer/${variable.name}/${name}`, variable.shape, { dtype, "trainable": false });
+            const scalar = (value) => ops.cast(value, dtype);
+            const g = gradient.dtype === dtype ? gradient : ops.cast(gradient, dtype);
+            const change = rule({ variable, "gradient": g, dtype, slot, scalar });
+            const current = ops.read(variable);
+            const weight = current.dtype === dtype ? current : ops.cast(current, dtype);
+            const updated = change(this.decayed(ops, variable, weight, learningRate));
+            ops.assign(variable, updated.dtype === current.dtype ? updated : ops.cast(updated, current.dtype));
+        }
+    }
+
+    // The weight that a rule's change applies to, decayed: w - learningRate * weightDecay * w,
+    // unless there is no decay or the variable's name holds a part of excludeFromWeightDecay.
+    // `weight` is in the dtype of the update; the factor is one scalar, calculated in float64 as
+    // the step's other coefficients are, and rounded once. Without a decay nothing is emitted.
+    decayed(ops, variable, weight, learningRate) {
+        if (this.weightDecay === 0 || this.excludeFromWeightDecay.some((part) => variable.name.includes(part))) {
+            return weight;
+        }
+        const share = ops.mul(learningRate, this.weightDecay);
+        const factor = share.dtype === weight.dtype ? share : ops.cast(share, weight.dtype);
+        return ops.sub(weight, ops.mul(weight, factor));
     }
 }

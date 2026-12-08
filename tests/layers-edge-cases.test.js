@@ -126,7 +126,7 @@ test("a NaN score is never a right answer", async () => {
 test("an optimizer's options are finite numbers", () => {
     const { Adam, AdamW } = gw.optimizers;
     for (const learningRate of ["0.1", Infinity, NaN, -1, null]) {
-        assert.throws(() => new Adam({ learningRate }), (error) => error instanceof TypeError && /"learningRate" must be a non-negative number or a function of the step/.test(error.message), String(learningRate));
+        assert.throws(() => new Adam({ learningRate }), (error) => error instanceof TypeError && /"learningRate" must be a non-negative number, a schedule or a function of the step/.test(error.message), String(learningRate));
     }
     for (const clipNorm of ["1", Infinity, 0, NaN, null]) {
         assert.throws(() => new Adam({ clipNorm }), /"clipNorm" must be a positive number/, String(clipNorm));
@@ -156,8 +156,9 @@ test("a built-in class refuses an option it does not have, and a class of the us
     refused(() => new layers.Input({ "shape": [2], "units": 2 }), /gw\.layers\.Input has no option "units"/);
     refused(() => new layers.Layer({ "units": 2 }), /gw\.layers\.Layer has no option "units"/);
     refused(() => new layers.BatchNormalization({ "momentun": 0.9 }), /gw\.layers\.BatchNormalization has no option "momentun"/);
-    refused(() => new optimizers.Adam({ "lr": 0.1 }), /gw\.optimizers\.Adam has no option "lr"\. Its options: beta1, beta2, epsilon, learningRate, clipNorm\./);
-    refused(() => new optimizers.AdamW({ "decay": 0.1 }), /gw\.optimizers\.AdamW has no option "decay"\. Its options: weightDecay, beta1, beta2, epsilon, learningRate, clipNorm\./);
+    refused(() => new optimizers.Adam({ "lr": 0.1 }), /gw\.optimizers\.Adam has no option "lr"\. Its options: beta1, beta2, epsilon, amsgrad, learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay\./);
+    refused(() => new optimizers.AdamW({ "decay": 0.1 }), /gw\.optimizers\.AdamW has no option "decay"\. Its options: beta1, beta2, epsilon, amsgrad, learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay\./);
+    refused(() => new optimizers.schedules.CosineDecay({ "initialLearningRate": 0.1, "decaySteps": 10, "warmup": 2 }), /gw\.optimizers\.schedules\.CosineDecay has no option "warmup"\. Its options: initialLearningRate, decaySteps, alpha, warmupTarget, warmupSteps\./);
     refused(() => optimizerFromSettings({ "type": "adam", "learningRate": 0.1, "momentum": 0.9 }), /gw\.optimizers\.Adam has no option "momentum"/);
     refused(() => new losses.MeanSquaredError({ "reduction": "sum" }), /gw\.losses\.MeanSquaredError has no option "reduction"\. Its options: name\./);
     refused(() => new losses.SparseSoftmaxCrossEntropy({ "ignoreClas": 0 }), /gw\.losses\.SparseSoftmaxCrossEntropy has no option "ignoreClas"\. Its options: ignoreClass, name\./);
@@ -172,7 +173,14 @@ test("a built-in class refuses an option it does not have, and a class of the us
     new layers.Conv2D({ "filters": 1, "kernelSize": 1, "strides": 1, "padding": "same", "activation": "relu", "kernelInitializer": new initializers.HeNormal(), "biasInitializer": new initializers.Zeros(), "useBias": true });
     new layers.AveragePooling2D({ "poolSize": [1, 2], "strides": 1, "padding": "same" });
     new layers.GlobalMaxPooling3D({ "keepDims": true });
-    new optimizers.AdamW({ "learningRate": 0.1, "clipNorm": 1, "beta1": 0.5, "beta2": 0.5, "epsilon": 1e-3, "weightDecay": 0 });
+    new optimizers.AdamW({ "learningRate": 0.1, "clipNorm": 1, "clipValue": 1, "beta1": 0.5, "beta2": 0.5, "epsilon": 1e-3, "amsgrad": true, "weightDecay": 0, "excludeFromWeightDecay": ["bias"] });
+    const { schedules } = optimizers;
+    new schedules.ExponentialDecay({ "initialLearningRate": 0.1, "decaySteps": 10, "decayRate": 0.5, "staircase": true });
+    new schedules.InverseTimeDecay({ "initialLearningRate": 0.1, "decaySteps": 10, "decayRate": 0.5, "staircase": true });
+    new schedules.PiecewiseConstantDecay({ "boundaries": [10], "values": [0.1, 0.01] });
+    new schedules.PolynomialDecay({ "initialLearningRate": 0.1, "decaySteps": 10, "endLearningRate": 0.01, "power": 2, "cycle": true });
+    new schedules.CosineDecay({ "initialLearningRate": 0.1, "decaySteps": 10, "alpha": 0.1, "warmupTarget": 0.2, "warmupSteps": 5 });
+    new schedules.CosineDecayRestarts({ "initialLearningRate": 0.1, "firstDecaySteps": 10, "tMul": 1.5, "mMul": 0.5, "alpha": 0.1 });
     new metrics.SparseCategoricalAccuracy({ "name": "right", "output": 0, "ignoreClass": 0 });
 
     // A class of the user's own has options of its own, also when it extends a built-in one.

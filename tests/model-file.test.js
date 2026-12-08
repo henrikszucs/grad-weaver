@@ -182,10 +182,12 @@ test("AdamW is saved as its settings, weight decay included, and created again f
     assert.equal(optimizerSettings(new Mine(options)), null);
 });
 
-test("an AdamW checkpoint resumes training exactly where it stopped, with its weight decay", async () => {
+test("an AdamW checkpoint resumes training exactly where it stopped, with its weight decay and its schedule", async () => {
     const dataset = makeDataset();
-    for (const schedule of [false, true]) {
-        const learningRate = schedule ? (step) => 0.02 / (1 + step / 10) : 0.01;
+    const { InverseTimeDecay } = gw.optimizers.schedules;
+    for (const kind of ["number", "function", "schedule"]) {
+        // The same rates as a function and as a schedule: the schedule is saved, the function not.
+        const learningRate = { "number": 0.01, "function": (step) => 0.02 / (1 + step / 10), "schedule": new InverseTimeDecay({ "initialLearningRate": 0.02, "decaySteps": 10, "decayRate": 1 }) }[kind];
         // float16 weights: the decay applies to their float32 masters, which the checkpoint holds.
         const whole = await makeModel({ "dtype": "float16", "optimizer": new gw.optimizers.AdamW({ learningRate, "weightDecay": 0.05 }) });
         let checkpoint = null;
@@ -202,13 +204,15 @@ test("an AdamW checkpoint resumes training exactly where it stopped, with its we
         const { header } = splitFile(checkpoint);
         assert.ok(header.variables.some((entry) => entry.role === "master" && entry.name === "narrow/weights"));
         let resumed;
-        if (schedule) {
+        if (kind === "function") {
             // A learning rate given as a function cannot be saved: the optimizer is given again.
             assert.equal(header.optimizer, null);
             resumed = await gw.model.load(checkpoint, { "optimizer": new gw.optimizers.AdamW({ learningRate, "weightDecay": 0.05 }) });
         } else {
-            // Loading creates the AdamW the file describes.
-            assert.deepEqual(header.optimizer, { "type": "adamw", "learningRate": 0.01, "beta1": 0.9, "beta2": 0.999, "epsilon": 1e-7, "weightDecay": 0.05 });
+            // Loading creates the AdamW the file describes, with its schedule, which continues
+            // from the step the checkpoint counted.
+            const rate = kind === "number" ? 0.01 : { "type": "inverseTimeDecay", "initialLearningRate": 0.02, "decaySteps": 10, "decayRate": 1, "staircase": false };
+            assert.deepEqual(header.optimizer, { "type": "adamw", "learningRate": rate, "beta1": 0.9, "beta2": 0.999, "epsilon": 1e-7, "weightDecay": 0.05 });
             resumed = await gw.model.load(checkpoint);
         }
         assert.deepEqual(await resumed.fit(dataset, { "epochs": 2 }), history.slice(2));

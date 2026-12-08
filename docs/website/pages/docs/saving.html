@@ -34,8 +34,9 @@ const model = await gw.model.load(createReadStream("model.gw"));
 // A browser
 const model = await gw.model.load((await fetch("models/model.gw")).body);</code></pre>
 <p>
-    The optimizer comes back too, unless it could not be saved: a class of your own, or a
-    <code>learningRate</code> given as a function. To train such a model, pass an
+    The optimizer comes back too, with its <a class="link" href="#/docs/optimizers/schedules">schedule</a>,
+    unless it could not be saved: a class of your own, or a <code>learningRate</code> given as a
+    function or a schedule of your own. To train such a model, pass an
     <code>"optimizer"</code> to <code>load()</code>. Without one, it can still predict and evaluate.
 </p>
 

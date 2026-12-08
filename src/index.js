@@ -33,7 +33,9 @@ import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR, S
 import { create, load, Model } from "./model/index.js";
 import { offerResources } from "./model/remote/peer.js";
 import { define } from "./ops/define.js";
-import { Adam, AdamW, Optimizer } from "./optimizers/index.js";
+import {
+    Adam, AdamW, CosineDecay, CosineDecayRestarts, ExponentialDecay, InverseTimeDecay, LearningRateSchedule, Optimizer, PiecewiseConstantDecay, PolynomialDecay
+} from "./optimizers/index.js";
 import { apply, planOf, suggest } from "./precision/index.js";
 import { VERSION } from "./version.js";
 
@@ -57,7 +59,10 @@ export const layers = {
 };
 export const losses = { Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy };
 export const metrics = { Metric, PSNR, CategoricalAccuracy, SparseCategoricalAccuracy, BinaryAccuracy, MeanAbsoluteError };
-export const optimizers = { Optimizer, Adam, AdamW };
+export const optimizers = {
+    Optimizer, Adam, AdamW,
+    "schedules": { LearningRateSchedule, ExponentialDecay, PiecewiseConstantDecay, PolynomialDecay, InverseTimeDecay, CosineDecay, CosineDecayRestarts }
+};
 export const model = { Model, create, load };
 export const errors = { GradWeaverError, CompileError, OutOfMemoryError, ResourceLostError };
 export const compiler = { registerRewrite };

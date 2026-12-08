@@ -1,5 +1,7 @@
-// The optimizers' arithmetic: Adam as published, AdamW's weight decay (also of the float32
-// master of a float16 weight), and AdamW without decay as Adam, checked against updates by hand.
+// The optimizers' arithmetic in models: Adam as published, AdamW's weight decay (also of the
+// float32 master of a float16 weight), AdamW without decay as Adam, and an optimizer of one's own
+// that writes only its rule, checked against updates by hand. Outside a model:
+// optimizer-rules.test.js.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -161,4 +163,32 @@ test("AdamW without weight decay trains exactly as Adam", async () => {
     assert.deepEqual(await train(new gw.optimizers.AdamW({ "learningRate": 0.05, "weightDecay": 0 })), adam);
     // The default decay changes the result.
     assert.notDeepEqual((await train(new gw.optimizers.AdamW({ "learningRate": 0.05 }))).prediction, adam.prediction);
+});
+
+test("an optimizer of one's own writes only its rule with updateEach(), and gets weight decay and schedules", async () => {
+    // Plain gradient descent: w <- w - learningRate * g.
+    class Descent extends gw.optimizers.Optimizer {
+        apply(graph, ops, updates, learningRate) {
+            this.updateEach(graph, ops, updates, learningRate, ({ gradient, scalar }) => {
+                const change = ops.mul(gradient, scalar(learningRate));
+                return (weight) => ops.sub(weight, change);
+            });
+        }
+    }
+    // The loss (w * 1 - 0)^2 has the gradient 2w: each step takes w <- w - rate * decay * w - rate * 2w.
+    const byHand = (steps, start, rateAt, decay) => {
+        let weight = start;
+        return Array.from({ "length": steps }, (_, step) => {
+            const rate = rateAt(step);
+            const gradient = 2 * weight;
+            weight = weight - rate * decay * weight - rate * gradient;
+            return weight;
+        });
+    };
+    const schedule = new gw.optimizers.schedules.ExponentialDecay({ "initialLearningRate": 0.1, "decaySteps": 1, "decayRate": 0.5 });
+    const expected = byHand(3, 0.5, (step) => 0.1 * 0.5 ** step, 0.2);
+    assertClose(await weightsAfter(3, "float64", 0.5, new Descent({ "learningRate": schedule, "weightDecay": 0.2 })), expected, 1e-12);
+    assertClose(await weightsAfter(3, "float32", 0.5, new Descent({ "learningRate": schedule, "weightDecay": 0.2 })), expected, 1e-6);
+    // A float16 weight is updated in its float32 master.
+    assertClose(await weightsAfter(3, "float16", 0.5, new Descent({ "learningRate": schedule, "weightDecay": 0.2 })), expected, 1e-3);
 });

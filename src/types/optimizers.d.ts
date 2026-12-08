@@ -1,18 +1,42 @@
 // The `optimizers` namespace: the base class of optimizers, which custom optimizers extend,
-// Adam, and AdamW.
+// Adam, AdamW, and the learning-rate schedules (`optimizers.schedules`).
 
 import { ops } from "./ops.js";
 
 export namespace optimizers {
+    /** A learning rate: a number, a schedule, or a function of the step number (0 for the first). */
+    export type LearningRate = number | schedules.LearningRateSchedule | ((step: number) => number);
+
     /**
      * A built-in optimizer refuses an option it does not have with a TypeError, and a number
      * that is not finite; a class of one's own takes any option.
      */
     export interface OptimizerOptions {
-        /** A number, or a function of the step number. Default: 0.001. */
-        learningRate?: number | ((step: number) => number);
-        /** Scale gradients down when their global norm exceeds this. Default: off. */
+        /**
+         * A number, a schedule (`optimizers.schedules`), or a function of the step number. A model
+         * file keeps a number or a built-in schedule, not a function nor a schedule of one's own
+         * (the optimizer is then given again when loading). Default: 0.001.
+         */
+        learningRate?: LearningRate;
+        /** Scale gradients down together when their global norm exceeds this. Default: off. */
         clipNorm?: number;
+        /**
+         * Clip each value of each gradient to [-clipValue, clipValue], in the gradient's dtype,
+         * before `clipNorm` if both are given. Default: off.
+         */
+        clipValue?: number;
+        /**
+         * Decoupled weight decay: in every step, each trained variable first loses this share of
+         * its value per unit of the learning rate (`w -= learningRate * weightDecay * w`, with the
+         * learning rate of that step), and then gets the optimizer's update. A variable with
+         * master weights decays its master. A non-negative number. Default: 0 (AdamW: 0.004).
+         */
+        weightDecay?: number;
+        /**
+         * Parts of variable names: a variable whose name holds one is not decayed
+         * (`["bias", "gamma", "beta"]` for biases and normalizations, say). Default: none.
+         */
+        excludeFromWeightDecay?: string[];
     }
 
     /** One trained variable and the gradient of the loss with respect to it. */
@@ -22,13 +46,41 @@ export namespace optimizers {
         gradient: ops.SymbolicTensor;
     }
 
+    /** What `updateEach()` gives a rule for one variable. */
+    export interface UpdateContext {
+        variable: ops.Variable;
+        /** The gradient, in `dtype`. */
+        gradient: ops.SymbolicTensor;
+        /** What the update is calculated in: the gradient's dtype, but "float32" at least. */
+        dtype: string;
+        /**
+         * A variable of the optimizer's state for this variable, "optimizer/<variable>/<name>",
+         * of its shape, in `dtype`, starting at 0. A checkpoint saves it.
+         */
+        slot(name: string): ops.Variable;
+        /** A "float64" scalar of the graph (the learning rate, a coefficient of the step) in `dtype`. */
+        scalar(value: ops.SymbolicTensor): ops.SymbolicTensor;
+    }
+
+    /**
+     * Emits the update of the optimizer's state for one variable, and returns the new weight
+     * from the weight, both in the context's `dtype`.
+     */
+    export type UpdateRule = (context: UpdateContext) => (weight: ops.SymbolicTensor) => ops.SymbolicTensor;
+
     export class Optimizer {
         constructor(options?: OptimizerOptions);
-        readonly learningRate: number | ((step: number) => number);
+        readonly learningRate: LearningRate;
         readonly clipNorm?: number;
+        readonly clipValue?: number;
+        readonly weightDecay: number;
+        readonly excludeFromWeightDecay: readonly string[];
         /** The learning rate for a step (0 for the first one). */
         learningRateAt(step: number): number;
-        /** Scales the gradients down together if their global norm exceeds `clipNorm`. */
+        /**
+         * Clips each value of the gradients to `clipValue`, then scales them down together if
+         * their global norm exceeds `clipNorm`.
+         */
         protected clip(ops: ops.OpBuilder, gradients: ops.SymbolicTensor[]): ops.SymbolicTensor[];
         /**
          * Custom optimizers: emit the ops of one update, with an `ops.assign` for every
@@ -36,6 +88,7 @@ export namespace optimizers {
          * `scope.addVariable`. `learningRate` is a "float64" scalar of the graph. Here
          * `ops.read(variable)` gives what is kept, the master of a variable with master
          * weights, and the assigned value must have that dtype (`variable.masterDType`).
+         * `updateEach()` does all of this around a rule, as the built-in optimizers do.
          */
         protected apply(
             scope: ops.VariableScope,
@@ -43,6 +96,36 @@ export namespace optimizers {
             updates: Update[],
             learningRate: ops.SymbolicTensor
         ): void;
+        /**
+         * The number of updates so far, this one included, as a "float64" scalar of the graph,
+         * counted in the variable "optimizer/step" (a checkpoint saves it). Call it once per
+         * update.
+         */
+        protected updateCount(scope: ops.VariableScope, ops: ops.OpBuilder): ops.SymbolicTensor;
+        /**
+         * Emits each variable's update around `rule`: the gradient in the dtype of the update
+         * (float32 at least), the rule's update of its state, then the weight read (the master
+         * of a variable with master weights), decayed (`decayed()`), changed by the rule and
+         * assigned in the dtype it is kept in.
+         */
+        protected updateEach(
+            scope: ops.VariableScope,
+            ops: ops.OpBuilder,
+            updates: Update[],
+            learningRate: ops.SymbolicTensor,
+            rule: UpdateRule
+        ): void;
+        /**
+         * The weight decayed by `weightDecay`, unless the variable is excluded; nothing is
+         * emitted without a decay. `updateEach()` calls it; an `apply()` of one's own that does
+         * not use `updateEach()` calls it to honour `weightDecay`.
+         */
+        protected decayed(
+            ops: ops.OpBuilder,
+            variable: ops.Variable,
+            weight: ops.SymbolicTensor,
+            learningRate: ops.SymbolicTensor
+        ): ops.SymbolicTensor;
     }
 
     export interface AdamOptions extends OptimizerOptions {
@@ -52,29 +135,140 @@ export namespace optimizers {
         beta2?: number;
         /** Default: 1e-7. */
         epsilon?: number;
-    }
-
-    export class Adam extends Optimizer {
-        constructor(options?: AdamOptions);
-    }
-
-    export interface AdamWOptions extends AdamOptions {
         /**
-         * Decoupled weight decay: in every step, each trained variable first loses this share
-         * of its value per unit of the learning rate (`w -= learningRate * weightDecay * w`,
-         * with the learning rate of that step), and then gets Adam's update. A variable with
-         * master weights decays its master. A non-negative number; 0 gives Adam's results.
-         * Default: 0.004.
+         * AMSGrad (Reddi et al. 2018): divide by the largest second average so far, kept in a
+         * variable of its own, instead of the average itself. Default: false.
          */
-        weightDecay?: number;
+        amsgrad?: boolean;
     }
 
     /**
-     * AdamW (Loshchilov & Hutter 2019), as in Keras: Adam with decoupled weight decay. The
-     * decay does not pass through Adam's averages, so it pulls every weight towards zero by the
-     * same share of its value, however large its gradients are.
+     * Adam (Kingma & Ba 2015), as published and as PyTorch's: Keras's adds ε before its bias
+     * correction, which makes it up to 1 / √(1 − β₂) larger in the first steps.
+     */
+    export class Adam extends Optimizer {
+        constructor(options?: AdamOptions);
+        readonly beta1: number;
+        readonly beta2: number;
+        readonly epsilon: number;
+        readonly amsgrad: boolean;
+    }
+
+    /** Adam's options; `weightDecay` defaults to 0.004. */
+    export type AdamWOptions = AdamOptions;
+
+    /**
+     * AdamW (Loshchilov & Hutter 2019), as in Keras: Adam with decoupled weight decay, 0.004 by
+     * default. The decay does not pass through Adam's averages, so it pulls every weight towards
+     * zero by the same share of its value, however large its gradients are.
      */
     export class AdamW extends Adam {
         constructor(options?: AdamWOptions);
+    }
+
+    /**
+     * Learning-rate schedules, Keras's, with its options in camelCase: an optimizer takes one as
+     * its `learningRate`, and a model file keeps a built-in one with its optimizer. Each gives
+     * the rate of a step, 0 for the first (as Keras's `iterations`), in doubles on the host, and
+     * refuses an option it does not have or out of range with a TypeError.
+     */
+    export namespace schedules {
+        /** The base class: a schedule of one's own implements `rateAt()`; a model file does not keep it. */
+        export class LearningRateSchedule {
+            constructor(options?: object);
+            /** The learning rate of a step (0 for the first), a non-negative number. */
+            rateAt(step: number): number;
+        }
+
+        export interface ExponentialDecayOptions {
+            initialLearningRate: number;
+            decaySteps: number;
+            decayRate: number;
+            /** Decay at the end of each period only. Default: false. */
+            staircase?: boolean;
+        }
+
+        /** initialLearningRate · decayRate^(step / decaySteps), the exponent whole with staircase. */
+        export class ExponentialDecay extends LearningRateSchedule {
+            constructor(options: ExponentialDecayOptions);
+        }
+
+        /** initialLearningRate / (1 + decayRate · step / decaySteps), the quotient whole with staircase. */
+        export class InverseTimeDecay extends LearningRateSchedule {
+            constructor(options: ExponentialDecayOptions);
+        }
+
+        export interface PiecewiseConstantDecayOptions {
+            /** Steps, in increasing order. */
+            boundaries: number[];
+            /** One more rate than there are boundaries. */
+            values: number[];
+        }
+
+        /**
+         * values[0] up to and including step boundaries[0], values[1] after it up to
+         * boundaries[1], and so on; the last value after the last boundary.
+         */
+        export class PiecewiseConstantDecay extends LearningRateSchedule {
+            constructor(options: PiecewiseConstantDecayOptions);
+        }
+
+        export interface PolynomialDecayOptions {
+            initialLearningRate: number;
+            decaySteps: number;
+            /** Default: 0.0001. */
+            endLearningRate?: number;
+            /** Default: 1, a line. */
+            power?: number;
+            /** Start again past decaySteps, over the first multiple of it the step does not pass. Default: false. */
+            cycle?: boolean;
+        }
+
+        /**
+         * (initial − end) · (1 − step / decaySteps)^power + end, then endLearningRate; or again
+         * from the top in longer periods, with cycle.
+         */
+        export class PolynomialDecay extends LearningRateSchedule {
+            constructor(options: PolynomialDecayOptions);
+        }
+
+        export interface CosineDecayOptions {
+            initialLearningRate: number;
+            decaySteps: number;
+            /** Where the cosine ends, as a share of the rate it starts from. Default: 0. */
+            alpha?: number;
+            /** With a warmup: the rate it rises to in a line, from initialLearningRate. Default: none. */
+            warmupTarget?: number;
+            /** The steps of the warmup. Default: 0. */
+            warmupSteps?: number;
+        }
+
+        /**
+         * Half a cosine from initialLearningRate (or after a warmup, from warmupTarget) down to
+         * alpha of it in decaySteps steps, then that.
+         */
+        export class CosineDecay extends LearningRateSchedule {
+            constructor(options: CosineDecayOptions);
+        }
+
+        export interface CosineDecayRestartsOptions {
+            initialLearningRate: number;
+            firstDecaySteps: number;
+            /** How much longer each period is than the one before, at least 1. Default: 2. */
+            tMul?: number;
+            /** How much lower each period's cosine is than the one before. Default: 1. */
+            mMul?: number;
+            /** Where each cosine ends, as a share of initialLearningRate. Default: 0. */
+            alpha?: number;
+        }
+
+        /**
+         * CosineDecay started again at the end of each period (SGDR, Loshchilov & Hutter 2017),
+         * the periods tMul times as long and the cosines mMul times as high as the ones before,
+         * all down to alpha · initialLearningRate.
+         */
+        export class CosineDecayRestarts extends LearningRateSchedule {
+            constructor(options: CosineDecayRestartsOptions);
+        }
     }
 }
