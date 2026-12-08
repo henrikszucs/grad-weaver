@@ -1,0 +1,257 @@
+<h1 class="h4">What machine learning is</h1>
+<p class="lead">
+    Most programs follow rules that someone wrote. Machine learning is a way to make a program find
+    its rule from examples instead. This lesson says what that means, what it is used for, and
+    names the parts that every later lesson uses.
+</p>
+
+<h2 class="h6" id="rules-or-examples">Rules, or examples</h2>
+<p>
+    A program written by hand applies rules that its author knew. To turn degrees Celsius into
+    degrees Fahrenheit, you write <var>F</var> = 1.8 · <var>C</var> + 32, and the program applies
+    that rule to every temperature it gets. The rule comes first; the data only passes through it.
+</p>
+<p>
+    For many tasks, nobody can write the rule down. Which digit is in a small picture of
+    handwriting? Is this email spam? Which word comes next in this sentence? People answer such
+    questions without effort, but cannot say how in rules a program could follow: each rule someone
+    writes misses cases nobody thought of, and the list of exceptions never ends.
+</p>
+<p>
+    Machine learning turns the task around. Instead of the rule, you give the computer
+    <strong>examples</strong>: inputs, each with the answer it should give. A training program then
+    searches for a rule that gives those answers. The rule it finds is called a
+    <strong>model</strong>. When the examples are many and varied enough, the model also gives good
+    answers for inputs that were not among them, and that is the point: a rule that only repeated
+    the examples would be of no use.
+</p>
+<figure class="figure">
+    <svg viewBox="0 0 520 230" role="img" aria-label="Two diagrams. Written by hand: rules and data go into a program, which gives answers. Machine learning: data and answers go into training, which gives a rule, the model.">
+        <defs>
+            <marker id="rules-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+                <path class="edge" d="M 1 1 L 9 5 L 1 9"/>
+            </marker>
+        </defs>
+        <text x="20.0" y="20.0">Written by hand</text>
+        <rect class="node" x="20.0" y="32.0" width="100.0" height="30.0" rx="6"/>
+        <text x="70.0" y="51.5" text-anchor="middle">rules</text>
+        <rect class="node" x="20.0" y="72.0" width="100.0" height="30.0" rx="6"/>
+        <text x="70.0" y="91.5" text-anchor="middle">data</text>
+        <rect class="node" x="190.0" y="42.0" width="120.0" height="50.0" rx="6"/>
+        <text x="250.0" y="71.5" text-anchor="middle">program</text>
+        <rect class="node-accent" x="380.0" y="52.0" width="120.0" height="30.0" rx="6"/>
+        <text x="440.0" y="71.5" text-anchor="middle">answers</text>
+        <line class="edge" x1="120.0" y1="47.0" x2="188.0" y2="60.0" marker-end="url(#rules-arrow)"/>
+        <line class="edge" x1="120.0" y1="87.0" x2="188.0" y2="74.0" marker-end="url(#rules-arrow)"/>
+        <line class="edge" x1="310.0" y1="67.0" x2="378.0" y2="67.0" marker-end="url(#rules-arrow)"/>
+        <text x="20.0" y="135.0">Machine learning</text>
+        <rect class="node" x="20.0" y="147.0" width="100.0" height="30.0" rx="6"/>
+        <text x="70.0" y="166.5" text-anchor="middle">data</text>
+        <rect class="node" x="20.0" y="187.0" width="100.0" height="30.0" rx="6"/>
+        <text x="70.0" y="206.5" text-anchor="middle">answers</text>
+        <rect class="node" x="190.0" y="157.0" width="120.0" height="50.0" rx="6"/>
+        <text x="250.0" y="186.5" text-anchor="middle">training</text>
+        <rect class="node-accent" x="380.0" y="167.0" width="120.0" height="30.0" rx="6"/>
+        <text x="440.0" y="186.5" text-anchor="middle">rule (a model)</text>
+        <line class="edge" x1="120.0" y1="162.0" x2="188.0" y2="175.0" marker-end="url(#rules-arrow)"/>
+        <line class="edge" x1="120.0" y1="202.0" x2="188.0" y2="189.0" marker-end="url(#rules-arrow)"/>
+        <line class="edge" x1="310.0" y1="182.0" x2="378.0" y2="182.0" marker-end="url(#rules-arrow)"/>
+    </svg>
+    <figcaption>A program written by hand turns data into answers with rules someone wrote. Machine learning starts from data and its answers, and finds the rule.</figcaption>
+</figure>
+<p>
+    Once found, the model is used as a hand-written program is: data goes in, answers come out. The
+    difference is where the rule came from, and that it is never more than an approximation: a
+    model learned from examples can be wrong where a rule written from knowledge would be right.
+</p>
+
+<h2 class="h6" id="tasks">Kinds of task</h2>
+<p>What the answer is decides the kind of task, and much of how a model is built for it:</p>
+<ul>
+    <li>
+        <strong>Regression</strong>: the answer is a number, or several. The rent of a flat from
+        its size and place; tomorrow's temperature from today's weather; degrees Fahrenheit from
+        degrees Celsius.
+    </li>
+    <li>
+        <strong>Classification</strong>: the answer is one of a fixed set of
+        <strong>classes</strong>. Which of the ten digits a picture shows; spam or not spam;
+        which kind of clothing is in a photo. A classifier usually gives a probability for each
+        class, not only its choice.
+    </li>
+    <li>
+        <strong>Generation</strong>: the answer is new data of the kind the model learned from. A
+        model that predicts the next word of a text writes a text when its answers are fed back to
+        it, word after word; another one turns random noise into a picture, step by step.
+    </li>
+</ul>
+<p>
+    Some tasks combine them: finding the cars in a photo means saying what each object is (a class)
+    and where it is (numbers for its box).
+</p>
+
+<h2 class="h6" id="supervised">Learning with answers, and without</h2>
+<p>
+    When each example comes with its answer, the learning is <strong>supervised</strong>: the
+    answers, also called <strong>targets</strong> or <strong>labels</strong>, tell the training
+    what is right. Most of these lessons are about supervised learning. Its cost is the answers
+    themselves: someone has to label every picture, every email, every measurement.
+</p>
+<p>
+    <strong>Unsupervised</strong> learning has the inputs alone, and looks for structure in them:
+    groups of customers who buy alike, or a shorter description of each picture from which it can
+    be drawn again. Between the two, <strong>self-supervised</strong> learning takes the answers
+    from the data itself: a model that learns to predict the next word of a text needs no labels,
+    since the next word is in the text already. The large language models are trained this way,
+    on a great deal of text.
+</p>
+
+<h2 class="h6" id="parts">The parts</h2>
+<p>
+    Every lesson uses the same few parts. Here they are in a sentence each;
+    <a class="link" href="#/learn/first-model">lesson 3</a> builds each of them in a working
+    program.
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <tbody>
+            <tr><td><strong>Data</strong></td><td>The examples, as numbers: each <strong>sample</strong> is an input and, in supervised learning, its target.</td></tr>
+            <tr><td><strong>Model</strong></td><td>A rule with numbers in it that can be changed, its <strong>parameters</strong>. You choose the form of the rule (a straight line, a network); training finds the parameters.</td></tr>
+            <tr><td><strong>Loss</strong></td><td>One number that says how wrong the model's answers are on some samples; 0 means no error.</td></tr>
+            <tr><td><strong>Training</strong></td><td>Changing the parameters, in many small steps, so that the loss falls.</td></tr>
+            <tr><td><strong>Prediction</strong></td><td>Using the trained model: an input goes in, its answer comes out.</td></tr>
+        </tbody>
+    </table>
+</div>
+<figure class="figure">
+    <svg viewBox="0 0 520 150" role="img" aria-label="A loop: an input goes into the model, which gives a prediction; the loss compares the prediction with the target; training changes the model's parameters to lower the loss.">
+        <defs>
+            <marker id="parts-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+                <path class="edge" d="M 1 1 L 9 5 L 1 9"/>
+            </marker>
+        </defs>
+        <rect class="node" x="10.0" y="40.0" width="80.0" height="30.0" rx="6"/>
+        <text x="50.0" y="59.5" text-anchor="middle">input</text>
+        <rect class="node-accent" x="130.0" y="30.0" width="110.0" height="50.0" rx="6"/>
+        <text x="185.0" y="52.0" text-anchor="middle">model</text>
+        <text class="on-accent label" x="185.0" y="69.0" text-anchor="middle">parameters</text>
+        <rect class="node" x="280.0" y="40.0" width="100.0" height="30.0" rx="6"/>
+        <text x="330.0" y="59.5" text-anchor="middle">prediction</text>
+        <rect class="node" x="420.0" y="40.0" width="90.0" height="30.0" rx="6"/>
+        <text x="465.0" y="59.5" text-anchor="middle">loss</text>
+        <rect class="node" x="420.0" y="110.0" width="90.0" height="30.0" rx="6"/>
+        <text x="465.0" y="129.5" text-anchor="middle">target</text>
+        <line class="edge" x1="90.0" y1="55.0" x2="128.0" y2="55.0" marker-end="url(#parts-arrow)"/>
+        <line class="edge" x1="240.0" y1="55.0" x2="278.0" y2="55.0" marker-end="url(#parts-arrow)"/>
+        <line class="edge" x1="380.0" y1="55.0" x2="418.0" y2="55.0" marker-end="url(#parts-arrow)"/>
+        <line class="edge" x1="465.0" y1="110.0" x2="465.0" y2="72.0" marker-end="url(#parts-arrow)"/>
+        <path class="edge" d="M 445.0 70.0 L 445.0 95.0 Q 445.0 100.0 440.0 100.0 L 190.0 100.0 Q 185.0 100.0 185.0 95.0 L 185.0 82.0" marker-end="url(#parts-arrow)"/>
+        <text class="label" x="315.0" y="118.0" text-anchor="middle">training changes the parameters</text>
+    </svg>
+    <figcaption>Training in one picture: the model answers, the loss measures the error against the target, and training changes the parameters to make the loss smaller. Then again, many times.</figcaption>
+</figure>
+
+<h2 class="h6" id="first-look">A first look</h2>
+<p>
+    Here is the Celsius example done the other way: the program is not told the rule, only seven
+    temperatures in both scales. Its model is a rule of the form <var>F</var> = <var>w</var> ·
+    <var>C</var> + <var>b</var>, with two parameters, <var>w</var> and <var>b</var>, that start
+    out wrong. Training changes them until the model's answers match the examples, and
+    then the program asks for two temperatures that are not among them.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// The examples: temperatures in degrees Celsius, and the same temperatures in Fahrenheit.
+const examples = [[-40, -40], [-10, 14], [0, 32], [8, 46.4], [15, 59], [22, 71.6], [38, 100.4]];
+
+// A model of one number in and one number out, with two parameters to learn.
+const input = new gw.layers.Input({ "shape": [1] });
+const output = new gw.layers.Dense({ "units": 1 }).connect(input);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.5 })
+});
+
+// The examples as a dataset: each one an input and its answer.
+const dataset = new gw.data.Dataset(async ([celsius, fahrenheit]) =&gt; ({
+    "x": new gw.data.Tensor(new Float32Array([celsius]), [1]),
+    "y": new gw.data.Tensor(new Float32Array([fahrenheit]), [1])
+}), { "batch": 7 });
+dataset.add(...examples);
+
+// Learn from the examples, then answer for temperatures that are not among them.
+await model.fit(dataset, { "epochs": 300 });
+using celsius = new gw.data.Tensor(new Float32Array([0, 1, 100, 37]), [4, 1]);
+using fahrenheit = await model.predict(celsius);
+const [atZero, atOne, boiling, body] = await fahrenheit.data();
+console.log(`100 °C is ${boiling.toFixed(1)} °F, 37 °C is ${body.toFixed(1)} °F`);
+console.log(`the rule it found: F = ${(atOne - atZero).toFixed(3)} · C + ${atZero.toFixed(3)}`);
+await model.dispose();</code></pre>
+<pre class="output"><code>100 °C is 212.0 °F, 37 °C is 98.6 °F
+the rule it found: F = 1.800 · C + 32.000</code></pre>
+<p>
+    It found the rule a person would write, 1.8 and 32, from the examples alone, and gives right
+    answers for temperatures it never saw. The words in the program (<code>Dense</code>,
+    <code>Dataset</code>, <code>fit</code>, an optimizer) are for later:
+    <a class="link" href="#/learn/first-model">lesson 3</a> goes through a program of the same
+    shape line by line. The next lesson comes first, since a model can only learn from numbers.
+</p>
+<p class="note">
+    <i>info</i>
+    <span>
+        For a rule that is known exactly, as this one is, a program written by hand is the better
+        choice: it is exact, and needs no training. The example is here because the right answer is
+        known, so you can see that the model found it.
+    </span>
+</p>
+
+<h2 class="h6" id="networks">Neural networks</h2>
+<p>
+    The model above is about the simplest there is: two parameters and a straight line. A
+    <strong>neural network</strong> is a model built from many small units, called
+    <strong>neurons</strong>, arranged in <strong>layers</strong>. Each neuron multiplies its
+    inputs by its own weights, adds them up, and passes the sum through a simple function; the
+    outputs of one layer are the inputs of the next. One neuron does very little, but a network of many,
+    with up to billions of parameters in the largest, can take on very complicated rules: reading handwriting, translating text, making pictures. Networks of many layers are
+    called <strong>deep</strong>, and learning with them <strong>deep learning</strong>. They learn
+    the same way as the line above, with more parameters; GradWeaver is a library for building and
+    training them, and <a class="link" href="#/learn/neural-networks">lesson 5</a> builds the
+    first one.
+</p>
+
+<h2 class="h6" id="when">Where it is used, and where it is not</h2>
+<p>
+    Machine learning is used where examples are plentiful and the rule is hard to write: reading
+    text and numbers from pictures, recognising speech, translating, recommending films and
+    products, spotting unusual payments, forecasting demand, finding patterns in medical images,
+    and writing text and drawing pictures on request.
+</p>
+<p>A rule written by hand is the better choice when:</p>
+<ul>
+    <li>the rule is known and exact: taxes, unit conversions, sorting, checking a password;</li>
+    <li>every answer must be right, or you must be able to say why an answer was given;</li>
+    <li>there are few examples, or they do not cover the cases that will come up.</li>
+</ul>
+<p>
+    A model also learns whatever is in its examples, mistakes and gaps included: one trained on
+    photos taken in daylight may fail at night, and one trained on past decisions repeats their
+    unfairness. Its answers are only as good as its data.
+</p>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>A program written by hand applies a rule someone knew; machine learning finds a rule, the model, from examples of inputs and answers.</li>
+        <li>Regression answers with numbers, classification with a class, generation with new data.</li>
+        <li>Supervised learning has an answer for every example; unsupervised learning has none, and self-supervised learning takes them from the data.</li>
+        <li>A model has parameters; training changes them to lower the loss; the trained model predicts.</li>
+        <li>A neural network is a model of many neurons in layers.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/data">Data as numbers</a>, how pictures, text and tables
+    become the numbers a model learns from. To try GradWeaver now, see
+    <a class="link" href="#/docs/getting-started">Getting started</a>.
+</p>

@@ -1,0 +1,329 @@
+<h1 class="h4">A first model: fitting a line</h1>
+<p class="lead">
+    The smallest model there is holds two numbers and draws a straight line. This lesson trains
+    one with GradWeaver on 100 points, and reads back what it learned.
+</p>
+
+<h2 class="h6" id="task">The task</h2>
+<p>
+    Say you measured something 100 times: a value <var>x</var> you control, and a value
+    <var>y</var> that depends on it. The points lie roughly along a line, but not exactly on it:
+    every measurement is off a little. You want a rule that gives <var>y</var> for an
+    <var>x</var> you have not measured.
+</p>
+<p>
+    Here the points are made up, from the rule <var>y</var> = 2<var>x</var> + 1 with some noise
+    added, so we know the answer. The model does not: it sees only the points, and has to find
+    the rule from them.
+</p>
+<figure class="figure">
+    <svg viewBox="0 0 500 300" role="img" aria-label="100 points along a rising line, and the line the model learned through them">
+        <line class="grid-line" x1="63.3" y1="20.0" x2="63.3" y2="280.0"/>
+        <line class="grid-line" x1="156.7" y1="20.0" x2="156.7" y2="280.0"/>
+        <line class="grid-line" x1="343.3" y1="20.0" x2="343.3" y2="280.0"/>
+        <line class="grid-line" x1="436.7" y1="20.0" x2="436.7" y2="280.0"/>
+        <line class="grid-line" x1="40.0" y1="232.1" x2="460.0" y2="232.1"/>
+        <line class="grid-line" x1="40.0" y1="122.6" x2="460.0" y2="122.6"/>
+        <line class="grid-line" x1="40.0" y1="67.9" x2="460.0" y2="67.9"/>
+        <line class="axis" x1="40.0" y1="177.4" x2="460.0" y2="177.4"/>
+        <line class="axis" x1="250.0" y1="20.0" x2="250.0" y2="280.0"/>
+        <circle class="dot" cx="297.4" cy="130.3" r="3"/>
+        <circle class="dot" cx="260.2" cy="136.1" r="3"/>
+        <circle class="dot" cx="424.9" cy="51.0" r="3"/>
+        <circle class="dot" cx="292.1" cy="121.7" r="3"/>
+        <circle class="dot" cx="222.3" cy="158.1" r="3"/>
+        <circle class="dot" cx="233.3" cy="160.0" r="3"/>
+        <circle class="dot" cx="115.2" cy="230.6" r="3"/>
+        <circle class="dot" cx="155.7" cy="211.0" r="3"/>
+        <circle class="dot" cx="245.9" cy="159.5" r="3"/>
+        <circle class="dot" cx="210.7" cy="168.7" r="3"/>
+        <circle class="dot" cx="170.1" cy="202.0" r="3"/>
+        <circle class="dot" cx="79.3" cy="251.3" r="3"/>
+        <circle class="dot" cx="283.7" cy="125.3" r="3"/>
+        <circle class="dot" cx="173.4" cy="199.7" r="3"/>
+        <circle class="dot" cx="309.0" cy="114.6" r="3"/>
+        <circle class="dot" cx="346.5" cy="98.5" r="3"/>
+        <circle class="dot" cx="332.5" cy="102.4" r="3"/>
+        <circle class="dot" cx="351.0" cy="82.7" r="3"/>
+        <circle class="dot" cx="152.7" cy="202.9" r="3"/>
+        <circle class="dot" cx="120.6" cy="228.8" r="3"/>
+        <circle class="dot" cx="217.6" cy="173.1" r="3"/>
+        <circle class="dot" cx="120.1" cy="222.5" r="3"/>
+        <circle class="dot" cx="278.5" cy="139.4" r="3"/>
+        <circle class="dot" cx="162.1" cy="208.9" r="3"/>
+        <circle class="dot" cx="295.6" cy="117.2" r="3"/>
+        <circle class="dot" cx="152.4" cy="199.2" r="3"/>
+        <circle class="dot" cx="331.5" cy="103.8" r="3"/>
+        <circle class="dot" cx="176.2" cy="190.4" r="3"/>
+        <circle class="dot" cx="419.0" cy="43.9" r="3"/>
+        <circle class="dot" cx="322.0" cy="100.9" r="3"/>
+        <circle class="dot" cx="374.9" cy="69.7" r="3"/>
+        <circle class="dot" cx="106.2" cy="241.9" r="3"/>
+        <circle class="dot" cx="387.6" cy="72.7" r="3"/>
+        <circle class="dot" cx="392.3" cy="66.4" r="3"/>
+        <circle class="dot" cx="412.7" cy="51.2" r="3"/>
+        <circle class="dot" cx="125.4" cy="220.2" r="3"/>
+        <circle class="dot" cx="417.6" cy="57.8" r="3"/>
+        <circle class="dot" cx="428.4" cy="50.9" r="3"/>
+        <circle class="dot" cx="208.3" cy="180.7" r="3"/>
+        <circle class="dot" cx="213.1" cy="174.5" r="3"/>
+        <circle class="dot" cx="308.8" cy="115.4" r="3"/>
+        <circle class="dot" cx="261.8" cy="150.1" r="3"/>
+        <circle class="dot" cx="365.0" cy="76.7" r="3"/>
+        <circle class="dot" cx="165.2" cy="205.3" r="3"/>
+        <circle class="dot" cx="176.5" cy="186.6" r="3"/>
+        <circle class="dot" cx="171.6" cy="201.8" r="3"/>
+        <circle class="dot" cx="307.7" cy="115.4" r="3"/>
+        <circle class="dot" cx="184.5" cy="194.6" r="3"/>
+        <circle class="dot" cx="116.1" cy="235.6" r="3"/>
+        <circle class="dot" cx="175.6" cy="190.7" r="3"/>
+        <circle class="dot" cx="306.5" cy="123.1" r="3"/>
+        <circle class="dot" cx="253.1" cy="147.8" r="3"/>
+        <circle class="dot" cx="142.4" cy="208.3" r="3"/>
+        <circle class="dot" cx="157.5" cy="196.2" r="3"/>
+        <circle class="dot" cx="419.5" cy="44.5" r="3"/>
+        <circle class="dot" cx="64.7" cy="263.9" r="3"/>
+        <circle class="dot" cx="73.9" cy="245.3" r="3"/>
+        <circle class="dot" cx="186.4" cy="183.7" r="3"/>
+        <circle class="dot" cx="386.4" cy="76.7" r="3"/>
+        <circle class="dot" cx="156.9" cy="198.5" r="3"/>
+        <circle class="dot" cx="360.2" cy="80.6" r="3"/>
+        <circle class="dot" cx="145.8" cy="217.8" r="3"/>
+        <circle class="dot" cx="119.0" cy="228.3" r="3"/>
+        <circle class="dot" cx="265.9" cy="144.2" r="3"/>
+        <circle class="dot" cx="393.6" cy="68.9" r="3"/>
+        <circle class="dot" cx="402.7" cy="54.5" r="3"/>
+        <circle class="dot" cx="299.6" cy="118.1" r="3"/>
+        <circle class="dot" cx="150.9" cy="210.0" r="3"/>
+        <circle class="dot" cx="178.1" cy="197.0" r="3"/>
+        <circle class="dot" cx="162.2" cy="194.4" r="3"/>
+        <circle class="dot" cx="424.1" cy="53.5" r="3"/>
+        <circle class="dot" cx="186.4" cy="194.2" r="3"/>
+        <circle class="dot" cx="77.0" cy="246.8" r="3"/>
+        <circle class="dot" cx="207.9" cy="178.9" r="3"/>
+        <circle class="dot" cx="118.7" cy="221.7" r="3"/>
+        <circle class="dot" cx="178.3" cy="185.6" r="3"/>
+        <circle class="dot" cx="259.7" cy="145.5" r="3"/>
+        <circle class="dot" cx="319.6" cy="111.7" r="3"/>
+        <circle class="dot" cx="154.9" cy="205.2" r="3"/>
+        <circle class="dot" cx="348.0" cy="87.7" r="3"/>
+        <circle class="dot" cx="82.2" cy="253.2" r="3"/>
+        <circle class="dot" cx="299.2" cy="118.8" r="3"/>
+        <circle class="dot" cx="74.5" cy="255.8" r="3"/>
+        <circle class="dot" cx="223.6" cy="159.4" r="3"/>
+        <circle class="dot" cx="305.6" cy="119.7" r="3"/>
+        <circle class="dot" cx="195.7" cy="180.2" r="3"/>
+        <circle class="dot" cx="68.4" cy="249.5" r="3"/>
+        <circle class="dot" cx="265.0" cy="140.1" r="3"/>
+        <circle class="dot" cx="303.2" cy="125.0" r="3"/>
+        <circle class="dot" cx="89.5" cy="238.9" r="3"/>
+        <circle class="dot" cx="116.2" cy="225.0" r="3"/>
+        <circle class="dot" cx="166.5" cy="196.6" r="3"/>
+        <circle class="dot" cx="173.0" cy="194.4" r="3"/>
+        <circle class="dot" cx="408.9" cy="63.9" r="3"/>
+        <circle class="dot" cx="104.5" cy="240.7" r="3"/>
+        <circle class="dot" cx="317.5" cy="117.9" r="3"/>
+        <circle class="dot" cx="260.5" cy="145.8" r="3"/>
+        <circle class="dot" cx="353.7" cy="93.1" r="3"/>
+        <circle class="dot" cx="94.5" cy="233.0" r="3"/>
+        <circle class="dot" cx="428.3" cy="53.4" r="3"/>
+        <line class="line" x1="44.7" y1="269.5" x2="455.3" y2="30.5"/>
+        <text class="label" x="460.0" y="193.4" text-anchor="end">x</text>
+        <text class="label" x="258.0" y="26.8">y</text>
+        <text class="label" x="63.3" y="193.4" text-anchor="middle">-2</text>
+        <text class="label" x="156.7" y="193.4" text-anchor="middle">-1</text>
+        <text class="label" x="343.3" y="193.4" text-anchor="middle">1</text>
+        <text class="label" x="436.7" y="193.4" text-anchor="middle">2</text>
+        <text class="label" x="244.0" y="236.1" text-anchor="end">-2</text>
+        <text class="label" x="244.0" y="126.6" text-anchor="end">2</text>
+        <text class="label" x="244.0" y="71.9" text-anchor="end">4</text>
+        <text x="460.0" y="121.6" text-anchor="end">y = 1.985x + 1.000</text>
+    </svg>
+    <figcaption>The 100 points of the program below, and the line the model learned through them.</figcaption>
+</figure>
+
+<h2 class="h6" id="model">The model: a weight and a bias</h2>
+<p>
+    A straight line is a rule with two numbers:
+</p>
+<p class="formula"><var>y</var> = <var>w</var> · <var>x</var> + <var>b</var></p>
+<p>
+    <var>w</var>, the <strong>weight</strong>, says how steep the line is: how much
+    <var>y</var> grows when <var>x</var> grows by 1. <var>b</var>, the <strong>bias</strong>,
+    says where the line crosses <var>x</var> = 0. Together they are the model's
+    <strong>parameters</strong>: the numbers it learns. The rule itself, multiply and add, never
+    changes.
+</p>
+<p>
+    In GradWeaver this model is one <code>Dense</code> layer with one unit. A <code>Dense</code>
+    layer multiplies each of its inputs by a weight and adds a bias: with one input and one output,
+    it is exactly <var>w</var> · <var>x</var> + <var>b</var>. Before training, <var>w</var> is a
+    small random number and <var>b</var> is 0, so the line is wrong.
+</p>
+
+<h2 class="h6" id="loss">Measuring how wrong: the loss</h2>
+<p>
+    To improve the line, the model needs a number that says how wrong it is. For each point, take
+    the difference between the model's answer and the measured <var>y</var>, the
+    <strong>error</strong>, and square it, so that a miss above and a miss below both count, and a
+    big miss counts more than two small ones. The mean of these squares over the points is the
+    <strong>mean squared error</strong>:
+</p>
+<p class="formula">loss = mean of (<var>w</var> · <var>x</var> + <var>b</var> − <var>y</var>)²</p>
+<p>
+    For example, with <var>w</var> = 1 and <var>b</var> = 0, the point (<var>x</var> = 2,
+    <var>y</var> = 5) gets the answer 2: an error of −3, which squares to 9. The perfect line
+    would have a loss of 0; with noisy points no line reaches 0, and the best one has the
+    smallest loss there is. <strong>Training means finding the <var>w</var> and <var>b</var>
+    with the smallest loss.</strong> The <a class="link" href="#/learn/learning">next lesson</a>
+    shows how that search works; here GradWeaver does it for us.
+</p>
+
+<h2 class="h6" id="program">The program</h2>
+<p>
+    Save this as <code>line.mjs</code> and run it with <code>node line.mjs</code> (after
+    <a class="link" href="#/docs/getting-started/install">installing GradWeaver</a>).
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed: the same seed gives the same numbers, so
+// every run makes the same data.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+// 1. The data: 100 points near the line y = 2x + 1, each moved up or down a little.
+const random = randomFrom(1);
+const points = [];
+for (let i = 0; i &lt; 100; i++) {
+    const x = random() * 4 - 2;
+    const noise = (random() - 0.5) * 0.6;
+    points.push([x, 2 * x + 1 + noise]);
+}
+
+// 2. The model: one number in, one number out, y = w·x + b.
+const input = new gw.layers.Input({ "shape": [1] });
+const output = new gw.layers.Dense({ "units": 1 }).connect(input);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.SGD({ "learningRate": 0.05 })
+});
+
+// 3. A dataset: each point becomes a sample, an input x and the answer y.
+const dataset = new gw.data.Dataset(async ([x, y]) =&gt; ({
+    "x": new gw.data.Tensor(new Float32Array([x]), [1]),
+    "y": new gw.data.Tensor(new Float32Array([y]), [1])
+}), { "batch": 10, "shuffle": true, "seed": 1 });
+for (const point of points) {
+    dataset.add(point);
+}
+
+// 4. Train: 20 passes over the points.
+await model.fit(dataset, {
+    "epochs": 20,
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            if (epoch % 5 === 0 || epoch === 19) {
+                console.log(`epoch ${epoch}: loss ${logs.losses.train[0].toFixed(4)}`);
+            }
+        }
+    }
+});
+
+// 5. Read w and b back: at x = 0 the model answers b, at x = 1 it answers w + b.
+using inputs = new gw.data.Tensor(new Float32Array([0, 1]), [2, 1]);
+using answers = await model.predict(inputs);
+const [atZero, atOne] = await answers.data();
+console.log(`w = ${(atOne - atZero).toFixed(3)}, b = ${atZero.toFixed(3)}`);
+await model.dispose();</code></pre>
+<pre class="output"><code>epoch 0: loss 5.5311
+epoch 5: loss 0.0360
+epoch 10: loss 0.0364
+epoch 15: loss 0.0358
+epoch 19: loss 0.0360
+w = 1.985, b = 1.000</code></pre>
+
+<h2 class="h6" id="what-happened">What happened</h2>
+<ol>
+    <li>
+        <strong>The data.</strong> <code>randomFrom(1)</code> makes random numbers that are the
+        same on every run. Each point gets an <var>x</var> from −2 to 2, and a <var>y</var> of
+        2<var>x</var> + 1 moved up or down by up to 0.3.
+    </li>
+    <li>
+        <strong>The model.</strong> An <code>Input</code> of one number, connected to a
+        <code>Dense</code> layer of one unit. <code>gw.model.create()</code> also takes the loss,
+        mean squared error, and the <em>optimizer</em>: the method that changes <var>w</var> and
+        <var>b</var> to lower the loss. <code>SGD</code> is the simplest one; its
+        <code>learningRate</code> says how big a change it makes at a time.
+    </li>
+    <li>
+        <strong>The dataset.</strong> A <code>Dataset</code> keeps a list of what each sample is
+        made from (here a point), and a function that turns one into a sample: tensors
+        <code>x</code>, the input, and <code>y</code>, the answer the model should give. It hands
+        the samples out in shuffled <em>batches</em> of 10.
+    </li>
+    <li>
+        <strong>Training.</strong> <code>fit()</code> goes over the dataset 20 times; each pass is
+        an <strong>epoch</strong>. After each batch it changes <var>w</var> and <var>b</var> a
+        little, in the direction that lowers the loss. The loss falls from 5.5 in the first epoch
+        to about 0.036, and stays there: that is the noise, which no line can remove. (Points moved
+        by up to 0.3 either way have a mean squared error of 0.03 around the true line.)
+    </li>
+    <li>
+        <strong>Reading the line back.</strong> <code>predict()</code> takes a batch of inputs,
+        here 0 and 1, so its shape is <code>[2, 1]</code>: 2 samples of 1 number. At
+        <var>x</var> = 0 the model answers <var>b</var>; at <var>x</var> = 1, <var>w</var> +
+        <var>b</var>. The model found <var>w</var> = 1.985 and <var>b</var> = 1.000, near the 2
+        and 1 that made the data, from the points alone.
+    </li>
+</ol>
+
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Set <code>learningRate</code> to 0.005: after 20 epochs the line is not there yet (<var>w</var> = 1.724). At 1, each step overshoots further than the last, and the loss grows to <code>Infinity</code>.</li>
+        <li>Make the noise ten times larger (<code>* 6</code>): the loss stays above 3, and <var>w</var> ends further from 2 (1.851).</li>
+        <li>Make 10 points instead of 100: an epoch is then one batch, so 20 epochs change the line only 20 times, and <var>w</var> reaches 1.280. With 200 epochs it reaches 1.978.</li>
+    </ul>
+</div>
+
+<h2 class="h6" id="words">The words</h2>
+<p>This lesson used most of the words the next ones build on:</p>
+<div class="scroll">
+    <table class="stripes">
+        <tbody>
+            <tr><td><strong>Model</strong></td><td>A rule with parameters: here <var>w</var> · <var>x</var> + <var>b</var>.</td></tr>
+            <tr><td><strong>Parameters, weights</strong></td><td>The numbers a model learns: <var>w</var> and <var>b</var>. "Weights" often means all of them, biases included.</td></tr>
+            <tr><td><strong>Sample</strong></td><td>One example: an input, and the answer for it (the <em>target</em> or <em>label</em>).</td></tr>
+            <tr><td><strong>Loss</strong></td><td>One number that says how wrong the model is on some samples; training makes it smaller.</td></tr>
+            <tr><td><strong>Optimizer</strong></td><td>The method that changes the parameters to lower the loss.</td></tr>
+            <tr><td><strong>Batch, epoch</strong></td><td>The samples used for one change, and one pass over all of them.</td></tr>
+            <tr><td><strong>Prediction</strong></td><td>The model's answer for an input, after training.</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>A model is a rule with parameters; a straight line has two, a weight and a bias.</li>
+        <li>The loss measures how wrong the parameters are; mean squared error averages the squared misses.</li>
+        <li>Training changes the parameters, a batch at a time, until the loss is as small as it gets.</li>
+        <li>The model found the rule that made the data, close enough, from noisy examples alone.</li>
+    </ul>
+</div>
+
+<p>
+    Next: <a class="link" href="#/learn/learning">How a model learns</a>, what <code>fit()</code>
+    did to <var>w</var> and <var>b</var>, written out by hand. In the documentation:
+    <a class="link" href="#/docs/models">Models and training</a> and
+    <a class="link" href="#/docs/data">Tensors and datasets</a>.
+</p>

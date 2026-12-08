@@ -1,0 +1,492 @@
+<h1 class="h4">Data as numbers</h1>
+<p class="lead">
+    A model computes with numbers and nothing else, so everything it learns from has to become
+    numbers first: tables, pictures, text, categories. This lesson shows how, in the form a model
+    takes them, the tensor, and why data is split before training.
+</p>
+
+<h2 class="h6" id="numbers">Samples, features and targets</h2>
+<p>
+    The examples a model learns from are its <strong>samples</strong>. Each sample has an input
+    and, in supervised learning, the answer for it, its <strong>target</strong> (for a class, also
+    called its <strong>label</strong>). The input is described by <strong>features</strong>:
+    numbers that each say one thing about the sample. A flat might have three: its area in square
+    metres, its number of rooms and its floor; the target is its rent.
+</p>
+<p>
+    Written as a table, each sample is a row and each feature a column. The features of all rows
+    form the inputs, called <var>x</var>, and the targets form <var>y</var>:
+</p>
+<figure class="figure">
+    <svg viewBox="0 0 500 190" role="img" aria-label="A table of three flats with the columns area, rooms, floor and rent. The first three columns are the features x, of shape 3 by 3; the rent column is the target y, of shape 3.">
+        <text class="label" x="95.0" y="30.0" text-anchor="middle">area</text>
+        <text class="label" x="165.0" y="30.0" text-anchor="middle">rooms</text>
+        <text class="label" x="235.0" y="30.0" text-anchor="middle">floor</text>
+        <text class="label" x="335.0" y="30.0" text-anchor="middle">rent</text>
+        <text class="label" x="52.0" y="58.5" text-anchor="end">flat 1</text>
+        <text class="label" x="52.0" y="86.5" text-anchor="end">flat 2</text>
+        <text class="label" x="52.0" y="114.5" text-anchor="end">flat 3</text>
+        <rect class="node" x="60.0" y="40.0" width="70.0" height="28.0"/>
+        <text x="95.0" y="58.5" text-anchor="middle">52</text>
+        <rect class="node" x="130.0" y="40.0" width="70.0" height="28.0"/>
+        <text x="165.0" y="58.5" text-anchor="middle">2</text>
+        <rect class="node" x="200.0" y="40.0" width="70.0" height="28.0"/>
+        <text x="235.0" y="58.5" text-anchor="middle">3</text>
+        <rect class="node" x="60.0" y="68.0" width="70.0" height="28.0"/>
+        <text x="95.0" y="86.5" text-anchor="middle">78</text>
+        <rect class="node" x="130.0" y="68.0" width="70.0" height="28.0"/>
+        <text x="165.0" y="86.5" text-anchor="middle">3</text>
+        <rect class="node" x="200.0" y="68.0" width="70.0" height="28.0"/>
+        <text x="235.0" y="86.5" text-anchor="middle">1</text>
+        <rect class="node" x="60.0" y="96.0" width="70.0" height="28.0"/>
+        <text x="95.0" y="114.5" text-anchor="middle">35</text>
+        <rect class="node" x="130.0" y="96.0" width="70.0" height="28.0"/>
+        <text x="165.0" y="114.5" text-anchor="middle">1</text>
+        <rect class="node" x="200.0" y="96.0" width="70.0" height="28.0"/>
+        <text x="235.0" y="114.5" text-anchor="middle">5</text>
+        <rect class="node-accent" x="300.0" y="40.0" width="70.0" height="28.0"/>
+        <text x="335.0" y="58.5" text-anchor="middle">730</text>
+        <rect class="node-accent" x="300.0" y="68.0" width="70.0" height="28.0"/>
+        <text x="335.0" y="86.5" text-anchor="middle">1010</text>
+        <rect class="node-accent" x="300.0" y="96.0" width="70.0" height="28.0"/>
+        <text x="335.0" y="114.5" text-anchor="middle">570</text>
+        <line class="axis" x1="60.0" y1="136.0" x2="270.0" y2="136.0"/>
+        <line class="axis" x1="60.0" y1="131.0" x2="60.0" y2="136.0"/>
+        <line class="axis" x1="270.0" y1="131.0" x2="270.0" y2="136.0"/>
+        <text x="165.0" y="156.0" text-anchor="middle">features x</text>
+        <text class="label" x="165.0" y="174.0" text-anchor="middle">shape [3, 3]</text>
+        <line class="axis" x1="300.0" y1="136.0" x2="370.0" y2="136.0"/>
+        <line class="axis" x1="300.0" y1="131.0" x2="300.0" y2="136.0"/>
+        <line class="axis" x1="370.0" y1="131.0" x2="370.0" y2="136.0"/>
+        <text x="335.0" y="156.0" text-anchor="middle">target y</text>
+        <text class="label" x="335.0" y="174.0" text-anchor="middle">shape [3]</text>
+        <line class="axis" x1="380.0" y1="40.0" x2="385.0" y2="40.0"/>
+        <line class="axis" x1="385.0" y1="40.0" x2="385.0" y2="68.0"/>
+        <line class="axis" x1="380.0" y1="68.0" x2="385.0" y2="68.0"/>
+        <text class="label" x="393.0" y="58.5">one sample</text>
+    </svg>
+    <figcaption>Three flats as a table: the first three columns are the features, the last is the target. Each row is one sample.</figcaption>
+</figure>
+<p>
+    Which features to use is a choice, and an important one: a model can only learn from what its
+    features say. Rent depends on the neighbourhood too; without a feature for it, no model can
+    learn that part.
+</p>
+
+<h2 class="h6" id="tensors">Tensors: shape and dtype</h2>
+<p>
+    The numbers go into a model as <strong>tensors</strong>. A tensor is a block of numbers
+    arranged along any number of <strong>axes</strong> (also called dimensions). Its
+    <strong>shape</strong> lists how long each axis is: the table above is a tensor of shape
+    <code>[3, 3]</code>, three rows of three numbers. The number of axes is the tensor's
+    <strong>rank</strong>:
+</p>
+<figure class="figure">
+    <svg viewBox="0 0 520 175" role="img" aria-label="Tensors of rank 0 to 3: a single number of shape [], a row of 4 of shape [4], a grid of 3 by 4 of shape [3, 4], and two such grids of shape [2, 3, 4]">
+        <text x="55.0" y="135.0" text-anchor="middle">rank 0</text>
+        <text class="label" x="55.0" y="153.0" text-anchor="middle">shape []</text>
+        <text x="153.0" y="135.0" text-anchor="middle">rank 1</text>
+        <text class="label" x="153.0" y="153.0" text-anchor="middle">shape [4]</text>
+        <text x="278.0" y="135.0" text-anchor="middle">rank 2</text>
+        <text class="label" x="278.0" y="153.0" text-anchor="middle">shape [3, 4]</text>
+        <text x="418.0" y="135.0" text-anchor="middle">rank 3</text>
+        <text class="label" x="418.0" y="153.0" text-anchor="middle">shape [2, 3, 4]</text>
+        <rect class="node" x="46.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node" x="117.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node" x="135.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node" x="153.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node" x="171.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node" x="242.0" y="48.0" width="18.0" height="18.0"/>
+        <rect class="node" x="260.0" y="48.0" width="18.0" height="18.0"/>
+        <rect class="node" x="278.0" y="48.0" width="18.0" height="18.0"/>
+        <rect class="node" x="296.0" y="48.0" width="18.0" height="18.0"/>
+        <rect class="node" x="242.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node" x="260.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node" x="278.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node" x="296.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node" x="242.0" y="84.0" width="18.0" height="18.0"/>
+        <rect class="node" x="260.0" y="84.0" width="18.0" height="18.0"/>
+        <rect class="node" x="278.0" y="84.0" width="18.0" height="18.0"/>
+        <rect class="node" x="296.0" y="84.0" width="18.0" height="18.0"/>
+        <rect class="node" x="391.0" y="36.0" width="18.0" height="18.0"/>
+        <rect class="node" x="409.0" y="36.0" width="18.0" height="18.0"/>
+        <rect class="node" x="427.0" y="36.0" width="18.0" height="18.0"/>
+        <rect class="node" x="445.0" y="36.0" width="18.0" height="18.0"/>
+        <rect class="node" x="445.0" y="54.0" width="18.0" height="18.0"/>
+        <rect class="node" x="445.0" y="72.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="379.0" y="48.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="397.0" y="48.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="415.0" y="48.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="433.0" y="48.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="379.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="397.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="415.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="433.0" y="66.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="379.0" y="84.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="397.0" y="84.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="415.0" y="84.0" width="18.0" height="18.0"/>
+        <rect class="node-accent" x="433.0" y="84.0" width="18.0" height="18.0"/>
+    </svg>
+    <figcaption>A single number, a vector, a matrix, and two matrices stacked: tensors of rank 0, 1, 2 and 3. The shape has one length per axis.</figcaption>
+</figure>
+<p>
+    A tensor keeps its values in one long list, the first row first, and the shape says how to
+    read them. In GradWeaver you give both, the values and then the shape; the table's features
+    are:
+</p>
+<pre><code class="language-js">new gw.data.Tensor([52, 2, 3, 78, 3, 1, 35, 1, 5], [3, 3])</code></pre>
+<p>
+    The number of values must be the product of the lengths, here 3 · 3 = 9.
+</p>
+<p>
+    Every value of a tensor has the same number type, its <strong>dtype</strong>. The common ones:
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>dtype</th><th>Holds</th><th>Used for</th></tr></thead>
+        <tbody>
+            <tr><td><code>float32</code></td><td>Numbers with a fraction, about 7 digits exact</td><td>Almost everything a model computes: features, weights, outputs</td></tr>
+            <tr><td><code>int32</code></td><td>Whole numbers</td><td>Class numbers, token ids</td></tr>
+            <tr><td><code>uint8</code></td><td>Whole numbers from 0 to 255</td><td>The pixels of pictures</td></tr>
+            <tr><td><code>bool</code></td><td>0 or 1</td><td>Masks: which values count</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    GradWeaver takes the dtype from a typed array (a <code>Uint8Array</code> gives
+    <code>uint8</code>, an <code>Int32Array</code> gives <code>int32</code>), makes a plain array
+    <code>float32</code>, and takes a <code>dtype</code> option for anything else. It has narrower
+    dtypes too, which make a trained model smaller; the
+    <a class="link" href="#/docs/data/tensors">Tensors and datasets</a> page lists them.
+</p>
+
+<h2 class="h6" id="batch">The batch dimension</h2>
+<p>
+    A model works on many samples at once. Their tensors are stacked along a new first axis, the
+    <strong>batch dimension</strong>: one flat is <code>[3]</code>, three numbers; a batch of 32
+    flats is <code>[32, 3]</code>. The table above, <code>[3, 3]</code>, is a batch of three. A
+    batch of ten grey pictures of 28 × 28 pixels is <code>[10, 28, 28, 1]</code>.
+</p>
+<p>
+    In GradWeaver, a sample is described without the batch dimension: a model's input says the
+    shape of one sample, and a dataset's loader makes one sample at a time. The dataset stacks
+    samples into batches for training, and <code>predict()</code> takes its inputs as a batch,
+    even a batch of one. Where a layer's option names an axis, the batch dimension counts as
+    axis 0.
+</p>
+
+<h2 class="h6" id="kinds">Pictures, text and categories</h2>
+<h3 class="h6 small">Pictures</h3>
+<p>
+    A picture is a grid of pixels, and each pixel has one number per <strong>channel</strong>: one
+    for grey pictures, three (red, green, blue) for colour. A picture is then a tensor of shape
+    <code>[height, width, channels]</code>: <code>[28, 28, 1]</code> for a small grey digit,
+    <code>[224, 224, 3]</code> for a colour photo. Each value is a brightness from 0 to 255, so
+    pictures are often stored as <code>uint8</code>, and divided by 255 before the model sees them.
+</p>
+<figure class="figure">
+    <svg viewBox="0 0 480 215" role="img" aria-label="A picture of 5 by 5 pixels showing a 7, and the same picture as 25 numbers from 0 to 255">
+        <defs>
+            <marker id="picture-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+                <path class="edge" d="M 1 1 L 9 5 L 1 9"/>
+            </marker>
+        </defs>
+        <rect class="node" x="40.0" y="20.0" width="30" height="30"/>
+        <rect class="node-accent" x="70.0" y="20.0" width="30" height="30"/>
+        <rect class="node-accent" x="100.0" y="20.0" width="30" height="30"/>
+        <rect class="node-accent" x="130.0" y="20.0" width="30" height="30"/>
+        <rect class="node" x="160.0" y="20.0" width="30" height="30"/>
+        <rect class="node" x="40.0" y="50.0" width="30" height="30"/>
+        <rect class="node" x="70.0" y="50.0" width="30" height="30"/>
+        <rect class="node" x="100.0" y="50.0" width="30" height="30"/>
+        <rect class="node-accent" x="130.0" y="50.0" width="30" height="30"/>
+        <rect class="node" x="160.0" y="50.0" width="30" height="30"/>
+        <rect class="node" x="40.0" y="80.0" width="30" height="30"/>
+        <rect class="node" x="70.0" y="80.0" width="30" height="30"/>
+        <rect class="node-accent" x="100.0" y="80.0" width="30" height="30"/>
+        <rect class="node-accent" x="130.0" y="80.0" width="30" height="30"/>
+        <rect class="node" x="160.0" y="80.0" width="30" height="30"/>
+        <rect class="node" x="40.0" y="110.0" width="30" height="30"/>
+        <rect class="node" x="70.0" y="110.0" width="30" height="30"/>
+        <rect class="node-accent" x="100.0" y="110.0" width="30" height="30"/>
+        <rect class="node" x="130.0" y="110.0" width="30" height="30"/>
+        <rect class="node" x="160.0" y="110.0" width="30" height="30"/>
+        <rect class="node" x="40.0" y="140.0" width="30" height="30"/>
+        <rect class="node-accent" x="70.0" y="140.0" width="30" height="30"/>
+        <rect class="node-accent" x="100.0" y="140.0" width="30" height="30"/>
+        <rect class="node" x="130.0" y="140.0" width="30" height="30"/>
+        <rect class="node" x="160.0" y="140.0" width="30" height="30"/>
+        <rect class="node" x="290.0" y="20.0" width="30" height="30"/>
+        <text class="label" x="305.0" y="39.0" text-anchor="middle">0</text>
+        <rect class="node-accent" x="320.0" y="20.0" width="30" height="30"/>
+        <text class="label on-accent" x="335.0" y="39.0" text-anchor="middle">200</text>
+        <rect class="node-accent" x="350.0" y="20.0" width="30" height="30"/>
+        <text class="label on-accent" x="365.0" y="39.0" text-anchor="middle">255</text>
+        <rect class="node-accent" x="380.0" y="20.0" width="30" height="30"/>
+        <text class="label on-accent" x="395.0" y="39.0" text-anchor="middle">255</text>
+        <rect class="node" x="410.0" y="20.0" width="30" height="30"/>
+        <text class="label" x="425.0" y="39.0" text-anchor="middle">120</text>
+        <rect class="node" x="290.0" y="50.0" width="30" height="30"/>
+        <text class="label" x="305.0" y="69.0" text-anchor="middle">0</text>
+        <rect class="node" x="320.0" y="50.0" width="30" height="30"/>
+        <text class="label" x="335.0" y="69.0" text-anchor="middle">0</text>
+        <rect class="node" x="350.0" y="50.0" width="30" height="30"/>
+        <text class="label" x="365.0" y="69.0" text-anchor="middle">0</text>
+        <rect class="node-accent" x="380.0" y="50.0" width="30" height="30"/>
+        <text class="label on-accent" x="395.0" y="69.0" text-anchor="middle">230</text>
+        <rect class="node" x="410.0" y="50.0" width="30" height="30"/>
+        <text class="label" x="425.0" y="69.0" text-anchor="middle">40</text>
+        <rect class="node" x="290.0" y="80.0" width="30" height="30"/>
+        <text class="label" x="305.0" y="99.0" text-anchor="middle">0</text>
+        <rect class="node" x="320.0" y="80.0" width="30" height="30"/>
+        <text class="label" x="335.0" y="99.0" text-anchor="middle">0</text>
+        <rect class="node-accent" x="350.0" y="80.0" width="30" height="30"/>
+        <text class="label on-accent" x="365.0" y="99.0" text-anchor="middle">160</text>
+        <rect class="node-accent" x="380.0" y="80.0" width="30" height="30"/>
+        <text class="label on-accent" x="395.0" y="99.0" text-anchor="middle">180</text>
+        <rect class="node" x="410.0" y="80.0" width="30" height="30"/>
+        <text class="label" x="425.0" y="99.0" text-anchor="middle">0</text>
+        <rect class="node" x="290.0" y="110.0" width="30" height="30"/>
+        <text class="label" x="305.0" y="129.0" text-anchor="middle">0</text>
+        <rect class="node" x="320.0" y="110.0" width="30" height="30"/>
+        <text class="label" x="335.0" y="129.0" text-anchor="middle">60</text>
+        <rect class="node-accent" x="350.0" y="110.0" width="30" height="30"/>
+        <text class="label on-accent" x="365.0" y="129.0" text-anchor="middle">250</text>
+        <rect class="node" x="380.0" y="110.0" width="30" height="30"/>
+        <text class="label" x="395.0" y="129.0" text-anchor="middle">20</text>
+        <rect class="node" x="410.0" y="110.0" width="30" height="30"/>
+        <text class="label" x="425.0" y="129.0" text-anchor="middle">0</text>
+        <rect class="node" x="290.0" y="140.0" width="30" height="30"/>
+        <text class="label" x="305.0" y="159.0" text-anchor="middle">0</text>
+        <rect class="node-accent" x="320.0" y="140.0" width="30" height="30"/>
+        <text class="label on-accent" x="335.0" y="159.0" text-anchor="middle">180</text>
+        <rect class="node-accent" x="350.0" y="140.0" width="30" height="30"/>
+        <text class="label on-accent" x="365.0" y="159.0" text-anchor="middle">140</text>
+        <rect class="node" x="380.0" y="140.0" width="30" height="30"/>
+        <text class="label" x="395.0" y="159.0" text-anchor="middle">0</text>
+        <rect class="node" x="410.0" y="140.0" width="30" height="30"/>
+        <text class="label" x="425.0" y="159.0" text-anchor="middle">0</text>
+        <line class="edge" x1="205.0" y1="95.0" x2="275.0" y2="95.0" marker-end="url(#picture-arrow)"/>
+        <text x="115.0" y="196.0" text-anchor="middle">what you see</text>
+        <text x="365.0" y="196.0" text-anchor="middle">what the model gets: [5, 5, 1]</text>
+    </svg>
+    <figcaption>The picture of the program below, a 7 of 5 × 5 pixels: each pixel is a number, 0 for black and 255 for white. The pixels of 128 and more are coloured.</figcaption>
+</figure>
+<p class="note">
+    <i>info</i>
+    <span>
+        GradWeaver puts the channels last, <code>[height, width, channels]</code>, as Keras and
+        TensorFlow do. PyTorch puts them first: <code>[channels, height, width]</code>.
+    </span>
+</p>
+<h3 class="h6 small">Text</h3>
+<p>
+    Text is cut into <strong>tokens</strong>: words, parts of words, or single letters. Each
+    distinct token gets a number, its id, from a list called the <strong>vocabulary</strong>, and a
+    text becomes a list of ids, an <code>int32</code> tensor of shape <code>[tokens]</code>. With
+    letters as tokens and the alphabet as the vocabulary, "data" becomes 3, 0, 19, 0. An id is only
+    a name, not an amount: the model turns each one into a list of numbers that it learns (an
+    embedding, in the lesson on <a class="link" href="#/learn/sequences">sequences</a>).
+</p>
+<h3 class="h6 small">Categories</h3>
+<p>
+    A category, such as a kind of animal, gets a number per class: cat 0, dog 1, bird 2. As a
+    target, the class number is often enough. As a feature, it would mislead: the model would take
+    bird (2) as twice dog (1), and dog as lying between cat and bird. So a category is written
+    <strong>one-hot</strong>: a vector with one place per class, 1 at the sample's class and 0
+    elsewhere. Dog becomes [0, 1, 0]. Targets can take either form; the lesson on
+    <a class="link" href="#/learn/classification">classification</a> uses both.
+</p>
+<h3 class="h6 small">Measurements</h3>
+<p>
+    Measurements are numbers already: a temperature, a price, a distance. Measurements taken over
+    time, such as a sensor read once a second, become a tensor of shape
+    <code>[steps, features]</code>: one row per moment.
+</p>
+
+<h2 class="h6" id="scaling">Scaling features</h2>
+<p>
+    Features come in different ranges: a flat's area runs from 30 to 120, its floor from 0 to 7. A
+    model starts with weights of about the same size for every input, so a feature with large
+    values first dominates its sums, and the steps of training that suit one feature are too
+    large or too small for another: training is slower, or fails. The cure is to bring the
+    features to similar ranges before training. Two ways are common:
+</p>
+<ul>
+    <li>
+        <strong>Standardize</strong>: subtract the feature's mean, and divide by its spread, the
+        standard deviation (the square root of the mean squared distance from the mean). The
+        feature then has a mean of 0 and a spread of 1, and most values lie between −2 and 2:
+        <p class="formula"><var>x</var><sub>scaled</sub> = (<var>x</var> − mean) / spread</p>
+    </li>
+    <li>
+        <strong>Divide by the largest value</strong>, for features with a fixed range: pixels by
+        255, the floor by 7. They then run from 0 to 1.
+    </li>
+</ul>
+<p>
+    Large targets are scaled too (rents in thousands), and the model's answers are scaled back.
+    The mean and spread come from the training data alone (see the next section), and the same
+    numbers then scale every other sample, new ones included: a model trained on scaled inputs
+    has to be given scaled inputs. The program below takes them from all its flats, to stay short.
+</p>
+
+<h2 class="h6" id="splitting">Training, validation and test sets</h2>
+<p>
+    A model is meant for inputs it has not seen. Its loss on the samples it trained on does not
+    tell how it will do on those: a large model can learn its samples by heart, answers included,
+    and still fail on the next one. So before training, the data is split in three:
+</p>
+<ul>
+    <li><strong>The training set</strong>, most of the data, which the model learns from.</li>
+    <li>
+        <strong>The validation set</strong>, which the model never learns from, measured during
+        training. You use it to choose: the learning rate, the size of the network, when to stop.
+    </li>
+    <li>
+        <strong>The test set</strong>, kept apart until the end and measured once. Since your
+        choices were made on the validation set, they may suit it by chance; the test set has not
+        been used for anything, so its result is the honest estimate for new data.
+    </li>
+</ul>
+<p>
+    Common shares are 60 to 80 % for training and the rest split between the other two. The split
+    is random, so that each set looks like the whole, unless the order matters: to predict the
+    future from the past, the test set should be the latest data. The lesson on
+    <a class="link" href="#/learn/generalization">overfitting and generalization</a> shows what a
+    validation set reveals.
+</p>
+
+<h2 class="h6" id="program">The program</h2>
+<p>
+    This program makes the tensors of this lesson, and prints their shapes and dtypes. Then it
+    makes 100 flats, scales their features, puts them in a dataset and splits it.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed: the same seed gives the same numbers.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+function describe(name, tensor) {
+    console.log(`${name}: shape [${tensor.shape.join(", ")}], dtype ${tensor.dtype}`);
+}
+
+// 1. A table of three flats, a row each: area in m², rooms, floor. The values are given row
+//    after row; the shape says how to read them. A plain array gives float32.
+using flats = new gw.data.Tensor([
+    52, 2, 3,
+    78, 3, 1,
+    35, 1, 5
+], [3, 3]);
+describe("3 flats", flats);
+
+// 2. A grey picture of 5 × 5 pixels, 0 (black) to 255 (white), with one channel.
+using image = new gw.data.Tensor(new Uint8Array([
+    0, 200, 255, 255, 120,
+    0, 0, 0, 230, 40,
+    0, 0, 160, 180, 0,
+    0, 60, 250, 20, 0,
+    0, 180, 140, 0, 0
+]), [5, 5, 1]);
+describe("a picture", image);
+
+// 3. A word as token ids: here each letter's place in the alphabet, from a = 0.
+const word = "data";
+using tokens = new gw.data.Tensor(new Int32Array([...word].map((letter) =&gt; letter.charCodeAt(0) - 97)), [word.length]);
+describe(`"${word}"`, tokens);
+console.log(`  its values: ${Array.from(await tokens.data()).join(", ")}`);
+
+// 4. The class "dog" of the classes cat (0), dog (1) and bird (2): as a number, and one-hot.
+using label = new gw.data.Tensor(new Int32Array([1]), []);
+using oneHot = new gw.data.Tensor([0, 1, 0], [3]);
+describe("class number", label);
+describe("one-hot", oneHot);
+
+// 5. 100 made-up flats with their rents. The area is scaled to a mean of 0 and a spread of 1,
+//    the floor (0 to 7) to 0 to 1, the rent to thousands.
+const random = randomFrom(2);
+const rows = [];
+for (let i = 0; i &lt; 100; i++) {
+    const area = 30 + random() * 90;
+    const floor = Math.floor(random() * 8);
+    rows.push({ area, floor, "rent": 12 * area + 20 * floor + random() * 100 });
+}
+const areas = rows.map((row) =&gt; row.area);
+const mean = areas.reduce((sum, area) =&gt; sum + area, 0) / areas.length;
+const spread = Math.sqrt(areas.reduce((sum, area) =&gt; sum + (area - mean) ** 2, 0) / areas.length);
+const scaled = areas.map((area) =&gt; (area - mean) / spread);
+console.log(`area: ${Math.min(...areas).toFixed(3)} to ${Math.max(...areas).toFixed(3)}, mean ${mean.toFixed(3)}, spread ${spread.toFixed(3)}`);
+console.log(`scaled: ${Math.min(...scaled).toFixed(3)} to ${Math.max(...scaled).toFixed(3)}`);
+
+// 6. A dataset: each flat becomes a sample, the input x and the target y.
+const dataset = new gw.data.Dataset(async ({ area, floor, rent }) =&gt; ({
+    "x": new gw.data.Tensor([(area - mean) / spread, floor / 7], [2]),
+    "y": new gw.data.Tensor([rent / 1000], [1])
+}), { "batch": 10, "seed": 1 });
+dataset.add(...rows);
+console.log(`dataset: ${dataset.size} samples`);
+
+// 7. Set a fifth aside for testing, then a quarter of the rest for validation.
+const test = dataset.split(0.2);
+const validation = dataset.split(0.25);
+console.log(`training ${dataset.size}, validation ${validation.size}, test ${test.size}`);</code></pre>
+<pre class="output"><code>3 flats: shape [3, 3], dtype float32
+a picture: shape [5, 5, 1], dtype uint8
+"data": shape [4], dtype int32
+  its values: 3, 0, 19, 0
+class number: shape [], dtype int32
+one-hot: shape [3], dtype float32
+area: 30.640 to 119.056, mean 76.111, spread 27.147
+scaled: -1.675 to 1.582
+dataset: 100 samples
+training 60, validation 20, test 20</code></pre>
+<ol>
+    <li>
+        <strong>The tensors.</strong> The table's nine values become a <code>[3, 3]</code> tensor
+        of <code>float32</code>, from a plain array. The picture is a <code>Uint8Array</code>, so
+        its dtype is <code>uint8</code>; its shape has the channel last. The class number is a
+        single number, a tensor of rank 0 with the shape <code>[]</code>. <code>data()</code>
+        reads a tensor's values back; it returns a Promise, since a tensor may be on a GPU.
+    </li>
+    <li>
+        <strong>The scaling.</strong> The areas run from about 31 to 119; standardized, from −1.675
+        to 1.582.
+    </li>
+    <li>
+        <strong>The dataset.</strong> A <code>gw.data.Dataset</code> keeps one entry per sample,
+        here the flat's numbers, and a function, the loader, that makes the sample's tensors from
+        an entry when they are needed: <code>x</code>, the input, and <code>y</code>, the target,
+        each without the batch dimension. Its <code>batch</code> option says how many samples go
+        into one batch. <code>add()</code> adds entries, and <code>size</code> counts them.
+    </li>
+    <li>
+        <strong>The split.</strong> <code>split(0.2)</code> moves a random fifth of the entries into
+        a new dataset and returns it: 20 for testing. Splitting the remaining 80 by 0.25 gives 20
+        for validation and leaves 60 for training. The dataset's <code>seed</code> decides which
+        entries move, the same ones on every run.
+    </li>
+</ol>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>A sample is an input, described by features, and its target; a table has one row per sample.</li>
+        <li>A tensor is a block of numbers with a shape (one length per axis) and a dtype (the number type).</li>
+        <li>Samples are stacked into batches along the first axis, the batch dimension.</li>
+        <li>Pictures become <code>[height, width, channels]</code>, text a list of token ids, categories class numbers or one-hot vectors.</li>
+        <li>Features are scaled to similar ranges, with numbers taken from the training data.</li>
+        <li>Data is split into training, validation and test sets, so that the model is measured on samples it did not learn from.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/first-model">A first model</a>, which trains on a dataset
+    like this one. The documentation's <a class="link" href="#/docs/data">Tensors and datasets</a>
+    covers every option of tensors and datasets.
+</p>

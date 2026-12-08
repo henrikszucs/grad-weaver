@@ -1,0 +1,60 @@
+<h1 class="h4">Tensors on the GPU, pictures in, and the application's own device</h1>
+<p class="lead">
+    A tensor can live on a GPU and stay there between predictions. Images, video frames and GPU
+    buffers become tensors there, and tensors go back into textures and buffers, without a trip
+    through JavaScript. And a resource can compute in a GPU device the application already has.
+</p>
+
+<h2 class="h6" id="own-device">The application's own device</h2>
+<pre><code class="language-js">await gw.backend.addResource({ "id": "gpu", "backend": "webgpu", "device": gpuDevice });
+await gw.backend.addResource({ "id": "gl", "backend": "webgl2", "device": gl });   // or its canvas</code></pre>
+<p>
+    Since 2 December, the <code>device</code> option also takes a <code>GPUDevice</code>, or a
+    WebGL context or the canvas it is on: the resource computes there rather than opening a device
+    of its own. That saves a context (browsers keep only about 16), and the model works in the
+    context the application asked for, with its settings. On WebGL, GradWeaver sets the state it
+    needs before each of its draws and leaves
+    it changed, so the application sets its own again before it draws (in three.js,
+    <code>renderer.resetState()</code>). Removing the resource leaves the device open. Measured in
+    Edge, a training step took as long in the application's context as in one of its own, or 1 to
+    5% longer for the smallest networks
+    (<a class="link" href="#/docs/backends/application-device">Your application's own GPU device</a>).
+</p>
+
+<h2 class="h6" id="on-a-gpu">Tensors on a GPU</h2>
+<pre><code class="language-js">const input = await tensor.to("gpu");         // a copy on the resource; "host" brings it back
+const output = await model.predict(input);    // on the GPU too
+const values = await output.data();           // read back when needed</code></pre>
+<p>
+    A tensor's <code>resource</code> says where its values are. <code>predict()</code> gives its
+    outputs where its inputs are, so one model's output can be the next one's input without
+    leaving the GPU. A dataset whose loader returns tensors on the GPU has its batches stacked
+    there; training on them gives the same losses as on host samples, bit for bit
+    (<a class="link" href="#/docs/data/on-a-gpu">Tensors on a GPU</a>).
+</p>
+
+<h2 class="h6" id="pixels">Pictures in and out</h2>
+<pre><code class="language-js">const frame = await gw.data.Tensor.fromPixels([video], { "resource": "gpu", "size": [224, 224], "fit": "cover" });
+const mask = await model.predict(frame);
+await mask.toPixels({ "texture": maskTexture, "width": 224, "height": 224 });</code></pre>
+<ul>
+    <li><code>fromPixels()</code> takes an image, a video, a canvas, an <code>ImageBitmap</code>, a <code>VideoFrame</code>, an <code>ImageData</code>, or a texture of the application's; values are the stored numbers, 0 to 255 for 8-bit images.</li>
+    <li>It resizes on the way, to a <code>size</code> and a <code>fit</code> as CSS's <code>object-fit</code>: bilinear by default; <code>"nearest"</code>, the pixel under each centre, for masks and maps of labels, exactly alike on the GPU and the host; <code>"area"</code>, the mean of the pixels each covers, for shrinking much.</li>
+    <li><code>toPixels()</code> draws a tensor into a texture, a canvas or an <code>ImageData</code>.</li>
+    <li><code>fromBuffer()</code> and <code>toBuffer()</code> copy values from and to the application's <code>GPUBuffer</code>, or on WebGL 2 its <code>WebGLBuffer</code>.</li>
+</ul>
+<p>
+    The <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/video/live-filter">live filter</a>
+    example runs a small network on a camera's frames and draws them, without reading them back:
+    50 to 90 frames a second at 320 × 240 in Edge on WebGPU
+    (<a class="link" href="#/docs/data/pixels">Images and video frames</a>).
+</p>
+
+<h2 class="h6" id="cache">The dataset cache</h2>
+<pre><code class="language-js">const dataset = new gw.data.Dataset(loader, { "batch": 64, "cacheMemory": { "host": "512MB", "gpu": "2GB" } });</code></pre>
+<p>
+    A dataset keeps loaded samples up to a budget of host memory and one of GPU memory, given in
+    bytes or as text such as <code>"512MB"</code>, counted as each place really allocates them.
+    For a model on a GPU, samples are kept there first: once they fit, an epoch after the first
+    calls no loader and uploads nothing (<a class="link" href="#/docs/data/datasets">Datasets</a>).
+</p>

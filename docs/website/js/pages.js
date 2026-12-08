@@ -1,7 +1,8 @@
 // What the router adds to the pages it shows: a documentation page's menu of its sections, the
 // way up from a subpage, and the links to the pages before and after it; and the shelves' pages:
 // the list of tools or demos (the demos a section per group, as a documentation page is), and
-// an item's page. The side navigation is navigation.js's.
+// an item's page. The parts they share serve the lessons (lessons.js) and the news (posts.js)
+// too. The side navigation is navigation.js's.
 
 import { DOC_PAGES } from "./routes.js";
 import { SHELVES } from "./shelves.js";
@@ -12,9 +13,9 @@ export const CHEVRON = "<i class=\"chevron\">expand_more</i>";
 
 /**
  * A page of two sections or more gets a menu of them ("On this page", folded at first) after its
- * title and lead: links to `${base}/<id>` for each of its h2s with an id.
+ * title, lead and illustration: links to `${base}/<id>` for each of its h2s with an id.
  */
-function addContents(page, base) {
+export function addContents(page, base) {
     const sections = [...page.querySelectorAll("h2[id]")];
     const title = page.querySelector("h1");
     if (sections.length > 1 && title) {
@@ -23,17 +24,19 @@ function addContents(page, base) {
         toc.innerHTML = `<summary><i>toc</i><span class="max">On this page</span>${CHEVRON}</summary>`
             + `<nav aria-label="On this page">${sections.map((heading) => `<a class="wave" href="${base}/${heading.id}">${escape(heading.textContent)}</a>`).join("")}</nav>`;
         const lead = title.nextElementSibling?.classList.contains("lead") ? title.nextElementSibling : title;
-        lead.after(toc);
+        // After the page's illustration, if it has one.
+        const art = lead.nextElementSibling?.classList.contains("art") ? lead.nextElementSibling : lead;
+        art.after(toc);
     }
 }
 
 // The way up: a link to the page above, then this page's own name.
-const wayUp = (href, above, title) => `<nav class="doc-up" aria-label="Up"><a class="link" href="${href}">${escape(above)}</a><i>chevron_right</i><span>${escape(title)}</span></nav>`;
+export const wayUp = (href, above, title) => `<nav class="doc-up" aria-label="Up"><a class="link" href="${href}">${escape(above)}</a><i>chevron_right</i><span>${escape(title)}</span></nav>`;
 
-// The links to the pages before and after: [href, title] or undefined each.
-const pager = (before, after) => "<nav class=\"doc-pager wrap\">"
-    + (before ? `<a class="wave" href="${before[0]}"><small>Previous</small><span>${escape(before[1])}</span></a>` : "")
-    + (after ? `<a class="wave next" href="${after[0]}"><small>Next</small><span>${escape(after[1])}</span></a>` : "")
+// The links to the pages before and after: [href, title] or undefined each, under their labels.
+export const pager = (before, after, labels = ["Previous", "Next"]) => "<nav class=\"doc-pager wrap\">"
+    + (before ? `<a class="wave" href="${before[0]}"><small>${labels[0]}</small><span>${escape(before[1])}</span></a>` : "")
+    + (after ? `<a class="wave next" href="${after[0]}"><small>${labels[1]}</small><span>${escape(after[1])}</span></a>` : "")
     + "</nav>";
 
 /**

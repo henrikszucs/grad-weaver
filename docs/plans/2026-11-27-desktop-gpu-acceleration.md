@@ -1,6 +1,6 @@
 # Plan: GPU backends and remote resources
 
-**Status:** Phase 0 done; Phase 1 met in Chromium (Firefox and Safari not tested: headless, neither gives a WebGPU adapter on Windows); Phase 1b done; Phase 2 works in Node on Windows with NVIDIA and AMD GPUs, and the `device` option chooses among them (Linux is open); Phase 4 is implemented, and tested between instances on one machine; Phase 3 is proposed. Each phase below has its own status.
+**Status:** Phase 0 done; Phase 1 met in Chromium (Firefox and Safari not tested: headless, neither gives a WebGPU adapter on Windows); Phase 1b done; Phase 2 works in Node on Windows with NVIDIA and AMD GPUs, and the `device` option chooses among them (Linux is open); Phase 4 is implemented, and tested between instances on one machine; Phase 3 is proposed, with oneAPI for Intel GPUs added to it as a third native backend (2026-12-08). Each phase below has its own status.
 **Date:** 2026-11-27
 
 ## Goal
@@ -35,7 +35,7 @@ Work in phases:
 
 1. Build the kernel generator and one WebGPU backend, and use the backend in both the browser and the desktop (option A).
 2. Add WebGL backends as the fallback for browsers without WebGPU: `"webgl2"` on WebGL 2, and `"webgl"` on WebGL 1 for devices without WebGL 2.
-3. Add our own native CUDA/ROCm backend (option D) once profiling shows WebGPU is the bottleneck for target workloads.
+3. Add our own native CUDA/ROCm backend (option D) once profiling shows WebGPU is the bottleneck for target workloads, and the same for Intel GPUs through oneAPI ([below](#intel-gpus-oneapi)).
 4. Add the remote resource (E) together with distributed training.
 
 ## Phase 0: Core prerequisites
@@ -170,6 +170,16 @@ One dependency cannot be avoided: the GPU driver. Users install NVIDIA's driver 
   - Maxwell has no tensor cores and no fast float16 arithmetic. On these GPUs, narrow dtypes are storage-only and kernels compute in float32, as the [conversion rules](2026-11-27-core-architecture.md#data-types) allow.
 - **AMD:** the GPUs that current ROCm supports ([open question 1](#open-questions)). Older AMD GPUs are reachable only through the WebGPU backend (Phase 2), which runs on any GPU with a recent enough Vulkan driver.
 
+### Intel GPUs: oneAPI
+
+A third native backend, `"oneapi"`, for Intel GPUs: Arc first (discrete), then the integrated Xe GPUs that the same driver supports. Added 2026-12-08 so that Intel Arc cards get native speed later; until then they train through `"webgpu"` (Phase 2), as any GPU with a Vulkan or Direct3D 12 driver does.
+
+- **The same approach as NVIDIA and AMD:** option D, kernels of our own generated at run time, no vendor math libraries (no oneMKL, no oneDNN), nothing of Intel's redistributed.
+- **The runtime:** Level Zero, oneAPI's low-level interface, which Intel's GPU driver installs on Windows and Linux (`ze_loader.dll`, `libze_loader.so`). The addon declares the few functions it calls and loads the loader at run time, as it does the CUDA driver; without it, `addResource` says the driver is missing.
+- **Kernels:** Level Zero creates a module from SPIR-V and the driver compiles it for the GPU, as NVIDIA's driver does PTX. The kernel IR would get a SPIR-V emitter (a binary format: a writer of our own, no compiler needed). Arc's matrix engines (XMX) are reached, where the driver exposes them, through SPIR-V's cooperative-matrix extension, as tensor cores are through `mma`.
+- **Packaging:** `@gradweaver/backend-oneapi`, with Windows and Linux x64 from the start, since Arc cards are used on both.
+- **Open:** see [open question 2](#open-questions).
+
 ### Runtime and build dependencies
 
 | | NVIDIA | AMD |
@@ -197,7 +207,7 @@ The batch dimension is the exception. By default it stays a run-time argument, s
 
 ### Packaging
 
-- Two packages: `@gradweaver/backend-cuda` and `@gradweaver/backend-rocm`. The kernel IR lives in the core package; each backend package contains its emitter and its addon. They are separate because they call different runtimes and support different platforms, and users install only the one for their GPU.
+- Two packages: `@gradweaver/backend-cuda` and `@gradweaver/backend-rocm` (and a third, `@gradweaver/backend-oneapi`, for Intel GPUs: [above](#intel-gpus-oneapi)). The kernel IR lives in the core package; each backend package contains its emitter and its addon. They are separate because they call different runtimes and support different platforms, and users install only the one for their GPU.
 - The addon uses Node-API's C interface directly, so one binary works across Node versions without extra packages (not even `node-addon-api`).
 - Prebuilt addon binaries per platform ship as `optionalDependencies` (the pattern `esbuild` and `sharp` use). Building from source is a fallback that needs only a C compiler.
 - Platform scope: CUDA on Linux and Windows x64 first; ROCm on Linux x64 first.
@@ -306,3 +316,4 @@ Made on 2026-11-27:
 ## Open questions
 
 1. **Oldest AMD GPUs:** which `gfx` targets do we support? The lower bound is whatever current ROCm supports.
+2. **Intel GPUs through oneAPI:** which GPUs besides Arc (the integrated Xe GPUs, Data Center GPUs), and which driver versions; whether SPIR-V emitted directly is enough, or kernels are better written as OpenCL C for the driver's compiler; and how far the matrix engines are exposed on each platform. To settle on an Arc card before the design.

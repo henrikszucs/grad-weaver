@@ -6,7 +6,7 @@ Guidance for AI coding agents (such as Claude Code) working in this repository, 
 
 GradWeaver (formerly "WebDL") is a hardware-independent neural network library: a Keras-like API whose layers emit hardware-neutral ops into a graph, compiled per device. Every milestone of the core plan (`docs/plans/2026-11-27-core-architecture.md`) is implemented; its **Status** line, and the README's "Backends and platforms" tables, are where the state of things is kept: update them, not copies of them.
 
-- Backends that exist: `"js"` (the CPU, the reference), `"wasm"` (the CPU in WebAssembly SIMD, bit for bit `"js"`'s), `"webgpu"`, `"webgl2"` and `"webgl"` (WebGL 2 and 1) and `"remote"` (another GradWeaver instance's resource). The others (`"cuda"`, `"rocm"`, `"directx"`, `"vulkan"`, `"metal"`) are planned in `docs/plans/2026-11-27-desktop-gpu-acceleration.md`; `isAvailable()` resolves to false for them and `addResource()` rejects.
+- Backends that exist: `"js"` (the CPU, the reference), `"wasm"` (the CPU in WebAssembly SIMD, bit for bit `"js"`'s), `"webgpu"`, `"webgl2"` and `"webgl"` (WebGL 2 and 1) and `"remote"` (another GradWeaver instance's resource). The others (`"cuda"`, `"rocm"`, `"oneapi"`, `"directx"`, `"vulkan"`, `"metal"`) are planned in `docs/plans/2026-11-27-desktop-gpu-acceleration.md`; `isAvailable()` resolves to false for them and `addResource()` rejects.
 - Declared but not implemented, each throwing an error that says "is not implemented yet" (`notImplemented()` in `src/errors.js`): the compile option `precision` (the declared ones that work are `kernels`, `fusion`, `rewrites` and `fallback`; an unknown one is a `TypeError`); a `fallback` to a resource that is not `"js"`; a `fallback` for a model on another instance's resource (`src/model/remote/remote-replica.js`). Replace a stub when its feature lands. Also open: storage, compute and accumulation dtypes in the kernel declarations of plugins (milestone 4).
 
 The documents, and what each is for:
@@ -17,7 +17,7 @@ The documents, and what each is for:
 | `src/index.d.ts`, `src/types/` | The public API's specification (see [Public API](#public-api)) |
 | `docs/plans/` | Designs and the decisions behind them, each named after its day (`YYYY-MM-DD-name.md`, the date of its `**Date:**` line); the finished ones in `done/`, as their record, with the measurements behind each choice. Read the core plan before implementing ops, layers or backends |
 | `docs/architecture/` | How each part is built: core, compiler and runtime, the CPU backends, WebGPU, models, the API as implemented, testing and tools; and the full source tree |
-| `docs/website/` | The website for users: introduction, documentation, demos, tools; a static progressive web app with beercss, whose `README.md` says how it is built, tried and deployed |
+| `docs/website/` | The website for users: introduction, lessons in machine learning, documentation, demos, tools, news; a static progressive web app with beercss, whose `README.md` says how it is built, tried and deployed |
 | `examples/README.md` | Every example, and the rules for writing one |
 | `datasets/README.md`, `tests/bench/README.md` | The datasets (sources, licenses), and the benchmarks with their baselines |
 
@@ -106,7 +106,8 @@ npm run website     # serves docs/website/ at https://localhost:8443/ (self-sign
 - A backend or a milestone that lands: the core plan's Status line and milestone, the README's tables, the stubs above, the website's backend tables (`docs/website/pages/home.html`, `pages/docs/backends.html`).
 - A public op, or a kernel that changes where one runs (a backend's first kernel for it, a dtype it leaves to the host): its row on the website's Ops pages (`docs/website/pages/docs/ops/`, one per family of ops), with a label for each backend that runs it otherwise: as its parts, or on the host.
 - A built-in layer, loss, metric or optimizer, or a change to the ops one emits: its row on the website's Layers pages (`docs/website/pages/docs/layers/`, one per family of layers), or its Losses, Metrics or Optimizers page (`losses.html`, `metrics.html`, `optimizers.html` there), with a label for each backend that runs it otherwise.
-- A page or subpage of the website: `DOCS` in `docs/website/js/routes.js` and `PRECACHE` in `docs/website/sw.js` (`tests/website.test.js` checks both).
+- A page or subpage of the website: `DOCS` (or `LESSONS`, for a lesson) in `docs/website/js/routes.js`, or `NEWS` in `docs/website/js/news.js` for a post, and `PRECACHE` in `docs/website/sw.js` (`tests/website.test.js` checks them).
+- A change to the library that changes what the website's programs print (the lessons' and the posts' `data-run` blocks): the output shown after each (`tests/website-programs.test.js` runs them and compares); a change worth telling users: a post in `NEWS` (release notes).
 - A demo of the website, or the networks of the demos (`docs/website/js/demos/networks.js`): their weights trained again (`node src/website/demos/train.js <name>`), and `VERSION` in `docs/website/sw.js` raised, since the demos' data and weights are read from the saved copy first. `tests/website-demos.test.js` loads the shipped weights into the library as it is: a change to the model format that breaks them fails there.
 - A part whose design changes: its document in `docs/architecture/`, and the plan it came from.
 - An example: `examples/README.md`, the README of each category it belongs to, and `.github/workflows/ci.yml` if it trains in seconds on a CPU.

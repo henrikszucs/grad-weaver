@@ -1,0 +1,368 @@
+<h1 class="h4">Regularization</h1>
+<p class="lead">
+    A network large enough to learn a rule is often large enough to learn its training samples by
+    heart. Regularization is the name for the ways to keep it to the rule: more data, a smaller
+    network, dropout, weight decay, noise and label smoothing. This lesson explains each, and
+    compares them on points like those of the last lesson.
+</p>
+
+<h2 class="h6" id="idea">Learning the rule, not the samples</h2>
+<p>
+    <a class="link" href="#/learn/generalization">Overfitting and generalization</a> stopped a
+    training before the network learned the noise of its samples. Regularization takes another
+    way: it changes the training so that learning the samples by heart is harder, or costs more,
+    than learning the rule. Some methods change the data, some the network, some the optimizer or
+    the loss.
+</p>
+<p>
+    All of them have one thing in common: the training loss ends higher than without them. That
+    is the point. Samples carry noise, and a training loss below the size of the noise means the
+    network has learned some of it. What a method is judged by is the validation loss.
+</p>
+
+<h2 class="h6" id="data">More data, or a smaller network</h2>
+<p>
+    <strong>More data</strong> is the surest cure. With more samples, every sample has close
+    neighbours whose noise is different, and the only shape that fits them all is near the rule.
+    When there is no more data to collect, <strong>data augmentation</strong> makes more samples
+    from the ones there are, by changes that keep the answer: a photo of a cat, mirrored, shifted
+    or a little brighter, is still a photo of a cat. The network sees each sample a little
+    differently in every epoch, and learns that the answer does not depend on these changes.
+</p>
+<p>
+    GradWeaver has no layers that augment data; the place for it is the dataset's loader. The
+    loader makes a sample each time it is needed, in every epoch, unless <code>cacheMemory</code>
+    keeps the samples it made, so it can change a sample a little each time. Draw the changes from
+    a seeded generator, as the programs here make their data, for runs that repeat.
+</p>
+<p>
+    <strong>A smaller network</strong> has less capacity: fewer weights to store the noise with.
+    It is the plainest fix, and the size that is just right takes trials: a network too small
+    underfits. The last lesson's network had 128 units in each hidden layer; the program below also
+    tries 16.
+</p>
+
+<h2 class="h6" id="dropout">Dropout</h2>
+<p>
+    A <code>Dropout</code> layer sets a random share of its inputs to zero in every training step,
+    the <strong>rate</strong>, and multiplies the others by 1 / (1 − rate), so that their sum stays
+    the same size on average. A new random choice is made in every step. When the model predicts,
+    or is evaluated, dropout does nothing: every value passes through.
+</p>
+<figure class="figure">
+    <svg viewBox="0 0 500 240" role="img" aria-label="A network of two hidden layers of five units drawn twice: in a training step two units of each hidden layer are crossed out with their connections, in a prediction all units are there">
+        <line class="edge" x1="55.0" y1="70.0" x2="97.0" y2="30.0"/>
+        <line class="edge" x1="55.0" y1="70.0" x2="97.0" y2="110.0"/>
+        <line class="edge" x1="55.0" y1="70.0" x2="97.0" y2="190.0"/>
+        <line class="edge" x1="55.0" y1="110.0" x2="97.0" y2="30.0"/>
+        <line class="edge" x1="55.0" y1="110.0" x2="97.0" y2="110.0"/>
+        <line class="edge" x1="55.0" y1="110.0" x2="97.0" y2="190.0"/>
+        <line class="edge" x1="55.0" y1="150.0" x2="97.0" y2="30.0"/>
+        <line class="edge" x1="55.0" y1="150.0" x2="97.0" y2="110.0"/>
+        <line class="edge" x1="55.0" y1="150.0" x2="97.0" y2="190.0"/>
+        <line class="edge" x1="117.0" y1="30.0" x2="159.0" y2="70.0"/>
+        <line class="edge" x1="117.0" y1="30.0" x2="159.0" y2="110.0"/>
+        <line class="edge" x1="117.0" y1="30.0" x2="159.0" y2="190.0"/>
+        <line class="edge" x1="117.0" y1="110.0" x2="159.0" y2="70.0"/>
+        <line class="edge" x1="117.0" y1="110.0" x2="159.0" y2="110.0"/>
+        <line class="edge" x1="117.0" y1="110.0" x2="159.0" y2="190.0"/>
+        <line class="edge" x1="117.0" y1="190.0" x2="159.0" y2="70.0"/>
+        <line class="edge" x1="117.0" y1="190.0" x2="159.0" y2="110.0"/>
+        <line class="edge" x1="117.0" y1="190.0" x2="159.0" y2="190.0"/>
+        <line class="edge" x1="179.0" y1="70.0" x2="221.0" y2="110.0"/>
+        <line class="edge" x1="179.0" y1="110.0" x2="221.0" y2="110.0"/>
+        <line class="edge" x1="179.0" y1="190.0" x2="221.0" y2="110.0"/>
+        <circle class="node" cx="45.0" cy="70.0" r="10"/>
+        <circle class="node" cx="45.0" cy="110.0" r="10"/>
+        <circle class="node" cx="45.0" cy="150.0" r="10"/>
+        <circle class="node" cx="107.0" cy="30.0" r="10"/>
+        <circle class="grid-line" cx="107.0" cy="70.0" r="10"/>
+        <line class="axis" x1="102.0" y1="65.0" x2="112.0" y2="75.0"/>
+        <line class="axis" x1="102.0" y1="75.0" x2="112.0" y2="65.0"/>
+        <circle class="node" cx="107.0" cy="110.0" r="10"/>
+        <circle class="grid-line" cx="107.0" cy="150.0" r="10"/>
+        <line class="axis" x1="102.0" y1="145.0" x2="112.0" y2="155.0"/>
+        <line class="axis" x1="102.0" y1="155.0" x2="112.0" y2="145.0"/>
+        <circle class="node" cx="107.0" cy="190.0" r="10"/>
+        <circle class="grid-line" cx="169.0" cy="30.0" r="10"/>
+        <line class="axis" x1="164.0" y1="25.0" x2="174.0" y2="35.0"/>
+        <line class="axis" x1="164.0" y1="35.0" x2="174.0" y2="25.0"/>
+        <circle class="node" cx="169.0" cy="70.0" r="10"/>
+        <circle class="node" cx="169.0" cy="110.0" r="10"/>
+        <circle class="grid-line" cx="169.0" cy="150.0" r="10"/>
+        <line class="axis" x1="164.0" y1="145.0" x2="174.0" y2="155.0"/>
+        <line class="axis" x1="164.0" y1="155.0" x2="174.0" y2="145.0"/>
+        <circle class="node" cx="169.0" cy="190.0" r="10"/>
+        <circle class="node" cx="231.0" cy="110.0" r="10"/>
+        <text x="138.0" y="226.0" text-anchor="middle">a training step</text>
+        <line class="edge" x1="305.0" y1="70.0" x2="347.0" y2="30.0"/>
+        <line class="edge" x1="305.0" y1="70.0" x2="347.0" y2="70.0"/>
+        <line class="edge" x1="305.0" y1="70.0" x2="347.0" y2="110.0"/>
+        <line class="edge" x1="305.0" y1="70.0" x2="347.0" y2="150.0"/>
+        <line class="edge" x1="305.0" y1="70.0" x2="347.0" y2="190.0"/>
+        <line class="edge" x1="305.0" y1="110.0" x2="347.0" y2="30.0"/>
+        <line class="edge" x1="305.0" y1="110.0" x2="347.0" y2="70.0"/>
+        <line class="edge" x1="305.0" y1="110.0" x2="347.0" y2="110.0"/>
+        <line class="edge" x1="305.0" y1="110.0" x2="347.0" y2="150.0"/>
+        <line class="edge" x1="305.0" y1="110.0" x2="347.0" y2="190.0"/>
+        <line class="edge" x1="305.0" y1="150.0" x2="347.0" y2="30.0"/>
+        <line class="edge" x1="305.0" y1="150.0" x2="347.0" y2="70.0"/>
+        <line class="edge" x1="305.0" y1="150.0" x2="347.0" y2="110.0"/>
+        <line class="edge" x1="305.0" y1="150.0" x2="347.0" y2="150.0"/>
+        <line class="edge" x1="305.0" y1="150.0" x2="347.0" y2="190.0"/>
+        <line class="edge" x1="367.0" y1="30.0" x2="409.0" y2="30.0"/>
+        <line class="edge" x1="367.0" y1="30.0" x2="409.0" y2="70.0"/>
+        <line class="edge" x1="367.0" y1="30.0" x2="409.0" y2="110.0"/>
+        <line class="edge" x1="367.0" y1="30.0" x2="409.0" y2="150.0"/>
+        <line class="edge" x1="367.0" y1="30.0" x2="409.0" y2="190.0"/>
+        <line class="edge" x1="367.0" y1="70.0" x2="409.0" y2="30.0"/>
+        <line class="edge" x1="367.0" y1="70.0" x2="409.0" y2="70.0"/>
+        <line class="edge" x1="367.0" y1="70.0" x2="409.0" y2="110.0"/>
+        <line class="edge" x1="367.0" y1="70.0" x2="409.0" y2="150.0"/>
+        <line class="edge" x1="367.0" y1="70.0" x2="409.0" y2="190.0"/>
+        <line class="edge" x1="367.0" y1="110.0" x2="409.0" y2="30.0"/>
+        <line class="edge" x1="367.0" y1="110.0" x2="409.0" y2="70.0"/>
+        <line class="edge" x1="367.0" y1="110.0" x2="409.0" y2="110.0"/>
+        <line class="edge" x1="367.0" y1="110.0" x2="409.0" y2="150.0"/>
+        <line class="edge" x1="367.0" y1="110.0" x2="409.0" y2="190.0"/>
+        <line class="edge" x1="367.0" y1="150.0" x2="409.0" y2="30.0"/>
+        <line class="edge" x1="367.0" y1="150.0" x2="409.0" y2="70.0"/>
+        <line class="edge" x1="367.0" y1="150.0" x2="409.0" y2="110.0"/>
+        <line class="edge" x1="367.0" y1="150.0" x2="409.0" y2="150.0"/>
+        <line class="edge" x1="367.0" y1="150.0" x2="409.0" y2="190.0"/>
+        <line class="edge" x1="367.0" y1="190.0" x2="409.0" y2="30.0"/>
+        <line class="edge" x1="367.0" y1="190.0" x2="409.0" y2="70.0"/>
+        <line class="edge" x1="367.0" y1="190.0" x2="409.0" y2="110.0"/>
+        <line class="edge" x1="367.0" y1="190.0" x2="409.0" y2="150.0"/>
+        <line class="edge" x1="367.0" y1="190.0" x2="409.0" y2="190.0"/>
+        <line class="edge" x1="429.0" y1="30.0" x2="471.0" y2="110.0"/>
+        <line class="edge" x1="429.0" y1="70.0" x2="471.0" y2="110.0"/>
+        <line class="edge" x1="429.0" y1="110.0" x2="471.0" y2="110.0"/>
+        <line class="edge" x1="429.0" y1="150.0" x2="471.0" y2="110.0"/>
+        <line class="edge" x1="429.0" y1="190.0" x2="471.0" y2="110.0"/>
+        <circle class="node" cx="295.0" cy="70.0" r="10"/>
+        <circle class="node" cx="295.0" cy="110.0" r="10"/>
+        <circle class="node" cx="295.0" cy="150.0" r="10"/>
+        <circle class="node" cx="357.0" cy="30.0" r="10"/>
+        <circle class="node" cx="357.0" cy="70.0" r="10"/>
+        <circle class="node" cx="357.0" cy="110.0" r="10"/>
+        <circle class="node" cx="357.0" cy="150.0" r="10"/>
+        <circle class="node" cx="357.0" cy="190.0" r="10"/>
+        <circle class="node" cx="419.0" cy="30.0" r="10"/>
+        <circle class="node" cx="419.0" cy="70.0" r="10"/>
+        <circle class="node" cx="419.0" cy="110.0" r="10"/>
+        <circle class="node" cx="419.0" cy="150.0" r="10"/>
+        <circle class="node" cx="419.0" cy="190.0" r="10"/>
+        <circle class="node" cx="481.0" cy="110.0" r="10"/>
+        <text x="388.0" y="226.0" text-anchor="middle">a prediction</text>
+    </svg>
+    <figcaption>Dropout at a rate of 0.4 in both hidden layers: in a training step, two units of each are dropped, with their connections; the next step drops others. In a prediction, every unit is there.</figcaption>
+</figure>
+<p>
+    Since any unit may be missing in a step, no unit can count on another being there. A
+    memorized sample needs many units working together, exactly; dropout breaks such combinations
+    up, and what survives is what many units can do on their own. A network with dropout behaves a
+    little like many smaller networks trained together, whose answers are averaged when it
+    predicts.
+</p>
+<pre><code class="language-js">const hidden = new gw.layers.Dense({ "units": 128, "activation": "relu" }).connect(input);
+const dropped = new gw.layers.Dropout({ "rate": 0.2 }).connect(hidden);</code></pre>
+<ul>
+    <li>Rates from 0.1 to 0.5 are common; the program below uses 0.2 after each hidden layer.</li>
+    <li>Which values are dropped follows the layer's <code>seed</code> and the training step, so every run is the same, on every backend.</li>
+    <li><code>fit()</code> reports the training loss with dropout on, so it is higher than <code>evaluate()</code> gives for the same samples. The program measures both sets with <code>evaluate()</code>.</li>
+    <li>For images, <code>SpatialDropout2D</code> drops whole channels; <code>GaussianDropout</code> multiplies every value by noise around 1 instead (<a class="link" href="#/docs/layers/normalization/dropout">Dropout and noise</a>).</li>
+</ul>
+
+<h2 class="h6" id="weight-decay">Weight decay</h2>
+<p>
+    <strong>Weight decay</strong> shrinks every weight a little in every step, before the
+    optimizer's update. A weight that the loss does not keep pushing up fades towards 0. Bending
+    sharply to reach a noisy point takes large weights; with weight decay, a weight stays large
+    only if it lowers the loss enough to make up for the decay.
+</p>
+<p>
+    In GradWeaver every optimizer takes a <code>weightDecay</code>. In each step, every trained
+    weight first loses <code>learningRate</code> × <code>weightDecay</code> of its value, then gets
+    the optimizer's update:
+</p>
+<p class="formula"><var>w</var> ← <var>w</var> − learningRate · weightDecay · <var>w</var>, then the update</p>
+<p>
+    <code>AdamW</code> is <code>Adam</code> with a weight decay of 0.004 by default, where every
+    other optimizer's is 0. Since the share per step is the product of the two numbers, the right
+    weight decay depends on the learning rate and on the number of steps: with a learning rate of
+    0.002, AdamW's 0.004 takes 0.0008% off a weight per step, less than 1% in 1000 steps. The
+    program below uses a weight decay of 5, which takes 1% off per step.
+</p>
+<pre><code class="language-js">const optimizer = new gw.optimizers.AdamW({
+    "learningRate": 0.001,
+    "weightDecay": 0.01,
+    "excludeFromWeightDecay": ["bias"]       // weights whose name holds "bias" do not decay
+});</code></pre>
+<p class="note"><i>info</i><span>Some libraries also have L2 regularization, which adds the sum of the squared weights to the loss. With plain <code>SGD</code>, without momentum, the two give the same steps; with momentum or Adam they do not, since the added gradient passes through the optimizer's velocity or averages. GradWeaver's <code>weightDecay</code> is the decoupled kind, as in AdamW: it never goes through the gradient.</span></p>
+
+<h2 class="h6" id="noise">Noise</h2>
+<p>
+    A <code>GaussianNoise</code> layer adds random numbers to every value while the model trains:
+    normally distributed, with a mean of 0 and a spread of <code>stddev</code>. When the model
+    predicts, it passes its input through. On the input of the network, it moves each training
+    sample a little in every epoch, so the network never sees the same <var>x</var> twice, and
+    cannot fit one exact point: it has to give nearby inputs nearby answers. It can also go between
+    hidden layers.
+</p>
+<pre><code class="language-js">const input = new gw.layers.Input({ "shape": [1] });
+const noisy = new gw.layers.GaussianNoise({ "stddev": 0.1 }).connect(input);</code></pre>
+<p>
+    The spread must suit the size of the values: the program's inputs go from −2 to 2, and a spread
+    of 0.1 moves them by about 0.1.
+</p>
+
+<h2 class="h6" id="label-smoothing">Label smoothing</h2>
+<p>
+    Label smoothing is for classification (<a class="link" href="#/learn/classification">Classification</a>).
+    With a target of 1 for the right class and 0 for the others, cross-entropy is lowest when the
+    model gives the right class a probability of 1, which takes an endless difference between the
+    scores. So the model keeps pushing its scores apart for as long as it trains, and grows more
+    and more sure of its answers, also of the training samples whose labels are wrong.
+</p>
+<p>
+    Label smoothing gives a share <var>α</var> of the target to all classes alike. With 3 classes
+    and <var>α</var> = 0.1, the target [0, 1, 0] becomes [0.033, 0.933, 0.033]:
+</p>
+<p class="formula">target = <var>y</var> · (1 − <var>α</var>) + <var>α</var> / classes</p>
+<p>
+    The loss is then lowest at a finite difference between the scores, and the model stops
+    pushing. In GradWeaver, <code>SoftmaxCrossEntropy</code>,
+    <code>SparseSoftmaxCrossEntropy</code> and <code>BinaryCrossEntropy</code> take a
+    <code>labelSmoothing</code> (0 by default), and so do the focal losses that take one-hot or
+    yes-or-no targets. A yes-or-no answer counts as 2 classes: with 0.1, a target of 1 becomes
+    0.95.
+</p>
+<pre><code class="language-js">const loss = new gw.losses.SparseSoftmaxCrossEntropy({ "labelSmoothing": 0.1 });</code></pre>
+
+<h2 class="h6" id="comparison">Comparing them</h2>
+<p>
+    The program below makes 20 training points near the curve <var>y</var> = sin(2<var>x</var>),
+    with the noise of the last lesson, and 200 validation points. It trains the network of the
+    last lesson, two hidden layers of 128 units, five times for 1000 epochs: as it is, with 16
+    units, with dropout, with weight decay, and with noise on its input. Each time it measures
+    both sets with <code>evaluate()</code>. The optimizer is always <code>AdamW</code>; with a
+    weight decay of 0, it is Adam.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed: the same seed gives the same numbers.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+// 1. The data: points near the curve y = sin(2x), each moved up or down by up to 0.5.
+const random = randomFrom(1);
+function pointsNearTheCurve(count) {
+    const points = [];
+    for (let i = 0; i &lt; count; i++) {
+        const x = random() * 4 - 2;
+        const noise = random() - 0.5;
+        points.push([x, Math.sin(2 * x) + noise]);
+    }
+    return points;
+}
+
+function datasetOf(points, options) {
+    const dataset = new gw.data.Dataset(async ([x, y]) =&gt; ({
+        "x": new gw.data.Tensor(new Float32Array([x]), [1]),
+        "y": new gw.data.Tensor(new Float32Array([y]), [1])
+    }), options);
+    dataset.add(...points);
+    return dataset;
+}
+const training = datasetOf(pointsNearTheCurve(20), { "batch": 20 });
+const validation = datasetOf(pointsNearTheCurve(200), { "batch": 100 });
+
+// 2. Train a network of two hidden layers with one method or another, for 1000 epochs, then
+//    measure both sets.
+async function trainWith(method, { units = 128, noise = 0, dropout = 0, weightDecay = 0 }) {
+    const input = new gw.layers.Input({ "shape": [1] });
+    let x = input;
+    if (noise &gt; 0) {
+        x = new gw.layers.GaussianNoise({ "stddev": noise }).connect(x);
+    }
+    for (let i = 0; i &lt; 2; i++) {
+        x = new gw.layers.Dense({ units, "activation": "relu" }).connect(x);
+        if (dropout &gt; 0) {
+            x = new gw.layers.Dropout({ "rate": dropout }).connect(x);
+        }
+    }
+    const output = new gw.layers.Dense({ "units": 1 }).connect(x);
+    const model = await gw.model.create({
+        "inputs": [input],
+        "outputs": [output],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.002, weightDecay })
+    });
+    await model.fit(training, { "epochs": 1000 });
+    const trained = await model.evaluate(training);
+    const validated = await model.evaluate(validation);
+    console.log(`${method.padEnd(16)} training ${trained.losses[0].toFixed(4)}, validation ${validated.losses[0].toFixed(4)}`);
+    await model.dispose();
+}
+
+// 3. The same data and training, five ways.
+await trainWith("none", {});
+await trainWith("smaller network", { "units": 16 });
+await trainWith("dropout", { "dropout": 0.2 });
+await trainWith("weight decay", { "weightDecay": 5 });
+await trainWith("input noise", { "noise": 0.1 });</code></pre>
+<pre class="output"><code>none             training 0.0329, validation 0.1588
+smaller network  training 0.0403, validation 0.1334
+dropout          training 0.0550, validation 0.1230
+weight decay     training 0.0780, validation 0.1244
+input noise      training 0.0574, validation 0.1377</code></pre>
+<p>
+    The noise of the points has a mean square of 0.083 (as in the last lesson): no network can do
+    better than that on new points, and a training loss below it means some noise was learned.
+</p>
+<ul>
+    <li><strong>Without regularization</strong>, the training loss is 0.0329, far below the noise: the network learned part of it. Its validation loss is 0.1588.</li>
+    <li><strong>Every method</strong> raised the training loss and lowered the validation loss. Dropout (0.1230) and weight decay (0.1244) lowered it most, then the smaller network (0.1334) and the noise on the input (0.1377).</li>
+    <li><strong>How much:</strong> the network without regularization is 0.076 above the noise's 0.083; dropout and weight decay take about half of that away. None of them reaches the noise: 20 points do not show the rule exactly.</li>
+    <li><strong>Weight decay</strong> ends with a training loss of 0.0780, close to the noise's 0.083: the network no longer follows the noise of its points.</li>
+</ul>
+<p>
+    These numbers are for one draw of 20 points. With other draws the order of the methods
+    changes, and on some a method does not help at all (the first item below). A method, and its
+    strength, is chosen by trying it and measuring the validation loss.
+</p>
+
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Change the seed, <code>randomFrom(1)</code>, to 2, 3, 4, 5 and 6. In these six draws the smaller network, dropout and weight decay each did better than no regularization every time, and the noise on the input in five (with seed 6, its 0.1620 is above the 0.1497 of none). The best method changes: the noise with seed 2, the smaller network with 3, weight decay with 4, 5 and 6.</li>
+        <li>Make the dropout rate 0.5, or the weight decay 20: the training and validation losses become 0.2836 and 0.3024, and 0.4071 and 0.4450. The network now underfits, and does worse than with no regularization.</li>
+        <li>Use dropout 0.2 and weight decay 5 together: the validation loss is 0.2727, worse than either alone. Two methods add up.</li>
+        <li>Give AdamW its default weight decay, 0.004: the validation loss is 0.1590, the same as none. Over 1000 steps it takes less than 1% off each weight.</li>
+        <li>Make 200 training points (and a batch of 200; this takes longer): with no regularization the validation loss is 0.0969, and the methods give from 0.0881 to 0.0957. With enough data there is little left for them to fix.</li>
+    </ul>
+</div>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>Regularization makes learning the samples by heart harder or costlier than learning the rule: the training loss ends higher, the validation loss lower.</li>
+        <li>More data, or augmented data, is the surest cure; a smaller network has less room for the noise.</li>
+        <li><code>Dropout</code> drops random units in every training step; <code>weightDecay</code> shrinks every weight in every step; <code>GaussianNoise</code> moves the inputs; <code>labelSmoothing</code> keeps a classifier from growing too sure.</li>
+        <li>Too much regularization underfits. Each method and its strength is chosen on the validation set.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/optimizers">Optimizers and learning rates</a>, the methods
+    that change the weights, and how to choose their steps. In the documentation:
+    <a class="link" href="#/docs/layers/normalization/dropout">Dropout and noise</a>,
+    <a class="link" href="#/docs/optimizers/options">the options of every optimizer</a> and
+    <a class="link" href="#/docs/losses/classification">the classification losses</a>.
+</p>

@@ -88,11 +88,6 @@
     text-align: center;
 }
 
-.hero-logo {
-    inline-size: 7rem;
-    block-size: 7rem;
-}
-
 .hero h1 {
     font-weight: 600;
 }

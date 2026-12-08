@@ -1,5 +1,5 @@
 /*
- * The default palette: Material dynamic colour made from blue (#1565c0), as js/theme.js makes the
+ * The default palette: Material dynamic colour made from green (#2e7d32), as js/theme.js makes the
  * palette of a colour chosen (vendor/material-dynamic-colors gave these values), in place of
  * beercss's own purple. Loaded after beer.min.css, which puts its palette on the same selectors;
  * a colour chosen puts its palette on the body itself, which wins over both.
@@ -7,79 +7,79 @@
 
 :root,
 body.light {
-    --primary: #005db7;
+    --primary: #1b6d24;
     --on-primary: #ffffff;
-    --primary-container: #d6e3ff;
-    --on-primary-container: #001b3d;
-    --secondary: #555f71;
+    --primary-container: #a3f69c;
+    --on-primary-container: #002204;
+    --secondary: #52634f;
     --on-secondary: #ffffff;
-    --secondary-container: #dae2f9;
-    --on-secondary-container: #121c2b;
-    --tertiary: #6f5575;
+    --secondary-container: #d6e8ce;
+    --on-secondary-container: #111f0f;
+    --tertiary: #38656a;
     --on-tertiary: #ffffff;
-    --tertiary-container: #f9d8fd;
-    --on-tertiary-container: #28132f;
+    --tertiary-container: #bcebf0;
+    --on-tertiary-container: #002023;
     --error: #ba1a1a;
     --on-error: #ffffff;
     --error-container: #ffdad6;
     --on-error-container: #410002;
-    --background: #fdfbff;
-    --on-background: #1a1b1e;
-    --surface: #faf9fd;
-    --on-surface: #1a1b1e;
-    --surface-variant: #e0e2ec;
-    --on-surface-variant: #44474e;
-    --outline: #74777f;
-    --outline-variant: #c4c6cf;
+    --background: #fcfdf6;
+    --on-background: #1a1c19;
+    --surface: #f9faf3;
+    --on-surface: #1a1c19;
+    --surface-variant: #dee5d8;
+    --on-surface-variant: #424940;
+    --outline: #72796f;
+    --outline-variant: #c2c9bd;
     --shadow: #000000;
     --scrim: #000000;
-    --inverse-surface: #2f3033;
-    --inverse-on-surface: #f1f0f4;
-    --inverse-primary: #a9c7ff;
-    --surface-dim: #dad9dd;
-    --surface-bright: #faf9fd;
+    --inverse-surface: #2f312d;
+    --inverse-on-surface: #f0f1eb;
+    --inverse-primary: #88d982;
+    --surface-dim: #dadad4;
+    --surface-bright: #f9faf3;
     --surface-container-lowest: #ffffff;
-    --surface-container-low: #f4f3f7;
-    --surface-container: #efedf1;
-    --surface-container-high: #e9e7ec;
-    --surface-container-highest: #e3e2e6;
+    --surface-container-low: #f3f4ee;
+    --surface-container: #eeeee8;
+    --surface-container-high: #e8e9e2;
+    --surface-container-highest: #e2e3dd;
 }
 
 body.dark {
-    --primary: #a9c7ff;
-    --on-primary: #003063;
-    --primary-container: #00468c;
-    --on-primary-container: #d6e3ff;
-    --secondary: #bdc7dc;
-    --on-secondary: #283141;
-    --secondary-container: #3e4758;
-    --on-secondary-container: #dae2f9;
-    --tertiary: #dcbce1;
-    --on-tertiary: #3f2845;
-    --tertiary-container: #563e5c;
-    --on-tertiary-container: #f9d8fd;
+    --primary: #88d982;
+    --on-primary: #003909;
+    --primary-container: #005312;
+    --on-primary-container: #a3f69c;
+    --secondary: #baccb3;
+    --on-secondary: #253423;
+    --secondary-container: #3b4b38;
+    --on-secondary-container: #d6e8ce;
+    --tertiary: #a0cfd4;
+    --on-tertiary: #00363b;
+    --tertiary-container: #1f4d52;
+    --on-tertiary-container: #bcebf0;
     --error: #ffb4ab;
     --on-error: #690005;
     --error-container: #93000a;
     --on-error-container: #ffb4ab;
-    --background: #1a1b1e;
-    --on-background: #e3e2e6;
-    --surface: #121316;
-    --on-surface: #e3e2e6;
-    --surface-variant: #44474e;
-    --on-surface-variant: #c4c6cf;
-    --outline: #8e9099;
-    --outline-variant: #44474e;
+    --background: #1a1c19;
+    --on-background: #e2e3dd;
+    --surface: #121411;
+    --on-surface: #e2e3dd;
+    --surface-variant: #424940;
+    --on-surface-variant: #c2c9bd;
+    --outline: #8c9388;
+    --outline-variant: #424940;
     --shadow: #000000;
     --scrim: #000000;
-    --inverse-surface: #e3e2e6;
-    --inverse-on-surface: #2f3033;
-    --inverse-primary: #005db7;
-    --surface-dim: #121316;
-    --surface-bright: #38393c;
-    --surface-container-lowest: #0d0e11;
-    --surface-container-low: #1a1b1e;
-    --surface-container: #1e2023;
-    --surface-container-high: #292a2d;
-    --surface-container-highest: #343538;
+    --inverse-surface: #e2e3dd;
+    --inverse-on-surface: #2f312d;
+    --inverse-primary: #1b6d24;
+    --surface-dim: #121411;
+    --surface-bright: #383a36;
+    --surface-container-lowest: #0c0f0c;
+    --surface-container-low: #1a1c19;
+    --surface-container: #1e201d;
+    --surface-container-high: #282b27;
+    --surface-container-highest: #333531;
 }

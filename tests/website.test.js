@@ -182,35 +182,93 @@ test("the service worker keeps every file of the site for offline use, and only 
     }
 });
 
-test("every page of the documentation's navigation has its file, and every file a place in it", async () => {
-    const { DOC_PAGES } = await import("../docs/website/js/routes.js");
-    const files = new Set(filesUnder("pages/docs"));
-    const paths = DOC_PAGES.map((page) => page.path);
-    const read = (path) => readFileSync(join(SITE, "pages", "docs", `${path}.html`), "utf8");
-    const idsOf = (html) => [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+const read = (path) => readFileSync(join(SITE, "pages", `${path}.html`), "utf8");
+const idsOf = (html) => [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+
+// What an address of the site's own (#/...) shows, as the router reads it: true if it names a
+// page, and a section that page has; demos and tools are another test's.
+async function addressesOf() {
+    const { DOC_PAGES, LESSON_PAGES, LESSONS } = await import("../docs/website/js/routes.js");
+    const { NEWS } = await import("../docs/website/js/news.js");
+    const books = { "docs": DOC_PAGES.map((page) => page.path), "learn": LESSON_PAGES.map((page) => page.path) };
+    const overview = { "learn": [...LESSONS.map((level) => level.id), ...idsOf(read("learn"))] };
+    return (address) => {
+        const [area, ...parts] = address.split("/");
+        if (Object.hasOwn(books, area)) {
+            const paths = books[area];
+            const target = [parts.slice(0, 2).join("/"), parts[0]].find((each) => paths.includes(each) && parts.length - each.split("/").length <= 1);
+            // A book alone shows its overview, or its first page; an overview has sections.
+            if (target === undefined) {
+                return parts.length === 0 || (Object.hasOwn(overview, area) && parts.length === 1 && overview[area].includes(parts[0]));
+            }
+            const section = parts[target.split("/").length];
+            return section === undefined || idsOf(read(`${area}/${target}`)).includes(section);
+        }
+        if (area === "news") {
+            const post = NEWS.find((each) => each.slug === parts[0]);
+            return parts.length === 0 || (post !== undefined && (parts.length === 1 || (parts.length === 2 && idsOf(read(`news/${post.slug}`)).includes(parts[1]))));
+        }
+        return ["", "demos", "tools"].includes(area);
+    };
+}
+
+// A book's pages (routes.js) and the files in pages/<book>/: one for each, starting with its
+// title, which the router puts the sections' menu after, and with ids each used once.
+function checkBook(book, pages) {
+    const files = new Set(filesUnder(`pages/${book}`));
+    const paths = pages.map((page) => page.path);
     assert.equal(new Set(paths).size, paths.length);
-    assert.deepEqual([...files].sort(), paths.map((path) => `pages/docs/${path}.html`).sort());
+    assert.deepEqual([...files].sort(), paths.map((path) => `pages/${book}/${path}.html`).sort());
     // A subpage's address is its page's and its slug, as a section's is its page's and its id:
     // no slug may be an id of its page.
-    for (const page of DOC_PAGES.filter((each) => each.parent !== null)) {
-        assert.ok(!idsOf(read(page.parent.path)).includes(page.path.split("/").pop()), `${page.path} is not a section of ${page.parent.path}`);
+    for (const page of pages.filter((each) => each.parent !== null)) {
+        assert.ok(!idsOf(read(`${book}/${page.parent.path}`)).includes(page.path.split("/").pop()), `${page.path} is not a section of ${page.parent.path}`);
     }
-    // Each page starts with its title, which the router puts the sections' menu after, and its
-    // sections have ids for their addresses (#/docs/<page>/<section>), each used once. A link
-    // names a page, a subpage, or a section of either.
     for (const path of paths) {
-        const html = read(path);
+        const html = read(`${book}/${path}`);
         assert.match(html, /^<h1[ >]/, path);
         const ids = idsOf(html);
         assert.equal(new Set(ids).size, ids.length, `${path}: ids are unique`);
-        for (const [, address] of html.matchAll(/href="#\/docs\/([\w/-]+)"/g)) {
-            const parts = address.split("/");
-            const target = [parts.slice(0, 2).join("/"), parts[0]].find((each) => paths.includes(each) && parts.length - each.split("/").length <= 1);
-            assert.ok(target !== undefined, `${path} links to ${address}`);
-            const section = parts[target.split("/").length];
-            if (section !== undefined) {
-                assert.ok(idsOf(read(target)).includes(section), `${path} links to ${address}`);
-            }
+    }
+}
+
+test("every page of the documentation and of the lessons has its file, and every file a place", async () => {
+    const { DOC_PAGES, LESSON_PAGES, LESSONS } = await import("../docs/website/js/routes.js");
+    checkBook("docs", DOC_PAGES);
+    checkBook("learn", LESSON_PAGES);
+    // The Learn page's sections are its levels' and its own: no lesson's slug is one of them.
+    const ids = [...LESSONS.map((level) => level.id), ...idsOf(read("learn"))];
+    assert.equal(new Set(ids).size, ids.length, "the Learn page's ids are unique");
+    for (const lesson of LESSON_PAGES) {
+        assert.ok(!ids.includes(lesson.path), `#/learn/${lesson.path} is only the lesson's`);
+        assert.ok(lesson.description, `${lesson.path} says what it teaches`);
+    }
+});
+
+test("every post of the news has its file, newest first, and every file a post", async () => {
+    const { KINDS, NEWS } = await import("../docs/website/js/news.js");
+    const slugs = NEWS.map((post) => post.slug);
+    assert.equal(new Set(slugs).size, slugs.length);
+    assert.deepEqual(filesUnder("pages/news").sort(), slugs.map((slug) => `pages/news/${slug}.html`).sort());
+    for (const [index, post] of NEWS.entries()) {
+        assert.match(post.date, /^\d{4}-\d{2}-\d{2}$/, post.slug);
+        assert.ok(!Number.isNaN(Date.parse(post.date)), post.slug);
+        assert.ok(index === 0 || NEWS[index - 1].date >= post.date, `${post.slug} is not newer than the post before it`);
+        assert.ok(Object.hasOwn(KINDS, post.kind), `${post.slug}: a kind of KINDS`);
+        assert.ok(post.title && post.summary, `${post.slug} has a title and a summary`);
+        const html = read(`news/${post.slug}`);
+        assert.match(html, /^<h1[ >]/, post.slug);
+        const ids = idsOf(html);
+        assert.equal(new Set(ids).size, ids.length, `${post.slug}: ids are unique`);
+    }
+});
+
+test("every link between the site's pages names a page, and a section it has", async () => {
+    const resolves = await addressesOf();
+    for (const file of filesUnder("pages")) {
+        const html = readFileSync(join(SITE, file), "utf8");
+        for (const [, address] of html.matchAll(/href="#\/([^"]*)"/g)) {
+            assert.ok(resolves(address.replace(/\/$/, "")), `${file} links to #/${address}`);
         }
     }
 });

@@ -1,0 +1,52 @@
+<h1 class="h4">Recurrent layers, attention layers and convolutions in every dimension</h1>
+<p class="lead">
+    The plan of the missing ops and layers is done, in two days and twelve steps: 58 new layers,
+    from 17 to 75, and 61 new ops, from 53 to 114. Many Keras models that GradWeaver could not
+    build before now build.
+</p>
+
+<h2 class="h6" id="layers">The new layers</h2>
+<ul>
+    <li><strong>Convolution</strong>: <code>Conv1D</code> (with causal padding, which lets no step see the steps after it), <code>Conv3D</code> for volumes such as video clips, the transposed <code>Conv1DTranspose</code>, <code>Conv2DTranspose</code> and <code>Conv3DTranspose</code>, <code>DepthwiseConv1D</code> and <code>DepthwiseConv2D</code>, <code>SeparableConv1D</code> and <code>SeparableConv2D</code>; dilation on every convolution, and groups on <code>Conv1D</code>, <code>Conv2D</code> and <code>Conv3D</code> (<a class="link" href="#/docs/layers/convolution/convolution">Convolution</a>).</li>
+    <li><strong>Pooling</strong> in 1-D and 3-D, and windows with strides and padding, which may now overlap; the global pooling layers in 1-D and 3-D (<a class="link" href="#/docs/layers/convolution/pooling">Pooling</a>).</li>
+    <li><strong>Recurrent</strong>: <code>SimpleRNN</code>, <code>LSTM</code>, <code>GRU</code> and <code>Bidirectional</code>, with the <code>Orthogonal</code> initializer; and <code>TimeDistributed</code>, which applies a layer to every step of a sequence (<a class="link" href="#/docs/layers/sequences/recurrent">Recurrent layers</a>).</li>
+    <li><strong>Attention</strong>: <code>Attention</code>, <code>AdditiveAttention</code> and <code>GroupQueryAttention</code>, beside <code>MultiHeadAttention</code> (<a class="link" href="#/docs/layers/sequences/attention">Attention</a>).</li>
+    <li><strong>Resizing</strong>: <code>Resize</code> with TensorFlow's filters (nearest, bilinear, bicubic, Lanczos and area, antialiased), <code>SpaceToDepth</code>, <code>DepthToSpace</code>, and cropping and zero padding in 1-D to 3-D (<a class="link" href="#/docs/layers/resizing">Resizing</a>).</li>
+    <li><strong>Reshaping and merging</strong>: <code>Reshape</code>, <code>Permute</code>, <code>RepeatVector</code>; <code>Subtract</code>, <code>Multiply</code>, <code>Average</code>, <code>Maximum</code>, <code>Minimum</code> and <code>Dot</code> (<a class="link" href="#/docs/layers/core/merging">Merging</a>).</li>
+    <li><strong>Activations as layers</strong>: <code>Activation</code>, <code>ReLU</code>, <code>LeakyReLU</code>, <code>PReLU</code>, <code>ELU</code> and <code>Softmax</code> (<a class="link" href="#/docs/layers/activation">Activation layers</a>).</li>
+    <li><strong>Normalization and noise</strong>: <code>GroupNormalization</code>, <code>RMSNormalization</code>, <code>UnitNormalization</code>; <code>SpatialDropout1D</code> to <code>3D</code>, <code>GaussianNoise</code>, <code>GaussianDropout</code> and <code>AlphaDropout</code> (<a class="link" href="#/docs/layers/normalization">Normalization and noise</a>).</li>
+</ul>
+
+<h2 class="h6" id="ops">The new ops</h2>
+<ul>
+    <li>Element-wise, on every backend: <code>pow</code>, <code>sin</code>, <code>cos</code>, <code>erf</code>, <code>log1p</code>, <code>expm1</code>, rounding, signs and remainders, comparisons, logical ops, <code>isNaN</code> and <code>isFinite</code>, <code>clip</code>, and the activations <code>elu</code>, <code>selu</code>, <code>softplus</code>, <code>mish</code> and others (<a class="link" href="#/docs/ops/functions">Functions</a>, <a class="link" href="#/docs/ops/comparisons">Comparisons and logic</a>).</li>
+    <li>Picking and shapes: <code>indexSelect</code> and <code>indexAdd</code>, which pick and add up along an axis, and <code>flip</code>, <code>roll</code>, <code>pad</code>, <code>tile</code>, <code>repeat</code>, <code>stack</code>, <code>split</code> and <code>oneHot</code> (<a class="link" href="#/docs/ops/values/shapes">Shapes and picking</a>).</li>
+    <li>Reductions and random numbers: <code>argMax</code>, <code>argMin</code>, <code>reduceMin</code>, <code>logSumExp</code>, <code>reduceAny</code>, <code>reduceAll</code>, <code>cumulativeSum</code> and <code>randomNormal</code> (<a class="link" href="#/docs/ops/reductions">Reductions</a>).</li>
+    <li>Convolutions of volumes, pooling with strides and padding, and <code>resample</code>, which scales images up and down, with <code>resize</code>, <code>spaceToDepth</code> and <code>depthToSpace</code> (<a class="link" href="#/docs/ops/products">Products, convolutions, pooling and resampling</a>).</li>
+</ul>
+
+<h2 class="h6" id="checked">Checked as before</h2>
+<p>
+    Every step was checked as the library's first ones were: the compiled steps give the
+    interpreter's results bit for bit on <code>"js"</code> and <code>"wasm"</code>, the GPUs agree
+    within float32 precision, and export to PyTorch gives the same results. Given the same
+    weights, the recurrent layers compute what PyTorch's <code>nn.RNN</code>,
+    <code>nn.LSTM</code> and <code>nn.GRU</code> do, the attention layers what Keras's do, within
+    1e-4 in float32, and resampling follows TensorFlow's numbers.
+</p>
+
+<h2 class="h6" id="measured">Measured along the way</h2>
+<ul>
+    <li>A depthwise convolution, at the size of a MobileNet layer (56 × 56 × 128, batches of 8), took 179 ms on <code>"js"</code> on 8 threads; loops of its own brought it to 7.3 ms.</li>
+    <li>A training step of an LSTM (64 steps, 128 units, batches of 64) went from 615 to 133 ms once the gradients of its steps' slices were joined, and its first compile from 1.2 to 0.3 s.</li>
+    <li><code>Conv3D</code> is made of the 2-D convolutions, which have tuned kernels and threads: at 16 × 28 × 28 × 32 to 64 channels, it took 468 ms on <code>"js"</code> and 193 on <code>"wasm"</code> on one thread, where a direct loop in JavaScript took 1,237.</li>
+</ul>
+<p>
+    Two examples use the new layers: a network of <code>Conv3D</code> layers that tells the
+    direction of a movement from four frames, with 2,557 weights where a Dense network needs
+    37,253 (<a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/video/motion">motion</a>),
+    and an LSTM that writes like Shakespeare, beside the Transformer
+    (<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/nlp/shakespeare/lstm.mjs">lstm.mjs</a>).
+    The <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/docs/plans/done/2026-12-07-ops-and-layers.md">plan</a>
+    has every step and measurement.
+</p>

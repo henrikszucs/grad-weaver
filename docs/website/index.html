@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>GradWeaver</title>
-    <meta name="description" content="GradWeaver: a hardware-independent neural network library for JavaScript. Train and run models on the CPU, WebAssembly, WebGPU and WebGL, in Node.js, Deno, Bun and the browser.">
-    <meta name="theme-color" content="#faf9fd">
+    <meta name="description" content="GradWeaver: a hardware-independent neural network library for JavaScript. Train and run models on the CPU, WebAssembly, WebGPU and WebGL, in Node.js, Deno, Bun and the browser. With lessons in machine learning, from the basics to Transformers.">
+    <meta name="theme-color" content="#f9faf3">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -15,6 +15,8 @@
     <link rel="stylesheet" href="css/docs.css">
     <link rel="stylesheet" href="css/content.css">
     <link rel="stylesheet" href="css/demos.css">
+    <link rel="stylesheet" href="css/learn.css">
+    <link rel="stylesheet" href="css/art.css">
     <script type="module" src="vendor/beercss/beer.min.js"></script>
     <script type="module" src="js/app.js"></script>
 </head>
@@ -47,11 +49,13 @@
                 <img src="icons/icon.svg" alt="" width="32" height="32">
                 <span class="brand-name">GradWeaver</span>
             </a>
-            <div class="row tiny-space m l top-links">
-                <a class="button transparent" href="#/" data-nav="home">Home</a>
-                <a class="button transparent" href="#/docs" data-nav="docs">Docs</a>
-                <a class="button transparent" href="#/demos" data-nav="demos">Demos</a>
-                <a class="button transparent" href="#/tools" data-nav="tools">Tools</a>
+            <div class="row tiny-space l top-links">
+                <a class="button transparent" href="#/" data-nav="home"><i>home</i><span>Home</span></a>
+                <a class="button transparent" href="#/learn" data-nav="learn"><i>school</i><span>Learn</span></a>
+                <a class="button transparent" href="#/docs" data-nav="docs"><i>menu_book</i><span>Docs</span></a>
+                <a class="button transparent" href="#/demos" data-nav="demos"><i>science</i><span>Demos</span></a>
+                <a class="button transparent" href="#/tools" data-nav="tools"><i>construction</i><span>Tools</span></a>
+                <a class="button transparent" href="#/news" data-nav="news"><i>newspaper</i><span>News</span></a>
             </div>
             <div class="max"></div>
             <button id="install" class="circle transparent" aria-label="Install the app" title="Install the app" hidden>
@@ -69,16 +73,19 @@
         <progress id="loading" class="loading-bar" hidden></progress>
     </header>
 
-    <nav class="bottom s">
+    <nav class="bottom s m">
         <a href="#/" data-nav="home"><i>home</i><span>Home</span></a>
+        <a href="#/learn" data-nav="learn"><i>school</i><span>Learn</span></a>
         <a href="#/docs" data-nav="docs"><i>menu_book</i><span>Docs</span></a>
         <a href="#/demos" data-nav="demos"><i>science</i><span>Demos</span></a>
         <a href="#/tools" data-nav="tools"><i>construction</i><span>Tools</span></a>
+        <a href="#/news" data-nav="news"><i>newspaper</i><span>News</span></a>
     </nav>
 
     <main class="responsive">
         <div class="grid large-space">
             <aside id="side" class="l3 l side" hidden>
+                <nav class="side-nav" data-area="learn" aria-label="Lessons" hidden></nav>
                 <nav class="side-nav" data-area="docs" aria-label="Documentation"></nav>
                 <nav class="side-nav" data-area="demos" aria-label="Demos" hidden></nav>
             </aside>
@@ -108,6 +115,7 @@
                 <button class="circle transparent" data-ui="#side-drawer" aria-label="Close"><i>close</i></button>
             </nav>
         </header>
+        <nav class="side-nav" data-area="learn" aria-label="Lessons" hidden></nav>
         <nav class="side-nav" data-area="docs" aria-label="Documentation"></nav>
         <nav class="side-nav" data-area="demos" aria-label="Demos" hidden></nav>
     </dialog>

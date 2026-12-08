@@ -1,5 +1,7 @@
 // The code blocks of a page (<pre><code class="language-js">): colours for comments, strings,
 // numbers and keywords of JavaScript, Python, shell and HTML, and a button that copies the code.
+// A program's output (<pre class="output"><code>) is shown as printed, under a label, and has no
+// button.
 
 import { notify } from "./notify.js";
 
@@ -81,6 +83,11 @@ export function enhanceCode(root) {
         block.className = "code-block";
         pre.replaceWith(block);
         block.append(pre);
+        if (pre.classList.contains("output")) {
+            block.classList.add("output");
+            pre.setAttribute("aria-label", "Output");
+            continue;
+        }
         const button = document.createElement("button");
         button.className = "circle transparent small copy";
         button.title = "Copy";

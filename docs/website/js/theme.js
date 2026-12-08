@@ -8,13 +8,13 @@
 
 const KEY = "gradweaver-site-appearance";
 
-// The colours offered. Blue is the default, whose palette css/palette.css holds (made from BLUE
+// The colours offered. Green is the default, whose palette css/palette.css holds (made from GREEN
 // as the others are made here); the others are made when chosen.
-const BLUE = "#1565c0";
+const GREEN = "#2e7d32";
 const COLORS = [
-    { "name": "Blue", "value": null, "swatch": BLUE },
+    { "name": "Green", "value": null, "swatch": GREEN },
+    { "name": "Blue", "value": "#1565c0" },
     { "name": "Teal", "value": "#00796b" },
-    { "name": "Green", "value": "#2e7d32" },
     { "name": "Amber", "value": "#c77700" },
     { "name": "Red", "value": "#c62828" },
     { "name": "Pink", "value": "#ad1457" },
@@ -30,8 +30,8 @@ function read() {
     try {
         const saved = JSON.parse(localStorage.getItem(KEY));
         if (saved && ["light", "dark", "auto"].includes(saved.mode)) {
-            // Blue chosen when it was not the default is the default now.
-            const color = saved.color === BLUE ? null : saved.color ?? null;
+            // Green chosen when it was not the default is the default now.
+            const color = saved.color === GREEN ? null : saved.color ?? null;
             return { "mode": saved.mode, color, "palette": color === null ? null : saved.palette ?? null };
         }
     } catch {
@@ -112,7 +112,7 @@ function swatches() {
     const custom = `
         <label class="button circle swatch custom" title="A colour of your own">
             <i>colorize</i>
-            <input type="color" value="${BLUE}" aria-label="A colour of your own">
+            <input type="color" value="${GREEN}" aria-label="A colour of your own">
         </label>`;
     return presets.join("") + custom;
 }

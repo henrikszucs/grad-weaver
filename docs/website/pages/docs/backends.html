@@ -36,8 +36,7 @@ await gw.backend.removeResource(id);</code></pre>
             <tr><td><code>"webgl"</code></td><td>★★</td><td>Browsers with WebGL 1 only</td><td>The GPU, for older devices (WebGL 1 with float32 in shaders).</td></tr>
             <tr><td><code>"webgl2"</code></td><td>★★★</td><td>Browsers without WebGPU</td><td>The GPU, through WebGL 2.</td></tr>
             <tr><td><code>"webgpu"</code></td><td>★★★★</td><td>Browsers with WebGPU; Node.js with the <code>webgpu</code> package; Deno</td><td>The GPU, through WebGPU.</td></tr>
-            <tr><td><code>"remote"</code></td><td>Its device's</td><td>Anywhere</td><td>A device of another GradWeaver instance (<a class="link" href="#/docs/backends/remote">below</a>).</td></tr>
-            <tr><td><code>"cuda"</code>, <code>"rocm"</code>, <code>"directx"</code>, <code>"vulkan"</code>, <code>"metal"</code></td><td>★★★★★ (expected)</td><td>Native apps</td><td>Planned. <code>isAvailable()</code> resolves to false, and <code>addResource()</code> rejects.</td></tr>
+            <tr><td><code>"cuda"</code>, <code>"rocm"</code>, <code>"oneapi"</code>, <code>"directx"</code>, <code>"vulkan"</code>, <code>"metal"</code></td><td>★★★★★ (expected)</td><td>Native apps</td><td>Planned. <code>isAvailable()</code> resolves to false, and <code>addResource()</code> rejects.</td></tr>
         </tbody>
     </table>
 </div>
@@ -83,11 +82,12 @@ await gw.backend.addResource({ "id": "gl", "backend": "webgl2", "device": gl });
     <code>"workerUrl"</code>: the URL of the library's <code>dist/gradweaver.mjs</code>.
 </p>
 
-<h2 class="h6" id="several">Several devices at once</h2>
+<h2 class="h6" id="several">Distributed computation</h2>
 <p>
-    A model can use several resources at once, a GPU and the CPU, say. Each batch (the samples of
-    one training step) is split among them. The first resource is the main one: it updates the
-    weights and sends them to the others.
+    A model can use several resources at once, of any backends: a GPU and the CPU, say, or a
+    device of another GradWeaver instance. Each batch (the samples of one training step) is split
+    among them. The first resource is the main one: it updates the weights and sends them to the
+    others.
 </p>
 <pre><code class="language-js">await gw.backend.addResource({ "id": "gpu", "backend": "webgpu" });
 await gw.backend.addResource({ "id": "cpu", "backend": "wasm", "options": { "threads": 4 } });
@@ -97,7 +97,7 @@ const model = await gw.model.create({
     "resources": ["gpu", "cpu"]
 });</code></pre>
 
-<h2 class="h6" id="remote">Another instance's device</h2>
+<h3 class="h6 small" id="remote">Another instance's device</h3>
 <p>
     Use this to train on a device in a worker, another process or another computer.
     The GradWeaver instance there offers its resources. Yours adds one as a

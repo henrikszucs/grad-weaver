@@ -1,6 +1,6 @@
 # The GradWeaver website
 
-The project's website: an introduction (`#/`), the documentation (`#/docs/...`), demos of small networks that run in the page (`#/demos`) and a page for interactive tools (`#/tools`). It is a static progressive web app: a page that never loads again while one moves around it, which works offline and installs as an app. Plain HTML, CSS and JavaScript modules, styled with [beercss](https://www.beercss.com) (Material Design 3); nothing is built here, but the library the demos load, `lib/gradweaver.mjs`, is written by the repository's build (`npm run build`).
+The project's website: an introduction (`#/`), lessons in machine learning (`#/learn`), the documentation (`#/docs/...`), demos of small networks that run in the page (`#/demos`), a page for interactive tools (`#/tools`) and the news (`#/news`). It is a static progressive web app: a page that never loads again while one moves around it, which works offline and installs as an app. Plain HTML, CSS and JavaScript modules, styled with [beercss](https://www.beercss.com) (Material Design 3); nothing is built here, but the library the demos load, `lib/gradweaver.mjs`, is written by the repository's build (`npm run build`).
 
 ## Trying it
 
@@ -28,17 +28,24 @@ Copy this folder to any static host, at any path (GitHub Pages, a CDN, a bucket)
 index.html              the shell: header, navigation, the dialogs; the page goes into #page
 manifest.webmanifest    the app's name, icons and colours, for installing it
 sw.js                   the service worker: PRECACHE, the files kept for offline use
-css/palette.css         the default palette, blue: Material dynamic colour of #1565c0, in place of beercss's purple
-css/site.css            the shell's styles, on top of beercss; css/docs.css: the side navigation (of the docs and the
-                        demos), a page's menu of its sections and its pager; css/content.css: the pages' (code, tables,
-                        home, backend labels)
+css/palette.css         the default palette, green: Material dynamic colour of #2e7d32, in place of beercss's purple
+css/site.css            the shell's styles, on top of beercss; css/docs.css: the side navigation (of the docs, the
+                        lessons and the demos), a page's menu of its sections and its pager; css/content.css: the
+                        pages' (code, tables, home, backend labels); css/learn.css: the lessons' and the news' (cards,
+                        figures, a program's output, the boxes of a lesson); css/art.css: the illustrations at the top of
+                        the home, Learn, News and Getting started pages (inline SVG drawn with its classes: the theme's
+                        colours and two accents of its own, so they follow the mode and the colour chosen)
 js/app.js               the entry: appearance, router, the service worker, the install button
 js/router.js            moves between pages by the hash, without loading the page again
-js/navigation.js        the side navigation of the docs and the demos (groups and submenus that fold), in a column on
-                        large screens and the drawer on others, and marking the page shown in it
+js/navigation.js        the side navigation of the docs, the lessons and the demos (groups and submenus that fold), in a
+                        column on large screens and the drawer on others, and marking the page shown in it
 js/pages.js             what the router adds to pages: a page's menu of its sections, a subpage's way up, pager,
                         the lists of tools and demos (the demos a section per group), an item's page
-js/routes.js            the documentation's pages, in order and in groups, and their subpages
+js/routes.js            the two books: the documentation's pages, in order and in groups, and their subpages; the
+                        lessons, in order and by level
+js/lessons.js           the Learn page's list of lessons, and a lesson's frame (way up, level and number, pager)
+js/news.js              the news: every post, newest first, with its date, kind and summary
+js/posts.js             the News page's list (filtered by kind), the home page's newest posts, and a post's frame
 js/shelves.js           the pages that list items, each with a page of its own: tools and demos
 js/theme.js             light, dark or system mode, and the colour; kept in localStorage
 js/code.js              colours and a copy button for code blocks
@@ -47,8 +54,8 @@ js/tools/index.js       the registry of tools (empty yet)
 js/demos/               the demos: index.js (their registry and their groups), library.js (loads lib/ and a resource), data.js,
                         networks.js and diffusion.js (shared with the scripts that train them), a module per demo
 css/demos.css           the demos' styles: the drawing pad, pictures, chances as bars
-pages/                  the content: home.html, demos.html, tools.html, not-found.html, docs/<page>.html,
-                        docs/<page>/<subpage>.html
+pages/                  the content: home.html, learn.html, demos.html, tools.html, news.html, not-found.html,
+                        docs/<page>.html, docs/<page>/<subpage>.html, learn/<lesson>.html, news/<post>.html
 lib/                    gradweaver.mjs: the library, which npm run build copies here from dist/ (without its map)
 demos/                  the demos' data (data/: MNIST and Fashion-MNIST, IDX gzipped) and weights (models/: .gw);
                         see demos/README.md
@@ -56,7 +63,7 @@ icons/                  the project icon (from src/icons/), and its PNGs for the
 vendor/                 beercss and material-dynamic-colors, as published (see vendor/README.md)
 ```
 
-A page is an HTML fragment, fetched once and kept in memory. The router shows it in `#page`, marks the navigation (opening the group and the submenu of the page shown), sets the title, and for a documentation page adds a folded menu of its sections (its `h2`s with an `id`), the links to the pages before and after it, and for a subpage the way up to its page. Each history entry keeps its scroll position. `index.html` applies the saved mode and colour in a small script before anything is drawn, so that the page does not flash.
+A page is an HTML fragment, fetched once and kept in memory. The router shows it in `#page`, marks the navigation (opening the group and the submenu of the page shown), sets the title, and for a documentation page adds a folded menu of its sections (its `h2`s with an `id`), the links to the pages before and after it, and for a subpage the way up to its page; a lesson and a post get the same. The header's links are for large screens; phones and tablets have a bar of the same links at the bottom. Each history entry keeps its scroll position. `index.html` applies the saved mode and colour in a small script before anything is drawn, so that the page does not flash.
 
 The service worker saves every file in `PRECACHE` when it installs. Afterwards the site's own files come from the network first and from the saved copy when offline; `vendor/`, `icons/` and the demos' data and weights (`demos/`) come from the saved copy first, since they do not change under their names: raise `VERSION` in `sw.js` when they do. The demos' heavy files (`lib/`, `demos/`, about 6 MB in all) are not in `PRECACHE`, which every visitor downloads: a demo saves them when it first fetches them.
 
@@ -69,6 +76,16 @@ The service worker saves every file in `PRECACHE` when it installs. Afterwards t
 Link to it as `#/docs/<slug>`, or to a section as `#/docs/<slug>/<id>`.
 
 A long page becomes a page and its subpages, as Ops and Layers are: each subpage is `pages/docs/<page>/<slug>.html`, an entry in its page's `pages` in `DOCS` (an icon is optional), and a line in `PRECACHE`. The navigation shows them in a submenu under the page, folded until one of them is shown, and the pager goes through them after the page. Link to one as `#/docs/<page>/<slug>`, or to its section as `#/docs/<page>/<slug>/<id>`; a subpage's slug must not be one of its page's section ids, which share those addresses. `tests/website.test.js` checks that every page is in the navigation and in `PRECACHE`, and that the links between pages lead somewhere.
+
+## Adding a lesson
+
+A lesson is `pages/learn/<slug>.html` and an entry in `LESSONS` (`js/routes.js`), in its level, with an icon and a line that says what it teaches, which the Learn page shows on its card; and a line in `PRECACHE`. Its page is `#/learn/<slug>`; the router adds the way up to the Learn page, its level and number, the menu of its sections and the links to the lessons before and after it. The Learn page has a section per level, at `#/learn/<level>`, so a lesson's slug is never a level's id (`tests/website.test.js` checks).
+
+Write it as a documentation page is written, for a reader who knows some JavaScript and no machine learning: an idea in plain words, then a program that shows it. A whole program is `<pre><code class="language-js" data-run>`, followed by what it prints, `<pre class="output"><code>`: `tests/website-programs.test.js` runs every such program (with `"gradweaver"` taken from `src/`) and compares, so a change of the library that changes the numbers shows there. Make its data from a seeded generator, never `Math.random()`, so that the output is the same on every run. A lesson may end with `<div class="in-short">` and set things to try in `<div class="try-it">`, and draws its figures as inline SVG with the classes of `css/learn.css` only (`line`, `dot`, `node`, `axis`, ...), so that they follow the mode and the colour.
+
+## Adding a news post
+
+A post is `pages/news/<slug>.html` and an entry in `NEWS` (`js/news.js`), at the top: its title, its date (`YYYY-MM-DD`), its kind (`release` for release notes, `article`, `announcement`) and a summary, which the News page and the home page show; and a line in `PRECACHE`. Its page is `#/news/<slug>`, with the way up, its kind and date, and the links to the newer and the older post. Release notes name what reached the repository, on the day it did, and link to the documentation of each part.
 
 ## Adding a tool or a demo
 

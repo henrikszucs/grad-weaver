@@ -45,6 +45,34 @@
     margin: 0;
 }
 
+/* The header's links are for large screens; phones and tablets have the bottom bar, whose six
+   links share its width. */
+nav.bottom > a {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    padding-inline: 0;
+}
+
+/* On a phone the header holds the menu button, the brand and three buttons: closer together, and
+   the brand without its name while the install button is offered. */
+@media (max-width: 600px) {
+    .site-header > nav {
+        gap: 0.25rem;
+    }
+
+    .site-header > nav:has(#install:not([hidden])) .brand-name {
+        display: none;
+    }
+}
+
+/* The header's six links and their icons leave no room for the brand's name on the narrowest
+   large screens. */
+@media (min-width: 993px) and (max-width: 1100px) {
+    .brand-name {
+        display: none;
+    }
+}
+
 /* The side navigation's menu button: only where the side column is not shown. */
 @media (min-width: 993px) {
     #side-menu {

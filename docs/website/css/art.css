@@ -1,0 +1,88 @@
+/*
+ * The site's illustrations: inline SVG at the top of the home page, the Learn page, the News page
+ * and the documentation's first page. They are drawn with the classes below, not colours of their
+ * own: the theme's roles (primary, tertiary, secondary, the surfaces), which follow the mode and
+ * the colour chosen, and two accents of the illustrations' own, warm and cool, each with a shade
+ * for light mode and one for dark.
+ */
+
+body.light {
+    --art-warm: #e8890c;
+    --art-warm-container: #ffdfb0;
+    --art-cool: #1e88e5;
+    --art-cool-container: #cfe4fa;
+}
+
+body.dark {
+    --art-warm: #ffb74d;
+    --art-warm-container: #5c3f12;
+    --art-cool: #64b5f6;
+    --art-cool-container: #15385a;
+}
+
+.art {
+    display: block;
+    inline-size: 100%;
+    max-inline-size: 44rem;
+    block-size: auto;
+    margin: 1.5rem auto;
+    overflow: visible;
+}
+
+.hero .art {
+    max-inline-size: 40rem;
+    margin-block: 0 1rem;
+}
+
+/* Fills: the theme's roles and their containers, the accents, the surfaces. */
+.art .p { fill: var(--primary); }
+.art .pc { fill: var(--primary-container); }
+.art .t { fill: var(--tertiary); }
+.art .tc { fill: var(--tertiary-container); }
+.art .s { fill: var(--secondary); }
+.art .sc { fill: var(--secondary-container); }
+.art .w { fill: var(--art-warm); }
+.art .wc { fill: var(--art-warm-container); }
+.art .c { fill: var(--art-cool); }
+.art .cc { fill: var(--art-cool-container); }
+.art .bg { fill: var(--surface-container); }
+.art .bg2 { fill: var(--surface-container-high); }
+.art .bg3 { fill: var(--surface-container-highest); }
+.art .ink { fill: var(--on-surface); }
+.art .paper { fill: var(--surface); }
+
+/* Lines, unfilled: the same colours, the outlines and the page's surface. */
+.art :is(.lp, .lt, .lw, .lc, .lo, .lov, .lpaper) {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.art .lp { stroke: var(--primary); }
+.art .lt { stroke: var(--tertiary); }
+.art .lw { stroke: var(--art-warm); }
+.art .lc { stroke: var(--art-cool); }
+.art .lo { stroke: var(--outline); }
+.art .lov { stroke: var(--outline-variant); }
+.art .lpaper { stroke: var(--surface); }
+
+/* The stops of gradients. */
+.art .gp { stop-color: var(--primary); }
+.art .gpc { stop-color: var(--primary-container); }
+.art .gt { stop-color: var(--tertiary); }
+.art .gtc { stop-color: var(--tertiary-container); }
+.art .gw { stop-color: var(--art-warm); }
+.art .gc { stop-color: var(--art-cool); }
+.art .gsurface { stop-color: var(--surface); }
+
+.art text {
+    fill: var(--on-surface-variant);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.art text.on-primary {
+    fill: var(--on-primary);
+    font-weight: 600;
+}

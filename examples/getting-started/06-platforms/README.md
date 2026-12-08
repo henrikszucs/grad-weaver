@@ -2,7 +2,7 @@
 
 The model code is the same everywhere. Every example here runs [shared/demo.mjs](shared/demo.mjs), in which a small network learns which points of a square lie inside a circle. From platform to platform only two things change: how GradWeaver is loaded, and which backend it trains on.
 
-Of GradWeaver's GPU backends, WebGPU (`"webgpu"`), WebGL 2 (`"webgl2"`) and WebGL 1 (`"webgl"`) exist; the others (CUDA, ROCm, DirectX, Vulkan, Metal) are not implemented yet (see the main README's [Backends and platforms](../../../README.md#backends-and-platforms)). Each example checks what its platform offers and uses the fastest backend GradWeaver has there: WebGPU where the platform has it (browsers and Deno have it built in; Node needs the `webgpu` package, which this repository installs as a dev dependency), in a browser without it WebGL, otherwise the CPU (`"wasm"`, in WebAssembly, or `"js"` where WebAssembly cannot run). Once the other GPU backends exist, the same examples will use them without any change.
+Of GradWeaver's GPU backends, WebGPU (`"webgpu"`), WebGL 2 (`"webgl2"`) and WebGL 1 (`"webgl"`) exist; the others (CUDA, ROCm, oneAPI, DirectX, Vulkan, Metal) are not implemented yet (see the main README's [Backends and platforms](../../../README.md#backends-and-platforms)). Each example checks what its platform offers and uses the fastest backend GradWeaver has there: WebGPU where the platform has it (browsers and Deno have it built in; Node needs the `webgpu` package, which this repository installs as a dev dependency), in a browser without it WebGL, otherwise the CPU (`"wasm"`, in WebAssembly, or `"js"` where WebAssembly cannot run). Once the other GPU backends exist, the same examples will use them without any change.
 
 The network in these examples is tiny, so the CPU trains it faster than a GPU, which also compiles its kernels when they are first used. The examples show where a model runs, not how fast a GPU is.
 
@@ -19,7 +19,7 @@ The built library in `dist/` is committed; rebuild it with `npm run build` after
 | Browser, in a Web Worker | [browser-worker/](browser-worker/worker.mjs) | the server below | the file's path (workers ignore import maps) | `"auto"` |
 | Electron | [electron/](electron/main.mjs) | `npx electron examples/getting-started/06-platforms/electron/main.mjs` | the file's path (strict content security policy) | `"auto"` |
 
-`"auto"` picks the fastest backend that is available: `"cuda"` or `"rocm"`, then `"webgpu"`, `"webgl2"`, `"webgl"`, `"wasm"`, `"js"`.
+`"auto"` picks the fastest backend that is available: `"cuda"`, `"rocm"` or `"oneapi"`, then `"webgpu"`, `"webgl2"`, `"webgl"`, `"wasm"`, `"js"`.
 
 ## The browser examples
 

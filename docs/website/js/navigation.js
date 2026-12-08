@@ -1,10 +1,10 @@
-// The side navigation of the documentation and of the demos: a column beside the page on large
-// screens, and the same links in a drawer on others, which the header's menu button opens. Its
-// groups fold, and a documentation page with subpages has a submenu of them. The router marks
-// where one is: the link of the page shown (of a demo, every link to it: one demo may be in
+// The side navigation of the documentation, the lessons and the demos: a column beside the page
+// on large screens, and the same links in a drawer on others, which the header's menu button
+// opens. Its groups fold, and a documentation page with subpages has a submenu of them. The router
+// marks where one is: the link of the page shown (of a demo, every link to it: one demo may be in
 // several groups), opening its group and submenu.
 
-import { DOC_PAGES, DOCS } from "./routes.js";
+import { DOC_PAGES, DOCS, LESSON_PAGES, LESSONS } from "./routes.js";
 import { DEMO_GROUPS, demosOf } from "./demos/index.js";
 import { CHEVRON, escape } from "./pages.js";
 
@@ -17,22 +17,22 @@ const link = (href, path, icon, title) => `<a class="wave" href="${href}" data-p
 
 const group = (title, open, entries) => `<details class="side-group"${open ? " open" : ""}><summary>${escape(title)}${CHEVRON}</summary><div class="side-pages">${entries}</div></details>`;
 
-const docLink = (doc) => link(`#/docs/${doc.path}`, doc.path, doc.icon, doc.title);
-
 /**
- * The documentation's pages: each group folds (open at first if it says `open`, as Basics and
- * Reference do), and a page with subpages has a submenu of them, folded at first.
+ * A book's pages (routes.js), at #/<book>/...: each group folds (open at first if it says `open`,
+ * as the documentation's Basics and Reference do), and a page with subpages has a submenu of
+ * them, folded at first.
  */
-function docsNavigation() {
-    return DOCS.map(({ "group": title, open = false, pages }) => group(title, open, pages.map(({ slug }) => {
-        const page = DOC_PAGES.find((doc) => doc.path === slug);
-        const children = DOC_PAGES.filter((doc) => doc.parent === page);
+function bookNavigation(book, groups, pages) {
+    const pageLink = (doc) => link(`#/${book}/${doc.path}`, doc.path, doc.icon, doc.title);
+    return groups.map(({ "group": title, open = false, "pages": entries }) => group(title, open, entries.map(({ slug }) => {
+        const page = pages.find((doc) => doc.path === slug);
+        const children = pages.filter((doc) => doc.parent === page);
         if (children.length === 0) {
-            return docLink(page);
+            return pageLink(page);
         }
-        return `<div class="side-parent">${docLink(page)}<details class="side-sub" data-parent="${page.path}">`
+        return `<div class="side-parent">${pageLink(page)}<details class="side-sub" data-parent="${page.path}">`
             + `<summary class="circle" aria-label="The pages of ${escape(page.title)}" title="The pages of ${escape(page.title)}">${CHEVRON}</summary>`
-            + `<div class="side-children">${children.map(docLink).join("")}</div></details></div>`;
+            + `<div class="side-children">${children.map(pageLink).join("")}</div></details></div>`;
     }).join(""))).join("");
 }
 
@@ -52,7 +52,8 @@ function demosNavigation() {
 }
 
 const AREAS = {
-    "docs": { "title": "Documentation", "build": docsNavigation },
+    "learn": { "title": "Learn", "build": () => link("#/learn", "", "school", "All lessons") + bookNavigation("learn", LESSONS, LESSON_PAGES) },
+    "docs": { "title": "Documentation", "build": () => bookNavigation("docs", DOCS, DOC_PAGES) },
     "demos": { "title": "Demos", "build": demosNavigation }
 };
 
@@ -64,8 +65,8 @@ export function startNavigation() {
 }
 
 /**
- * Shows the navigation of the route's area, or none, and marks the page shown in it: a
- * documentation page (and the page whose subpage it is), a demo, or the list of all demos.
+ * Shows the navigation of the route's area, or none, and marks the page shown in it: a page of a
+ * book (and the page whose subpage it is), a demo, or the list of all lessons or all demos.
  * Returns whether a navigation is shown.
  */
 export function markSide(route) {
@@ -84,8 +85,8 @@ export function markSide(route) {
     drawerTitle.textContent = AREAS[area].title;
     menu.setAttribute("aria-label", `${AREAS[area].title}: pages`);
     menu.title = `${AREAS[area].title}: pages`;
-    const path = area === "docs" ? route.doc?.path : route.item?.slug ?? "";
-    const parent = area === "docs" ? route.doc?.parent?.path : undefined;
+    const path = route.doc?.path ?? route.item?.slug ?? "";
+    const parent = route.doc?.parent?.path;
     for (const each of document.querySelectorAll(`.side-nav[data-area="${area}"] a[data-path]`)) {
         each.classList.toggle("active", each.dataset.path === path);
         each.classList.toggle("within", each.dataset.path === parent);

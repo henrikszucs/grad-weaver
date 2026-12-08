@@ -1,0 +1,123 @@
+<h1 class="h4">GradWeaver begins</h1>
+<p class="lead">
+    GradWeaver is a neural network library for JavaScript: you describe a model once, and it trains
+    and runs on the hardware there is. This post says what it is for, how it is built, and what its
+    first day built.
+</p>
+
+<h2 class="h6" id="what-for">What it is for</h2>
+<p>
+    A <strong>neural network</strong> is a program whose answers come from numbers it learns from
+    examples, its <strong>weights</strong>. Libraries such as Keras and PyTorch let you describe a
+    network in a few lines and train it. GradWeaver does this in JavaScript, with an API modelled on
+    Keras's: layers that you connect, a model made of them, and <code>fit()</code>, which trains it.
+</p>
+<p>
+    The <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/docs/plans/2026-11-27-core-architecture.md">plan it starts from</a>
+    sets four goals:
+</p>
+<ul>
+    <li>A model is defined, trained, saved and exported once, whatever the hardware.</li>
+    <li>
+        Every backend runs the same models, for training as well as for predictions: the CPU in
+        JavaScript, WebGL, WebGPU, CUDA, ROCm, and a device of another GradWeaver instance.
+    </li>
+    <li>Faster code for one kind of hardware can be added later, by the project or by others, without changing models or the code that uses them.</li>
+    <li>Saved models keep working across versions of the library and across devices.</li>
+</ul>
+
+<h2 class="h6" id="how-built">How it is built</h2>
+<p>
+    Layers do not compute. Each one describes its work as <strong>ops</strong>, operations such
+    as a matrix product, an addition or <code>relu</code>, in one <strong>graph</strong>: the
+    model. An op says what is computed, not how or where. A <strong>kernel</strong> is the code of
+    one op for one <strong>backend</strong>, a way of running ops, such as the CPU in JavaScript. A
+    <strong>resource</strong> is a device of a backend, added with
+    <code>gw.backend.addResource()</code>.
+</p>
+<p>
+    The graph is compiled for each resource a model uses: work that does nothing is removed,
+    element-wise ops (those that work on each value alone) are fused into one loop, kernels are
+    chosen, and memory is planned. So a model never names its hardware, and support for faster
+    hardware means new kernels, or rules that replace a group of ops with one, without changing a
+    model. The gradients that training needs are defined once per op, as more ops, so every kernel
+    of an op gets them.
+</p>
+<figure class="figure">
+    <svg viewBox="0 0 590 200" role="img" aria-label="Model code becomes a graph of ops, which a compiler turns into steps for the CPU or for a GPU">
+        <defs>
+            <marker id="beginning-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path class="edge" d="M 1 1 L 9 5 L 1 9"/>
+            </marker>
+        </defs>
+        <rect class="node" x="10" y="70" width="120" height="60" rx="8"/>
+        <text x="70" y="96" text-anchor="middle">Model code</text>
+        <text class="label" x="70" y="114" text-anchor="middle">layers, losses</text>
+        <rect class="node-accent" x="165" y="70" width="120" height="60" rx="8"/>
+        <text x="225" y="96" text-anchor="middle">Graph of ops</text>
+        <text class="label on-accent" x="225" y="114" text-anchor="middle">no hardware in it</text>
+        <rect class="node" x="320" y="70" width="100" height="60" rx="8"/>
+        <text x="370" y="96" text-anchor="middle">Compiler</text>
+        <text class="label" x="370" y="114" text-anchor="middle">per resource</text>
+        <rect class="node" x="455" y="20" width="125" height="50" rx="8"/>
+        <text x="517.5" y="50" text-anchor="middle">Steps on the CPU</text>
+        <rect class="node" x="455" y="130" width="125" height="50" rx="8"/>
+        <text x="517.5" y="160" text-anchor="middle">Steps on a GPU</text>
+        <line class="edge" x1="130" y1="100" x2="163" y2="100" marker-end="url(#beginning-arrow)"/>
+        <line class="edge" x1="285" y1="100" x2="318" y2="100" marker-end="url(#beginning-arrow)"/>
+        <line class="edge" x1="420" y1="88" x2="453" y2="50" marker-end="url(#beginning-arrow)"/>
+        <line class="edge" x1="420" y1="112" x2="453" y2="150" marker-end="url(#beginning-arrow)"/>
+    </svg>
+    <figcaption>The design: a model is a graph of ops, and each resource it runs on gets steps compiled for it. On the first day, the one backend was the CPU in JavaScript.</figcaption>
+</figure>
+
+<h2 class="h6" id="first-day">The first day</h2>
+<p>On 27 November, the first three milestones of the plan were built, and with them training on the CPU:</p>
+<ul>
+    <li>
+        <strong>Tensors and the graph.</strong> Tensors (arrays of numbers with a shape) that are
+        freed with <code>dispose()</code> or a <code>using</code> declaration, and
+        <code>gw.memory()</code> to count them; the graph with its variables; 23 ops with
+        reference kernels in JavaScript; and an interpreter that runs a graph op by op.
+    </li>
+    <li>
+        <strong>Data types of any size.</strong> Besides the native ones (float32, float16,
+        float64, the integers of 8 to 32 bits, bool), types of 1 to 32 bits a value, stored tightly
+        packed: integers and floats of any layout, codebooks, and the formats fp4_e2m1, fp8_e4m3,
+        fp8_e5m2 and bfloat16.
+    </li>
+    <li>
+        <strong>Training.</strong> Automatic differentiation (a gradient rule for every op, checked
+        against numerical differences); the layers <code>Input</code>, <code>Flatten</code> and
+        <code>Dense</code>; <code>MeanSquaredError</code>, the <code>PSNR</code> metric and
+        <code>Adam</code>, all written in ops; seeded random numbers (Philox4x32-10, checked
+        against its published test vectors); <code>Dataset</code>, with batches, a repeatable
+        shuffle and a cache; and <code>fit()</code>, <code>evaluate()</code> and
+        <code>predict()</code>.
+    </li>
+    <li>
+        <strong>The compiler, for the CPU.</strong> On the README's model (128 → 128 → 10, batches
+        of 32), a training step took 11.8 ms in the interpreter and 2.5 ms compiled, 4.6 times
+        faster, with results equal bit for bit. Its 222 graph nodes became 103 instructions after
+        simplifying, and 46 units of work after fusion.
+    </li>
+    <li>
+        <strong>One program, several platforms.</strong>
+        <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/getting-started/06-platforms">Examples</a>
+        run the same small network in Node.js, Deno, browsers, a Web Worker and Electron.
+    </li>
+</ul>
+
+<h2 class="h6" id="next">What comes next</h2>
+<p>
+    The plan's next milestones: a GPU backend on WebGPU, then WebGL, CUDA and ROCm; saving and
+    loading models, and export to PyTorch; convolution, pooling, normalization, dropout and the
+    other layers of image and sequence networks; an API for ops and kernels of one's own; training
+    on several devices at once; and narrower data types, chosen by measuring how much accuracy
+    they cost.
+</p>
+<p>
+    The WebGPU backend and saving and loading started the next day. The posts after this one tell
+    what came after, starting with
+    <a class="link" href="#/news/webassembly">a WebAssembly backend, and the CPU on several threads</a>.
+</p>

@@ -1,0 +1,60 @@
+<h1 class="h4">WebGL 2 and WebGL 1 backends</h1>
+<p class="lead">
+    Two GPU backends for browsers without WebGPU: <code>"webgl2"</code> and <code>"webgl"</code>.
+    They train and run the same models as every other backend, every data type they hold runs on
+    the GPU, and a day of work on their speed more than halved the time of a training step.
+</p>
+
+<h2 class="h6" id="two-backends">Two backends</h2>
+<pre><code class="language-js">await gw.backend.addResource({ "id": "gpu", "backend": "webgl2" });   // or "webgl", or "auto"</code></pre>
+<p>
+    WebGL is the browser's older API for drawing with the GPU. It has no compute shaders, so
+    GradWeaver computes the way a picture is drawn: values are kept in textures, and a small
+    program, a fragment shader, computes one pixel of the result at a time. <code>"webgl2"</code>
+    runs on WebGL 2; <code>"webgl"</code> on WebGL 1, for the devices that have no WebGL 2.
+    <code>"auto"</code> takes WebGPU where there is one, else <code>"webgl2"</code> or
+    <code>"webgl"</code>, and passes over WebGL on a software renderer
+    (<a class="link" href="#/docs/backends/backends">Backends</a>).
+</p>
+
+<h2 class="h6" id="dtypes">Every data type on the GPU</h2>
+<ul>
+    <li>
+        <strong><code>"webgl2"</code></strong> keeps values as 32-bit words, so every data type
+        <code>"webgpu"</code> holds runs on the GPU, the narrow ones widened to 32 bits; casts,
+        rounding and quantization give the host's values, bit for bit.
+    </li>
+    <li>
+        <strong><code>"webgl"</code></strong> has no integers in its shading language: every type
+        whose values float32 holds runs on the GPU as float32, and int32 and uint32 run on the
+        host. Where WebGL 1 cannot draw into float textures, values are packed into the four bytes
+        of ordinary ones, which is slower.
+    </li>
+    <li>
+        Softmax, normalization, and a layer's product, bias and activation have kernels of their
+        own, each in one or two draws (a draw: one run of a shader over a texture).
+    </li>
+</ul>
+
+<h2 class="h6" id="speed">Faster</h2>
+<p>
+    On a laptop with an AMD Ryzen 7 3750H and its integrated Radeon Vega 10 graphics, in Edge, a
+    training step of a convolutional network on handwritten digits took 88.5 ms on
+    <code>"webgl2"</code> before the
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/docs/plans/done/2026-12-02-webgl-speed.md">speed work</a>
+    and 32.3 ms after it; a step of the small Transformer on Shakespeare went from 139 to
+    46.4 ms, where <code>"webgpu"</code> on the same GPU took 23.6. The work:
+</p>
+<ul>
+    <li>sums of few results split into chunks, so that more of the GPU works at once;</li>
+    <li>four values to a texel (a texture's pixel), so that one read brings four;</li>
+    <li>convolutions, their gradients and matrix products in blocks of 16 results a pixel, written to four textures at once;</li>
+    <li>products that read a transposed matrix where it is, rather than copying it first.</li>
+</ul>
+<p>
+    So <code>"webgl2"</code> trains the benchmark models 1.1 to 2.4 times slower than
+    <code>"webgpu"</code>, and 4 to 20 times faster than <code>"wasm"</code> on one thread on
+    every one but the smallest. <code>"webgl"</code> takes 2 to 3.5 times as long as
+    <code>"webgl2"</code>. Both are tested in Edge (on that AMD GPU and on SwiftShader, a GPU in
+    software), and, since 2 December, in Firefox and WebKit; other GPUs not yet.
+</p>

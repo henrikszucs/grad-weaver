@@ -1,0 +1,446 @@
+<h1 class="h4">Neural networks</h1>
+<p class="lead">
+    A straight line cannot follow a curve, however well it is trained. This lesson builds a model
+    that can, a neural network, from the same parts as the line, and trains both on points along
+    a wave.
+</p>
+
+<h2 class="h6" id="neuron">A neuron</h2>
+<p>
+    The line model computes <var>w</var> · <var>x</var> + <var>b</var>. A
+    <strong>neuron</strong>, the unit networks are built from, does the same with any number of
+    inputs, and adds one step:
+</p>
+<ol>
+    <li>it multiplies each input by a weight of its own and adds the products up;</li>
+    <li>it adds its bias;</li>
+    <li>it passes the sum through a fixed function, its <strong>activation</strong>.</li>
+</ol>
+<p class="formula"><var>y</var> = <var>f</var>(<var>w</var><sub>1</sub><var>x</var><sub>1</sub> + <var>w</var><sub>2</sub><var>x</var><sub>2</sub> + <var>w</var><sub>3</sub><var>x</var><sub>3</sub> + <var>b</var>)</p>
+<p>
+    The weights and the bias are parameters, learned as <var>w</var> and <var>b</var> were; the
+    activation <var>f</var> is chosen when the network is built. The name comes from a loose
+    likeness to nerve cells, which fire when the signals they receive add up to enough; the
+    likeness ends there.
+</p>
+<figure class="figure">
+    <svg viewBox="0 0 560 225" role="img" aria-label="Left: one neuron, whose three inputs are multiplied by weights, summed with a bias and passed through an activation. Right: the network of the program, one input, a hidden layer of 16 units, one output, each unit connected to every unit of the next layer.">
+        <defs>
+            <marker id="neuron-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+                <path class="edge" d="M 1 1 L 9 5 L 1 9"/>
+            </marker>
+        </defs>
+        <line class="edge" x1="38.3" y1="46.9" x2="109.9" y2="84.3" marker-end="url(#neuron-arrow)"/>
+        <text class="label" x="74.1" y="58.6" text-anchor="middle">w₁</text>
+        <line class="edge" x1="40.0" y1="100.0" x2="106.0" y2="100.0" marker-end="url(#neuron-arrow)"/>
+        <text class="label" x="73.0" y="93.0" text-anchor="middle">w₂</text>
+        <line class="edge" x1="38.3" y1="153.1" x2="109.9" y2="115.7" marker-end="url(#neuron-arrow)"/>
+        <text class="label" x="74.1" y="127.4" text-anchor="middle">w₃</text>
+        <circle class="node" cx="25.0" cy="40.0" r="15"/>
+        <text x="25.0" y="44.5" text-anchor="middle">x₁</text>
+        <circle class="node" cx="25.0" cy="100.0" r="15"/>
+        <text x="25.0" y="104.5" text-anchor="middle">x₂</text>
+        <circle class="node" cx="25.0" cy="160.0" r="15"/>
+        <text x="25.0" y="164.5" text-anchor="middle">x₃</text>
+        <circle class="node-accent" cx="140.0" cy="100.0" r="32"/>
+        <text x="140.0" y="104.5" text-anchor="middle">Σ + b</text>
+        <line class="edge" x1="172.0" y1="100.0" x2="198.0" y2="100.0" marker-end="url(#neuron-arrow)"/>
+        <rect class="node" x="200.0" y="85.0" width="40.0" height="30.0" rx="6"/>
+        <text x="220.0" y="104.5" text-anchor="middle">f</text>
+        <line class="edge" x1="240.0" y1="100.0" x2="273.0" y2="100.0" marker-end="url(#neuron-arrow)"/>
+        <text x="280.0" y="104.5">y</text>
+        <text x="140.0" y="212.0" text-anchor="middle">one neuron</text>
+        <line class="edge" x1="350.0" y1="108.0" x2="445.0" y2="28.0"/>
+        <line class="edge" x1="445.0" y1="28.0" x2="535.0" y2="108.0"/>
+        <line class="edge" x1="350.0" y1="108.0" x2="445.0" y2="60.0"/>
+        <line class="edge" x1="445.0" y1="60.0" x2="535.0" y2="108.0"/>
+        <line class="edge" x1="350.0" y1="108.0" x2="445.0" y2="92.0"/>
+        <line class="edge" x1="445.0" y1="92.0" x2="535.0" y2="108.0"/>
+        <line class="edge" x1="350.0" y1="108.0" x2="445.0" y2="156.0"/>
+        <line class="edge" x1="445.0" y1="156.0" x2="535.0" y2="108.0"/>
+        <line class="edge" x1="350.0" y1="108.0" x2="445.0" y2="188.0"/>
+        <line class="edge" x1="445.0" y1="188.0" x2="535.0" y2="108.0"/>
+        <circle class="node" cx="350.0" cy="108.0" r="13"/>
+        <text x="350.0" y="112.5" text-anchor="middle">x</text>
+        <text x="445.0" y="112.5" text-anchor="middle">⋮</text>
+        <circle class="node-accent" cx="445.0" cy="28.0" r="11"/>
+        <circle class="node-accent" cx="445.0" cy="60.0" r="11"/>
+        <circle class="node-accent" cx="445.0" cy="92.0" r="11"/>
+        <circle class="node-accent" cx="445.0" cy="156.0" r="11"/>
+        <circle class="node-accent" cx="445.0" cy="188.0" r="11"/>
+        <circle class="node" cx="535.0" cy="108.0" r="13"/>
+        <text x="535.0" y="112.5" text-anchor="middle">y</text>
+        <text class="label" x="350.0" y="212.0" text-anchor="middle">input</text>
+        <text class="label" x="445.0" y="212.0" text-anchor="middle">16 ReLU units</text>
+        <text class="label" x="535.0" y="212.0" text-anchor="middle">output</text>
+    </svg>
+    <figcaption>Left: one neuron, a weighted sum of its inputs plus a bias, through an activation <var>f</var>. Right: the network of the program below; each line is a weight, and each unit of the hidden layer is a neuron.</figcaption>
+</figure>
+
+<h2 class="h6" id="layers">Layers</h2>
+<p>
+    Neurons work in <strong>layers</strong>: a layer is several neurons that see the same inputs,
+    each with weights of its own. A <code>Dense</code> layer, the layer of the line model, is such
+    a layer: with <code>"units": 16</code> it has 16 neurons, and gives 16 outputs. Its weights
+    form a table, its <strong>kernel</strong>, with one row per input and one column per unit.
+</p>
+<p>
+    Layers are stacked: the outputs of one are the inputs of the next. The layers between the
+    input and the output are called <strong>hidden</strong>, since their outputs are not seen
+    from outside. The network in the figure has one hidden layer of 16 neurons, and an output
+    layer of one neuron that adds up the hidden layer's outputs, each times its weight.
+</p>
+<pre><code class="language-js">const input = new gw.layers.Input({ "shape": [1] });
+const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu" }).connect(input);
+const output = new gw.layers.Dense({ "units": 1 }).connect(hidden);</code></pre>
+<p>
+    <code>connect()</code> makes the outputs of one layer the inputs of the next, and returns the
+    layer, so the last one is the model's output.
+</p>
+
+<h2 class="h6" id="activations">Why the activation</h2>
+<p>
+    Without an activation, stacking layers gains nothing. Two layers of one unit without one
+    compute <var>w</var><sub>2</sub> · (<var>w</var><sub>1</sub> · <var>x</var> +
+    <var>b</var><sub>1</sub>) + <var>b</var><sub>2</sub>, which is
+</p>
+<p class="formula">(<var>w</var><sub>2</sub><var>w</var><sub>1</sub>) · <var>x</var> + (<var>w</var><sub>2</sub><var>b</var><sub>1</sub> + <var>b</var><sub>2</sub>)</p>
+<p>
+    a weight times <var>x</var> plus a bias: a straight line again. The same holds for layers of
+    any width and any number of them: multiplying and adding, then multiplying and adding again,
+    is one multiplication and addition. An activation that is not a straight line breaks the chain,
+    and lets each layer bend what the one before it gave. Three are common:
+</p>
+<figure class="figure">
+    <svg viewBox="0 0 540 170" role="img" aria-label="The curves of ReLU, sigmoid and tanh from x = -2 to 2">
+        <line class="grid-line" x1="20.0" y1="72.0" x2="160.0" y2="72.0"/>
+        <line class="grid-line" x1="20.0" y1="142.0" x2="160.0" y2="142.0"/>
+        <line class="axis" x1="20.0" y1="107.0" x2="160.0" y2="107.0"/>
+        <line class="axis" x1="90.0" y1="30.0" x2="90.0" y2="149.0"/>
+        <polyline class="line" points="20.0,107.0 23.5,107.0 27.0,107.0 30.5,107.0 34.0,107.0 37.5,107.0 41.0,107.0 44.5,107.0 48.0,107.0 51.5,107.0 55.0,107.0 58.5,107.0 62.0,107.0 65.5,107.0 69.0,107.0 72.5,107.0 76.0,107.0 79.5,107.0 83.0,107.0 86.5,107.0 90.0,107.0 93.5,103.5 97.0,100.0 100.5,96.5 104.0,93.0 107.5,89.5 111.0,86.0 114.5,82.5 118.0,79.0 121.5,75.5 125.0,72.0 128.5,68.5 132.0,65.0 135.5,61.5 139.0,58.0 142.5,54.5 146.0,51.0 149.5,47.5 153.0,44.0 156.5,40.5 160.0,37.0"/>
+        <text x="90.0" y="18.0" text-anchor="middle">ReLU</text>
+        <text class="label" x="15.0" y="76.0" text-anchor="end">1</text>
+        <text class="label" x="15.0" y="146.0" text-anchor="end">-1</text>
+        <text class="label" x="160.0" y="121.0" text-anchor="middle">2</text>
+        <text class="label" x="20.0" y="121.0" text-anchor="middle">-2</text>
+        <line class="grid-line" x1="200.0" y1="72.0" x2="340.0" y2="72.0"/>
+        <line class="grid-line" x1="200.0" y1="142.0" x2="340.0" y2="142.0"/>
+        <line class="axis" x1="200.0" y1="107.0" x2="340.0" y2="107.0"/>
+        <line class="axis" x1="270.0" y1="30.0" x2="270.0" y2="149.0"/>
+        <polyline class="line" points="200.0,102.8 203.5,102.4 207.0,102.0 210.5,101.6 214.0,101.1 217.5,100.6 221.0,100.1 224.5,99.5 228.0,98.9 231.5,98.3 235.0,97.6 238.5,96.9 242.0,96.1 245.5,95.4 249.0,94.6 252.5,93.8 256.0,93.0 259.5,92.1 263.0,91.2 266.5,90.4 270.0,89.5 273.5,88.6 277.0,87.8 280.5,86.9 284.0,86.0 287.5,85.2 291.0,84.4 294.5,83.6 298.0,82.9 301.5,82.1 305.0,81.4 308.5,80.7 312.0,80.1 315.5,79.5 319.0,78.9 322.5,78.4 326.0,77.9 329.5,77.4 333.0,77.0 336.5,76.6 340.0,76.2"/>
+        <text x="270.0" y="18.0" text-anchor="middle">sigmoid</text>
+        <text class="label" x="195.0" y="76.0" text-anchor="end">1</text>
+        <text class="label" x="195.0" y="146.0" text-anchor="end">-1</text>
+        <text class="label" x="340.0" y="121.0" text-anchor="middle">2</text>
+        <text class="label" x="200.0" y="121.0" text-anchor="middle">-2</text>
+        <line class="grid-line" x1="380.0" y1="72.0" x2="520.0" y2="72.0"/>
+        <line class="grid-line" x1="380.0" y1="142.0" x2="520.0" y2="142.0"/>
+        <line class="axis" x1="380.0" y1="107.0" x2="520.0" y2="107.0"/>
+        <line class="axis" x1="450.0" y1="30.0" x2="450.0" y2="149.0"/>
+        <polyline class="line" points="380.0,140.7 383.5,140.5 387.0,140.1 390.5,139.7 394.0,139.3 397.5,138.7 401.0,138.0 404.5,137.2 408.0,136.2 411.5,135.0 415.0,133.7 418.5,132.1 422.0,130.2 425.5,128.2 429.0,125.8 432.5,123.2 436.0,120.3 439.5,117.2 443.0,113.9 446.5,110.5 450.0,107.0 453.5,103.5 457.0,100.1 460.5,96.8 464.0,93.7 467.5,90.8 471.0,88.2 474.5,85.8 478.0,83.8 481.5,81.9 485.0,80.3 488.5,79.0 492.0,77.8 495.5,76.8 499.0,76.0 502.5,75.3 506.0,74.7 509.5,74.3 513.0,73.9 516.5,73.5 520.0,73.3"/>
+        <text x="450.0" y="18.0" text-anchor="middle">tanh</text>
+        <text class="label" x="375.0" y="76.0" text-anchor="end">1</text>
+        <text class="label" x="375.0" y="146.0" text-anchor="end">-1</text>
+        <text class="label" x="520.0" y="121.0" text-anchor="middle">2</text>
+        <text class="label" x="380.0" y="121.0" text-anchor="middle">-2</text>
+    </svg>
+    <figcaption>Three activations from <var>x</var> = −2 to 2.</figcaption>
+</figure>
+<ul>
+    <li>
+        <strong>ReLU</strong> (rectified linear unit), max(<var>x</var>, 0): 0 for anything
+        below 0, the input itself above. It is the most used today: cheap, and its slope is 1
+        wherever it is not 0, which keeps gradients from shrinking in deep networks.
+    </li>
+    <li>
+        <strong>Sigmoid</strong>, 1 / (1 + e<sup>−<var>x</var></sup>): squeezes any number
+        between 0 and 1, which makes it the activation of an output that is a probability.
+    </li>
+    <li>
+        <strong>Tanh</strong>, the hyperbolic tangent: the same S-shape between −1 and 1.
+    </li>
+</ul>
+<p>
+    In GradWeaver, a layer's <code>activation</code> option takes their names,
+    <code>"relu"</code>, <code>"sigmoid"</code> and <code>"tanh"</code>, among
+    <a class="link" href="#/docs/layers/activation">others</a>; without it, a layer has none (it
+    is linear).
+</p>
+
+<h2 class="h6" id="bending">How a hidden layer bends</h2>
+<p>
+    Take one ReLU neuron with one input: max(<var>w</var> · <var>x</var> + <var>b</var>, 0). It
+    is 0 on one side of the point where <var>w</var> · <var>x</var> + <var>b</var> = 0, and a
+    straight line on the other: a hinge. A hidden layer of 16 such neurons makes 16 hinges, each
+    bending at a point of its own, with a slope of its own. The output neuron adds them up, each
+    times its weight, and a sum of hinges is a line that bends at up to 16 places.
+</p>
+<p>
+    That is enough to follow a curve: training moves the bends to where the curve turns, and sets
+    the slopes between them. More neurons give more bends, and a closer fit. With other
+    activations the pieces are curved instead of straight, but the idea is the same: a hidden
+    layer gives the network pieces, and the next layer puts them together.
+</p>
+
+<h2 class="h6" id="parameters">Counting parameters</h2>
+<p>
+    A <code>Dense</code> layer with <var>n</var> inputs and <var>m</var> units has a weight for
+    each input of each unit, and a bias per unit:
+</p>
+<p class="formula">parameters = <var>n</var> · <var>m</var> + <var>m</var></p>
+<p>
+    The network above has 1 · 16 + 16 = 32 in its hidden layer and 16 · 1 + 1 = 17 in its output
+    layer: 49 in all, against the line's 2. A network that reads pictures of 28 × 28 pixels (784
+    inputs) with a hidden layer of 128 units has 784 · 128 + 128 = 100,480 in that layer alone. The
+    number of parameters says how much a model can learn, and also how much memory and work it
+    takes.
+</p>
+
+<h2 class="h6" id="program">The program</h2>
+<p>
+    The program makes 100 points near the curve <var>y</var> = sin(<var>x</var>), a wave, and
+    trains two models on them in the same way: the line of the lessons before, and the network
+    above. It prints each one's loss, then both answers at a few points beside the curve's.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed, as in the lessons before.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+// 1. The data: 100 points near the curve y = sin(x), for x from -3 to 3.
+const random = randomFrom(1);
+const points = [];
+for (let i = 0; i &lt; 100; i++) {
+    const x = random() * 6 - 3;
+    const noise = (random() - 0.5) * 0.2;
+    points.push([x, Math.sin(x) + noise]);
+}
+const dataset = new gw.data.Dataset(async ([x, y]) =&gt; ({
+    "x": new gw.data.Tensor(new Float32Array([x]), [1]),
+    "y": new gw.data.Tensor(new Float32Array([y]), [1])
+}), { "batch": 10, "shuffle": true, "seed": 1 });
+dataset.add(...points);
+
+// 2. Makes a model of the layers given, one number in and one out, and trains it on the points.
+//    evaluate() then measures its loss on all of them.
+async function trained(layers) {
+    const input = new gw.layers.Input({ "shape": [1] });
+    let output = input;
+    for (const layer of layers) {
+        output = layer.connect(output);
+    }
+    const model = await gw.model.create({
+        "inputs": [input],
+        "outputs": [output],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.SGD({ "learningRate": 0.03 })
+    });
+    await model.fit(dataset, { "epochs": 300 });
+    const { losses } = await model.evaluate(dataset);
+    return [model, losses[0]];
+}
+
+// 3. The line of the lessons before, and a network: a hidden layer of 16 ReLU units, then one
+//    unit that adds up their outputs.
+const [line, lineLoss] = await trained([new gw.layers.Dense({ "units": 1 })]);
+const [network, networkLoss] = await trained([
+    new gw.layers.Dense({ "units": 16, "activation": "relu" }),
+    new gw.layers.Dense({ "units": 1 })
+]);
+console.log(`line: loss ${lineLoss.toFixed(4)}`);
+console.log(`network: loss ${networkLoss.toFixed(4)}`);
+
+// 4. Their answers at a few points, beside the curve's.
+const xs = [-3, -1.5, 0, 1.5, 3];
+using inputs = new gw.data.Tensor(new Float32Array(xs), [xs.length, 1]);
+using lineAnswers = await line.predict(inputs);
+using networkAnswers = await network.predict(inputs);
+const byLine = await lineAnswers.data();
+const byNetwork = await networkAnswers.data();
+console.log("x     sin(x)  line    network");
+xs.forEach((x, i) =&gt; {
+    const values = [Math.sin(x), byLine[i], byNetwork[i]].map((value) =&gt; value.toFixed(3).padEnd(8));
+    console.log(`${x.toFixed(1).padEnd(6)}${values.join("").trimEnd()}`);
+});
+await line.dispose();
+await network.dispose();</code></pre>
+<pre class="output"><code>line: loss 0.1916
+network: loss 0.0076
+x     sin(x)  line    network
+-3.0  -0.141  -1.070  -0.271
+-1.5  -0.997  -0.556  -1.036
+0.0   0.000   -0.043  -0.079
+1.5   0.997   0.471   1.009
+3.0   0.141   0.985   0.151</code></pre>
+<figure class="figure">
+    <svg viewBox="0 0 500 300" role="img" aria-label="100 points along a wave; a straight line through them that misses the wave; and the network's curve, which follows it">
+        <line class="grid-line" x1="110.0" y1="30.0" x2="110.0" y2="270.0"/>
+        <line class="grid-line" x1="180.0" y1="30.0" x2="180.0" y2="270.0"/>
+        <line class="grid-line" x1="320.0" y1="30.0" x2="320.0" y2="270.0"/>
+        <line class="grid-line" x1="390.0" y1="30.0" x2="390.0" y2="270.0"/>
+        <line class="grid-line" x1="40.0" y1="230.0" x2="460.0" y2="230.0"/>
+        <line class="grid-line" x1="40.0" y1="70.0" x2="460.0" y2="70.0"/>
+        <line class="axis" x1="40.0" y1="150.0" x2="460.0" y2="150.0"/>
+        <line class="axis" x1="250.0" y1="30.0" x2="250.0" y2="270.0"/>
+        <circle class="dot-2" cx="303.4" cy="102.7" r="3"/>
+        <circle class="dot-2" cx="261.5" cy="129.2" r="3"/>
+        <circle class="dot-2" cx="446.7" cy="127.5" r="3"/>
+        <circle class="dot-2" cx="297.4" cy="96.3" r="3"/>
+        <circle class="dot-2" cx="218.8" cy="176.5" r="3"/>
+        <circle class="dot-2" cx="231.2" cy="171.4" r="3"/>
+        <circle class="dot-2" cx="98.4" cy="217.8" r="3"/>
+        <circle class="dot-2" cx="144.0" cy="235.4" r="3"/>
+        <circle class="dot-2" cx="245.4" cy="162.1" r="3"/>
+        <circle class="dot-2" cx="205.7" cy="193.0" r="3"/>
+        <circle class="dot-2" cx="160.1" cy="231.7" r="3"/>
+        <circle class="dot-2" cx="57.9" cy="182.2" r="3"/>
+        <circle class="dot-2" cx="288.0" cy="103.9" r="3"/>
+        <circle class="dot-2" cx="163.8" cy="230.1" r="3"/>
+        <circle class="dot-2" cx="316.4" cy="84.2" r="3"/>
+        <circle class="dot-2" cx="358.5" cy="74.9" r="3"/>
+        <circle class="dot-2" cx="342.8" cy="73.1" r="3"/>
+        <circle class="dot-2" cx="363.6" cy="62.2" r="3"/>
+        <circle class="dot-2" cx="140.5" cy="225.9" r="3"/>
+        <circle class="dot-2" cx="104.4" cy="222.7" r="3"/>
+        <circle class="dot-2" cx="213.5" cy="193.8" r="3"/>
+        <circle class="dot-2" cx="103.9" cy="215.9" r="3"/>
+        <circle class="dot-2" cx="282.1" cy="120.6" r="3"/>
+        <circle class="dot-2" cx="151.2" cy="236.2" r="3"/>
+        <circle class="dot-2" cx="301.3" cy="90.6" r="3"/>
+        <circle class="dot-2" cx="140.2" cy="222.2" r="3"/>
+        <circle class="dot-2" cx="341.7" cy="74.3" r="3"/>
+        <circle class="dot-2" cx="167.0" cy="221.3" r="3"/>
+        <circle class="dot-2" cx="440.1" cy="110.2" r="3"/>
+        <circle class="dot-2" cx="331.0" cy="70.1" r="3"/>
+        <circle class="dot-2" cx="390.5" cy="70.5" r="3"/>
+        <circle class="dot-2" cx="88.2" cy="216.4" r="3"/>
+        <circle class="dot-2" cx="404.8" cy="89.2" r="3"/>
+        <circle class="dot-2" cx="410.1" cy="89.5" r="3"/>
+        <circle class="dot-2" cx="433.1" cy="106.5" r="3"/>
+        <circle class="dot-2" cx="109.8" cy="219.8" r="3"/>
+        <circle class="dot-2" cx="438.5" cy="121.2" r="3"/>
+        <circle class="dot-2" cx="450.7" cy="133.7" r="3"/>
+        <circle class="dot-2" cx="203.1" cy="205.8" r="3"/>
+        <circle class="dot-2" cx="208.5" cy="197.5" r="3"/>
+        <circle class="dot-2" cx="316.2" cy="85.0" r="3"/>
+        <circle class="dot-2" cx="263.2" cy="141.7" r="3"/>
+        <circle class="dot-2" cx="379.4" cy="67.4" r="3"/>
+        <circle class="dot-2" cx="154.6" cy="233.7" r="3"/>
+        <circle class="dot-2" cx="167.4" cy="217.7" r="3"/>
+        <circle class="dot-2" cx="161.8" cy="231.9" r="3"/>
+        <circle class="dot-2" cx="314.9" cy="85.2" r="3"/>
+        <circle class="dot-2" cx="176.3" cy="225.6" r="3"/>
+        <circle class="dot-2" cx="99.4" cy="223.8" r="3"/>
+        <circle class="dot-2" cx="166.3" cy="221.6" r="3"/>
+        <circle class="dot-2" cx="313.6" cy="93.0" r="3"/>
+        <circle class="dot-2" cx="253.4" cy="145.7" r="3"/>
+        <circle class="dot-2" cx="129.0" cy="224.3" r="3"/>
+        <circle class="dot-2" cx="146.0" cy="221.8" r="3"/>
+        <circle class="dot-2" cx="440.7" cy="111.6" r="3"/>
+        <circle class="dot-2" cx="41.6" cy="168.1" r="3"/>
+        <circle class="dot-2" cx="51.9" cy="166.8" r="3"/>
+        <circle class="dot-2" cx="178.5" cy="214.7" r="3"/>
+        <circle class="dot-2" cx="403.5" cy="91.5" r="3"/>
+        <circle class="dot-2" cx="145.3" cy="223.9" r="3"/>
+        <circle class="dot-2" cx="374.0" cy="66.9" r="3"/>
+        <circle class="dot-2" cx="132.7" cy="236.0" r="3"/>
+        <circle class="dot-2" cx="102.6" cy="220.3" r="3"/>
+        <circle class="dot-2" cx="267.9" cy="133.2" r="3"/>
+        <circle class="dot-2" cx="411.5" cy="93.7" r="3"/>
+        <circle class="dot-2" cx="421.8" cy="93.5" r="3"/>
+        <circle class="dot-2" cx="305.8" cy="90.0" r="3"/>
+        <circle class="dot-2" cx="138.5" cy="231.8" r="3"/>
+        <circle class="dot-2" cx="169.2" cy="227.9" r="3"/>
+        <circle class="dot-2" cx="151.3" cy="222.1" r="3"/>
+        <circle class="dot-2" cx="445.8" cy="128.5" r="3"/>
+        <circle class="dot-2" cx="178.5" cy="225.0" r="3"/>
+        <circle class="dot-2" cx="55.4" cy="173.7" r="3"/>
+        <circle class="dot-2" cx="202.6" cy="204.2" r="3"/>
+        <circle class="dot-2" cx="102.3" cy="213.5" r="3"/>
+        <circle class="dot-2" cx="169.3" cy="216.8" r="3"/>
+        <circle class="dot-2" cx="260.9" cy="138.8" r="3"/>
+        <circle class="dot-2" cx="328.3" cy="80.5" r="3"/>
+        <circle class="dot-2" cx="143.0" cy="229.4" r="3"/>
+        <circle class="dot-2" cx="360.2" cy="65.3" r="3"/>
+        <circle class="dot-2" cx="61.2" cy="189.1" r="3"/>
+        <circle class="dot-2" cx="305.3" cy="90.8" r="3"/>
+        <circle class="dot-2" cx="52.6" cy="178.0" r="3"/>
+        <circle class="dot-2" cx="220.3" cy="177.0" r="3"/>
+        <circle class="dot-2" cx="312.5" cy="89.9" r="3"/>
+        <circle class="dot-2" cx="188.9" cy="209.7" r="3"/>
+        <circle class="dot-2" cx="45.7" cy="160.9" r="3"/>
+        <circle class="dot-2" cx="266.8" cy="129.9" r="3"/>
+        <circle class="dot-2" cx="309.9" cy="95.6" r="3"/>
+        <circle class="dot-2" cx="69.5" cy="187.7" r="3"/>
+        <circle class="dot-2" cx="99.4" cy="213.5" r="3"/>
+        <circle class="dot-2" cx="156.1" cy="225.6" r="3"/>
+        <circle class="dot-2" cx="163.3" cy="224.9" r="3"/>
+        <circle class="dot-2" cx="428.7" cy="112.5" r="3"/>
+        <circle class="dot-2" cx="86.3" cy="212.8" r="3"/>
+        <circle class="dot-2" cx="326.0" cy="86.5" r="3"/>
+        <circle class="dot-2" cx="261.8" cy="138.5" r="3"/>
+        <circle class="dot-2" cx="366.7" cy="74.2" r="3"/>
+        <circle class="dot-2" cx="75.1" cy="190.0" r="3"/>
+        <circle class="dot-2" cx="450.6" cy="136.0" r="3"/>
+        <polyline class="line-3" points="40.0,235.6 47.0,232.9 54.0,230.2 61.0,227.4 68.0,224.7 75.0,221.9 82.0,219.2 89.0,216.4 96.0,213.7 103.0,211.0 110.0,208.2 117.0,205.5 124.0,202.7 131.0,200.0 138.0,197.3 145.0,194.5 152.0,191.8 159.0,189.0 166.0,186.3 173.0,183.6 180.0,180.8 187.0,178.1 194.0,175.3 201.0,172.6 208.0,169.9 215.0,167.1 222.0,164.4 229.0,161.6 236.0,158.9 243.0,156.1 250.0,153.4 257.0,150.7 264.0,147.9 271.0,145.2 278.0,142.4 285.0,139.7 292.0,137.0 299.0,134.2 306.0,131.5 313.0,128.7 320.0,126.0 327.0,123.3 334.0,120.5 341.0,117.8 348.0,115.0 355.0,112.3 362.0,109.6 369.0,106.8 376.0,104.1 383.0,101.3 390.0,98.6 397.0,95.9 404.0,93.1 411.0,90.4 418.0,87.6 425.0,84.9 432.0,82.1 439.0,79.4 446.0,76.7 453.0,73.9 460.0,71.2"/>
+        <polyline class="line" points="40.0,171.7 47.0,176.4 54.0,181.1 61.0,185.8 68.0,190.5 75.0,195.2 82.0,199.9 89.0,204.6 96.0,209.4 103.0,213.8 110.0,217.0 117.0,220.2 124.0,223.4 131.0,226.5 138.0,229.7 145.0,232.9 152.0,232.0 159.0,227.8 166.0,223.5 173.0,219.2 180.0,214.9 187.0,210.7 194.0,206.4 201.0,202.1 208.0,197.9 215.0,193.6 222.0,189.3 229.0,185.0 236.0,180.8 243.0,169.3 250.0,156.3 257.0,143.6 264.0,130.8 271.0,118.3 278.0,109.2 285.0,105.5 292.0,101.9 299.0,98.3 306.0,94.7 313.0,91.0 320.0,87.4 327.0,83.8 334.0,80.2 341.0,76.5 348.0,72.9 355.0,69.3 362.0,70.6 369.0,72.2 376.0,74.5 383.0,79.5 390.0,84.8 397.0,90.2 404.0,95.5 411.0,100.8 418.0,106.1 425.0,111.4 432.0,116.7 439.0,122.0 446.0,127.3 453.0,132.6 460.0,137.9"/>
+        <text x="68.0" y="246.7" text-anchor="middle">line</text>
+        <text x="145.0" y="258.9" text-anchor="middle">network</text>
+        <text class="label" x="460.0" y="166.0" text-anchor="end">x</text>
+        <text class="label" x="258.0" y="40.0">y</text>
+        <text class="label" x="110.0" y="166.0" text-anchor="middle">-2</text>
+        <text class="label" x="180.0" y="166.0" text-anchor="middle">-1</text>
+        <text class="label" x="320.0" y="166.0" text-anchor="middle">1</text>
+        <text class="label" x="390.0" y="166.0" text-anchor="middle">2</text>
+        <text class="label" x="244.0" y="234.0" text-anchor="end">-1</text>
+        <text class="label" x="244.0" y="74.0" text-anchor="end">1</text>
+    </svg>
+    <figcaption>The 100 points, the line the first model learned (dashed), and the curve of the network: both drawn from the answers of the models of the program above.</figcaption>
+</figure>
+<p>
+    The line does what a line can: it rises through the middle of the wave, and misses both of its
+    bends, with a loss of 0.1916. The network follows the wave, with a loss 25 times smaller,
+    0.0076. The points are moved off the curve by up to 0.1, so no model gets to 0: the sine
+    itself has a loss of 0.0040 on them.
+</p>
+<p>
+    The network was never told the formula. It saw 100 points, and its 49 parameters took the
+    shape of the wave from them: down from −3 to about −1 at −1.5, up through 0 to about 1 at
+    1.5, and down again towards 3. Its curve is made of straight pieces, one between each two
+    bends, and is furthest off at the ends (−0.271 at −3, where the sine is −0.141), which have
+    points on one side only. The model is still trained as the line was:
+    the same loss, the same optimizer, the same <code>fit()</code>; only the layers changed.
+</p>
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Remove <code>"activation": "relu"</code>, and set <code>learningRate</code> to 0.01 (at 0.03 the steps grow too large, and the loss becomes <code>NaN</code>, not a number): the network's loss is 0.1918, no better than the line's 0.1914. Without an activation it is a line.</li>
+        <li>Give the hidden layer 1 unit: one hinge, a loss of 0.1570. With 4 units, 0.0169.</li>
+        <li>Use <code>"tanh"</code> instead of <code>"relu"</code>: smooth pieces, a loss of 0.0107.</li>
+        <li>Add 6 to <code>xs</code>: sin(6) is −0.279, and the network answers −1.840. Beyond its points it carries on with its last straight piece: it learned the wave where it had examples, not the formula.</li>
+    </ul>
+</div>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>A neuron adds up its inputs, each times a weight, adds a bias, and passes the sum through an activation.</li>
+        <li>A <code>Dense</code> layer is a row of neurons on the same inputs; a network stacks layers, the inner ones hidden.</li>
+        <li>Without activations, any stack of layers is one straight line; with them, it can bend.</li>
+        <li>ReLU, max(<var>x</var>, 0), is the common choice; sigmoid gives 0 to 1, tanh −1 to 1.</li>
+        <li>A layer of <var>n</var> inputs and <var>m</var> units has <var>n</var> · <var>m</var> + <var>m</var> parameters.</li>
+        <li>A network learns the shape of the data from examples, and is trained exactly as the line was.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/classification">Classification</a>, networks that choose
+    among classes. The documentation's <a class="link" href="#/docs/layers/core/dense">Dense</a>
+    layer and <a class="link" href="#/docs/models">Models and training</a> pages give the details.
+</p>

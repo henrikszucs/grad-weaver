@@ -1,0 +1,897 @@
+<h1 class="h4">Generative models</h1>
+<p class="lead">
+    The networks of the earlier lessons give an answer about their input: a class, a number. A
+    generative model makes new data instead: a sentence, a picture. This lesson writes text one
+    character at a time, and shows how diffusion turns noise into pictures.
+</p>
+
+<h2 class="h6" id="making">Making instead of naming</h2>
+<p>
+    A classifier of clothing looks at a picture and says "shirt". A generative model, asked for a
+    shirt, makes a picture of one: a new picture, which was not among the ones it learned from,
+    and which looks as if it could have been.
+</p>
+<p>
+    To do that, the model learns a <strong>distribution</strong>: which data is likely and which
+    is not. Pictures of shirts have sleeves and a collar; random pixels almost never do. Making
+    something is then <strong>sampling</strong>: drawing at random, with the chances the model
+    learned, so that likely things come out often and unlikely ones rarely. Each draw gives
+    something new. With a random-number generator that starts from a seed, as in the programs
+    here, the same seed gives the same draws, and so the same result.
+</p>
+
+<h2 class="h6" id="next-token">Text, one token at a time</h2>
+<p>
+    A model that predicts the next token (<a class="link" href="#/learn/sequences">Sequences</a>)
+    is already a generative model. Given some text, it gives a score for every token of its
+    vocabulary, and softmax turns the scores into chances: after "the cat sat on the", "mat" is
+    likely, "of" is not. To write:
+</p>
+<ol>
+    <li>Give the model the text so far, and get the chances of the next token.</li>
+    <li>Draw a token with those chances.</li>
+    <li>Add it to the text, and go back to 1.</li>
+</ol>
+<p>
+    Each token the model writes becomes part of what it reads next. This is how language models
+    write, with Transformers (<a class="link" href="#/learn/attention">Attention</a>) that read
+    thousands of tokens before the next one. The model of this lesson reads 8 characters.
+</p>
+
+<h2 class="h6" id="temperature">Temperature</h2>
+<p>
+    Before softmax, the scores can be divided by a number, the <strong>temperature</strong>.
+    Below 1 it makes the scores further apart, and the likely tokens even likelier: safe text that
+    repeats itself. Above 1 it brings them closer, and unlikely tokens get a better chance: more
+    surprising text, with more mistakes. Near 0, the likeliest token is taken every time. For
+    three tokens with the scores 2, 1 and 0:
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Temperature</th><th>Scores used</th><th>Chances</th></tr></thead>
+        <tbody>
+            <tr><td>0.5</td><td>4, 2, 0</td><td>0.867, 0.117, 0.016</td></tr>
+            <tr><td>1</td><td>2, 1, 0</td><td>0.665, 0.245, 0.090</td></tr>
+            <tr><td>2</td><td>1, 0.5, 0</td><td>0.506, 0.307, 0.186</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="program">The program</h2>
+<p>
+    The program trains a model on a text of four sentences, written in the program, to guess each
+    character from the 8 before it. Then it writes 60 characters after "the cat sat " three times,
+    at three temperatures, drawing each character with the seeded generator.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed: the same seed gives the same numbers, so
+// every run makes the same data.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+// 1. The text, and each character's id: its place in the sorted list of the characters.
+const TEXT = "the cat sat on the mat. the dog sat on the log. the cat saw the dog. the dog ran to the cat. ";
+const characters = [...new Set(TEXT)].sort();
+const idsOf = (text) =&gt; new Int32Array(Array.from(text, (character) =&gt; characters.indexOf(character)));
+
+// A sample: the 8 characters before a place in the text, and the id of the character there.
+const CONTEXT = 8;
+const dataset = new gw.data.Dataset(async (end) =&gt; ({
+    "x": new gw.data.Tensor(idsOf(TEXT.slice(end - CONTEXT, end)), [CONTEXT], { "dtype": "int32" }),
+    "y": new gw.data.Tensor(new Int32Array([characters.indexOf(TEXT[end])]), [])
+}), { "batch": 16, "shuffle": true, "seed": 1 });
+for (let end = CONTEXT; end &lt; TEXT.length; end++) {
+    dataset.add(end);
+}
+
+// 2. The model: a vector for each character of the context, side by side, a hidden layer, and
+// a score for each character that could come next.
+const input = new gw.layers.Input({ "shape": [CONTEXT], "dtype": "int32" });
+const vectors = new gw.layers.Embedding({ "inputDim": characters.length, "outputDim": 8 }).connect(input);
+const hidden = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(new gw.layers.Flatten().connect(vectors));
+const scores = new gw.layers.Dense({ "units": characters.length }).connect(hidden);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [scores],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+});
+const logs = await model.fit(dataset, { "epochs": 30 });
+console.log(`${characters.length} characters, loss after 30 epochs: ${logs.at(-1).losses.train[0].toFixed(3)}`);
+
+// 3. Writing: score the next character, divide the scores by the temperature, turn them into
+// chances with softmax, draw a character by its chance, add it to the text, and again.
+const random = randomFrom(1);
+
+async function write(text, count, temperature) {
+    for (let i = 0; i &lt; count; i++) {
+        using context = new gw.data.Tensor(idsOf(text.slice(-CONTEXT)), [1, CONTEXT], { "dtype": "int32" });
+        using output = await model.predict(context);
+        const scaled = Array.from(await output.data(), (score) =&gt; score / temperature);
+        const largest = Math.max(...scaled);
+        const chances = scaled.map((score) =&gt; Math.exp(score - largest));
+        // A point at random on a line made of the chances, end to end: the character it falls on.
+        let point = random() * chances.reduce((a, b) =&gt; a + b, 0);
+        let next = 0;
+        while (next &lt; chances.length - 1 &amp;&amp; point &gt;= chances[next]) {
+            point -= chances[next];
+            next++;
+        }
+        text += characters[next];
+    }
+    return text;
+}
+
+for (const temperature of [0.5, 1, 1.5]) {
+    console.log(`temperature ${temperature}: "${await write("the cat sat ", 60, temperature)}"`);
+}
+await model.dispose();</code></pre>
+<pre class="output"><code>16 characters, loss after 30 epochs: 0.124
+temperature 0.5: "the cat sat on the mat. the dog ran to the cat. the dog sat on the mat. "
+temperature 1: "the cat sat on the mat. the dog sat on the log. the cat. the dog sat on "
+temperature 1.5: "the cat sat on the log. the cat.ead gh the mat. the cat. the dog sat on "</code></pre>
+<ol>
+    <li>
+        <strong>The data.</strong> The text has 16 different characters, letters, the space and the
+        full stop; each gets an id. Every place in the text, from the 9th character on, is a
+        sample: the 8 characters before it, and the character there.
+    </li>
+    <li>
+        <strong>The model.</strong> An <code>Embedding</code> gives each of the 8 characters a
+        vector of 8 numbers, <code>Flatten</code> lays them side by side, and two
+        <code>Dense</code> layers give a score for each of the 16 characters. It is a classifier
+        with 16 classes, trained with cross-entropy, as in
+        <a class="link" href="#/learn/classification">Classification</a>.
+    </li>
+    <li>
+        <strong>Writing.</strong> <code>write()</code> does the loop above: predict, divide by the
+        temperature, softmax, draw, add. The draw lays the chances end to end on a line, picks a
+        point on it at random, and takes the character the point falls on.
+    </li>
+    <li>
+        <strong>What it wrote.</strong> At 0.5 it wrote "the dog sat on the mat.", which is not in
+        the text: it learned that "sat on the " goes on with "mat" or "log", and 8 characters back
+        it no longer sees which animal sat. At 1.5 it wrote "the cat sat on the log.", also new,
+        and "ead gh", which is no word: an unlikely character was drawn, and the next ones followed
+        from it.
+    </li>
+</ol>
+
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Set the temperatures to 0.1 and 3. At 0.1 the model almost always takes the likeliest character, and writes close to the text it learned. At 3 it writes "thn to nsaw tde log sog": nearly every character has a chance.</li>
+        <li>Read 4 characters instead of 8 (<code>CONTEXT = 4</code>): the loss stays at 0.208, and at 0.5 the model writes "the cat sat on the dog sat on the cat saw the dog ran to": with less context, it loses track of where in a sentence it is.</li>
+        <li>Train 3 epochs instead of 30: the loss is 1.651, and the model writes mostly the commonest characters, "t", "e" and spaces.</li>
+    </ul>
+</div>
+<p>
+    A longer text needs a larger model and more training. The repository's
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/nlp/text-generation">examples/nlp/text-generation</a>
+    does the same on a short story and shows the text improve while it trains, and
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/nlp/shakespeare">examples/nlp/shakespeare</a>
+    writes with a small Transformer trained on Shakespeare's plays.
+</p>
+
+<h2 class="h6" id="diffusion">Diffusion: pictures out of noise</h2>
+<p>
+    A picture could be made pixel by pixel in the same way, but it has thousands of pixels.
+    <strong>Diffusion models</strong> make all of them at once, in many small steps, from noise. Training starts by
+    destroying pictures: step by step, a little noise (random numbers, from a normal distribution)
+    is added, until nothing of the picture is left. Every step is known, so the picture at any
+    step <var>t</var> can be made at once:
+</p>
+<p class="formula">picture<sub><var>t</var></sub> = <var>a</var><sub><var>t</var></sub> · picture + <var>b</var><sub><var>t</var></sub> · noise</p>
+<p>
+    <var>a</var><sub><var>t</var></sub> falls from 1 to almost 0 over the steps, and
+    <var>b</var><sub><var>t</var></sub> rises from 0 to almost 1. With the 1,000 steps of the
+    demo below, <var>a</var> is 0.722 at step 250, 0.279 at step 500 and 0.006 at the last step.
+</p>
+<figure class="figure">
+    <svg viewBox="0 0 498 172" role="img" aria-label="A picture of a shirt, 10 by 10 pixels, at steps 0, 100, 250, 500, 750 and 999 of 1000 steps of noise: the shirt fades into noise. Training goes from left to right, making a picture from right to left">
+        <rect class="node" x="22.0" y="8" width="64.0" height="64.0"/>
+        <rect class="dot" x="22.0" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="28.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="34.8" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="41.2" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="47.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="54.0" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="60.4" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="66.8" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="73.2" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="79.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="22.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="28.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="34.8" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="41.2" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="47.6" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="54.0" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="60.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="66.8" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="73.2" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="79.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="22.0" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="28.4" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="34.8" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="41.2" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="47.6" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="54.0" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="60.4" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="66.8" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="73.2" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="79.6" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="22.0" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="28.4" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="34.8" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="41.2" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="47.6" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="54.0" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="60.4" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="66.8" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="73.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="79.6" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="22.0" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="28.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="34.8" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="41.2" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="47.6" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="54.0" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="60.4" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="66.8" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="73.2" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="79.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="22.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="28.4" y="40.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="34.8" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="41.2" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="47.6" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="54.0" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="60.4" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="66.8" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="73.2" y="40.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="79.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="22.0" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="28.4" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="34.8" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="41.2" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="47.6" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="54.0" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="60.4" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="66.8" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="73.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="79.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="22.0" y="52.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="28.4" y="52.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="34.8" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="41.2" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="47.6" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="54.0" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="60.4" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="66.8" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="73.2" y="52.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="79.6" y="52.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="22.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="28.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="34.8" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="41.2" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="47.6" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="54.0" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="60.4" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="66.8" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="73.2" y="59.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="79.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="22.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="28.4" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="34.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="41.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="47.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="54.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="60.4" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="66.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="73.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="79.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <text class="label" x="54.0" y="90.0" text-anchor="middle">step 0</text>
+        <rect class="node" x="100.0" y="8" width="64.0" height="64.0"/>
+        <rect class="dot" x="100.0" y="8.0" width="6.4" height="6.4" fill-opacity="0.28"/>
+        <rect class="dot" x="106.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.19"/>
+        <rect class="dot" x="112.8" y="8.0" width="6.4" height="6.4" fill-opacity="0.70"/>
+        <rect class="dot" x="119.2" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="125.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="132.0" y="8.0" width="6.4" height="6.4" fill-opacity="0.12"/>
+        <rect class="dot" x="138.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.72"/>
+        <rect class="dot" x="144.8" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="151.2" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="157.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="100.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.12"/>
+        <rect class="dot" x="106.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="112.8" y="14.4" width="6.4" height="6.4" fill-opacity="0.85"/>
+        <rect class="dot" x="119.2" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="125.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.94"/>
+        <rect class="dot" x="132.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.91"/>
+        <rect class="dot" x="138.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="144.8" y="14.4" width="6.4" height="6.4" fill-opacity="0.95"/>
+        <rect class="dot" x="151.2" y="14.4" width="6.4" height="6.4" fill-opacity="0.72"/>
+        <rect class="dot" x="157.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.08"/>
+        <rect class="dot" x="100.0" y="20.8" width="6.4" height="6.4" fill-opacity="0.79"/>
+        <rect class="dot" x="106.4" y="20.8" width="6.4" height="6.4" fill-opacity="0.93"/>
+        <rect class="dot" x="112.8" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="119.2" y="20.8" width="6.4" height="6.4" fill-opacity="0.81"/>
+        <rect class="dot" x="125.6" y="20.8" width="6.4" height="6.4" fill-opacity="0.80"/>
+        <rect class="dot" x="132.0" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="138.4" y="20.8" width="6.4" height="6.4" fill-opacity="0.81"/>
+        <rect class="dot" x="144.8" y="20.8" width="6.4" height="6.4" fill-opacity="0.90"/>
+        <rect class="dot" x="151.2" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="157.6" y="20.8" width="6.4" height="6.4" fill-opacity="0.90"/>
+        <rect class="dot" x="100.0" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="106.4" y="27.2" width="6.4" height="6.4" fill-opacity="0.29"/>
+        <rect class="dot" x="112.8" y="27.2" width="6.4" height="6.4" fill-opacity="0.91"/>
+        <rect class="dot" x="119.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.79"/>
+        <rect class="dot" x="125.6" y="27.2" width="6.4" height="6.4" fill-opacity="0.92"/>
+        <rect class="dot" x="132.0" y="27.2" width="6.4" height="6.4" fill-opacity="0.80"/>
+        <rect class="dot" x="138.4" y="27.2" width="6.4" height="6.4" fill-opacity="0.81"/>
+        <rect class="dot" x="144.8" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="151.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="157.6" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="100.0" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="106.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="112.8" y="33.6" width="6.4" height="6.4" fill-opacity="0.77"/>
+        <rect class="dot" x="119.2" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="125.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.58"/>
+        <rect class="dot" x="132.0" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="138.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.85"/>
+        <rect class="dot" x="144.8" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="151.2" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="157.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="100.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.02"/>
+        <rect class="dot" x="106.4" y="40.0" width="6.4" height="6.4" fill-opacity="0.35"/>
+        <rect class="dot" x="112.8" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="119.2" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="125.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.95"/>
+        <rect class="dot" x="132.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.96"/>
+        <rect class="dot" x="138.4" y="40.0" width="6.4" height="6.4" fill-opacity="0.47"/>
+        <rect class="dot" x="144.8" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="151.2" y="40.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="157.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.13"/>
+        <rect class="dot" x="100.0" y="46.4" width="6.4" height="6.4" fill-opacity="0.11"/>
+        <rect class="dot" x="106.4" y="46.4" width="6.4" height="6.4" fill-opacity="0.06"/>
+        <rect class="dot" x="112.8" y="46.4" width="6.4" height="6.4" fill-opacity="0.91"/>
+        <rect class="dot" x="119.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.76"/>
+        <rect class="dot" x="125.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.86"/>
+        <rect class="dot" x="132.0" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="138.4" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="144.8" y="46.4" width="6.4" height="6.4" fill-opacity="0.81"/>
+        <rect class="dot" x="151.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="157.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="100.0" y="52.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="106.4" y="52.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="112.8" y="52.8" width="6.4" height="6.4" fill-opacity="0.85"/>
+        <rect class="dot" x="119.2" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="125.6" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="132.0" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="138.4" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="144.8" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="151.2" y="52.8" width="6.4" height="6.4" fill-opacity="0.02"/>
+        <rect class="dot" x="157.6" y="52.8" width="6.4" height="6.4" fill-opacity="0.09"/>
+        <rect class="dot" x="100.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.05"/>
+        <rect class="dot" x="106.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="112.8" y="59.2" width="6.4" height="6.4" fill-opacity="0.84"/>
+        <rect class="dot" x="119.2" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="125.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.88"/>
+        <rect class="dot" x="132.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.95"/>
+        <rect class="dot" x="138.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.98"/>
+        <rect class="dot" x="144.8" y="59.2" width="6.4" height="6.4" fill-opacity="0.98"/>
+        <rect class="dot" x="151.2" y="59.2" width="6.4" height="6.4" fill-opacity="0.18"/>
+        <rect class="dot" x="157.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="100.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="106.4" y="65.6" width="6.4" height="6.4" fill-opacity="0.32"/>
+        <rect class="dot" x="112.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="119.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.09"/>
+        <rect class="dot" x="125.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="132.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="138.4" y="65.6" width="6.4" height="6.4" fill-opacity="0.17"/>
+        <rect class="dot" x="144.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.18"/>
+        <rect class="dot" x="151.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="157.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <text class="label" x="132.0" y="90.0" text-anchor="middle">100</text>
+        <rect class="node" x="178.0" y="8" width="64.0" height="64.0"/>
+        <rect class="dot" x="178.0" y="8.0" width="6.4" height="6.4" fill-opacity="0.67"/>
+        <rect class="dot" x="184.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.48"/>
+        <rect class="dot" x="190.8" y="8.0" width="6.4" height="6.4" fill-opacity="0.28"/>
+        <rect class="dot" x="197.2" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="203.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="210.0" y="8.0" width="6.4" height="6.4" fill-opacity="0.34"/>
+        <rect class="dot" x="216.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.32"/>
+        <rect class="dot" x="222.8" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="229.2" y="8.0" width="6.4" height="6.4" fill-opacity="0.03"/>
+        <rect class="dot" x="235.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.01"/>
+        <rect class="dot" x="178.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.35"/>
+        <rect class="dot" x="184.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="190.8" y="14.4" width="6.4" height="6.4" fill-opacity="0.60"/>
+        <rect class="dot" x="197.2" y="14.4" width="6.4" height="6.4" fill-opacity="0.96"/>
+        <rect class="dot" x="203.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.78"/>
+        <rect class="dot" x="210.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.73"/>
+        <rect class="dot" x="216.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="222.8" y="14.4" width="6.4" height="6.4" fill-opacity="0.82"/>
+        <rect class="dot" x="229.2" y="14.4" width="6.4" height="6.4" fill-opacity="0.31"/>
+        <rect class="dot" x="235.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.26"/>
+        <rect class="dot" x="178.0" y="20.8" width="6.4" height="6.4" fill-opacity="0.46"/>
+        <rect class="dot" x="184.4" y="20.8" width="6.4" height="6.4" fill-opacity="0.77"/>
+        <rect class="dot" x="190.8" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="197.2" y="20.8" width="6.4" height="6.4" fill-opacity="0.51"/>
+        <rect class="dot" x="203.6" y="20.8" width="6.4" height="6.4" fill-opacity="0.50"/>
+        <rect class="dot" x="210.0" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="216.4" y="20.8" width="6.4" height="6.4" fill-opacity="0.51"/>
+        <rect class="dot" x="222.8" y="20.8" width="6.4" height="6.4" fill-opacity="0.70"/>
+        <rect class="dot" x="229.2" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="235.6" y="20.8" width="6.4" height="6.4" fill-opacity="0.70"/>
+        <rect class="dot" x="178.0" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="184.4" y="27.2" width="6.4" height="6.4" fill-opacity="0.69"/>
+        <rect class="dot" x="190.8" y="27.2" width="6.4" height="6.4" fill-opacity="0.74"/>
+        <rect class="dot" x="197.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.47"/>
+        <rect class="dot" x="203.6" y="27.2" width="6.4" height="6.4" fill-opacity="0.75"/>
+        <rect class="dot" x="210.0" y="27.2" width="6.4" height="6.4" fill-opacity="0.50"/>
+        <rect class="dot" x="216.4" y="27.2" width="6.4" height="6.4" fill-opacity="0.51"/>
+        <rect class="dot" x="222.8" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="229.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="235.6" y="27.2" width="6.4" height="6.4" fill-opacity="0.93"/>
+        <rect class="dot" x="178.0" y="33.6" width="6.4" height="6.4" fill-opacity="0.03"/>
+        <rect class="dot" x="184.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.07"/>
+        <rect class="dot" x="190.8" y="33.6" width="6.4" height="6.4" fill-opacity="0.43"/>
+        <rect class="dot" x="197.2" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="203.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.02"/>
+        <rect class="dot" x="210.0" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="216.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.61"/>
+        <rect class="dot" x="222.8" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="229.2" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="235.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.01"/>
+        <rect class="dot" x="178.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.12"/>
+        <rect class="dot" x="184.4" y="40.0" width="6.4" height="6.4" fill-opacity="0.82"/>
+        <rect class="dot" x="190.8" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="197.2" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="203.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.82"/>
+        <rect class="dot" x="210.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.82"/>
+        <rect class="dot" x="216.4" y="40.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="222.8" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="229.2" y="40.0" width="6.4" height="6.4" fill-opacity="0.02"/>
+        <rect class="dot" x="235.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.37"/>
+        <rect class="dot" x="178.0" y="46.4" width="6.4" height="6.4" fill-opacity="0.33"/>
+        <rect class="dot" x="184.4" y="46.4" width="6.4" height="6.4" fill-opacity="0.20"/>
+        <rect class="dot" x="190.8" y="46.4" width="6.4" height="6.4" fill-opacity="0.72"/>
+        <rect class="dot" x="197.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.40"/>
+        <rect class="dot" x="203.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.63"/>
+        <rect class="dot" x="210.0" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="216.4" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="222.8" y="46.4" width="6.4" height="6.4" fill-opacity="0.52"/>
+        <rect class="dot" x="229.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="235.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.01"/>
+        <rect class="dot" x="178.0" y="52.8" width="6.4" height="6.4" fill-opacity="0.09"/>
+        <rect class="dot" x="184.4" y="52.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="190.8" y="52.8" width="6.4" height="6.4" fill-opacity="0.60"/>
+        <rect class="dot" x="197.2" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="203.6" y="52.8" width="6.4" height="6.4" fill-opacity="0.93"/>
+        <rect class="dot" x="210.0" y="52.8" width="6.4" height="6.4" fill-opacity="0.98"/>
+        <rect class="dot" x="216.4" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="222.8" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="229.2" y="52.8" width="6.4" height="6.4" fill-opacity="0.12"/>
+        <rect class="dot" x="235.6" y="52.8" width="6.4" height="6.4" fill-opacity="0.27"/>
+        <rect class="dot" x="178.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.18"/>
+        <rect class="dot" x="184.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.07"/>
+        <rect class="dot" x="190.8" y="59.2" width="6.4" height="6.4" fill-opacity="0.57"/>
+        <rect class="dot" x="197.2" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="203.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.67"/>
+        <rect class="dot" x="210.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.80"/>
+        <rect class="dot" x="216.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.89"/>
+        <rect class="dot" x="222.8" y="59.2" width="6.4" height="6.4" fill-opacity="0.88"/>
+        <rect class="dot" x="229.2" y="59.2" width="6.4" height="6.4" fill-opacity="0.47"/>
+        <rect class="dot" x="235.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="178.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="184.4" y="65.6" width="6.4" height="6.4" fill-opacity="0.77"/>
+        <rect class="dot" x="190.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="197.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.28"/>
+        <rect class="dot" x="203.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="210.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="216.4" y="65.6" width="6.4" height="6.4" fill-opacity="0.45"/>
+        <rect class="dot" x="222.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.47"/>
+        <rect class="dot" x="229.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="235.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <text class="label" x="210.0" y="90.0" text-anchor="middle">250</text>
+        <rect class="node" x="256.0" y="8" width="64.0" height="64.0"/>
+        <rect class="dot" x="256.0" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="262.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.83"/>
+        <rect class="dot" x="268.8" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="275.2" y="8.0" width="6.4" height="6.4" fill-opacity="0.93"/>
+        <rect class="dot" x="281.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.01"/>
+        <rect class="dot" x="288.0" y="8.0" width="6.4" height="6.4" fill-opacity="0.63"/>
+        <rect class="dot" x="294.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="300.8" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="307.2" y="8.0" width="6.4" height="6.4" fill-opacity="0.21"/>
+        <rect class="dot" x="313.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.18"/>
+        <rect class="dot" x="256.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.65"/>
+        <rect class="dot" x="262.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="268.8" y="14.4" width="6.4" height="6.4" fill-opacity="0.28"/>
+        <rect class="dot" x="275.2" y="14.4" width="6.4" height="6.4" fill-opacity="0.78"/>
+        <rect class="dot" x="281.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.53"/>
+        <rect class="dot" x="288.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.45"/>
+        <rect class="dot" x="294.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="300.8" y="14.4" width="6.4" height="6.4" fill-opacity="0.58"/>
+        <rect class="dot" x="307.2" y="14.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="313.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.52"/>
+        <rect class="dot" x="256.0" y="20.8" width="6.4" height="6.4" fill-opacity="0.09"/>
+        <rect class="dot" x="262.4" y="20.8" width="6.4" height="6.4" fill-opacity="0.51"/>
+        <rect class="dot" x="268.8" y="20.8" width="6.4" height="6.4" fill-opacity="0.95"/>
+        <rect class="dot" x="275.2" y="20.8" width="6.4" height="6.4" fill-opacity="0.16"/>
+        <rect class="dot" x="281.6" y="20.8" width="6.4" height="6.4" fill-opacity="0.13"/>
+        <rect class="dot" x="288.0" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="294.4" y="20.8" width="6.4" height="6.4" fill-opacity="0.15"/>
+        <rect class="dot" x="300.8" y="20.8" width="6.4" height="6.4" fill-opacity="0.41"/>
+        <rect class="dot" x="307.2" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="313.6" y="20.8" width="6.4" height="6.4" fill-opacity="0.41"/>
+        <rect class="dot" x="256.0" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="262.4" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="268.8" y="27.2" width="6.4" height="6.4" fill-opacity="0.47"/>
+        <rect class="dot" x="275.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.10"/>
+        <rect class="dot" x="281.6" y="27.2" width="6.4" height="6.4" fill-opacity="0.49"/>
+        <rect class="dot" x="288.0" y="27.2" width="6.4" height="6.4" fill-opacity="0.13"/>
+        <rect class="dot" x="294.4" y="27.2" width="6.4" height="6.4" fill-opacity="0.15"/>
+        <rect class="dot" x="300.8" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="307.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="313.6" y="27.2" width="6.4" height="6.4" fill-opacity="0.74"/>
+        <rect class="dot" x="256.0" y="33.6" width="6.4" height="6.4" fill-opacity="0.22"/>
+        <rect class="dot" x="262.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.26"/>
+        <rect class="dot" x="268.8" y="33.6" width="6.4" height="6.4" fill-opacity="0.04"/>
+        <rect class="dot" x="275.2" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="281.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="288.0" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="294.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.28"/>
+        <rect class="dot" x="300.8" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="307.2" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="313.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.18"/>
+        <rect class="dot" x="256.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.34"/>
+        <rect class="dot" x="262.4" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="268.8" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="275.2" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="281.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.58"/>
+        <rect class="dot" x="288.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.59"/>
+        <rect class="dot" x="294.4" y="40.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="300.8" y="40.0" width="6.4" height="6.4" fill-opacity="0.94"/>
+        <rect class="dot" x="307.2" y="40.0" width="6.4" height="6.4" fill-opacity="0.19"/>
+        <rect class="dot" x="313.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.68"/>
+        <rect class="dot" x="256.0" y="46.4" width="6.4" height="6.4" fill-opacity="0.62"/>
+        <rect class="dot" x="262.4" y="46.4" width="6.4" height="6.4" fill-opacity="0.45"/>
+        <rect class="dot" x="268.8" y="46.4" width="6.4" height="6.4" fill-opacity="0.45"/>
+        <rect class="dot" x="275.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="281.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.32"/>
+        <rect class="dot" x="288.0" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="294.4" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="300.8" y="46.4" width="6.4" height="6.4" fill-opacity="0.17"/>
+        <rect class="dot" x="307.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="313.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.18"/>
+        <rect class="dot" x="256.0" y="52.8" width="6.4" height="6.4" fill-opacity="0.29"/>
+        <rect class="dot" x="262.4" y="52.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="268.8" y="52.8" width="6.4" height="6.4" fill-opacity="0.28"/>
+        <rect class="dot" x="275.2" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="281.6" y="52.8" width="6.4" height="6.4" fill-opacity="0.73"/>
+        <rect class="dot" x="288.0" y="52.8" width="6.4" height="6.4" fill-opacity="0.81"/>
+        <rect class="dot" x="294.4" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="300.8" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="307.2" y="52.8" width="6.4" height="6.4" fill-opacity="0.33"/>
+        <rect class="dot" x="313.6" y="52.8" width="6.4" height="6.4" fill-opacity="0.54"/>
+        <rect class="dot" x="256.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.42"/>
+        <rect class="dot" x="262.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.27"/>
+        <rect class="dot" x="268.8" y="59.2" width="6.4" height="6.4" fill-opacity="0.24"/>
+        <rect class="dot" x="275.2" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="281.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.38"/>
+        <rect class="dot" x="288.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.56"/>
+        <rect class="dot" x="294.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.67"/>
+        <rect class="dot" x="300.8" y="59.2" width="6.4" height="6.4" fill-opacity="0.66"/>
+        <rect class="dot" x="307.2" y="59.2" width="6.4" height="6.4" fill-opacity="0.83"/>
+        <rect class="dot" x="313.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="256.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.12"/>
+        <rect class="dot" x="262.4" y="65.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="268.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="275.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.56"/>
+        <rect class="dot" x="281.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.13"/>
+        <rect class="dot" x="288.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="294.4" y="65.6" width="6.4" height="6.4" fill-opacity="0.79"/>
+        <rect class="dot" x="300.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.82"/>
+        <rect class="dot" x="307.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="313.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.03"/>
+        <text class="label" x="288.0" y="90.0" text-anchor="middle">500</text>
+        <rect class="node" x="334.0" y="8" width="64.0" height="64.0"/>
+        <rect class="dot" x="334.0" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="340.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.96"/>
+        <rect class="dot" x="346.8" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="353.2" y="8.0" width="6.4" height="6.4" fill-opacity="0.83"/>
+        <rect class="dot" x="359.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.10"/>
+        <rect class="dot" x="366.0" y="8.0" width="6.4" height="6.4" fill-opacity="0.76"/>
+        <rect class="dot" x="372.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="378.8" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="385.2" y="8.0" width="6.4" height="6.4" fill-opacity="0.31"/>
+        <rect class="dot" x="391.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.28"/>
+        <rect class="dot" x="334.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.77"/>
+        <rect class="dot" x="340.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="346.8" y="14.4" width="6.4" height="6.4" fill-opacity="0.15"/>
+        <rect class="dot" x="353.2" y="14.4" width="6.4" height="6.4" fill-opacity="0.67"/>
+        <rect class="dot" x="359.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.41"/>
+        <rect class="dot" x="366.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.33"/>
+        <rect class="dot" x="372.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="378.8" y="14.4" width="6.4" height="6.4" fill-opacity="0.46"/>
+        <rect class="dot" x="385.2" y="14.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="391.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.64"/>
+        <rect class="dot" x="334.0" y="20.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="340.4" y="20.8" width="6.4" height="6.4" fill-opacity="0.40"/>
+        <rect class="dot" x="346.8" y="20.8" width="6.4" height="6.4" fill-opacity="0.85"/>
+        <rect class="dot" x="353.2" y="20.8" width="6.4" height="6.4" fill-opacity="0.03"/>
+        <rect class="dot" x="359.6" y="20.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="366.0" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="372.4" y="20.8" width="6.4" height="6.4" fill-opacity="0.02"/>
+        <rect class="dot" x="378.8" y="20.8" width="6.4" height="6.4" fill-opacity="0.29"/>
+        <rect class="dot" x="385.2" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="391.6" y="20.8" width="6.4" height="6.4" fill-opacity="0.29"/>
+        <rect class="dot" x="334.0" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="340.4" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="346.8" y="27.2" width="6.4" height="6.4" fill-opacity="0.35"/>
+        <rect class="dot" x="353.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="359.6" y="27.2" width="6.4" height="6.4" fill-opacity="0.37"/>
+        <rect class="dot" x="366.0" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="372.4" y="27.2" width="6.4" height="6.4" fill-opacity="0.02"/>
+        <rect class="dot" x="378.8" y="27.2" width="6.4" height="6.4" fill-opacity="0.92"/>
+        <rect class="dot" x="385.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="391.6" y="27.2" width="6.4" height="6.4" fill-opacity="0.63"/>
+        <rect class="dot" x="334.0" y="33.6" width="6.4" height="6.4" fill-opacity="0.32"/>
+        <rect class="dot" x="340.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.37"/>
+        <rect class="dot" x="346.8" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="353.2" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="359.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="366.0" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="372.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.16"/>
+        <rect class="dot" x="378.8" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="385.2" y="33.6" width="6.4" height="6.4" fill-opacity="0.07"/>
+        <rect class="dot" x="391.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.28"/>
+        <rect class="dot" x="334.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.45"/>
+        <rect class="dot" x="340.4" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="346.8" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="353.2" y="40.0" width="6.4" height="6.4" fill-opacity="0.93"/>
+        <rect class="dot" x="359.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.47"/>
+        <rect class="dot" x="366.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.47"/>
+        <rect class="dot" x="372.4" y="40.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="378.8" y="40.0" width="6.4" height="6.4" fill-opacity="0.84"/>
+        <rect class="dot" x="385.2" y="40.0" width="6.4" height="6.4" fill-opacity="0.30"/>
+        <rect class="dot" x="391.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.80"/>
+        <rect class="dot" x="334.0" y="46.4" width="6.4" height="6.4" fill-opacity="0.74"/>
+        <rect class="dot" x="340.4" y="46.4" width="6.4" height="6.4" fill-opacity="0.56"/>
+        <rect class="dot" x="346.8" y="46.4" width="6.4" height="6.4" fill-opacity="0.33"/>
+        <rect class="dot" x="353.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="359.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.19"/>
+        <rect class="dot" x="366.0" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="372.4" y="46.4" width="6.4" height="6.4" fill-opacity="0.97"/>
+        <rect class="dot" x="378.8" y="46.4" width="6.4" height="6.4" fill-opacity="0.04"/>
+        <rect class="dot" x="385.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="391.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.28"/>
+        <rect class="dot" x="334.0" y="52.8" width="6.4" height="6.4" fill-opacity="0.40"/>
+        <rect class="dot" x="340.4" y="52.8" width="6.4" height="6.4" fill-opacity="0.02"/>
+        <rect class="dot" x="346.8" y="52.8" width="6.4" height="6.4" fill-opacity="0.16"/>
+        <rect class="dot" x="353.2" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="359.6" y="52.8" width="6.4" height="6.4" fill-opacity="0.62"/>
+        <rect class="dot" x="366.0" y="52.8" width="6.4" height="6.4" fill-opacity="0.70"/>
+        <rect class="dot" x="372.4" y="52.8" width="6.4" height="6.4" fill-opacity="0.98"/>
+        <rect class="dot" x="378.8" y="52.8" width="6.4" height="6.4" fill-opacity="0.98"/>
+        <rect class="dot" x="385.2" y="52.8" width="6.4" height="6.4" fill-opacity="0.44"/>
+        <rect class="dot" x="391.6" y="52.8" width="6.4" height="6.4" fill-opacity="0.66"/>
+        <rect class="dot" x="334.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.53"/>
+        <rect class="dot" x="340.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.38"/>
+        <rect class="dot" x="346.8" y="59.2" width="6.4" height="6.4" fill-opacity="0.11"/>
+        <rect class="dot" x="353.2" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="359.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.25"/>
+        <rect class="dot" x="366.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.45"/>
+        <rect class="dot" x="372.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.56"/>
+        <rect class="dot" x="378.8" y="59.2" width="6.4" height="6.4" fill-opacity="0.55"/>
+        <rect class="dot" x="385.2" y="59.2" width="6.4" height="6.4" fill-opacity="0.95"/>
+        <rect class="dot" x="391.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.08"/>
+        <rect class="dot" x="334.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.22"/>
+        <rect class="dot" x="340.4" y="65.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="346.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="353.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.68"/>
+        <rect class="dot" x="359.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.23"/>
+        <rect class="dot" x="366.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="372.4" y="65.6" width="6.4" height="6.4" fill-opacity="0.92"/>
+        <rect class="dot" x="378.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.95"/>
+        <rect class="dot" x="385.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="391.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.13"/>
+        <text class="label" x="366.0" y="90.0" text-anchor="middle">750</text>
+        <rect class="node" x="412.0" y="8" width="64.0" height="64.0"/>
+        <rect class="dot" x="412.0" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="418.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.99"/>
+        <rect class="dot" x="424.8" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="431.2" y="8.0" width="6.4" height="6.4" fill-opacity="0.81"/>
+        <rect class="dot" x="437.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.13"/>
+        <rect class="dot" x="444.0" y="8.0" width="6.4" height="6.4" fill-opacity="0.78"/>
+        <rect class="dot" x="450.4" y="8.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="456.8" y="8.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="463.2" y="8.0" width="6.4" height="6.4" fill-opacity="0.34"/>
+        <rect class="dot" x="469.6" y="8.0" width="6.4" height="6.4" fill-opacity="0.30"/>
+        <rect class="dot" x="412.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.80"/>
+        <rect class="dot" x="418.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="424.8" y="14.4" width="6.4" height="6.4" fill-opacity="0.12"/>
+        <rect class="dot" x="431.2" y="14.4" width="6.4" height="6.4" fill-opacity="0.65"/>
+        <rect class="dot" x="437.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.39"/>
+        <rect class="dot" x="444.0" y="14.4" width="6.4" height="6.4" fill-opacity="0.31"/>
+        <rect class="dot" x="450.4" y="14.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="456.8" y="14.4" width="6.4" height="6.4" fill-opacity="0.44"/>
+        <rect class="dot" x="463.2" y="14.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="469.6" y="14.4" width="6.4" height="6.4" fill-opacity="0.67"/>
+        <rect class="dot" x="412.0" y="20.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="418.4" y="20.8" width="6.4" height="6.4" fill-opacity="0.37"/>
+        <rect class="dot" x="424.8" y="20.8" width="6.4" height="6.4" fill-opacity="0.83"/>
+        <rect class="dot" x="431.2" y="20.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="437.6" y="20.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="444.0" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="450.4" y="20.8" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="456.8" y="20.8" width="6.4" height="6.4" fill-opacity="0.27"/>
+        <rect class="dot" x="463.2" y="20.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="469.6" y="20.8" width="6.4" height="6.4" fill-opacity="0.26"/>
+        <rect class="dot" x="412.0" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="418.4" y="27.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="424.8" y="27.2" width="6.4" height="6.4" fill-opacity="0.32"/>
+        <rect class="dot" x="431.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="437.6" y="27.2" width="6.4" height="6.4" fill-opacity="0.35"/>
+        <rect class="dot" x="444.0" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="450.4" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="456.8" y="27.2" width="6.4" height="6.4" fill-opacity="0.89"/>
+        <rect class="dot" x="463.2" y="27.2" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="469.6" y="27.2" width="6.4" height="6.4" fill-opacity="0.61"/>
+        <rect class="dot" x="412.0" y="33.6" width="6.4" height="6.4" fill-opacity="0.35"/>
+        <rect class="dot" x="418.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.39"/>
+        <rect class="dot" x="424.8" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="431.2" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="437.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="444.0" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="450.4" y="33.6" width="6.4" height="6.4" fill-opacity="0.13"/>
+        <rect class="dot" x="456.8" y="33.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="463.2" y="33.6" width="6.4" height="6.4" fill-opacity="0.09"/>
+        <rect class="dot" x="469.6" y="33.6" width="6.4" height="6.4" fill-opacity="0.31"/>
+        <rect class="dot" x="412.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.47"/>
+        <rect class="dot" x="418.4" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="424.8" y="40.0" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="431.2" y="40.0" width="6.4" height="6.4" fill-opacity="0.91"/>
+        <rect class="dot" x="437.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.44"/>
+        <rect class="dot" x="444.0" y="40.0" width="6.4" height="6.4" fill-opacity="0.45"/>
+        <rect class="dot" x="450.4" y="40.0" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="456.8" y="40.0" width="6.4" height="6.4" fill-opacity="0.82"/>
+        <rect class="dot" x="463.2" y="40.0" width="6.4" height="6.4" fill-opacity="0.32"/>
+        <rect class="dot" x="469.6" y="40.0" width="6.4" height="6.4" fill-opacity="0.83"/>
+        <rect class="dot" x="412.0" y="46.4" width="6.4" height="6.4" fill-opacity="0.77"/>
+        <rect class="dot" x="418.4" y="46.4" width="6.4" height="6.4" fill-opacity="0.59"/>
+        <rect class="dot" x="424.8" y="46.4" width="6.4" height="6.4" fill-opacity="0.30"/>
+        <rect class="dot" x="431.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="437.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.17"/>
+        <rect class="dot" x="444.0" y="46.4" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="450.4" y="46.4" width="6.4" height="6.4" fill-opacity="0.94"/>
+        <rect class="dot" x="456.8" y="46.4" width="6.4" height="6.4" fill-opacity="0.01"/>
+        <rect class="dot" x="463.2" y="46.4" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="469.6" y="46.4" width="6.4" height="6.4" fill-opacity="0.30"/>
+        <rect class="dot" x="412.0" y="52.8" width="6.4" height="6.4" fill-opacity="0.42"/>
+        <rect class="dot" x="418.4" y="52.8" width="6.4" height="6.4" fill-opacity="0.05"/>
+        <rect class="dot" x="424.8" y="52.8" width="6.4" height="6.4" fill-opacity="0.13"/>
+        <rect class="dot" x="431.2" y="52.8" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="437.6" y="52.8" width="6.4" height="6.4" fill-opacity="0.60"/>
+        <rect class="dot" x="444.0" y="52.8" width="6.4" height="6.4" fill-opacity="0.68"/>
+        <rect class="dot" x="450.4" y="52.8" width="6.4" height="6.4" fill-opacity="0.96"/>
+        <rect class="dot" x="456.8" y="52.8" width="6.4" height="6.4" fill-opacity="0.96"/>
+        <rect class="dot" x="463.2" y="52.8" width="6.4" height="6.4" fill-opacity="0.47"/>
+        <rect class="dot" x="469.6" y="52.8" width="6.4" height="6.4" fill-opacity="0.68"/>
+        <rect class="dot" x="412.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.56"/>
+        <rect class="dot" x="418.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.40"/>
+        <rect class="dot" x="424.8" y="59.2" width="6.4" height="6.4" fill-opacity="0.09"/>
+        <rect class="dot" x="431.2" y="59.2" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="437.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.23"/>
+        <rect class="dot" x="444.0" y="59.2" width="6.4" height="6.4" fill-opacity="0.42"/>
+        <rect class="dot" x="450.4" y="59.2" width="6.4" height="6.4" fill-opacity="0.54"/>
+        <rect class="dot" x="456.8" y="59.2" width="6.4" height="6.4" fill-opacity="0.53"/>
+        <rect class="dot" x="463.2" y="59.2" width="6.4" height="6.4" fill-opacity="0.98"/>
+        <rect class="dot" x="469.6" y="59.2" width="6.4" height="6.4" fill-opacity="0.10"/>
+        <rect class="dot" x="412.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.25"/>
+        <rect class="dot" x="418.4" y="65.6" width="6.4" height="6.4" fill-opacity="1.00"/>
+        <rect class="dot" x="424.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="431.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.71"/>
+        <rect class="dot" x="437.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.26"/>
+        <rect class="dot" x="444.0" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="450.4" y="65.6" width="6.4" height="6.4" fill-opacity="0.95"/>
+        <rect class="dot" x="456.8" y="65.6" width="6.4" height="6.4" fill-opacity="0.98"/>
+        <rect class="dot" x="463.2" y="65.6" width="6.4" height="6.4" fill-opacity="0.00"/>
+        <rect class="dot" x="469.6" y="65.6" width="6.4" height="6.4" fill-opacity="0.15"/>
+        <text class="label" x="444.0" y="90.0" text-anchor="middle">999</text>
+        <line class="edge" x1="22" y1="120" x2="476.0" y2="120"/>
+        <path class="edge" d="M469.0,116 L476.0,120 L469.0,124"/>
+        <text class="label" x="249.0" y="114" text-anchor="middle">training: noise added, which is known</text>
+        <line class="edge" x1="22" y1="148" x2="476.0" y2="148"/>
+        <path class="edge" d="M29,144 L22,148 L29,152"/>
+        <text class="label" x="249.0" y="164" text-anchor="middle">making a picture: the noise the network estimates, taken away step by step</text>
+    </svg>
+    <figcaption>A picture of a shirt, 10 × 10 pixels, noised as the demo's schedule does at steps 0, 100, 250, 500, 750 and 999 of 1,000 (the same noise at every step, made larger).</figcaption>
+</figure>
+<p>
+    The network learns the way back. A training sample is a picture noised to a random step, and
+    the step itself; the answer is the noise that was added, which is known, since training added
+    it. The loss is the mean squared error between the noise the network estimates and the real
+    one. To make a new picture:
+</p>
+<ol>
+    <li>Start from pure noise: the last step.</li>
+    <li>Ask the network for the noise in the picture at this step.</li>
+    <li>Take part of that noise away, which gives the picture at an earlier step.</li>
+    <li>Go back to 2, until step 0.</li>
+</ol>
+<p>
+    Each step removes only a little, so a mistake in one step is corrected in the next ones. The
+    network has not learned any picture by heart; it learned what noise looks like on top of
+    clothing, and different noise to start from gives a different picture.
+</p>
+
+<h3 class="h6 small" id="demo">The demo's network</h3>
+<p>
+    The <a class="link" href="#/demos/diffusion">Clothing from noise</a> demo does this in your
+    browser, with a network trained on the 60,000 pictures of Fashion-MNIST, grey pictures of
+    clothing of 28 × 28 pixels. The network is a small U-Net, made of the layers of these lessons:
+</p>
+<ul>
+    <li>Convolutions on the picture at 28 × 28, then convolutions with a stride of 2 down to 14 × 14 and 7 × 7, with more channels at each level.</li>
+    <li>At 7 × 7, <code>MultiHeadAttention</code> lets each of the 49 places look at every other, so that the parts of the picture agree on one piece of clothing.</li>
+    <li>Then back up to 28 × 28, each level also given the features of the same size from the way down (<code>Concatenate</code>), and a last convolution gives the noise, one number per pixel.</li>
+    <li>It is told the step, as sines and cosines of it, and the kind of clothing to make, through an <code>Embedding</code>: both are added to the features at every level. In training it is sometimes not told the kind, so it also learns to make any kind.</li>
+</ul>
+<p>
+    To make a picture, it estimates the noise twice at each step, told the kind and told none, and
+    the difference between the two is made larger: this makes the kind clearer (classifier-free
+    guidance). The demo takes 10 to 100 steps instead of all 1,000, which a method that removes
+    the noise without drawing new random numbers (DDIM) allows: more steps take longer and give
+    cleaner pictures. The image generators that draw from a description work this way too, with
+    much larger networks, told what to draw by a text instead of a kind.
+</p>
+
+<h2 class="h6" id="other">Other kinds of generative models</h2>
+<p>
+    Three other ideas are often met. They are ways to train layers of the kinds in these lessons;
+    this site has no program for them.
+</p>
+<ul>
+    <li>
+        An <strong>autoencoder</strong> is two networks in a row: an encoder squeezes a picture
+        into a few numbers, a code, and a decoder makes the picture back from the code. It is
+        trained to give back its input. The codes are a short summary of the pictures, but a code
+        made up at random usually decodes to nonsense.
+    </li>
+    <li>
+        A <strong>variational autoencoder</strong> (VAE) is trained so that its codes follow a
+        known distribution, a normal one. A code drawn from that distribution then decodes to a
+        picture that looks like the ones it learned from.
+    </li>
+    <li>
+        A <strong>generative adversarial network</strong> (GAN) trains two networks against each
+        other: a generator makes pictures from random numbers, and a discriminator tells made
+        pictures from real ones. The generator learns from the discriminator's mistakes, until its
+        pictures are hard to tell apart.
+    </li>
+</ul>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>A generative model learns a distribution of data, and makes new data by sampling from it.</li>
+        <li>Text is written one token at a time: predict the chances of the next token, draw one, add it, repeat.</li>
+        <li>Temperature divides the scores before softmax: below 1 safer and more repetitive, above 1 more surprising and with more mistakes.</li>
+        <li>Diffusion adds noise to pictures in training, and a network learns to estimate it; a new picture comes from pure noise, with the estimated noise removed step by step.</li>
+        <li>Autoencoders, VAEs and GANs are other ways to make data, built from the same kinds of layers.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/deploying">From training to use</a>: saving a trained
+    model, making it smaller, and running it where it is needed.
+</p>

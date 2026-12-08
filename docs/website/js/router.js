@@ -1,17 +1,22 @@
 // Moves between the site's pages without loading the page again. The address's hash names the
-// page: "#/" the home page, "#/docs/<page>" a page of the documentation, "#/docs/<page>/<subpage>"
-// one of its subpages, and a section of either after them ("#/docs/<page>/<section>",
-// "#/docs/<page>/<subpage>/<section>"), and the shelves: "#/tools", "#/tools/<tool>", "#/demos",
-// "#/demos/<demo>" and a section of the demos' page, "#/demos/<group>" (shelves.js). A page's
-// content is an HTML fragment in pages/, fetched once and kept; the shell around it (index.html)
-// stays.
+// page: "#/" the home page; the books (routes.js), "#/docs/<page>" a page of the documentation,
+// "#/docs/<page>/<subpage>" one of its subpages, and a section of either after them
+// ("#/docs/<page>/<section>", "#/docs/<page>/<subpage>/<section>"), and the same of the lessons,
+// "#/learn/<lesson>", after their overview, "#/learn" (and its sections, "#/learn/<level>");
+// the news, "#/news" and "#/news/<post>" (news.js); and the shelves: "#/tools", "#/tools/<tool>",
+// "#/demos", "#/demos/<demo>" and a section of the demos' page, "#/demos/<group>" (shelves.js).
+// A page's content is an HTML fragment in pages/, fetched once and kept; the shell around it
+// (index.html) stays.
 // Hashes work on any static host and in any folder, with no server that maps paths to
 // index.html. Each history entry keeps its scroll position, so Back returns to where one was.
 
 import { enhanceCode } from "./code.js";
 import { markSide, startNavigation } from "./navigation.js";
+import { finishLesson, listLessons } from "./lessons.js";
+import { NEWS } from "./news.js";
 import { finishDoc, itemPage, listItems, mountItem } from "./pages.js";
-import { DOC_PAGES } from "./routes.js";
+import { finishPost, listNews } from "./posts.js";
+import { DOC_PAGES, LESSON_PAGES } from "./routes.js";
 import { shelfOf } from "./shelves.js";
 
 const SITE = "GradWeaver";
@@ -22,7 +27,18 @@ const fragments = new Map();
 let current = null;
 let renders = 0;
 
-/** What a hash shows: { key, nav, file, title, doc?, shelf?, item?, section } or { redirect }. */
+// The books: their pages, and the title of the page an address of the book alone shows
+// (pages/<book>.html), or null where it shows the first page.
+const BOOKS = {
+    "docs": { "pages": DOC_PAGES, "overview": null },
+    "learn": { "pages": LESSON_PAGES, "overview": "Learn" }
+};
+
+/**
+ * What a hash shows: { key, nav, file, title, section } with what the page is: a book's page
+ * (doc, book), a book's overview (overview), the news (news) or a post (post), a shelf's list
+ * (shelf) or item (shelf, item); or { redirect }.
+ */
 export function routeOf(hash) {
     let parts;
     try {
@@ -34,18 +50,32 @@ export function routeOf(hash) {
     if (parts.length === 0) {
         return { "key": "home", "nav": "home", "file": "pages/home.html", "title": null, section };
     }
-    if (area === "docs") {
-        if (name === undefined) {
-            return { "redirect": `#/docs/${DOC_PAGES[0].path}` };
+    if (Object.hasOwn(BOOKS, area)) {
+        const { pages, overview } = BOOKS[area];
+        if (name === undefined && overview === null) {
+            return { "redirect": `#/${area}/${pages[0].path}` };
         }
         // A subpage, else a page; a section may follow either.
         for (const length of [2, 1]) {
             const path = parts.slice(1, 1 + length).join("/");
-            const doc = DOC_PAGES.find((each) => each.path === path);
+            const doc = pages.find((each) => each.path === path);
             if (doc && parts.length <= 2 + length) {
                 const title = doc.parent === null ? doc.title : `${doc.title} · ${doc.parent.title}`;
-                return { "key": `docs/${path}`, "nav": "docs", "file": `pages/docs/${path}.html`, title, doc, "section": parts[1 + length] ?? null };
+                return { "key": `${area}/${path}`, "nav": area, "file": `pages/${area}/${path}.html`, title, doc, "book": area, "section": parts[1 + length] ?? null };
             }
+        }
+        // The overview, or one of its sections.
+        if (overview !== null && parts.length <= 2) {
+            return { "key": area, "nav": area, "file": `pages/${area}.html`, "title": overview, "overview": area, "section": name ?? null };
+        }
+    }
+    if (area === "news") {
+        if (name === undefined) {
+            return { "key": "news", "nav": "news", "file": "pages/news.html", "title": "News", "news": true, "section": null };
+        }
+        const post = NEWS.find((each) => each.slug === name);
+        if (post && parts.length <= 3) {
+            return { "key": `news/${name}`, "nav": "news", "file": `pages/news/${name}.html`, "title": post.title, post, "section": parts[2] ?? null };
         }
     }
     const shelf = shelfOf(area);
@@ -111,6 +141,8 @@ function markNavigation(route) {
         }
     }
     page.className = markSide(route) ? "s12 m12 l9" : "s12 m12 l12";
+    // The news has no side column: its pages are a column of reading width, in the middle.
+    page.classList.toggle("reading", route.nav === "news");
 }
 
 function reveal(section, smooth) {
@@ -157,8 +189,20 @@ async function render() {
     page.innerHTML = content ?? failure();
     document.title = route.title === null ? `${SITE}: neural networks on any hardware` : `${route.title} · ${SITE}`;
     if (content !== null) {
-        if (route.doc) {
+        if (route.book === "docs") {
             finishDoc(page, route.doc);
+        }
+        if (route.book === "learn") {
+            finishLesson(page, route.doc);
+        }
+        if (route.overview === "learn") {
+            listLessons(page);
+        }
+        if (route.news || route.key === "home") {
+            listNews(page);
+        }
+        if (route.post) {
+            finishPost(page, route.post);
         }
         if (route.shelf && !route.item) {
             listItems(page, route.shelf);
