@@ -1,13 +1,13 @@
 // WebGL cases: the math ops (glsl/math.js), comparisons and logical ops against the interpreter:
 // rounding, signs, the remainder of integers and the tests exactly, for every dtype each backend
-// holds; pow, sin, cos, erf, log1p, expm1, the remainder of floats and the activations' ops within
-// float32 precision. "webgl2" keeps NaN, infinities and -0 as the host does, since GLSL ES 3.00
+// holds; pow, sin, cos (of large arguments too), erf, log1p, expm1, the remainder of floats and the
+// activations' ops within float32 precision. "webgl2" keeps NaN, infinities and -0 as the host does, since GLSL ES 3.00
 // sees the bits; "webgl" only the values, and its tests of NaN run on the host.
 
 import { getDType } from "../../src/core/dtype/index.js";
 import { BATCH } from "../../src/core/graph/batch.js";
 import { Random } from "../../src/core/random.js";
-import { caseList, check, compare, kernelsOf, newGraph } from "../webgpu-cases/checks.js";
+import { caseList, check, compare, kernelsOf, largeArguments, newGraph } from "../webgpu-cases/checks.js";
 
 export const { cases, add } = caseList();
 
@@ -99,4 +99,13 @@ add("pow, sin, cos, erf, log1p, expm1, the remainder of floats and the activatio
     });
     const placed = onDevice(device, graph, { fetches }, /./, backend);
     check(placed.all, `on the device: ${placed.kernels}`);
+});
+
+add("sin and cos of large arguments agree within float32 precision: the exact reduction", async ({ device, backend }) => {
+    const values = largeArguments(37);
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 64]);
+    const fetches = [ops.sin(x), ops.cos(x)];
+    await compare(device, graph, { fetches }, { "x": [values, [values.length / 64, 64]] }, { "tolerance": 1e-6, backend });
+    check(onDevice(device, graph, { fetches }, /sin|cos/, backend).all, "on the device");
 });

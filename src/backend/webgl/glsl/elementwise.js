@@ -11,7 +11,7 @@ import { layoutOf, supports } from "../dtypes.js";
 import { Glsl } from "./dialect.js";
 import { offset } from "./indexing.js";
 import { exactFloat } from "./rounding.js";
-import { boolOf, convert, isTrue, maxOf, minOf, round, widen } from "./values.js";
+import { boolOf, convert, isTrue, maxOf, minOf, reluOf, round, widen } from "./values.js";
 
 // a > b for operands of any dtypes, exact where the host's comparison is.
 function compare(glsl, a, b) {
@@ -85,14 +85,12 @@ const EXPRESSION = {
         const x = operand(glsl, a, dtype);
         return { "float": `abs(${x})`, "int": `(${x} < 0 ? 0 - ${x} : ${x})`, "uint": x }[glsl.computeOf(dtype)];
     },
-    // Written so that NaN stays NaN, as on the host.
-    "relu": ([a], dtype, glsl) => {
-        const x = operand(glsl, a, dtype);
-        return { "float": `(${x} < 0.0 ? 0.0 : ${x})`, "int": `max(${x}, 0)`, "uint": x }[glsl.computeOf(dtype)];
-    },
+    // NaN and -0 kept, as on the host (see reluOf()).
+    "relu": ([a], dtype, glsl) => reluOf(glsl, operand(glsl, a, dtype), glsl.computeOf(dtype)),
     "sqrt": ([a], dtype, glsl) => `sqrt(${operand(glsl, a, dtype)})`,
-    "exp": ([a], dtype, glsl) => `exp(${operand(glsl, a, dtype)})`,
-    "log": ([a], dtype, glsl) => `log(${operand(glsl, a, dtype)})`,
+    // At their limits as the host's (see math.js).
+    "exp": math("expF32"),
+    "log": math("logF32"),
     // Not GLSL's tanh, which GLSL ES 1.00 lacks and some GPUs calculate through exp(), which
     // overflows (see functions.js).
     "tanh": ([a], dtype, glsl) => `${glsl.use("tanhF32")}(${operand(glsl, a, dtype)})`,

@@ -46,6 +46,15 @@ export const SERIES = Object.freeze({
     "expm1": [1, 1 / 2, 1 / 6, 1 / 24, 1 / 120, 1 / 720, 1 / 5040, 1 / 40320, 1 / 362880]
 });
 
+/**
+ * The truncated remainder of floats, exactly (as JavaScript's %), with nothing but exact steps,
+ * so that a compiler's rewriting of float arithmetic cannot change it: of |a| by d = |b|, s = d
+ * doubled while it is at most half of r = |a|, then halved back to d, r less s wherever s fits.
+ * Each subtraction is exact (Sterbenz: s <= r < 2s), and so is each doubling and halving. Each
+ * loop takes at most MOD_STEPS turns: a float32 of normal d and finite r is at most 2^254 d.
+ */
+export const MOD_STEPS = 256;
+
 // The reduced argument of TRIG, as text: |x| (`a`) less `j` (a float) times pi/4 in three parts.
 export const reduced = (a, j) => `(((${a} - ${j} * ${literal(TRIG.parts[0])}) - ${j} * ${literal(TRIG.parts[1])}) - ${j} * ${literal(TRIG.parts[2])})`;
 

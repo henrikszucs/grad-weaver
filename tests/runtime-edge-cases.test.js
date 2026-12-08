@@ -425,3 +425,31 @@ test("fusion of a long program takes time with its length, not with the square o
     assert.equal(fused.instructions.length, 8000);
     assert.ok(elapsed < 5000, `fusing ${program.instructions.length} instructions took ${Math.round(elapsed)} ms`);
 });
+
+test("a reduction of a codebook runs on several threads: the job names no dtype that a worker does not know", async () => {
+    // Its threads' workers know only the built-in dtypes; the reduction's job used to carry the
+    // codebook's name, which a worker looked up and did not find.
+    const codebook = new gw.dtypes.Codebook({ "levels": [-2, -0.5, 0, 0.75, 3] });
+    const threaded = await CPU.module.createDevice({ "resource": `${RESOURCE}-threads`, "options": { "threads": 2 } });
+    const { graph, ops } = newGraph();
+    // Large enough to be shared among the threads (THREAD_WORK).
+    const x = ops.cast(ops.input("x", [64, 4096]), codebook.name);
+    const fetches = [ops.reduceMax(x, [1]), ops.softmax(x)];
+    const values = Array.from({ "length": 64 * 4096 }, (_, index) => ((index * 7919) % 13) - 6);
+    const tensors = { "x": new Tensor(values, [64, 4096]) };
+    const expected = run(graph, { "feeds": tensors, fetches });
+    // The "js" kernel, whose job it was ("wasm" runs a codebook as float32 in a kernel of its own).
+    const kernels = { "reduceMax": "js.reduceMax.rows" };
+    const executable = new Executable(graph, { fetches }, { "backend": CPU.name, "device": threaded, kernels });
+    try {
+        const jobs = threaded.pool.jobs;
+        const actual = executable.run({ "feeds": tensors });
+        assert.ok(threaded.pool.jobs > jobs, "the threads ran the reduction");
+        actual.forEach((tensor, index) => assert.deepEqual(tensor[VALUES], expected[index][VALUES], `fetch ${index}`));
+        [...actual, ...expected].forEach((tensor) => tensor.dispose());
+    } finally {
+        executable.dispose();
+        threaded.destroy();
+        tensors.x.dispose();
+    }
+});

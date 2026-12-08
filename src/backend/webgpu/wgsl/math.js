@@ -1,20 +1,54 @@
 // The math functions of the element-wise ops that WGSL lacks, or calculates too loosely, in f32:
-// pow, sin and cos, erf, log1p, expm1, and the floored remainder of floats and of i32. A Shader
-// adds one once where it uses it (Shader.math()). They keep NaN where the host does, tested on the
-// bits, because WGSL may assume that there is none; NaN and infinities are made from bits that
-// depend on the input, because a constant expression may hold neither.
+// exp and log at their limits, pow, erf, log1p, expm1, and the floored remainder of floats and of
+// i32; sin and cos are in trig.js. A Shader adds one once where it uses it (Shader.math()). They
+// keep NaN where the host does, tested on the bits, because WGSL may assume that there is none;
+// NaN and infinities are made from bits that depend on the input, because a constant expression
+// may hold neither.
 
 import { ERF } from "../../../ops/reference/functions.js";
-import { cosineOf, horner, literal, reduced, SERIES, sineOf, TRIG } from "../../gpu/math.js";
+import { horner, literal, MOD_STEPS, SERIES } from "../../gpu/math.js";
+import { TRIG_F32 } from "./trig.js";
 
 const isNaN = (bits) => `(${bits} & 0x7fffffffu) > 0x7f800000u`;
 const fromBits = (word, bits) => `bitcast<f32>(${word} | (${bits} & 0u))`;
 
 export const MATH = {
-    // Math.pow: 1 where y is 0, NaN where either is NaN; 0 or Infinity for x = 0 (from bits: a
-    // division by 0 need not give one); a whole y up to 32 by squaring, which keeps the sign of a
-    // negative x (and is within a few units in the last place); otherwise exp2(y log2|x|), NaN
-    // for a negative x.
+    // exp, which keeps NaN and gives the limits at the infinities: WGSL's exp may give anything
+    // there (Infinity for NaN on SwiftShader).
+    "expF32": [
+        "fn expF32(x: f32) -> f32 {",
+        "    let bits = bitcast<u32>(x);",
+        `    if (${isNaN("bits")} || bits == 0x7f800000u) {`,
+        "        return x;",
+        "    }",
+        "    if (bits == 0xff800000u) {",
+        "        return 0.0;",
+        "    }",
+        "    return exp(x);",
+        "}"
+    ].join("\n"),
+    // log: NaN for NaN and below 0, -Infinity at ±0 and at the subnormal numbers (which a GPU may
+    // take for 0), Infinity at Infinity; WGSL's log may give anything there (-88 at 0 on
+    // SwiftShader).
+    "logF32": [
+        "fn logF32(x: f32) -> f32 {",
+        "    let bits = bitcast<u32>(x);",
+        `    if (${isNaN("bits")} || bits > 0x80000000u) {`,
+        `        return ${fromBits("0x7fc00000u", "bits")};`,
+        "    }",
+        "    if ((bits & 0x7fffffffu) < 0x00800000u) {",
+        `        return ${fromBits("0xff800000u", "bits")};`,
+        "    }",
+        "    if (bits == 0x7f800000u) {",
+        "        return x;",
+        "    }",
+        "    return log(x);",
+        "}"
+    ].join("\n"),
+    // Math.pow: 1 where y is 0, NaN where either is NaN; 0 or Infinity for x = 0 or ±Infinity and
+    // for y = ±Infinity, but NaN for |x| = 1 there (from bits: a division by 0 need not give one);
+    // a whole y up to 32 by squaring, which keeps the sign of a negative x (and is within a few
+    // units in the last place); otherwise exp2(y log2|x|), NaN for a negative x.
     "powF32": [
         "fn powF32(x: f32, y: f32) -> f32 {",
         "    let bits = bitcast<u32>(x);",
@@ -25,10 +59,16 @@ export const MATH = {
         `        return ${fromBits("0x7fc00000u", "bits")};`,
         "    }",
         "    let a = abs(x);",
+        `    let infinity = ${fromBits("0x7f800000u", "bits")};`,
+        "    if ((bitcast<u32>(y) & 0x7fffffffu) == 0x7f800000u) {",
+        `        return select(select(0.0, infinity, (a > 1.0) == (y > 0.0)), ${fromBits("0x7fc00000u", "bits")}, a == 1.0);`,
+        "    }",
         "    let whole = trunc(y) == y;",
         "    var p = 1.0;",
         "    if (a == 0.0) {",
-        `        p = select(${fromBits("0x7f800000u", "bits")}, 0.0, y > 0.0);`,
+        "        p = select(infinity, 0.0, y > 0.0);",
+        "    } else if ((bits & 0x7fffffffu) == 0x7f800000u) {",
+        "        p = select(0.0, infinity, y > 0.0);",
         "    } else if (whole && abs(y) <= 32.0) {",
         "        var n = u32(abs(y));",
         "        var base = a;",
@@ -54,27 +94,8 @@ export const MATH = {
         "    return select(p, -p, odd && (bits & 0x80000000u) != 0u);",
         "}"
     ].join("\n"),
-    // sin(x), or cos(x) where `cosine`: see TRIG in gpu/math.js. NaN for NaN and infinities.
-    "trigF32": [
-        "fn trigF32(x: f32, cosine: bool) -> f32 {",
-        "    let bits = bitcast<u32>(x);",
-        "    if ((bits & 0x7fffffffu) >= 0x7f800000u) {",
-        `        return ${fromBits("0x7fc00000u", "bits")};`,
-        "    }",
-        "    let a = bitcast<f32>(bits & 0x7fffffffu);",
-        `    var j = u32(a * ${literal(TRIG.octants)});`,
-        "    j = j + (j & 1u);",
-        "    let y = f32(j);",
-        `    let r = ${reduced("a", "y")};`,
-        "    let z = r * r;",
-        "    let quadrant = (j >> 1u) + select(0u, 1u, cosine);",
-        `    var t = select(${sineOf("r", "z")}, ${cosineOf("z")}, (quadrant & 1u) == 1u);`,
-        "    if ((quadrant & 2u) != 0u) {",
-        "        t = -t;",
-        "    }",
-        "    return select(t, -t, !cosine && (bits & 0x80000000u) != 0u);",
-        "}"
-    ].join("\n"),
+    // sin(x), or cos(x) where `cosine`: see trig.js.
+    "trigF32": TRIG_F32,
     // erf as the reference's (ops/reference/functions.js), in f32, of |x| with the sign of x;
     // exp(-x^2) as exp(-z^2) exp((z - a)(z + a)), with z = |x| to 6 bits after the point, so that
     // z^2 is exact.
@@ -137,27 +158,37 @@ export const MATH = {
         "    return exp(x) - 1.0;",
         "}"
     ].join("\n"),
-    // The floored remainder of floats: a - b floor(a / b), put back between 0 and b where the
-    // quotient was rounded across an integer. NaN where a is NaN or infinite or b is NaN or 0, and
-    // by an infinity a itself, or b where a is on the other side of 0, as the host's.
+    // The floored remainder of floats as the host's: the truncated one, exact as JavaScript's %
+    // (see MOD_STEPS in gpu/math.js), moved to b's side where it is on the other. NaN where a is
+    // NaN or infinite or b is NaN, 0 or subnormal (which a GPU may take for 0); by an infinity a
+    // itself, or b where a is on the other side of 0.
     "modF32": [
         "fn modF32(a: f32, b: f32) -> f32 {",
         "    let x = bitcast<u32>(a) & 0x7fffffffu;",
         "    let y = bitcast<u32>(b) & 0x7fffffffu;",
-        "    if (x >= 0x7f800000u || y > 0x7f800000u || y == 0u) {",
+        "    if (x >= 0x7f800000u || y > 0x7f800000u || y < 0x00800000u) {",
         `        return ${fromBits("0x7fc00000u", "x")};`,
         "    }",
         "    if (y == 0x7f800000u) {",
         "        return select(a, b, x != 0u && (a < 0.0) != (b < 0.0));",
         "    }",
-        "    let r = a - b * floor(a / b);",
-        "    if ((b > 0.0 && r < 0.0) || (b < 0.0 && r > 0.0)) {",
-        "        return r + b;",
+        "    let d = bitcast<f32>(y);",
+        "    var r = bitcast<f32>(x);",
+        "    var s = d;",
+        `    for (var k = 0u; k < ${MOD_STEPS}u && s <= r * 0.5; k++) {`,
+        "        s = s + s;",
         "    }",
-        "    if ((b > 0.0 && r >= b) || (b < 0.0 && r <= b)) {",
-        "        return r - b;",
+        `    for (var k = 0u; k < ${MOD_STEPS}u; k++) {`,
+        "        if (r >= s) {",
+        "            r = r - s;",
+        "        }",
+        "        if (s <= d) {",
+        "            break;",
+        "        }",
+        "        s = s * 0.5;",
         "    }",
-        "    return r;",
+        "    let m = bitcast<f32>((bitcast<u32>(a) & 0x80000000u) | bitcast<u32>(r));",
+        "    return select(m, m + b, r != 0.0 && (a < 0.0) != (b < 0.0));",
         "}"
     ].join("\n"),
     // The floored remainder of i32: the truncated one moved to b's side; 0 by 0 (as the host

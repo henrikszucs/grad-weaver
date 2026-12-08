@@ -7,6 +7,14 @@ import { JOBS } from "./jobs.js";
 // Below this many multiply-adds, waking the threads costs about what they save.
 export const THREAD_WORK = 2 ** 20;
 
+// The pools that share every job, however small: tests ask for it (splitEveryJob()), so that
+// small cases run on several threads too.
+const splitting = new WeakSet();
+
+export function splitEveryJob(pool) {
+    splitting.add(pool);
+}
+
 /**
  * Runs a job of `kind` for a kernel of `device`, writing into `output`, and returns `output`; or,
  * where the device's pool waits for its threads asynchronously (pool.js), a Promise of it, which
@@ -15,7 +23,7 @@ export const THREAD_WORK = 2 ** 20;
  */
 export function runJob(device, kind, job, output) {
     const pool = device?.pool ?? null;
-    if (pool !== null && (output instanceof Float32Array || output instanceof Float64Array) && JOBS[kind].work(job) >= THREAD_WORK) {
+    if (pool !== null && (output instanceof Float32Array || output instanceof Float64Array) && (splitting.has(pool) || JOBS[kind].work(job) >= THREAD_WORK)) {
         const done = pool.run(kind, job, output);
         return done === undefined ? output : done.then(() => output);
     }

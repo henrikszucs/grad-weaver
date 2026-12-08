@@ -75,9 +75,11 @@ export class Executable {
      *             an op a compile error. Work that placement puts on the host on purpose (dtypes
      *             the device cannot hold or calculate exactly, small work) needs none.
      * - resource: the resource id, for diagnostics
+     * - smallOnHost: false places small work on the device too, where placement would keep it on
+     *             the host (tests: the conformance sweep, whose cases are small)
      * Throws a CompileError, which lists every problem, if the step cannot run on the device.
      */
-    constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true, rewrites = true, fallback = null, resource = null } = {}) {
+    constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true, rewrites = true, fallback = null, resource = null, smallOnHost = true } = {}) {
         for (const fetch of fetches) {
             if (!(fetch instanceof SymbolicTensor) || fetch.graph !== graph) {
                 throw new TypeError("A fetch must be a value of the graph that is run.");
@@ -87,7 +89,7 @@ export class Executable {
         this.#device = device;
         this.#overrides = kernels;
         this.#resource = resource;
-        const sides = new Sides({ backend, device, "overrides": kernels, fusion });
+        const sides = new Sides({ backend, device, "overrides": kernels, fusion, smallOnHost });
         this.#sides = sides;
         let program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) }, { "lower": (description) => !sides.keepsComposite(description) });
         // Patterns that the backend runs as one op (ops/rewrites.js), not where a kernel is forced.

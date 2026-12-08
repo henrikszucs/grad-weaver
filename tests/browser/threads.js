@@ -82,7 +82,7 @@ async function checkWorkerUrl() {
     const device = await js.createDevice({ "resource": "worker-url", "options": { "threads": 2, "workerUrl": "/src/index.js" } });
     const x = new Float32Array(new SharedArrayBuffer(4 * 4096)).fill(1);
     const output = new Float32Array(new SharedArrayBuffer(4 * 64));
-    await device.pool.run("reduce", { "op": "sum", "x": { "data": x, "shape": [64, 64] }, "axes": [1], "dtype": "float32", "split": "slices", "count": 64, output }, output);
+    await device.pool.run("reduce", { "reduction": { "op": "sum", "smallest": -Infinity, "wrapped": false }, "x": { "data": x, "shape": [64, 64] }, "axes": [1], "split": "slices", "count": 64, output }, output);
     device.destroy();
     if (device.threads !== 1 || !output.every((sum) => sum === 64)) {
         throw new Error("The workers that started on the workerUrl did not compute a job.");

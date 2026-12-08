@@ -25,7 +25,7 @@ const LIBRARY = new URL("../src/index.js", import.meta.url);
 function sumsJob() {
     const x = new Float32Array(new SharedArrayBuffer(4 * 4096)).fill(1);
     const output = new Float32Array(new SharedArrayBuffer(4 * 64));
-    return { "job": { "op": "sum", "x": { "data": x, "shape": [64, 64] }, "axes": [1], "dtype": "float32", "split": "slices", "count": 64, output }, output };
+    return { "job": { "reduction": { "op": "sum", "smallest": -Infinity, "wrapped": false }, "x": { "data": x, "shape": [64, 64] }, "axes": [1], "split": "slices", "count": 64, output }, output };
 }
 
 // Resolves once `check()` no longer throws, trying for up to 10 seconds.

@@ -71,7 +71,7 @@ export function softmaxPasses(node, target) {
             statistics.code`if (${statistics.mod("i", 2)} == ${1}) {`,
             "    result = 0.0;",
             `    ${statistics.loop("k", length)} {`,
-            `        result += exp(${at(statistics, "base", "k")} - largest);`,
+            `        result += ${statistics.use("expF32")}(${at(statistics, "base", "k")} - largest);`,
             "    }",
             "}"
         ],
@@ -88,7 +88,7 @@ export function softmaxPasses(node, target) {
             elements.code`float shifted = input0_at(i) - input1_at(r * ${2});`,
             elements.code`float sum = input1_at(r * ${2} + ${1});`
         ],
-        "value": node.op === "logSoftmax" ? "shifted - log(sum)" : "exp(shifted) / sum",
+        "value": node.op === "logSoftmax" ? `shifted - ${elements.use("logF32")}(sum)` : `${elements.use("expF32")}(shifted) / sum`,
         "output": "result"
     });
     return { "passes": [first, second], "scratch": 2 * rows };

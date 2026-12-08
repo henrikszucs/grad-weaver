@@ -21,6 +21,7 @@ const HOST_DEVICE = Object.freeze({ "features": new Set() });
  */
 export class Sides {
     #overrides;
+    #smallOnHost;
     // On a device with memory of its own: instruction -> HOST or DEVICE, once placed.
     #where = null;
 
@@ -28,9 +29,11 @@ export class Sides {
      * - backend, device: the executable's
      * - overrides:       op -> kernel name, to force a choice
      * - fusion:          false turns element-wise fusion off
+     * - smallOnHost:     false places small work on the device too (see placement.js)
      */
-    constructor({ backend, device, overrides, fusion }) {
+    constructor({ backend, device, overrides, fusion, smallOnHost = true }) {
         this.#overrides = overrides;
+        this.#smallOnHost = smallOnHost;
         // Fusion needs a backend that can generate kernels, in a runtime that allows it.
         const generatorOf = (name) => {
             const generator = getGenerator(name);
@@ -108,7 +111,7 @@ export class Sides {
             }
             return listKernels(HOST_BACKEND, instruction.op).some((kernel) => kernel.name === name) ? HOST : undefined;
         };
-        const location = place(program, { canRun, "canStore": (dtype) => device.canStore(dtype), forced });
+        const location = place(program, { canRun, "canStore": (dtype) => device.canStore(dtype), forced, "smallOnHost": this.#smallOnHost });
         this.#where = new Map(program.instructions.map((instruction, position) => [instruction, location[position]]));
     }
 

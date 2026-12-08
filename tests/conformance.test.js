@@ -1,48 +1,46 @@
 // The conformance sweep on the CPU backend (step 1 of docs/plans/2026-12-08-solid-backends.md):
 // every op of the registry, in its cases (tests/conformance/), for every dtype it takes, compiled
-// as the interpreter computes it, bit for bit: with the compiler's passes and without fusion and
-// rewrites; and each differentiable op's gradient, against central differences in float64 and
-// compiled as interpreted. Under `npm run test:wasm` the CPU backend is "wasm".
+// as the interpreter computes it, bit for bit: with the compiler's passes, without fusion and
+// rewrites, and on three threads that share every job however small (step 3); and each
+// differentiable op's gradient, against central differences in float64 and compiled as
+// interpreted. Under `npm run test:wasm` the CPU backend is "wasm", compared with the "js"
+// reference kernels that the interpreter runs.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "../src/index.js";
+import { splitEveryJob } from "../src/backend/js/threads/run.js";
 import { listOps } from "../src/ops/registry.js";
-import { buildCase, dtypePairs } from "./conformance/build.js";
 import { casesOf, EXEMPT } from "./conformance/cases.js";
 import { buildGradient, checkGradient, GRADIENT_EXEMPT } from "./conformance/gradients.js";
-import { DTYPES } from "./conformance/values.js";
+import { failureReport, sweepOp } from "./conformance/sweep.js";
 import { compareWithInterpreter, CPU } from "./helpers.js";
 
 const device = await CPU.module.createDevice({ "resource": "conformance" });
+// Three threads, an odd number, so that units do not split evenly; a case is far smaller than the
+// work threads take (THREAD_WORK), so they are made to take every job.
+const threaded = await CPU.module.createDevice({ "resource": "conformance-threads", "options": { "threads": 3 } });
+splitEveryJob(threaded.pool);
 
-// How each case is compiled: as a model's steps are, and with the least the compiler does.
-const VARIANTS = [{}, { "fusion": false, "rewrites": false }];
+// How each case is compiled: as a model's steps are, with the least the compiler does, and on
+// several threads.
+const VARIANTS = [
+    { "label": "", device },
+    { "label": ", unfused", device, "fusion": false, "rewrites": false },
+    { "label": ", on 3 threads", "device": threaded }
+];
 
-// Runs every case of an op for every pair of dtypes it takes; returns the failures as messages
-// and the number of builds that ran per case.
-function sweep(op) {
+// Compares a build of a case with the interpreter in each variant: the messages of what disagreed.
+function againstInterpreter(built) {
     const failures = [];
-    const counts = [];
-    for (const spec of casesOf(op)) {
-        let ran = 0;
-        for (const [x, y] of dtypePairs(spec, DTYPES)) {
-            const built = buildCase(op.name, spec, x, y);
-            if (built === null) {
-                continue;
-            }
-            ran++;
-            for (const variant of VARIANTS) {
-                try {
-                    compareWithInterpreter(built.graph, built.step, built.feeds, { "backend": CPU.name, device, ...variant });
-                } catch (error) {
-                    failures.push(`${built.label}${variant.fusion === false ? ", unfused" : ""}: ${error.message.split("\n")[0]}`);
-                }
-            }
+    for (const { label, ...variant } of VARIANTS) {
+        try {
+            compareWithInterpreter(built.graph, built.step, built.feeds, { "backend": CPU.name, ...variant });
+        } catch (error) {
+            failures.push(`${built.label}${label}: ${error.message.split("\n")[0]}`);
         }
-        counts.push([spec.name, ran]);
     }
-    return { failures, counts };
+    return failures;
 }
 
 test("every op of the registry has conformance cases, or a reason it has none", () => {
@@ -60,13 +58,13 @@ for (const op of listOps()) {
     if (cases === null || cases.length === 0) {
         continue;
     }
-    test(`${op.name}: compiled as interpreted, for every dtype it takes`, () => {
-        const { failures, counts } = sweep(op);
+    test(`${op.name}: compiled as interpreted, for every dtype it takes`, async () => {
+        const { failures, counts } = await sweepOp(op, againstInterpreter);
         for (const [name, ran] of counts) {
             assert.ok(ran > 0, `the case "${name}" of ${op.name} ran for no dtype: its op refused every one`);
         }
         if (failures.length > 0) {
-            assert.fail(`${failures.length} mismatch(es):\n${failures.slice(0, 12).join("\n")}`);
+            assert.fail(failureReport(failures));
         }
     });
 }

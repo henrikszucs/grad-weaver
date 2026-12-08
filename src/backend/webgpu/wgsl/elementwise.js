@@ -61,21 +61,12 @@ const EXPRESSION = {
         return type === "f32" ? `-${operand(shader, a, dtype)}` : `(${ZERO[type]} - ${operand(shader, a, dtype)})`;
     },
     "abs": ([a], dtype, shader) => (shader.computeOf(dtype) === "u32" ? operand(shader, a, dtype) : `abs(${operand(shader, a, dtype)})`),
-    // Written so that NaN stays NaN, as on the host.
-    "relu": ([a], dtype, shader) => {
-        const x = operand(shader, a, dtype);
-        switch (shader.computeOf(dtype)) {
-            case "f32":
-                return `select(${x}, 0.0, ${x} < 0.0)`;
-            case "i32":
-                return `max(${x}, 0i)`;
-            default:
-                return x;
-        }
-    },
+    // NaN and -0 kept, as on the host (see the shader's relu()).
+    "relu": ([a], dtype, shader) => shader.relu(operand(shader, a, dtype), shader.computeOf(dtype)),
     "sqrt": ([a], dtype, shader) => `sqrt(${operand(shader, a, dtype)})`,
-    "exp": ([a], dtype, shader) => `exp(${operand(shader, a, dtype)})`,
-    "log": ([a], dtype, shader) => `log(${operand(shader, a, dtype)})`,
+    // At their limits as the host's (see math.js).
+    "exp": ([a], dtype, shader) => shader.math("expF32", operand(shader, a, dtype)),
+    "log": ([a], dtype, shader) => shader.math("logF32", operand(shader, a, dtype)),
     // Not WGSL's tanh, which is inaccurate on some GPUs and gives NaN on others (see TANH_F32).
     "tanh": ([a], dtype, shader) => shader.tanh(operand(shader, a, dtype)),
     // pow, sin, cos, erf, log1p, expm1 and the floored remainder of floats and of i32 as math.js

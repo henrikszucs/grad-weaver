@@ -123,6 +123,20 @@ export class Shader {
         return type === "f32" ? `${this.#helper("minF32", "minF32", MIN_F32)}(${a}, ${b})` : `min(${a}, ${b})`;
     }
 
+    // relu of a value of a compute type; for f32 with NaN and -0 kept, as on the host, through a
+    // mask of the bits: drivers make max(x, 0.0) of a select of 0.0 where x < 0.0 (Mesa's do),
+    // which loses both.
+    relu(x, type) {
+        switch (type) {
+            case "f32":
+                return `bitcast<f32>(bitcast<u32>(${x}) & select(0xffffffffu, 0u, ${x} < 0.0))`;
+            case "i32":
+                return `max(${x}, 0i)`;
+            default:
+                return x;
+        }
+    }
+
     // Adds a helper function to the shader once.
     #helper(key, name, source) {
         if (!this.#helpers.has(key)) {

@@ -13,6 +13,13 @@ export const KINDS = {
 
 export const NEWS = [
     {
+        "slug": "gpu-conformance",
+        "title": "Every op checked on every backend: what the GPUs got wrong at the edges",
+        "date": "2026-12-08",
+        "kind": "release",
+        "summary": "The conformance sweep ran on \"wasm\", \"webgpu\", \"webgl2\" and \"webgl\", in Chromium, Firefox and WebKit. Fixed on the GPUs: sin and cos of large numbers, NaN and the infinities through exp, log, pow, softmax and sigmoid, the remainder of floats, and relu of -0 and NaN in Firefox and WebKit; on the CPU, codebook reductions on several threads."
+    },
+    {
         "slug": "declared-features",
         "title": "A model's float dtype, the dtypes of kernels, and models of older op versions",
         "date": "2026-12-08",

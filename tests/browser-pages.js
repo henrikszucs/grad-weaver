@@ -158,8 +158,13 @@ export async function checkPage(context, file, failure, engine = "chromium") {
     }
 }
 
+// What the conformance pages ran on: each configuration's adapter or renderer.
+const ranOn = (outcome) => `ran on: ${Object.entries(outcome.ran).map(([label, renderer]) => `${label} ${renderer}`).join(", ") || "nothing"}`;
+
 // The pages of tests/browser/, each a test: the CPU backends (threads.html, remote.html), and the
-// cases of the GPU backends (webgpu.html, webgl.html), which say what they ran on.
+// cases of the GPU backends (webgpu.html, webgl.html) and their conformance sweep
+// (conformance.html), which say what they ran on. A page is `file` where it is not its key's, and
+// has `minutes` where it needs more than the limit of its kind.
 const PAGES = {
     "threads": {
         "name": "the CPU backends, \"js\" and \"wasm\", on one thread and several in a browser train alike",
@@ -176,11 +181,24 @@ const PAGES = {
     "webgl": {
         "name": "the WebGL cases in a browser, on \"webgl2\" and \"webgl\"",
         "describe": (outcome) => `renderers: ${Object.entries(outcome.renderers).map(([backend, kind]) => `${backend} ${kind}`).join(", ")}`
+    },
+    "conformance-webgpu": {
+        "name": "the conformance sweep on \"webgpu\" in a browser",
+        "file": "conformance.html?on=webgpu",
+        "describe": ranOn,
+        "minutes": 30
+    },
+    "conformance-webgl": {
+        "name": "the conformance sweep on \"webgl2\" and \"webgl\" in a browser",
+        "file": "conformance.html?on=webgl2,webgl,webgl%20bytes",
+        "describe": ranOn,
+        "minutes": 30
     }
 };
 
 /**
- * Registers the test of a page (a key of PAGES: "threads", "remote", "webgpu", "webgl") in an
+ * Registers the test of a page (a key of PAGES: "threads", "remote", "webgpu", "webgl",
+ * "conformance-webgpu", "conformance-webgl") in an
  * engine ("chromium", "firefox", "webkit"), with Chromium's `args`; `label` (say "SwiftShader")
  * follows its name, and the engine's name where it is not Chromium. `optional` is true for a
  * page that CI's runner cannot run either (it needs a GPU): it skips under GRADWEAVER_STRICT too.
@@ -189,8 +207,8 @@ export function pageTest(key, { label = null, engine = "chromium", args = [], op
     const page = PAGES[key];
     const labels = [label, engine === "chromium" ? null : ENGINES[engine]].filter(Boolean);
     const name = labels.length > 0 ? `${page.name} (${labels.join(", ")})` : page.name;
-    const file = `${key}.html`;
-    test(name, { "timeout": (page.describe ? 15 : 5) * 60 * 1000 }, (context) => (page.describe
+    const file = page.file ?? `${key}.html`;
+    test(name, { "timeout": (page.minutes ?? (page.describe ? 15 : 5)) * 60 * 1000 }, (context) => (page.describe
         ? runCases(context, file, args, page.describe, engine, optional)
         : checkPage(context, file, page.failure, engine)));
 }

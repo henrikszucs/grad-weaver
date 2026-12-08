@@ -46,6 +46,20 @@ export function maxOf(glsl, a, b, dtype) {
     return glsl.layout(dtype).kind === "float" ? `${glsl.use("maxF32")}(${a}, ${b})` : `max(${a}, ${b})`;
 }
 
+// relu of a value of a compute type ("float", "int", "uint"); for floats with NaN and -0 kept, as
+// on the host, on WebGL 2 through a mask of the bits: drivers make max(x, 0.0) of
+// `x < 0.0 ? 0.0 : x` (Mesa's and WebKit's do), which loses both. WebGL 1 promises neither.
+export function reluOf(glsl, x, type) {
+    switch (type) {
+        case "float":
+            return glsl.version === 2 ? `uintBitsToFloat(floatBitsToUint(${x}) & (${x} < 0.0 ? 0u : 0xffffffffu))` : `(${x} < 0.0 ? 0.0 : ${x})`;
+        case "int":
+            return `max(${x}, 0)`;
+        default:
+            return x;
+    }
+}
+
 // The smaller of two values of a dtype's compute type; for floats, as Math.min finds it.
 export function minOf(glsl, a, b, dtype) {
     return glsl.layout(dtype).kind === "float" ? `${glsl.use("minF32")}(${a}, ${b})` : `min(${a}, ${b})`;

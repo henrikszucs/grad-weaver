@@ -6,7 +6,7 @@ import gw from "../../src/index.js";
 import { getDType } from "../../src/core/dtype/index.js";
 import { BATCH } from "../../src/core/graph/batch.js";
 import { Random } from "../../src/core/random.js";
-import { caseList, check, same, stepOf, newGraph, compare, kernelsOf, roundingInputs, NARROW } from "./checks.js";
+import { caseList, check, same, stepOf, newGraph, compare, kernelsOf, largeArguments, roundingInputs, NARROW } from "./checks.js";
 
 const { Codebook } = gw.dtypes;
 
@@ -283,6 +283,14 @@ add("pow, sin, cos, erf, log1p, expm1, the remainder of floats and the activatio
         check(Math.abs(log1p[i] - Math.log1p(value)) <= 1e-6 * Math.abs(value) && Math.abs(expm1[i] - Math.expm1(value)) <= 1e-6 * Math.abs(value), `log1p and expm1 of ${value}: ${log1p[i]}, ${expm1[i]}`);
     });
     check(kernelsOf(device, graph, { fetches }).nodes.every((node) => node.kernel.startsWith("webgpu.")), "every unit on the GPU");
+});
+
+add("sin and cos of large arguments agree within float32 precision: the exact reduction", async ({ device }) => {
+    const values = largeArguments(31);
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 64]);
+    const fetches = [ops.sin(x), ops.cos(x)];
+    await compare(device, graph, { fetches }, { "x": [values, [values.length / 64, 64]] }, { "tolerance": 1e-6 });
 });
 
 add("random element-wise graphs: the GPU agrees with the interpreter", async ({ device }) => {

@@ -110,8 +110,9 @@ src/
         webgpu/            index.js (the backend), gpu.js (finding WebGPU); device/ (WebGpuDevice, with
                            buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js, buffer-copies.js,
                            allocations.js: the buffers allocated and freed);
-                           dtypes/index.js; wgsl/ (shader.js, rounding.js, functions.js, math.js: pow, sin
-                           and cos, erf, log1p, expm1, the remainder; indexing.js, elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
+                           dtypes/index.js; wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
+                           pow, erf, log1p, expm1, the remainder; trig.js: sin and cos; indexing.js,
+                           elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
                            kernels/ (index.js registers every kernel)
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions);
@@ -120,8 +121,8 @@ src/
                            reads.js, waiting.js, scratch.js: kernels' shared textures, state.js: the context's state
                            its work needs);
                            glsl/ (dialect.js: GLSL ES 3.00 and 1.00, heads.js, copies.js and pixels.js with sampling.js: shaders
-                           outside its source(), texels.js, functions.js with math.js (as the WGSL
-                           one's), numbers.js, values.js
+                           outside its source(), texels.js, functions.js with math.js and trig.js (as
+                           the WGSL ones), numbers.js, values.js
                            and rounding.js: values of every dtype, indexing.js, elementwise.js: the emitter);
                            shaders/ (products.js, products-packed.js, products-blocked.js, shape.js, conv.js, packed.js,
                            conv-blocked.js, kernel-gradient.js, kernel-gradient-packed.js, kernel-gradient-blocked.js,
@@ -129,7 +130,8 @@ src/
                            and normalize.js: composite ops); kernels/ (index.js
                            registers every kernel, helpers.js: kernels of one draw or several)
         gpu/               what every GPU backend can share: formats.js (how narrow floats and codebooks round),
-                           math.js (float32 literals, polynomials, the constants of sin, cos, log1p, expm1)
+                           math.js (float32 literals, polynomials, the constants of sin, cos, log1p, expm1),
+                           trig.js (the exact reduction of large arguments of sin and cos, for both dialects)
         remote/            index.js (the "remote" backend: a device that stands for another instance's
                            resource), channel.js (Channel), create-channel.js (createChannel), messages.js
                            (the wire format), connection.js (the handshake, requests and their answers)

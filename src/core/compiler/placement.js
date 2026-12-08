@@ -40,8 +40,10 @@ const isSmall = (value) => !hasBatch(value.shape) && sizeOf(value.shape) <= SMAL
  * - canStore(dtype):     true if the device can hold values of this dtype
  * - forced(instruction): HOST or DEVICE if the location is forced (a kernel chosen by name),
  *                        undefined otherwise
+ * - smallOnHost:         false places small work on the device too (tests do, to run small
+ *                        cases on it)
  */
-export function place(program, { canRun, canStore, forced = () => undefined }) {
+export function place(program, { canRun, canStore, forced = () => undefined, smallOnHost = true }) {
     const { values, instructions, assigns } = program;
     const producer = new Map(instructions.map((instruction, position) => [instruction.output, position]));
 
@@ -81,7 +83,7 @@ export function place(program, { canRun, canStore, forced = () => undefined }) {
             } else if (!canRun(instruction)) {
                 location[position] = HOST;
             } else {
-                const small = isSmall(values[instruction.output]) && instruction.inputs.every(onHost);
+                const small = smallOnHost && isSmall(values[instruction.output]) && instruction.inputs.every(onHost);
                 location[position] = small ? HOST : DEVICE;
             }
         });

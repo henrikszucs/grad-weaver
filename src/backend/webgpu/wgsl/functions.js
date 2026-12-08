@@ -59,9 +59,13 @@ export const MIN_F32 = [
 ].join("\n");
 
 // 1 / (1 + exp(-x)) as the decomposition of sigmoid writes it (ops/definitions/composite/softmax.js):
-// with exp(-|x|), which is at most 1, so that neither branch overflows.
+// with exp(-|x|), which is at most 1, so that neither branch overflows; NaN kept, tested on the
+// bits (WGSL's exp of NaN may be anything).
 export const SIGMOID_F32 = [
     "fn sigmoidF32(x: f32) -> f32 {",
+    "    if ((bitcast<u32>(x) & 0x7fffffffu) > 0x7f800000u) {",
+    "        return x;",
+    "    }",
     "    let small = exp(-abs(x));",
     "    let sum = small + 1.0;",
     "    return select(small / sum, 1.0 / sum, x > 0.0);",

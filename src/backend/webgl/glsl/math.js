@@ -1,14 +1,66 @@
 // The math functions of the element-wise ops that GLSL lacks, or calculates too loosely, as the
 // WGSL ones (webgpu/wgsl/math.js) calculate them, in GLSL ES 3.00 (key 2) and 1.00 (key 1), which
-// functions.js adds to the others: pow, sin and cos, erf, log1p, expm1, and the floored remainder
-// of floats and of ints. GLSL ES 3.00 tests NaN and infinities on the bits; GLSL ES 1.00 sees no
-// bits, and keeps them only where the GPU's arithmetic does.
+// functions.js adds to the others: exp and log at their limits, pow, erf, log1p, expm1, and the
+// floored remainder of floats and of ints; sin and cos are in trig.js. GLSL ES 3.00 tests NaN and
+// infinities on the bits; GLSL ES 1.00 sees no bits, and keeps them only where the GPU's
+// arithmetic does.
 
 import { ERF } from "../../../ops/reference/functions.js";
-import { cosineOf, horner, literal, reduced, SERIES, sineOf, TRIG } from "../../gpu/math.js";
+import { horner, literal, MOD_STEPS, SERIES } from "../../gpu/math.js";
+import { TRIG_F32 } from "./trig.js";
 
 // The largest float32: only an infinity is above it.
 const LARGEST = literal(3.4028234663852886e38);
+
+// exp, which keeps NaN and gives the limits at the infinities (GLSL ES 3.00; 1.00 keeps what the
+// GPU's exp gives).
+function exp(version) {
+    return [
+        "float expF32(float x) {",
+        ...(version === 2 ? [
+            "    uint bits = floatBitsToUint(x);",
+            "    if ((bits & 0x7fffffffu) > 0x7f800000u || bits == 0x7f800000u) {",
+            "        return x;",
+            "    }",
+            "    if (bits == 0xff800000u) {",
+            "        return 0.0;",
+            "    }"
+        ] : []),
+        "    return exp(x);",
+        "}"
+    ].join("\n");
+}
+
+// log: NaN below 0 (and for NaN, in GLSL ES 3.00), -Infinity at ±0 and at the subnormal numbers
+// (which a GPU may take for 0), Infinity at Infinity, as the host's; GLSL's log may give anything
+// there (-88 at 0 on SwiftShader).
+function log(version) {
+    const words = version === 2;
+    return [
+        "float logF32(float x) {",
+        ...(words ? [
+            "    uint bits = floatBitsToUint(x);",
+            "    if ((bits & 0x7fffffffu) > 0x7f800000u || bits > 0x80000000u) {",
+            "        return uintBitsToFloat(0x7fc00000u);",
+            "    }",
+            "    if ((bits & 0x7fffffffu) < 0x00800000u) {",
+            "        return uintBitsToFloat(0xff800000u);",
+            "    }"
+        ] : [
+            "    if (x < 0.0) {",
+            "        return notANumber();",
+            "    }",
+            "    if (x < 1.17549435e-38) {",
+            "        return -infinity();",
+            "    }"
+        ]),
+        `    if (x > ${LARGEST}) {`,
+        "        return x;",
+        "    }",
+        "    return log(x);",
+        "}"
+    ].join("\n");
+}
 
 // pow's lines, `odd` and `negative` (whether x is below 0) in each dialect's terms.
 function pow(version) {
@@ -24,10 +76,16 @@ function pow(version) {
             "    }"
         ] : []),
         "    float a = abs(x);",
+        `    float infinite = ${words ? "uintBitsToFloat(0x7f800000u)" : "infinity()"};`,
+        `    if (abs(y) > ${LARGEST}) {`,
+        `        return a == 1.0 ? ${words ? "uintBitsToFloat(0x7fc00000u)" : "notANumber()"} : ((a > 1.0) == (y > 0.0) ? infinite : 0.0);`,
+        "    }",
         `    bool whole = ${words ? "trunc(y)" : "floor(y)"} == y;`,
         "    float p = 1.0;",
         "    if (a == 0.0) {",
-        `        p = y > 0.0 ? 0.0 : ${words ? "uintBitsToFloat(0x7f800000u)" : "infinity()"};`,
+        "        p = y > 0.0 ? 0.0 : infinite;",
+        `    } else if (a > ${LARGEST}) {`,
+        "        p = y > 0.0 ? infinite : 0.0;",
         "    } else if (whole && abs(y) <= 32.0) {",
         "        float n = abs(y);",
         "        float base = a;",
@@ -52,32 +110,6 @@ function pow(version) {
         "    }",
         "    bool odd = whole && abs(y) < 16777216.0 && y - 2.0 * floor(y * 0.5) != 0.0;",
         `    return odd && ${words ? "(floatBitsToUint(x) & 0x80000000u) != 0u" : "x < 0.0"} ? -p : p;`,
-        "}"
-    ].join("\n");
-}
-
-function trig(version) {
-    const words = version === 2;
-    return [
-        "float trigF32(float x, bool cosine) {",
-        ...(words ? [
-            "    uint bits = floatBitsToUint(x);",
-            "    if ((bits & 0x7fffffffu) >= 0x7f800000u) {",
-            "        return uintBitsToFloat(0x7fc00000u);",
-            "    }"
-        ] : []),
-        "    float a = abs(x);",
-        `    float j = floor(a * ${literal(TRIG.octants)});`,
-        "    j += j - 2.0 * floor(j * 0.5);",
-        `    float r = ${reduced("a", "j")};`,
-        "    float z = r * r;",
-        "    float quadrant = j * 0.5 + (cosine ? 1.0 : 0.0);",
-        "    quadrant -= 4.0 * floor(quadrant * 0.25);",
-        `    float t = quadrant == 1.0 || quadrant == 3.0 ? ${cosineOf("z")} : ${sineOf("r", "z")};`,
-        "    if (quadrant >= 2.0) {",
-        "        t = -t;",
-        "    }",
-        `    return !cosine && ${words ? "(bits & 0x80000000u) != 0u" : "x < 0.0"} ? -t : t;`,
         "}"
     ].join("\n");
 }
@@ -123,7 +155,11 @@ function log1p(version) {
             "    if (u <= 0.0 || (floatBitsToUint(u) & 0x7fffffffu) > 0x7f800000u) {",
             "        return uintBitsToFloat(u == 0.0 ? 0xff800000u : 0x7fc00000u);",
             "    }"
-        ] : []),
+        ] : [
+            "    if (u <= 0.0) {",
+            "        return u == 0.0 ? -infinity() : notANumber();",
+            "    }"
+        ]),
         `    if (u > ${LARGEST}) {`,
         "        return u;",
         "    }",
@@ -144,40 +180,61 @@ function expm1(version) {
     ].join("\n");
 }
 
-// The floored remainder of floats as the WGSL one; GLSL ES 1.00 without the tests of the bits.
+// The floored remainder of floats as the WGSL one, exact (MOD_STEPS in gpu/math.js); GLSL ES 1.00
+// without the tests of the bits, and a remainder of 0 with a's sign only where the GPU keeps -0.
 function mod(version) {
+    const words = version === 2;
     return [
         "float modF32(float a, float b) {",
-        ...(version === 2 ? [
+        ...(words ? [
             "    uint x = floatBitsToUint(a) & 0x7fffffffu;",
             "    uint y = floatBitsToUint(b) & 0x7fffffffu;",
-            "    if (x >= 0x7f800000u || y > 0x7f800000u || y == 0u) {",
+            "    if (x >= 0x7f800000u || y > 0x7f800000u || y < 0x00800000u) {",
             "        return uintBitsToFloat(0x7fc00000u);",
             "    }",
             "    if (y == 0x7f800000u) {",
             "        return x != 0u && (a < 0.0) != (b < 0.0) ? b : a;",
             "    }"
-        ] : []),
-        "    float r = a - b * floor(a / b);",
-        "    if ((b > 0.0 && r < 0.0) || (b < 0.0 && r > 0.0)) {",
-        "        return r + b;",
+        ] : [
+            "    if (abs(b) < 1.17549435e-38) {",
+            "        return notANumber();",
+            "    }"
+        ]),
+        "    float d = abs(b);",
+        "    float r = abs(a);",
+        "    float s = d;",
+        `    for (int k = 0; k < ${MOD_STEPS}; k++) {`,
+        "        if (s > r * 0.5) {",
+        "            break;",
+        "        }",
+        "        s = s + s;",
         "    }",
-        "    if ((b > 0.0 && r >= b) || (b < 0.0 && r <= b)) {",
-        "        return r - b;",
+        `    for (int k = 0; k < ${MOD_STEPS}; k++) {`,
+        "        if (r >= s) {",
+        "            r = r - s;",
+        "        }",
+        "        if (s <= d) {",
+        "            break;",
+        "        }",
+        "        s = s * 0.5;",
         "    }",
-        "    return r;",
+        `    float m = ${words ? "uintBitsToFloat((floatBitsToUint(a) & 0x80000000u) | floatBitsToUint(r))" : "a < 0.0 ? -r : r"};`,
+        "    return r != 0.0 && (a < 0.0) != (b < 0.0) ? m + b : m;",
         "}"
     ].join("\n");
 }
 
 export const MATH = {
+    "expF32": { "2": exp(2), "1": exp(1) },
+    "logF32": { "needs": ["infinity", "notANumber"], "2": log(2), "1": log(1) },
     "powF32": { "needs": ["infinity", "notANumber"], "2": pow(2), "1": pow(1) },
-    "trigF32": { "2": trig(2), "1": trig(1) },
+    // See trig.js.
+    "trigF32": TRIG_F32,
     "erfF32": { "2": erf(2), "1": erf(1) },
-    "log1pF32": { "2": log1p(2), "1": log1p(1) },
+    "log1pF32": { "needs": ["infinity", "notANumber"], "2": log1p(2), "1": log1p(1) },
     "expm1F32": { "2": expm1(2), "1": expm1(1) },
     // On "webgl", for integers too (whole floats).
-    "modF32": { "2": mod(2), "1": mod(1) },
+    "modF32": { "needs": ["notANumber"], "2": mod(2), "1": mod(1) },
     // The floored remainder of ints, from their magnitudes as uints: GLSL ES 3.00 leaves % of a
     // negative int undefined. 0 by 0 and by -1, as the host's.
     "modI32": {

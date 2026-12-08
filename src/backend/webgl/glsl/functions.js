@@ -69,9 +69,10 @@ export const FUNCTIONS = {
         ].join("\n"),
         "1": "float minF32(float a, float b) {\n    return b < a ? b : a;\n}"
     },
-    // 1 / (1 + exp(-x)), with exp(-|x|), which is at most 1, so that neither branch overflows.
+    // 1 / (1 + exp(-x)), with exp(-|x|), which is at most 1, so that neither branch overflows;
+    // NaN kept where the bits show it.
     "sigmoidF32": {
-        "2": "float sigmoidF32(float x) {\n    float small = exp(-abs(x));\n    float sum = small + 1.0;\n    return x > 0.0 ? 1.0 / sum : small / sum;\n}",
+        "2": "float sigmoidF32(float x) {\n    if ((floatBitsToUint(x) & 0x7fffffffu) > 0x7f800000u) {\n        return x;\n    }\n    float small = exp(-abs(x));\n    float sum = small + 1.0;\n    return x > 0.0 ? 1.0 / sum : small / sum;\n}",
         "1": "float sigmoidF32(float x) {\n    float small = exp(-abs(x));\n    float sum = small + 1.0;\n    return x > 0.0 ? 1.0 / sum : small / sum;\n}"
     },
     // tanh as Cephes' tanhf calculates it (see TANH_F32 in webgpu/wgsl/functions.js): GLSL's own

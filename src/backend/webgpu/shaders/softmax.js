@@ -17,7 +17,8 @@ export function softmaxShader(node, target) {
     const inner = sizeOf(x.shape.slice(along + 1));
     const rows = length === 0 ? 0 : sizeOf(x.shape) / length;
     const grid = gridFor(rows, WORKGROUP, shader.maxWorkgroups);
-    const result = node.op === "logSoftmax" ? "shifted - logSum" : "exp(shifted) / sum";
+    const exp = (x) => shader.math("expF32", x);
+    const result = node.op === "logSoftmax" ? "shifted - logSum" : `${exp("shifted")} / sum`;
     const lines = [
         ...shader.buffers([x.dtype], [node.output.dtype]),
         "",
@@ -34,9 +35,9 @@ export function softmaxShader(node, target) {
         "    }",
         "    var sum = 0.0;",
         `    for (var k = 0u; k < ${length}u; k++) {`,
-        `        sum += exp(input0[base + k * ${inner}u] - largest);`,
+        `        sum += ${exp(`input0[base + k * ${inner}u] - largest`)};`,
         "    }",
-        "    let logSum = log(sum);",
+        `    let logSum = ${shader.math("logF32", "sum")};`,
         `    for (var k = 0u; k < ${length}u; k++) {`,
         `        let at = base + k * ${inner}u;`,
         "        let shifted = input0[at] - largest;",

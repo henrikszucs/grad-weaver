@@ -73,6 +73,7 @@ const PRECACHE = [
     "pages/learn/generative-models.html",
     "pages/learn/deploying.html",
     "pages/news.html",
+    "pages/news/gpu-conformance.html",
     "pages/news/declared-features.html",
     "pages/news/initializers.html",
     "pages/news/learn-and-news.html",

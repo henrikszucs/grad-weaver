@@ -203,6 +203,17 @@ export function roundingInputs(dtype) {
     return Float32Array.from(values).filter((value) => value === 0 || !(Math.abs(value) < 2 ** -126));
 }
 
+// Arguments of sin and cos where gpu/trig.js reduces them: from 8192 to float32's largest, and
+// some whose results are near 0 (a cosine of -1.6e-9).
+export function largeArguments(seed) {
+    const random = new Random(seed, "large arguments");
+    const values = [8192, -8192.5, 65504, 1e5, 3.4028234663852886e38, -3.4028234663852886e38, 7.729178919452902e28, 349160439808, 16367173 * 2 ** 72];
+    while (values.length < 256) {
+        values.push((random.uniform() < 0.5 ? -1 : 1) * 2 ** (13 + random.uniform() * 114) * (1 + random.uniform()));
+    }
+    return Array.from(Float32Array.from(values));
+}
+
 export const NARROW = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1", "float6_e3m2", "float16_e6m9_ieee",
     "int8", "uint8", "int16", "uint16", "int4", "uint4", "int13", "uint30"];
 

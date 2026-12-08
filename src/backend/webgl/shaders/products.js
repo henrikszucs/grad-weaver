@@ -8,7 +8,7 @@
 import { productLayout } from "../../../ops/definitions/linalg.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { stridesOf } from "../../../ops/reference/util.js";
-import { Glsl, inputsOf, maxOf, offset, round, smallestOf, widen, ZERO } from "../glsl/index.js";
+import { Glsl, inputsOf, maxOf, offset, reluOf, round, smallestOf, widen, ZERO } from "../glsl/index.js";
 import { groupLayout } from "./groups.js";
 
 /**
@@ -57,7 +57,7 @@ export function productSum(glsl, node, unit, bias = "input2") {
     if (biases) {
         end.push(`${type} biased = ${round(glsl, `${value} + ${widen(glsl, `${bias}_at(${unit})`, biases.dtype, type)}`, dtype)};`);
         if (node.attrs.activation === "relu") {
-            end.push(`biased = biased < ${ZERO[type]} ? ${ZERO[type]} : biased;`);
+            end.push(`biased = ${reluOf(glsl, "biased", type)};`);
         }
         value = "biased";
     }

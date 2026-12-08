@@ -18,8 +18,8 @@ import { feedShape, valuesOf } from "./values.js";
  * - pairs: sweep "y" over every dtype as well as "x";
  * - dtypes: the dtypes to sweep, where not every one (default: values.js's DTYPES).
  *
- * Returns { graph, step, feeds, label }, or null where the op does not take these dtypes (its
- * rules refuse them).
+ * Returns { graph, step, feeds, label, spec, x, y }, or null where the op does not take these
+ * dtypes (its rules refuse them).
  */
 export function buildCase(op, spec, x, y = x) {
     const graph = new Graph();
@@ -46,7 +46,7 @@ export function buildCase(op, spec, x, y = x) {
         feeds[`input${index}`] = [valuesOf(input, shape, dtype, 7919 * (index + 1)), shape, dtype];
     });
     const dtypes = x === y ? x : `${x}, ${y}`;
-    return { graph, "step": { "fetches": outputs }, feeds, "label": `${op} (${spec.name}) of ${dtypes}` };
+    return { graph, "step": { "fetches": outputs }, feeds, "label": `${op} (${spec.name}) of ${dtypes}`, spec, x, y };
 }
 
 // The dtypes a case is built for: [x, y] pairs.
