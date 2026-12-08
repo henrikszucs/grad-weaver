@@ -1,6 +1,6 @@
 # Getting started
 
-The general usage of GradWeaver, one topic per file, in reading order. 01 to 03, 07 to 09, `05-distributed/ipc.mjs` and the platform examples run today, for example `node examples/getting-started/01-first-model.mjs`. 04 shows API that is partly planned (the native GPU backends), and its first lines say which parts. The other two files of 05 run on two machines, and need the `ws` package.
+The general usage of GradWeaver, one topic per file, in reading order. 01 to 03, 07 to 10, `05-distributed/ipc.mjs` and the platform examples run today, for example `node examples/getting-started/01-first-model.mjs`. 04 shows API that is partly planned (the native GPU backends), and its first lines say which parts. The other two files of 05 run on two machines, and need the `ws` package.
 
 - [01-first-model.mjs](01-first-model.mjs): train, evaluate, predict
 - [02-custom-layers.mjs](02-custom-layers.mjs): custom activation, layers and loss; several inputs and outputs
@@ -11,5 +11,6 @@ The general usage of GradWeaver, one topic per file, in reading order. 01 to 03,
 - [07-custom-ops.mjs](07-custom-ops.mjs): ops of one's own, a kernel for a backend and a rewrite rule: how a plugin makes models faster without changing them
 - [08-smaller-models.mjs](08-smaller-models.mjs): a trained model's weights in narrower float dtypes (FP8, FP4) for a smaller file: finding the narrowest that keep the accuracy, fine-tuning with them, saving and loading
 - [09-integer-weights.mjs](09-integer-weights.mjs): a trained model's matrices as int8 or int4 codes with a scale per channel: what rounding after training costs, and fine-tuning through the rounding instead (quantization-aware training)
+- [10-training-options.mjs](10-training-options.mjs): the choices of training, compared on one network: Adam, SGD with momentum and a cosine learning-rate schedule, AdamW with label smoothing, Lion, and the starting weights of a tanh network (GlorotNormal, LecunNormal, HeNormal)
 
 The other categories apply this to kinds of data and tasks: see [all examples](../README.md).

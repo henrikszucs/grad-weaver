@@ -151,7 +151,7 @@ node tests/bench/resample.mjs --browser                    # "webgl2", "webgl" a
 node tests/bench/resample.mjs --browser --swiftshader --backends webgpu
 ```
 
-What an optimizer costs (after `npm run build`): each benchmark's model trained with SGD (with momentum 0.9), RMSprop and Adagrad beside its own optimizer, timed as `train.mjs` times it, with the ratio to the benchmark's own and how well the model does afterwards. Every update is element-wise and fuses into a loop or a shader per variable, so none should cost more than Adam's. Step 2 of [the optimizers, losses and initializers plan](../../docs/plans/2026-12-08-optimizers-losses-initializers.md) has the numbers:
+What an optimizer costs (after `npm run build`): each benchmark's model trained with SGD (with momentum 0.9), RMSprop and Adagrad beside its own optimizer, timed as `train.mjs` times it, with the ratio to the benchmark's own and how well the model does afterwards. Every update is element-wise and fuses into a loop or a shader per variable, so none should cost more than Adam's. Step 2 of [the optimizers, losses and initializers plan](../../docs/plans/done/2026-12-08-optimizers-losses-initializers.md) has the numbers:
 
 ```sh
 node tests/bench/optimizers.mjs                            # every benchmark, every backend this machine has; 1 thread

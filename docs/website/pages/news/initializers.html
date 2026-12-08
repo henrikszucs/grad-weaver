@@ -1,0 +1,83 @@
+<h1 class="h4">Keras's initializers, and the choices of training side by side</h1>
+<p class="lead">
+    The last two steps of the
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/docs/plans/done/2026-12-08-optimizers-losses-initializers.md">plan of optimizers, losses and initializers</a>
+    added Keras's other initializers, and a tutorial that trains one network with each choice the
+    plan brought. The plan is done.
+</p>
+
+<h2 class="h6" id="initializers">Initializers</h2>
+<p>
+    An <strong>initializer</strong> gives a weight its values before training starts. Beside
+    <code>Zeros</code>, <code>Ones</code>, <code>RandomUniform</code>, <code>HeNormal</code>,
+    <code>GlorotUniform</code> and <code>Orthogonal</code>, there are now <code>Constant</code>,
+    <code>RandomNormal</code>, <code>TruncatedNormal</code>, <code>VarianceScaling</code>,
+    <code>GlorotNormal</code>, <code>HeUniform</code>, <code>LecunNormal</code>,
+    <code>LecunUniform</code> and <code>Identity</code>
+    (<a class="link" href="#/docs/initializers">Initializers</a>).
+</p>
+<pre><code class="language-js">const hidden = new gw.layers.Dense({
+    "units": 32,
+    "activation": "tanh",
+    "kernelInitializer": new gw.initializers.LecunNormal({ "seed": 1 })
+});</code></pre>
+<p>
+    <code>VarianceScaling</code> is Keras's general one: values whose spread is √(scale / n), where
+    n is the number of a layer's inputs, of its outputs or their average, drawn from a normal
+    distribution, a truncated one or a uniform one. The named ones are its presets, with Keras's
+    settings. Every initializer draws its values on the CPU from a seed, so a model starts with the
+    same weights on every device. They agree with Keras's: the counts of inputs and outputs
+    exactly, the spread of the values with Keras's draws, and
+    <code>Constant</code> and <code>Identity</code> value for value.
+</p>
+<p>
+    The initializers there were already give the values they gave before, bit for bit, so no
+    model starts differently than it did. For the same reason <code>HeNormal</code>, which Dense
+    and the convolutions start with, stays an untruncated normal distribution, where Keras's is
+    truncated at two deviations; <code>VarianceScaling</code> gives either.
+</p>
+
+<h2 class="h6" id="compared">The choices compared</h2>
+<p>
+    A new tutorial,
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/10-training-options.mjs">10-training-options.mjs</a>,
+    trains the same small network (two Dense layers of 32) to tell three spiral arms apart, 40
+    epochs each time, from the same starting weights and with the batches in the same order, so
+    that what differs between its lines is only the choice being tried. On points it has not
+    seen:
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Training</th><th>Loss</th><th>Accuracy</th></tr></thead>
+        <tbody>
+            <tr><td>Adam, learning rate 0.01</td><td>0.015</td><td>100.0%</td></tr>
+            <tr><td>SGD, learning rate 0.1</td><td>0.645</td><td>77.3%</td></tr>
+            <tr><td>SGD with momentum 0.9, learning rate 0.1</td><td>0.486</td><td>78.0%</td></tr>
+            <tr><td>SGD with momentum 0.9, learning rate 0.03</td><td>0.116</td><td>96.7%</td></tr>
+            <tr><td>SGD with momentum, a cosine schedule from 0.1</td><td>0.022</td><td>100.0%</td></tr>
+            <tr><td>AdamW, and label smoothing 0.1</td><td>0.121</td><td>99.0%</td></tr>
+            <tr><td>Lion, learning rate 0.002</td><td>0.158</td><td>95.0%</td></tr>
+            <tr><td>tanh, starting GlorotNormal</td><td>1.072</td><td>40.3%</td></tr>
+            <tr><td>tanh, starting LecunNormal</td><td>0.554</td><td>83.0%</td></tr>
+            <tr><td>tanh, starting HeNormal (Dense's default)</td><td>0.195</td><td>94.0%</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    Momentum makes SGD's steps about ten times larger at 0.9, so it wants a smaller learning
+    rate, or a schedule: <code>CosineDecay</code> starts at 0.1 and lowers the rate along half a
+    cosine, large steps first and small ones at the end. Label smoothing aims the scores at 0.9
+    rather than 1, and with weight decay keeps the network less sure of itself: AdamW's loss is
+    higher, with nearly the same accuracy. The last
+    three lines are a tanh network: GlorotNormal starts its first layer, of 2 inputs and 32
+    outputs, with a spread of 0.24, where tanh is nearly a straight line, and in 40 epochs the
+    network gets little past guessing. That says something about this network, not about Glorot:
+    no initializer is best for every network.
+</p>
+
+<h2 class="h6" id="next">Not yet</h2>
+<p>
+    The new optimizers' speed on WebGPU is still to be measured. The plan leaves for later
+    gradients added up over several batches, a moving average of the weights, and callbacks that
+    change the learning rate as training goes.
+</p>

@@ -69,6 +69,7 @@ jobs:
             - run: node examples/getting-started/07-custom-ops.mjs
             - run: node examples/getting-started/08-smaller-models.mjs
             - run: node examples/getting-started/09-integer-weights.mjs
+            - run: node examples/getting-started/10-training-options.mjs
             - run: node examples/getting-started/06-platforms/node/main.mjs
             - run: node examples/getting-started/06-platforms/node/main.cjs
             - run: node examples/classification/iris/main.mjs

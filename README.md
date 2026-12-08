@@ -8,6 +8,7 @@ Platform-independent neural network library for training and inference.
 - 🚀 Hardware independent: the CPU (JavaScript and WebAssembly), WebGPU, and WebGL 1 and 2 today; CUDA, ROCm, oneAPI, DirectX, Vulkan and Metal planned
 - 🌐 Distributed computation: one model trained on several devices at once: a GPU and the CPU, say, or a device of another GradWeaver instance, in a worker, another process or another machine, reached through a connection of your own (a worker's messages, IPC, a WebSocket)
 - 🎯 Keras-like API, with Keras's layers: dense, convolution in 1-D, 2-D and 3-D (dilated, grouped, causal, transposed, depthwise and separable too), pooling in 1-D, 2-D and 3-D (with strides and padding, and global), normalization, dropout and noise, embeddings, recurrent (SimpleRNN, LSTM, GRU, Bidirectional), attention (MultiHeadAttention, GroupQueryAttention, Attention, AdditiveAttention), merging, reshaping, resizing (TensorFlow's filters: nearest, bilinear, bicubic, Lanczos and area, antialiased), cropping and zero padding, and TimeDistributed
+- 📉 Trained as in Keras: its optimizers (SGD with momentum, RMSprop, Adagrad, Adadelta, Adam, AdamW, Adamax, Nadam, Lion), with weight decay and gradient clipping on each; learning-rate schedules that a saved model keeps; losses for regression, classification and segmentation, with label smoothing; and its initializers, from a seed, the same on every device ([example](examples/getting-started/10-training-options.mjs))
 - 🧩 Custom layers, losses and metrics, and ops, kernels and compiler rules of your own (plugins)
 - 🔄 PyTorch model export
 - 🪶 Smaller models: weights in narrower float dtypes (float16, bfloat16, FP8, FP4), the narrowest that keep the accuracy you ask for found by measuring, and fine-tuned with them ([example](examples/getting-started/08-smaller-models.mjs)); matrices as int8 or int4 codes with a scale per channel, fine-tuned through their rounding ([example](examples/getting-started/09-integer-weights.mjs))
@@ -170,7 +171,7 @@ On phones and Macs, browsers already give GradWeaver a GPU: Chrome on Android an
 
 Tutorials in [examples/](examples/), grouped by category, one folder per task; [the list of all examples](examples/README.md) says what each one shows. Run one with `node examples/<category>/<task>/main.mjs`.
 
-- [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends (partly planned API), training with a device of another instance, the same model on every platform, ops and kernels of your own, smaller models in narrower dtypes
+- [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends (partly planned API), training with a device of another instance, the same model on every platform, ops and kernels of your own, smaller models in narrower dtypes and int8 or int4, the choices of training (optimizers, schedules, losses, initializers) compared
 - [Image](examples/image/): handwritten digits (MNIST), photos (CIFAR-10), drawn shapes, removing noise
 - [Video](examples/video/): the direction of a movement, making up frames for slow motion, a colour filter run live on video frames
 - [NLP](examples/nlp/): whether a review is positive, writing new text, a small Transformer and an LSTM that write like Shakespeare

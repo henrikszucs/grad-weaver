@@ -13,6 +13,13 @@ export const KINDS = {
 
 export const NEWS = [
     {
+        "slug": "initializers",
+        "title": "Keras's initializers, and the choices of training side by side",
+        "date": "2026-12-08",
+        "kind": "release",
+        "summary": "Constant, RandomNormal, TruncatedNormal, VarianceScaling and its presets, and Identity; and a tutorial that trains one network with each optimizer, schedule, loss and initializer it compares. The plan of optimizers, losses and initializers is done."
+    },
+    {
         "slug": "learn-and-news",
         "title": "Lessons in machine learning, and this news page",
         "date": "2026-12-08",

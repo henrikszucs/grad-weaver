@@ -28,6 +28,14 @@ float32 at least, and a checkpoint saves it.
 </tbody>
 </table>
 </div>
+<p>
+Which to choose: Adam is the usual first choice, since its steps adjust to each weight and one
+learning rate suits most networks. SGD with momentum and a schedule often trains as well, with
+one value kept per weight instead of two, but its learning rate matters more. The tutorial
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/10-training-options.mjs">10-training-options.mjs</a>
+trains one network with several of them, a schedule, label smoothing and different starting
+weights, and prints how well each did.
+</p>
 <h2 class="h6" id="options">Options of every optimizer</h2>
 <div class="scroll">
 <table class="stripes ops">
