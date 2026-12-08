@@ -39,7 +39,8 @@ function canvasOf(image) {
     return canvas;
 }
 
-// A video of the canvas (captureStream()), once it shows a frame; null where none comes.
+// A video of the canvas (captureStream()), once it shows a frame; null where none comes. play() is
+// not awaited: in WebKit without a media pipeline (WPE on WSL) it never settles.
 async function videoOf(canvas) {
     if (typeof canvas.captureStream !== "function" || typeof document !== "object") {
         return null;
@@ -47,7 +48,7 @@ async function videoOf(canvas) {
     const video = document.createElement("video");
     video.muted = true;
     video.srcObject = canvas.captureStream();
-    await video.play().catch(() => {});
+    video.play().catch(() => {});
     const started = performance.now();
     while (video.videoWidth === 0 && performance.now() - started < 3000) {
         await new Promise((resolve) => setTimeout(resolve, 20));
