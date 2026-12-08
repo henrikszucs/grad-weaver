@@ -59,10 +59,17 @@ function functionOf(key) {
     return kernel;
 }
 
+// What an op of a generated loop costs per element, in the multiply-adds that THREAD_WORK
+// (threads/run.js) counts, as a reduction's element does (kernels/reduce.js). Counted as 1, an
+// update of RMSprop (9 ops) of a 784 x 128 kernel stayed on one thread on "wasm", where Adam's (14)
+// was shared, and its step took 1.17 times Adam's; at 4 it takes less than Adam's, and
+// shakespeare's step 6% less time (its single-op loops of 2^18 elements are shared).
+const OP_WORK = 4;
+
 /**
  * A fused group's job: { key, inputs, maps, outputs, count, work }, its typed arrays, the elements
- * of its result, and the work they are (elements times the group's ops). Its units are elements,
- * in grains of 256, so that two threads rarely write to one cache line.
+ * of its result, and the work they are (elements times the group's ops, OP_WORK each). Its units
+ * are elements, in grains of 256, so that two threads rarely write to one cache line.
  */
 defineJob("elementwise", {
     "grain": 256,
@@ -145,7 +152,7 @@ export function emitElementwise(group, values, shapes, device = null) {
     }
     // The pool's workers get the source once; runJob() decides whether a run is worth sharing.
     pool.share(key, source);
-    const job = { key, "inputs": null, maps, "outputs": null, count, "work": count * group.members.length };
+    const job = { key, "inputs": null, maps, "outputs": null, count, "work": OP_WORK * count * group.members.length };
     return {
         "run": (inputs, outputs) => {
             // The pool copies an array that is not on shared memory for every job ("js" keeps its

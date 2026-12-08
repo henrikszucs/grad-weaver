@@ -1,6 +1,6 @@
 // GPU cases: models that train on the GPU as on the CPU (convolutional networks, classifiers,
 // the reshaping, merging, activation, normalization and noise layers and TimeDistributed, the
-// convolution layers of one, two and three axes, the recurrent layers, Transformers and the attention variants, the README model, layers of narrow
+// convolution layers of one, two and three axes, the recurrent layers, Transformers and the attention variants, the README model (also with SGD, RMSprop and Adagrad), layers of narrow
 // dtypes and the diagnostics of what of them runs widened or on the host), saving and loading them, and how training uses the GPU: loading
 // the next batch while a step runs, steps that follow each other, and removing the resource
 // during fit().
@@ -546,8 +546,9 @@ add("a small Transformer with a padding mask trains on the GPU as on the CPU", s
 add("a small Transformer without dropout trains on the GPU as on the CPU, its attention one op", smallTransformer(false, 0));
 add("a small Transformer with a padding mask and without dropout trains on the GPU as on the CPU", smallTransformer(true, 0));
 
-// The README model with fixed seeds and made-up data, trained on a resource.
-async function trainReadme(resource, { epochs = 3, onBatchEnd } = {}) {
+// The README model with fixed seeds and made-up data, trained on a resource (with Adam, or
+// `optimizer`).
+async function trainReadme(resource, { epochs = 3, onBatchEnd, optimizer = new gw.optimizers.Adam({ "learningRate": 0.001 }) } = {}) {
     const input = new gw.layers.Flatten({ "shape": [128] });
     const dense = new gw.layers.Dense({ "units": 128, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 7 }) });
     const output = new gw.layers.Dense({ "units": 10, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 8 }) });
@@ -558,7 +559,7 @@ async function trainReadme(resource, { epochs = 3, onBatchEnd } = {}) {
         "outputs": [output],
         "losses": [new gw.losses.MeanSquaredError()],
         "metrics": [new gw.metrics.PSNR()],
-        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.001 }),
+        optimizer,
         "resources": [resource]
     });
     const random = new Random(1, "data");
@@ -578,6 +579,37 @@ async function trainReadme(resource, { epochs = 3, onBatchEnd } = {}) {
     probe.dispose();
     return { model, history, evaluation, prediction };
 }
+
+add("SGD, RMSprop and Adagrad train the README model on the GPU as on the CPU, updating its weights there", async () => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        for (const make of [
+            () => new gw.optimizers.SGD({ "learningRate": 0.05, "momentum": 0.9, "nesterov": true, "weightDecay": 0.01 }),
+            () => new gw.optimizers.RMSprop({ "momentum": 0.5, "centered": true, "clipValue": 0.1 }),
+            () => new gw.optimizers.Adagrad({ "learningRate": 0.05 })
+        ]) {
+            const name = make().constructor.typeName;
+            const reference = await trainReadme(cpu, { "optimizer": make() });
+            const trained = await trainReadme(gpu, { "optimizer": make() });
+            trained.history.forEach((epoch, index) => {
+                agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `${name}: loss of epoch ${index}`);
+            });
+            agree(trained.prediction, reference.prediction, "float32", 1e-4, `${name}: predictions`);
+            // The weights' updates run on the GPU; the host calculates only the step's float64
+            // scalars, cast to float32: the learning rate, and the decay's share of it.
+            const updates = trained.model.plan().nodes.filter((node) => node.layer === "optimizer");
+            const scalar = (node) => node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").every((op) => op === "cast" || op === "mul");
+            const hosted = updates.filter((node) => /^(js|wasm)\./.test(node.kernel) && !scalar(node));
+            check(updates.some((node) => node.kernel.startsWith("webgpu.")) && hosted.length === 0, `${name}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
+            await reference.model.dispose();
+            await trained.model.dispose();
+        }
+    } finally {
+        await gw.backend.removeResource(cpu);
+        await gw.backend.removeResource(gpu);
+    }
+});
 
 add("the README model trains on the GPU as on the CPU, waiting for the GPU once per step", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });

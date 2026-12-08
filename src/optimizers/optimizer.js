@@ -5,6 +5,7 @@
 // that a built-in optimizer writes only its rule.
 
 import { getDType } from "../core/dtype/index.js";
+import { sizeOf } from "../core/graph/shape.js";
 import { requireClassOptions } from "../core/options.js";
 import { requireNumber } from "./numbers.js";
 import { LearningRateSchedule, scheduleSettings } from "./schedules/index.js";
@@ -16,17 +17,33 @@ export function oneMinusPower(ops, base, t) {
     return base > 0 ? ops.sub(1, ops.exp(ops.mul(t, Math.log(base)))) : ops.constant(1, [], "float64");
 }
 
+// The starting values of a slot that does not start at 0 (Adagrad's accumulator): an initializer,
+// so that the graph holds one number and not an array the size of the variable.
+class Filled {
+    seed = 0;
+
+    constructor(value) {
+        this.value = value;
+    }
+
+    initialize(shape) {
+        return new Float64Array(sizeOf(shape)).fill(this.value);
+    }
+}
+
 export class Optimizer {
     static className = "Optimizer";
     static options = ["learningRate", "clipNorm", "clipValue", "weightDecay", "excludeFromWeightDecay"];
-    // The weight decay of an optimizer of this class when none is given (AdamW's is 0.004).
+    // The learning rate and the weight decay of an optimizer of this class when none is given
+    // (SGD's learning rate is 0.01, AdamW's weight decay 0.004).
+    static defaultLearningRate = 0.001;
     static defaultWeightDecay = 0;
 
     /**
      * @param options
      * - learningRate: a number, a schedule (gw.optimizers.schedules), or a function of the step
-     *                 number (starting at 0). Default 0.001. It is evaluated on the host and fed
-     *                 into the step.
+     *                 number (starting at 0). Default 0.001 (SGD: 0.01). It is evaluated on the
+     *                 host and fed into the step.
      * - clipNorm:     scale all gradients down when their combined norm exceeds this. Default: off.
      * - clipValue:    clip each value of each gradient to [-clipValue, clipValue], before clipNorm.
      *                 Default: off.
@@ -37,7 +54,7 @@ export class Optimizer {
      */
     constructor(options = {}) {
         requireClassOptions(options, new.target, "Optimizer options", "optimizers");
-        const { learningRate = 0.001, clipNorm, clipValue, weightDecay = new.target.defaultWeightDecay, excludeFromWeightDecay = [] } = options;
+        const { learningRate = new.target.defaultLearningRate, clipNorm, clipValue, weightDecay = new.target.defaultWeightDecay, excludeFromWeightDecay = [] } = options;
         if (typeof learningRate !== "function" && !(learningRate instanceof LearningRateSchedule)) {
             requireNumber("learningRate", learningRate, (rate) => rate >= 0, "a non-negative number, a schedule or a function of the step");
         }
@@ -133,15 +150,15 @@ export class Optimizer {
      * rule({ variable, gradient, dtype, slot, scalar }) emits the update of the state and returns
      * (weight) => the new weight, both in `dtype`:
      * - gradient:     the gradient in `dtype`
-     * - slot(name):   a variable of the state, "optimizer/<variable>/<name>", of the variable's
-     *                 shape, in `dtype`, starting at 0
+     * - slot(name, start = 0): a variable of the state, "optimizer/<variable>/<name>", of the
+     *                 variable's shape, in `dtype`, starting at `start`
      * - scalar(value): a float64 scalar of the graph (the learning rate, a coefficient of the
      *                 step) cast to `dtype`
      */
     updateEach(graph, ops, updates, learningRate, rule) {
         for (const { variable, gradient } of updates) {
             const dtype = getDType(gradient.dtype).bits < 32 ? "float32" : gradient.dtype;
-            const slot = (name) => graph.addVariable(`optimizer/${variable.name}/${name}`, variable.shape, { dtype, "trainable": false });
+            const slot = (name, start = 0) => graph.addVariable(`optimizer/${variable.name}/${name}`, variable.shape, { dtype, "trainable": false, "initializer": start === 0 ? null : new Filled(start) });
             const scalar = (value) => ops.cast(value, dtype);
             const g = gradient.dtype === dtype ? gradient : ops.cast(gradient, dtype);
             const change = rule({ variable, "gradient": g, dtype, slot, scalar });

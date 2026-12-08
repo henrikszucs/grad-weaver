@@ -2,12 +2,15 @@
 // name and options, which loading checks and creates the optimizer from. See "Saving, loading
 // and export" in docs/plans/2026-11-27-core-architecture.md.
 
+import { Adagrad } from "./adagrad.js";
 import { Adam } from "./adam.js";
 import { AdamW } from "./adamw.js";
+import { RMSprop } from "./rmsprop.js";
 import { LearningRateSchedule, scheduleFromSettings, scheduleSettings } from "./schedules/index.js";
+import { SGD } from "./sgd.js";
 
 // The built-in optimizers, by the name a saved model gives them.
-const BUILT_IN = new Map([Adam, AdamW].map((type) => [type.typeName, type]));
+const BUILT_IN = new Map([SGD, RMSprop, Adagrad, Adam, AdamW].map((type) => [type.typeName, type]));
 
 // Whether a learning rate can be saved: a number, or a built-in schedule.
 const savable = (rate) => typeof rate === "number" || (rate instanceof LearningRateSchedule && scheduleSettings(rate) !== null);

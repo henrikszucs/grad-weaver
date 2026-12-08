@@ -15,6 +15,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
 | `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
 | `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
+| `optimizers.mjs` | the time of a training step of each benchmark with SGD (with momentum), RMSprop and Adagrad beside its own optimizer (Adam), on `"js"`, `"wasm"` and WebGPU |
 | `quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
 
 ## The benchmarks
@@ -148,6 +149,14 @@ node tests/bench/resample.mjs                              # every filter; "js" 
 node tests/bench/resample.mjs lanczos --threads 8 --backends wasm,webgpu --runs 9
 node tests/bench/resample.mjs --browser                    # "webgl2", "webgl" and "webgpu" in a browser
 node tests/bench/resample.mjs --browser --swiftshader --backends webgpu
+```
+
+What an optimizer costs (after `npm run build`): each benchmark's model trained with SGD (with momentum 0.9), RMSprop and Adagrad beside its own optimizer, timed as `train.mjs` times it, with the ratio to the benchmark's own and how well the model does afterwards. Every update is element-wise and fuses into a loop or a shader per variable, so none should cost more than Adam's. Step 2 of [the optimizers, losses and initializers plan](../../docs/plans/2026-12-08-optimizers-losses-initializers.md) has the numbers:
+
+```sh
+node tests/bench/optimizers.mjs                            # every benchmark, every backend this machine has; 1 thread
+node tests/bench/optimizers.mjs mnist cifar10-cnn --backend js,wasm --threads 8 --runs 3
+node tests/bench/optimizers.mjs --optimizers sgd,adam --steps 100
 ```
 
 What quantized files cost (after `npm run build`; on the CPU, `"wasm"` by default, whose results are `"js"`'s). Each model trains in float32 on its whole training set, then is exported with `quantize: "int8"` and `"int4"` and loaded again; all three are measured on the whole test set: accuracy, mean loss, and the test samples a file gives another class than the float32 model. The models: the classifier of [08-smaller-models.mjs](../../examples/getting-started/08-smaller-models.mjs) (`tutorial`, on its made-up data), and the benchmarks on images:

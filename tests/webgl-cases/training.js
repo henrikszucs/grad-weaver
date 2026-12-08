@@ -1,5 +1,5 @@
 // WebGL cases: models that train on "webgl2" and "webgl" as on the CPU, within float32 precision
-// (the README model, a convolutional network with dropout and normalization, whose random
+// (the README model, SGD, RMSprop and Adagrad, a convolutional network with dropout and normalization, whose random
 // numbers and integer work run on the host, sequences through TimeDistributed, the
 // normalizations and noise, the recurrent layers, the attention variants and the convolution
 // layers of one, two and three axes); what "auto" takes; and removing the resource.
@@ -17,12 +17,12 @@ const MODULES = { "webgl2": webgl2, "webgl": webgl };
 // Trains a model made by `layers()` on `resource` and returns its losses, an evaluation and the
 // model's predictions for the first samples. `between()` runs before each call on the model and
 // after each batch, as an application's drawing would.
-export async function trainOn(resource, layers, samples, { shape, loss, epochs, batch, between = () => {} }) {
+export async function trainOn(resource, layers, samples, { shape, loss, epochs, batch, between = () => {}, optimizer = () => new gw.optimizers.Adam({ "learningRate": 0.01 }) }) {
     const { input, output } = layers();
     between();
     const model = await gw.model.create({
         "inputs": [input], "outputs": [output], "resources": [resource],
-        "losses": [loss()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+        "losses": [loss()], "optimizer": optimizer()
     });
     const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, shape), "y": new gw.data.Tensor(y, [y.length]) }), { batch });
     dataset.add(...samples);
@@ -72,6 +72,31 @@ add("the README model trains as on the CPU, its products and updates on the GPU"
     // The weights' gradients read their transposes as they are (matmulTransposed).
     const products = plan.nodes.filter((node) => /^(matmul|matmulTransposed)$/.test(node.op));
     check(products.length > 0 && products.every((node) => node.kernel.startsWith(`${backend}.${node.op}.`)), `the products run on the GPU: ${products.map((node) => node.kernel).join(", ")}`);
+});
+
+add("SGD, RMSprop and Adagrad train as on the CPU, updating the weights on the GPU", async ({ backend }) => {
+    const random = new Random(2, "optimizer data");
+    const samples = Array.from({ "length": 48 }, () => {
+        const x = Array.from({ "length": 16 }, () => random.uniform());
+        return { x, "y": [x.slice(0, 8).reduce((sum, value) => sum + value, 0) / 8, x[15] - x[0]] };
+    });
+    const layers = () => {
+        const input = new gw.layers.Input({ "shape": [16] });
+        const hidden = new gw.layers.Dense({ "units": 24, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 3 }) }).connect(input);
+        return { input, "output": new gw.layers.Dense({ "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 4 }) }).connect(hidden) };
+    };
+    for (const optimizer of [
+        () => new gw.optimizers.SGD({ "learningRate": 0.05, "momentum": 0.9, "nesterov": true, "weightDecay": 0.01 }),
+        () => new gw.optimizers.RMSprop({ "momentum": 0.5, "centered": true, "clipValue": 0.1 }),
+        () => new gw.optimizers.Adagrad({ "learningRate": 0.05 })
+    ]) {
+        const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [16], "loss": () => new gw.losses.MeanSquaredError(), "epochs": 3, "batch": 16, optimizer }, 1e-4);
+        // The host calculates only the step's float64 scalars, cast to float32: the learning
+        // rate, and the decay's share of it.
+        const scalar = (node) => node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").every((op) => op === "cast" || op === "mul");
+        const hosted = plan.nodes.filter((node) => node.layer === "optimizer" && /^(js|wasm)\./.test(node.kernel) && !scalar(node));
+        check(hosted.length === 0, `${optimizer().constructor.typeName}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
+    }
 });
 
 add("a convolutional network with dropout and normalization trains as on the CPU", async ({ backend }) => {

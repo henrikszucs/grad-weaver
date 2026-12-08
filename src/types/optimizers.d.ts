@@ -1,5 +1,5 @@
-// The `optimizers` namespace: the base class of optimizers, which custom optimizers extend,
-// Adam, AdamW, and the learning-rate schedules (`optimizers.schedules`).
+// The `optimizers` namespace: the base class of optimizers, which custom optimizers extend, SGD,
+// RMSprop, Adagrad, Adam, AdamW, and the learning-rate schedules (`optimizers.schedules`).
 
 import { ops } from "./ops.js";
 
@@ -15,7 +15,7 @@ export namespace optimizers {
         /**
          * A number, a schedule (`optimizers.schedules`), or a function of the step number. A model
          * file keeps a number or a built-in schedule, not a function nor a schedule of one's own
-         * (the optimizer is then given again when loading). Default: 0.001.
+         * (the optimizer is then given again when loading). Default: 0.001 (SGD: 0.01).
          */
         learningRate?: LearningRate;
         /** Scale gradients down together when their global norm exceeds this. Default: off. */
@@ -55,9 +55,9 @@ export namespace optimizers {
         dtype: string;
         /**
          * A variable of the optimizer's state for this variable, "optimizer/<variable>/<name>",
-         * of its shape, in `dtype`, starting at 0. A checkpoint saves it.
+         * of its shape, in `dtype`, starting at `start` (default 0). A checkpoint saves it.
          */
-        slot(name: string): ops.Variable;
+        slot(name: string, start?: number): ops.Variable;
         /** A "float64" scalar of the graph (the learning rate, a coefficient of the step) in `dtype`. */
         scalar(value: ops.SymbolicTensor): ops.SymbolicTensor;
     }
@@ -126,6 +126,70 @@ export namespace optimizers {
             weight: ops.SymbolicTensor,
             learningRate: ops.SymbolicTensor
         ): ops.SymbolicTensor;
+    }
+
+    export interface SGDOptions extends OptimizerOptions {
+        /**
+         * How much of the velocity stays from step to step, from 0 to 1. With 0, no velocity is
+         * kept. Default: 0.
+         */
+        momentum?: number;
+        /** Nesterov's momentum, which steps from where the velocity leads. Default: false. */
+        nesterov?: boolean;
+    }
+
+    /**
+     * Gradient descent, as Keras's: `w -= learningRate * g`. With momentum, a velocity
+     * `m = momentum * m - learningRate * g` and `w += m`; with Nesterov's, `w += momentum * m -
+     * learningRate * g` from the new `m`. PyTorch's keeps its velocity without the learning rate,
+     * which gives the same steps only while the learning rate stays the same.
+     */
+    export class SGD extends Optimizer {
+        constructor(options?: SGDOptions);
+        readonly momentum: number;
+        readonly nesterov: boolean;
+    }
+
+    export interface RMSpropOptions extends OptimizerOptions {
+        /** Decay of the squared-gradient average, at least 0 and below 1. Default: 0.9. */
+        rho?: number;
+        /** How much of the velocity stays from step to step, from 0 to 1. Default: 0. */
+        momentum?: number;
+        /** Default: 1e-7. */
+        epsilon?: number;
+        /** Divide by the gradient's variance rather than its mean square. Default: false. */
+        centered?: boolean;
+    }
+
+    /**
+     * RMSprop, as Keras's: `v = rho * v + (1 - rho) * g²` and `w -= learningRate * g /
+     * √(v + epsilon)`; centered, `√(v - a² + epsilon)` with the gradient's average `a`; with
+     * momentum, the steps go into a velocity that moves the weight. PyTorch's adds epsilon outside
+     * the square root, and its rho (alpha) is 0.99 by default.
+     */
+    export class RMSprop extends Optimizer {
+        constructor(options?: RMSpropOptions);
+        readonly rho: number;
+        readonly momentum: number;
+        readonly epsilon: number;
+        readonly centered: boolean;
+    }
+
+    export interface AdagradOptions extends OptimizerOptions {
+        /** Where the sum of squared gradients starts, at least 0. Default: 0.1. */
+        initialAccumulatorValue?: number;
+        /** Default: 1e-7. */
+        epsilon?: number;
+    }
+
+    /**
+     * Adagrad (Duchi, Hazan & Singer 2011), as Keras's: `a += g²` and `w -= learningRate * g /
+     * √(a + epsilon)`, so that each weight's steps shrink as its gradients add up.
+     */
+    export class Adagrad extends Optimizer {
+        constructor(options?: AdagradOptions);
+        readonly initialAccumulatorValue: number;
+        readonly epsilon: number;
     }
 
     export interface AdamOptions extends OptimizerOptions {

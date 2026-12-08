@@ -223,6 +223,42 @@ test("an AdamW checkpoint resumes training exactly where it stopped, with its we
     }
 });
 
+test("a checkpoint of SGD, RMSprop or Adagrad resumes training exactly where it stopped, with their state", async () => {
+    const dataset = makeDataset();
+    const { SGD, RMSprop, Adagrad } = gw.optimizers;
+    for (const [make, slots] of [
+        [() => new SGD({ "learningRate": 0.05, "momentum": 0.9, "nesterov": true }), ["m"]],
+        [() => new RMSprop({ "learningRate": 0.01, "momentum": 0.5, "centered": true }), ["v", "a", "m"]],
+        [() => new Adagrad({ "learningRate": 0.1, "weightDecay": 0.01 }), ["a"]]
+    ]) {
+        // float16 weights: their float32 masters are updated, and saved.
+        const whole = await makeModel({ "dtype": "float16", "optimizer": make() });
+        let checkpoint = null;
+        const history = await whole.fit(dataset, {
+            "epochs": 4,
+            "callbacks": {
+                "onEpochEnd": async (epoch) => {
+                    if (epoch === 1) {
+                        checkpoint = await exportBytes(whole, { "optimizer": true });
+                    }
+                }
+            }
+        });
+        const { header } = splitFile(checkpoint);
+        assert.deepEqual(header.optimizer, optimizerSettings(make()));
+        const saved = header.variables.filter((entry) => entry.role === "optimizer").map((entry) => entry.name);
+        for (const variable of ["hidden/kernel", "hidden/bias", "narrow/weights"]) {
+            assert.deepEqual(saved.filter((name) => name.startsWith(`optimizer/${variable}/`)).sort(), slots.map((slot) => `optimizer/${variable}/${slot}`).sort(), header.optimizer.type);
+        }
+        // Loading creates the optimizer the file describes, with its state.
+        const resumed = await gw.model.load(checkpoint);
+        assert.deepEqual(await resumed.fit(dataset, { "epochs": 2 }), history.slice(2), header.optimizer.type);
+        assert.deepEqual(await predictValues(resumed, PROBE, { "weights": "master" }), await predictValues(whole, PROBE, { "weights": "master" }));
+        await whole.dispose();
+        await resumed.dispose();
+    }
+});
+
 test("narrow weights are saved narrow; checkpoints add their float32 masters", async () => {
     const dataset = makeDataset();
     const model = await makeModel({ "dtype": "fp8_e4m3" });
@@ -484,8 +520,8 @@ test("a damaged file is refused with a clear message, before anything is allocat
             copy.variables[0].name = "nobody";
         }), /it has values for variable "nobody"/],
         [changed((copy) => {
-            copy.optimizer.type = "sgd";
-        }), /an optimizer of unknown type "sgd"/]
+            copy.optimizer.type = "magic";
+        }), /an optimizer of unknown type "magic"/]
     ];
     for (const [source, message] of cases) {
         await assert.rejects(gw.model.load(source), message);

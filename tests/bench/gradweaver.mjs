@@ -5,8 +5,9 @@
 import { WARMUP, resultOf } from "./workloads.mjs";
 
 // The model of a benchmark for `samples` (see samplesOf()), on `resource`; `compile` its compile
-// options, if any (browser-profile.mjs forces kernels with them).
-export async function modelOf(gw, benchmark, samples, resource, compile = undefined) {
+// options, if any (browser-profile.mjs forces kernels with them); `optimizer` in place of the
+// benchmark's own, if given (optimizers.mjs).
+export async function modelOf(gw, benchmark, samples, resource, compile = undefined, optimizer = undefined) {
     const { layers } = gw;
     if (benchmark.transformer) {
         const { context, width, heads, blocks } = benchmark.transformer;
@@ -23,7 +24,7 @@ export async function modelOf(gw, benchmark, samples, resource, compile = undefi
             "inputs": [input],
             "outputs": [scores],
             "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
-            "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.003 }),
+            "optimizer": optimizer ?? new gw.optimizers.AdamW({ "learningRate": 0.003 }),
             "resources": [resource],
             ...(compile ? { compile } : {})
         });
@@ -45,7 +46,7 @@ export async function modelOf(gw, benchmark, samples, resource, compile = undefi
         "inputs": [input],
         "outputs": [output],
         "losses": [samples.kind === "regression" ? new gw.losses.MeanSquaredError() : new gw.losses.SoftmaxCrossEntropy()],
-        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.001 }),
+        "optimizer": optimizer ?? new gw.optimizers.Adam({ "learningRate": 0.001 }),
         "resources": [resource],
         ...(compile ? { compile } : {})
     });
@@ -73,12 +74,13 @@ export function trainingSets(gw, benchmark, samples, steps) {
 
 /**
  * Trains a benchmark on a resource for `steps` steps: WARMUP of them first, which compile kernels
- * and plan memory and are not timed, then the others, timed, `runs` times over. Returns
- * { msPerStep (the median of the runs), samplesPerSecond, peakMemory (planned, of a training
- * step), result (on the test samples afterwards, see resultOf()) }.
+ * and plan memory and are not timed, then the others, timed, `runs` times over; with `optimizer`
+ * in place of the benchmark's own, if given. Returns { msPerStep (the median of the runs),
+ * samplesPerSecond, peakMemory (planned, of a training step), result (on the test samples
+ * afterwards, see resultOf()) }.
  */
-export async function measure(gw, benchmark, samples, resource, { steps, runs = 1 }) {
-    const model = await modelOf(gw, benchmark, samples, resource);
+export async function measure(gw, benchmark, samples, resource, { steps, runs = 1, optimizer = undefined }) {
+    const model = await modelOf(gw, benchmark, samples, resource, undefined, optimizer);
     try {
         // Neither fit() has a callback after every batch, which would make each step wait for its
         // loss before the next one starts (on a GPU, steps follow each other without waiting, as

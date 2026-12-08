@@ -1,8 +1,9 @@
-// The optimizers and learning-rate schedules against Keras's own: each schedule's rates, and Adam's
-// weights through apply_gradients() step after step from the same weights and gradients, with
-// AMSGrad, weight decay and the variables it leaves out, clipping by value, and a schedule. One
-// Python run computes every case, since Keras takes a while to load. Skipped where no Python has
-// Keras and TensorFlow, as on CI, which does not install them.
+// The optimizers and learning-rate schedules against Keras's own: each schedule's rates, and each
+// optimizer's weights through apply_gradients() step after step from the same weights and
+// gradients: SGD with momentum and Nesterov's, RMSprop centered and with momentum, Adagrad, and
+// Adam with AMSGrad, weight decay and the variables it leaves out, clipping by value, and a
+// schedule. One Python run computes every case, since Keras takes a while to load. Skipped where
+// no Python has Keras and TensorFlow, as on CI, which does not install them.
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -91,21 +92,27 @@ const gradientsOf = (count) => Array.from({ "length": count }, () => (random.uni
 const VARIABLES = [{ "name": "dense/kernel", "keras": "kernel", "shape": [6], "values": gradientsOf(6) }, { "name": "dense/bias", "keras": "bias", "shape": [3], "values": gradientsOf(3) }];
 const GRADIENTS = Array.from({ "length": 8 }, () => VARIABLES.map(({ shape }) => gradientsOf(shape[0])));
 
-// Adam's cases: our options, Keras's optimizer and options, and the parts of variable names it
-// does not decay.
+// The cases: our optimizer and its options, Keras's optimizer and options, and the parts of
+// variable names it does not decay.
 const cosine = { "initialLearningRate": 0, "decaySteps": 6, "warmupTarget": 0.05, "warmupSteps": 2 };
 const OPTIMIZERS = [
-    [{ "learningRate": 0.01 }, "Adam", { "learning_rate": 0.01 }],
-    [{ "learningRate": 0.01, "beta2": 0.5, "amsgrad": true }, "Adam", { "learning_rate": 0.01, "beta_2": 0.5, "amsgrad": true }],
-    [{ "learningRate": 0.01, "weightDecay": 0.5, "excludeFromWeightDecay": ["bias"] }, "AdamW", { "learning_rate": 0.01, "weight_decay": 0.5 }, ["bias"]],
-    [{ "learningRate": 0.01, "clipValue": 0.5 }, "Adam", { "learning_rate": 0.01, "clipvalue": 0.5 }],
-    [{ "learningRate": new gw.optimizers.schedules.CosineDecay(cosine) }, "Adam", { "learning_rate": { "kind": "CosineDecay", "options": snake(cosine) } }]
+    ["SGD", { "learningRate": 0.05 }, "SGD", { "learning_rate": 0.05 }],
+    ["SGD", { "learningRate": 0.05, "momentum": 0.9 }, "SGD", { "learning_rate": 0.05, "momentum": 0.9 }],
+    ["SGD", { "learningRate": 0.05, "momentum": 0.9, "nesterov": true, "weightDecay": 0.1, "excludeFromWeightDecay": ["bias"] }, "SGD", { "learning_rate": 0.05, "momentum": 0.9, "nesterov": true, "weight_decay": 0.1 }, ["bias"]],
+    ["RMSprop", { "learningRate": 0.01 }, "RMSprop", { "learning_rate": 0.01 }],
+    ["RMSprop", { "learningRate": 0.01, "rho": 0.8, "momentum": 0.5, "centered": true }, "RMSprop", { "learning_rate": 0.01, "rho": 0.8, "momentum": 0.5, "centered": true }],
+    ["Adagrad", { "learningRate": 0.1 }, "Adagrad", { "learning_rate": 0.1 }],
+    ["Adam", { "learningRate": 0.01 }, "Adam", { "learning_rate": 0.01 }],
+    ["Adam", { "learningRate": 0.01, "beta2": 0.5, "amsgrad": true }, "Adam", { "learning_rate": 0.01, "beta_2": 0.5, "amsgrad": true }],
+    ["Adam", { "learningRate": 0.01, "weightDecay": 0.5, "excludeFromWeightDecay": ["bias"] }, "AdamW", { "learning_rate": 0.01, "weight_decay": 0.5 }, ["bias"]],
+    ["Adam", { "learningRate": 0.01, "clipValue": 0.5 }, "Adam", { "learning_rate": 0.01, "clipvalue": 0.5 }],
+    ["Adam", { "learningRate": new gw.optimizers.schedules.CosineDecay(cosine) }, "Adam", { "learning_rate": { "kind": "CosineDecay", "options": snake(cosine) } }]
 ];
 
-test("the schedules and Adam compute what Keras's own do", { "skip": problem ?? false }, async () => {
+test("the schedules and the optimizers compute what Keras's own do", { "skip": problem ?? false }, async () => {
     const results = inKeras({
         "schedules": SCHEDULES.map(([kind, options]) => ({ kind, "options": snake(options), "steps": STEPS })),
-        "optimizers": OPTIMIZERS.map(([, kind, options, exclude]) => ({
+        "optimizers": OPTIMIZERS.map(([, , kind, options, exclude]) => ({
             kind,
             options,
             exclude,
@@ -117,14 +124,16 @@ test("the schedules and Adam compute what Keras's own do", { "skip": problem ?? 
         const schedule = new gw.optimizers.schedules[kind](options);
         assertClose(STEPS.map((step) => schedule.rateAt(step)), results.schedules[index], 1e-6);
     });
-    for (const [index, [options]] of OPTIMIZERS.entries()) {
-        const optimizer = new gw.optimizers.Adam(options);
+    for (const [index, [kind, options]] of OPTIMIZERS.entries()) {
+        const optimizer = new gw.optimizers[kind](options);
         const steps = GRADIENTS.map((gradients, step) => ({ gradients, "learningRate": optimizer.learningRateAt(step) }));
         const after = await updatesOf(optimizer, VARIABLES, steps);
-        // Keras adds ε to the square root before its bias correction, which makes it larger by
-        // up to 1 / √(1 − β₂): with gradients of about 1, far less than float32 precision.
+        // Keras's Adam adds ε to the square root before its bias correction, which makes it
+        // larger by up to 1 / √(1 − β₂): with gradients of about 1, far less than float32
+        // precision. The other rules are Keras's, operation for operation.
+        const tolerance = kind === "Adam" ? 1e-5 : 2e-6;
         after.forEach((values, step) => VARIABLES.forEach(({ name }, position) => {
-            assertClose(values.get(name), results.optimizers[index][step][position], 1e-5);
+            assertClose(values.get(name), results.optimizers[index][step][position], tolerance);
         }));
     }
 });
