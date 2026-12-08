@@ -126,6 +126,14 @@ const small = await gw.precision.apply(model, suggestion.plan);
 await small.fit(train, { "epochs": 3 });     // fine-tune with the narrow weights
 await small.export(write);                   // the narrow weights, in their bits</code></pre>
 <p>
+A model can be narrow from the start: the compile option <code>precision</code> of
+<code>create()</code> and <code>load()</code> gives its dtype to every weight and layer output
+that would be float32, as a plan giving them all that dtype would. The weights train through
+float32 masters; what a layer chose for itself stays; a plan applied later overrides it
+weight by weight.
+</p>
+<pre><code class="language-js">const model = await gw.model.create({ ...options, "compile": { "precision": "bfloat16" } });</code></pre>
+<p>
 No backend computes in fp8 or fp4 yet, so a smaller model is smaller, not faster. Its
 <code>diagnostics()</code> say which dtypes are computed in a wider one. The repository's
 <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/08-smaller-models.mjs">08-smaller-models.mjs</a>

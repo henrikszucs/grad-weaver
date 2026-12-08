@@ -4,7 +4,8 @@
 
 import { buildModel } from "./build/index.js";
 import { requireOptions } from "../core/options.js";
-import { checkCompile, resourcesOf } from "./compile.js";
+import { withPrecision } from "../precision/uniform.js";
+import { checkCompile, keptCompile, resourcesOf } from "./compile.js";
 import { readModel } from "./load.js";
 import { Model, READY } from "./model.js";
 
@@ -20,19 +21,21 @@ export { Model };
  * - metrics:     default none
  * - lossWeights: one weight per loss. Default 1 for each.
  * - resources:   resource ids. Default: a "js" resource, added if needed.
- * - compile:     { kernels, fusion, rewrites, fallback }: force a kernel for an op by name, or
- *                turn element-wise fusion or the rewrite rules off (for debugging); and where
- *                an op runs that the backend has no kernel for: "error" (the default) or
- *                "resource:<id>" of a "js" resource
+ * - compile:     { kernels, fusion, rewrites, fallback, precision }: force a kernel for an op
+ *                by name, or turn element-wise fusion or the rewrite rules off (for debugging);
+ *                where an op runs that the backend has no kernel for: "error" (the default) or
+ *                "resource:<id>" of a "js" resource; and the model's float dtype, for every
+ *                weight and layer output in float32 (precision/uniform.js)
  */
 export async function create(options) {
     requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "optimizer", "resources", "compile"], "The options of model.create()");
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.create()");
-    const built = buildModel(options, { "parallel": resources.length > 1 });
+    const parallel = resources.length > 1;
+    const built = buildModel(options, { parallel });
     let model;
     try {
-        model = new Model(built, resources, compile);
+        model = new Model(withPrecision(built, compile.precision, { parallel }), resources, keptCompile(compile));
     } catch (error) {
         // The layers are free again for another attempt.
         built.release();
@@ -46,7 +49,8 @@ export async function create(options) {
  * once it can run (for gw.precision.apply()).
  */
 export function modelFrom(built, resources, compile) {
-    return ready(new Model(built, resources, compile));
+    const parallel = resources.length > 1;
+    return ready(new Model(withPrecision(built, compile.precision, { parallel }), resources, keptCompile(compile)));
 }
 
 // The model once it can run; a model whose steps another instance cannot compile is disposed.

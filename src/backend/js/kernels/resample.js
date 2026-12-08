@@ -9,6 +9,7 @@ import "../../../ops/definitions/index.js";
 import { methodOf, tapsOfNode } from "../../../ops/definitions/resample-taps.js";
 import { around, wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
+import { generalDTypes } from "./dtypes.js";
 import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
 
@@ -75,6 +76,7 @@ registerKernel({
     "op": "resample",
     "backend": "js",
     "name": "js.resample.rows",
+    "dtypes": generalDTypes,
     "cost": () => 0.25,
     "create": (node, device) => {
         const [x] = node.inputs;

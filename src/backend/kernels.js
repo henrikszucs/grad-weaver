@@ -2,8 +2,10 @@
 // kernels, even on the same backend, and the compiler picks one per node.
 // See "Kernel registry" in docs/plans/2026-11-27-core-architecture.md.
 
-import { getDType } from "../core/dtype/index.js";
 import { getOp } from "../ops/registry.js";
+import { dtypeEntry, kernelTakes, nodeAs } from "./kernel-dtypes.js";
+
+export { hostDType, kernelTakes, nodeAs } from "./kernel-dtypes.js";
 
 // backend -> op -> [kernel]
 const registry = new Map();
@@ -48,27 +50,15 @@ export function getGenerator(backend) {
     return generators.get(backend) ?? (inherited.has(backend) ? getGenerator(inherited.get(backend)) : null);
 }
 
-// A dtype entry of a kernel: what it takes as stored, and what it calculates and sums in.
-// A plain name means the kernel calculates natively in that dtype.
-function dtypeEntry(entry) {
-    if (typeof entry === "string") {
-        const name = getDType(entry).name;
-        return { "storage": name, "compute": name, "accumulate": name };
-    }
-    const storage = getDType(entry.storage).name;
-    const compute = getDType(entry.compute ?? storage).name;
-    return { storage, compute, "accumulate": getDType(entry.accumulate ?? compute).name };
-}
-
 /**
  * Registers a kernel.
  * - op, backend: what it implements, and where
  * - name:     unique, e.g. "webgpu.matmul.tiled"
  * - version:  raise when the kernel changes (not read yet: for caches of compiled steps)
- * - dtypes:   the result dtypes it handles: names, or { storage, compute, accumulate }; or a
- *             function from a dtype name to such an entry or null, for families of dtypes
- *             (every packed float, say), whose members are created on first use.
- *             Left out: every dtype, calculated in whatever the dtype's host array is.
+ * - dtypes:   the result dtypes it takes: dtypes, or { storage, compute, accumulate } (see
+ *             kernel-dtypes.js); or a function from a dtype name to such an entry or null, for
+ *             families of dtypes (every packed float, say), whose members are created on first
+ *             use. Left out: every dtype, calculated in whatever the dtype's host array is.
  * - requires: device features it needs
  * - supports(node, device): shape and attribute limits. Left out: a *general* kernel, which
  *             accepts everything. Every op a backend offers needs one.
@@ -141,40 +131,29 @@ export function listKernels(backend, op) {
     return inherited.has(backend) ? [...own, ...listKernels(inherited.get(backend), op)] : own;
 }
 
-// The native dtype of each host array, for kernels that calculate in a dtype's host array.
-const ARRAY_DTYPES = new Map([[Float32Array, "float32"], [Float64Array, "float64"]]);
-
-// The dtype a kernel calculates in for a result of the given dtype.
-export function computeDType(kernel, dtype) {
-    if (kernel.dtypes) {
-        return kernel.dtypes(dtype).compute;
-    }
-    // Kernels without a dtype list calculate in the dtype's host array: the dtype itself if it
-    // is native; for a packed dtype float32 (small floats, codebooks) or float64 (integers,
-    // which then cannot wrap before they saturate, and wide floats).
-    const resolved = getDType(dtype);
-    return resolved.packed ? ARRAY_DTYPES.get(resolved.array) : resolved.name;
+// True if a kernel takes results of this dtype (kernelTakes()) and the device has what the kernel
+// requires. Says nothing about shapes: that is the kernel's `supports`.
+export function kernelUsable(kernel, dtype, device) {
+    return kernelTakes(kernel, dtype, device) !== null && kernel.requires.every((feature) => device.features.has(feature));
 }
 
-// True if a kernel handles results of this dtype and the device has what the kernel requires.
-// Says nothing about shapes: that is the kernel's `supports`.
-export function kernelUsable(kernel, dtype, device) {
-    return (kernel.dtypes === null || kernel.dtypes(dtype) !== null)
-        && kernel.requires.every((feature) => device.features.has(feature));
+// The node as a kernel sees it on a device: cast around (kernelTakes()) or as it is.
+export function kernelNode(kernel, node, device) {
+    return nodeAs(node, kernelTakes(kernel, node.output.dtype, device).as);
 }
 
 /**
- * Picks the kernel for a node: among the kernels of the backend that handle the node's dtype,
- * whose required features the device has and whose `supports` accepts the node, the one with
- * the lowest cost. Ties go to the alphabetically first name, so the choice does not depend on
- * the order in which kernels were registered.
+ * Picks the kernel for a node: among the kernels of the backend that take the node's dtype,
+ * whose required features the device has and whose `supports` accepts the node (as the kernel
+ * sees it: kernelNode()), the one with the lowest cost. Ties go to the alphabetically first
+ * name, so the choice does not depend on the order in which kernels were registered.
  * - node:      { op, attrs, inputs: [{ shape, dtype }], output: { shape, dtype } }
  * - overrides: op -> kernel name, to force a choice (for debugging)
  */
 export function selectKernel(node, backend, device, overrides = {}) {
     const all = listKernels(backend, node.op);
     const candidates = all.filter((kernel) => kernelUsable(kernel, node.output.dtype, device)
-        && (kernel.supports === null || kernel.supports(node, device)));
+        && (kernel.supports === null || kernel.supports(kernelNode(kernel, node, device), device)));
 
     const forced = overrides[node.op];
     if (forced !== undefined) {
@@ -191,7 +170,7 @@ export function selectKernel(node, backend, device, overrides = {}) {
     let bestCost = Infinity;
     for (const kernel of [...candidates].sort((a, b) => (a.name < b.name ? -1 : 1))) {
         // An estimate that is not a number counts as the worst one, so a kernel is always found.
-        const given = kernel.cost(node, device);
+        const given = kernel.cost(kernelNode(kernel, node, device), device);
         const estimate = typeof given === "number" && !Number.isNaN(given) ? given : Infinity;
         if (best === null || estimate < bestCost) {
             best = kernel;

@@ -61,14 +61,15 @@ gw.ops.define({
 // A kernel for it on the "js" backend (and so on "wasm"), in one pass, without the array of the
 // squares in between, for float32. It gives the decomposition's results bit for bit: each square
 // rounded to float32 as mul stores it, summed in doubles in the order of x, as reduceMean sums, and
-// the mean rounded once. A kernel of a composite op takes every node of its dtypes (no "supports"
-// limits), or the op stays its decomposition. Kernel selection takes the lowest cost.
+// the mean rounded once. Its "dtypes" say so: it stores and calculates in float32 and sums in
+// float64, which model.plan() shows. A kernel of a composite op takes every node of its dtypes (no
+// "supports" limits), or the op stays its decomposition. Kernel selection takes the lowest cost.
 gw.backend.registerKernel({
     "op": "meanSquare",
     "backend": "js",
     "name": "example.meanSquare.loop",
     "interfaceVersion": gw.backend.interfaceVersion,
-    "dtypes": ["float32"],
+    "dtypes": [{ "storage": "float32", "accumulate": "float64" }],
     "cost": () => 0.1,
     "create": ({ attrs, inputs: [x] }) => {
         // Each element's result: its index along the axes that are kept, worked out once.
@@ -141,10 +142,14 @@ console.log(`Loss after 5 epochs: ${logs[logs.length - 1].losses.train[0].toFixe
 
 // model.plan() shows which kernel runs each op of the training step: isru as its decomposition
 // (its mul, add, sqrt and div fused with the ops around them into generated code), asinh with its
-// reference kernel, and the loss's reduceMean(d * d) as meanSquare, with the plugin's kernel.
+// reference kernel, and the loss's reduceMean(d * d) as meanSquare, with the plugin's kernel,
+// which sums in float64.
 for (const node of model.plan().nodes) {
-    if (node.op === "asinh" || node.op === "meanSquare" || (node.op.includes("sqrt, div") && node.layer.startsWith("dense"))) {
+    if (node.op === "asinh" || (node.op.includes("sqrt, div") && node.layer.startsWith("dense"))) {
         console.log(`${node.op}: ${node.kernel}`);
+    }
+    if (node.op === "meanSquare") {
+        console.log(`${node.op}: ${node.kernel}, in ${node.computeDType}, summed in ${node.accumulateDType}`);
     }
 }
 await model.dispose();

@@ -1,6 +1,7 @@
 // Make a trained model smaller, for a page that downloads it: find the narrowest float dtypes for
 // its weights that keep its accuracy (gw.precision.suggest), make that model (apply), fine-tune it
-// with them, and save it in a fraction of the bytes. Runs in Node.
+// with them, and save it in a fraction of the bytes; or make a model narrow from the start (the
+// compile option precision). Runs in Node.
 //
 // Run it:  node examples/getting-started/08-smaller-models.mjs
 //
@@ -146,6 +147,25 @@ console.log(`Loaded: the classes of the four patterns are ${classes.join(", ")};
 for (const each of [probe, fromFile, fromModel]) {
     each.dispose();
 }
-for (const each of [model, small, loaded]) {
+
+// --- Or narrow from the start ------------------------------------------------------------------
+
+// The compile option `precision` makes a model whose every weight and layer output is in the
+// dtype, as a plan giving them all that dtype would; it trains through float32 masters. Its layers
+// are the first model's, which a model holds until it is disposed.
+await model.dispose();
+const narrow = await gw.model.create({
+    "inputs": [input],
+    "outputs": [scores],
+    "losses": [new gw.losses.SoftmaxCrossEntropy()],
+    "metrics": [new gw.metrics.CategoricalAccuracy()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.003 }),
+    "compile": { "precision": "bfloat16" }
+});
+await narrow.fit(train, { "epochs": 10 });
+console.log(`
+Trained in bfloat16 from the start: ${percent(await accuracyOf(narrow))} right, ${(await bytesOf(narrow)).length} bytes.`);
+
+for (const each of [small, loaded, narrow]) {
     await each.dispose();
 }

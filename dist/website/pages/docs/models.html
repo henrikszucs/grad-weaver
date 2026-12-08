@@ -53,7 +53,7 @@ optimizer. It resolves to the model.
 <tr><td><code>lossWeights</code></td><td>How much each loss counts in the total. Default: 1 each.</td></tr>
 <tr><td><code>metrics</code></td><td>Measures such as accuracy. A metric reads output 0, or the one its <code>"output": index</code> names.</td></tr>
 <tr><td><code>resources</code></td><td>Where the model runs; default <code>"js"</code>, the CPU. Several split each batch among them (<a class="link" href="#/docs/backends">Backends</a>).</td></tr>
-<tr><td><code>compile</code></td><td>Advanced compiler settings, such as <code>fusion</code> and <code>kernels</code>.</td></tr>
+<tr><td><code>compile</code></td><td>Compiler settings. <code>precision</code> gives the model a narrower float dtype, such as <code>"bfloat16"</code>, for every weight and layer output (<a class="link" href="#/docs/saving/precision">Saving</a>); <code>fusion</code> and <code>kernels</code> are for debugging.</td></tr>
 </tbody>
 </table>
 </div>

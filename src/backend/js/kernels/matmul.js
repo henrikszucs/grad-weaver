@@ -11,6 +11,7 @@ import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
+import { generalDTypes } from "./dtypes.js";
 import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
 import { epilogueOf, multiplyBlocks } from "./blocks.js";
@@ -91,6 +92,7 @@ function productKernel(op, name, run) {
         op,
         "backend": "js",
         name,
+        "dtypes": generalDTypes,
         "cost": () => 0.25,
         "create": (node, device) => {
             const wrapped = wrapsAt32Bits(node.output.dtype);

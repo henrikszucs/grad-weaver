@@ -11,6 +11,7 @@ import { normalizeAxes } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
+import { generalDTypes } from "./dtypes.js";
 import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
 import { forEachRow, groupsOf, splitOf } from "./groups.js";
@@ -125,6 +126,7 @@ function reductionKernel(name, op) {
         "op": name,
         "backend": "js",
         "name": `js.${name}.rows`,
+        "dtypes": generalDTypes,
         "cost": () => 0.25,
         "create": (node, device) => ({
             "run": ([x], output) => {

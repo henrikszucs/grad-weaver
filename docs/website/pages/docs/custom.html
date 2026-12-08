@@ -150,8 +150,14 @@ gw.compiler.registerRewrite({
 });</code></pre>
 <p>
     Both apply to models created or loaded afterwards. A kernel declares
-    <code>interfaceVersion: gw.backend.interfaceVersion</code>, or it is refused.
-    <code>model.plan()</code> shows which kernel runs each op. The repository's
+    <code>interfaceVersion: gw.backend.interfaceVersion</code>, or it is refused. It may declare
+    the dtypes it takes in <code>dtypes</code>: names, or
+    <code>{ "storage": "fp8_e4m3", "compute": "float16", "accumulate": "float32" }</code> for one
+    that reads FP8 values, multiplies in float16 and sums in float32. On <code>"js"</code> and
+    <code>"wasm"</code>, a float32 kernel of a primitive op also runs bfloat16, FP8, FP4 and
+    codebooks, which the CPU holds in float32, with each result rounded afterwards, exactly as the
+    reference does.
+    <code>model.plan()</code> shows which kernel runs each op, and what it calculates and sums in. The repository's
     <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/07-custom-ops.mjs">07-custom-ops.mjs</a>
     defines <code>meanSquare</code>, its <code>"js"</code> kernel and this rule, end to end.
 </p>

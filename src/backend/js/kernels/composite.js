@@ -7,11 +7,11 @@
 
 import { registerKernel } from "../../kernels.js";
 import { roundingOf } from "../threads/jobs.js";
+import { FLOAT_DTYPES } from "./dtypes.js";
 
-// They handle float32 and float64, with inputs of the dtypes that the op's `kernelInputs`
-// accepts (by default, every input has the result's dtype). Elsewhere the compiler lowers the
-// op to its decomposition (see core/runtime/executable/sides.js).
-const DTYPES = ["float32", "float64"];
+// They take float32 (summed in float64) and float64, with inputs of the dtypes that the op's
+// `kernelInputs` accepts (by default, every input has the result's dtype). Elsewhere the compiler
+// lowers the op to its decomposition (see core/runtime/executable/sides.js).
 
 // What storing a value of the dtype does to a number.
 
@@ -22,7 +22,7 @@ export function compositeKernel(op, name, run) {
         op,
         "backend": "js",
         name,
-        "dtypes": DTYPES,
+        "dtypes": FLOAT_DTYPES,
         "cost": () => 0.25,
         "create": (node, device) => {
             const round = roundingOf(node.output.dtype);

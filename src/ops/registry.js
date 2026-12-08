@@ -40,6 +40,11 @@ const registry = new Map();
  * - kernelInputs(inputDTypes, outputDType, inputShapes): for a composite op, true if its kernels
  *   take inputs of these dtypes and shapes (whose batch dimension is not known yet). Default:
  *   every input has the result's dtype. Elsewhere it is lowered.
+ * - upgrade(ops, inputs, attrs): for a version that a newer one replaced, kept so that graphs
+ *   saved with it still load: emits what it computes with the ops of today (the builder's, their
+ *   newest versions) and returns its output (an array of them for several), of the same shapes
+ *   and dtypes. Loading a model puts that in place of each of its nodes (model/build/upgrade.js),
+ *   as ONNX's version converters do; a version without one loads but cannot run.
  */
 export function defineOp(definition) {
     const {
@@ -57,7 +62,8 @@ export function defineOp(definition) {
         dtype,
         grad = null,
         decompose = null,
-        kernelInputs = null
+        kernelInputs = null,
+        upgrade = null
     } = definition;
 
     if (typeof name !== "string" || name === "") {
@@ -71,6 +77,9 @@ export function defineOp(definition) {
     }
     if (decompose !== null && typeof decompose !== "function") {
         throw new TypeError(`Op "${name}": "decompose" must be a function.`);
+    }
+    if (upgrade !== null && typeof upgrade !== "function") {
+        throw new TypeError(`Op "${name}": "upgrade" must be a function.`);
     }
     if (variadic && inputs.length !== 1) {
         throw new TypeError(`Op "${name}": a variadic op names its inputs once.`);
@@ -105,7 +114,8 @@ export function defineOp(definition) {
         dtype,
         grad,
         decompose,
-        kernelInputs
+        kernelInputs,
+        upgrade
     });
     versions.set(version, op);
     registry.set(name, versions);
@@ -127,14 +137,14 @@ export function getOp(name, version) {
 
 /**
  * Kernels, generated code and simplifications are written for the newest version of an op, and look
- * it up by name alone. A graph saved with an older version loads, but its nodes of that version
- * cannot run: this throws for them, before anything runs. (Upgrading them with registered adapters
- * is planned; see "Compatibility" in docs/plans/2026-11-27-core-architecture.md.)
+ * it up by name alone. A model saved with an older version loads with each such node upgraded
+ * (`upgrade` above); a node of a version without an upgrade loads but cannot run: this throws for
+ * it, before anything runs. See "Compatibility" in docs/plans/2026-11-27-core-architecture.md.
  */
 export function requireCurrentVersion(node) {
     const newest = getOp(node.op);
     if (node.version !== newest.version) {
-        throw new Error(`The graph uses version ${node.version} of op "${node.op}", which cannot run: this version of GradWeaver runs version ${newest.version}. Upgrading graphs saved with older op versions is not implemented yet.`);
+        throw new Error(`The graph uses version ${node.version} of op "${node.op}", which cannot run: this version of GradWeaver runs version ${newest.version}, and version ${node.version} has no upgrade to it.`);
     }
 }
 

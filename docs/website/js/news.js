@@ -13,6 +13,13 @@ export const KINDS = {
 
 export const NEWS = [
     {
+        "slug": "declared-features",
+        "title": "A model's float dtype, the dtypes of kernels, and models of older op versions",
+        "date": "2026-12-08",
+        "kind": "release",
+        "summary": "The compile option precision gives a model a narrower float dtype; kernels declare what they store, calculate and sum in, and a float32 kernel runs bfloat16 and FP8 on the CPU; models saved with an older version of an op load with it upgraded."
+    },
+    {
         "slug": "initializers",
         "title": "Keras's initializers, and the choices of training side by side",
         "date": "2026-12-08",

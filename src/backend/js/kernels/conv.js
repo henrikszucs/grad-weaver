@@ -10,6 +10,7 @@ import "../../../ops/definitions/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { sizeOf } from "../../../core/graph/shape.js";
 import { registerKernel } from "../../kernels.js";
+import { FLOAT_DTYPES, generalDTypes } from "./dtypes.js";
 import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
 import { epilogueOf } from "./blocks.js";
@@ -163,7 +164,7 @@ function kernelGradientRows(x, gradient, output, attrs) {
 }
 
 // A kernel of a convolution: run(inputs, output, attrs, wrapped, device) for one group.
-function convolutionKernel(op, name, run, dtypes = undefined) {
+function convolutionKernel(op, name, run, dtypes = generalDTypes) {
     registerKernel({
         op,
         "backend": "js",
@@ -192,7 +193,7 @@ convolutionKernel("conv2dBias", "js.conv2dBias.rows", ([x, kernel, bias], output
     "output": plain(output),
     attrs,
     "epilogue": { "bias": bias.data, "dtype": output.dtype, "relu": attrs.activation === "relu" }
-}, output.data), ["float32", "float64"]);
+}, output.data), FLOAT_DTYPES);
 
 convolutionKernel("conv2dTranspose", "js.conv2dTranspose.rows", ([x, kernel], output, attrs, wrapped, device) => (wrapped
     ? transposeRows(x, kernel, output, attrs)

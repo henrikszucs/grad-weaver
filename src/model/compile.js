@@ -5,24 +5,23 @@
 import { defaultResource, getResource } from "../backend/registry.js";
 import { Executable } from "../core/runtime/executable/index.js";
 import { CompileError, notImplemented as notYet } from "../errors.js";
+import { precisionOf } from "../precision/uniform.js";
 import { requireObject } from "./checks.js";
 
-// The compile options that work, and those that are declared (src/types/model.d.ts) but not
-// implemented yet.
-const COMPILE_OPTIONS = ["kernels", "fusion", "rewrites", "fallback"];
-const COMPILE_OPTIONS_TO_COME = ["precision"];
+// The compile options (src/types/model.d.ts).
+const COMPILE_OPTIONS = ["kernels", "fusion", "rewrites", "fallback", "precision"];
 
-// The compile options of create() and load(): one that is declared but not implemented says so,
-// any other that is not one (a misspelt one) is refused.
+// The compile options of create() and load(), checked: one that is not one (a misspelt one) is
+// refused, and `precision` is given as a dtype's name.
 export function checkCompile(given) {
-    const compile = requireObject(given ?? {}, "\"compile\"");
+    const compile = { ...requireObject(given ?? {}, "\"compile\"") };
     for (const name of Object.keys(compile)) {
-        if (COMPILE_OPTIONS_TO_COME.includes(name)) {
-            throw notYet(`The compile option "${name}"`);
-        }
         if (!COMPILE_OPTIONS.includes(name)) {
-            throw new TypeError(`"compile": unknown compile option "${name}". The compile options: ${[...COMPILE_OPTIONS, ...COMPILE_OPTIONS_TO_COME].join(", ")}.`);
+            throw new TypeError(`"compile": unknown compile option "${name}". The compile options: ${COMPILE_OPTIONS.join(", ")}.`);
         }
+    }
+    if (compile.precision !== undefined) {
+        compile.precision = precisionOf(compile.precision);
     }
     requireObject(compile.kernels ?? {}, "\"compile.kernels\"");
     for (const name of ["fusion", "rewrites"]) {
@@ -35,6 +34,12 @@ export function checkCompile(given) {
         throw new TypeError("\"compile.fallback\" must be \"error\" or \"resource:<id>\", with the id of a resource.");
     }
     return compile;
+}
+
+// The compile options a model keeps: all but `precision`, which its graph has taken in already
+// (precision/uniform.js), so that gw.precision.apply() does not narrow again what a plan widened.
+export function keptCompile({ precision, ...kept }) {
+    return kept;
 }
 
 /**

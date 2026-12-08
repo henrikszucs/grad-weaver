@@ -95,9 +95,9 @@ test("an option that is none is refused where it is given, not ignored", async (
     const unknown = (name) => (error) => error instanceof TypeError && error.message.includes(`there is no option "${name}"`);
 
     await assert.rejects(gw.model.create({ ...options, "metric": [] }), /The options of model\.create\(\): there is no option "metric"\. The options: inputs, outputs, losses, metrics, lossWeights, optimizer, resources, compile\./);
-    // A compile option that is declared says that it is not implemented yet; any other is unknown.
+    // A compile option that is not one is unknown; one that is takes only what it takes.
     await assert.rejects(gw.model.create({ ...options, "compile": { "fuson": false } }), (error) => error instanceof TypeError && /unknown compile option "fuson"\. The compile options: kernels, fusion, rewrites, fallback, precision\./.test(error.message));
-    await assert.rejects(gw.model.create({ ...options, "compile": { "precision": "float16" } }), /is not implemented yet/);
+    await assert.rejects(gw.model.create({ ...options, "compile": { "precision": "int8" } }), /"compile\.precision" must be a float dtype/);
 
     // Nothing above took the layers.
     const model = await gw.model.create(options);

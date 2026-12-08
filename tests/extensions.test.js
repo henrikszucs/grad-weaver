@@ -75,16 +75,17 @@ class Apply extends Layer {
 
 const samples = waveSamples(48);
 
-// Trains a small model whose hidden layer is followed by `apply`, on `backend`; returns the
-// losses of each epoch, the model's predictions for the first samples, and the model (open).
-async function train(backend, apply, { epochs = 2, keep = false, name } = {}) {
+// Trains a small model whose hidden layer is followed by `apply`, on `backend` (with `compile`
+// options); returns the losses of each epoch, the model's predictions for the first samples, and
+// the model (open).
+async function train(backend, apply, { epochs = 2, keep = false, name, compile } = {}) {
     const resource = await gw.backend.addResource({ backend });
     const input = new Input({ "shape": [8] });
     const hidden = new Dense({ "units": 16, "kernelInitializer": new HeNormal({ "seed": 1 }) }).connect(input);
     const applied = new Apply({ apply, name }).connect(hidden);
     const output = new Dense({ "units": 2, "kernelInitializer": new HeNormal({ "seed": 2 }) }).connect(applied);
     const model = await gw.model.create({
-        "inputs": [input], "outputs": [output], "resources": [resource],
+        "inputs": [input], "outputs": [output], "resources": [resource], compile,
         "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
     });
     const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, [8]), "y": new gw.data.Tensor(y, [2]) }), { "batch": 16 });
@@ -173,6 +174,64 @@ test("a kernel of a plugin for \"js\" is chosen by cost, also on \"wasm\", and g
     }
 });
 
+test("a kernel of a plugin declares what it stores, calculates and sums in; one of float32 runs packed floats, cast around", async () => {
+    // tripled(x) = 3x, primitive.
+    gw.ops.define({
+        "name": "tripled",
+        "inputs": ["x"],
+        "shape": ([x]) => x,
+        "dtype": ([x]) => x,
+        "reference": ([x], attrs, output) => {
+            const values = output.data ?? new Float64Array(x.data.length);
+            x.data.forEach((value, i) => {
+                values[i] = value * 3;
+            });
+            return values;
+        },
+        "grad": (ops, inputs, outputs, [g]) => [ops.mul(g, 3)]
+    });
+    // The dtypes each kernel is made for: [input, output].
+    const made = [];
+    const tripling = (name, dtypes, cost) => ({
+        "op": "tripled", "backend": "js", name, "interfaceVersion": gw.backend.interfaceVersion, dtypes, "cost": () => cost,
+        "create": (node) => {
+            made.push([name, node.inputs[0].dtype, node.output.dtype]);
+            return { "run": ([x], output) => output.data.map((_, i) => x.data[i] * 3) };
+        }
+    });
+    gw.backend.registerKernel(tripling("plugin.tripled.loop", [{ "storage": "float32", "accumulate": "float64" }], 0.01));
+    // A family of dtypes: the FP8 formats, read as they are and calculated in float32.
+    gw.backend.registerKernel(tripling("plugin.tripled.fp8", (dtype) => (dtype.startsWith("fp8") ? { "storage": dtype, "compute": "float32" } : null), 0.005));
+    const lineOf = (model, dtype) => {
+        const line = model.plan().nodes.find((node) => node.op === "tripled" && node.dtype === dtype);
+        return [line.kernel, line.computeDType, line.accumulateDType];
+    };
+    for (const backend of ["js", "wasm"]) {
+        const through = (dtype) => (x, ops) => ops.cast(ops.tripled(ops.cast(x, dtype)), "float32");
+        const plain = await train(backend, (x, ops) => ops.tripled(x), { "keep": true });
+        assert.deepEqual(lineOf(plain.model, "float32"), ["plugin.tripled.loop", "float32", "float64"], backend);
+        // bfloat16, which the host holds in float32: the float32 kernel, made for float32, its
+        // result rounded to bfloat16 afterwards, as the reference rounds it.
+        made.length = 0;
+        const narrow = await train(backend, through("bfloat16"), { "keep": true });
+        assert.deepEqual(lineOf(narrow.model, "bfloat16"), ["plugin.tripled.loop", "float32", "float64"], backend);
+        assert.ok(made.length > 0 && made.every((dtypes) => dtypes.join() === "plugin.tripled.loop,float32,float32"), backend);
+        const reference = await train(backend, through("bfloat16"), { "compile": { "kernels": { "tripled": "js.tripled.reference" } } });
+        assert.deepEqual(narrow.losses, reference.losses, backend);
+        // An FP8 format, which the family takes as it is.
+        const fp8 = await train(backend, through("fp8_e4m3"), { "keep": true });
+        assert.deepEqual(lineOf(fp8.model, "fp8_e4m3"), ["plugin.tripled.fp8", "float32", "float32"], backend);
+        // float64 and float16 are not declared: the reference kernel, which takes every dtype.
+        const others = await train(backend, (x, ops) => ops.add(through("float64")(x, ops), through("float16")(x, ops)), { "keep": true });
+        assert.deepEqual(lineOf(others.model, "float64"), ["js.tripled.reference", "float64", "float64"], backend);
+        assert.deepEqual(lineOf(others.model, "float16"), ["js.tripled.reference", "float16", "float64"], backend);
+        for (const { model, resource } of [plain, narrow, fp8, others]) {
+            model.dispose();
+            await gw.backend.removeResource(resource);
+        }
+    }
+});
+
 test("a composite op whose only kernel has limits is its decomposition, and its kernel runs next to a general one", async () => {
     gw.ops.define({
         "name": "halve",
@@ -212,7 +271,11 @@ test("registerKernel() refuses a kernel written for another backend interface, o
     assert.throws(() => gw.backend.registerKernel(kernel({ "backend": "remote" })), /no backend "remote" that runs kernels in this version of GradWeaver; there are "webgpu", "webgl2", "webgl", "wasm", "js"/);
     assert.throws(() => gw.backend.registerKernel(kernel({ "op": "nothing" })), /Unknown op "nothing"/);
     assert.throws(() => gw.backend.registerKernel(kernel({ "requiresGpu": true })), /unknown field "requiresGpu"/);
-    assert.throws(() => gw.backend.registerKernel(kernel({ "dtypes": "float32" })), /"dtypes" must be an array of dtype names/);
+    assert.throws(() => gw.backend.registerKernel(kernel({ "dtypes": "float32" })), /"dtypes" must be an array of dtypes and entries \(\{ storage, compute, accumulate \}\), or a function/);
+    assert.throws(() => gw.backend.registerKernel(kernel({ "dtypes": ["float33"] })), /"float33" in "dtypes" is neither a dtype nor an entry with a "storage" dtype/);
+    assert.throws(() => gw.backend.registerKernel(kernel({ "dtypes": [{ "compute": "float32" }] })), /neither a dtype nor an entry with a "storage" dtype/);
+    assert.throws(() => gw.backend.registerKernel(kernel({ "dtypes": [{ "storage": "float32", "compute": "float33" }] })), /the "compute" dtype of an entry of "dtypes", "float33", is not a dtype/);
+    assert.throws(() => gw.backend.registerKernel(kernel({ "dtypes": [{ "storage": "float32", "sum": "float64" }] })), /an entry of "dtypes" has "storage", "compute", "accumulate", not "sum"/);
     // A name is taken once. (This kernel costs too much to be chosen over the others.)
     gw.backend.registerKernel(kernel({ "name": "plugin.sqr.twice", "cost": () => 1000 }));
     assert.throws(() => gw.backend.registerKernel(kernel({ "name": "plugin.sqr.twice", "cost": () => 1000 })), /already registered/);

@@ -39,8 +39,13 @@ export namespace model {
          */
         fallback?: "error" | `resource:${string}`;
         /**
-         * Default float dtype of the model. Default: "float32". Not implemented yet: giving it
-         * fails with an error that says so (narrower dtypes for a trained model: `precision`).
+         * The model's float dtype: every trained weight and every layer output in float32 (the
+         * default) gets this float dtype instead ("float16", "bfloat16", "fp8_e4m3", ...), as
+         * the uniform precision plan of `precision.apply` gives it: values are rounded to it, ops
+         * calculate as they did, and the weights train through float32 masters. What a layer
+         * chose for itself (a float64 weight, say) stays. A plan applied later overrides it
+         * tensor by tensor; `precision.apply` takes it too, under its plan's own entries.
+         * Weights in "int8" or "int4" are a plan's, not this option's. Default: "float32".
          */
         precision?: DTypeLike;
     }
@@ -178,6 +183,11 @@ export namespace model {
          * only saves storage for this op on this device; if it is the same, the op runs in it natively.
          */
         computeDType: DType;
+        /**
+         * The dtype the kernel sums in, where it sums (a product, a reduction): on a CPU,
+         * float64 for floats. As the kernel declares it (`backend.KernelDefinition.dtypes`).
+         */
+        accumulateDType: DType;
         layout: string;
     }
 

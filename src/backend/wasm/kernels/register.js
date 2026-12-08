@@ -6,6 +6,9 @@ import { registerKernel } from "../../kernels.js";
 export const DTYPES = ["float32", "float64"];
 // The bytes of a value of each of DTYPES.
 export const SIZES = { "float32": 4, "float64": 8 };
+// What they declare of them (backend/kernel-dtypes.js): sums in doubles, as the "js" kernels'.
+// So a packed float that the host holds in float32 runs on them too, cast around.
+const ENTRIES = [{ "storage": "float32", "accumulate": "float64" }, "float64"];
 
 /**
  * True if a node's result is in one of DTYPES and its inputs too, in the same: those at the
@@ -28,5 +31,5 @@ export function knownShapes(node) {
  * selection prefers it where supports() takes the node.
  */
 export function registerWasmKernel(op, variant, { supports, create }) {
-    registerKernel({ op, "backend": "wasm", "name": `wasm.${op}.${variant}`, "dtypes": DTYPES, supports, "cost": () => 0.1, create });
+    registerKernel({ op, "backend": "wasm", "name": `wasm.${op}.${variant}`, "dtypes": ENTRIES, supports, "cost": () => 0.1, create });
 }

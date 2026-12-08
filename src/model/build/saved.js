@@ -7,6 +7,7 @@ import { deserializeGraph, pruneGraphData, serializeGraph } from "../../core/gra
 import { damaged } from "../file/format.js";
 import { finishModel } from "./finish.js";
 import { checkTargets, emitLosses, emitMetrics, targetFormats } from "./losses-metrics.js";
+import { upgradeGraph } from "./upgrade.js";
 
 // The passes through the layers that a model's parts are given for (see index.js).
 export const PASSES = ["training", "inference", "master"];
@@ -115,7 +116,11 @@ function checkDescription(data, model) {
  * - losses, lossWeights, metrics: replace the saved ones (checked already, see checkLoadOptions)
  * - optimizer: the optimizer to train with, or null for a model that only predicts and evaluates
  */
-export function rebuildModel({ graph: data, model }, { losses, lossWeights, metrics, optimizer = null } = {}, { parallel = false } = {}) {
+export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = null } = {}, { parallel = false } = {}) {
+    checkDescription(saved.graph, saved.model);
+    // Nodes of older op versions are upgraded (upgrade.js) before anything is built on them.
+    const upgraded = upgradeGraph(saved.graph);
+    const { graph: data, model } = upgraded === null ? saved : { "graph": upgraded.graph, "model": moveDescription(saved.model, upgraded) };
     const { inputNames, targetNames, outputs, savedLosses, savedMetrics } = checkDescription(data, model);
 
     // Only the nodes that are used: replaced losses and metrics are left out, together with

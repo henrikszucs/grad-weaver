@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
 import "../src/backend/js/index.js";
-import { listKernels, registerKernel, selectKernel } from "../src/backend/kernels.js";
+import { kernelNode, kernelTakes, listKernels, registerKernel, selectKernel } from "../src/backend/kernels.js";
 import { buildProgram } from "../src/core/compiler/program/index.js";
 import { listRewrites, registerRewrite } from "../src/core/compiler/rewrite.js";
 import { BATCH } from "../src/core/graph/batch.js";
@@ -140,6 +140,40 @@ test("kernel selection: dtypes, features, limits, cost and ties", () => {
     assert.throws(() => registerKernel({ "op": "exp", "backend": "test", "name": "test.exp.b", ...made("again") }), /already registered/);
     assert.throws(() => registerKernel({ "op": "nope", "backend": "test", "name": "test.nope", ...made("x") }), /Unknown op/);
     assert.throws(() => registerKernel({ "op": "exp", "backend": "test", "name": "test.exp.broken" }), /needs a create/);
+});
+
+test("kernel dtype declarations: what the \"js\" kernels store, calculate and sum in, and casts around a kernel", () => {
+    const host = { "features": new Set() };
+    const gpu = { "features": new Set(), "hostMemory": false };
+    const kernel = (name) => listKernels("js").find((each) => each.name === name);
+    const takes = (name, dtype, on = host) => {
+        const taken = kernelTakes(kernel(name), dtype, on);
+        return taken && [taken.storage, taken.compute, taken.accumulate, taken.as];
+    };
+    // The general kernels take every dtype, as the reference calculates it: packed ones in their
+    // host array's dtype, sums of floats in float64, integers wrapping in themselves.
+    assert.deepEqual(takes("js.matmul.rows", "float32"), ["float32", "float32", "float64", "float32"]);
+    assert.deepEqual(takes("js.matmul.rows", "float16"), ["float16", "float16", "float64", "float16"]);
+    assert.deepEqual(takes("js.matmul.rows", "fp8_e4m3"), ["fp8_e4m3", "float32", "float64", "fp8_e4m3"]);
+    assert.deepEqual(takes("js.reduceSum.rows", "int32"), ["int32", "int32", "int32", "int32"]);
+    assert.deepEqual(takes("js.reduceSum.rows", "int5"), ["int5", "float64", "float64", "int5"]);
+    assert.deepEqual(takes("js.add.reference", "bool"), ["bool", "bool", "bool", "bool"]);
+    // A kernel of float32 takes a packed float the host holds in float32 by being cast around,
+    // on a device of host memory only, and an integer never.
+    registerKernel({ "op": "exp", "backend": "test-cast", "name": "test.exp.f32", "dtypes": ["float32"], "create": () => ({ "run": () => null }) });
+    const [f32] = listKernels("test-cast", "exp");
+    assert.deepEqual(kernelTakes(f32, "bfloat16", host), { "storage": "bfloat16", "compute": "float32", "accumulate": "float32", "as": "float32" });
+    assert.equal(kernelTakes(f32, "bfloat16", gpu), null);
+    assert.equal(kernelTakes(f32, "float16", host), null);
+    assert.equal(kernelTakes(f32, "int5", host), null);
+    // It sees the node as float32: its result and the inputs of the same dtype.
+    const node = { "op": "exp", "attrs": {}, "inputs": [{ "shape": [3], "dtype": "bfloat16" }, { "shape": [3], "dtype": "int32" }], "output": { "shape": [3], "dtype": "bfloat16" } };
+    assert.deepEqual(kernelNode(f32, node, host), { ...node, "inputs": [{ "shape": [3], "dtype": "float32" }, { "shape": [3], "dtype": "int32" }], "output": { "shape": [3], "dtype": "float32" } });
+    assert.equal(selectKernel(node, "test-cast", host), f32);
+    assert.throws(() => selectKernel(node, "test-cast", gpu), /no kernel for op "exp" with dtype bfloat16/);
+    // A composite op's kernel is not: its reference rounds every value its decomposition stores.
+    assert.deepEqual(takes("js.softmax.rows", "float32"), ["float32", "float32", "float64", "float32"]);
+    assert.equal(takes("js.softmax.rows", "bfloat16"), null);
 });
 
 // --- Convolutions, gathering and random numbers -----------------------------------------------

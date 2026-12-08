@@ -43,7 +43,10 @@ export namespace precision {
     export interface ApplyOptions {
         /** Default: the model's. */
         resources?: string[];
-        /** Default: the model's. */
+        /**
+         * Default: the model's. With `precision`, every weight and layer output in float32 that
+         * the plan leaves out gets that dtype too.
+         */
         compile?: model.CompileOptions;
         /**
          * Default: a new one of the model's optimizer's settings. Needed to train where those

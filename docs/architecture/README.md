@@ -78,7 +78,8 @@ src/
         registry.js        gw.backend: backends and resources; resources.js: the resources, by id;
                            devices.js: choosing a GPU by index or name (a resource's `device`)
         interface.js       the backend interface version; plugins.js: gw.backend.registerKernel
-        kernels.js         the kernel registry and kernel selection
+        kernels.js         the kernel registry and kernel selection; kernel-dtypes.js: what a kernel
+                           declares of its dtypes (storage, compute, accumulate), and casts around one
         js/                index.js (the backend), device.js, cpu-device.js (what the "js" and "wasm" devices
                            share), emit.js (the generated loops) with expressions.js (each element-wise
                            op's JavaScript: EXPRESSION); kernels/:
@@ -89,7 +90,8 @@ src/
                            attention.js with attention-heads.js (a head's loops),
                            attention-bounds.js (the terms of ±0 its products leave out) and
                            attention-softmax.js (the weights: masks, softmax per dtype), both
-                           "wasm"'s too, resample.js, composite.js;
+                           "wasm"'s too, resample.js, composite.js; dtypes.js (what they declare of
+                           their dtypes);
                            threads/: pool.js (the worker threads of a device), options.js (a pool
                            from a resource's options), start.js (starting them, workerUrl; how the
                            calling thread waits), worker.js (what a worker runs), scratch.js (shared
@@ -142,7 +144,8 @@ src/
         build/             the model's graph: index.js (buildModel), layers.js, forward.js (the passes through
                            the layers), losses-metrics.js, finish.js (objective, gradients, optimizer update),
                            split.js (the training step of several resources), saved.js (saveParts,
-                           rebuildModel), options.js, scope.js
+                           rebuildModel), upgrade.js (nodes of older op versions upgraded), options.js,
+                           scope.js
         file/              the model.gw format: format.js, writer.js, byte-reader.js, reader.js
         pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
                            spatial.js (convolutions, pooling and resampling), helpers.js (Python), names.js,
@@ -187,6 +190,6 @@ src/
     precision/             gw.precision: index.js (planOf, apply), tensors.js (a saved model's weights and layer
                            outputs), plan.js (checking plans), edit.js (applying one to the saved graph),
                            model.js (a model's parts and values; models made of edited forms), suggest.js with
-                           goal.js, candidates.js and search.js
+                           goal.js, candidates.js and search.js; uniform.js (the compile option precision)
     initializers/, activations/, dtypes/
 ```

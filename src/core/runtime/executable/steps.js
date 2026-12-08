@@ -3,7 +3,7 @@
 // of passthrough units, host kernels and generated kernels, a unit's line in plan(), and the
 // checks of the variable store a run is given.
 
-import { computeDType, selectKernel } from "../../../backend/kernels.js";
+import { kernelNode, kernelTakes, selectKernel } from "../../../backend/kernels.js";
 import { getDType } from "../../dtype/index.js";
 import { requireVariables } from "../step.js";
 
@@ -28,7 +28,7 @@ export function outputsOf(unit) {
 }
 
 // The node that a unit's kernel is chosen and created for: its op, with concrete shapes.
-export function kernelNode(unit, values, shapeOf) {
+export function unitNode(unit, values, shapeOf) {
     return {
         "op": unit.op,
         "attrs": unit.attrs,
@@ -43,10 +43,12 @@ export function kernelNode(unit, values, shapeOf) {
 // reads, which a plan puts on the device once: a table of weights, say), line (its line in
 // plan()) }.
 export function unitKernel(unit, values, shapeOf, { backend, device, overrides, layer }) {
-    const node = kernelNode(unit, values, shapeOf);
+    const node = unitNode(unit, values, shapeOf);
     const kernel = selectKernel(node, backend, device, overrides);
-    const { run, scratch = 0, scratchLayout, constants = [] } = kernel.create(node, device);
-    return { run, scratch, scratchLayout, constants, "line": describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)) };
+    // Made for the node as the kernel sees it: cast around, the step rounds its result.
+    const { run, scratch = 0, scratchLayout, constants = [] } = kernel.create(kernelNode(kernel, node, device), device);
+    const { compute, accumulate } = kernelTakes(kernel, node.output.dtype, device);
+    return { run, scratch, scratchLayout, constants, "line": describe(unit, layer, kernel.name, node.output.dtype, compute, accumulate) };
 }
 
 // A kernel's constants as records on the host, which a run hands to the kernel: their values.
@@ -63,9 +65,9 @@ export function passthroughStep(unit, records) {
 }
 
 // A unit's line in plan().
-export function describe(unit, layer, kernel, dtype, computeDType = dtype) {
+export function describe(unit, layer, kernel, dtype, computeDType = dtype, accumulateDType = computeDType) {
     const op = unit.fused ? `fused(${unit.members.map((member) => member.op).join(", ")})` : unit.op;
-    return { op, layer, kernel, dtype, computeDType, "layout": "canonical" };
+    return { op, layer, kernel, dtype, computeDType, accumulateDType, "layout": "canonical" };
 }
 
 // The step of a kernel that runs on the host: it calculates with ordinary numbers, and a result

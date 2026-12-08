@@ -4,13 +4,14 @@
 // values, as model.load() makes one from a file, and suggest() finds a plan (suggest.js).
 
 import { requireObject } from "../model/checks.js";
-import { checkCompile, resourcesOf } from "../model/compile.js";
+import { checkCompile, keptCompile, resourcesOf } from "../model/compile.js";
 import { requireOptimizer } from "../model/build/index.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
 import { applyPlan } from "./edit.js";
 import { currentOf, internalsOf, modelOf } from "./model.js";
 import { checkPlan, planFrom } from "./plan.js";
 import { tensorsOf } from "./tensors.js";
+import { overPrecision } from "./uniform.js";
 
 export { suggest } from "./suggest.js";
 
@@ -27,7 +28,8 @@ export function planOf(model) {
  * losses and metrics, its weights' values (narrowed weights keep their values as masters), a
  * fresh optimizer of its settings, on its resources with its compile options. The model itself
  * does not change.
- * - options.resources, options.compile: as for gw.model.create()
+ * - options.resources, options.compile: as for gw.model.create(); a `precision` in the compile
+ *   options gives its dtype to every weight and layer output in float32 that the plan leaves out
  * - options.optimizer: the optimizer to train with; needed for one whose settings cannot be
  *   saved (a class of your own, a learning rate given as a function), as for gw.model.load()
  */
@@ -45,11 +47,12 @@ export async function apply(model, plan, options = {}) {
     const resources = givenResources === undefined ? undefined : await resourcesOf(givenResources, "gw.precision.apply()");
     // A plan that does not fit the model fails at once, before waiting for the model's calls.
     const saved = internals.saved();
-    const checked = checkPlan(plan, tensorsOf(saved));
+    const tensors = tensorsOf(saved);
+    const checked = overPrecision(checkPlan(plan, tensors), tensors, compile?.precision);
     const current = await internals.read((parts) => currentOf(parts, saved));
     return modelOf(applyPlan(saved, checked), current.values, {
         "resources": resources ?? current.resources,
-        "compile": compile ?? current.compile,
+        "compile": compile === undefined ? current.compile : keptCompile(compile),
         "optimizer": optimizer ?? optimizerFromSettings(current.settings)
     });
 }

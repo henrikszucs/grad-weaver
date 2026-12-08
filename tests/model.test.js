@@ -528,8 +528,6 @@ test("what is not implemented yet says so", async () => {
             ...options
         });
     };
-    // Compile options other than kernels, fusion, rewrites and fallback.
-    await assert.rejects(create({ "compile": { "precision": "float16" } }), /The compile option "precision" is not implemented yet/);
     // A fallback to a resource that is not "js".
     const wasm = await gw.backend.addResource({ "backend": "wasm" });
     await assert.rejects(create({ "compile": { "fallback": `resource:${wasm}` } }), /Falling back to a resource of backend "wasm" is not implemented yet/);

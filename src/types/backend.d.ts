@@ -2,7 +2,7 @@
 // and the channels through which another GradWeaver instance uses this one's resources.
 
 import { ops } from "./ops.js";
-import { DType, TypedArray } from "./shared.js";
+import { DType, DTypeLike, TypedArray } from "./shared.js";
 
 export namespace backend {
     /**
@@ -294,6 +294,21 @@ export namespace backend {
      * it; one with limits runs it next to such a kernel, where it applies, and without one the
      * op is its decomposition.
      */
+    /**
+     * What a kernel declares of a dtype it takes, in three roles: the dtype its tensors are
+     * stored in (the result's, and its inputs' of the same dtype), the one it calculates in,
+     * and the one it sums in. `{ storage: "fp8_e4m3", compute: "float16", accumulate: "float32" }`
+     * reads FP8 values as they are, multiplies in float16 and sums in float32. `model.plan()`
+     * shows the last two for each node (`computeDType`, `accumulateDType`).
+     */
+    export interface KernelDTypes {
+        storage: DTypeLike;
+        /** Default: `storage`. */
+        compute?: DTypeLike;
+        /** Default: `compute`. */
+        accumulate?: DTypeLike;
+    }
+
     export interface KernelDefinition {
         /** The op, built-in or defined with `ops.define`. */
         op: string;
@@ -304,8 +319,18 @@ export namespace backend {
         version?: number;
         /** The backend interface it was written for: a kernel of another version is refused. */
         interfaceVersion: number;
-        /** The result dtypes it handles. Default: every dtype. */
-        dtypes?: DType[];
+        /**
+         * The dtypes of results it takes: dtypes (stored and calculated in) or `KernelDTypes`; or,
+         * for a family of dtypes, a function from a result's dtype name to one of those, or null
+         * where it does not take it. Selection takes the kernel only for what it declares. On
+         * "js" and "wasm" a kernel of float32 (or float64) also runs a node of a packed float
+         * that the host holds in float32 (bfloat16, the FP8 and FP4 formats, codebooks; wider
+         * ones in float64), unless its op is composite: the compiler casts around it, making it
+         * for the node as float32 and rounding its result to the node's dtype afterwards, as the
+         * reference does, so the result is the same bit for bit. Default: every dtype,
+         * calculated in the host's array of it (float32 for the small floats).
+         */
+        dtypes?: (DTypeLike | KernelDTypes)[] | ((dtype: DType) => DTypeLike | KernelDTypes | null);
         /** Device features it needs ("shader-f16", ...). */
         requires?: string[];
         /**

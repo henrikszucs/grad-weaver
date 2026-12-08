@@ -3,7 +3,7 @@
 // calculated in a wider one, and work that runs on the host because the device cannot hold
 // its dtypes or has no kernel for it.
 
-import { computeDType, kernelUsable, listKernels } from "../../../backend/kernels.js";
+import { kernelTakes, kernelUsable, listKernels } from "../../../backend/kernels.js";
 import { HOST } from "../../compiler/placement.js";
 
 /**
@@ -50,5 +50,5 @@ function computeDTypeOf(side, op, dtype) {
     const [kernel] = listKernels(side.backend, op)
         .filter((candidate) => candidate.supports === null && kernelUsable(candidate, dtype, side.device))
         .sort((a, b) => (a.name < b.name ? -1 : 1));
-    return kernel ? computeDType(kernel, dtype) : dtype;
+    return kernel ? kernelTakes(kernel, dtype, side.device).compute : dtype;
 }

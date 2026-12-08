@@ -9,7 +9,7 @@ The general usage of GradWeaver, one topic per file, in reading order. 01 to 03,
 - [05-distributed/](05-distributed/): training on a device of another GradWeaver instance: a GPU on another machine (WebSocket), or in another process (IPC)
 - [06-platforms/](06-platforms/): the same model in Node.js (ES modules and CommonJS), Bun, Deno, the browser (WebGPU, WebGL only, a Web Worker) and Electron
 - [07-custom-ops.mjs](07-custom-ops.mjs): ops of one's own, a kernel for a backend and a rewrite rule: how a plugin makes models faster without changing them
-- [08-smaller-models.mjs](08-smaller-models.mjs): a trained model's weights in narrower float dtypes (FP8, FP4) for a smaller file: finding the narrowest that keep the accuracy, fine-tuning with them, saving and loading
+- [08-smaller-models.mjs](08-smaller-models.mjs): a trained model's weights in narrower float dtypes (FP8, FP4) for a smaller file: finding the narrowest that keep the accuracy, fine-tuning with them, saving and loading; and a model in bfloat16 from the start (`compile.precision`)
 - [09-integer-weights.mjs](09-integer-weights.mjs): a trained model's matrices as int8 or int4 codes with a scale per channel: what rounding after training costs, and fine-tuning through the rounding instead (quantization-aware training)
 - [10-training-options.mjs](10-training-options.mjs): the choices of training, compared on one network: Adam, SGD with momentum and a cosine learning-rate schedule, AdamW with label smoothing, Lion, and the starting weights of a tanh network (GlorotNormal, LecunNormal, HeNormal)
 

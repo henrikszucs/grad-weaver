@@ -26,7 +26,7 @@ The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, t
 | [05-distributed/](getting-started/05-distributed/) | Getting started | training with a GPU on another machine or in another process |
 | [06-platforms/](getting-started/06-platforms/) | Getting started | the same model in Node.js, Bun, Deno, browsers and Electron |
 | [07-custom-ops.mjs](getting-started/07-custom-ops.mjs) | Getting started | ops of one's own, a kernel for a backend and a rewrite rule |
-| [08-smaller-models.mjs](getting-started/08-smaller-models.mjs) | Getting started | narrower float dtypes for a trained model's weights: a smaller file with the same accuracy |
+| [08-smaller-models.mjs](getting-started/08-smaller-models.mjs) | Getting started | narrower float dtypes for a trained model's weights: a smaller file with the same accuracy; or a model narrow from the start (`compile.precision`) |
 | [09-integer-weights.mjs](getting-started/09-integer-weights.mjs) | Getting started | int8 and int4 weights: rounded after training, or fine-tuned through the rounding |
 | [10-training-options.mjs](getting-started/10-training-options.mjs) | Getting started | optimizers, learning rates and schedules, weight decay, label smoothing and starting weights, compared on one network |
 | [image/mnist/](image/mnist/) | Image, Classification | handwritten digits: a convolutional network, a real dataset, training on the GPU, looking at the mistakes |
