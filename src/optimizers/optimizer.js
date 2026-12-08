@@ -17,9 +17,10 @@ export function oneMinusPower(ops, base, t) {
     return base > 0 ? ops.sub(1, ops.exp(ops.mul(t, Math.log(base)))) : ops.constant(1, [], "float64");
 }
 
-// The starting values of a slot that does not start at 0 (Adagrad's accumulator): an initializer,
-// so that the graph holds one number and not an array the size of the variable.
-class Filled {
+// The starting values of state that does not start at 0 (Adagrad's accumulator, Nadam's product of
+// momenta): an initializer, so that the graph holds one number and not an array the size of the
+// variable.
+export class Filled {
     seed = 0;
 
     constructor(value) {

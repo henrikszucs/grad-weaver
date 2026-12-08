@@ -1,5 +1,6 @@
 // The `optimizers` namespace: the base class of optimizers, which custom optimizers extend, SGD,
-// RMSprop, Adagrad, Adam, AdamW, and the learning-rate schedules (`optimizers.schedules`).
+// RMSprop, Adagrad, Adadelta, Adam, AdamW, Adamax, Nadam, Lion, and the learning-rate schedules
+// (`optimizers.schedules`).
 
 import { ops } from "./ops.js";
 
@@ -192,6 +193,25 @@ export namespace optimizers {
         readonly epsilon: number;
     }
 
+    export interface AdadeltaOptions extends OptimizerOptions {
+        /** Decay of both averages, at least 0 and below 1. Default: 0.95. */
+        rho?: number;
+        /** Keeps the division stable, and starts the steps. Default: 1e-7. */
+        epsilon?: number;
+    }
+
+    /**
+     * Adadelta (Zeiler 2012), as Keras's: `a = rho * a + (1 - rho) * g²`, the change `Δ = -√(d +
+     * epsilon) * g / √(a + epsilon)`, `d = rho * d + (1 - rho) * Δ²` and `w += learningRate * Δ`:
+     * each weight's steps take the size of its recent changes. Its learning rate is Keras's
+     * default, 0.001; the paper's and PyTorch's is 1.
+     */
+    export class Adadelta extends Optimizer {
+        constructor(options?: AdadeltaOptions);
+        readonly rho: number;
+        readonly epsilon: number;
+    }
+
     export interface AdamOptions extends OptimizerOptions {
         /** Default: 0.9. */
         beta1?: number;
@@ -228,6 +248,68 @@ export namespace optimizers {
      */
     export class AdamW extends Adam {
         constructor(options?: AdamWOptions);
+    }
+
+    export interface AdamaxOptions extends OptimizerOptions {
+        /** Decay of the gradient average, at least 0 and below 1. Default: 0.9. */
+        beta1?: number;
+        /** Decay of the largest gradient, at least 0 and below 1. Default: 0.999. */
+        beta2?: number;
+        /** Default: 1e-7. */
+        epsilon?: number;
+    }
+
+    /**
+     * Adamax (Kingma & Ba 2015), as Keras's: Adam with the largest recent gradient in place of the
+     * root of the squared gradients' average: `m = beta1 * m + (1 - beta1) * g`, `u = max(beta2 *
+     * u, |g|)` and `w -= learningRate * m / ((1 - beta1^t) * (u + epsilon))`.
+     */
+    export class Adamax extends Optimizer {
+        constructor(options?: AdamaxOptions);
+        readonly beta1: number;
+        readonly beta2: number;
+        readonly epsilon: number;
+    }
+
+    export interface NadamOptions extends OptimizerOptions {
+        /** The momentum it warms up to, at least 0 and below 1. Default: 0.9. */
+        beta1?: number;
+        /** Decay of the squared-gradient average, at least 0 and below 1. Default: 0.999. */
+        beta2?: number;
+        /** Default: 1e-7. */
+        epsilon?: number;
+    }
+
+    /**
+     * Nadam (Dozat 2016), as Keras's: Adam with Nesterov's momentum, whose momentum warms up as
+     * `beta1 * (1 - 0.5 * 0.96^t)`. It keeps the product of the momenta so far in a float64
+     * variable, "optimizer/momentumProduct", beside the count of updates. PyTorch's momentum
+     * warms up 250 times more slowly (its `momentum_decay` of 0.004).
+     */
+    export class Nadam extends Optimizer {
+        constructor(options?: NadamOptions);
+        readonly beta1: number;
+        readonly beta2: number;
+        readonly epsilon: number;
+    }
+
+    export interface LionOptions extends OptimizerOptions {
+        /** The momentum's share in a step's direction, from 0 to 1. Default: 0.9. */
+        beta1?: number;
+        /** Decay of the momentum, from 0 to 1. Default: 0.99. */
+        beta2?: number;
+    }
+
+    /**
+     * Lion (Chen et al. 2023), as Keras's: `w -= learningRate * sign(beta1 * m + (1 - beta1) *
+     * g)`, then `m = beta2 * m + (1 - beta2) * g`. Every step moves each weight by the whole
+     * learning rate, so it wants one 3 to 10 times smaller than Adam's, and a larger weight
+     * decay. It keeps one slot per variable, Adam two.
+     */
+    export class Lion extends Optimizer {
+        constructor(options?: LionOptions);
+        readonly beta1: number;
+        readonly beta2: number;
     }
 
     /**

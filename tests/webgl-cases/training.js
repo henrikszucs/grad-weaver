@@ -1,6 +1,7 @@
 // WebGL cases: models that train on "webgl2" and "webgl" as on the CPU, within float32 precision
-// (the README model, SGD, RMSprop and Adagrad, a convolutional network with dropout and normalization, whose random
-// numbers and integer work run on the host, sequences through TimeDistributed, the
+// (the README model, a model with each optimizer, a convolutional network with dropout and
+// normalization, whose random numbers and integer work run on the host, sequences through
+// TimeDistributed, the
 // normalizations and noise, the recurrent layers, the attention variants and the convolution
 // layers of one, two and three axes); what "auto" takes; and removing the resource.
 
@@ -74,7 +75,7 @@ add("the README model trains as on the CPU, its products and updates on the GPU"
     check(products.length > 0 && products.every((node) => node.kernel.startsWith(`${backend}.${node.op}.`)), `the products run on the GPU: ${products.map((node) => node.kernel).join(", ")}`);
 });
 
-add("SGD, RMSprop and Adagrad train as on the CPU, updating the weights on the GPU", async ({ backend }) => {
+add("the optimizers train as on the CPU, updating the weights on the GPU", async ({ backend }) => {
     const random = new Random(2, "optimizer data");
     const samples = Array.from({ "length": 48 }, () => {
         const x = Array.from({ "length": 16 }, () => random.uniform());
@@ -88,12 +89,17 @@ add("SGD, RMSprop and Adagrad train as on the CPU, updating the weights on the G
     for (const optimizer of [
         () => new gw.optimizers.SGD({ "learningRate": 0.05, "momentum": 0.9, "nesterov": true, "weightDecay": 0.01 }),
         () => new gw.optimizers.RMSprop({ "momentum": 0.5, "centered": true, "clipValue": 0.1 }),
-        () => new gw.optimizers.Adagrad({ "learningRate": 0.05 })
+        () => new gw.optimizers.Adagrad({ "learningRate": 0.05 }),
+        () => new gw.optimizers.Adadelta({ "learningRate": 0.5 }),
+        () => new gw.optimizers.Adamax({ "learningRate": 0.01 }),
+        () => new gw.optimizers.Nadam({ "learningRate": 0.005 }),
+        () => new gw.optimizers.Lion({ "learningRate": 0.001, "weightDecay": 0.1 })
     ]) {
         const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [16], "loss": () => new gw.losses.MeanSquaredError(), "epochs": 3, "batch": 16, optimizer }, 1e-4);
-        // The host calculates only the step's float64 scalars, cast to float32: the learning
-        // rate, and the decay's share of it.
-        const scalar = (node) => node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").every((op) => op === "cast" || op === "mul");
+        // The host calculates only the step's float64 scalars (the learning rate, the decay's
+        // share of it, the coefficients of the count of updates and Nadam's product of momenta),
+        // each group of them ending in its cast to float32 for the GPU.
+        const scalar = (node) => node.dtype === "float64" || node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").at(-1) === "cast";
         const hosted = plan.nodes.filter((node) => node.layer === "optimizer" && /^(js|wasm)\./.test(node.kernel) && !scalar(node));
         check(hosted.length === 0, `${optimizer().constructor.typeName}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
     }

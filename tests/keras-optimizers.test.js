@@ -1,9 +1,10 @@
 // The optimizers and learning-rate schedules against Keras's own: each schedule's rates, and each
 // optimizer's weights through apply_gradients() step after step from the same weights and
-// gradients: SGD with momentum and Nesterov's, RMSprop centered and with momentum, Adagrad, and
-// Adam with AMSGrad, weight decay and the variables it leaves out, clipping by value, and a
-// schedule. One Python run computes every case, since Keras takes a while to load. Skipped where
-// no Python has Keras and TensorFlow, as on CI, which does not install them.
+// gradients: SGD with momentum and Nesterov's, RMSprop centered and with momentum, Adagrad,
+// Adadelta, Adamax, Nadam, Lion, and Adam with AMSGrad, weight decay and the variables it leaves
+// out, clipping by value, and a schedule. One Python run computes every case, since Keras takes a
+// while to load. Skipped where no Python has Keras and TensorFlow, as on CI, which does not
+// install them.
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -102,6 +103,14 @@ const OPTIMIZERS = [
     ["RMSprop", { "learningRate": 0.01 }, "RMSprop", { "learning_rate": 0.01 }],
     ["RMSprop", { "learningRate": 0.01, "rho": 0.8, "momentum": 0.5, "centered": true }, "RMSprop", { "learning_rate": 0.01, "rho": 0.8, "momentum": 0.5, "centered": true }],
     ["Adagrad", { "learningRate": 0.1 }, "Adagrad", { "learning_rate": 0.1 }],
+    ["Adadelta", { "learningRate": 0.5 }, "Adadelta", { "learning_rate": 0.5 }],
+    ["Adadelta", { "learningRate": 0.5, "rho": 0.8, "epsilon": 1e-3 }, "Adadelta", { "learning_rate": 0.5, "rho": 0.8, "epsilon": 1e-3 }],
+    ["Adamax", { "learningRate": 0.01 }, "Adamax", { "learning_rate": 0.01 }],
+    ["Adamax", { "learningRate": 0.01, "beta1": 0.8, "beta2": 0.5 }, "Adamax", { "learning_rate": 0.01, "beta_1": 0.8, "beta_2": 0.5 }],
+    ["Nadam", { "learningRate": 0.01 }, "Nadam", { "learning_rate": 0.01 }],
+    ["Nadam", { "learningRate": 0.01, "beta1": 0.8, "beta2": 0.9, "weightDecay": 0.1 }, "Nadam", { "learning_rate": 0.01, "beta_1": 0.8, "beta_2": 0.9, "weight_decay": 0.1 }],
+    ["Lion", { "learningRate": 0.01 }, "Lion", { "learning_rate": 0.01 }],
+    ["Lion", { "learningRate": 0.01, "beta1": 0.5, "beta2": 0.8, "clipValue": 0.5 }, "Lion", { "learning_rate": 0.01, "beta_1": 0.5, "beta_2": 0.8, "clipvalue": 0.5 }],
     ["Adam", { "learningRate": 0.01 }, "Adam", { "learning_rate": 0.01 }],
     ["Adam", { "learningRate": 0.01, "beta2": 0.5, "amsgrad": true }, "Adam", { "learning_rate": 0.01, "beta_2": 0.5, "amsgrad": true }],
     ["Adam", { "learningRate": 0.01, "weightDecay": 0.5, "excludeFromWeightDecay": ["bias"] }, "AdamW", { "learning_rate": 0.01, "weight_decay": 0.5 }, ["bias"]],

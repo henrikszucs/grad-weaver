@@ -223,13 +223,18 @@ test("an AdamW checkpoint resumes training exactly where it stopped, with its we
     }
 });
 
-test("a checkpoint of SGD, RMSprop or Adagrad resumes training exactly where it stopped, with their state", async () => {
+test("a checkpoint of each optimizer resumes training exactly where it stopped, with its state", async () => {
     const dataset = makeDataset();
-    const { SGD, RMSprop, Adagrad } = gw.optimizers;
-    for (const [make, slots] of [
-        [() => new SGD({ "learningRate": 0.05, "momentum": 0.9, "nesterov": true }), ["m"]],
-        [() => new RMSprop({ "learningRate": 0.01, "momentum": 0.5, "centered": true }), ["v", "a", "m"]],
-        [() => new Adagrad({ "learningRate": 0.1, "weightDecay": 0.01 }), ["a"]]
+    const { SGD, RMSprop, Adagrad, Adadelta, Adamax, Nadam, Lion } = gw.optimizers;
+    // Each optimizer, the slots it keeps for each variable, and the state it shares among them.
+    for (const [make, slots, shared] of [
+        [() => new SGD({ "learningRate": 0.05, "momentum": 0.9, "nesterov": true }), ["m"], []],
+        [() => new RMSprop({ "learningRate": 0.01, "momentum": 0.5, "centered": true }), ["v", "a", "m"], []],
+        [() => new Adagrad({ "learningRate": 0.1, "weightDecay": 0.01 }), ["a"], []],
+        [() => new Adadelta({ "learningRate": 0.5 }), ["a", "d"], []],
+        [() => new Adamax({ "learningRate": 0.01 }), ["m", "u"], ["optimizer/step"]],
+        [() => new Nadam({ "learningRate": 0.01 }), ["m", "v"], ["optimizer/step", "optimizer/momentumProduct"]],
+        [() => new Lion({ "learningRate": 0.001, "weightDecay": 0.1 }), ["m"], []]
     ]) {
         // float16 weights: their float32 masters are updated, and saved.
         const whole = await makeModel({ "dtype": "float16", "optimizer": make() });
@@ -247,9 +252,11 @@ test("a checkpoint of SGD, RMSprop or Adagrad resumes training exactly where it 
         const { header } = splitFile(checkpoint);
         assert.deepEqual(header.optimizer, optimizerSettings(make()));
         const saved = header.variables.filter((entry) => entry.role === "optimizer").map((entry) => entry.name);
-        for (const variable of ["hidden/kernel", "hidden/bias", "narrow/weights"]) {
+        const variables = ["hidden/kernel", "hidden/bias", "narrow/weights"];
+        for (const variable of variables) {
             assert.deepEqual(saved.filter((name) => name.startsWith(`optimizer/${variable}/`)).sort(), slots.map((slot) => `optimizer/${variable}/${slot}`).sort(), header.optimizer.type);
         }
+        assert.deepEqual(saved.filter((name) => !variables.some((variable) => name.startsWith(`optimizer/${variable}/`))).sort(), [...shared].sort(), header.optimizer.type);
         // Loading creates the optimizer the file describes, with its state.
         const resumed = await gw.model.load(checkpoint);
         assert.deepEqual(await resumed.fit(dataset, { "epochs": 2 }), history.slice(2), header.optimizer.type);

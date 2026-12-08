@@ -34,8 +34,8 @@ import { create, load, Model } from "./model/index.js";
 import { offerResources } from "./model/remote/peer.js";
 import { define } from "./ops/define.js";
 import {
-    Adagrad, Adam, AdamW, CosineDecay, CosineDecayRestarts, ExponentialDecay, InverseTimeDecay, LearningRateSchedule, Optimizer, PiecewiseConstantDecay,
-    PolynomialDecay, RMSprop, SGD
+    Adadelta, Adagrad, Adam, Adamax, AdamW, CosineDecay, CosineDecayRestarts, ExponentialDecay, InverseTimeDecay, LearningRateSchedule, Lion, Nadam,
+    Optimizer, PiecewiseConstantDecay, PolynomialDecay, RMSprop, SGD
 } from "./optimizers/index.js";
 import { apply, planOf, suggest } from "./precision/index.js";
 import { VERSION } from "./version.js";
@@ -61,7 +61,7 @@ export const layers = {
 export const losses = { Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy };
 export const metrics = { Metric, PSNR, CategoricalAccuracy, SparseCategoricalAccuracy, BinaryAccuracy, MeanAbsoluteError };
 export const optimizers = {
-    Optimizer, SGD, RMSprop, Adagrad, Adam, AdamW,
+    Optimizer, SGD, RMSprop, Adagrad, Adadelta, Adam, AdamW, Adamax, Nadam, Lion,
     "schedules": { LearningRateSchedule, ExponentialDecay, PiecewiseConstantDecay, PolynomialDecay, InverseTimeDecay, CosineDecay, CosineDecayRestarts }
 };
 export const model = { Model, create, load };

@@ -1,9 +1,10 @@
 // GPU cases: models that train on the GPU as on the CPU (convolutional networks, classifiers,
 // the reshaping, merging, activation, normalization and noise layers and TimeDistributed, the
-// convolution layers of one, two and three axes, the recurrent layers, Transformers and the attention variants, the README model (also with SGD, RMSprop and Adagrad), layers of narrow
-// dtypes and the diagnostics of what of them runs widened or on the host), saving and loading them, and how training uses the GPU: loading
-// the next batch while a step runs, steps that follow each other, and removing the resource
-// during fit().
+// convolution layers of one, two and three axes, the recurrent layers, Transformers and the
+// attention variants, the README model, also with each optimizer, layers of narrow dtypes and
+// the diagnostics of what of them runs widened or on the host), saving and loading them, and how
+// training uses the GPU: loading the next batch while a step runs, steps that follow each other,
+// and removing the resource during fit().
 
 import gw from "../../src/index.js";
 import { getResource } from "../../src/backend/registry.js";
@@ -580,14 +581,18 @@ async function trainReadme(resource, { epochs = 3, onBatchEnd, optimizer = new g
     return { model, history, evaluation, prediction };
 }
 
-add("SGD, RMSprop and Adagrad train the README model on the GPU as on the CPU, updating its weights there", async () => {
+add("the optimizers train the README model on the GPU as on the CPU, updating its weights there", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
     const gpu = await gw.backend.addResource({ "backend": "webgpu" });
     try {
         for (const make of [
             () => new gw.optimizers.SGD({ "learningRate": 0.05, "momentum": 0.9, "nesterov": true, "weightDecay": 0.01 }),
             () => new gw.optimizers.RMSprop({ "momentum": 0.5, "centered": true, "clipValue": 0.1 }),
-            () => new gw.optimizers.Adagrad({ "learningRate": 0.05 })
+            () => new gw.optimizers.Adagrad({ "learningRate": 0.05 }),
+            () => new gw.optimizers.Adadelta({ "learningRate": 0.5 }),
+            () => new gw.optimizers.Adamax({ "learningRate": 0.01 }),
+            () => new gw.optimizers.Nadam({ "learningRate": 0.005 }),
+            () => new gw.optimizers.Lion({ "learningRate": 0.001, "weightDecay": 0.1 })
         ]) {
             const name = make().constructor.typeName;
             const reference = await trainReadme(cpu, { "optimizer": make() });
@@ -597,9 +602,11 @@ add("SGD, RMSprop and Adagrad train the README model on the GPU as on the CPU, u
             });
             agree(trained.prediction, reference.prediction, "float32", 1e-4, `${name}: predictions`);
             // The weights' updates run on the GPU; the host calculates only the step's float64
-            // scalars, cast to float32: the learning rate, and the decay's share of it.
+            // scalars (the learning rate, the decay's share of it, the coefficients of the count
+            // of updates and Nadam's product of momenta), each group of them ending in its cast
+            // to float32 for the GPU.
             const updates = trained.model.plan().nodes.filter((node) => node.layer === "optimizer");
-            const scalar = (node) => node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").every((op) => op === "cast" || op === "mul");
+            const scalar = (node) => node.dtype === "float64" || node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").at(-1) === "cast";
             const hosted = updates.filter((node) => /^(js|wasm)\./.test(node.kernel) && !scalar(node));
             check(updates.some((node) => node.kernel.startsWith("webgpu.")) && hosted.length === 0, `${name}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
             await reference.model.dispose();
