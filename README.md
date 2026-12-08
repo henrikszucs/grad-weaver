@@ -191,7 +191,7 @@ GradWeaver needs Node.js 24 or later. The built library in `dist/` is committed,
 git clone https://github.com/henrikszucs/grad-weaver.git
 cd grad-weaver
 npm install            # the dev tools only
-npm run build          # bundles and minifies src/ into dist/gradweaver.mjs and dist/gradweaver.cjs
+npm run build          # bundles and minifies src/ into dist/gradweaver.mjs and dist/gradweaver.cjs, and the website into dist/website/
 ```
 
 Optional, for the tests, benchmarks and examples that use them (each is skipped without them):

@@ -1,0 +1,7 @@
+import{e as c}from"./app.js";import{c as e}from"./classifier.js";import{b as a,p as m,a as d,P as u,D as s}from"./pictures.js";function t(t){let i=s["fashion-mnist"].classes;return e(t,{name:"fashion-mnist",kind:"5,000 photos of Fashion-MNIST",ready:async(t,o)=>{t.innerHTML=`<h2 class="h6">Pick a photo</h2>
+                <div class="demo-photos" role="list"></div>
+                <nav class="demo-under">
+                    <button class="border" data-more><i>shuffle</i><span>Other photos</span></button>
+                    <div class="max"></div>
+                    <span class="small-text" data-truth></span>
+                </nav>`;let r=await a("fashion-mnist","test"),l=t.querySelector(".demo-photos"),n=t.querySelector("[data-truth]");function e(){l.replaceChildren();for(let a=0;a<12;a++){let t=Math.floor(Math.random()*r.count),e=document.createElement("button");e.className="demo-photo",e.setAttribute("role","listitem"),e.setAttribute("aria-label","Photo "+(a+1));var s=m();d(s,r.images,t*u),e.append(s),e.addEventListener("click",()=>((e,t)=>{l.querySelectorAll("button").forEach(t=>t.classList.toggle("chosen",t===e));var a=Float32Array.from(r.images.subarray(t*u,(t+1)*u),t=>t/255);n.innerHTML=`It really is: <b>${c(i[r.labels[t]])}</b>`,o(a,r.labels[t])})(e,t)),l.append(e)}l.querySelector("button").click()}t.querySelector("[data-more]").addEventListener("click",e),e()}})}export{t as mount};

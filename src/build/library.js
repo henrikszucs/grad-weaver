@@ -1,11 +1,10 @@
-// Bundles src/index.js with Rollup, then minifies each bundle with UglifyJS.
-// Output: dist/gradweaver.mjs (ES module) and dist/gradweaver.cjs (CommonJS),
-// each with a source map that points back to the original sources; and a copy of the ES module
-// for the website's demos (docs/website/lib/gradweaver.mjs), which a static host serves alone.
+// The library's build: bundles src/index.js with Rollup, then minifies each bundle with UglifyJS,
+// into dist/gradweaver.mjs (ES module) and dist/gradweaver.cjs (CommonJS), each with a source map
+// that points back to the original sources; and the website's copy of the ES module, without the
+// line that names its map. index.js writes them.
 //
 // The build is the same on every platform: the sources are read with LF line ends whatever the
-// checkout has (git on Windows may check them out with CRLF), since the maps embed them. And
-// dist/ is replaced only once both bundles are made, so a build that fails leaves it as it was.
+// checkout has (git on Windows may check them out with CRLF), since the maps embed them.
 
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -13,17 +12,17 @@ import { rollup } from "rollup";
 // UglifyJS is a CommonJS package, so it is imported as a whole.
 import UglifyJS from "uglify-js";
 
-const ROOT = path.resolve(import.meta.dirname, "..");
+const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const ENTRY = path.join(ROOT, "src", "index.js");
 const DIST = path.join(ROOT, "dist");
-const WEBSITE_LIB = path.join(ROOT, "docs", "website", "lib");
 
 // Functions are inlined only where they have no variables of their own (`inline: 2`, not 3).
 // Inlining one with variables into a loop declares them with `var` in the loop and resets them
 // first (`x = void 0`), and WebKit's optimizing compiler (FTL) gets such a variable wrong where
 // its mangled name is also a top-level `let` of the bundle: the "js" products, whose 4 by 4 block
 // was inlined, gave NaN in WebKit after a few steps (tests/dist.test.js checks for the pattern).
-const COMPRESS = { "inline": 2 };
+// The website's scripts are minified with the same options (website.js).
+export const COMPRESS = { "inline": 2 };
 
 const TARGETS = [
     // `module: true` lets UglifyJS treat the input as an ES module (implies strict mode and top-level scope).
@@ -34,7 +33,7 @@ const TARGETS = [
 
 // Reads every module with LF line ends: what Rollup bundles, and what the maps embed as the
 // sources' contents, is then the same for a checkout with CRLF (tests/dist.test.js checks the maps).
-const lineEnds = {
+export const lineEnds = {
     "name": "lf-line-ends",
     "load": async (id) => (await fs.readFile(id, "utf8")).replace(/\r\n?/g, "\n")
 };
@@ -68,7 +67,8 @@ async function minified(bundle, target) {
     return { "file": target.file, "code": result.code, "map": result.map };
 }
 
-async function build() {
+/** Both bundles, minified: [{ file, code, map }], to be written into dist/. */
+export async function buildLibrary() {
     const bundle = await rollup({
         "input": ENTRY,
         "plugins": [lineEnds],
@@ -82,27 +82,11 @@ async function build() {
     } finally {
         await bundle.close();
     }
-    // Only now, with every bundle made, is the old dist/ removed.
-    await fs.rm(DIST, { "recursive": true, "force": true });
-    await fs.mkdir(DIST, { "recursive": true });
-    for (const { file, code, map } of results) {
-        await fs.writeFile(path.join(DIST, file), code);
-        await fs.writeFile(path.join(DIST, `${file}.map`), map);
-        console.log(`dist/${file} (${Buffer.byteLength(code)} bytes)`);
-    }
-    // The website's copy, without the line that names the source map, which the site leaves out.
-    const { code } = results.find((each) => each.file === "gradweaver.mjs");
-    await fs.mkdir(WEBSITE_LIB, { "recursive": true });
-    await fs.writeFile(path.join(WEBSITE_LIB, "gradweaver.mjs"), websiteCopy(code));
-    console.log("docs/website/lib/gradweaver.mjs");
+    return results;
 }
 
 /** The ES module as the website serves it: without its last line, `//# sourceMappingURL=...`. */
-function websiteCopy(code) {
+export function websiteCopy(results) {
+    const { code } = results.find((each) => each.file === "gradweaver.mjs");
     return code.replace(/\n\/\/# sourceMappingURL=\S+\s*$/, "\n");
 }
-
-build().catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-});

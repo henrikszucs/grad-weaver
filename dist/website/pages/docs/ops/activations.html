@@ -1,0 +1,32 @@
+<h1 class="h4">Activations</h1>
+<p class="lead">
+The functions a layer applies to its output. All but relu give floats: float32 for integers and bools. Layers take most of them by name too: <code>"activation": "mish"</code>. A label marks a backend that runs an op differently (<a class="link" href="#/docs/ops/labels">the labels</a>).
+</p>
+<h2 class="h6" id="elementwise">Element by element</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>relu(x)</code></td><td>max(x, 0): negative values become 0</td></tr>
+<tr><td><code>sigmoid(x)</code> <span class="op-kind">composite</span></td><td>1 / (1 + e<sup>−x</sup>), from 0 to 1</td></tr>
+<tr><td><code>logSigmoid(x)</code> <span class="op-kind">composite</span></td><td>log(sigmoid(x)), safe for large values</td></tr>
+<tr><td><code>softplus(x)</code> <span class="op-kind">composite</span></td><td>log(1 + e<sup>x</sup>), a smooth relu; safe for large values</td></tr>
+<tr><td><code>softsign(x)</code> <span class="op-kind">composite</span></td><td>x / (1 + |x|), from −1 to 1</td></tr>
+<tr><td><code>elu(x, alpha)</code> <span class="op-kind">composite</span></td><td>x above 0, alpha × (e<sup>x</sup> − 1) elsewhere; alpha defaults to 1</td></tr>
+<tr><td><code>selu(x)</code> <span class="op-kind">composite</span></td><td>A scaled elu, for self-normalizing networks</td></tr>
+<tr><td><code>hardSigmoid(x)</code> <span class="op-kind">composite</span></td><td>(x + 3) / 6, kept between 0 and 1</td></tr>
+<tr><td><code>hardSilu(x)</code> <span class="op-kind">composite</span></td><td>x × hardSigmoid(x), also called hard swish</td></tr>
+<tr><td><code>mish(x)</code> <span class="op-kind">composite</span></td><td>x × tanh(softplus(x))</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="along-an-axis">Along an axis</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>softmax(x, axis)</code> <span class="op-kind">composite</span></td><td>Probabilities that add up to 1, along an axis (the last by default)</td></tr>
+<tr><td><code>logSoftmax(x, axis)</code> <span class="op-kind">composite</span></td><td>The log of softmax, without ever taking the log of 0</td></tr>
+</tbody>
+</table>
+</div>

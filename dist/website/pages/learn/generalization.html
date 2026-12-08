@@ -1,0 +1,418 @@
+<h1 class="h4">Overfitting and generalization</h1>
+<p class="lead">
+A model learns from examples, but it is used on data it has never seen. This lesson trains a
+network that learns its 12 training points by heart, shows how a validation set reveals it,
+and stops the training at the right time.
+</p>
+<h2 class="h6" id="goal">The goal: new data</h2>
+<p>
+A model is trained on samples whose answers are known, and then used where they are not: on a
+house that is not sold yet, a photo taken tomorrow. Its loss on the training samples says how
+well it fits them. What matters is how well it answers for new inputs. Doing well on new data
+is called <strong>generalization</strong>: the model has learned the rule behind the samples,
+not the samples themselves.
+</p>
+<p>
+A low training loss does not show that. A table that stored every training input with its
+answer would have a training loss of 0, and nothing to say about any other input. A large
+network can come close to such a table: with enough weights, it can bend to pass through every
+training sample, noise included. Learning the samples instead of the rule is called
+<strong>overfitting</strong>.
+</p>
+<h2 class="h6" id="sets">Training, validation and test sets</h2>
+<p>
+To see how a model does on new data, keep some of the data away from training. It is usually
+split in three, at random, so that each part looks like the rest
+(<a class="link" href="#/learn/data">Data as numbers</a> made the first split, into training
+and test samples):
+</p>
+<div class="scroll">
+<table class="stripes">
+<tbody>
+<tr><td><strong>Training set</strong></td><td>The samples the model learns from: the optimizer changes the weights to lower their loss. Most of the data.</td></tr>
+<tr><td><strong>Validation set</strong></td><td>Samples measured during training, never trained on. They are for making choices: when to stop, how large a network, which learning rate.</td></tr>
+<tr><td><strong>Test set</strong></td><td>Samples measured once, at the end. No choice was made with them, so their loss estimates the loss on new data.</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Why both a validation and a test set? Every choice made by looking at the validation loss fits
+the model a little to the validation samples: try 50 sizes of network and keep the best, and
+part of its good score is luck. The test set, untouched until the end, gives a number that no
+choice has seen. A common split is 80% of the data for training and 10% each for validation
+and test.
+</p>
+<p>
+In GradWeaver, <code>fit()</code> takes the validation set as <code>validationData</code> and
+measures it after every epoch: its loss is <code>logs.losses.val</code>, beside
+<code>logs.losses.train</code>. <code>evaluate()</code> measures any dataset once, and a
+dataset's <code>split(ratio)</code> moves a random share of its samples into a new dataset
+(<a class="link" href="#/docs/data/datasets">Datasets</a>).
+</p>
+<h2 class="h6" id="fitting">Underfitting and overfitting</h2>
+<p>
+A model can miss the rule in two ways. It <strong>underfits</strong> when it cannot follow the
+rule, as a straight line cannot follow points on a curve, or when it has not trained long
+enough: its training loss stays high, and its validation loss is as high. It
+<strong>overfits</strong> when it follows the training samples more closely than the rule, and
+learns their noise too: its training loss goes on falling while its validation loss stops
+falling, then rises.
+</p>
+<p>
+Which one happens depends on two things. The first is the model's
+<strong>capacity</strong>: how many different rules it can represent. A network with more units
+and more layers has more weights, so it can represent more complicated rules, and it can also
+learn more samples by heart. The second is the amount of data. The noise of 12 samples is
+easy to learn; with 1000, every sample has close neighbours whose noise is different, and the
+only shape that fits them all well is the rule.
+</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Training loss</th><th>Validation loss</th><th>What it means</th></tr></thead>
+<tbody>
+<tr><td>High</td><td>High</td><td>Underfitting: a larger model, or more training.</td></tr>
+<tr><td>Low</td><td>A little higher</td><td>The model generalizes.</td></tr>
+<tr><td>Low, still falling</td><td>Much higher, rising</td><td>Overfitting: more data, a smaller model, stopping earlier, or <a class="link" href="#/learn/regularization">regularization</a>.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="program">A network that learns by heart</h2>
+<p>
+The program below makes 12 training points near the curve <var>y</var> = sin(2<var>x</var>),
+each moved up or down by up to 0.5, and 200 validation points and 200 test points from the
+same rule. The network has two hidden layers of 128 units: 16,897 weights for 12 points. It
+trains for 1000 epochs.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed: the same seed gives the same numbers.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+// 1. The data: points near the curve y = sin(2x), each moved up or down by up to 0.5.
+const random = randomFrom(1);
+function pointsNearTheCurve(count) {
+    const points = [];
+    for (let i = 0; i &lt; count; i++) {
+        const x = random() * 4 - 2;
+        const noise = random() - 0.5;
+        points.push([x, Math.sin(2 * x) + noise]);
+    }
+    return points;
+}
+const training = pointsNearTheCurve(12);
+const validation = pointsNearTheCurve(200);
+const test = pointsNearTheCurve(200);
+
+function datasetOf(points, options) {
+    const dataset = new gw.data.Dataset(async ([x, y]) =&gt; ({
+        "x": new gw.data.Tensor(new Float32Array([x]), [1]),
+        "y": new gw.data.Tensor(new Float32Array([y]), [1])
+    }), options);
+    dataset.add(...points);
+    return dataset;
+}
+
+// 2. A network much larger than 12 points need: two hidden layers of 128 units.
+const input = new gw.layers.Input({ "shape": [1] });
+const first = new gw.layers.Dense({ "units": 128, "activation": "relu" }).connect(input);
+const second = new gw.layers.Dense({ "units": 128, "activation": "relu" }).connect(first);
+const output = new gw.layers.Dense({ "units": 1 }).connect(second);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.002 })
+});
+
+// 3. Train for 1000 epochs, and measure the validation points after each one.
+const shown = [10, 50, 100, 150, 200, 300, 400, 600, 1000];
+await model.fit(datasetOf(training, { "batch": 12 }), {
+    "epochs": 1000,
+    "validationData": datasetOf(validation, { "batch": 100 }),
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            if (shown.includes(epoch + 1)) {
+                const { train, val } = logs.losses;
+                console.log(`after ${epoch + 1} epochs: training ${train[0].toFixed(4)}, validation ${val[0].toFixed(4)}`);
+            }
+        }
+    }
+});
+
+// 4. The test points, measured once, at the end.
+const { losses } = await model.evaluate(datasetOf(test, { "batch": 100 }));
+console.log(`test loss: ${losses[0].toFixed(4)}`);
+await model.dispose();</code></pre>
+<pre class="output"><code>after 10 epochs: training 0.4856, validation 0.7506
+after 50 epochs: training 0.2027, validation 0.3669
+after 100 epochs: training 0.1604, validation 0.3070
+after 150 epochs: training 0.0936, validation 0.2591
+after 200 epochs: training 0.0293, validation 0.2535
+after 300 epochs: training 0.0059, validation 0.3090
+after 400 epochs: training 0.0018, validation 0.3751
+after 600 epochs: training 0.0008, validation 0.3632
+after 1000 epochs: training 0.0000, validation 0.3863
+test loss: 0.3905</code></pre>
+<ol>
+<li>
+<strong>The data.</strong> One function makes the three sets, from the same rule and the
+same kind of noise. The noise is uniform from −0.5 to 0.5, whose mean square is 1/12, about
+0.083: even the rule itself has that loss, and no model can do better on new points.
+</li>
+<li>
+<strong>The network.</strong> Two hidden <code>Dense</code> layers with the
+<code>relu</code> activation, as in <a class="link" href="#/learn/neural-networks">Neural
+networks</a>, then one unit for the answer. The optimizer is <code>Adam</code>, which
+adapts the size of each weight's steps (<a class="link" href="#/learn/optimizers">Optimizers
+and learning rates</a> explains it).
+</li>
+<li>
+<strong>Training.</strong> A batch of 12 holds the whole training set, so each epoch is one
+step. After each epoch, <code>fit()</code> measures the validation set; the callback prints
+both losses at some epochs.
+</li>
+<li>
+<strong>The result.</strong> Up to about epoch 200, both losses fall: the network learns the
+shape of the curve. Then the training loss goes on falling, to 0.0000: the network passes
+through all 12 points. The validation loss rises instead, from 0.2535 to 0.3863: the network
+got worse on new points while it got better on its own. The test loss, 0.3905, agrees.
+</li>
+</ol>
+<figure class="figure">
+<svg viewBox="0 0 500 300" role="img" aria-label="12 noisy points around a sine curve; the network after 181 epochs follows the curve, after 1000 epochs it bends to pass through every point">
+<line class="grid-line" x1="40.7" y1="20.0" x2="40.7" y2="280.0"/>
+<line class="grid-line" x1="147.9" y1="20.0" x2="147.9" y2="280.0"/>
+<line class="grid-line" x1="362.1" y1="20.0" x2="362.1" y2="280.0"/>
+<line class="grid-line" x1="469.3" y1="20.0" x2="469.3" y2="280.0"/>
+<line class="grid-line" x1="30.0" y1="225.3" x2="480.0" y2="225.3"/>
+<line class="grid-line" x1="30.0" y1="88.4" x2="480.0" y2="88.4"/>
+<line class="axis" x1="30.0" y1="156.8" x2="480.0" y2="156.8"/>
+<line class="axis" x1="255.0" y1="20.0" x2="255.0" y2="280.0"/>
+<polyline class="line-3" points="40.7,105.1 43.4,107.4 46.1,109.8 48.8,112.3 51.4,115.0 54.1,117.7 56.8,120.6 59.5,123.5 62.1,126.6 64.8,129.7 67.5,132.8 70.2,136.1 72.9,139.4 75.5,142.7 78.2,146.0 80.9,149.4 83.6,152.8 86.3,156.3 88.9,159.7 91.6,163.1 94.3,166.5 97.0,169.9 99.6,173.2 102.3,176.5 105.0,179.8 107.7,183.0 110.4,186.1 113.0,189.1 115.7,192.1 118.4,195.0 121.1,197.8 123.7,200.5 126.4,203.1 129.1,205.5 131.8,207.9 134.5,210.1 137.1,212.2 139.8,214.1 142.5,215.9 145.2,217.6 147.9,219.1 150.5,220.4 153.2,221.6 155.9,222.6 158.6,223.5 161.3,224.2 163.9,224.7 166.6,225.0 169.3,225.2 172.0,225.2 174.6,225.1 177.3,224.8 180.0,224.3 182.7,223.6 185.4,222.8 188.0,221.8 190.7,220.6 193.4,219.3 196.1,217.8 198.8,216.2 201.4,214.4 204.1,212.5 206.8,210.4 209.5,208.2 212.1,205.9 214.8,203.5 217.5,200.9 220.2,198.2 222.9,195.5 225.5,192.6 228.2,189.6 230.9,186.6 233.6,183.5 236.3,180.3 238.9,177.1 241.6,173.8 244.3,170.4 247.0,167.1 249.6,163.7 252.3,160.3 255.0,156.8 257.7,153.4 260.4,150.0 263.0,146.6 265.7,143.2 268.4,139.9 271.1,136.6 273.8,133.4 276.4,130.2 279.1,127.1 281.8,124.0 284.5,121.1 287.1,118.2 289.8,115.4 292.5,112.8 295.2,110.2 297.9,107.8 300.5,105.4 303.2,103.2 305.9,101.2 308.6,99.3 311.3,97.5 313.9,95.9 316.6,94.4 319.3,93.1 322.0,91.9 324.6,90.9 327.3,90.1 330.0,89.4 332.7,88.9 335.4,88.6 338.0,88.4 340.7,88.5 343.4,88.6 346.1,89.0 348.8,89.5 351.4,90.2 354.1,91.1 356.8,92.1 359.5,93.3 362.1,94.6 364.8,96.1 367.5,97.8 370.2,99.6 372.9,101.5 375.5,103.6 378.2,105.8 380.9,108.2 383.6,110.6 386.3,113.2 388.9,115.9 391.6,118.7 394.3,121.6 397.0,124.5 399.6,127.6 402.3,130.7 405.0,133.9 407.7,137.2 410.4,140.5 413.0,143.8 415.7,147.2 418.4,150.6 421.1,154.0 423.8,157.4 426.4,160.8 429.1,164.2 431.8,167.6 434.5,171.0 437.1,174.3 439.8,177.6 442.5,180.8 445.2,184.0 447.9,187.1 450.5,190.1 453.2,193.1 455.9,195.9 458.6,198.7 461.3,201.4 463.9,203.9 466.6,206.3 469.3,208.6"/>
+<polyline class="line-2" points="40.7,132.8 43.4,134.9 46.1,137.0 48.8,139.0 51.4,141.1 54.1,143.2 56.8,145.4 59.5,147.5 62.1,149.6 64.8,151.7 67.5,153.8 70.2,155.9 72.9,158.0 75.5,160.1 78.2,162.2 80.9,164.3 83.6,166.4 86.3,168.5 88.9,170.6 91.6,172.8 94.3,174.9 97.0,177.0 99.6,179.1 102.3,181.2 105.0,183.3 107.7,185.4 110.4,187.5 113.0,189.6 115.7,191.7 118.4,193.8 121.1,195.9 123.7,198.0 126.4,200.1 129.1,202.3 131.8,204.4 134.5,206.5 137.1,208.6 139.8,210.7 142.5,212.8 145.2,214.9 147.9,217.0 150.5,219.1 153.2,221.2 155.9,223.3 158.6,225.4 161.3,227.5 163.9,226.8 166.6,225.0 169.3,223.2 172.0,221.3 174.6,219.5 177.3,217.6 180.0,215.8 182.7,213.9 185.4,212.1 188.0,210.3 190.7,208.4 193.4,206.6 196.1,204.7 198.8,202.9 201.4,201.1 204.1,199.2 206.8,197.4 209.5,195.5 212.1,193.7 214.8,191.8 217.5,189.9 220.2,188.0 222.9,186.2 225.5,184.3 228.2,182.8 230.9,181.9 233.6,181.0 236.3,180.5 238.9,181.7 241.6,183.4 244.3,185.1 247.0,187.2 249.6,190.8 252.3,185.4 255.0,169.2 257.7,150.9 260.4,135.5 263.0,122.6 265.7,112.5 268.4,105.2 271.1,98.9 273.8,93.4 276.4,89.0 279.1,87.0 281.8,87.2 284.5,88.2 287.1,89.2 289.8,90.8 292.5,92.7 295.2,95.1 297.9,97.7 300.5,100.7 303.2,104.0 305.9,107.4 308.6,110.8 311.3,113.5 313.9,115.5 316.6,117.3 319.3,119.2 322.0,121.0 324.6,122.8 327.3,124.6 330.0,126.4 332.7,128.2 335.4,130.0 338.0,131.8 340.7,133.6 343.4,135.4 346.1,137.2 348.8,139.0 351.4,140.8 354.1,142.6 356.8,144.4 359.5,146.2 362.1,148.0 364.8,149.8 367.5,151.6 370.2,153.4 372.9,155.3 375.5,157.1 378.2,158.9 380.9,160.7 383.6,162.5 386.3,164.3 388.9,166.0 391.6,167.8 394.3,169.5 397.0,171.3 399.6,173.1 402.3,174.8 405.0,176.6 407.7,178.3 410.4,180.1 413.0,181.8 415.7,183.6 418.4,185.4 421.1,187.1 423.8,188.9 426.4,190.6 429.1,192.4 431.8,194.2 434.5,195.9 437.1,197.7 439.8,199.4 442.5,201.2 445.2,203.0 447.9,204.7 450.5,206.5 453.2,208.2 455.9,210.0 458.6,211.7 461.3,213.5 463.9,215.3 466.6,217.0 469.3,218.8"/>
+<polyline class="line" points="40.7,104.1 43.4,107.6 46.1,111.1 48.8,114.6 51.4,118.0 54.1,121.5 56.8,125.0 59.5,128.5 62.1,132.0 64.8,135.4 67.5,138.9 70.2,142.4 72.9,145.9 75.5,149.4 78.2,152.8 80.9,156.3 83.6,159.8 86.3,163.3 88.9,166.8 91.6,170.2 94.3,173.7 97.0,177.2 99.6,180.7 102.3,184.2 105.0,187.6 107.7,191.1 110.4,194.6 113.0,198.1 115.7,201.6 118.4,205.0 121.1,208.5 123.7,212.0 126.4,215.5 129.1,219.0 131.8,222.4 134.5,225.9 137.1,229.4 139.8,232.9 142.5,236.4 145.2,239.8 147.9,243.3 150.5,246.8 153.2,250.2 155.9,251.1 158.6,249.9 161.3,247.8 163.9,245.2 166.6,242.5 169.3,239.8 172.0,237.2 174.6,234.5 177.3,231.9 180.0,229.2 182.7,226.6 185.4,223.9 188.0,221.3 190.7,218.6 193.4,215.9 196.1,213.3 198.8,210.2 201.4,206.7 204.1,201.2 206.8,195.8 209.5,190.4 212.1,184.8 214.8,179.1 217.5,173.4 220.2,167.8 222.9,162.1 225.5,161.3 228.2,166.0 230.9,170.9 233.6,176.0 236.3,182.7 238.9,188.3 241.6,190.7 244.3,191.5 247.0,191.4 249.6,192.4 252.3,189.5 255.0,176.2 257.7,159.1 260.4,142.2 263.0,128.1 265.7,114.6 268.4,101.1 271.1,89.8 273.8,79.3 276.4,69.3 279.1,59.7 281.8,51.4 284.5,45.1 287.1,40.7 289.8,40.7 292.5,44.0 295.2,50.6 297.9,59.9 300.5,70.5 303.2,87.1 305.9,106.7 308.6,126.3 311.3,134.6 313.9,136.5 316.6,138.0 319.3,139.4 322.0,140.8 324.6,142.2 327.3,143.6 330.0,145.0 332.7,146.4 335.4,147.8 338.0,149.2 340.7,150.6 343.4,152.1 346.1,153.5 348.8,154.9 351.4,156.3 354.1,157.7 356.8,159.1 359.5,160.5 362.1,161.9 364.8,163.3 367.5,164.8 370.2,166.2 372.9,167.6 375.5,169.0 378.2,170.4 380.9,171.8 383.6,173.2 386.3,174.6 388.9,176.0 391.6,177.4 394.3,178.9 397.0,180.3 399.6,181.7 402.3,183.1 405.0,184.5 407.7,185.9 410.4,187.3 413.0,188.7 415.7,190.1 418.4,191.5 421.1,193.0 423.8,194.4 426.4,195.8 429.1,197.2 431.8,198.6 434.5,200.0 437.1,201.4 439.8,202.8 442.5,204.2 445.2,205.7 447.9,207.1 450.5,208.5 453.2,209.9 455.9,211.3 458.6,212.7 461.3,214.1 463.9,215.5 466.6,216.9 469.3,218.3"/>
+<circle class="dot" cx="309.5" cy="132.7" r="4"/>
+<circle class="dot" cx="266.8" cy="109.0" r="4"/>
+<circle class="dot" cx="455.7" cy="210.8" r="4"/>
+<circle class="dot" cx="303.4" cy="88.0" r="4"/>
+<circle class="dot" cx="223.2" cy="161.3" r="4"/>
+<circle class="dot" cx="235.8" cy="181.6" r="4"/>
+<circle class="dot" cx="100.3" cy="180.6" r="4"/>
+<circle class="dot" cx="146.8" cy="242.1" r="4"/>
+<circle class="dot" cx="250.3" cy="192.4" r="4"/>
+<circle class="dot" cx="209.8" cy="189.7" r="4"/>
+<circle class="dot" cx="163.2" cy="245.7" r="4"/>
+<circle class="dot" cx="59.0" cy="128.0" r="4"/>
+<text class="label" x="40.7" y="172.8" text-anchor="middle">-2</text>
+<text class="label" x="147.9" y="172.8" text-anchor="middle">-1</text>
+<text class="label" x="362.1" y="172.8" text-anchor="middle">1</text>
+<text class="label" x="469.3" y="172.8" text-anchor="middle">2</text>
+<text class="label" x="249.0" y="229.3" text-anchor="end">-1</text>
+<text class="label" x="249.0" y="92.4" text-anchor="end">1</text>
+<text class="label" x="480.0" y="150.8" text-anchor="end">x</text>
+<text class="label" x="263.0" y="26.0">y</text>
+<line class="line-3" x1="34.0" y1="28.0" x2="60.0" y2="28.0"/>
+<text x="66.0" y="32.0">the rule, y = sin(2x)</text>
+<line class="line-2" x1="34.0" y1="48.0" x2="60.0" y2="48.0"/>
+<text x="66.0" y="52.0">after 181 epochs</text>
+<line class="line" x1="34.0" y1="68.0" x2="60.0" y2="68.0"/>
+<text x="66.0" y="72.0">after 1000 epochs</text>
+</svg>
+<figcaption>The 12 training points, the rule that made them, and what the network of the program answers along <var>x</var>: after 181 epochs, where its validation loss is lowest, and after 1000.</figcaption>
+</figure>
+<p>
+The figure shows what the numbers mean. After 181 epochs the network draws a simple line that
+follows the rule roughly; from <var>x</var> = 0.5 to 1.9, where there are no points, it cannot
+know the rule's hump and goes straight. After 1000 epochs it bends to reach every point, the
+noise included, and swings past them in between: near <var>x</var> = 0.3 it rises to 1.7,
+where the rule is at 0.6. On the whole it is further from the rule than before.
+</p>
+<h2 class="h6" id="curves">Reading the loss curves</h2>
+<figure class="figure">
+<svg viewBox="0 0 500 300" role="img" aria-label="Training loss falls towards 0 over 1000 epochs; validation loss falls to its lowest at epoch 181, then rises">
+<clipPath id="generalization-losses-frame"><rect x="50.0" y="20.0" width="430.0" height="240.0"/></clipPath>
+<line class="grid-line" x1="50.0" y1="212.0" x2="480.0" y2="212.0"/>
+<line class="grid-line" x1="50.0" y1="164.0" x2="480.0" y2="164.0"/>
+<line class="grid-line" x1="50.0" y1="116.0" x2="480.0" y2="116.0"/>
+<line class="grid-line" x1="50.0" y1="68.0" x2="480.0" y2="68.0"/>
+<line class="grid-line" x1="50.0" y1="20.0" x2="480.0" y2="20.0"/>
+<line class="axis" x1="50.0" y1="260.0" x2="480.0" y2="260.0"/>
+<line class="axis" x1="50.0" y1="20.0" x2="50.0" y2="260.0"/>
+<line class="grid-line" x1="127.8" y1="20.0" x2="127.8" y2="260.0"/>
+<polyline class="line" clip-path="url(#generalization-losses-frame)" points="50.4,113.2 50.9,54.2 51.3,127.4 51.7,150.5 52.2,114.1 52.6,125.3 53.0,156.8 53.4,158.8 53.9,141.7 54.3,143.5 54.7,161.1 55.2,170.2 55.6,163.4 56.0,157.7 56.5,164.4 56.9,174.9 57.3,177.0 57.7,172.4 58.2,171.8 58.6,178.2 59.0,183.9 59.5,183.7 59.9,181.4 60.3,183.1 60.8,188.0 61.2,190.7 61.6,189.8 62.0,189.4 62.5,192.1 62.9,195.3 63.3,196.0 63.8,195.4 64.2,196.6 64.6,199.2 65.1,200.6 65.5,200.5 65.9,200.9 66.3,202.7 66.8,204.2 67.2,204.5 67.6,204.7 68.1,205.9 68.5,207.2 68.9,207.5 69.4,207.9 69.8,209.0 70.2,210.0 70.6,210.2 71.1,210.6 71.5,211.4 71.9,211.8 72.4,212.1 72.8,212.5 73.2,213.0 73.7,213.2 74.1,213.6 74.5,213.9 74.9,214.1 75.4,214.3 75.8,214.5 76.2,214.5 76.7,214.8 77.1,214.9 77.5,214.9 78.0,215.1 78.4,215.3 78.8,215.3 79.2,215.4 79.7,215.5 80.1,215.7 80.5,215.8 81.0,215.9 81.4,216.1 81.8,216.3 82.3,216.5 82.7,216.6 83.1,216.8 83.5,217.0 84.0,217.2 84.4,217.4 84.8,217.5 85.3,217.8 85.7,218.0 86.1,218.2 86.6,218.2 87.0,218.4 87.4,218.6 87.8,218.9 88.3,219.1 88.7,219.2 89.1,219.4 89.6,219.6 90.0,219.8 90.4,220.0 90.9,220.2 91.3,220.5 91.7,220.7 92.1,221.0 92.6,221.2 93.0,221.5 95.2,222.9 97.3,224.4 99.5,225.7 101.6,227.4 103.8,229.0 105.9,230.6 108.1,232.2 110.2,234.0 112.4,235.8 114.5,237.5 116.7,239.3 118.8,241.2 121.0,243.0 123.1,244.7 125.3,246.3 127.4,247.8 129.6,249.2 131.7,250.5 133.9,251.8 136.0,253.0 138.1,253.9 140.3,254.7 142.5,255.4 144.6,256.0 146.8,256.4 148.9,256.7 151.1,257.0 153.2,257.3 155.4,257.4 157.5,257.6 159.7,257.7 161.8,257.8 164.0,258.0 166.1,258.1 168.3,258.1 170.4,258.2 172.5,258.3 174.7,258.4 176.9,258.5 179.0,258.6 181.2,258.7 183.3,258.8 185.5,258.8 187.6,258.9 189.8,259.0 191.9,259.0 194.1,259.1 196.2,259.1 198.4,259.1 200.5,259.2 202.7,259.3 204.8,259.3 207.0,259.4 209.1,259.4 211.3,259.4 213.4,259.5 215.6,259.5 217.7,259.6 219.9,259.6 222.0,259.6 224.2,259.6 226.3,259.7 228.5,259.6 230.6,259.7 232.8,259.8 234.9,259.6 237.1,259.8 239.2,259.7 241.4,259.8 243.5,259.8 245.7,259.8 247.8,259.9 250.0,259.9 252.1,259.9 254.3,259.6 256.4,259.5 258.5,259.9 260.7,259.8 262.9,259.9 265.0,259.9 267.2,260.0 269.3,259.9 271.5,259.9 273.6,259.9 275.8,259.8 277.9,259.7 280.1,259.8 282.2,260.0 284.4,259.9 286.5,259.7 288.7,259.7 290.8,259.9 293.0,260.0 295.1,259.9 297.3,259.7 299.4,259.6 301.5,259.9 303.7,260.0 305.9,259.9 308.0,259.8 310.2,259.7 312.3,259.8 314.5,259.9 316.6,260.0 318.8,260.0 320.9,260.0 323.1,259.8 325.2,258.8 327.4,258.6 329.5,259.4 331.7,260.0 333.8,259.7 336.0,259.8 338.1,260.0 340.3,259.9 342.4,260.0 344.6,260.0 346.7,260.0 348.8,260.0 351.0,260.0 353.2,260.0 355.3,260.0 357.5,260.0 359.6,260.0 361.8,260.0 363.9,260.0 366.1,259.8 368.2,258.3 370.4,258.6 372.5,258.9 374.7,259.9 376.8,259.9 379.0,259.8 381.1,259.9 383.3,260.0 385.4,260.0 387.6,260.0 389.7,260.0 391.9,260.0 394.0,260.0 396.2,260.0 398.3,260.0 400.5,260.0 402.6,260.0 404.8,260.0 406.9,260.0 409.1,260.0 411.2,260.0 413.4,260.0 415.5,259.9 417.7,259.5 419.8,256.2 422.0,259.8 424.1,259.1 426.3,259.2 428.4,259.5 430.6,259.7 432.7,259.9 434.9,260.0 437.0,260.0 439.2,260.0 441.3,260.0 443.5,260.0 445.6,260.0 447.8,260.0 449.9,260.0 452.1,260.0 454.2,260.0 456.4,260.0 458.5,260.0 460.7,260.0 462.8,260.0 465.0,260.0 467.1,260.0 469.3,260.0 471.4,260.0 473.6,260.0 475.7,260.0 477.9,260.0 480.0,260.0"/>
+<polyline class="line-2" clip-path="url(#generalization-losses-frame)" points="50.4,-136.2 50.9,18.4 51.3,128.2 51.7,123.1 52.2,128.2 52.6,128.9 53.0,84.6 53.4,32.6 53.9,34.4 54.3,79.9 54.7,123.9 55.2,142.1 55.6,145.6 56.0,147.3 56.5,141.1 56.9,120.0 57.3,95.5 57.7,88.8 58.2,105.2 58.6,130.2 59.0,148.1 59.5,156.0 59.9,158.1 60.3,154.7 60.8,143.6 61.2,129.6 61.6,123.4 62.0,130.4 62.5,145.0 62.9,157.8 63.3,164.8 63.8,166.6 64.2,163.7 64.6,156.1 65.1,148.3 65.5,146.5 65.9,152.8 66.3,162.6 66.8,170.2 67.2,173.7 67.6,173.1 68.1,168.8 68.5,162.8 68.9,161.4 69.4,164.8 69.8,172.4 70.2,178.6 70.6,179.7 71.1,176.6 71.5,172.0 71.9,170.1 72.4,173.1 72.8,178.3 73.2,181.8 73.7,182.5 74.1,179.2 74.5,176.4 74.9,176.8 75.4,180.6 75.8,183.4 76.2,182.8 76.7,180.3 77.1,179.0 77.5,180.9 78.0,183.7 78.4,184.3 78.8,182.5 79.2,180.6 79.7,181.0 80.1,182.8 80.5,185.8 81.0,186.0 81.4,182.6 81.8,181.4 82.3,186.5 82.7,187.1 83.1,184.5 83.5,181.9 84.0,185.6 84.4,187.4 84.8,185.8 85.3,182.6 85.7,183.3 86.1,185.3 86.6,185.9 87.0,184.4 87.4,184.5 87.8,185.9 88.3,185.4 88.7,184.4 89.1,185.5 89.6,186.5 90.0,185.7 90.4,185.3 90.9,186.3 91.3,186.3 91.7,185.5 92.1,186.0 92.6,186.9 93.0,186.3 95.2,186.9 97.3,187.9 99.5,188.2 101.6,189.6 103.8,190.7 105.9,191.3 108.1,192.4 110.2,193.6 112.4,189.6 114.5,197.8 116.7,194.7 118.8,196.3 121.0,198.6 123.1,196.8 125.3,199.9 127.4,196.8 129.6,199.8 131.7,198.4 133.9,197.9 136.0,199.2 138.1,198.0 140.3,196.6 142.5,197.2 144.6,196.1 146.8,193.9 148.9,192.2 151.1,193.2 153.2,192.3 155.4,192.4 157.5,190.3 159.7,189.7 161.8,189.3 164.0,189.1 166.1,186.5 168.3,185.7 170.4,182.8 172.5,183.6 174.7,184.7 176.9,186.0 179.0,185.8 181.2,186.3 183.3,185.7 185.5,185.8 187.6,184.8 189.8,184.0 191.9,182.8 194.1,182.5 196.2,182.2 198.4,175.6 200.5,178.6 202.7,181.2 204.8,178.8 207.0,175.9 209.1,173.1 211.3,177.1 213.4,176.6 215.6,172.2 217.7,174.0 219.9,177.2 222.0,170.0 224.2,176.6 226.3,176.5 228.5,169.4 230.6,176.3 232.8,175.2 234.9,166.1 237.1,172.3 239.2,175.1 241.4,170.3 243.5,167.5 245.7,174.4 247.8,169.4 250.0,169.1 252.1,173.7 254.3,162.4 256.4,176.0 258.5,173.8 260.7,166.8 262.9,167.2 265.0,172.8 267.2,169.5 269.3,167.4 271.5,171.9 273.6,165.1 275.8,174.4 277.9,162.7 280.1,171.9 282.2,170.2 284.4,165.2 286.5,175.0 288.7,163.7 290.8,170.6 293.0,170.1 295.1,164.1 297.3,174.3 299.4,162.7 301.5,170.9 303.7,169.2 305.9,164.4 308.0,172.8 310.2,162.8 312.3,172.7 314.5,165.5 316.6,168.6 318.8,168.7 320.9,166.2 323.1,173.4 325.2,153.2 327.4,174.7 329.5,175.8 331.7,170.2 333.8,164.7 336.0,163.2 338.1,166.2 340.3,169.4 342.4,170.2 344.6,168.0 346.7,166.8 348.8,168.4 351.0,169.0 353.2,167.3 355.3,168.3 357.5,168.3 359.6,167.7 361.8,169.1 363.9,165.9 366.1,173.8 368.2,150.6 370.4,173.4 372.5,176.2 374.7,172.9 376.8,167.8 379.0,164.3 381.1,163.7 383.3,166.0 385.4,169.0 387.6,169.8 389.7,168.3 391.9,166.9 394.0,167.5 396.2,168.6 398.3,167.9 400.5,167.3 402.6,168.2 404.8,167.8 406.9,167.8 409.1,168.1 411.2,167.4 413.4,168.9 415.5,164.9 417.7,176.2 419.8,141.5 422.0,162.6 424.1,170.5 426.3,173.0 428.4,173.5 430.6,172.8 432.7,171.9 434.9,170.6 437.0,169.1 439.2,167.7 441.3,166.8 443.5,166.6 445.6,167.0 447.8,167.7 449.9,168.2 452.1,168.1 454.2,167.6 456.4,167.4 458.5,167.7 460.7,167.9 462.8,167.7 465.0,167.6 467.1,167.8 469.3,167.7 471.4,167.7 473.6,167.8 475.7,167.6 477.9,167.9 480.0,167.3"/>
+<circle class="dot-2" cx="127.8" cy="200.5" r="4"/>
+<text class="label" x="50.0" y="276.0" text-anchor="middle">0</text>
+<text class="label" x="136.0" y="276.0" text-anchor="middle">200</text>
+<text class="label" x="222.0" y="276.0" text-anchor="middle">400</text>
+<text class="label" x="308.0" y="276.0" text-anchor="middle">600</text>
+<text class="label" x="394.0" y="276.0" text-anchor="middle">800</text>
+<text class="label" x="480.0" y="276.0" text-anchor="middle">1000</text>
+<text class="label" x="44.0" y="264.0" text-anchor="end">0.0</text>
+<text class="label" x="44.0" y="216.0" text-anchor="end">0.2</text>
+<text class="label" x="44.0" y="168.0" text-anchor="end">0.4</text>
+<text class="label" x="44.0" y="120.0" text-anchor="end">0.6</text>
+<text class="label" x="44.0" y="72.0" text-anchor="end">0.8</text>
+<text class="label" x="44.0" y="24.0" text-anchor="end">1.0</text>
+<text class="label" x="480.0" y="292.0" text-anchor="end">epoch</text>
+<text class="label" x="44.0" y="12.0" text-anchor="end">loss</text>
+<text x="480.0" y="140.0" text-anchor="end">validation</text>
+<text x="480.0" y="252.0" text-anchor="end">training</text>
+<text x="133.8" y="220.5">lowest: epoch 181</text>
+</svg>
+<figcaption>The training and validation losses of the program, after every epoch up to 100, then after every fifth. The validation loss of the first two epochs, 1.65 and 1.01, is above the frame.</figcaption>
+</figure>
+<p>
+Plotting both losses after every epoch is the usual way to watch a training. Here the two
+curves tell the story of the last section:
+</p>
+<ul>
+<li><strong>The first epochs:</strong> both losses fall fast, with jumps up and down in the first 30.</li>
+<li><strong>Up to epoch 181:</strong> both fall, the validation loss with small bumps. A step that brings the network closer to the training points mostly brings it closer to the rule too.</li>
+<li><strong>After epoch 181:</strong> the curves part. The training loss falls to 0; the validation loss rises, and stays high. The gap between them is the overfitting.</li>
+</ul>
+<p>
+Even at its lowest, 0.2477, the validation loss is well above the 0.083 of the noise: 12
+points do not show the curve everywhere. For this network and these points, the best moment to
+stop is epoch 181.
+</p>
+<h2 class="h6" id="early-stopping">Stopping early</h2>
+<p>
+<strong>Early stopping</strong> ends the training when the validation loss stops improving,
+and keeps the weights of its best epoch. The validation loss goes up and down a little from
+one epoch to the next, so stopping at the first rise would stop too soon: training goes on
+for a number of epochs, the <strong>patience</strong>, waiting for a new lowest value.
+</p>
+<p>
+GradWeaver has no early-stopping option of its own; it has the two parts to build one.
+<code>fit()</code> takes an <code>AbortSignal</code> as <code>signal</code>, and stops before
+its next step once the signal is aborted. The callback <code>onEpochEnd</code> sees the
+validation loss after every epoch. To keep the best weights, the program below saves the model
+in memory with <code>export()</code> at each new lowest loss, and copies those weights back
+with <code>loadWeights()</code> at the end. It is the program above, with steps 3 to 5 changed.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed: the same seed gives the same numbers.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+// 1. The data: points near the curve y = sin(2x), each moved up or down by up to 0.5.
+const random = randomFrom(1);
+function pointsNearTheCurve(count) {
+    const points = [];
+    for (let i = 0; i &lt; count; i++) {
+        const x = random() * 4 - 2;
+        const noise = random() - 0.5;
+        points.push([x, Math.sin(2 * x) + noise]);
+    }
+    return points;
+}
+const training = pointsNearTheCurve(12);
+const validation = pointsNearTheCurve(200);
+const test = pointsNearTheCurve(200);
+
+function datasetOf(points, options) {
+    const dataset = new gw.data.Dataset(async ([x, y]) =&gt; ({
+        "x": new gw.data.Tensor(new Float32Array([x]), [1]),
+        "y": new gw.data.Tensor(new Float32Array([y]), [1])
+    }), options);
+    dataset.add(...points);
+    return dataset;
+}
+
+// 2. A network much larger than 12 points need: two hidden layers of 128 units.
+const input = new gw.layers.Input({ "shape": [1] });
+const first = new gw.layers.Dense({ "units": 128, "activation": "relu" }).connect(input);
+const second = new gw.layers.Dense({ "units": 128, "activation": "relu" }).connect(first);
+const output = new gw.layers.Dense({ "units": 1 }).connect(second);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.002 })
+});
+
+// 3. The weights, kept in memory: export() gives the model file in chunks.
+async function weightsOf(model) {
+    const chunks = [];
+    await model.export((chunk) =&gt; {
+        chunks.push(chunk);
+    });
+    return new Uint8Array(await new Blob(chunks).arrayBuffer());
+}
+
+// 4. Train for up to 1000 epochs. Keep the weights of the best validation loss so far, and stop
+//    when it has not improved for 50 epochs.
+const patience = 50;
+const stop = new AbortController();
+let best = { "loss": Infinity, "epoch": 0, "weights": null };
+const history = await model.fit(datasetOf(training, { "batch": 12 }), {
+    "epochs": 1000,
+    "validationData": datasetOf(validation, { "batch": 100 }),
+    "signal": stop.signal,
+    "callbacks": {
+        "onEpochEnd": async (epoch, logs) =&gt; {
+            const loss = logs.losses.val[0];
+            if (loss &lt; best.loss) {
+                best = { loss, "epoch": epoch + 1, "weights": await weightsOf(model) };
+            } else if (epoch + 1 - best.epoch &gt;= patience) {
+                stop.abort();
+            }
+        }
+    }
+});
+console.log(`stopped after ${history.length} epochs`);
+console.log(`best: epoch ${best.epoch}, validation ${best.loss.toFixed(4)}`);
+
+// 5. Go back to the best weights, and measure the test points once.
+await model.loadWeights(best.weights);
+const { losses } = await model.evaluate(datasetOf(test, { "batch": 100 }));
+console.log(`test loss: ${losses[0].toFixed(4)}`);
+await model.dispose();</code></pre>
+<pre class="output"><code>stopped after 231 epochs
+best: epoch 181, validation 0.2477
+test loss: 0.2465</code></pre>
+<ul>
+<li><strong>The callback is <code>async</code>:</strong> <code>fit()</code> waits for it, so <code>export()</code> saves the weights of that very epoch.</li>
+<li><strong>Stopping:</strong> the lowest validation loss came at epoch 181, and the 50 epochs after it brought no lower one, so the callback aborted the signal. <code>fit()</code> resolved with the logs of the 231 epochs it finished.</li>
+<li><strong>The best weights:</strong> <code>loadWeights()</code> put the weights of epoch 181 back. On the test points they have a loss of 0.2465, where the network trained for 1000 epochs had 0.3905.</li>
+</ul>
+<p class="note"><i>info</i><span>Saving at every new best costs a write of the whole model. It is small here; for a large model, you could look for a new best only every few epochs, or write the weights to a file instead of memory (<a class="link" href="#/docs/saving/export">Saving</a>).</span></p>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>In the first program, make 100 training points instead of 12 (and a batch of 100): the validation loss stays close to the training loss, and after 1000 epochs they are 0.0861 and 0.0990, near the noise's 0.083. More data is the surest cure for overfitting.</li>
+<li>Give both hidden layers 8 units instead of 128: the training loss no longer reaches 0 (0.0227 after 1000 epochs), and the validation loss ends at 0.2414, a little below the large network's best.</li>
+<li>In the second program, set <code>patience</code> to 10: training stops after 90 epochs, at a bump of the validation loss before its lowest point, with a test loss of 0.3022. With 200, it stops after 381 epochs and keeps the same epoch 181.</li>
+</ul>
+</div>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>A model is good if it does well on data it has not seen: generalization. A low training loss alone does not show it.</li>
+<li>The training set trains the model, the validation set guides the choices, and the test set measures the result once, at the end.</li>
+<li>Underfitting: both losses high. Overfitting: the training loss falls while the validation loss rises. Capacity and the amount of data decide which.</li>
+<li>Early stopping ends the training when the validation loss stops improving and keeps the best weights; in GradWeaver, with <code>signal</code>, <code>onEpochEnd</code>, <code>export()</code> and <code>loadWeights()</code>.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/regularization">Regularization</a>, ways to make a large
+network learn the rule without stopping it early. In the documentation:
+<a class="link" href="#/docs/models/fit">Training</a>,
+<a class="link" href="#/docs/models/stopping">Stopping early</a> and
+<a class="link" href="#/docs/saving/fine-tuning">loadWeights()</a>.
+</p>

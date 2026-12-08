@@ -1,0 +1,53 @@
+<h1 class="h4">Ops</h1>
+<p class="lead">
+An op is one basic math step, such as adding two tensors or multiplying two matrices.
+Layers, losses and metrics are all made of ops.
+</p>
+<p>
+A tensor is an array of numbers with a shape, its size along each axis: [32, 10] holds 32
+rows of 10 numbers. Its dtype is the kind of number it holds, such as
+<code>"float32"</code>. You use ops to write a layer, loss or metric of your own: its code
+calls the op builder, <code>ops.add(a, b)</code> and the like
+(<a class="link" href="#/docs/custom">Custom layers and ops</a>). An op computes nothing
+right away: it adds a step to the model, which runs when the model trains or predicts.
+</p>
+<h2 class="h6" id="labels">The labels</h2>
+<p>
+A backend is where the math runs: <code>"js"</code> and <code>"wasm"</code> on the CPU,
+<code>"webgpu"</code>, <code>"webgl2"</code> and <code>"webgl"</code> on the GPU. Every op
+runs on all of them; a label marks where one runs an op differently. Both CPU backends give
+exactly the same results, and a GPU agrees with them within float32 precision. A
+device of another GradWeaver instance (distributed computation) runs ops as its own backend
+does; the planned backends (<code>"cuda"</code>, <code>"rocm"</code>, <code>"oneapi"</code>,
+<code>"directx"</code>, <code>"vulkan"</code>, <code>"metal"</code>) run nothing yet
+(<a class="link" href="#/docs/backends/backends">Backends and devices</a>).
+</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Label</th><th>Means</th></tr></thead>
+<tbody>
+<tr><td><span class="backend parts">webgl2 · as its parts</span></td><td>That backend has no code of its own for the op: it runs the simpler ops the op is made of, still on the GPU</td></tr>
+<tr><td><span class="backend host">webgl · host</span></td><td>Runs on the CPU with the <code>"js"</code> code; its values are copied between the GPU and the CPU, which takes time</td></tr>
+<tr><td><span class="op-kind">composite</span></td><td>Made of simpler ops; a backend with its own code for the op runs that instead, faster</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Some dtypes move work to the CPU, whatever the op. GPUs lack float64, so float64 math runs
+on the CPU, and so do long sums of integer dtypes of unusual widths, such as int4, to stay
+exact. <code>"webgl"</code> calculates only in float32, so int32 and uint32 values and long
+sums of integers stay on the CPU there. <code>model.diagnostics()</code> tells you what
+runs on the CPU, and <code>model.plan()</code> how each op runs.
+</p>
+<h2 class="h6" id="families">The ops, by family</h2>
+<p>Ops that do similar things form a family, with a page each.</p>
+<ul class="list border ops-families">
+<li><a class="wave" href="#/docs/ops/values"><div class="max"><div class="family">Values and shapes</div><div class="small-text">input, constant, read, assign, dim, cast, …</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/ops/arithmetic"><div class="max"><div class="family">Arithmetic</div><div class="small-text">add, sub, mul, div, neg, abs, …</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/ops/functions"><div class="max"><div class="family">Functions</div><div class="small-text">exp, log, log1p, expm1, tanh, sin, …</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/ops/comparisons"><div class="max"><div class="family">Comparisons and logic</div><div class="small-text">greater, greaterEqual, less, lessEqual, equal, notEqual, …</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/ops/activations"><div class="max"><div class="family">Activations</div><div class="small-text">relu, sigmoid, logSigmoid, softplus, softsign, elu, …</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/ops/products"><div class="max"><div class="family">Products, convolutions, pooling and resampling</div><div class="small-text">matmul, matmulTransposed, dense, conv2d, conv2dBias, conv2dTranspose, maxPool, avgPool, resample, resize, …</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/ops/reductions"><div class="max"><div class="family">Reductions and normalization</div><div class="small-text">reduceSum, reduceMean, reduceMax, reduceMin, logSumExp, argMax, cumulativeSum, …</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/ops/attention"><div class="max"><div class="family">Attention and quantization</div><div class="small-text">attention, attentionGrad, quantize, dequantize, fakeQuantize, quantizedMatmul</div></div><i>chevron_right</i></a></li>
+</ul>

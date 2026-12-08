@@ -1,0 +1,660 @@
+<h1 class="h4">Classification</h1>
+<p class="lead">
+Many tasks ask which of several classes an input belongs to: which digit, which kind of
+clothing, spam or not. This lesson shows how a network answers such a question, with a score
+per class, softmax and cross-entropy, and trains one to tell three spirals apart.
+</p>
+<h2 class="h6" id="classes">Choosing among classes</h2>
+<p>
+In <strong>classification</strong> the answer is one of a fixed set of
+<strong>classes</strong>, numbered from 0: the ten digits are the classes 0 to 9; "not spam"
+and "spam" are 0 and 1. The class numbers are names, not amounts (as the lesson on
+<a class="link" href="#/learn/data">data</a> said): a model that answered with one number,
+as the line did, would treat 2 as lying between 1 and 3, and its answer 1.5 would mean
+nothing.
+</p>
+<p>
+So a classifier gives one output per class. Its last layer is a <code>Dense</code> layer with
+as many units as there are classes, and no activation. Its outputs are <strong>scores</strong>,
+also called <strong>logits</strong>: any numbers, positive or negative, one per class, and the
+higher a class's score, the more the network favours it. The network's answer is the class
+with the highest score.
+</p>
+<h2 class="h6" id="softmax">From scores to probabilities: softmax</h2>
+<p>
+Scores say which class leads, but not by how much in a form that is easy to read.
+<strong>Softmax</strong> turns them into probabilities: it raises <var>e</var> (2.718...) to the
+power of each score, which makes every one positive, and divides each by their sum, which makes
+them add up to 1:
+</p>
+<p class="formula"><var>p</var><sub><var>i</var></sub> = e<sup><var>s</var><sub><var>i</var></sub></sup> / (e<sup><var>s</var><sub>1</sub></sup> + e<sup><var>s</var><sub>2</sub></sup> + … )</p>
+<p>
+For the scores 2.0, 1.0 and 0.1: <var>e</var> to their powers is 7.389, 2.718 and 1.105, which
+add up to 11.213; divided by that, the probabilities are 0.659, 0.242 and 0.099. The order of
+the classes stays the same, and a larger lead in score gives a larger lead in probability.
+Only the differences between the scores count: adding the same number to all three gives the
+same probabilities.
+</p>
+<figure class="figure">
+<svg viewBox="0 0 500 215" role="img" aria-label="Bars of the scores 2.0, 1.0 and 0.1, and of the probabilities softmax makes of them: 0.659, 0.242 and 0.099">
+<defs>
+<marker id="softmax-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+<path class="edge" d="M 1 1 L 9 5 L 1 9"/>
+</marker>
+</defs>
+<line class="axis" x1="30.0" y1="170.0" x2="190.0" y2="170.0"/>
+<line class="axis" x1="310.0" y1="170.0" x2="470.0" y2="170.0"/>
+<rect class="node" x="45.0" y="60.0" width="40.0" height="110.0"/>
+<text x="65.0" y="54.0" text-anchor="middle">2.0</text>
+<text class="label" x="65.0" y="188.0" text-anchor="middle">0</text>
+<rect class="node" x="95.0" y="115.0" width="40.0" height="55.0"/>
+<text x="115.0" y="109.0" text-anchor="middle">1.0</text>
+<text class="label" x="115.0" y="188.0" text-anchor="middle">1</text>
+<rect class="node" x="145.0" y="164.5" width="40.0" height="5.5"/>
+<text x="165.0" y="158.5" text-anchor="middle">0.1</text>
+<text class="label" x="165.0" y="188.0" text-anchor="middle">2</text>
+<text x="345.0" y="65.1" text-anchor="middle">0.659</text>
+<text class="label" x="345.0" y="188.0" text-anchor="middle">0</text>
+<rect class="node-accent" x="325.0" y="71.1" width="40.0" height="98.9"/>
+<text x="395.0" y="127.6" text-anchor="middle">0.242</text>
+<text class="label" x="395.0" y="188.0" text-anchor="middle">1</text>
+<rect class="node-accent" x="375.0" y="133.6" width="40.0" height="36.4"/>
+<text x="445.0" y="149.2" text-anchor="middle">0.099</text>
+<text class="label" x="445.0" y="188.0" text-anchor="middle">2</text>
+<rect class="node-accent" x="425.0" y="155.2" width="40.0" height="14.8"/>
+<line class="edge" x1="205.0" y1="110.0" x2="293.0" y2="110.0" marker-end="url(#softmax-arrow)"/>
+<text x="250.0" y="100.0" text-anchor="middle">softmax</text>
+<text x="110.0" y="207.0" text-anchor="middle">scores</text>
+<text x="390.0" y="207.0" text-anchor="middle">probabilities</text>
+</svg>
+<figcaption>The scores of three classes, and the probabilities softmax makes of them. The probabilities add up to 1.</figcaption>
+</figure>
+<h2 class="h6" id="cross-entropy">The loss: cross-entropy</h2>
+<p>
+The loss of a classifier is <strong>cross-entropy</strong>: minus the logarithm (the natural
+one) of the probability the network gives the right class. Only that probability counts, and
+the less of it the network gives, the larger the loss:
+</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Probability of the right class</th><th>Loss, −log <var>p</var></th></tr></thead>
+<tbody>
+<tr><td>1</td><td>0</td></tr>
+<tr><td>0.9</td><td>0.105</td></tr>
+<tr><td>0.659</td><td>0.417</td></tr>
+<tr><td>1/3, a guess among three classes</td><td>1.099</td></tr>
+<tr><td>0.099</td><td>2.317</td></tr>
+<tr><td>0.01</td><td>4.605</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+With the scores above, the loss is 0.417 if class 0 is right, and 2.317 if class 2 is. A sure
+and right answer costs nearly nothing; a sure and wrong one costs a lot, without limit. The
+loss of a batch is the mean over its samples.
+</p>
+<p>
+Why not train on the share of right answers directly? Because it moves in jumps: a small
+change of the weights almost never changes which class has the highest score, so its slope is
+0 nearly everywhere, and gradient descent has nothing to follow. Cross-entropy changes with
+every score, smoothly: its slope in a class's score is that class's probability minus its
+target (1 for the right class, 0 for the others), which pushes the right score up and the
+others down, the most where the network is most wrong.
+</p>
+<h2 class="h6" id="targets">Targets: class numbers or one-hot</h2>
+<p>
+GradWeaver's classification losses take the scores and apply softmax themselves, which is why
+the last layer has no activation. (PyTorch's <code>CrossEntropyLoss</code> works the same
+way; Keras's losses do with <code>from_logits=True</code>.) Computed together from the scores,
+softmax and the logarithm cannot overflow, nor take the logarithm of 0. The targets come in
+one of two forms, with a loss for each:
+</p>
+<ul>
+<li>
+<code>SparseSoftmaxCrossEntropy</code> takes each sample's class as its number: an
+<code>int32</code> tensor of shape <code>[]</code>.
+</li>
+<li>
+<code>SoftmaxCrossEntropy</code> takes it one-hot: a <code>float32</code> tensor with one
+value per class, 1 for the right one and 0 for the others (or probabilities that add up to
+1, when a sample's class is not certain).
+</li>
+</ul>
+<pre><code class="language-js">// In the loader: the class 2 of three as a number, for SparseSoftmaxCrossEntropy,
+"y": new gw.data.Tensor(new Int32Array([2]), [])
+// or one-hot, for SoftmaxCrossEntropy:
+"y": new gw.data.Tensor(new Float32Array([0, 0, 1]), [3])</code></pre>
+<p>
+For the same classes they give the same loss. Class numbers take less memory, which matters
+when the classes are many, such as the tens of thousands of words a language model chooses
+from.
+</p>
+<h2 class="h6" id="accuracy">Accuracy</h2>
+<p>
+The loss is what training lowers; to people, the share of right answers says more. That share
+is the <strong>accuracy</strong>: the share of samples whose highest score is the right class.
+It is a <strong>metric</strong>: measured and reported, but not learned from. In GradWeaver a
+model takes a list of metrics, <code>SparseCategoricalAccuracy</code> for class numbers or
+<code>CategoricalAccuracy</code> for one-hot targets:
+</p>
+<pre><code class="language-js">const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [scores],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+    "metrics": [new gw.metrics.SparseCategoricalAccuracy()],
+    "optimizer": new gw.optimizers.SGD({ "learningRate": 0.1 })
+});</code></pre>
+<p>
+<code>fit()</code> then reports, for each epoch, the losses and metrics of the training data
+(<code>logs.losses.train</code>, <code>logs.metrics.train</code>: one number per loss and per
+metric, in the order given) and, with <code>validationData</code>, those of the validation data
+(<code>logs.losses.val</code>, <code>logs.metrics.val</code>). <code>evaluate()</code> measures
+a dataset with the weights as they are, and returns <code>{ losses, metrics }</code>.
+</p>
+<p>
+Accuracy hides how sure the network was, and it can flatter: if 95 of 100 emails are not spam,
+a model that always answers "not spam" is 95 % accurate, and useless. Look at the loss too, and
+at the errors class by class.
+</p>
+<h2 class="h6" id="program">The program</h2>
+<p>
+The program classifies points of the plane by which of three spiral arms they lie on. The arms
+wind around each other, so no straight line separates them: the network needs its hidden
+layers.
+</p>
+<figure class="figure">
+<svg viewBox="0 0 500 470" role="img" aria-label="300 points on three spiral arms that wind once around the centre, one style of mark for each class, and two new points, A and B, marked with rings">
+<line class="grid-line" x1="50.0" y1="10.0" x2="50.0" y2="430.0"/>
+<line class="grid-line" x1="40.0" y1="420.0" x2="460.0" y2="420.0"/>
+<line class="grid-line" x1="150.0" y1="10.0" x2="150.0" y2="430.0"/>
+<line class="grid-line" x1="40.0" y1="320.0" x2="460.0" y2="320.0"/>
+<line class="grid-line" x1="350.0" y1="10.0" x2="350.0" y2="430.0"/>
+<line class="grid-line" x1="40.0" y1="120.0" x2="460.0" y2="120.0"/>
+<line class="grid-line" x1="450.0" y1="10.0" x2="450.0" y2="430.0"/>
+<line class="grid-line" x1="40.0" y1="20.0" x2="460.0" y2="20.0"/>
+<line class="axis" x1="40.0" y1="220.0" x2="460.0" y2="220.0"/>
+<line class="axis" x1="250.0" y1="10.0" x2="250.0" y2="430.0"/>
+<circle class="dot" cx="144.1" cy="312.5" r="3"/>
+<circle class="dot" cx="449.7" cy="248.8" r="3"/>
+<circle class="dot" cx="159.4" cy="305.6" r="3"/>
+<circle class="dot" cx="437.7" cy="226.5" r="3"/>
+<circle class="dot" cx="280.7" cy="187.6" r="3"/>
+<circle class="dot" cx="280.6" cy="187.8" r="3"/>
+<circle class="dot" cx="184.6" cy="169.2" r="3"/>
+<circle class="dot" cx="258.3" cy="165.8" r="3"/>
+<circle class="dot" cx="154.0" cy="293.1" r="3"/>
+<circle class="dot" cx="272.1" cy="158.2" r="3"/>
+<circle class="dot" cx="248.8" cy="364.5" r="3"/>
+<circle class="dot" cx="159.7" cy="176.0" r="3"/>
+<circle class="dot" cx="262.3" cy="162.3" r="3"/>
+<circle class="dot" cx="211.1" cy="154.3" r="3"/>
+<circle class="dot" cx="288.1" cy="173.3" r="3"/>
+<circle class="dot" cx="278.0" cy="197.4" r="3"/>
+<circle class="dot" cx="167.8" cy="317.8" r="3"/>
+<circle class="dot" cx="444.4" cy="235.5" r="3"/>
+<circle class="dot" cx="230.0" cy="132.2" r="3"/>
+<circle class="dot" cx="413.3" cy="289.8" r="3"/>
+<circle class="dot" cx="345.7" cy="372.6" r="3"/>
+<circle class="dot" cx="296.3" cy="217.3" r="3"/>
+<circle class="dot" cx="375.9" cy="323.0" r="3"/>
+<circle class="dot" cx="199.7" cy="351.6" r="3"/>
+<circle class="dot" cx="411.5" cy="263.1" r="3"/>
+<circle class="dot" cx="275.8" cy="183.6" r="3"/>
+<circle class="dot" cx="168.1" cy="160.5" r="3"/>
+<circle class="dot" cx="139.7" cy="239.1" r="3"/>
+<circle class="dot" cx="317.4" cy="375.6" r="3"/>
+<circle class="dot" cx="273.0" cy="159.9" r="3"/>
+<circle class="dot" cx="220.3" cy="141.4" r="3"/>
+<circle class="dot" cx="132.4" cy="267.2" r="3"/>
+<circle class="dot" cx="270.2" cy="185.2" r="3"/>
+<circle class="dot" cx="192.3" cy="354.8" r="3"/>
+<circle class="dot" cx="139.5" cy="234.4" r="3"/>
+<circle class="dot" cx="283.6" cy="356.5" r="3"/>
+<circle class="dot" cx="436.2" cy="286.9" r="3"/>
+<circle class="dot" cx="260.1" cy="151.4" r="3"/>
+<circle class="dot" cx="216.9" cy="136.4" r="3"/>
+<circle class="dot" cx="279.9" cy="183.9" r="3"/>
+<circle class="dot" cx="302.8" cy="379.3" r="3"/>
+<circle class="dot" cx="276.8" cy="196.9" r="3"/>
+<circle class="dot" cx="131.0" cy="239.3" r="3"/>
+<circle class="dot" cx="231.8" cy="135.2" r="3"/>
+<circle class="dot" cx="167.0" cy="325.3" r="3"/>
+<circle class="dot" cx="176.2" cy="167.8" r="3"/>
+<circle class="dot" cx="256.1" cy="133.9" r="3"/>
+<circle class="dot" cx="274.7" cy="185.8" r="3"/>
+<circle class="dot" cx="293.4" cy="215.2" r="3"/>
+<circle class="dot" cx="242.2" cy="141.4" r="3"/>
+<circle class="dot" cx="233.5" cy="145.1" r="3"/>
+<circle class="dot" cx="167.1" cy="181.5" r="3"/>
+<circle class="dot" cx="253.1" cy="142.9" r="3"/>
+<circle class="dot" cx="279.7" cy="379.8" r="3"/>
+<circle class="dot" cx="165.7" cy="330.6" r="3"/>
+<circle class="dot" cx="210.0" cy="135.9" r="3"/>
+<circle class="dot" cx="166.3" cy="332.0" r="3"/>
+<circle class="dot" cx="133.9" cy="282.3" r="3"/>
+<circle class="dot" cx="139.3" cy="244.7" r="3"/>
+<circle class="dot" cx="272.5" cy="175.4" r="3"/>
+<circle class="dot" cx="289.5" cy="185.8" r="3"/>
+<circle class="dot" cx="160.2" cy="321.6" r="3"/>
+<circle class="dot" cx="396.1" cy="312.0" r="3"/>
+<circle class="dot" cx="282.2" cy="182.5" r="3"/>
+<circle class="dot" cx="133.7" cy="231.8" r="3"/>
+<circle class="dot" cx="231.6" cy="133.2" r="3"/>
+<circle class="dot" cx="420.0" cy="235.2" r="3"/>
+<circle class="dot" cx="283.3" cy="185.7" r="3"/>
+<circle class="dot" cx="134.0" cy="230.8" r="3"/>
+<circle class="dot" cx="277.7" cy="167.5" r="3"/>
+<circle class="dot" cx="156.5" cy="321.3" r="3"/>
+<circle class="dot" cx="282.7" cy="179.8" r="3"/>
+<circle class="dot" cx="284.9" cy="171.2" r="3"/>
+<circle class="dot" cx="269.9" cy="230.1" r="3"/>
+<circle class="dot" cx="178.3" cy="160.9" r="3"/>
+<circle class="dot" cx="301.6" cy="365.3" r="3"/>
+<circle class="dot" cx="412.7" cy="256.5" r="3"/>
+<circle class="dot" cx="390.7" cy="296.2" r="3"/>
+<circle class="dot" cx="139.2" cy="253.6" r="3"/>
+<circle class="dot" cx="274.4" cy="185.0" r="3"/>
+<circle class="dot" cx="171.4" cy="156.4" r="3"/>
+<circle class="dot" cx="143.4" cy="246.1" r="3"/>
+<circle class="dot" cx="148.5" cy="230.9" r="3"/>
+<circle class="dot" cx="181.4" cy="173.3" r="3"/>
+<circle class="dot" cx="378.6" cy="352.3" r="3"/>
+<circle class="dot" cx="280.1" cy="179.6" r="3"/>
+<circle class="dot" cx="314.6" cy="374.8" r="3"/>
+<circle class="dot" cx="409.1" cy="309.8" r="3"/>
+<circle class="dot" cx="150.1" cy="201.1" r="3"/>
+<circle class="dot" cx="256.8" cy="146.5" r="3"/>
+<circle class="dot" cx="155.5" cy="323.1" r="3"/>
+<circle class="dot" cx="135.0" cy="298.0" r="3"/>
+<circle class="dot" cx="418.4" cy="286.3" r="3"/>
+<circle class="dot" cx="135.7" cy="202.2" r="3"/>
+<circle class="dot" cx="160.1" cy="330.6" r="3"/>
+<circle class="dot" cx="148.0" cy="308.9" r="3"/>
+<circle class="dot" cx="423.3" cy="247.3" r="3"/>
+<circle class="dot" cx="382.0" cy="330.4" r="3"/>
+<circle class="dot" cx="174.8" cy="164.9" r="3"/>
+<circle class="dot" cx="294.6" cy="375.1" r="3"/>
+<circle class="dot-2" cx="383.0" cy="144.5" r="3"/>
+<circle class="dot-2" cx="206.3" cy="220.9" r="3"/>
+<circle class="dot-2" cx="208.6" cy="38.0" r="3"/>
+<circle class="dot-2" cx="246.5" cy="310.6" r="3"/>
+<circle class="dot-2" cx="384.7" cy="263.0" r="3"/>
+<circle class="dot-2" cx="241.8" cy="185.3" r="3"/>
+<circle class="dot-2" cx="183.0" cy="234.6" r="3"/>
+<circle class="dot-2" cx="218.2" cy="207.2" r="3"/>
+<circle class="dot-2" cx="212.4" cy="286.0" r="3"/>
+<circle class="dot-2" cx="249.8" cy="325.7" r="3"/>
+<circle class="dot-2" cx="390.6" cy="233.9" r="3"/>
+<circle class="dot-2" cx="272.9" cy="322.1" r="3"/>
+<circle class="dot-2" cx="249.8" cy="31.2" r="3"/>
+<circle class="dot-2" cx="161.9" cy="63.1" r="3"/>
+<circle class="dot-2" cx="383.8" cy="240.3" r="3"/>
+<circle class="dot-2" cx="255.6" cy="32.6" r="3"/>
+<circle class="dot-2" cx="220.8" cy="202.1" r="3"/>
+<circle class="dot-2" cx="231.7" cy="194.8" r="3"/>
+<circle class="dot-2" cx="352.6" cy="96.6" r="3"/>
+<circle class="dot-2" cx="259.1" cy="54.7" r="3"/>
+<circle class="dot-2" cx="341.5" cy="300.8" r="3"/>
+<circle class="dot-2" cx="203.6" cy="42.9" r="3"/>
+<circle class="dot-2" cx="280.6" cy="320.9" r="3"/>
+<circle class="dot-2" cx="191.3" cy="244.5" r="3"/>
+<circle class="dot-2" cx="337.4" cy="293.7" r="3"/>
+<circle class="dot-2" cx="177.6" cy="251.3" r="3"/>
+<circle class="dot-2" cx="193.2" cy="276.8" r="3"/>
+<circle class="dot-2" cx="345.5" cy="283.5" r="3"/>
+<circle class="dot-2" cx="201.3" cy="220.0" r="3"/>
+<circle class="dot-2" cx="188.5" cy="249.9" r="3"/>
+<circle class="dot-2" cx="192.8" cy="210.4" r="3"/>
+<circle class="dot-2" cx="174.8" cy="44.3" r="3"/>
+<circle class="dot-2" cx="314.0" cy="314.1" r="3"/>
+<circle class="dot-2" cx="219.9" cy="191.7" r="3"/>
+<circle class="dot-2" cx="291.3" cy="320.8" r="3"/>
+<circle class="dot-2" cx="216.4" cy="183.7" r="3"/>
+<circle class="dot-2" cx="248.5" cy="34.2" r="3"/>
+<circle class="dot-2" cx="285.7" cy="323.9" r="3"/>
+<circle class="dot-2" cx="223.8" cy="46.6" r="3"/>
+<circle class="dot-2" cx="338.0" cy="78.2" r="3"/>
+<circle class="dot-2" cx="387.8" cy="136.7" r="3"/>
+<circle class="dot-2" cx="178.2" cy="234.5" r="3"/>
+<circle class="dot-2" cx="375.2" cy="253.2" r="3"/>
+<circle class="dot-2" cx="268.4" cy="316.0" r="3"/>
+<circle class="dot-2" cx="379.1" cy="135.3" r="3"/>
+<circle class="dot-2" cx="294.1" cy="59.6" r="3"/>
+<circle class="dot-2" cx="294.5" cy="60.4" r="3"/>
+<circle class="dot-2" cx="229.6" cy="300.4" r="3"/>
+<circle class="dot-2" cx="310.0" cy="57.1" r="3"/>
+<circle class="dot-2" cx="256.3" cy="327.4" r="3"/>
+<circle class="dot-2" cx="191.4" cy="270.2" r="3"/>
+<circle class="dot-2" cx="223.3" cy="305.6" r="3"/>
+<circle class="dot-2" cx="216.0" cy="287.7" r="3"/>
+<circle class="dot-2" cx="162.7" cy="34.1" r="3"/>
+<circle class="dot-2" cx="183.9" cy="277.8" r="3"/>
+<circle class="dot-2" cx="382.8" cy="221.1" r="3"/>
+<circle class="dot-2" cx="227.7" cy="291.1" r="3"/>
+<circle class="dot-2" cx="369.2" cy="154.1" r="3"/>
+<circle class="dot-2" cx="185.6" cy="272.3" r="3"/>
+<circle class="dot-2" cx="207.9" cy="200.0" r="3"/>
+<circle class="dot-2" cx="241.6" cy="311.1" r="3"/>
+<circle class="dot-2" cx="174.7" cy="240.4" r="3"/>
+<circle class="dot-2" cx="352.2" cy="289.8" r="3"/>
+<circle class="dot-2" cx="233.1" cy="308.1" r="3"/>
+<circle class="dot-2" cx="368.5" cy="235.5" r="3"/>
+<circle class="dot-2" cx="213.4" cy="295.3" r="3"/>
+<circle class="dot-2" cx="281.7" cy="45.0" r="3"/>
+<circle class="dot-2" cx="292.9" cy="39.5" r="3"/>
+<circle class="dot-2" cx="336.4" cy="86.6" r="3"/>
+<circle class="dot-2" cx="200.4" cy="233.4" r="3"/>
+<circle class="dot-2" cx="214.7" cy="184.3" r="3"/>
+<circle class="dot-2" cx="383.8" cy="268.1" r="3"/>
+<circle class="dot-2" cx="383.1" cy="255.1" r="3"/>
+<circle class="dot-2" cx="174.7" cy="238.2" r="3"/>
+<circle class="dot-2" cx="226.9" cy="206.0" r="3"/>
+<circle class="dot-2" cx="217.6" cy="305.6" r="3"/>
+<circle class="dot-2" cx="399.6" cy="192.0" r="3"/>
+<circle class="dot-2" cx="227.6" cy="192.4" r="3"/>
+<circle class="dot-2" cx="366.6" cy="273.5" r="3"/>
+<circle class="dot-2" cx="339.8" cy="89.5" r="3"/>
+<circle class="dot-2" cx="268.4" cy="51.6" r="3"/>
+<circle class="dot-2" cx="220.4" cy="53.4" r="3"/>
+<circle class="dot-2" cx="356.6" cy="120.0" r="3"/>
+<circle class="dot-2" cx="209.4" cy="314.1" r="3"/>
+<circle class="dot-2" cx="187.3" cy="227.9" r="3"/>
+<circle class="dot-2" cx="212.1" cy="215.8" r="3"/>
+<circle class="dot-2" cx="219.9" cy="203.6" r="3"/>
+<circle class="dot-2" cx="197.7" cy="292.3" r="3"/>
+<circle class="dot-2" cx="214.8" cy="51.2" r="3"/>
+<circle class="dot-2" cx="364.5" cy="119.7" r="3"/>
+<circle class="dot-2" cx="265.6" cy="62.7" r="3"/>
+<circle class="dot-2" cx="215.3" cy="185.8" r="3"/>
+<circle class="dot-2" cx="379.5" cy="228.5" r="3"/>
+<circle class="dot-2" cx="266.1" cy="316.9" r="3"/>
+<circle class="dot-2" cx="295.2" cy="313.1" r="3"/>
+<circle class="dot-2" cx="374.8" cy="181.0" r="3"/>
+<circle class="dot-2" cx="249.9" cy="306.6" r="3"/>
+<circle class="dot-2" cx="380.1" cy="173.4" r="3"/>
+<circle class="dot-2" cx="399.7" cy="184.1" r="3"/>
+<circle class="dot-2" cx="169.2" cy="47.3" r="3"/>
+<rect class="node-accent" x="274.6" y="279.9" width="5" height="5"/>
+<rect class="node-accent" x="213.5" y="102.9" width="5" height="5"/>
+<rect class="node-accent" x="330.2" y="220.6" width="5" height="5"/>
+<rect class="node-accent" x="203.5" y="102.6" width="5" height="5"/>
+<rect class="node-accent" x="321.4" y="235.4" width="5" height="5"/>
+<rect class="node-accent" x="311.4" y="117.7" width="5" height="5"/>
+<rect class="node-accent" x="100.6" y="134.1" width="5" height="5"/>
+<rect class="node-accent" x="249.1" y="264.1" width="5" height="5"/>
+<rect class="node-accent" x="264.0" y="109.8" width="5" height="5"/>
+<rect class="node-accent" x="339.0" y="196.0" width="5" height="5"/>
+<rect class="node-accent" x="333.1" y="205.4" width="5" height="5"/>
+<rect class="node-accent" x="124.8" y="338.0" width="5" height="5"/>
+<rect class="node-accent" x="123.3" y="149.8" width="5" height="5"/>
+<rect class="node-accent" x="92.8" y="266.4" width="5" height="5"/>
+<rect class="node-accent" x="340.0" y="204.3" width="5" height="5"/>
+<rect class="node-accent" x="79.6" y="290.7" width="5" height="5"/>
+<rect class="node-accent" x="306.7" y="140.6" width="5" height="5"/>
+<rect class="node-accent" x="329.2" y="175.1" width="5" height="5"/>
+<rect class="node-accent" x="312.0" y="116.5" width="5" height="5"/>
+<rect class="node-accent" x="252.6" y="251.5" width="5" height="5"/>
+<rect class="node-accent" x="150.1" y="96.8" width="5" height="5"/>
+<rect class="node-accent" x="97.5" y="183.0" width="5" height="5"/>
+<rect class="node-accent" x="93.5" y="302.2" width="5" height="5"/>
+<rect class="node-accent" x="163.1" y="91.6" width="5" height="5"/>
+<rect class="node-accent" x="270.9" y="109.8" width="5" height="5"/>
+<rect class="node-accent" x="110.1" y="139.4" width="5" height="5"/>
+<rect class="node-accent" x="302.6" y="252.9" width="5" height="5"/>
+<rect class="node-accent" x="239.0" y="266.3" width="5" height="5"/>
+<rect class="node-accent" x="246.3" y="267.1" width="5" height="5"/>
+<rect class="node-accent" x="321.6" y="224.0" width="5" height="5"/>
+<rect class="node-accent" x="285.1" y="105.6" width="5" height="5"/>
+<rect class="node-accent" x="334.5" y="201.2" width="5" height="5"/>
+<rect class="node-accent" x="336.9" y="190.3" width="5" height="5"/>
+<rect class="node-accent" x="293.3" y="131.1" width="5" height="5"/>
+<rect class="node-accent" x="247.1" y="108.3" width="5" height="5"/>
+<rect class="node-accent" x="305.8" y="260.9" width="5" height="5"/>
+<rect class="node-accent" x="252.6" y="268.3" width="5" height="5"/>
+<rect class="node-accent" x="259.3" y="271.0" width="5" height="5"/>
+<rect class="node-accent" x="271.5" y="263.9" width="5" height="5"/>
+<rect class="node-accent" x="113.8" y="131.8" width="5" height="5"/>
+<rect class="node-accent" x="346.4" y="202.2" width="5" height="5"/>
+<rect class="node-accent" x="297.8" y="260.0" width="5" height="5"/>
+<rect class="node-accent" x="320.4" y="260.2" width="5" height="5"/>
+<rect class="node-accent" x="324.5" y="253.1" width="5" height="5"/>
+<rect class="node-accent" x="330.0" y="224.6" width="5" height="5"/>
+<rect class="node-accent" x="330.6" y="217.7" width="5" height="5"/>
+<rect class="node-accent" x="146.1" y="103.6" width="5" height="5"/>
+<rect class="node-accent" x="313.2" y="250.3" width="5" height="5"/>
+<rect class="node-accent" x="138.9" y="373.0" width="5" height="5"/>
+<rect class="node-accent" x="100.3" y="343.3" width="5" height="5"/>
+<rect class="node-accent" x="106.0" y="198.3" width="5" height="5"/>
+<rect class="node-accent" x="198.4" y="79.0" width="5" height="5"/>
+<rect class="node-accent" x="248.8" y="263.5" width="5" height="5"/>
+<rect class="node-accent" x="263.4" y="271.1" width="5" height="5"/>
+<rect class="node-accent" x="230.9" y="253.3" width="5" height="5"/>
+<rect class="node-accent" x="126.3" y="140.5" width="5" height="5"/>
+<rect class="node-accent" x="153.6" y="128.8" width="5" height="5"/>
+<rect class="node-accent" x="115.1" y="342.2" width="5" height="5"/>
+<rect class="node-accent" x="330.4" y="238.7" width="5" height="5"/>
+<rect class="node-accent" x="124.0" y="133.5" width="5" height="5"/>
+<rect class="node-accent" x="84.3" y="193.8" width="5" height="5"/>
+<rect class="node-accent" x="332.2" y="227.1" width="5" height="5"/>
+<rect class="node-accent" x="343.5" y="187.3" width="5" height="5"/>
+<rect class="node-accent" x="239.3" y="232.4" width="5" height="5"/>
+<rect class="node-accent" x="137.4" y="130.3" width="5" height="5"/>
+<rect class="node-accent" x="101.4" y="148.5" width="5" height="5"/>
+<rect class="node-accent" x="311.9" y="265.4" width="5" height="5"/>
+<rect class="node-accent" x="154.2" y="107.6" width="5" height="5"/>
+<rect class="node-accent" x="317.7" y="232.6" width="5" height="5"/>
+<rect class="node-accent" x="247.2" y="262.6" width="5" height="5"/>
+<rect class="node-accent" x="299.0" y="270.5" width="5" height="5"/>
+<rect class="node-accent" x="121.4" y="350.8" width="5" height="5"/>
+<rect class="node-accent" x="204.5" y="100.0" width="5" height="5"/>
+<rect class="node-accent" x="317.9" y="226.9" width="5" height="5"/>
+<rect class="node-accent" x="88.7" y="226.1" width="5" height="5"/>
+<rect class="node-accent" x="194.4" y="99.3" width="5" height="5"/>
+<rect class="node-accent" x="144.2" y="368.1" width="5" height="5"/>
+<rect class="node-accent" x="86.2" y="257.9" width="5" height="5"/>
+<rect class="node-accent" x="201.9" y="83.3" width="5" height="5"/>
+<rect class="node-accent" x="104.5" y="298.8" width="5" height="5"/>
+<rect class="node-accent" x="317.0" y="162.6" width="5" height="5"/>
+<rect class="node-accent" x="71.4" y="246.7" width="5" height="5"/>
+<rect class="node-accent" x="236.5" y="82.5" width="5" height="5"/>
+<rect class="node-accent" x="121.9" y="147.8" width="5" height="5"/>
+<rect class="node-accent" x="334.0" y="247.3" width="5" height="5"/>
+<rect class="node-accent" x="172.1" y="90.8" width="5" height="5"/>
+<rect class="node-accent" x="145.5" y="105.8" width="5" height="5"/>
+<rect class="node-accent" x="279.0" y="106.9" width="5" height="5"/>
+<rect class="node-accent" x="313.1" y="235.7" width="5" height="5"/>
+<rect class="node-accent" x="208.8" y="107.4" width="5" height="5"/>
+<rect class="node-accent" x="97.7" y="295.0" width="5" height="5"/>
+<rect class="node-accent" x="224.7" y="102.2" width="5" height="5"/>
+<rect class="node-accent" x="315.7" y="235.4" width="5" height="5"/>
+<rect class="node-accent" x="238.7" y="96.9" width="5" height="5"/>
+<rect class="node-accent" x="188.2" y="105.5" width="5" height="5"/>
+<rect class="node-accent" x="88.4" y="293.4" width="5" height="5"/>
+<rect class="node-accent" x="127.9" y="349.9" width="5" height="5"/>
+<rect class="node-accent" x="282.2" y="123.0" width="5" height="5"/>
+<rect class="node-accent" x="333.6" y="200.3" width="5" height="5"/>
+<rect class="node-accent" x="295.1" y="99.2" width="5" height="5"/>
+<circle class="line-3" cx="140.0" cy="220.0" r="8"/>
+<circle class="line-3" cx="360.0" cy="220.0" r="8"/>
+<text x="128.0" y="208.0" text-anchor="end">A</text>
+<text x="372.0" y="208.0">B</text>
+<text class="label" x="50.0" y="234.0" text-anchor="middle">-1</text>
+<text class="label" x="245.0" y="424.0" text-anchor="end">-1</text>
+<text class="label" x="450.0" y="234.0" text-anchor="middle">1</text>
+<text class="label" x="245.0" y="24.0" text-anchor="end">1</text>
+<circle class="dot" cx="140.0" cy="456.0" r="3"/>
+<text class="label" x="150.0" y="460.0">class 0</text>
+<circle class="dot-2" cx="230.0" cy="456.0" r="3"/>
+<text class="label" x="240.0" y="460.0">class 1</text>
+<text class="label" x="330.0" y="460.0">class 2</text>
+<rect class="node-accent" x="317.5" y="453.5" width="5" height="5"/>
+</svg>
+<figcaption>The 300 points of the program, one mark per class. The rings are the new points the program asks about at the end: A at (−0.55, 0), B at (0.55, 0).</figcaption>
+</figure>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed, as in the lessons before.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+// 1. The data: 300 points on three arms that wind once around the centre, 100 on each. A
+//    point's class is the number of its arm: 0, 1 or 2.
+const random = randomFrom(1);
+const points = [];
+for (let arm = 0; arm &lt; 3; arm++) {
+    for (let i = 0; i &lt; 100; i++) {
+        const t = random();
+        const angle = (arm / 3 + t) * 2 * Math.PI;
+        const radius = 0.15 + 0.8 * t;
+        const x = radius * Math.cos(angle) + (random() - 0.5) * 0.15;
+        const y = radius * Math.sin(angle) + (random() - 0.5) * 0.15;
+        points.push([x, y, arm]);
+    }
+}
+
+// 2. A sample: the point's two coordinates, and its class as a number (int32, shape []).
+//    A fifth of the points are held back to measure the network on.
+const training = new gw.data.Dataset(async ([x, y, arm]) =&gt; ({
+    "x": new gw.data.Tensor(new Float32Array([x, y]), [2]),
+    "y": new gw.data.Tensor(new Int32Array([arm]), [])
+}), { "batch": 10, "shuffle": true, "seed": 1 });
+training.add(...points);
+const validation = training.split(0.2);
+
+// 3. The network: two hidden layers, then one score per class, with no activation.
+const input = new gw.layers.Input({ "shape": [2] });
+const first = new gw.layers.Dense({ "units": 32, "activation": "relu" }).connect(input);
+const second = new gw.layers.Dense({ "units": 32, "activation": "relu" }).connect(first);
+const scores = new gw.layers.Dense({ "units": 3 }).connect(second);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [scores],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+    "metrics": [new gw.metrics.SparseCategoricalAccuracy()],
+    "optimizer": new gw.optimizers.SGD({ "learningRate": 0.1 })
+});
+
+// 4. Train, printing the accuracy on the training points and on the points held back.
+await model.fit(training, {
+    "epochs": 100,
+    "validationData": validation,
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            if ((epoch + 1) % 25 === 0) {
+                console.log(`epoch ${epoch + 1}: loss ${logs.losses.train[0].toFixed(3)}, accuracy ${logs.metrics.train[0].toFixed(3)}, validation accuracy ${logs.metrics.val[0].toFixed(3)}`);
+            }
+        }
+    }
+});
+const { losses, metrics } = await model.evaluate(validation);
+console.log(`validation: loss ${losses[0].toFixed(3)}, accuracy ${metrics[0].toFixed(3)} of ${validation.size} points`);
+
+// 5. Two new points: their scores, and the probabilities softmax makes of them (e to the power
+//    of each score, divided by the sum of the three).
+const newPoints = [[-0.55, 0], [0.55, 0]];
+using batch = new gw.data.Tensor(new Float32Array(newPoints.flat()), [newPoints.length, 2]);
+using answers = await model.predict(batch);
+const values = await answers.data();
+newPoints.forEach(([x, y], row) =&gt; {
+    const rowScores = Array.from(values.subarray(row * 3, row * 3 + 3));
+    const exps = rowScores.map((score) =&gt; Math.exp(score));
+    const sum = exps.reduce((total, value) =&gt; total + value, 0);
+    const probabilities = exps.map((value) =&gt; value / sum);
+    console.log(`(${x}, ${y}): scores ${rowScores.map((score) =&gt; score.toFixed(2)).join(", ")}`);
+    console.log(`    probabilities ${probabilities.map((p) =&gt; p.toFixed(3)).join(", ")}`);
+});
+await model.dispose();</code></pre>
+<pre class="output"><code>epoch 25: loss 0.394, accuracy 0.875, validation accuracy 0.883
+epoch 50: loss 0.092, accuracy 0.988, validation accuracy 0.983
+epoch 75: loss 0.038, accuracy 0.996, validation accuracy 0.967
+epoch 100: loss 0.022, accuracy 1.000, validation accuracy 0.967
+validation: loss 0.104, accuracy 0.967 of 60 points
+(-0.55, 0): scores 2.91, -1.87, -1.11
+    probabilities 0.974, 0.008, 0.017
+(0.55, 0): scores -1.62, 1.24, 1.32
+    probabilities 0.027, 0.468, 0.505</code></pre>
+<ol>
+<li>
+<strong>The data.</strong> Each arm gets 100 points, from near the centre outwards, each
+moved a little at random. A point's class is its arm's number. A fifth of them, 60, are
+moved into the validation set, which the network does not learn from.
+</li>
+<li>
+<strong>The network.</strong> Two hidden layers of 32 ReLU units, and an output layer of
+3 units without an activation: one score per class. The loss is cross-entropy on class
+numbers, and the metric is the accuracy.
+</li>
+<li>
+<strong>Training.</strong> After 100 epochs the network classifies all its training points
+right (accuracy 1.000), and 58 of the 60 validation points (0.967). Its loss on the
+validation points, 0.104, is higher than on the training points, 0.022: it is surer of the
+points it learned from. The lesson on
+<a class="link" href="#/learn/generalization">overfitting and generalization</a> is about
+that gap.
+</li>
+<li>
+<strong>New points.</strong> The point (−0.55, 0), A in the figure, lies on arm 0: the network gives class 0 a
+probability of 0.974. The point (0.55, 0), B, lies between arm 2 and arm 1, and the network is
+unsure, and says so: 0.505 for class 2, 0.468 for class 1. Its answer, the highest score,
+would be class 2, but the probabilities show how little that answer is worth here.
+</li>
+</ol>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>Give the targets one-hot, <code>new gw.data.Tensor(new Float32Array([0, 1, 2].map((c) =&gt; (c === arm ? 1 : 0))), [3])</code>, with <code>SoftmaxCrossEntropy</code> and <code>CategoricalAccuracy</code>: the program prints exactly the same.</li>
+<li>Connect the output layer to <code>input</code> instead of <code>second</code>, with no hidden layer: the network can only divide the plane with straight lines, and its validation accuracy is 0.317, no better than guessing one class in three. Its loss stays near 1.1, the loss of a guess (1.099).</li>
+<li>Connect it to <code>first</code>, one hidden layer: a validation accuracy of 0.867.</li>
+</ul>
+</div>
+<h2 class="h6" id="two-classes">Two classes</h2>
+<p>
+A yes-or-no question, such as spam or not, can be treated as two classes with two scores. It
+usually gets one output instead: a single score, which the <strong>sigmoid</strong> function,
+1 / (1 + e<sup>−<var>s</var></sup>), turns into the probability of yes: a score of 2 gives
+0.881, 0 gives 0.5, and −1 gives 0.269. The probability of no is 1 minus that.
+</p>
+<p>
+In GradWeaver, <code>BinaryCrossEntropy</code> is the loss for that: it applies the sigmoid
+itself, so the output again has no activation, and its targets are 1 for yes and 0 for no.
+<code>BinaryAccuracy</code> counts a score above 0, a probability above 0.5, as yes:
+</p>
+<pre><code class="language-js">const score = new gw.layers.Dense({ "units": 1 }).connect(hidden);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [score],
+    "losses": [new gw.losses.BinaryCrossEntropy()],
+    "metrics": [new gw.metrics.BinaryAccuracy()],
+    "optimizer": new gw.optimizers.SGD({ "learningRate": 0.1 })
+});
+// A sample's target: [1] for yes, [0] for no.
+"y": new gw.data.Tensor(new Float32Array([1]), [1])</code></pre>
+<p>
+The same pair handles several yes-or-no questions at once, such as which of 20 tags fit a
+photo: an output of 20 units, one score per tag, each its own question. Softmax would make
+the tags compete for one probability, as if only one could fit.
+</p>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>A classifier gives one score (logit) per class; its answer is the class with the highest score.</li>
+<li>Softmax turns scores into probabilities: <var>e</var> to the power of each, divided by their sum.</li>
+<li>Cross-entropy, −log of the probability of the right class, is the loss: near 0 for a sure right answer, large for a sure wrong one.</li>
+<li>Targets are class numbers (<code>SparseSoftmaxCrossEntropy</code>) or one-hot (<code>SoftmaxCrossEntropy</code>); the losses apply softmax themselves.</li>
+<li>Accuracy, the share of right answers, is a metric: reported, not trained on.</li>
+<li>Yes or no: one score, the sigmoid, and <code>BinaryCrossEntropy</code>.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/generalization">Overfitting and generalization</a>, about
+the gap between training and validation. The <a class="link" href="#/docs/losses/classification">Losses</a>
+and <a class="link" href="#/docs/metrics/accuracy">Metrics</a> pages list every loss and metric
+for classes, and the <a class="link" href="#/demos/digits">handwritten digits</a> demo runs a
+classifier of ten classes in this page.
+</p>

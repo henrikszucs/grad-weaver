@@ -1,0 +1,43 @@
+<h1 class="h4">Core, shapes and merging</h1>
+<p class="lead">
+Inputs, fully connected layers, layers that change the shape of each sample, and layers that join the outputs of others. Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/layers/labels">the labels</a>).
+</p>
+<h2 class="h6" id="inputs">Inputs and shapes</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Input</code></td><td>Where data enters the model. Its shape is one sample's, without the batch. Options: <code>shape</code> (required), <code>dtype</code> (the number type, "float32" by default).</td></tr>
+<tr><td><code>Flatten</code></td><td>Turns each sample into one row of numbers: <code>[batch, 7, 7, 32]</code> becomes <code>[batch, 1568]</code>.</td></tr>
+<tr><td><code>Reshape</code></td><td>Gives each sample a new shape with the same number of values: <code>[batch, 784]</code> becomes <code>[batch, 28, 28, 1]</code> (the <a class="link" href="#/docs/ops/values/shapes">reshape</a> op). Options: <code>targetShape</code> (the new shape without the batch, required; one of its numbers may be -1, worked out from the others).</td></tr>
+<tr><td><code>Permute</code></td><td>Puts the axes of each sample in another order, such as steps and features swapped (the <a class="link" href="#/docs/ops/values/shapes">transpose</a> op). Options: <code>dims</code> (the new order of the axes, counting the batch as 0, so <code>[2, 1]</code> swaps the two axes after it; required).</td></tr>
+<tr><td><code>RepeatVector</code></td><td>Repeats each sample's vector: <code>[batch, features]</code> becomes <code>[batch, n, features]</code>. Options: <code>n</code> (how many times, required).</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="dense">Fully connected</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Dense</code></td><td>Each output is a weighted sum of all the inputs, with learned weights: <code>activation(x · kernel + bias)</code> (the <a class="link" href="#/docs/ops/products/matrix-products">dense</a> op). Each step of a sequence gets the same weights. Options: <code>units</code> (how many outputs, required), <code>activation</code>, <code>useBias</code>.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="merging">Merging</h2>
+<p>These take two or more inputs, connected in order: <code>new gw.layers.Multiply().connect(a, b)</code>. Inputs of different shapes broadcast against each other, as the ops do.</p>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Add</code></td><td>Adds two or more inputs, value by value (the <a class="link" href="#/docs/ops/arithmetic/basic">add</a> op), as in a residual connection: <code>x + layer(x)</code>.</td></tr>
+<tr><td><code>Subtract</code></td><td>The first input minus the second, value by value (the <a class="link" href="#/docs/ops/arithmetic/basic">sub</a> op). It takes exactly two.</td></tr>
+<tr><td><code>Multiply</code></td><td>Multiplies two or more inputs, value by value (the <a class="link" href="#/docs/ops/arithmetic/basic">mul</a> op), as a gate does: a value times a number from 0 to 1.</td></tr>
+<tr><td><code>Average</code></td><td>The mean of two or more inputs, value by value.</td></tr>
+<tr><td><code>Maximum</code></td><td>The largest of two or more inputs, value by value (the <a class="link" href="#/docs/ops/arithmetic/choices">maximum</a> op).</td></tr>
+<tr><td><code>Minimum</code></td><td>The smallest of two or more inputs, value by value (the <a class="link" href="#/docs/ops/arithmetic/choices">minimum</a> op).</td></tr>
+<tr><td><code>Dot</code></td><td>For each sample, the dot product of two inputs along an axis: the sum of their values multiplied pairwise (the <a class="link" href="#/docs/ops/products/matrix-products">matmul</a> op). With <code>normalize</code> it is the cosine of the angle between them: how alike they are. Options: <code>axes</code> (required: one axis for both inputs, or one for each, counting the batch as 0), <code>normalize</code>.</td></tr>
+<tr><td><code>Concatenate</code></td><td>Joins two or more inputs side by side along an axis (the <a class="link" href="#/docs/ops/values/shapes">concat</a> op). Options: <code>axis</code> (the last by default).</td></tr>
+</tbody>
+</table>
+</div>

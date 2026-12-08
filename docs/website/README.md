@@ -1,6 +1,6 @@
 # The GradWeaver website
 
-The project's website: an introduction (`#/`), lessons in machine learning (`#/learn`), the documentation (`#/docs/...`), demos of small networks that run in the page (`#/demos`), a page for interactive tools (`#/tools`) and the news (`#/news`). It is a static progressive web app: a page that never loads again while one moves around it, which works offline and installs as an app. Plain HTML, CSS and JavaScript modules, styled with [beercss](https://www.beercss.com) (Material Design 3); nothing is built here, but the library the demos load, `lib/gradweaver.mjs`, is written by the repository's build (`npm run build`).
+The project's website: an introduction (`#/`), lessons in machine learning (`#/learn`), the documentation (`#/docs/...`), demos of small networks that run in the page (`#/demos`), a page for interactive tools (`#/tools`) and the news (`#/news`). It is a static progressive web app: a page that never loads again while one moves around it, which works offline and installs as an app. Plain HTML, CSS and JavaScript modules, styled with [beercss](https://www.beercss.com) (Material Design 3), which run as they are from this folder. The repository's build (`npm run build`) writes the library the demos load, `lib/gradweaver.mjs`, and a smaller copy of the whole site for deploying, `dist/website/` (see [The build](#the-build)).
 
 ## Trying it
 
@@ -8,6 +8,7 @@ The project's website: an introduction (`#/`), lessons in machine learning (`#/l
 npm run website               # https://localhost:8443/, with a self-signed certificate
 npm run website -- --trust    # once: this machine's browsers trust that certificate
 npm run website -- --http     # http://localhost:8080/
+npm run website -- --root dist/website   # the build (npm run build first)
 ```
 
 `src/serve.js` serves this folder as a static host would. It makes a self-signed certificate the first time (named "GradWeaver test server", for `localhost`, `127.0.0.1` and `::1` only, and no certificate authority) and keeps it in `node_modules/.cache/gradweaver-website/`. A browser that does not trust it warns before it shows the site, and registers no service worker (Chromium refuses even after "proceed"), so the offline app does not work.
@@ -18,9 +19,21 @@ The other ways to a secure context are `--http` (`http://localhost` is one too) 
 
 Every response says `Cache-Control: no-cache`, and the service worker asks the network first for the site's own files, so an edited file shows on the next load.
 
+## The build
+
+`npm run build` writes `dist/website/` (`src/build/website.js`), the site as a static host serves it, smaller:
+
+- The site's modules: `js/app.js` and what it imports, bundled by Rollup into `js/app.js` and a chunk for each module loaded on demand (the demos), minified by UglifyJS: about 45 KB instead of 105 KB.
+- The stylesheets: one, `css/style.css`, in the order `index.html` links them, without comments and spaces; `index.html` links it in their place. A new stylesheet must be linked in `index.html`, or the build fails.
+- `index.html` and the pages, without comments and indentation, but in `<pre>`, `<textarea>`, `<script>` and `<style>`, whose text stays as written: a page looks the same to the pixel. `index.html`'s own script is minified; the manifest is compact JSON.
+- The service worker, with `PRECACHE` listing the build's files.
+- Copied: `icons/`, `demos/`, the library, and of `vendor/` what the site loads (`PRECACHE`'s files, what beercss's stylesheet names) and the licenses. Left out: the READMEs and the vendored packages' other files.
+
+`dist/` is committed, and CI compares it with a rebuild: build after every change here, and commit `dist/website/` with it. `tests/website-build.test.js` checks the build and opens it in Chromium, Firefox and WebKit.
+
 ## Deploying
 
-Copy this folder to any static host, at any path (GitHub Pages, a CDN, a bucket): every address in it is relative, and pages are named in the address's hash (`#/docs/models`), so the host needs no rewrite rules. It has to be served over HTTPS for the service worker.
+Copy `dist/website/` (or this folder) to any static host, at any path (GitHub Pages, a CDN, a bucket): every address in it is relative, and pages are named in the address's hash (`#/docs/models`), so the host needs no rewrite rules. It has to be served over HTTPS for the service worker.
 
 ## How it is built
 

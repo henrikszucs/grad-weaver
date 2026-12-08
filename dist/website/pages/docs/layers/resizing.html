@@ -1,0 +1,34 @@
+<h1 class="h4">Resizing, cropping and padding</h1>
+<p class="lead">
+Layers that change the size of images, sequences and volumes: scaling them down or up, moving pixels into channels and back, and cutting or adding borders. Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/layers/labels">the labels</a>).
+</p>
+<h2 class="h6" id="scaling">Scaling</h2>
+<p>
+One layer scales both ways, down (downsampling) and up (upsampling), so it takes the place of Keras's Resizing and UpSampling1D, UpSampling2D and UpSampling3D. Each new pixel is a weighted mix of the pixels near its place, as a filter says: "nearest" copies the closest one, "linear" (bilinear) and "cubic" (bicubic) blend them smoothly, "lanczos3" and "lanczos5" keep edges sharp, and "area" averages what each new pixel covers. The numbers are TensorFlow's <code>tf.image.resize</code>'s, which Keras's Resizing gives too.
+</p>
+<pre><code class="language-js">// Images of any size to 224 × 224, then each block of 2 × 2 pixels as one pixel of 4 × 3 channels.
+const input = new gw.layers.Input({ "shape": [480, 640, 3] });
+const resized = new gw.layers.Resize({ "size": [224, 224], "method": "bicubic" }).connect(input);
+const blocks = new gw.layers.SpaceToDepth({ "blockSize": 2 }).connect(resized);   // [batch, 112, 112, 12]
+// UpSampling2D({ size: 2 }) of Keras: nearest, by a whole factor.
+const doubled = new gw.layers.Resize({ "scale": 2, "method": "nearest" }).connect(blocks);</code></pre>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Resize</code></td><td>Scales each sequence, image or volume to a <code>size</code> (one number, or one per axis), or by a <code>scale</code> (2 doubles it, 0.5 halves it; the size rounds down), with a filter (<code>method</code>: "nearest", "linear" by default, "cubic", "lanczos3", "lanczos5" or "area"; "bilinear" and "bicubic" are accepted). When it shrinks, it is antialiased (<code>antialias</code>, true by default): every input pixel counts, so that thin lines do not break up. Integers and bools give float32, but with "nearest", which keeps any dtype.</td></tr>
+<tr><td><code>SpaceToDepth</code></td><td>Shrinks an image without losing any value: each block of <code>blockSize</code> × <code>blockSize</code> pixels becomes one pixel with that many times the channels, in TensorFlow's order (PyTorch's PixelUnshuffle orders the channels the other way).</td></tr>
+<tr><td><code>DepthToSpace</code></td><td>The reverse: channels become blocks of pixels, which makes an image larger, as super-resolution models do (PyTorch calls it pixel shuffle).</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="borders">Cropping and padding</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Cropping1D</code>, <code>Cropping2D</code>, <code>Cropping3D</code></td><td>Cuts away the edges of a sequence, an image or a volume: <code>cropping</code> is one number for every side, one per axis, or [before, after] per axis (default 1, and 0 for Cropping2D, as in Keras).</td></tr>
+<tr><td><code>ZeroPadding1D</code>, <code>ZeroPadding2D</code>, <code>ZeroPadding3D</code></td><td>Adds a border of zeros around a sequence, an image or a volume: <code>padding</code> as Cropping's <code>cropping</code>, default 1. For other borders (mirrored, repeated, circular), the op <code>pad</code>.</td></tr>
+</tbody>
+</table>
+</div>

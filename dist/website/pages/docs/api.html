@@ -1,0 +1,101 @@
+<h1 class="h4">API overview</h1>
+<p class="lead">
+All of GradWeaver is one object, <code>gw</code>, of namespaces such as
+<code>gw.layers</code>. The full specification, with every option, is in
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/src/index.d.ts">src/index.d.ts</a>
+and <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/src/types">src/types/</a>.
+</p>
+<h2 class="h6" id="conventions">Conventions</h2>
+<ul>
+<li>Create every class with <code>new</code>, and pass one options object. A built-in class refuses an option it does not have (a typo, say) with a <code>TypeError</code>.</li>
+<li>Anything that touches a device returns a Promise: <code>await</code> it.</li>
+<li>Options have defaults wherever a sensible one exists.</li>
+<li>Tensors (arrays of numbers with a shape) and models hold device memory. Free them with <code>dispose()</code> or <code>using</code>.</li>
+<li>Images are channels last: [batch, height, width, channels]. A layer's <code>axis</code> counts the batch dimension as 0.</li>
+<li>Random numbers come from seeds, so a run can be repeated.</li>
+</ul>
+<h2 class="h6" id="namespaces">Namespaces</h2>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Namespace</th><th>What it holds</th></tr></thead>
+<tbody>
+<tr><td><code>gw.model</code></td><td><code>create()</code>, <code>load()</code>, and the <code>Model</code>: <code>fit</code> (train), <code>evaluate</code>, <code>predict</code>, <code>export</code> (save), <code>loadWeights</code>, <code>plan</code>, <code>diagnostics</code>, <code>dispose</code></td></tr>
+<tr><td><code>gw.layers</code></td><td>The built-in layers, and the <code>Layer</code> base class for your own</td></tr>
+<tr><td><code>gw.losses</code>, <code>gw.metrics</code></td><td>The built-in ones, and the <code>Loss</code> and <code>Metric</code> base classes for your own</td></tr>
+<tr><td><code>gw.optimizers</code></td><td><code>SGD</code>, <code>RMSprop</code>, <code>Adagrad</code>, <code>Adadelta</code>, <code>Adam</code>, <code>AdamW</code>, <code>Adamax</code>, <code>Nadam</code> and <code>Lion</code>, the <code>Optimizer</code> base class, and the learning-rate schedules (<code>gw.optimizers.schedules</code>)</td></tr>
+<tr><td><code>gw.initializers</code></td><td>Starting values for weights, and the <code>Initializer</code> base class</td></tr>
+<tr><td><code>gw.activations</code></td><td><code>define(name, fn)</code> for your own; the built-in ones go by name</td></tr>
+<tr><td><code>gw.data</code></td><td><code>Tensor</code>, and <code>Dataset</code>: your samples, in batches</td></tr>
+<tr><td><code>gw.backend</code></td><td>Where the math runs: resources (<code>addResource</code>, <code>removeResource</code>, <code>listResources</code>, <code>listDevices</code>, <code>isAvailable</code>), <code>registerKernel</code>, and another instance's devices (<code>Channel</code>, <code>createChannel</code>, <code>offerResources</code>)</td></tr>
+<tr><td><code>gw.ops</code></td><td>The op builder, whose ops (math steps) make up layers, losses, metrics and activations; <code>define()</code> for ops of your own; <code>BATCH</code>, the batch dimension</td></tr>
+<tr><td><code>gw.compiler</code></td><td><code>registerRewrite()</code>: rules that make models faster, for plugins</td></tr>
+<tr><td><code>gw.precision</code></td><td><code>planOf()</code>, <code>suggest()</code> and <code>apply()</code>: narrower dtypes (number types) for weights, for smaller files</td></tr>
+<tr><td><code>gw.dtypes</code></td><td>Dtypes of any width: <code>Integer</code>, <code>Float</code> and <code>Codebook</code> describe one (<code>"int5"</code>, <code>"float6_e3m2"</code>); <code>list()</code> names those in use</td></tr>
+<tr><td><code>gw.errors</code></td><td><code>CompileError</code>, <code>OutOfMemoryError</code>, <code>ResourceLostError</code></td></tr>
+<tr><td><code>gw.memory()</code>, <code>gw.version</code></td><td>The live tensors and the bytes in use per resource; the library's version</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="layers">Layers</h2>
+<p>Each in full, with its options and backends: <a class="link" href="#/docs/layers">Layers</a>.</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Input</code></td><td>A model input, of a <code>shape</code> (and <code>dtype</code>)</td></tr>
+<tr><td><code>Dense</code></td><td>A fully connected layer on the last axis: <code>units</code>, <code>activation</code></td></tr>
+<tr><td><code>Conv2D</code>, <code>Conv1D</code>, <code>Conv3D</code></td><td>A convolution: small filters slide over an image, along a sequence, or through a volume (the frames of a video). <code>filters</code>, <code>kernelSize</code>, <code>strides</code>, <code>padding</code> (<code>"valid"</code> or <code>"same"</code>; Conv1D also <code>"causal"</code>), <code>dilationRate</code>, <code>groups</code></td></tr>
+<tr><td><code>Conv1DTranspose</code>, <code>Conv2DTranspose</code>, <code>Conv3DTranspose</code></td><td>A transposed convolution, which makes a sequence, an image or a volume larger: <code>filters</code>, <code>kernelSize</code>, <code>strides</code>, <code>padding</code>, <code>outputPadding</code>, <code>dilationRate</code></td></tr>
+<tr><td><code>DepthwiseConv1D</code>, <code>DepthwiseConv2D</code>, <code>SeparableConv1D</code>, <code>SeparableConv2D</code></td><td>A convolution of each channel on its own (<code>depthMultiplier</code> filters each), and one followed by a 1 × 1 convolution to <code>filters</code> channels</td></tr>
+<tr><td><code>MaxPooling1D</code>, <code>2D</code>, <code>3D</code>, <code>AveragePooling1D</code>, <code>2D</code>, <code>3D</code></td><td>The largest value, or the mean, of each window of a sequence, an image or a volume: <code>poolSize</code>, <code>strides</code> (by default the window), <code>padding</code> (<code>"valid"</code> or <code>"same"</code>)</td></tr>
+<tr><td><code>GlobalMaxPooling1D</code>, <code>2D</code>, <code>3D</code>, <code>GlobalAveragePooling1D</code>, <code>2D</code>, <code>3D</code></td><td>One value per channel over the whole input; <code>keepDims</code></td></tr>
+<tr><td><code>Resize</code></td><td>Scales a sequence, an image or a volume down or up, to a <code>size</code> or by a <code>scale</code>, with a filter (<code>method</code>: "nearest", "linear", "cubic", "lanczos3", "lanczos5", "area") and <code>antialias</code>; Keras's Resizing and UpSampling1D to 3D</td></tr>
+<tr><td><code>SpaceToDepth</code>, <code>DepthToSpace</code></td><td>Blocks of <code>blockSize</code> × <code>blockSize</code> pixels as the channels of one pixel, and back</td></tr>
+<tr><td><code>Cropping1D</code>, <code>2D</code>, <code>3D</code>, <code>ZeroPadding1D</code>, <code>2D</code>, <code>3D</code></td><td>Cuts the edges away (<code>cropping</code>), or adds a border of zeros (<code>padding</code>)</td></tr>
+<tr><td><code>Flatten</code></td><td>Each sample as one flat row of numbers</td></tr>
+<tr><td><code>Reshape</code>, <code>Permute</code>, <code>RepeatVector</code></td><td>Each sample in a new shape (<code>targetShape</code>), its axes in another order (<code>dims</code>), or its vector repeated <code>n</code> times</td></tr>
+<tr><td><code>Activation</code>, <code>ReLU</code>, <code>LeakyReLU</code>, <code>PReLU</code>, <code>ELU</code>, <code>Softmax</code></td><td>An activation as a layer of its own; PReLU learns its slopes</td></tr>
+<tr><td><code>Dropout</code></td><td>Sets a share (<code>rate</code>) of values to zero while training, from a <code>seed</code></td></tr>
+<tr><td><code>SpatialDropout1D</code>, <code>2D</code>, <code>3D</code>, <code>GaussianNoise</code>, <code>GaussianDropout</code>, <code>AlphaDropout</code></td><td>Dropout of whole channels, and random noise, while training</td></tr>
+<tr><td><code>BatchNormalization</code>, <code>LayerNormalization</code></td><td>Normalize values: over the batch, or over each sample's features</td></tr>
+<tr><td><code>GroupNormalization</code>, <code>RMSNormalization</code>, <code>UnitNormalization</code></td><td>Normalize groups of channels, divide by the root mean square, or make each vector's length 1</td></tr>
+<tr><td><code>Embedding</code></td><td>Integer indices (word numbers, say) to trained vectors: <code>inputDim</code>, <code>outputDim</code></td></tr>
+<tr><td><code>PositionEmbedding</code></td><td>Adds a trained vector to each position of a sequence</td></tr>
+<tr><td><code>MultiHeadAttention</code></td><td>Attention as in Keras: <code>heads</code>, <code>keyDim</code>, <code>causal</code>, <code>dropout</code>, a padding <code>mask</code></td></tr>
+<tr><td><code>GroupQueryAttention</code></td><td>MultiHeadAttention whose query heads share key and value heads: <code>headDim</code>, <code>queryHeads</code>, <code>keyValueHeads</code></td></tr>
+<tr><td><code>Attention</code>, <code>AdditiveAttention</code></td><td>Attention with one head and no projections: the dot product (or <code>scoreMode: "concat"</code>), or Bahdanau's additive score</td></tr>
+<tr><td><code>PaddingMask</code></td><td>Marks where a sequence is not padding, for the mask of attention and of the recurrent layers</td></tr>
+<tr><td><code>SimpleRNN</code>, <code>LSTM</code>, <code>GRU</code></td><td>Read a sequence step by step and keep a state: <code>units</code>, <code>returnSequences</code>, <code>returnState</code>, <code>goBackwards</code>, a padding <code>mask</code></td></tr>
+<tr><td><code>Bidirectional</code></td><td>A recurrent <code>layer</code> forwards and a copy backwards, their outputs joined (<code>mergeMode</code>)</td></tr>
+<tr><td><code>TimeDistributed</code></td><td>Applies a <code>layer</code> to every step of a sequence, with the same weights</td></tr>
+<tr><td><code>Add</code>, <code>Subtract</code>, <code>Multiply</code>, <code>Average</code>, <code>Maximum</code>, <code>Minimum</code>, <code>Concatenate</code></td><td>Join the outputs of several layers</td></tr>
+<tr><td><code>Dot</code></td><td>The dot product of two inputs along an axis of each (<code>axes</code>), or their cosine with <code>normalize</code></td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="training-parts">Losses, metrics, optimizers, initializers, activations</h2>
+<p>
+Each in full, with its options and backends:
+<a class="link" href="#/docs/losses">Losses</a>, <a class="link" href="#/docs/metrics">Metrics</a>,
+<a class="link" href="#/docs/optimizers">Optimizers</a>; the activations are among the
+<a class="link" href="#/docs/ops/activations">Ops</a>.
+</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Kind</th><th>Built in</th></tr></thead>
+<tbody>
+<tr><td>Losses: how wrong the model is</td><td><code>MeanSquaredError</code>, <code>MeanAbsoluteError</code>, <code>Huber</code> (<code>delta</code>), <code>LogCosh</code>, <code>MeanSquaredLogarithmicError</code>, <code>MeanAbsolutePercentageError</code>, <code>CosineSimilarity</code> (<code>axis</code>), <code>Poisson</code> (log rates), <code>SoftmaxCrossEntropy</code>, <code>SparseSoftmaxCrossEntropy</code> (class numbers as targets), <code>BinaryCrossEntropy</code> (the three with <code>labelSmoothing</code>), <code>KLDivergence</code>, <code>BinaryFocalCrossEntropy</code>, <code>SoftmaxFocalCrossEntropy</code>, <code>SparseSoftmaxFocalCrossEntropy</code>, <code>Hinge</code>, <code>SquaredHinge</code>, <code>CategoricalHinge</code>, <code>Dice</code>, <code>Tversky</code>. The cross-entropies, KL divergence and focal losses take raw scores: put no activation on the last layer.</td></tr>
+<tr><td>Metrics: what you watch</td><td><code>CategoricalAccuracy</code>, <code>SparseCategoricalAccuracy</code>, <code>BinaryAccuracy</code>, <code>MeanAbsoluteError</code>, <code>PSNR</code></td></tr>
+<tr><td>Optimizers: how weights change</td><td><code>SGD</code> (<code>momentum</code>, <code>nesterov</code>), <code>RMSprop</code> (<code>rho</code>, <code>momentum</code>, <code>epsilon</code>, <code>centered</code>), <code>Adagrad</code> (<code>initialAccumulatorValue</code>, <code>epsilon</code>), <code>Adadelta</code> (<code>rho</code>, <code>epsilon</code>), <code>Adam</code> (<code>beta1</code>, <code>beta2</code>, <code>epsilon</code>, <code>amsgrad</code>), <code>AdamW</code>, <code>Adamax</code> and <code>Nadam</code> (<code>beta1</code>, <code>beta2</code>, <code>epsilon</code>), <code>Lion</code> (<code>beta1</code>, <code>beta2</code>); every optimizer takes <code>learningRate</code> (a number, a schedule or a function of the step), <code>clipNorm</code>, <code>clipValue</code>, <code>weightDecay</code> and <code>excludeFromWeightDecay</code>. Schedules: <code>ExponentialDecay</code>, <code>PiecewiseConstantDecay</code>, <code>PolynomialDecay</code>, <code>InverseTimeDecay</code>, <code>CosineDecay</code>, <code>CosineDecayRestarts</code></td></tr>
+<tr><td>Initializers: how weights start</td><td><code>Zeros</code>, <code>Ones</code>, <code>HeNormal</code>, <code>GlorotUniform</code>, <code>RandomUniform</code>, <code>Orthogonal</code></td></tr>
+<tr><td>Activations</td><td><code>"linear"</code>, <code>"relu"</code>, <code>"sigmoid"</code>, <code>"softmax"</code>, <code>"tanh"</code>, <code>"gelu"</code>, <code>"geluExact"</code>, <code>"silu"</code>, <code>"leakyRelu"</code>, <code>"elu"</code>, <code>"selu"</code>, <code>"softplus"</code>, <code>"softsign"</code>, <code>"hardSigmoid"</code>, <code>"hardSilu"</code>, <code>"mish"</code>, <code>"exp"</code>, and those you define</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="more">More</h2>
+<ul>
+<li><a class="link" href="#/docs/layers">Layers</a>, <a class="link" href="#/docs/losses">Losses</a>, <a class="link" href="#/docs/metrics">Metrics</a>, <a class="link" href="#/docs/optimizers">Optimizers</a> and <a class="link" href="#/docs/ops">Ops</a>: each one in full, and the backends that run it.</li>
+<li>The <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/README.md">examples</a>: tutorials by task, from a first model to a small Transformer.</li>
+<li>The <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/README.md">README</a>: the state of each backend and platform.</li>
+<li><a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/docs/architecture">How it is built</a>: the compiler, the runtime and the backends.</li>
+</ul>

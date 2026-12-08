@@ -27,7 +27,7 @@ The documents, and what each is for:
 npm install         # the dev tools only (rollup, uglify-js, eslint, @stylistic/eslint-plugin, webgpu, playwright); not the datasets or Python
 npm run dependency  # the datasets that are missing (about 370 MB the first time) and the Python environments in .venvs/; --datasets, --python, names (mnist iris, pytorch), --cpu, --python-path <path>, --check
 npx playwright install chromium firefox webkit   # once: the browsers tests/browser*.test.js drive (Chromium, else Edge; each skipped without its browser)
-npm run build       # node ./src/build.js: bundles and minifies src/index.js into dist/
+npm run build       # node ./src/build/index.js: bundles and minifies src/index.js into dist/, and the website into dist/website/
 npm test            # builds first, then node --test "tests/**/*.test.js" (10 minutes at most per test)
 npm run test:wasm   # every test again with "wasm" as the CPU backend (preloads tests/on-wasm.js); does not build
 npm run lint        # eslint . (config: eslint.config.mjs); npm run lint -- --fix fixes what it can
@@ -58,11 +58,11 @@ npm run website     # serves docs/website/ at https://localhost:8443/ (self-sign
 
 ### Build
 
-`src/build.js` runs Rollup on `src/index.js`, then minifies with UglifyJS: `dist/gradweaver.mjs` (ES module), `dist/gradweaver.cjs` (CommonJS, keeping `"use strict"`), and a `.map` next to each with the sources embedded. Only code reachable from `src/index.js` is bundled. It also writes the website's copy of the ES module, `docs/website/lib/gradweaver.mjs`, which the demos load (without the `sourceMappingURL` line, since the site has no maps).
+`src/build/` (`index.js` runs it) builds two things. The library (`library.js`): Rollup on `src/index.js`, then UglifyJS: `dist/gradweaver.mjs` (ES module), `dist/gradweaver.cjs` (CommonJS, keeping `"use strict"`), and a `.map` next to each with the sources embedded. Only code reachable from `src/index.js` is bundled. It also writes the website's copy of the ES module, `docs/website/lib/gradweaver.mjs`, which the demos load (without the `sourceMappingURL` line, since the site has no maps). And the website (`website.js`): `docs/website/` as a static host serves it, smaller, in `dist/website/`: the site's modules bundled by Rollup (a chunk per demo) and minified by UglifyJS, its stylesheets as one, its pages without comments and indentation (`minify.js`; `<pre>` and the like stay as written), the service worker's `PRECACHE` listing the build's files, and of `vendor/` only what the site loads. `tests/website-build.test.js` checks it and opens it in each browser engine.
 
-- `dist/` is committed, so that the repository works right after cloning: **rebuild with every change to `src/` and commit `dist/` with it** (`npm test` builds too). The build is reproducible, on every platform: it reads the sources with LF line ends whatever the checkout has, since the maps embed them (`tests/dist.test.js` fails on a carriage return), and CI rebuilds and fails if a bundle, a map or the website's copy differs. It replaces `dist/` only once both bundles are made. `.gitattributes` marks `dist/` as generated.
+- `dist/` is committed, so that the repository works right after cloning: **rebuild with every change to `src/` or `docs/website/` and commit `dist/` with it** (`npm test` builds too). The build is reproducible, on every platform: it reads the sources with LF line ends whatever the checkout has, since the maps embed them (`tests/dist.test.js` fails on a carriage return), and CI rebuilds and fails if a bundle, a map, the built website or the website's copy differs. It replaces `dist/` only once the library and the website are both built. `.gitattributes` marks `dist/` as generated. The npm package holds only the library's four files (`"files"` in `package.json`).
 - The package is `"type": "module"`: every `.js` file in `src/` and `tests/` is an ES module, with relative imports ending in `.js`. The library uses private class fields; check the build after adding newer syntax.
-- UglifyJS inlines only functions without variables of their own (`inline: 2` in `src/build.js`): one inlined with variables into a loop leaves `x = void 0` resets of `var`s, which WebKit's optimizing compiler got wrong (the "js" products gave NaN in WebKit); `tests/dist.test.js` fails on such a reset.
+- UglifyJS inlines only functions without variables of their own (`inline: 2` in `src/build/library.js`, for the website's scripts too): one inlined with variables into a loop leaves `x = void 0` resets of `var`s, which WebKit's optimizing compiler got wrong (the "js" products gave NaN in WebKit); `tests/dist.test.js` fails on such a reset.
 - The build shortens class names: nothing in `src/` may rely on the `constructor.name` of a built-in class. Built-in layers, losses and metrics set `static typeName`; errors set `this.name`. `tests/dist.test.js` trains through both bundles to catch this.
 
 ### Source shape
@@ -107,6 +107,7 @@ npm run website     # serves docs/website/ at https://localhost:8443/ (self-sign
 - A public op, or a kernel that changes where one runs (a backend's first kernel for it, a dtype it leaves to the host): its row on the website's Ops pages (`docs/website/pages/docs/ops/`, one per family of ops), with a label for each backend that runs it otherwise: as its parts, or on the host.
 - A built-in layer, loss, metric or optimizer, or a change to the ops one emits: its row on the website's Layers pages (`docs/website/pages/docs/layers/`, one per family of layers), or its Losses, Metrics or Optimizers page (`losses.html`, `metrics.html`, `optimizers.html` there), with a label for each backend that runs it otherwise.
 - A page or subpage of the website: `DOCS` (or `LESSONS`, for a lesson) in `docs/website/js/routes.js`, or `NEWS` in `docs/website/js/news.js` for a post, and `PRECACHE` in `docs/website/sw.js` (`tests/website.test.js` checks them).
+- Any change to `docs/website/`: `npm run build`, and `dist/website/` committed with it (CI compares it with a rebuild).
 - A change to the library that changes what the website's programs print (the lessons' and the posts' `data-run` blocks): the output shown after each (`tests/website-programs.test.js` runs them and compares); a change worth telling users: a post in `NEWS` (release notes).
 - A demo of the website, or the networks of the demos (`docs/website/js/demos/networks.js`): their weights trained again (`node src/website/demos/train.js <name>`), and `VERSION` in `docs/website/sw.js` raised, since the demos' data and weights are read from the saved copy first. `tests/website-demos.test.js` loads the shipped weights into the library as it is: a change to the model format that breaks them fails there.
 - A part whose design changes: its document in `docs/architecture/`, and the plan it came from.
@@ -120,7 +121,7 @@ Every file starts with a comment that says what it holds; [docs/architecture/REA
 src/
     index.js, index.d.ts    public entry, and the declarations (the spec); types/: one file per namespace
     errors.js, version.js   the error classes; the version
-    build.js, dependency.js, uninstall.js, serve.js    tools: npm run build, dependency, uninstall, website
+    build/, dependency.js, uninstall.js, serve.js      tools: npm run build (the library and the website), dependency, uninstall, website
     website/                the website's test server (static files over HTTPS, a self-signed certificate);
                             demos/: the scripts that make the demos' data and train their weights
     icons/                  the project icons (icon.svg, icon-256.png, origin.jpg)
@@ -146,7 +147,7 @@ examples/                   tutorials by category (getting-started/, image/, vid
 datasets/                   the datasets' sources, readers and loaders (the files go to datasets/downloads/)
 docs/                       plans/ (designs, done/ the finished ones), architecture/ (how each part is built),
                             website/ (the website: pages, its PWA shell, vendor/ beercss)
-dist/                       the built library, committed
+dist/                       the built library, and the built website (website/), committed
 ```
 
 ## Architecture in brief

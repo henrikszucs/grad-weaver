@@ -1,0 +1,44 @@
+<h1 class="h4">Arithmetic</h1>
+<p class="lead">
+These work element by element, as do the functions, comparisons and most activations. Where shapes differ, sizes of 1 and missing axes repeat to fit, as in NumPy. A plain number, as in <code>ops.add(x, 1)</code>, takes x's dtype where that holds it exactly. A label marks a backend that runs an op differently (<a class="link" href="#/docs/ops/labels">the labels</a>).
+</p>
+<h2 class="h6" id="basic">The four operations</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>add(a, b)</code></td><td>Adds a and b</td></tr>
+<tr><td><code>sub(a, b)</code></td><td>Subtracts b from a</td></tr>
+<tr><td><code>mul(a, b)</code></td><td>Multiplies a by b</td></tr>
+<tr><td><code>div(a, b)</code></td><td>Divides a by b; integers give float32 (7 / 2 is 3.5)</td></tr>
+<tr><td><code>neg(x)</code></td><td>−x</td></tr>
+<tr><td><code>abs(x)</code></td><td>|x|, x without its sign</td></tr>
+<tr><td><code>square(x)</code> <span class="op-kind">composite</span></td><td>x × x</td></tr>
+<tr><td><code>reciprocal(x)</code> <span class="op-kind">composite</span></td><td>1 / x</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="powers">Powers and roots</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>sqrt(x)</code></td><td>The square root</td></tr>
+<tr><td><code>rsqrt(x)</code> <span class="op-kind">composite</span></td><td>1 / sqrt(x)</td></tr>
+<tr><td><code>pow(x, y)</code></td><td>x to the power y, as <code>Math.pow</code></td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="choices">Remainders, limits and choices</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>mod(x, y)</code></td><td>The remainder of x / y, with the sign of y (as Python's <code>%</code>); integers divided by 0 give 0</td></tr>
+<tr><td><code>maximum(a, b)</code></td><td>The larger of a and b, as <code>Math.max</code> (NaN if either is)</td></tr>
+<tr><td><code>minimum(a, b)</code></td><td>The smaller of a and b, as <code>Math.min</code></td></tr>
+<tr><td><code>clip(x, min, max)</code> <span class="op-kind">composite</span></td><td>x kept between min and max; NaN stays NaN</td></tr>
+<tr><td><code>select(condition, a, b)</code></td><td>a where the condition is true, b elsewhere</td></tr>
+</tbody>
+</table>
+</div>

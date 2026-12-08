@@ -33,13 +33,13 @@
         }
     },
     "files": [
-        "dist/",
+        "dist/gradweaver.*",
         "src/index.d.ts",
         "src/types/",
         "LICENSE"
     ],
     "scripts": {
-        "build": "node ./src/build.js",
+        "build": "node ./src/build/index.js",
         "dependency": "node ./src/dependency.js",
         "pretest": "npm run build",
         "test": "node --test --test-timeout=600000 \"tests/**/*.test.js\"",

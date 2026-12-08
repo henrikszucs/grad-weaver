@@ -19,8 +19,10 @@ src/
     index.js, index.d.ts   public entry, and the declarations (the spec)
     types/                 the declarations of each namespace, one file each (shared.d.ts: shared types)
     errors.js, version.js
-    build.js, dependency.js,
-    uninstall.js, serve.js tools: the build, npm run dependency, npm run uninstall, npm run website
+    build/                 npm run build: index.js (runs it, writes dist/), library.js (the bundles and their maps),
+                           website.js (dist/website/: the site bundled and minified), minify.js (HTML and CSS)
+    dependency.js,
+    uninstall.js, serve.js tools: npm run dependency, npm run uninstall, npm run website
     website/               the website's test server, which serve.js runs: server.js (static files of a folder,
                            over HTTPS or HTTP), certificate.js (a self-signed certificate, in node:crypto alone),
                            trust.js (trusting it in Windows' store, or the commands for macOS and Linux);

@@ -1,0 +1,78 @@
+<h1 class="h4">A WebAssembly backend, and the CPU on several threads</h1>
+<p class="lead">
+The CPU got faster in three ways: register blocks in <code>"js"</code>, work shared among
+threads, and <code>"wasm"</code>, a backend whose heavy kernels run in WebAssembly SIMD. Each
+gives the same results as before, bit for bit.
+</p>
+<h2 class="h6" id="wasm">The "wasm" backend</h2>
+<pre><code class="language-js">await gw.backend.addResource({ "id": "cpu", "backend": "wasm" });</code></pre>
+<p>
+WebAssembly is code that browsers, Node.js, Deno and Bun run close to the speed of native code;
+SIMD (single instruction, multiple data) instructions work on several numbers at once.
+<code>"wasm"</code> runs the matrix products, convolutions and attention in WebAssembly SIMD,
+and from 1 December normalization, pooling and the reductions too. Every other op runs on the
+<code>"js"</code> kernels, on the same memory, so <code>"wasm"</code> covers every op and
+data type. Networks train about twice as fast as on <code>"js"</code> on one thread, and 1.2
+to 2.8 times as fast on eight. <code>"auto"</code> picks it where there is no GPU
+(<a class="link" href="#/docs/backends/backends">Backends</a>).
+</p>
+<p>
+Its results are those of <code>"js"</code>, bit for bit: each result keeps its additions in
+the order of the reference kernel, in double precision. SIMD works across neighbouring
+results, never across the terms of one sum, so no sum changes order.
+<a class="link" href="#/news/same-numbers">The same numbers every time</a> says why that
+matters.
+</p>
+<h2 class="h6" id="threads">Several threads</h2>
+<pre><code class="language-js">await gw.backend.addResource({ "id": "cpu", "backend": "wasm", "options": { "threads": 8 } });</code></pre>
+<p>
+Both CPU backends take a <code>threads</code> option. The threads are workers on shared
+memory, and every result belongs to one unit of work (a row of a product, say), which one
+thread computes in the reference's order: any number of threads gives the same results. More
+than one thread needs <code>SharedArrayBuffer</code>: Node.js, Deno and Bun have it, a browser
+on a cross-origin isolated page. Since 1 December, a page's main thread stays free while the
+threads compute (<a class="link" href="#/docs/backends/threads">CPU threads</a>).
+</p>
+<h2 class="h6" id="register-blocks">Register blocks in "js"</h2>
+<p>
+<code>"js"</code> stays plain JavaScript, the reference's twin. Its matrix products and
+convolutions now sum blocks of 4 × 4 results in local variables, so that each value read from
+memory feeds four multiply-adds. Products went from 2.2 to 5.2 billion operations a second,
+convolutions from 1.0–2.4 to 5.2–5.7, and the benchmarks train 2.1 to 2.8 times faster.
+</p>
+<h2 class="h6" id="numbers">The numbers</h2>
+<p>
+Milliseconds per training step of the repository's benchmarks, in WSL on an Intel Core
+i7-12700KF: <code>"js"</code> on one thread before this work, and both backends on eight
+threads at the end of 30 November, each training to the same accuracy.
+</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Benchmark</th><th><code>"js"</code>, 1 thread, before</th><th><code>"js"</code>, 8 threads</th><th><code>"wasm"</code>, 8 threads</th></tr></thead>
+<tbody>
+<tr><td>Dense network on MNIST</td><td>28.5</td><td>3.83</td><td>2.61</td></tr>
+<tr><td>Convolutional network on MNIST</td><td>1,658</td><td>125</td><td>63.0</td></tr>
+<tr><td>Dense network on CIFAR-10</td><td>424</td><td>54.2</td><td>22.0</td></tr>
+<tr><td>Convolutional network on CIFAR-10</td><td>3,754</td><td>240</td><td>113</td></tr>
+<tr><td>Small Transformer on Shakespeare</td><td>1,898</td><td>175</td><td>110</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+These numbers come from <code>npm run bench:compare</code>, also new: it trains the same
+models, from the same starting weights, in GradWeaver, PyTorch, TensorFlow and TensorFlow.js
+(<a class="link" href="#/docs/comparison">the tasks</a>). On the CPU, <code>"wasm"</code> on
+eight threads is still 3.7 to 4.3 times slower than PyTorch on ten on the Dense and
+convolutional networks, and 6.7 times on the Transformer. On an NVIDIA RTX 3090 under Windows,
+GradWeaver on WebGPU took 0.38 to 2.71 ms per step, and PyTorch on CUDA 1.09 to 4.04: these
+models are small, and what counts is each framework's cost per operation. Every number is in
+the <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/tests/bench/README.md">benchmarks</a>
+and the <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/docs/plans/done/2026-11-30-webassembly-backend.md">plan of the backend</a>.
+</p>
+<h2 class="h6" id="also">Also since the first post</h2>
+<ul>
+<li>28 November: the WebGPU backend, which trains and predicts on a GPU in browsers and in Node.js (<a class="link" href="#/docs/backends/backends">Backends</a>).</li>
+<li>28 November: saving and loading, and checkpoints that resume training where it stopped (<a class="link" href="#/docs/saving/export">Saving</a>); files whose matrices are int8 or int4 codes (<a class="link" href="#/docs/saving/quantize">Quantized files</a>).</li>
+<li>28 and 29 November: <code>Conv2D</code> and pooling, normalization, <code>Dropout</code>, <code>Embedding</code>, <code>Concatenate</code> and <code>MultiHeadAttention</code> (<a class="link" href="#/docs/layers">Layers</a>).</li>
+<li>29 November: export to PyTorch, a Python module and its weights (<a class="link" href="#/docs/export/pytorch">PyTorch export</a>).</li>
+</ul>

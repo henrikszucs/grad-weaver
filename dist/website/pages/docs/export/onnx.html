@@ -1,0 +1,17 @@
+<h1 class="h4">Export to ONNX</h1>
+<p class="lead">
+ONNX is a common file format for models, which many runtimes and tools read.
+</p>
+<div class="backends"><span class="planned">Not implemented yet</span></div>
+<p>
+GradWeaver cannot write ONNX yet. Until it can,
+<a class="link" href="#/docs/export/pytorch">export to PyTorch</a>: PyTorch can make an ONNX
+file from the exported module, with
+<code>torch.onnx.export()</code> and the <code>onnx</code> and <code>onnxscript</code>
+packages. GradWeaver does not test this route.
+</p>
+<pre><code class="language-python">import torch
+from model import load
+
+model = load("model.safetensors")
+torch.onnx.export(model, (torch.zeros(1, 784),), "model.onnx")</code></pre>

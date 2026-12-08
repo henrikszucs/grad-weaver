@@ -1,0 +1,38 @@
+<h1 class="h4">Layers</h1>
+<p class="lead">
+A layer is one step of a model: it takes numbers in, calculates, and passes the result on.
+Create one with <code>new</code> and its options, then <code>connect()</code> it to the layer
+before it (<a class="link" href="#/docs/models/layers">Models and training</a>). You can also
+write your own (<a class="link" href="#/docs/custom/layers">Custom layers and ops</a>).
+</p>
+<p>
+Layers pass tensors: arrays of numbers with a shape, such as <code>[32, 784]</code>. The
+first number is the batch, the samples that go through together. Shapes in options leave it out.
+</p>
+<h2 class="h6" id="labels">Backends and labels</h2>
+<p>
+A backend is where the math runs: <code>"js"</code> and <code>"wasm"</code> on the CPU,
+<code>"webgpu"</code>, <code>"webgl2"</code> and <code>"webgl"</code> on the GPU. A layer is
+made of ops, small math steps (<a class="link" href="#/docs/ops/labels">Ops</a>), and runs on
+every backend. A label marks a backend that runs one of its ops another way, often more slowly.
+</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Label</th><th>Means</th></tr></thead>
+<tbody>
+<tr><td><span class="backend parts">webgl2 · as its parts</span></td><td>No program for the layer's main op there: the simpler ops it is made of run instead, on the GPU</td></tr>
+<tr><td><span class="backend host">webgl · host</span></td><td>Part of the work runs on the CPU (the host), and values travel between the GPU and the CPU</td></tr>
+<tr><td><span class="planned">Not implemented yet</span></td><td>The layer is planned, but GradWeaver does not have it yet: the pages list every layer of each family, with its Keras name</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="families">The layers, by family</h2>
+<p>Each family lists the layers GradWeaver has, then those it does not have yet.</p>
+<ul class="list border ops-families">
+<li><a class="wave" href="#/docs/layers/core"><div class="max"><div class="family">Core, shapes and merging</div><div class="small-text">Input, Flatten, Reshape, Permute, RepeatVector, Dense, Add, Subtract, Multiply, Average, Maximum, Minimum, Dot, Concatenate</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/layers/activation"><div class="max"><div class="family">Activation layers</div><div class="small-text">Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/layers/convolution"><div class="max"><div class="family">Convolution and pooling</div><div class="small-text">Conv1D, Conv2D, Conv3D, Conv1DTranspose, Conv2DTranspose, Conv3DTranspose, DepthwiseConv1D, DepthwiseConv2D, SeparableConv1D, SeparableConv2D, MaxPooling1D to 3D, AveragePooling1D to 3D, GlobalMaxPooling1D to 3D, GlobalAveragePooling1D to 3D · not yet: adaptive pooling</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/layers/resizing"><div class="max"><div class="family">Resizing, cropping and padding</div><div class="small-text">Resize, SpaceToDepth, DepthToSpace, Cropping1D to 3D, ZeroPadding1D to 3D</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/layers/normalization"><div class="max"><div class="family">Normalization, dropout and noise</div><div class="small-text">BatchNormalization, LayerNormalization, GroupNormalization, RMSNormalization, UnitNormalization, Dropout, SpatialDropout, GaussianNoise, GaussianDropout, AlphaDropout</div></div><i>chevron_right</i></a></li>
+<li><a class="wave" href="#/docs/layers/sequences"><div class="max"><div class="family">Sequences and attention</div><div class="small-text">Embedding, PositionEmbedding, MultiHeadAttention, GroupQueryAttention, Attention, AdditiveAttention, PaddingMask, SimpleRNN, LSTM, GRU, Bidirectional, TimeDistributed · not yet: ConvLSTM</div></div><i>chevron_right</i></a></li>
+</ul>

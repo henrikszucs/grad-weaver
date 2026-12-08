@@ -1,0 +1,20 @@
+<h1 class="h4">Demos</h1>
+<p class="lead">
+Small neural networks that run right in this page: on your GPU where the browser can use one,
+on your CPU otherwise. Nothing is sent anywhere. Each demo downloads what it needs the first
+time (GradWeaver itself, 0.5 MB, and up to 3 MB of data and weights), and works offline
+afterwards. They are grouped by the kind of data they read and the kind of answer they give,
+so a demo can be in more than one group.
+</p>
+<div data-item-list></div>
+<h2 class="h6" id="data">The data</h2>
+<p>
+The demos learn from two well-known datasets of small grey pictures, 28 × 28 pixels each:
+<a class="link" href="http://yann.lecun.com/exdb/mnist/">MNIST</a>, handwritten digits, by
+Yann LeCun, Corinna Cortes and Christopher J. C. Burges
+(<a class="link" href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>), and
+<a class="link" href="https://github.com/zalandoresearch/fashion-mnist">Fashion-MNIST</a>,
+photos of clothing, by Zalando Research (MIT License). The shipped networks were trained on all
+60,000 training pictures of each; to train in the page, the site carries the first 10,000 of
+MNIST and 5,000 of Fashion-MNIST, and 1,000 test pictures of each.
+</p>

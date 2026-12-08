@@ -1,0 +1,100 @@
+<h1 class="h4">Tensors and datasets</h1>
+<p class="lead">
+Tensors hold numbers. Datasets load samples, batch them, and keep them for later epochs
+(passes over the data).
+</p>
+<h2 class="h6" id="tensors">Tensors</h2>
+<p>
+A tensor (<code>gw.data.Tensor</code>) is an array of numbers with a shape, such as
+<code>[2, 3]</code>: 2 rows of 3. Its dtype (number type) comes from the typed array, or is
+<code>float32</code> for a plain array.
+</p>
+<pre><code class="language-js">const t = new gw.data.Tensor(new Float32Array([1, 2, 3, 4, 5, 6]), [2, 3]);
+const ints = new gw.data.Tensor([1, 2, 3], [3], { "dtype": "int32" });
+
+console.log(t.shape, t.dtype, t.resource);   // [2, 3] "float32" "host"
+const values = await t.data();               // a Float32Array
+const halves = await t.data("float16");      // converted on the way
+
+t.dispose();                                 // or: using t = new gw.data.Tensor(...)</code></pre>
+<p>
+A typed array is not copied when its dtype matches: do not change it later.
+<code>data()</code> returns a Promise: the values may be on a GPU. <code>"host"</code> means
+JavaScript memory.
+</p>
+<p>
+Besides the usual dtypes (<code>float32</code>, <code>int32</code>, <code>uint8</code>,
+<code>bool</code>, ...), narrower ones save memory: <code>float16</code>,
+<code>bfloat16</code>, <code>fp8_e4m3</code>, and integers of 1 to 32 bits, such as
+<code>int4</code>.
+</p>
+<h3 class="h6 small" id="on-a-gpu">Tensors on a GPU</h3>
+<p>
+<code>await tensor.to(resourceId)</code> copies a tensor to a GPU resource (see
+<a class="link" href="#/docs/backends">Backends</a>); a GPU cannot hold <code>float64</code>. A
+model there takes it without an upload, and its outputs stay there. <code>data()</code> reads
+a tensor back.
+</p>
+<h2 class="h6" id="datasets">Datasets</h2>
+<p>
+A dataset is a loader and a list of definitions. A definition names one sample: a number, a
+file name, an object. An async loader turns it into the sample <code>{ x, y }</code> (input
+and target), without the batch dimension (the first axis, which the dataset adds). The
+dataset calls the loader when a batch needs the sample, and disposes the tensors it returns.
+</p>
+<pre><code class="language-js">const dataset = new gw.data.Dataset(async (file) =&gt; {
+    const bytes = new Uint8Array(await (await fetch(`samples/${file}.bin`)).arrayBuffer());
+    return {
+        "x": new gw.data.Tensor(Float32Array.from(bytes.subarray(1), (v) =&gt; v / 255), [28, 28, 1]),
+        // The class number, for SparseSoftmaxCrossEntropy: a scalar, shape [].
+        "y": new gw.data.Tensor([bytes[0]], [], { "dtype": "int32" })
+    };
+}, {
+    "batch": 64,
+    "shuffle": true,
+    "seed": 7,
+    "cacheMemory": "256MB",
+    "concurrency": 8
+});
+
+dataset.add("0001", "0002", "0003" /* , ... */);
+const validation = dataset.split(0.1);   // moves 10% into a new dataset</code></pre>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>batch</code></td><td>1</td><td>Samples per batch.</td></tr>
+<tr><td><code>shuffle</code></td><td>false</td><td>A new order every training epoch, set by the seed; evaluation keeps the order.</td></tr>
+<tr><td><code>seed</code></td><td>0</td><td>The seed of <code>shuffle</code> and <code>split()</code>.</td></tr>
+<tr><td><code>dropRemainder</code></td><td>false</td><td>Skip a last batch smaller than <code>batch</code>.</td></tr>
+<tr><td><code>concurrency</code></td><td>1</td><td>Loader calls that may run at once.</td></tr>
+<tr><td><code>cacheMemory</code></td><td>0</td><td>Memory that keeps loaded samples for later epochs: a size (<code>"64MB"</code>), or <code>{ "host": "64MB", "gpu": "512MB" }</code>. <code>dataset.dispose()</code> frees it.</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Class-number targets, for <code>SparseSoftmaxCrossEntropy</code> and
+<code>SparseCategoricalAccuracy</code>, are int32 and shaped like the output without its class
+axis: <code>[]</code> for one class per sample, <code>[100]</code> for a class at each of 100
+positions.
+</p>
+<h2 class="h6" id="pixels">Images and video frames</h2>
+<p>
+<code>gw.data.Tensor.fromPixels()</code> makes a tensor of an image, a video frame, a canvas,
+an <code>ImageData</code> or a GPU texture, resized to <code>size</code>. One image gives
+<code>[height, width, channels]</code>; an array gives
+<code>[n, height, width, channels]</code>, as <code>predict()</code> takes. On a GPU resource,
+the image goes straight to the GPU. <code>tensor.toPixels(target)</code> draws a tensor into a
+canvas, an <code>ImageData</code> or a texture of its size.
+</p>
+<pre><code class="language-js">using frame = await gw.data.Tensor.fromPixels([video], {
+    "resource": "gpu",
+    "size": [224, 224],
+    "fit": "cover",          // or "fill", "contain"
+    "channels": 3
+});
+using result = await model.predict(frame);
+await result.toPixels(canvas);</code></pre>
+<p>
+8-bit images give values of 0 to 255: scale them in the loader or a custom layer.
+</p>

@@ -1,0 +1,32 @@
+<h1 class="h4">Normalization, dropout and noise</h1>
+<p class="lead">
+Layers that help a model train: normalization keeps values in a steady range, and dropout and noise keep a model from learning its training data by heart. Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/layers/labels">the labels</a>).
+</p>
+<h2 class="h6" id="normalization">Normalization</h2>
+<p>Batch, layer and group normalization bring values to a mean of 0 and a spread (variance) of 1, then apply a scale and a shift they learn. While training, they use the <a class="link" href="#/docs/ops/reductions/normalization">normalize</a> op. They differ in which values they take together.</p>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>BatchNormalization</code></td><td>Normalizes each feature over the batch, and keeps running averages to use when it predicts. Options: <code>axis</code> (the last by default), <code>momentum</code>, <code>epsilon</code>, <code>center</code>, <code>scale</code>.</td></tr>
+<tr><td><code>LayerNormalization</code></td><td>Normalizes each sample over its own features, so it trains and predicts alike. Options: <code>axis</code>, <code>epsilon</code>, <code>center</code>, <code>scale</code>.</td></tr>
+<tr><td><code>GroupNormalization</code></td><td>Splits the channels into groups and normalizes each group of each sample on its own: between the two above, and steady with small batches, as in diffusion models. Options: <code>groups</code> (32 by default), <code>axis</code>, <code>epsilon</code>, <code>center</code>, <code>scale</code>.</td></tr>
+<tr><td><code>RMSNormalization</code></td><td>Divides each sample's features by their root mean square, then scales them by learned amounts. It does not move the mean, which makes it cheaper than LayerNormalization; many language models use it. Options: <code>axis</code>, <code>epsilon</code>.</td></tr>
+<tr><td><code>UnitNormalization</code></td><td>Divides each sample's vector by its length, so that its length becomes 1. Nothing is learned. Options: <code>axis</code>.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="dropout">Dropout and noise</h2>
+<p>These change values only while the model trains; when it predicts, they pass their input through. Their random numbers follow <code>seed</code>, the same on every backend (<a class="link" href="#/docs/ops/values/random">randomUniform</a>).</p>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Dropout</code></td><td>Sets a random share of the values to zero and scales the rest up. Options: <code>rate</code> (the share, from 0 to below 1, required), <code>seed</code>.<div class="backends"><span class="backend host">webgl · host for its random numbers</span></div></td></tr>
+<tr><td><code>SpatialDropout1D</code>, <code>SpatialDropout2D</code>, <code>SpatialDropout3D</code></td><td>Dropout of whole channels while the model trains: a channel is dropped everywhere in a sample, or kept everywhere. Neighbouring pixels are alike, so dropping single values would hide little. Options: <code>rate</code> (required), <code>seed</code>.<div class="backends"><span class="backend host">webgl · host for its random numbers</span></div></td></tr>
+<tr><td><code>GaussianNoise</code></td><td>Adds random noise to every value while the model trains, with a mean of 0 and a spread of <code>stddev</code>. Options: <code>stddev</code> (required), <code>seed</code>.<div class="backends"><span class="backend host">webgl · host for its random numbers</span></div></td></tr>
+<tr><td><code>GaussianDropout</code></td><td>Multiplies every value by random noise around 1 while the model trains, a smooth kind of dropout. Options: <code>rate</code> (required), <code>seed</code>.<div class="backends"><span class="backend host">webgl · host for its random numbers</span></div></td></tr>
+<tr><td><code>AlphaDropout</code></td><td>Dropout that keeps the mean and the spread of the values, for networks made of SELU activations. It too acts only while the model trains. Options: <code>rate</code> (required), <code>seed</code>.<div class="backends"><span class="backend host">webgl · host for its random numbers</span></div></td></tr>
+</tbody>
+</table>
+</div>

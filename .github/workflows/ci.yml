@@ -48,9 +48,10 @@ jobs:
             # the "js" results bit for bit.
             - run: npm run test:wasm
             # dist/ is committed, and must be what the sources build to: "npm test" has just rebuilt
-            # it, and the build is the same on every platform (src/build.js reads the sources with
-            # LF line ends), so any difference, in a bundle or a map, fails the run. So must the
-            # website's copy of the ES module (docs/website/lib/), which the build writes too.
+            # it, and the build is the same on every platform (src/build/ reads the sources with
+            # LF line ends), so any difference, in a bundle, a map or the built website
+            # (dist/website/), fails the run. So must the website's copy of the ES module
+            # (docs/website/lib/), which the build writes too.
             # Without a lockfile a newer Rollup or UglifyJS can change the output too: then
             # rebuild with it and commit both.
             - run: git diff --stat --exit-code -- dist/ docs/website/lib/ || { echo "::error::dist/ or docs/website/lib/ differs from a fresh build of the sources. Run npm run build and commit both."; exit 1; }

@@ -1,0 +1,610 @@
+<h1 class="h4">Images: convolutional networks</h1>
+<p class="lead">
+A picture is a grid of numbers, and what matters in it, an edge, a stroke, an eye, can be
+anywhere in the grid. This lesson builds the layers that look for a pattern everywhere with
+the same few weights, and trains a small network that tells strokes apart.
+</p>
+<h2 class="h6" id="pixels">An image as a tensor</h2>
+<p>
+A grey picture is a grid of <strong>pixels</strong>, each a number for its brightness: from
+0, black, to 1, white (a file stores 0 to 255; dividing by 255 gives the same scale). A
+picture 28 pixels high and 28 wide is a tensor of shape <code>[28, 28, 1]</code>: height,
+width and <strong>channels</strong>. A channel is one number per pixel. A grey picture has
+one; a colour picture has three, red, green and blue, so a colour photo of 224 × 224 pixels
+is <code>[224, 224, 3]</code>.
+</p>
+<p>
+GradWeaver puts the channels last, <code>[height, width, channels]</code>, as Keras and
+TensorFlow do. PyTorch puts them first, <code>[channels, height, width]</code>. As for any
+data, a batch adds an axis in front: 32 colour photos are
+<code>[32, 224, 224, 3]</code>.
+</p>
+<figure class="figure">
+<svg viewBox="0 0 476 152" role="img" aria-label="Three pictures of 8 by 8 pixels: a horizontal, a vertical and a diagonal stroke of four bright pixels on a noisy background">
+<rect class="node" x="26" y="10" width="112" height="112"/>
+<rect class="dot" x="26" y="10" width="14" height="14" fill-opacity="0.31"/>
+<rect class="dot" x="40" y="10" width="14" height="14" fill-opacity="0.00"/>
+<rect class="dot" x="54" y="10" width="14" height="14" fill-opacity="0.26"/>
+<rect class="dot" x="68" y="10" width="14" height="14" fill-opacity="0.49"/>
+<rect class="dot" x="82" y="10" width="14" height="14" fill-opacity="0.48"/>
+<rect class="dot" x="96" y="10" width="14" height="14" fill-opacity="0.14"/>
+<rect class="dot" x="110" y="10" width="14" height="14" fill-opacity="0.31"/>
+<rect class="dot" x="124" y="10" width="14" height="14" fill-opacity="0.36"/>
+<rect class="dot" x="26" y="24" width="14" height="14" fill-opacity="0.21"/>
+<rect class="dot" x="40" y="24" width="14" height="14" fill-opacity="0.50"/>
+<rect class="dot" x="54" y="24" width="14" height="14" fill-opacity="0.23"/>
+<rect class="dot" x="68" y="24" width="14" height="14" fill-opacity="0.24"/>
+<rect class="dot" x="82" y="24" width="14" height="14" fill-opacity="0.07"/>
+<rect class="dot" x="96" y="24" width="14" height="14" fill-opacity="0.20"/>
+<rect class="dot" x="110" y="24" width="14" height="14" fill-opacity="0.12"/>
+<rect class="dot" x="124" y="24" width="14" height="14" fill-opacity="0.08"/>
+<rect class="dot" x="26" y="38" width="14" height="14" fill-opacity="0.24"/>
+<rect class="dot" x="40" y="38" width="14" height="14" fill-opacity="0.03"/>
+<rect class="dot" x="54" y="38" width="14" height="14" fill-opacity="0.20"/>
+<rect class="dot" x="68" y="38" width="14" height="14" fill-opacity="0.38"/>
+<rect class="dot" x="82" y="38" width="14" height="14" fill-opacity="0.14"/>
+<rect class="dot" x="96" y="38" width="14" height="14" fill-opacity="0.10"/>
+<rect class="dot" x="110" y="38" width="14" height="14" fill-opacity="0.02"/>
+<rect class="dot" x="124" y="38" width="14" height="14" fill-opacity="0.21"/>
+<rect class="dot" x="26" y="52" width="14" height="14" fill-opacity="0.30"/>
+<rect class="dot" x="40" y="52" width="14" height="14" fill-opacity="0.40"/>
+<rect class="dot" x="54" y="52" width="14" height="14" fill-opacity="0.15"/>
+<rect class="dot" x="68" y="52" width="14" height="14" fill-opacity="0.10"/>
+<rect class="dot" x="82" y="52" width="14" height="14" fill-opacity="0.33"/>
+<rect class="dot" x="96" y="52" width="14" height="14" fill-opacity="0.27"/>
+<rect class="dot" x="110" y="52" width="14" height="14" fill-opacity="0.38"/>
+<rect class="dot" x="124" y="52" width="14" height="14" fill-opacity="0.10"/>
+<rect class="dot" x="26" y="66" width="14" height="14" fill-opacity="0.36"/>
+<rect class="dot" x="40" y="66" width="14" height="14" fill-opacity="0.23"/>
+<rect class="dot" x="54" y="66" width="14" height="14" fill-opacity="0.39"/>
+<rect class="dot" x="68" y="66" width="14" height="14" fill-opacity="0.50"/>
+<rect class="dot" x="82" y="66" width="14" height="14" fill-opacity="0.12"/>
+<rect class="dot" x="96" y="66" width="14" height="14" fill-opacity="0.38"/>
+<rect class="dot" x="110" y="66" width="14" height="14" fill-opacity="0.08"/>
+<rect class="dot" x="124" y="66" width="14" height="14" fill-opacity="0.16"/>
+<rect class="dot" x="26" y="80" width="14" height="14" fill-opacity="0.21"/>
+<rect class="dot" x="40" y="80" width="14" height="14" fill-opacity="0.12"/>
+<rect class="dot" x="54" y="80" width="14" height="14" fill-opacity="0.08"/>
+<rect class="dot" x="68" y="80" width="14" height="14" fill-opacity="0.36"/>
+<rect class="dot" x="82" y="80" width="14" height="14" fill-opacity="0.29"/>
+<rect class="dot" x="96" y="80" width="14" height="14" fill-opacity="0.06"/>
+<rect class="dot" x="110" y="80" width="14" height="14" fill-opacity="0.13"/>
+<rect class="dot" x="124" y="80" width="14" height="14" fill-opacity="0.02"/>
+<rect class="dot" x="26" y="94" width="14" height="14" fill-opacity="0.31"/>
+<rect class="dot" x="40" y="94" width="14" height="14" fill-opacity="0.93"/>
+<rect class="dot" x="54" y="94" width="14" height="14" fill-opacity="0.62"/>
+<rect class="dot" x="68" y="94" width="14" height="14" fill-opacity="0.99"/>
+<rect class="dot" x="82" y="94" width="14" height="14" fill-opacity="0.86"/>
+<rect class="dot" x="96" y="94" width="14" height="14" fill-opacity="0.20"/>
+<rect class="dot" x="110" y="94" width="14" height="14" fill-opacity="0.15"/>
+<rect class="dot" x="124" y="94" width="14" height="14" fill-opacity="0.34"/>
+<rect class="dot" x="26" y="108" width="14" height="14" fill-opacity="0.48"/>
+<rect class="dot" x="40" y="108" width="14" height="14" fill-opacity="0.46"/>
+<rect class="dot" x="54" y="108" width="14" height="14" fill-opacity="0.35"/>
+<rect class="dot" x="68" y="108" width="14" height="14" fill-opacity="0.46"/>
+<rect class="dot" x="82" y="108" width="14" height="14" fill-opacity="0.42"/>
+<rect class="dot" x="96" y="108" width="14" height="14" fill-opacity="0.47"/>
+<rect class="dot" x="110" y="108" width="14" height="14" fill-opacity="0.06"/>
+<rect class="dot" x="124" y="108" width="14" height="14" fill-opacity="0.02"/>
+<text class="label" x="82" y="142" text-anchor="middle">horizontal</text>
+<rect class="node" x="182" y="10" width="112" height="112"/>
+<rect class="dot" x="182" y="10" width="14" height="14" fill-opacity="0.44"/>
+<rect class="dot" x="196" y="10" width="14" height="14" fill-opacity="0.26"/>
+<rect class="dot" x="210" y="10" width="14" height="14" fill-opacity="0.47"/>
+<rect class="dot" x="224" y="10" width="14" height="14" fill-opacity="0.35"/>
+<rect class="dot" x="238" y="10" width="14" height="14" fill-opacity="0.08"/>
+<rect class="dot" x="252" y="10" width="14" height="14" fill-opacity="0.34"/>
+<rect class="dot" x="266" y="10" width="14" height="14" fill-opacity="0.47"/>
+<rect class="dot" x="280" y="10" width="14" height="14" fill-opacity="0.07"/>
+<rect class="dot" x="182" y="24" width="14" height="14" fill-opacity="0.49"/>
+<rect class="dot" x="196" y="24" width="14" height="14" fill-opacity="0.08"/>
+<rect class="dot" x="210" y="24" width="14" height="14" fill-opacity="0.19"/>
+<rect class="dot" x="224" y="24" width="14" height="14" fill-opacity="0.06"/>
+<rect class="dot" x="238" y="24" width="14" height="14" fill-opacity="0.20"/>
+<rect class="dot" x="252" y="24" width="14" height="14" fill-opacity="0.16"/>
+<rect class="dot" x="266" y="24" width="14" height="14" fill-opacity="0.33"/>
+<rect class="dot" x="280" y="24" width="14" height="14" fill-opacity="0.25"/>
+<rect class="dot" x="182" y="38" width="14" height="14" fill-opacity="0.27"/>
+<rect class="dot" x="196" y="38" width="14" height="14" fill-opacity="0.04"/>
+<rect class="dot" x="210" y="38" width="14" height="14" fill-opacity="0.40"/>
+<rect class="dot" x="224" y="38" width="14" height="14" fill-opacity="0.43"/>
+<rect class="dot" x="238" y="38" width="14" height="14" fill-opacity="0.14"/>
+<rect class="dot" x="252" y="38" width="14" height="14" fill-opacity="0.08"/>
+<rect class="dot" x="266" y="38" width="14" height="14" fill-opacity="0.15"/>
+<rect class="dot" x="280" y="38" width="14" height="14" fill-opacity="0.45"/>
+<rect class="dot" x="182" y="52" width="14" height="14" fill-opacity="0.14"/>
+<rect class="dot" x="196" y="52" width="14" height="14" fill-opacity="0.07"/>
+<rect class="dot" x="210" y="52" width="14" height="14" fill-opacity="0.33"/>
+<rect class="dot" x="224" y="52" width="14" height="14" fill-opacity="0.27"/>
+<rect class="dot" x="238" y="52" width="14" height="14" fill-opacity="0.16"/>
+<rect class="dot" x="252" y="52" width="14" height="14" fill-opacity="0.06"/>
+<rect class="dot" x="266" y="52" width="14" height="14" fill-opacity="0.07"/>
+<rect class="dot" x="280" y="52" width="14" height="14" fill-opacity="0.03"/>
+<rect class="dot" x="182" y="66" width="14" height="14" fill-opacity="0.15"/>
+<rect class="dot" x="196" y="66" width="14" height="14" fill-opacity="0.34"/>
+<rect class="dot" x="210" y="66" width="14" height="14" fill-opacity="0.33"/>
+<rect class="dot" x="224" y="66" width="14" height="14" fill-opacity="0.06"/>
+<rect class="dot" x="238" y="66" width="14" height="14" fill-opacity="0.25"/>
+<rect class="dot" x="252" y="66" width="14" height="14" fill-opacity="0.26"/>
+<rect class="dot" x="266" y="66" width="14" height="14" fill-opacity="0.61"/>
+<rect class="dot" x="280" y="66" width="14" height="14" fill-opacity="0.40"/>
+<rect class="dot" x="182" y="80" width="14" height="14" fill-opacity="0.13"/>
+<rect class="dot" x="196" y="80" width="14" height="14" fill-opacity="0.50"/>
+<rect class="dot" x="210" y="80" width="14" height="14" fill-opacity="0.48"/>
+<rect class="dot" x="224" y="80" width="14" height="14" fill-opacity="0.44"/>
+<rect class="dot" x="238" y="80" width="14" height="14" fill-opacity="0.00"/>
+<rect class="dot" x="252" y="80" width="14" height="14" fill-opacity="0.09"/>
+<rect class="dot" x="266" y="80" width="14" height="14" fill-opacity="0.51"/>
+<rect class="dot" x="280" y="80" width="14" height="14" fill-opacity="0.49"/>
+<rect class="dot" x="182" y="94" width="14" height="14" fill-opacity="0.16"/>
+<rect class="dot" x="196" y="94" width="14" height="14" fill-opacity="0.36"/>
+<rect class="dot" x="210" y="94" width="14" height="14" fill-opacity="0.43"/>
+<rect class="dot" x="224" y="94" width="14" height="14" fill-opacity="0.05"/>
+<rect class="dot" x="238" y="94" width="14" height="14" fill-opacity="0.13"/>
+<rect class="dot" x="252" y="94" width="14" height="14" fill-opacity="0.43"/>
+<rect class="dot" x="266" y="94" width="14" height="14" fill-opacity="0.90"/>
+<rect class="dot" x="280" y="94" width="14" height="14" fill-opacity="0.40"/>
+<rect class="dot" x="182" y="108" width="14" height="14" fill-opacity="0.11"/>
+<rect class="dot" x="196" y="108" width="14" height="14" fill-opacity="0.05"/>
+<rect class="dot" x="210" y="108" width="14" height="14" fill-opacity="0.07"/>
+<rect class="dot" x="224" y="108" width="14" height="14" fill-opacity="0.20"/>
+<rect class="dot" x="238" y="108" width="14" height="14" fill-opacity="0.27"/>
+<rect class="dot" x="252" y="108" width="14" height="14" fill-opacity="0.14"/>
+<rect class="dot" x="266" y="108" width="14" height="14" fill-opacity="0.94"/>
+<rect class="dot" x="280" y="108" width="14" height="14" fill-opacity="0.16"/>
+<text class="label" x="238" y="142" text-anchor="middle">vertical</text>
+<rect class="node" x="338" y="10" width="112" height="112"/>
+<rect class="dot" x="338" y="10" width="14" height="14" fill-opacity="0.32"/>
+<rect class="dot" x="352" y="10" width="14" height="14" fill-opacity="0.33"/>
+<rect class="dot" x="366" y="10" width="14" height="14" fill-opacity="0.12"/>
+<rect class="dot" x="380" y="10" width="14" height="14" fill-opacity="0.19"/>
+<rect class="dot" x="394" y="10" width="14" height="14" fill-opacity="0.65"/>
+<rect class="dot" x="408" y="10" width="14" height="14" fill-opacity="0.10"/>
+<rect class="dot" x="422" y="10" width="14" height="14" fill-opacity="0.13"/>
+<rect class="dot" x="436" y="10" width="14" height="14" fill-opacity="0.47"/>
+<rect class="dot" x="338" y="24" width="14" height="14" fill-opacity="0.48"/>
+<rect class="dot" x="352" y="24" width="14" height="14" fill-opacity="0.08"/>
+<rect class="dot" x="366" y="24" width="14" height="14" fill-opacity="0.16"/>
+<rect class="dot" x="380" y="24" width="14" height="14" fill-opacity="0.04"/>
+<rect class="dot" x="394" y="24" width="14" height="14" fill-opacity="0.02"/>
+<rect class="dot" x="408" y="24" width="14" height="14" fill-opacity="0.89"/>
+<rect class="dot" x="422" y="24" width="14" height="14" fill-opacity="0.19"/>
+<rect class="dot" x="436" y="24" width="14" height="14" fill-opacity="0.12"/>
+<rect class="dot" x="338" y="38" width="14" height="14" fill-opacity="0.07"/>
+<rect class="dot" x="352" y="38" width="14" height="14" fill-opacity="0.41"/>
+<rect class="dot" x="366" y="38" width="14" height="14" fill-opacity="0.15"/>
+<rect class="dot" x="380" y="38" width="14" height="14" fill-opacity="0.45"/>
+<rect class="dot" x="394" y="38" width="14" height="14" fill-opacity="0.26"/>
+<rect class="dot" x="408" y="38" width="14" height="14" fill-opacity="0.21"/>
+<rect class="dot" x="422" y="38" width="14" height="14" fill-opacity="0.84"/>
+<rect class="dot" x="436" y="38" width="14" height="14" fill-opacity="0.17"/>
+<rect class="dot" x="338" y="52" width="14" height="14" fill-opacity="0.12"/>
+<rect class="dot" x="352" y="52" width="14" height="14" fill-opacity="0.27"/>
+<rect class="dot" x="366" y="52" width="14" height="14" fill-opacity="0.38"/>
+<rect class="dot" x="380" y="52" width="14" height="14" fill-opacity="0.40"/>
+<rect class="dot" x="394" y="52" width="14" height="14" fill-opacity="0.03"/>
+<rect class="dot" x="408" y="52" width="14" height="14" fill-opacity="0.10"/>
+<rect class="dot" x="422" y="52" width="14" height="14" fill-opacity="0.32"/>
+<rect class="dot" x="436" y="52" width="14" height="14" fill-opacity="0.82"/>
+<rect class="dot" x="338" y="66" width="14" height="14" fill-opacity="0.01"/>
+<rect class="dot" x="352" y="66" width="14" height="14" fill-opacity="0.16"/>
+<rect class="dot" x="366" y="66" width="14" height="14" fill-opacity="0.21"/>
+<rect class="dot" x="380" y="66" width="14" height="14" fill-opacity="0.44"/>
+<rect class="dot" x="394" y="66" width="14" height="14" fill-opacity="0.32"/>
+<rect class="dot" x="408" y="66" width="14" height="14" fill-opacity="0.18"/>
+<rect class="dot" x="422" y="66" width="14" height="14" fill-opacity="0.18"/>
+<rect class="dot" x="436" y="66" width="14" height="14" fill-opacity="0.30"/>
+<rect class="dot" x="338" y="80" width="14" height="14" fill-opacity="0.01"/>
+<rect class="dot" x="352" y="80" width="14" height="14" fill-opacity="0.46"/>
+<rect class="dot" x="366" y="80" width="14" height="14" fill-opacity="0.27"/>
+<rect class="dot" x="380" y="80" width="14" height="14" fill-opacity="0.28"/>
+<rect class="dot" x="394" y="80" width="14" height="14" fill-opacity="0.32"/>
+<rect class="dot" x="408" y="80" width="14" height="14" fill-opacity="0.06"/>
+<rect class="dot" x="422" y="80" width="14" height="14" fill-opacity="0.04"/>
+<rect class="dot" x="436" y="80" width="14" height="14" fill-opacity="0.41"/>
+<rect class="dot" x="338" y="94" width="14" height="14" fill-opacity="0.07"/>
+<rect class="dot" x="352" y="94" width="14" height="14" fill-opacity="0.36"/>
+<rect class="dot" x="366" y="94" width="14" height="14" fill-opacity="0.14"/>
+<rect class="dot" x="380" y="94" width="14" height="14" fill-opacity="0.32"/>
+<rect class="dot" x="394" y="94" width="14" height="14" fill-opacity="0.15"/>
+<rect class="dot" x="408" y="94" width="14" height="14" fill-opacity="0.27"/>
+<rect class="dot" x="422" y="94" width="14" height="14" fill-opacity="0.46"/>
+<rect class="dot" x="436" y="94" width="14" height="14" fill-opacity="0.04"/>
+<rect class="dot" x="338" y="108" width="14" height="14" fill-opacity="0.06"/>
+<rect class="dot" x="352" y="108" width="14" height="14" fill-opacity="0.09"/>
+<rect class="dot" x="366" y="108" width="14" height="14" fill-opacity="0.34"/>
+<rect class="dot" x="380" y="108" width="14" height="14" fill-opacity="0.02"/>
+<rect class="dot" x="394" y="108" width="14" height="14" fill-opacity="0.26"/>
+<rect class="dot" x="408" y="108" width="14" height="14" fill-opacity="0.19"/>
+<rect class="dot" x="422" y="108" width="14" height="14" fill-opacity="0.39"/>
+<rect class="dot" x="436" y="108" width="14" height="14" fill-opacity="0.13"/>
+<text class="label" x="394" y="142" text-anchor="middle">diagonal</text>
+</svg>
+<figcaption>The first three pictures of the program below, 8 × 8 pixels each: the stronger the colour, the brighter the pixel. Each has a stroke of 4 bright pixels somewhere on a noisy background.</figcaption>
+</figure>
+<h2 class="h6" id="dense">Why not Dense layers</h2>
+<p>
+A <code>Dense</code> layer connects every input to every unit
+(<a class="link" href="#/learn/neural-networks">Neural networks</a>). Laid out in one row
+(<code>Flatten</code> does that), a grey picture of 28 × 28 pixels is 784 inputs, and a
+<code>Dense</code> layer of 128 units on it has 784 · 128 = 100,352 weights, plus 128 biases.
+On a colour photo of 224 × 224 pixels, the same layer has more than 19 million.
+</p>
+<p>
+The count is not the worst of it. Each weight belongs to one pixel, so a unit that has learned
+to see a stroke in the top left corner sees nothing of the same stroke in the bottom right: it
+has to learn that again, from other examples. Move a picture by one pixel, and every weight
+meets a different number. What a picture needs is a small detector of a pattern that is used
+at every place. That is a convolution.
+</p>
+<h2 class="h6" id="convolution">A convolution</h2>
+<p>
+A <strong>kernel</strong> (also called a filter) is a small grid of weights, 3 × 3 say. Lay it
+on the top left corner of the image, multiply each pixel under it by the weight on it, and add
+the 9 products up, with a bias: that is one number of the result. Move the kernel one pixel to
+the right and do it again, then on along the row, and row after row, over the whole image. The
+result is a new grid, a <strong>feature map</strong>: large where the pixels under the kernel
+look like the kernel, small or below zero where they do not.
+</p>
+<p class="formula">output(<var>r</var>, <var>c</var>) = Σ<sub><var>i</var>, <var>j</var></sub> input(<var>r</var> + <var>i</var>, <var>c</var> + <var>j</var>) · kernel(<var>i</var>, <var>j</var>) + <var>b</var></p>
+<figure class="figure">
+<svg viewBox="0 0 494 200" role="img" aria-label="A 5 by 5 input with a vertical line of 2s, a 3 by 3 kernel of −1, 2, −1 in each row, and the 3 by 3 output; the window over rows 1 to 3 and columns 2 to 4 of the input gives the output 10">
+<rect class="node" x="20" y="34" width="32" height="32"/>
+<text x="36" y="54.5" text-anchor="middle">0</text>
+<rect class="node-accent" x="52" y="34" width="32" height="32"/>
+<text x="68" y="54.5" text-anchor="middle">0</text>
+<rect class="node-accent" x="84" y="34" width="32" height="32"/>
+<text x="100" y="54.5" text-anchor="middle">2</text>
+<rect class="node-accent" x="116" y="34" width="32" height="32"/>
+<text x="132" y="54.5" text-anchor="middle">0</text>
+<rect class="node" x="148" y="34" width="32" height="32"/>
+<text x="164" y="54.5" text-anchor="middle">0</text>
+<rect class="node" x="20" y="66" width="32" height="32"/>
+<text x="36" y="86.5" text-anchor="middle">0</text>
+<rect class="node-accent" x="52" y="66" width="32" height="32"/>
+<text x="68" y="86.5" text-anchor="middle">1</text>
+<rect class="node-accent" x="84" y="66" width="32" height="32"/>
+<text x="100" y="86.5" text-anchor="middle">2</text>
+<rect class="node-accent" x="116" y="66" width="32" height="32"/>
+<text x="132" y="86.5" text-anchor="middle">0</text>
+<rect class="node" x="148" y="66" width="32" height="32"/>
+<text x="164" y="86.5" text-anchor="middle">0</text>
+<rect class="node" x="20" y="98" width="32" height="32"/>
+<text x="36" y="118.5" text-anchor="middle">0</text>
+<rect class="node-accent" x="52" y="98" width="32" height="32"/>
+<text x="68" y="118.5" text-anchor="middle">0</text>
+<rect class="node-accent" x="84" y="98" width="32" height="32"/>
+<text x="100" y="118.5" text-anchor="middle">2</text>
+<rect class="node-accent" x="116" y="98" width="32" height="32"/>
+<text x="132" y="118.5" text-anchor="middle">1</text>
+<rect class="node" x="148" y="98" width="32" height="32"/>
+<text x="164" y="118.5" text-anchor="middle">0</text>
+<rect class="node" x="20" y="130" width="32" height="32"/>
+<text x="36" y="150.5" text-anchor="middle">0</text>
+<rect class="node" x="52" y="130" width="32" height="32"/>
+<text x="68" y="150.5" text-anchor="middle">0</text>
+<rect class="node" x="84" y="130" width="32" height="32"/>
+<text x="100" y="150.5" text-anchor="middle">2</text>
+<rect class="node" x="116" y="130" width="32" height="32"/>
+<text x="132" y="150.5" text-anchor="middle">0</text>
+<rect class="node" x="148" y="130" width="32" height="32"/>
+<text x="164" y="150.5" text-anchor="middle">0</text>
+<rect class="node" x="20" y="162" width="32" height="32"/>
+<text x="36" y="182.5" text-anchor="middle">1</text>
+<rect class="node" x="52" y="162" width="32" height="32"/>
+<text x="68" y="182.5" text-anchor="middle">0</text>
+<rect class="node" x="84" y="162" width="32" height="32"/>
+<text x="100" y="182.5" text-anchor="middle">2</text>
+<rect class="node" x="116" y="162" width="32" height="32"/>
+<text x="132" y="182.5" text-anchor="middle">0</text>
+<rect class="node" x="148" y="162" width="32" height="32"/>
+<text x="164" y="182.5" text-anchor="middle">0</text>
+<rect class="node" x="232" y="66" width="32" height="32"/>
+<text x="248" y="86.5" text-anchor="middle">−1</text>
+<rect class="node" x="264" y="66" width="32" height="32"/>
+<text x="280" y="86.5" text-anchor="middle">2</text>
+<rect class="node" x="296" y="66" width="32" height="32"/>
+<text x="312" y="86.5" text-anchor="middle">−1</text>
+<rect class="node" x="232" y="98" width="32" height="32"/>
+<text x="248" y="118.5" text-anchor="middle">−1</text>
+<rect class="node" x="264" y="98" width="32" height="32"/>
+<text x="280" y="118.5" text-anchor="middle">2</text>
+<rect class="node" x="296" y="98" width="32" height="32"/>
+<text x="312" y="118.5" text-anchor="middle">−1</text>
+<rect class="node" x="232" y="130" width="32" height="32"/>
+<text x="248" y="150.5" text-anchor="middle">−1</text>
+<rect class="node" x="264" y="130" width="32" height="32"/>
+<text x="280" y="150.5" text-anchor="middle">2</text>
+<rect class="node" x="296" y="130" width="32" height="32"/>
+<text x="312" y="150.5" text-anchor="middle">−1</text>
+<rect class="node" x="378" y="66" width="32" height="32"/>
+<text x="394" y="86.5" text-anchor="middle">−4</text>
+<rect class="node-accent" x="410" y="66" width="32" height="32"/>
+<text x="426" y="86.5" text-anchor="middle">10</text>
+<rect class="node" x="442" y="66" width="32" height="32"/>
+<text x="458" y="86.5" text-anchor="middle">−4</text>
+<rect class="node" x="378" y="98" width="32" height="32"/>
+<text x="394" y="118.5" text-anchor="middle">−4</text>
+<rect class="node" x="410" y="98" width="32" height="32"/>
+<text x="426" y="118.5" text-anchor="middle">10</text>
+<rect class="node" x="442" y="98" width="32" height="32"/>
+<text x="458" y="118.5" text-anchor="middle">−4</text>
+<rect class="node" x="378" y="130" width="32" height="32"/>
+<text x="394" y="150.5" text-anchor="middle">−7</text>
+<rect class="node" x="410" y="130" width="32" height="32"/>
+<text x="426" y="150.5" text-anchor="middle">11</text>
+<rect class="node" x="442" y="130" width="32" height="32"/>
+<text x="458" y="150.5" text-anchor="middle">−4</text>
+<text class="label" x="100" y="22" text-anchor="middle">input, 5 × 5</text>
+<text class="label" x="280" y="54" text-anchor="middle">kernel, 3 × 3</text>
+<text class="label" x="426" y="54" text-anchor="middle">output, 3 × 3</text>
+<line class="axis" x1="206.0" y1="108.0" x2="206.0" y2="120.0"/>
+<line class="axis" x1="200.8" y1="111.0" x2="211.2" y2="117.0"/>
+<line class="axis" x1="200.8" y1="117.0" x2="211.2" y2="111.0"/>
+<text x="353" y="118" text-anchor="middle">=</text>
+</svg>
+<figcaption>A 3 × 3 kernel slid over a 5 × 5 input fits at 3 × 3 places. The highlighted window gives the highlighted output, 10.</figcaption>
+</figure>
+<p>
+The kernel in the figure has −1, 2, −1 in each row: it answers strongly where a column is
+brighter than its two neighbours, a vertical line. Over the highlighted window, row by row:
+</p>
+<p class="formula">(0 · −1 + 2 · 2 + 0 · −1) + (1 · −1 + 2 · 2 + 0 · −1) + (0 · −1 + 2 · 2 + 1 · −1) = 4 + 3 + 3 = 10</p>
+<p>
+With a bias of 0, the output there is 10. Down the middle column, where the line is, the
+output is 10, 10 and 11; beside it, it is below zero. An activation after the convolution,
+usually ReLU, keeps the places where the pattern is and sets the rest to 0.
+</p>
+<p>
+Two things make this work for pictures. The same 9 weights and bias are used at every place,
+so a line in the bottom right gives the same answer as one in the top left: the layer learns a
+pattern once. And the weights are learned, as a <code>Dense</code> layer's are: nobody writes
+−1, 2, −1; training finds the kernels that lower the loss.
+</p>
+<h2 class="h6" id="filters">Filters, channels, stride and padding</h2>
+<p>
+A <code>Conv2D</code> layer has many kernels, each looking for a pattern of its own:
+<code>"filters": 8</code> makes 8, and each gives one channel of the result. A grey picture
+<code>[8, 8, 1]</code> becomes <code>[8, 8, 8]</code>: 8 feature maps.
+</p>
+<p>
+A kernel covers every channel of its input. On a colour picture a 3 × 3 kernel has
+3 · 3 · 3 = 27 weights, one for each colour of each pixel under it. On the 8 channels of a
+layer before it, it has 3 · 3 · 8 = 72, so a second convolution combines what the first one
+found: edges into strokes, strokes into shapes, as the layers go on.
+</p>
+<ul>
+<li>
+<strong>Stride</strong> (<code>strides</code>): how far the kernel moves at a time. The
+default is 1; with 2 it skips every other place, and the result is half as high and half
+as wide.
+</li>
+<li>
+<strong>Padding</strong> (<code>padding</code>): with <code>"valid"</code>, the default,
+the kernel stays inside the image, so the result is smaller: a 3 × 3 kernel on 5 × 5
+gives 3 × 3, as in the figure, and on 8 × 8 gives 6 × 6. With <code>"same"</code>, zeros
+are added around the image, so that the result keeps its size.
+</li>
+</ul>
+<pre><code class="language-js">// 8 kernels of 3 × 3, zeros around the image, then ReLU: [8, 8, 1] gives [8, 8, 8].
+const pieces = new gw.layers.Conv2D({ "filters": 8, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(input);</code></pre>
+<h2 class="h6" id="pooling">Pooling</h2>
+<p>
+<strong>Pooling</strong> makes a feature map smaller. <code>MaxPooling2D</code> keeps the
+largest value of each 2 × 2 window, for each channel: <code>[8, 8, 8]</code> becomes
+<code>[4, 4, 8]</code>. A pattern found one pixel further along still gives the same largest
+value, so the result cares less about exact places, and the layers after it have a quarter of
+the numbers to work on. A 3 × 3 kernel after it spans 6 × 6 places of the map before pooling,
+so it sees a larger part of the picture. <code>AveragePooling2D</code> keeps the mean of each window instead.
+</p>
+<p>
+At the end, the feature maps become one row of numbers for the <code>Dense</code> layers that
+give the scores. <code>Flatten</code> lays every number out in a row (<code>[4, 4, 16]</code>
+gives 256). <code>GlobalAveragePooling2D</code> keeps the mean of each channel over the whole
+map (<code>[4, 4, 16]</code> gives 16): it asks only how much of each pattern there is, not
+where.
+</p>
+<p>
+A typical convolutional network repeats a block: one or two convolutions, then pooling, with
+more filters each time as the maps get smaller. Then <code>Flatten</code> or global pooling,
+and <code>Dense</code> layers. The program's network is the smallest of these:
+</p>
+<figure class="figure">
+<svg viewBox="0 0 500 314" role="img" aria-label="The program's network from top to bottom: Input 8 by 8 by 1, Conv2D with 8 filters giving 8 by 8 by 8 with 80 weights, MaxPooling2D giving 4 by 4 by 8, Conv2D with 16 filters giving 4 by 4 by 16 with 1,168 weights, GlobalAveragePooling2D giving 16, and Dense with 3 units giving 3 with 51 weights">
+<text class="label" x="276" y="14">output shape</text>
+<text class="label" x="390" y="14">weights</text>
+<rect class="node" x="60" y="24" width="200" height="32" rx="6"/>
+<text x="160" y="44.5" text-anchor="middle">Input</text>
+<text class="label" x="276" y="44">8 × 8 × 1</text>
+<rect class="node-accent" x="60" y="74" width="200" height="32" rx="6"/>
+<text x="160" y="94.5" text-anchor="middle">Conv2D, 8 filters</text>
+<text class="label" x="276" y="94">8 × 8 × 8</text>
+<text class="label" x="390" y="94">80</text>
+<line class="edge" x1="160" y1="56" x2="160" y2="73"/>
+<path class="edge" d="M156,67 L160,73 L164,67"/>
+<rect class="node" x="60" y="124" width="200" height="32" rx="6"/>
+<text x="160" y="144.5" text-anchor="middle">MaxPooling2D</text>
+<text class="label" x="276" y="144">4 × 4 × 8</text>
+<line class="edge" x1="160" y1="106" x2="160" y2="123"/>
+<path class="edge" d="M156,117 L160,123 L164,117"/>
+<rect class="node-accent" x="60" y="174" width="200" height="32" rx="6"/>
+<text x="160" y="194.5" text-anchor="middle">Conv2D, 16 filters</text>
+<text class="label" x="276" y="194">4 × 4 × 16</text>
+<text class="label" x="390" y="194">1,168</text>
+<line class="edge" x1="160" y1="156" x2="160" y2="173"/>
+<path class="edge" d="M156,167 L160,173 L164,167"/>
+<rect class="node" x="60" y="224" width="200" height="32" rx="6"/>
+<text x="160" y="244.5" text-anchor="middle">GlobalAveragePooling2D</text>
+<text class="label" x="276" y="244">16</text>
+<line class="edge" x1="160" y1="206" x2="160" y2="223"/>
+<path class="edge" d="M156,217 L160,223 L164,217"/>
+<rect class="node" x="60" y="274" width="200" height="32" rx="6"/>
+<text x="160" y="294.5" text-anchor="middle">Dense, 3 units</text>
+<text class="label" x="276" y="294">3</text>
+<text class="label" x="390" y="294">51</text>
+<line class="edge" x1="160" y1="256" x2="160" y2="273"/>
+<path class="edge" d="M156,267 L160,273 L164,267"/>
+</svg>
+<figcaption>The program's network, from top to bottom, with the shape of each layer's output for one picture and the number of weights it learns (biases included).</figcaption>
+</figure>
+<h2 class="h6" id="program">The program</h2>
+<p>
+The pictures are made in the program: 600 of them, a third of each class, with a stroke of 4
+bright pixels at a random place. A fifth is kept apart to measure the network on pictures it
+did not train on (<a class="link" href="#/learn/generalization">Overfitting and generalization</a>).
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed: the same seed gives the same numbers, so
+// every run makes the same data.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+// 1. The data: grey pictures of 8 × 8 pixels, each with a stroke of 4 bright pixels somewhere
+// on a noisy background. The class says which way the stroke goes.
+const SIZE = 8;
+const CLASSES = ["horizontal", "vertical", "diagonal"];
+const random = randomFrom(1);
+
+function draw(kind) {
+    const pixels = Float32Array.from({ "length": SIZE * SIZE }, () =&gt; random() * 0.5);
+    const [down, across] = [[0, 1], [1, 0], [1, 1]][kind];   // one step along the stroke
+    const row = Math.floor(random() * (SIZE - 3 * down));
+    const column = Math.floor(random() * (SIZE - 3 * across));
+    for (let step = 0; step &lt; 4; step++) {
+        pixels[(row + step * down) * SIZE + column + step * across] += 0.5;
+    }
+    return pixels;
+}
+
+// A sample: the picture as [height, width, channels], and its class as a number.
+const dataset = new gw.data.Dataset(async ({ pixels, kind }) =&gt; ({
+    "x": new gw.data.Tensor(pixels, [SIZE, SIZE, 1]),
+    "y": new gw.data.Tensor(new Int32Array([kind]), [])
+}), { "batch": 32, "shuffle": true, "seed": 1 });
+for (let i = 0; i &lt; 600; i++) {
+    const kind = i % CLASSES.length;
+    dataset.add({ "pixels": draw(kind), kind });
+}
+const validation = dataset.split(0.2);
+
+// 2. The network: two convolutions with pooling between them, then a score per class.
+const input = new gw.layers.Input({ "shape": [SIZE, SIZE, 1] });
+const pieces = new gw.layers.Conv2D({ "filters": 8, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(input);
+const smaller = new gw.layers.MaxPooling2D({ "poolSize": 2 }).connect(pieces);
+const strokes = new gw.layers.Conv2D({ "filters": 16, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(smaller);
+const pooled = new gw.layers.GlobalAveragePooling2D().connect(strokes);
+const scores = new gw.layers.Dense({ "units": CLASSES.length }).connect(pooled);
+
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [scores],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+    "metrics": [new gw.metrics.SparseCategoricalAccuracy()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+});
+
+// 3. Train, and measure on the pictures kept apart.
+await model.fit(dataset, {
+    "epochs": 15,
+    "validationData": validation,
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            if (epoch % 3 === 2) {
+                console.log(`epoch ${epoch + 1}: loss ${logs.losses.train[0].toFixed(3)}, validation accuracy ${logs.metrics.val[0].toFixed(3)}`);
+            }
+        }
+    }
+});
+await model.dispose();</code></pre>
+<pre class="output"><code>epoch 3: loss 0.795, validation accuracy 0.767
+epoch 6: loss 0.440, validation accuracy 0.900
+epoch 9: loss 0.280, validation accuracy 0.942
+epoch 12: loss 0.138, validation accuracy 0.975
+epoch 15: loss 0.096, validation accuracy 0.975</code></pre>
+<h2 class="h6" id="what-happened">What happened</h2>
+<ol>
+<li>
+<strong>The data.</strong> <code>draw()</code> fills a picture with noise from 0 to 0.5,
+then adds 0.5 to 4 pixels in a row: across, down, or down and across. Each sample is the
+picture as <code>[8, 8, 1]</code> and its class as a number, 0, 1 or 2. With the class as
+a number instead of one-hot, the loss and the metric are the "sparse" ones:
+<code>SparseSoftmaxCrossEntropy</code> and <code>SparseCategoricalAccuracy</code>, the
+same cross-entropy and accuracy as in <a class="link" href="#/learn/classification">Classification</a>.
+</li>
+<li>
+<strong>The network.</strong> The first convolution's 8 kernels look at 3 × 3 pixels each:
+enough for a piece of a stroke. Pooling halves the maps to 4 × 4, and the second
+convolution's 16 kernels, each over all 8 channels, see a larger part of the picture:
+enough for a whole stroke. Global pooling asks how strongly each of the 16 patterns showed up, and the
+<code>Dense</code> layer turns that into three scores.
+</li>
+<li>
+<strong>Training.</strong> After 15 epochs the network names the direction of 97.5% of
+the pictures it did not train on (117 of 120).
+</li>
+</ol>
+<h3 class="h6 small" id="counting">Counting the weights</h3>
+<p>
+A <code>Conv2D</code> layer has kernel height × kernel width × input channels × filters
+weights, and a bias per filter. The program's network has 3 · 3 · 1 · 8 + 8 = 80, then
+3 · 3 · 8 · 16 + 16 = 1,168, and the <code>Dense</code> layer 16 · 3 + 3 = 51: 1,299 in all.
+A network of <code>Flatten</code> and a <code>Dense</code> layer of 64 units has
+8 · 8 · 64 + 64 = 4,160 weights in its first layer alone.
+</p>
+<p>
+The count of a convolution does not depend on the size of the picture: the first layer has 80
+weights for 8 × 8 pixels, 28 × 28 or 1000 × 1000. On a large picture it does more work, since
+the kernels go to more places, but it has no more to learn.
+</p>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>Replace the four layers between <code>input</code> and <code>scores</code> with <code>Flatten</code> and a <code>Dense</code> layer of 64 units with ReLU: the training loss falls to 0.221, but the validation accuracy reaches only 0.733. It learns the training pictures, not the strokes. With 3000 pictures instead of 600 it reaches 0.937, still below the convolutional network on 600.</li>
+<li>Give the convolutions 2 and 4 filters instead of 8 and 16: the validation accuracy reaches 0.792 after 15 epochs.</li>
+<li>Make 150 pictures instead of 600: the validation accuracy reaches 0.800. Fewer examples are harder for any network.</li>
+</ul>
+</div>
+<h2 class="h6" id="further">Real pictures</h2>
+<p>
+Real tasks have far more pictures and larger networks, and train for longer, often on a GPU.
+The <a class="link" href="#/demos/digits">handwritten digits</a> demo reads digits of
+28 × 28 pixels with two convolutions of 16 and 32 filters, each followed by
+<code>MaxPooling2D</code>, then <code>Flatten</code> and two <code>Dense</code> layers; you can
+draw a digit for it, or train it again in the page. The
+<a class="link" href="#/demos/clothing">photos of clothing</a> demo uses the same network on
+Fashion-MNIST.
+</p>
+<p>
+In the repository,
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/image/mnist">examples/image/mnist</a>
+trains such a network on the 60,000 digits of MNIST,
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/image/cifar10">examples/image/cifar10</a>
+on colour photos of 32 × 32 pixels, with batch normalization and dropout
+(<a class="link" href="#/learn/deep-networks">Deep networks</a>), and
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/video/motion">examples/video/motion</a>
+on clips of several frames, with <code>Conv3D</code>. Every option of the layers of this
+lesson, and the others of their family (<code>Conv1D</code> for sequences, transposed,
+depthwise and separable convolutions), is in
+<a class="link" href="#/docs/layers/convolution">Convolution and pooling</a>.
+</p>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>An image is a tensor <code>[height, width, channels]</code>, channels last in GradWeaver; a batch adds an axis in front.</li>
+<li>A convolution slides a small kernel of learned weights over the image: the same weights at every place, so a pattern is learned once.</li>
+<li><code>filters</code> sets how many patterns a layer looks for; each kernel covers every input channel. Stride and padding set the size of the result.</li>
+<li>Pooling shrinks the feature maps; <code>Flatten</code> or global pooling turns them into a row for the <code>Dense</code> layers at the end.</li>
+<li>A convolutional network learns pictures with fewer weights and fewer examples than <code>Dense</code> layers alone.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/sequences">Sequences: text and time</a>, where the data is
+in order instead of in a grid.
+</p>

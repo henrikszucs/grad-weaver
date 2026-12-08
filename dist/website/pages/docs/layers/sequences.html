@@ -1,0 +1,91 @@
+<h1 class="h4">Sequences and attention</h1>
+<p class="lead">
+Layers for sequences, such as text: [batch, steps] of tokens (words as numbers), or [batch, steps, features] of vectors. Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/layers/labels">the labels</a>).
+</p>
+<h2 class="h6" id="embeddings">Embeddings</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Embedding</code></td><td>Turns each token into a learned vector: token i gives row i of a table, and a number outside it gives zeros (the <a class="link" href="#/docs/ops/values/shapes">gather</a> op, int32 indices). Options: <code>inputDim</code> (the number of rows), <code>outputDim</code> (the vector's length), both required.<div class="backends"><span class="backend host">webgl · host for int32 indices</span></div></td></tr>
+<tr><td><code>PositionEmbedding</code></td><td>Adds a learned vector to each position, so later layers can tell the positions apart. Put it after an Embedding.</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="attention">Attention</h2>
+<p>
+Attention lets each step of a sequence (the query) look at the steps of another sequence, or of its own, and take in what matters to it. Every attention layer takes the same inputs: the query [batch, steps, features], then optionally a value sequence and a key sequence (the value defaults to the query, which is self-attention, and the key to the value), and with <code>mask: true</code> a mask last, such as a PaddingMask's. A step that may look at no position at all weighs every position alike.
+</p>
+<p>
+MultiHeadAttention and GroupQueryAttention learn projections of the sequences into several heads, as Transformers use them; GroupQueryAttention needs less memory. Attention and AdditiveAttention compare the sequences as they come, with one head, as in the encoder and decoder networks that came before Transformers.
+</p>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>MultiHeadAttention</code></td><td>Each step looks at the sequence and takes in what matters to it, once per head, as in Keras (the <a class="link" href="#/docs/ops/attention/attending">attention</a> op). Options: <code>heads</code>, <code>keyDim</code> (both required), <code>valueDim</code>, <code>outputDim</code>, <code>causal</code> (a step sees only itself and earlier steps), <code>mask</code> (the last input is a mask), <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
+<tr><td><code>GroupQueryAttention</code></td><td>MultiHeadAttention in which several query heads share one key and value head: fewer keys and values to compute and keep for long sequences, as in recent language models. Options: <code>headDim</code> (the size of every head), <code>queryHeads</code>, <code>keyValueHeads</code> (which must divide <code>queryHeads</code>; all three required), <code>causal</code>, <code>mask</code>, <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
+<tr><td><code>Attention</code></td><td>Attention with one head and no projections of its own: each query step weighs the value steps by how well its vector matches the key's there, their dot product (Luong's attention), or with <code>scoreMode: "concat"</code> the sum of tanh of their sum. Options: <code>useScale</code> (a trained number scales the scores), <code>scoreMode</code>, <code>causal</code>, <code>mask</code>, <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
+<tr><td><code>AdditiveAttention</code></td><td>Attention with one head whose score is the sum over the features of scale · tanh(query + key), the scale a trained vector (Bahdanau's attention). Like Keras's, it has no projections of its own: put Dense layers before it for those. Options: <code>useScale</code> (true by default), <code>causal</code>, <code>mask</code>, <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend host">webgl · host for its dropout</span></div></td></tr>
+<tr><td><code>PaddingMask</code></td><td>True for each real token, false for padding (filler that makes sequences the same length): the mask of an attention layer or a recurrent layer with <code>mask: true</code>. Options: <code>padding</code> (its number, 0 by default).</td></tr>
+</tbody>
+</table>
+</div>
+<pre><code class="language-js">// A small language model's attention: each token sees itself and the ones before it, with
+// 8 query heads that share 2 key and value heads.
+const attended = new gw.layers.GroupQueryAttention({
+    "headDim": 16, "queryHeads": 8, "keyValueHeads": 2, "causal": true
+}).connect(vectors);   // [batch, steps, features], as vectors
+
+// A decoder that looks at what an encoder read: [batch, decoderSteps, encoderFeatures].
+const context = new gw.layers.Attention().connect(decoded, encoded);</code></pre>
+<h2 class="h6" id="recurrent">Recurrent layers</h2>
+<p>
+A recurrent layer reads a sequence step by step and keeps a state, a memory of what it has read so far. It takes
+[batch, steps, features] and gives the output of the last step, [batch, units], or with <code>returnSequences</code> the
+output of every step, [batch, steps, units]. Its weights are Keras's, so weights trained in Keras fit as they are.
+</p>
+<p>
+The layers are unrolled: each step becomes ops of the model. Hundreds of steps are fine; a layer of more than 10,000
+ops (an LSTM over about 550 steps) gets a <code>"many-ops"</code> warning from <code>model.diagnostics()</code>, since it
+is slow to compile and to run.
+</p>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>SimpleRNN</code></td><td>The simplest recurrent layer: each step's state is made from the input and the state before, <code>activation</code>(input · kernel + state · recurrent kernel + bias), and it is the step's output.</td></tr>
+<tr><td><code>LSTM</code></td><td>Long short-term memory: besides its output it keeps a memory cell, and learned gates decide what to keep, what to forget and what to output, so it remembers over many steps. Options of its own: <code>recurrentActivation</code> (of the gates, <code>"sigmoid"</code> by default), <code>unitForgetBias</code> (the forget gate's bias starts at 1, true by default).</td></tr>
+<tr><td><code>GRU</code></td><td>A gated recurrent unit: an LSTM with fewer gates and no separate cell, so fewer weights. Options of its own: <code>recurrentActivation</code>, <code>resetAfter</code> (true by default, as in Keras: what PyTorch's GRU computes).</td></tr>
+<tr><td><code>Bidirectional</code></td><td>Runs a recurrent layer forwards and a copy of it backwards, with weights of its own, and joins what they read, so each step knows what comes before it and after it. Options: <code>layer</code> (required), <code>backwardLayer</code> (a layer of your own for the backward direction), <code>mergeMode</code> (<code>"concat"</code> by default, <code>"sum"</code>, <code>"mul"</code>, <code>"ave"</code>, or <code>null</code> for two outputs).</td></tr>
+<tr><td><code>ConvLSTM1D</code>, <code>ConvLSTM2D</code>, <code>ConvLSTM3D</code></td><td>An LSTM whose steps are sequences, images or volumes, with convolutions in place of its products, as for predicting the next frames of a video.<div class="backends"><span class="planned">Not implemented yet</span></div></td></tr>
+</tbody>
+</table>
+</div>
+<p>The options of SimpleRNN, LSTM and GRU:</p>
+<ul>
+<li><code>units</code> (required): the size of the state and of each step's output.</li>
+<li><code>activation</code>: of the state, <code>"tanh"</code> by default. <code>useBias</code>: true by default.</li>
+<li><code>returnSequences</code>: the output of every step, not just the last.</li>
+<li><code>returnState</code>: the states after the last step are outputs too (an LSTM's output and cell, the others' output), reached with <code>layer.output(1)</code> and on.</li>
+<li><code>goBackwards</code>: reads the sequence from its last step to its first.</li>
+<li><code>mask</code>: the last connected input says which steps hold real values, such as a <code>PaddingMask</code> of the tokens. A masked step keeps the state as it was.</li>
+<li><code>kernelInitializer</code> (<code>GlorotUniform</code> by default), <code>recurrentInitializer</code> (<code>Orthogonal</code>), <code>biasInitializer</code> (<code>Zeros</code>).</li>
+</ul>
+<pre><code class="language-js">// Tokens padded with 0, read both ways by an LSTM, then a class for the whole sequence.
+const tokens = new gw.layers.Input({ "shape": [40], "dtype": "int32" });
+const vectors = new gw.layers.Embedding({ "inputDim": 1000, "outputDim": 32 }).connect(tokens);
+const padding = new gw.layers.PaddingMask().connect(tokens);
+const read = new gw.layers.Bidirectional({
+    "layer": new gw.layers.LSTM({ "units": 64, "mask": true })
+}).connect(vectors, padding);   // [batch, 128]: both directions' last outputs
+const scores = new gw.layers.Dense({ "units": 2 }).connect(read);</code></pre>
+<h2 class="h6" id="wrappers">Wrappers</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>TimeDistributed</code></td><td>Applies another layer to every step of a sequence, with the same weights, such as a Conv2D to every frame of a video. Options: <code>layer</code> (required).</td></tr>
+</tbody>
+</table>
+</div>

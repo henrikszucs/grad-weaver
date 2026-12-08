@@ -139,7 +139,7 @@ test("the CommonJS bundle trains a model", { skip }, async () => {
     check(await exercise(gw));
 });
 
-// The build inlines no function with variables of its own (src/build.js): inlined into a loop, its
+// The build inlines no function with variables of its own (src/build/library.js): inlined into a loop, its
 // variables become `var`s that the loop resets first, which WebKit's optimizing compiler gets
 // wrong where a top-level `let` has the same mangled name (the "js" products gave NaN there).
 test("the bundles reset no variables of an inlined function", { skip }, () => {
@@ -149,7 +149,7 @@ test("the bundles reset no variables of an inlined function", { skip }, () => {
     }
 });
 
-// The build reads the sources with LF line ends (src/build.js), so that the maps, which embed
+// The build reads the sources with LF line ends (src/build/library.js), so that the maps, which embed
 // them, are the same from a checkout with CRLF (git on Windows) as from one with LF: the build
 // is reproducible on every platform, and CI compares dist/ with its rebuild.
 test("the bundles and the sources their maps embed hold no carriage return", { skip }, () => {

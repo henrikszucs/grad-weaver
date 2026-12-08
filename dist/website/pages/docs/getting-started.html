@@ -1,0 +1,211 @@
+<h1 class="h4">Getting started</h1>
+<p class="lead">
+Install GradWeaver, train a small neural network on the CPU, test it, and make a prediction.
+</p>
+<svg class="art" viewBox="0 0 720 220" aria-hidden="true" focusable="false">
+<defs><linearGradient id="docs-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="gp" stop-opacity="0.35"/><stop offset="1" class="gp" stop-opacity="0"/></linearGradient></defs>
+<path class="pc" opacity="0.4" d="M40,150 C30,80 120,30 230,38 C330,46 400,14 500,20 C610,26 700,64 690,140 C680,200 580,222 450,214 C320,206 190,224 110,208 C70,200 48,180 40,150 Z"/>
+<rect class="bg2" x="48" y="38" width="226" height="156" rx="14"/>
+<path class="bg3" d="M48,66 V52 a14,14 0 0 1 14,-14 h198 a14,14 0 0 1 14,14 V66 Z"/>
+<rect class="lov" stroke-width="2" x="48" y="38" width="226" height="156" rx="14"/>
+<circle class="w" cx="66" cy="52" r="5"/><circle class="c" cx="82" cy="52" r="5"/><circle class="p" cx="98" cy="52" r="5"/>
+<rect class="p" x="68" y="82" width="40" height="9" rx="4.5"/>
+<rect class="t" x="114" y="82" width="72" height="9" rx="4.5"/>
+<rect class="c" x="84" y="100" width="56" height="9" rx="4.5"/>
+<rect class="bg3" x="146" y="100" width="62" height="9" rx="4.5"/>
+<rect class="w" x="84" y="118" width="96" height="9" rx="4.5"/>
+<rect class="p" x="68" y="136" width="30" height="9" rx="4.5"/>
+<rect class="bg3" x="104" y="136" width="112" height="9" rx="4.5"/>
+<rect class="t" x="84" y="154" width="66" height="9" rx="4.5"/>
+<rect class="c" x="156" y="154" width="40" height="9" rx="4.5"/>
+<rect class="p" x="68" y="172" width="24" height="9" rx="4.5"/>
+<path class="lo" stroke-width="3" d="M292,116 H326 M318,108 L327,116 L318,124"/>
+<path class="lo" stroke-width="3" d="M524,116 H558 M550,108 L559,116 L550,124"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="82" x2="430" y2="64"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="82" x2="430" y2="99"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="82" x2="430" y2="134"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="82" x2="430" y2="169"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="116" x2="430" y2="64"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="116" x2="430" y2="99"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="116" x2="430" y2="134"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="116" x2="430" y2="169"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="150" x2="430" y2="64"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="150" x2="430" y2="99"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="150" x2="430" y2="134"/>
+<line class="lov" stroke-width="1.5" x1="368" y1="150" x2="430" y2="169"/>
+<line class="lov" stroke-width="1.5" x1="430" y1="64" x2="492" y2="101"/>
+<line class="lov" stroke-width="1.5" x1="430" y1="64" x2="492" y2="132"/>
+<line class="lov" stroke-width="1.5" x1="430" y1="99" x2="492" y2="101"/>
+<line class="lov" stroke-width="1.5" x1="430" y1="99" x2="492" y2="132"/>
+<line class="lov" stroke-width="1.5" x1="430" y1="134" x2="492" y2="101"/>
+<line class="lov" stroke-width="1.5" x1="430" y1="134" x2="492" y2="132"/>
+<line class="lov" stroke-width="1.5" x1="430" y1="169" x2="492" y2="101"/>
+<line class="lov" stroke-width="1.5" x1="430" y1="169" x2="492" y2="132"/>
+<circle class="pc" cx="368" cy="82" r="11"/><circle class="lp" stroke-width="2.5" cx="368" cy="82" r="11"/>
+<circle class="pc" cx="368" cy="116" r="11"/><circle class="lp" stroke-width="2.5" cx="368" cy="116" r="11"/>
+<circle class="pc" cx="368" cy="150" r="11"/><circle class="lp" stroke-width="2.5" cx="368" cy="150" r="11"/>
+<circle class="tc" cx="430" cy="64" r="11"/><circle class="lt" stroke-width="2.5" cx="430" cy="64" r="11"/>
+<circle class="tc" cx="430" cy="99" r="11"/><circle class="lt" stroke-width="2.5" cx="430" cy="99" r="11"/>
+<circle class="tc" cx="430" cy="134" r="11"/><circle class="lt" stroke-width="2.5" cx="430" cy="134" r="11"/>
+<circle class="tc" cx="430" cy="169" r="11"/><circle class="lt" stroke-width="2.5" cx="430" cy="169" r="11"/>
+<circle class="wc" cx="492" cy="101" r="11"/><circle class="lw" stroke-width="2.5" cx="492" cy="101" r="11"/>
+<circle class="wc" cx="492" cy="132" r="11"/><circle class="lw" stroke-width="2.5" cx="492" cy="132" r="11"/>
+<rect class="paper" x="574" y="46" width="122" height="134" rx="14"/><rect class="lov" stroke-width="2" x="574" y="46" width="122" height="134" rx="14"/>
+<path fill="url(#docs-area)" d="M598,78 C610,122 626,138 646,146 S670,154 680,155 V162 H598 Z"/>
+<path class="lo" stroke-width="2" d="M594,68 V162 H684"/>
+<path class="lp" stroke-width="3.5" d="M598,78 C610,122 626,138 646,146 S670,154 680,155"/>
+<circle class="c" cx="690" cy="50" r="17"/><path class="lpaper" stroke-width="4" d="M682,50 L688,56 L699,44"/>
+<path class="w" d="M300,32 L302.0,38.0 L308,40 L302.0,42.0 L300,48 L298.0,42.0 L292,40 L298.0,38.0 Z"/>
+<path class="c" d="M540,189 L541.75,194.25 L547,196 L541.75,197.75 L540,203 L538.25,197.75 L533,196 L538.25,194.25 Z"/>
+<path class="t" d="M30,94 L31.5,98.5 L36,100 L31.5,101.5 L30,106 L28.5,101.5 L24,100 L28.5,98.5 Z"/>
+<path class="p" d="M560,18 L561.5,22.5 L566,24 L561.5,25.5 L560,30 L558.5,25.5 L554,24 L558.5,22.5 Z"/>
+</svg>
+<h2 class="h6" id="install">Installing</h2>
+<p>
+GradWeaver runs in Node.js 24 or later, Deno, Bun and browsers. It is not on the npm registry
+yet: install it from a clone of the repository. The clone holds the built library
+(<code>dist/</code>), so there is nothing to build.
+</p>
+<pre><code class="language-sh">git clone https://github.com/henrikszucs/grad-weaver.git
+cd my-project                   # your own project, next to the clone
+npm install ../grad-weaver      # links the clone into node_modules/gradweaver</code></pre>
+<p>Then import it, as an ES module or with CommonJS:</p>
+<pre><code class="language-js">// The whole API, one object
+import gw from "gradweaver";
+// or only the namespaces you need
+import { layers, model } from "gradweaver";
+
+// CommonJS
+const gw = require("gradweaver");</code></pre>
+<p>
+For a GPU in Node.js, also run <code>npm install webgpu</code>. Without it, models run on the
+CPU.
+</p>
+<h3 class="h6 small">In a browser</h3>
+<p>
+A browser needs an import map to find the library by name. Serve
+<code>dist/gradweaver.mjs</code> (and its <code>.map</code>) with your page, over HTTP: module
+scripts do not run from <code>file://</code>. WebGPU also needs HTTPS or <code>localhost</code>.
+</p>
+<pre><code class="language-html">&lt;script type="importmap"&gt;
+    { "imports": { "gradweaver": "/lib/gradweaver.mjs" } }
+&lt;/script&gt;
+&lt;script type="module"&gt;
+    import gw from "gradweaver";
+&lt;/script&gt;</code></pre>
+<h3 class="h6 small">In Deno</h3>
+<p>Map the name to the file in <code>deno.json</code>, as the import map does in a browser:</p>
+<pre><code class="language-js">{
+    "imports": { "gradweaver": "../grad-weaver/dist/gradweaver.mjs" }
+}</code></pre>
+<h2 class="h6" id="first-model">A first model</h2>
+<p>
+This network learns which row of an 8 × 8 "image" is bright, from made-up data. It is
+<code>examples/getting-started/01-first-model.mjs</code> in the repository. Save it as a
+<code>.mjs</code> file and run it with <code>node</code>.
+</p>
+<pre><code class="language-js">import gw from "gradweaver";
+
+const SIZE = 8;
+
+function makeImage(row) {
+    const pixels = new Float32Array(SIZE * SIZE);
+    for (let i = 0; i &lt; pixels.length; i++) {
+        pixels[i] = Math.random() * 0.3;
+    }
+    for (let column = 0; column &lt; SIZE; column++) {
+        pixels[row * SIZE + column] += 0.7;
+    }
+    return pixels;
+}
+
+// 1. Describe the network. connect() returns the layer, so layers can be chained.
+const input = new gw.layers.Input({ "shape": [SIZE * SIZE] });
+const hidden = new gw.layers.Dense({ "units": 32, "activation": "relu" }).connect(input);
+const output = new gw.layers.Dense({ "units": SIZE }).connect(hidden);
+
+// 2. Create the model. With no "resources", it runs on the built-in "js" (CPU) backend.
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+});
+
+// 3. Describe the data. The loader turns one definition into one sample (no batch dimension).
+const dataset = new gw.data.Dataset(async (row) =&gt; {
+    const label = new Float32Array(SIZE);
+    label[row] = 1;
+    return {
+        "x": new gw.data.Tensor(makeImage(row), [SIZE * SIZE]),
+        "y": new gw.data.Tensor(label, [SIZE])
+    };
+}, { "batch": 32, "shuffle": true, "seed": 42 });
+
+for (let i = 0; i &lt; 400; i++) {
+    dataset.add(i % SIZE);
+}
+const validation = dataset.split(0.2);
+
+// 4. Train.
+await model.fit(dataset, {
+    "epochs": 10,
+    "validationData": validation,
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            console.log(`epoch ${epoch}: loss ${logs.losses.train[0].toFixed(4)}, val loss ${logs.losses.val[0].toFixed(4)}`);
+        }
+    }
+});
+
+// 5. Evaluate.
+const result = await model.evaluate(validation);
+console.log(`final loss: ${result.losses[0].toFixed(4)}`);
+
+// 6. Predict. Inputs to predict() include the batch dimension.
+//    "using" frees the tensors at the end of the block.
+{
+    using image = new gw.data.Tensor(makeImage(5), [1, SIZE * SIZE]);
+    using scores = await model.predict(image);
+    const values = Array.from(await scores.data());
+    console.log(`bright row 5 is predicted as row ${values.indexOf(Math.max(...values))}`);
+}
+
+// 7. Free the model's memory.
+await model.dispose();</code></pre>
+<h2 class="h6" id="what-happened">What happened</h2>
+<ol>
+<li>
+<strong>Layers form a graph.</strong> <code>connect()</code> feeds one layer's output into
+the next. Layers compute nothing: they only describe the math.
+</li>
+<li>
+<strong><code>gw.model.create()</code> prepares the graph</strong> to run on a
+<em>backend</em>, the place where the math runs. The default is <code>"js"</code>: the CPU,
+in plain JavaScript.
+</li>
+<li>
+<strong>A dataset is a loader and a list of definitions.</strong> The loader turns one
+definition (here a row number) into one sample: <code>x</code> and <code>y</code>
+<em>tensors</em>, arrays of numbers with a shape. The dataset groups samples into batches
+and shuffles them.
+</li>
+<li>
+<strong><code>fit()</code> trains</strong> for 10 <em>epochs</em>, passes over the
+training data. <code>predict()</code> takes a batch, so its input's shape starts with the
+batch size, 1.
+</li>
+<li>
+<strong>Tensors and models hold memory.</strong> Free them with <code>dispose()</code> or a
+<code>using</code> declaration. Anything that touches a device returns a Promise.
+</li>
+</ol>
+<h2 class="h6" id="next">Next steps</h2>
+<ul>
+<li><a class="link" href="#/docs/models">Models and training</a>: several inputs and outputs, metrics, callbacks, stopping early.</li>
+<li><a class="link" href="#/docs/data">Tensors and datasets</a>: loading real data, caching it, images and video frames.</li>
+<li><a class="link" href="#/docs/backends">Backends and devices</a>: running on a GPU, or on several devices at once.</li>
+<li><a class="link" href="#/docs/training">Training faster</a> and <a class="link" href="#/docs/inference">faster predictions</a>.</li>
+<li><a class="link" href="#/docs/export">Model export</a>: using a trained model in PyTorch.</li>
+<li>The <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/README.md">examples</a>: MNIST, CIFAR-10, a small Transformer, and more.</li>
+</ul>

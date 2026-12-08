@@ -1,0 +1,55 @@
+<h1 class="h4">Products, convolutions, pooling and resampling</h1>
+<p class="lead">
+Most of a network's work. Images are channels last: [batch, height, width, channels], and so are volumes: [batch, depth, height, width, channels]. A label marks a backend that runs an op differently (<a class="link" href="#/docs/ops/labels">the labels</a>).
+</p>
+<h2 class="h6" id="matrix-products">Products</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>matmul(a, b)</code></td><td>The matrix product: a [rows, inner] times b [inner, columns], or batches of them</td></tr>
+<tr><td><code>matmulTransposed(a, b, axesA, axesB)</code> <span class="op-kind">composite</span></td><td>matmul of a and b with reordered axes; the compiler uses it for you</td></tr>
+<tr><td><code>dense(x, kernel, bias, activation)</code> <span class="op-kind">composite</span></td><td>A Dense layer's math in one op, with activation "linear" or "relu"</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="convolutions">Convolutions</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>conv2d(x, kernel, strides, padding, dilations, groups, pads)</code></td><td>Slides a kernel over the images. Padding "valid" (default) shrinks them; "same" keeps their size at strides of 1. <code>dilations</code> [down, across] spaces the kernel's taps apart, so that it covers more of the image with as many weights. <code>groups</code> splits the channels into groups, each output channel seeing only its own group's; as many groups as channels is a depthwise convolution. <code>pads</code> [top, bottom, left, right] sets the zeros around the image yourself, in place of <code>padding</code></td></tr>
+<tr><td><code>conv2dBias(x, kernel, bias, strides, padding, activation, dilations, groups, pads)</code> <span class="op-kind">composite</span></td><td>A Conv2D layer's math in one op, with activation "linear" or "relu"</td></tr>
+<tr><td><code>conv2dTranspose(x, kernel, size, strides, padding, dilations, groups, pads)</code></td><td>A transposed convolution, which makes images larger, to <code>size</code> [height, width]: the way back of conv2d with the same settings</td></tr>
+<tr><td><code>conv2dKernelGradient(x, gradient, size, strides, padding, dilations, groups, pads)</code></td><td>conv2d's gradient for its kernel, of <code>size</code> [height, width]</td></tr>
+<tr><td><code>conv3d(x, kernel, strides, padding, dilations, groups, pads)</code> <span class="op-kind">composite</span></td><td>conv2d through volumes, such as the frames of a video: the kernel [depth, height, width, in / groups, out] slides along the depth too. <code>strides</code> and <code>dilations</code> are [depth, down, across], <code>pads</code> [front, back, top, bottom, left, right]. Made of a conv2d per depth tap of the kernel, on the depths it reads; their sums are added in order</td></tr>
+<tr><td><code>conv3dTranspose(x, kernel, size, strides, padding, dilations, groups, pads)</code> <span class="op-kind">composite</span></td><td>The transposed convolution of volumes, to <code>size</code> [depth, height, width]: a conv2dTranspose per depth tap</td></tr>
+<tr><td><code>conv3dKernelGradient(x, gradient, size, strides, padding, dilations, groups, pads)</code> <span class="op-kind">composite</span></td><td>conv3d's gradient for its kernel, of <code>size</code> [depth, height, width]: a conv2dKernelGradient per depth tap</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="pooling">Pooling</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>maxPool(x, window, strides, padding)</code> <span class="op-kind">composite</span></td><td>The largest value of each window and channel of sequences, images or volumes, [batch, ..., channels]: one, two or three spatial axes, as many as <code>window</code> has sizes (NaN if the window holds one). The windows are <code>strides</code> apart (by default the window, so that they tile). Padding "valid" (default) keeps them inside x and leaves out a rest; "same" places them as conv2d places its kernel, ceil(size / stride) of them along each axis, and the padding never counts. Made of x's windows (slices and reshapes) and reduceMax, whose gradient values that tie share</td></tr>
+<tr><td><code>avgPool(x, window, strides, padding)</code> <span class="op-kind">composite</span></td><td>The mean of each window and channel, with maxPool's windows, over the window's positions inside x, as TensorFlow and Keras count them (PyTorch's default counts the padding). A float keeps its dtype; integers and bools give float32. Made of the windows and reduceMean, or, where a window reaches into the padding, of their sums in float32 divided by the positions inside</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="resampling">Resampling</h2>
+<p>
+Scaling down and up, with TensorFlow 2's numbers (<code>tf.image.resize</code>): half-pixel centres, each result position a weighted sum of the positions near it, as the filter (<code>method</code>) weighs them: "nearest" (copied, any dtype), "linear" ("bilinear"), "cubic" ("bicubic": Keys's, a = −0.5), "lanczos3", "lanczos5" or "area". The weights are worked out once on the CPU in doubles and rounded to the dtype, the same numbers on every backend. A float keeps its dtype; integers and bools give float32, but with "nearest".
+</p>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>resample(x, axis, size, method, antialias, transposed)</code></td><td>x scaled along one axis to <code>size</code> positions. <code>antialias</code> (default true), when shrinking, widens linear, cubic and Lanczos so that every input position counts. Taps outside x are left out and the others' weights scaled to sum to 1. <code>transposed</code> is its gradient: each position gets what the positions it fed received, times their weights</td></tr>
+<tr><td><code>resize(x, size, method, antialias)</code> <span class="op-kind">composite</span></td><td>Sequences, images or volumes [batch, ..., channels] scaled to <code>size</code>, one size per spatial axis: resample along each axis in turn</td></tr>
+<tr><td><code>spaceToDepth(x, blockSize)</code> <span class="op-kind">composite</span></td><td>Each block of b × b pixels of images [batch, height, width, channels] as the channels of one pixel: [batch, height / b, width / b, b · b · channels], in TensorFlow's order. A reshape, a transpose and a reshape</td></tr>
+<tr><td><code>depthToSpace(x, blockSize)</code> <span class="op-kind">composite</span></td><td>spaceToDepth undone: the channels of each pixel as a block of b × b pixels</td></tr>
+</tbody>
+</table>
+</div>

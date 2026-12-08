@@ -1,0 +1,40 @@
+<h1 class="h4">Metrics</h1>
+<p class="lead">
+A metric tells you how well a model does, such as its accuracy; unlike the loss, the model
+does not learn from it. It is measured in training and evaluation (<code>metrics</code> in
+<a class="link" href="#/docs/models/create">Creating a model</a>). Every metric takes
+<code>output</code>, the index of the output it measures (0 by default). Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/ops/labels">the labels</a>).
+</p>
+<h2 class="h6" id="totals">Totals over an epoch</h2>
+<p>
+A metric covers a whole epoch (one pass over the training data) or evaluation, not just the
+last batch. It adds up in float64, a very precise number type, so long epochs stay exact. A
+GPU has none: it sums up each batch, and the CPU adds that small result to the totals.
+</p>
+<h2 class="h6" id="accuracy">Accuracy</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Metric</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>CategoricalAccuracy</code></td><td>The share of predictions whose highest score is the true class (the one with the largest target), for SoftmaxCrossEntropy. A tie counts as right if the true class is among the highest.</td></tr>
+<tr><td><code>SparseCategoricalAccuracy</code></td><td>The same with class numbers (int32), for SparseSoftmaxCrossEntropy. A number outside the classes is never right; <code>ignoreClass</code> is not counted. Options: <code>ignoreClass</code>.<div class="backends"><span class="backend host">webgl · host for class numbers</span></div></td></tr>
+<tr><td><code>BinaryAccuracy</code></td><td>The share of yes-or-no answers that are right. A score above <code>threshold</code> means yes, and so does a target above 0.5. Options: <code>threshold</code> (0 by default, for scores; 0.5 for probabilities).</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="errors">Errors</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Metric</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>MeanAbsoluteError</code></td><td>The mean distance between prediction and target over the epoch, for numbers.</td></tr>
+<tr><td><code>PSNR</code></td><td>How close images are to their targets, in decibels (higher is closer): 10 log10(maxValue² / mean squared error). It calculates in float64, so on a GPU the output moves to the CPU. Options: <code>maxValue</code> (the largest pixel value: 1 by default, 255 for uint8 pixels).<div class="backends"><span class="backend host">webgpu · host</span><span class="backend host">webgl2 · host</span><span class="backend host">webgl · host</span></div></td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="own">Your own</h2>
+<p>
+A metric of your own extends <code>gw.metrics.Metric</code>: it declares its totals in
+<code>build()</code>, adds a batch in <code>update(yTrue, yPred, ops)</code>, and gives the
+value in <code>result(ops)</code> (<a class="link" href="#/docs/custom/losses-metrics">Custom layers and ops</a>).
+</p>

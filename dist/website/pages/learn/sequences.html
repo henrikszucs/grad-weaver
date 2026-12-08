@@ -1,0 +1,401 @@
+<h1 class="h4">Sequences: text and time</h1>
+<p class="lead">
+In a sentence or a series of measurements, the order is part of the meaning. This lesson turns
+text into numbers a network can read, builds the layers that read a sequence step by step, and
+trains one that predicts the next value of a wave.
+</p>
+<h2 class="h6" id="order">Data in order</h2>
+<p>
+A <strong>sequence</strong> is data whose parts come in an order: the words of a sentence, the
+letters of a word, a temperature measured every hour, the notes of a tune. "The dog bit the
+man" and "the man bit the dog" have the same words and different meanings. A model of a
+sequence has to take the order into account.
+</p>
+<p>
+Each part of a sequence is a <strong>step</strong>, and each step holds one or more numbers,
+its <strong>features</strong>. A sequence is a tensor <code>[steps, features]</code>, and a
+batch of them <code>[batch, steps, features]</code>: 32 series of 24 hourly measurements of
+temperature and wind are <code>[32, 24, 2]</code>. Measurements are numbers already. Text is
+not: it needs a step before that.
+</p>
+<h2 class="h6" id="tokens">Text as numbers: tokens</h2>
+<p>
+Text is cut into <strong>tokens</strong>: words, single characters, or pieces of words (large
+language models use pieces, so that a rare word is made of common parts). The list of every
+token the model knows is its <strong>vocabulary</strong>, and a token's place in the list is
+its <strong>id</strong>. A sentence becomes a row of ids. This program does it for three short
+sentences, with words as tokens:
+</p>
+<pre><code class="language-js" data-run>const sentences = ["the cat sat", "the dog sat down", "a cat"];
+
+// The vocabulary: every word once, in the order it first appears. Id 0 is kept for padding.
+const vocabulary = ["(padding)"];
+for (const sentence of sentences) {
+    for (const word of sentence.split(" ")) {
+        if (!vocabulary.includes(word)) {
+            vocabulary.push(word);
+        }
+    }
+}
+console.log(vocabulary.map((word, id) =&gt; `${id} ${word}`).join(", "));
+
+// Each sentence as token ids, with zeros after it up to the length of the longest.
+const ids = sentences.map((sentence) =&gt; sentence.split(" ").map((word) =&gt; vocabulary.indexOf(word)));
+const length = Math.max(...ids.map((row) =&gt; row.length));
+for (const row of ids) {
+    console.log([...row, ...new Array(length - row.length).fill(0)].join(" "));
+}</code></pre>
+<pre class="output"><code>0 (padding), 1 the, 2 cat, 3 sat, 4 dog, 5 down, 6 a
+1 2 3 0
+1 4 3 5
+6 2 0 0</code></pre>
+<p>
+Sentences have different lengths, but a batch is one tensor, so the short ones are filled up
+with <strong>padding</strong>, here id 0, which stands for no word. A word that is not in the
+vocabulary needs an id too; vocabularies often keep one for "unknown".
+</p>
+<h2 class="h6" id="embedding">Embedding: a vector for each token</h2>
+<p>
+An id is a name, not an amount: word 4 is not twice word 2. So a model does not calculate with
+the ids themselves. An <code>Embedding</code> layer keeps a table with a row of numbers, a
+<strong>vector</strong>, for each id, and replaces each id by its row. The rows are weights,
+learned in training like any other: words that are used alike, such as "cat" and "dog", end up
+with similar rows, so what the model learns about one helps with the other.
+</p>
+<pre><code class="language-js">// Ids of 4 words, each looked up in a table of 7 rows of 8 numbers: [batch, 4] gives [batch, 4, 8].
+const tokens = new gw.layers.Input({ "shape": [4], "dtype": "int32" });
+const vectors = new gw.layers.Embedding({ "inputDim": 7, "outputDim": 8 }).connect(tokens);</code></pre>
+<p>
+<code>inputDim</code> is the size of the vocabulary and <code>outputDim</code> the length of
+each vector. The input holds integers, so it is declared with <code>"dtype": "int32"</code>.
+After the embedding, text is a sequence of vectors, <code>[batch, steps, features]</code>, as
+measurements are.
+</p>
+<h2 class="h6" id="recurrent">Recurrent layers</h2>
+<p>
+A <code>Dense</code> layer on a whole sequence would have separate weights for every step, and
+could not use what it learned about a word at step 2 for the same word at step 5. A
+<strong>recurrent layer</strong> reads the sequence one step at a time, with the same weights
+at every step, and carries a <strong>state</strong> from step to step: a vector that holds
+what it has read so far. At each step, the new state is made from that step's input and the
+state before:
+</p>
+<p class="formula"><var>h</var><sub><var>t</var></sub> = tanh(<var>x</var><sub><var>t</var></sub> · <var>W</var> + <var>h</var><sub><var>t</var>−1</sub> · <var>U</var> + <var>b</var>)</p>
+<p>
+<var>x</var><sub><var>t</var></sub> is the input at step <var>t</var>,
+<var>h</var><sub><var>t</var>−1</sub> the state before it (zeros before the first step), and
+<var>W</var>, <var>U</var> and <var>b</var> the weights, the same at every step. This is
+<code>SimpleRNN</code>, the simplest recurrent layer; its option <code>units</code> is the
+length of the state. Drawn step by step, "unrolled", the layer is a chain of copies of one
+cell:
+</p>
+<figure class="figure">
+<svg viewBox="0 0 500 196" role="img" aria-label="A GRU unrolled over 16 steps: at each step the same GRU cell takes that step's input and the state from the step before, and passes its new state on; the state after step 16 goes to a Dense layer, which gives the prediction">
+<text class="label" x="22" y="118" text-anchor="middle">0</text>
+<line class="edge" x1="32" y1="114" x2="77" y2="114"/>
+<path class="edge" d="M70.7,111.0 L77,114 L70.7,117.0"/>
+<rect class="node-accent" x="78" y="96" width="64" height="36" rx="6"/>
+<text x="110" y="118.5" text-anchor="middle">GRU</text>
+<text x="110" y="186" text-anchor="middle">x₁</text>
+<line class="edge" x1="110" y1="172" x2="110" y2="133"/>
+<path class="edge" d="M107.0,139.3 L110,133 L113.0,139.3"/>
+<line class="edge" x1="142" y1="114" x2="177" y2="114"/>
+<path class="edge" d="M170.7,111.0 L177,114 L170.7,117.0"/>
+<text class="label" x="160" y="107" text-anchor="middle">h₁</text>
+<rect class="node-accent" x="178" y="96" width="64" height="36" rx="6"/>
+<text x="210" y="118.5" text-anchor="middle">GRU</text>
+<text x="210" y="186" text-anchor="middle">x₂</text>
+<line class="edge" x1="210" y1="172" x2="210" y2="133"/>
+<path class="edge" d="M207.0,139.3 L210,133 L213.0,139.3"/>
+<line class="edge" x1="242" y1="114" x2="277" y2="114"/>
+<path class="edge" d="M270.7,111.0 L277,114 L270.7,117.0"/>
+<text class="label" x="260" y="107" text-anchor="middle">h₂</text>
+<rect class="node-accent" x="278" y="96" width="64" height="36" rx="6"/>
+<text x="310" y="118.5" text-anchor="middle">GRU</text>
+<text x="310" y="186" text-anchor="middle">x₃</text>
+<line class="edge" x1="310" y1="172" x2="310" y2="133"/>
+<path class="edge" d="M307.0,139.3 L310,133 L313.0,139.3"/>
+<rect class="node-accent" x="418" y="96" width="64" height="36" rx="6"/>
+<text x="450" y="118.5" text-anchor="middle">GRU</text>
+<text x="450" y="186" text-anchor="middle">x₁₆</text>
+<line class="edge" x1="450" y1="172" x2="450" y2="133"/>
+<path class="edge" d="M447.0,139.3 L450,133 L453.0,139.3"/>
+<line class="edge" x1="342" y1="114" x2="360" y2="114"/>
+<path class="edge" d="M353.7,111.0 L360,114 L353.7,117.0"/>
+<text x="377" y="118" text-anchor="middle">…</text>
+<line class="edge" x1="394" y1="114" x2="417" y2="114"/>
+<path class="edge" d="M410.7,111.0 L417,114 L410.7,117.0"/>
+<text class="label" x="405" y="107" text-anchor="middle">h₁₅</text>
+<line class="edge" x1="450" y1="96" x2="450" y2="51"/>
+<path class="edge" d="M447.0,57.3 L450,51 L453.0,57.3"/>
+<text class="label" x="458" y="78">h₁₆</text>
+<rect class="node" x="418" y="16" width="64" height="34" rx="6"/>
+<text x="450" y="37.5" text-anchor="middle">Dense</text>
+<text class="label" x="410" y="37" text-anchor="end">the prediction</text>
+</svg>
+<figcaption>A recurrent layer unrolled over the 16 steps of the program below. Every copy of the cell has the same weights; the state <var>h</var> carries what was read to the next step.</figcaption>
+</figure>
+<p>
+A simple recurrent layer forgets fast: every step squeezes the whole state through tanh again,
+and what came 20 steps ago is mostly gone. Training has the same problem from the other side:
+the gradient that reaches the early steps shrinks step by step, so they learn little.
+</p>
+<p>
+<code>LSTM</code> (long short-term memory) adds a second vector, the <strong>cell</strong>, a
+memory that changes only as <strong>gates</strong> allow. A gate is a number from 0 to 1 for
+each unit, which the layer computes at every step from the input and the state, with weights
+of its own. The forget gate says how much of the cell to keep, the input gate how much of
+something new to write into it, and the output gate how much of it to show as the step's
+output. When the forget gate stays near 1, a value can wait in the cell for many steps. A
+<code>GRU</code> (gated recurrent unit) does about the same with two gates and no separate
+cell, and so with fewer weights. Both are common; on a new task, try both.
+</p>
+<p class="note">
+<i>info</i>
+<span>
+GradWeaver unrolls a recurrent layer when it builds the model: each step becomes ops of its
+own. Hundreds of steps are fine; a layer of more than 10,000 ops (an <code>LSTM</code>
+over about 550 steps) gets a <code>"many-ops"</code> warning from
+<code>model.diagnostics()</code>, since it is slow to compile and to run.
+</span>
+</p>
+<h2 class="h6" id="outputs">The last step, or every step</h2>
+<p>
+By default a recurrent layer gives only its state after the last step,
+<code>[batch, units]</code>: a summary of the whole sequence, for a single answer about it
+(is this review positive, what comes next). With <code>"returnSequences": true</code> it gives
+the state after every step, <code>[batch, steps, units]</code>, for an answer at every step
+(the kind of each word), or for another recurrent layer on top of it, which needs a sequence
+to read.
+</p>
+<pre><code class="language-js">// Two GRUs, one on top of the other: the first gives every step, the second only the last.
+const steps = new gw.layers.GRU({ "units": 32, "returnSequences": true }).connect(vectors);   // [batch, 4, 32]
+const summary = new gw.layers.GRU({ "units": 32 }).connect(steps);                           // [batch, 32]</code></pre>
+<p>
+A layer that reads forwards knows, at each step, only what came before it. In text, what comes
+after matters too. <code>Bidirectional</code> runs a recurrent layer forwards and a copy of
+it, with weights of its own, backwards, and joins what the two give: by default side by side,
+so 16 units give 32 numbers.
+</p>
+<pre><code class="language-js">const both = new gw.layers.Bidirectional({
+    "layer": new gw.layers.GRU({ "units": 16, "returnSequences": true })
+}).connect(vectors);   // [batch, 4, 32]: each step's forward and backward states, side by side</code></pre>
+<h2 class="h6" id="lengths">Sequences of different lengths</h2>
+<p>
+Padding makes sequences one length, but the zeros at the end of "a cat" are not words, and a
+layer that reads them as words changes its state for nothing. A <strong>mask</strong> says
+which steps are real. <code>PaddingMask</code> makes one from the ids: true where an id is not
+the padding (0 by default), false where it is. Connected as the last input of a recurrent layer
+created with <code>"mask": true</code>, it makes the layer skip the padding: at a masked step
+the state stays as it was, so the last state is the one after the last real word.
+</p>
+<pre><code class="language-js">// The ids of the program above, padded with 0: [batch, 4].
+const padding = new gw.layers.PaddingMask().connect(tokens);   // [batch, 4] of true and false
+const read = new gw.layers.LSTM({ "units": 16, "mask": true }).connect(vectors, padding);   // [batch, 16]</code></pre>
+<p>
+The attention layers of the <a class="link" href="#/learn/attention">next lesson</a> take the
+same mask. A loss can leave the padding out as well: <code>SparseSoftmaxCrossEntropy</code>
+takes an <code>ignoreClass</code>, a class number whose positions count as a loss of 0.
+</p>
+<h2 class="h6" id="program">The program</h2>
+<p>
+The program makes waves: 2000 of them, each 17 measurements of a sine of its own speed and
+starting point, and each measurement off by up to 0.1 either way. The model reads the first 16
+values with a <code>GRU</code> and predicts the 17th. The waves are measurements already, so
+there are no tokens and no embedding: each step has one feature, the value.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed: the same seed gives the same numbers, so
+// every run makes the same data.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+// 1. The data: 17 measurements of a wave, each wave of its own speed and starting point, and
+// each measurement off by up to 0.1. The model reads the first 16 and predicts the 17th.
+const STEPS = 16;
+const random = randomFrom(1);
+
+function measure() {
+    const speed = 0.2 + random() * 0.4;
+    const start = random() * 2 * Math.PI;
+    return Array.from({ "length": STEPS + 1 }, (_, step) =&gt; Math.sin(start + speed * step) + (random() - 0.5) * 0.2);
+}
+
+// A sample: 16 steps of 1 feature, [16, 1], and the next value.
+function datasetOf(waves) {
+    const dataset = new gw.data.Dataset(async (values) =&gt; ({
+        "x": new gw.data.Tensor(new Float32Array(values.slice(0, STEPS)), [STEPS, 1]),
+        "y": new gw.data.Tensor(new Float32Array([values[STEPS]]), [1])
+    }), { "batch": 32, "shuffle": true, "seed": 1 });
+    dataset.add(...waves);
+    return dataset;
+}
+const trainingWaves = Array.from({ "length": 1600 }, measure);
+const validationWaves = Array.from({ "length": 400 }, measure);
+
+// 2. The model: a GRU reads the steps one by one, and a Dense layer turns its last state into
+// the prediction.
+const input = new gw.layers.Input({ "shape": [STEPS, 1] });
+const state = new gw.layers.GRU({ "units": 16 }).connect(input);
+const next = new gw.layers.Dense({ "units": 1 }).connect(state);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [next],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "metrics": [new gw.metrics.MeanAbsoluteError()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+});
+
+// 3. Train, printing the mean error on the waves kept apart.
+await model.fit(datasetOf(trainingWaves), {
+    "epochs": 20,
+    "validationData": datasetOf(validationWaves),
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            if (epoch % 5 === 4) {
+                console.log(`epoch ${epoch + 1}: validation error ${logs.metrics.val[0].toFixed(3)}`);
+            }
+        }
+    }
+});
+
+// 4. A guess to beat: the next value is the same as the last one.
+const guessError = validationWaves.reduce((sum, values) =&gt; sum + Math.abs(values[STEPS] - values[STEPS - 1]), 0) / validationWaves.length;
+console.log(`repeating the last value: error ${guessError.toFixed(3)}`);
+await model.dispose();</code></pre>
+<pre class="output"><code>epoch 5: validation error 0.090
+epoch 10: validation error 0.073
+epoch 15: validation error 0.067
+epoch 20: validation error 0.066
+repeating the last value: error 0.246</code></pre>
+<ol>
+<li>
+<strong>The data.</strong> A sample is <code>[16, 1]</code>, 16 steps of one feature, and
+the answer is the 17th value. 1600 waves train the model, and 400 others measure it.
+</li>
+<li>
+<strong>The model.</strong> The <code>GRU</code> reads the 16 steps and gives its state
+after the last one, 16 numbers; the <code>Dense</code> layer turns them into one. The loss
+is mean squared error, and the metric the mean absolute error: how far the prediction is
+from the measured value, on average.
+</li>
+<li>
+<strong>The result.</strong> After 20 epochs, the predictions are off by 0.066 on average.
+Guessing that the next value is the last one is off by 0.246. And 0.05 is the best any
+model can do here: the noise, up to 0.1 either way, is 0.05 on average, and nothing in the
+first 16 values tells what it will be at the 17th.
+</li>
+</ol>
+<figure class="figure">
+<svg viewBox="0 0 500 240" role="img" aria-label="A wave of 60 noisy measurements as dots, and from step 16 on a line of the model's predictions, each made from the 16 measurements before it; the line follows the wave">
+<line class="grid-line" x1="40" y1="188.1" x2="480" y2="188.1"/>
+<line class="grid-line" x1="40" y1="41.9" x2="480" y2="41.9"/>
+<line class="axis" x1="40" y1="115.0" x2="480" y2="115.0"/>
+<line class="grid-line" x1="159.3" y1="20" x2="159.3" y2="210"/>
+<circle class="dot" cx="40.0" cy="76.5" r="3"/>
+<circle class="dot" cx="47.5" cy="65.1" r="3"/>
+<circle class="dot" cx="54.9" cy="53.0" r="3"/>
+<circle class="dot" cx="62.4" cy="42.4" r="3"/>
+<circle class="dot" cx="69.8" cy="37.0" r="3"/>
+<circle class="dot" cx="77.3" cy="46.6" r="3"/>
+<circle class="dot" cx="84.7" cy="60.5" r="3"/>
+<circle class="dot" cx="92.2" cy="79.4" r="3"/>
+<circle class="dot" cx="99.7" cy="93.4" r="3"/>
+<circle class="dot" cx="107.1" cy="124.9" r="3"/>
+<circle class="dot" cx="114.6" cy="136.5" r="3"/>
+<circle class="dot" cx="122.0" cy="164.1" r="3"/>
+<circle class="dot" cx="129.5" cy="175.9" r="3"/>
+<circle class="dot" cx="136.9" cy="179.6" r="3"/>
+<circle class="dot" cx="144.4" cy="186.9" r="3"/>
+<circle class="dot" cx="151.9" cy="190.3" r="3"/>
+<circle class="dot" cx="159.3" cy="173.3" r="3"/>
+<circle class="dot" cx="166.8" cy="163.1" r="3"/>
+<circle class="dot" cx="174.2" cy="135.4" r="3"/>
+<circle class="dot" cx="181.7" cy="127.8" r="3"/>
+<circle class="dot" cx="189.2" cy="93.2" r="3"/>
+<circle class="dot" cx="196.6" cy="85.3" r="3"/>
+<circle class="dot" cx="204.1" cy="67.2" r="3"/>
+<circle class="dot" cx="211.5" cy="53.8" r="3"/>
+<circle class="dot" cx="219.0" cy="50.0" r="3"/>
+<circle class="dot" cx="226.4" cy="36.3" r="3"/>
+<circle class="dot" cx="233.9" cy="49.8" r="3"/>
+<circle class="dot" cx="241.4" cy="59.4" r="3"/>
+<circle class="dot" cx="248.8" cy="71.2" r="3"/>
+<circle class="dot" cx="256.3" cy="102.6" r="3"/>
+<circle class="dot" cx="263.7" cy="121.0" r="3"/>
+<circle class="dot" cx="271.2" cy="144.0" r="3"/>
+<circle class="dot" cx="278.6" cy="167.2" r="3"/>
+<circle class="dot" cx="286.1" cy="175.2" r="3"/>
+<circle class="dot" cx="293.6" cy="190.8" r="3"/>
+<circle class="dot" cx="301.0" cy="194.5" r="3"/>
+<circle class="dot" cx="308.5" cy="178.0" r="3"/>
+<circle class="dot" cx="315.9" cy="170.7" r="3"/>
+<circle class="dot" cx="323.4" cy="167.5" r="3"/>
+<circle class="dot" cx="330.8" cy="134.1" r="3"/>
+<circle class="dot" cx="338.3" cy="126.1" r="3"/>
+<circle class="dot" cx="345.8" cy="91.2" r="3"/>
+<circle class="dot" cx="353.2" cy="77.4" r="3"/>
+<circle class="dot" cx="360.7" cy="65.4" r="3"/>
+<circle class="dot" cx="368.1" cy="46.2" r="3"/>
+<circle class="dot" cx="375.6" cy="49.2" r="3"/>
+<circle class="dot" cx="383.1" cy="38.8" r="3"/>
+<circle class="dot" cx="390.5" cy="43.6" r="3"/>
+<circle class="dot" cx="398.0" cy="57.4" r="3"/>
+<circle class="dot" cx="405.4" cy="80.2" r="3"/>
+<circle class="dot" cx="412.9" cy="93.4" r="3"/>
+<circle class="dot" cx="420.3" cy="128.0" r="3"/>
+<circle class="dot" cx="427.8" cy="139.8" r="3"/>
+<circle class="dot" cx="435.3" cy="154.6" r="3"/>
+<circle class="dot" cx="442.7" cy="171.2" r="3"/>
+<circle class="dot" cx="450.2" cy="183.2" r="3"/>
+<circle class="dot" cx="457.6" cy="187.7" r="3"/>
+<circle class="dot" cx="465.1" cy="191.2" r="3"/>
+<circle class="dot" cx="472.5" cy="169.3" r="3"/>
+<circle class="dot" cx="480.0" cy="154.2" r="3"/>
+<polyline class="line-2" points="159.3,181.8 166.8,163.3 174.2,145.5 181.7,118.5 189.2,103.0 196.6,76.3 204.1,64.0 211.5,52.8 219.0,45.4 226.4,45.8 233.9,42.4 241.4,53.6 248.8,69.0 256.3,86.4 263.7,115.8 271.2,140.8 278.6,163.1 286.1,180.9 293.6,187.3 301.0,191.9 308.5,190.5 315.9,172.8 323.4,153.7 330.8,141.8 338.3,115.8 345.8,101.4 353.2,74.8 360.7,58.6 368.1,49.7 375.6,40.2 383.1,44.7 390.5,45.7 398.0,53.3 405.4,68.9 412.9,93.6 420.3,114.7 427.8,143.7 435.3,161.8 442.7,173.9 450.2,182.7 457.6,187.8 465.1,187.9 472.5,184.5 480.0,162.9"/>
+<text class="label" x="34" y="45.9" text-anchor="end">1</text>
+<text class="label" x="34" y="119.0" text-anchor="end">0</text>
+<text class="label" x="34" y="192.1" text-anchor="end">−1</text>
+<text class="label" x="40.0" y="232" text-anchor="middle">step 0</text>
+<text class="label" x="159.3" y="232" text-anchor="middle">16</text>
+<text class="label" x="480.0" y="232" text-anchor="middle">59</text>
+</svg>
+<figcaption>A new wave of 60 noisy measurements (dots), and the trained model's prediction of each value from step 16 on (line), each made from the 16 measurements before it.</figcaption>
+</figure>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>Replace <code>GRU</code> with <code>SimpleRNN</code> or <code>LSTM</code>: the error after 20 epochs is 0.068 and 0.071. On 16 steps, a simple layer remembers enough; the gates pay off on longer sequences.</li>
+<li>Read 3 steps instead of 16 (<code>STEPS = 3</code>): the error stays near 0.114. Three values, each off by up to 0.1, say little about the speed of the wave.</li>
+<li>Give the <code>GRU</code> 2 units instead of 16: the error stays above 0.1.</li>
+<li>Replace the <code>GRU</code> with <code>Flatten</code> and a <code>Dense</code> layer of 16 units with ReLU: the error is 0.081. On a window of fixed length a <code>Dense</code> layer works too, with separate weights for each step.</li>
+</ul>
+</div>
+<p>
+Real tasks are longer sequences, larger vocabularies and more data. The repository's
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/nlp/shakespeare/lstm.mjs">examples/nlp/shakespeare/lstm.mjs</a>
+trains an <code>LSTM</code> on the characters of Shakespeare's plays and writes text with it.
+Every option of the layers of this lesson is in
+<a class="link" href="#/docs/layers/sequences">Sequences and attention</a>.
+</p>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>A sequence is <code>[steps, features]</code>, and a batch of them <code>[batch, steps, features]</code>.</li>
+<li>Text is cut into tokens, numbered by a vocabulary; an <code>Embedding</code> replaces each id by a learned vector.</li>
+<li>A recurrent layer reads step by step with the same weights, and carries a state; <code>LSTM</code> and <code>GRU</code> have gates that decide what to keep, so they remember longer than <code>SimpleRNN</code>.</li>
+<li>A recurrent layer gives its last state, or with <code>returnSequences</code> every step's; <code>Bidirectional</code> reads both ways.</li>
+<li>Padding makes sequences one length; a <code>PaddingMask</code> with <code>"mask": true</code> makes the layers skip it.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/attention">Attention and Transformers</a>, where every step
+looks at every other directly, instead of through a state passed along.
+</p>

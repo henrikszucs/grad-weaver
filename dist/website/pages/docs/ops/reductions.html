@@ -1,0 +1,42 @@
+<h1 class="h4">Reductions and normalization</h1>
+<p class="lead">
+These combine elements into one, such as a sum, over <code>axes</code> (all by default); <code>keepDims</code> true keeps those axes, as size 1. Others find where the largest element is along one axis, or add up running sums. A label marks a backend that runs an op differently (<a class="link" href="#/docs/ops/labels">the labels</a>).
+</p>
+<h2 class="h6" id="reducing">Reductions</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>reduceSum(x, axes, keepDims)</code></td><td>The sum</td></tr>
+<tr><td><code>reduceMean(x, axes, keepDims)</code></td><td>The mean (average)</td></tr>
+<tr><td><code>reduceMax(x, axes, keepDims)</code></td><td>The largest element, as <code>Math.max</code> (NaN if there is one)</td></tr>
+<tr><td><code>reduceMaxGrad(x, y, g, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>reduceMax's gradient in one op (max pooling's)</td></tr>
+<tr><td><code>reduceMin(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>The smallest element, as <code>Math.min</code> (NaN if there is one, and −0 below +0)</td></tr>
+<tr><td><code>logSumExp(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>log(sum(exp(x))), without overflow even for large values: the largest value plus the log of the sum of exp(x − largest). Its gradient is softmax</td></tr>
+<tr><td><code>reduceAny(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>Whether any element is true (not 0), as a bool</td></tr>
+<tr><td><code>reduceAll(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>Whether every element is true (not 0), as a bool</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="along">Along one axis</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>argMax(x, axis, keepDims)</code></td><td>The index of the largest element along <code>axis</code> (the last by default), as int32: which class a model picked. Of elements that tie, the first; NaN counts as the largest<div class="backends"><span class="backend host">webgl · host</span></div></td></tr>
+<tr><td><code>argMin(x, axis, keepDims)</code> <span class="op-kind">composite</span></td><td>The index of the smallest element along <code>axis</code>, as int32<div class="backends"><span class="backend host">webgl · host</span></div></td></tr>
+<tr><td><code>cumulativeSum(x, axis, exclusive, reverse)</code></td><td>Running sums: each element becomes the sum of the elements before it along <code>axis</code>, itself included. <code>exclusive</code> leaves itself out, so the first is 0; <code>reverse</code> adds from the end</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="normalization">Normalization</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Op</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>variance(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>The mean squared distance from the mean, computed accurately</td></tr>
+<tr><td><code>normalize(x, scale, offset, axes, epsilon)</code> <span class="op-kind">composite</span></td><td>(x − mean) / sqrt(variance + epsilon) × scale + offset, over <code>axes</code>: batch and layer normalization. <code>epsilon</code> defaults to 0.001</td></tr>
+<tr><td><code>normalizeGrad(x, scale, gradient, mean, variance, axes, epsilon)</code> <span class="op-kind">composite</span></td><td>normalize's gradient for x, in one op</td></tr>
+</tbody>
+</table>
+</div>

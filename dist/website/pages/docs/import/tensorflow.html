@@ -1,0 +1,30 @@
+<h1 class="h4">Import from TensorFlow</h1>
+<p class="lead">
+A Keras model or a TensorFlow SavedModel loaded into GradWeaver.
+</p>
+<div class="backends"><span class="planned">Not implemented yet</span></div>
+<p>
+GradWeaver cannot load a Keras model or a TensorFlow SavedModel yet. Until it can, bring the
+weights over by hand (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
+</p>
+<h2 class="h6" id="weights">The weights as JSON</h2>
+<p>Each Keras layer gives its weights in order (a Dense layer: its kernel, then its bias):</p>
+<pre><code class="language-python">import json
+import keras
+
+model = keras.saving.load_model("model.keras")
+weights = {}
+for layer in model.layers:
+    weights[layer.name] = [weight.tolist() for weight in layer.get_weights()]
+with open("weights.json", "w") as file:
+    json.dump(weights, file)</code></pre>
+<h2 class="h6" id="layouts">Layouts</h2>
+<p>
+Keras's layouts are GradWeaver's: a <code>Dense</code> kernel is <code>[inputs, units]</code>,
+a <code>Conv2D</code> kernel <code>[height, width, in, out]</code>, and images are channels
+last. A depthwise kernel holds the same numbers in the same order, in another shape:
+Keras's <code>[height, width, channels, multiplier]</code> is GradWeaver's
+<code>[height, width, 1, channels × multiplier]</code>. So the values go over as they are: in the file above, <code>weights["dense"][0]</code>
+is the kernel of the layer named <code>dense</code>, and <code>weights["dense"][1]</code> its
+bias.
+</p>

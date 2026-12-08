@@ -1,0 +1,70 @@
+<h1 class="h4">Several devices, another instance's device, plugins and narrower floats</h1>
+<p class="lead">
+A model can train on several devices at once, also on a device of another GradWeaver
+instance; ops, kernels and compiler rules of one's own have a public API; and trained weights
+can take narrower float types, chosen by measuring what they cost.
+</p>
+<h2 class="h6" id="several">Several devices at once</h2>
+<pre><code class="language-js">const model = await gw.model.create({
+    // ...inputs, outputs, losses, optimizer
+    "resources": ["gpu", "cpu"]
+});</code></pre>
+<p>
+A model given several resources splits each batch among them, in shares as equal as can be.
+Each resource computes the gradients of its share; they are averaged on the host, and the
+first resource alone updates the weights and sends the ones that changed to the others, so
+that all of them hold the same weights. On two or three resources, a model trains as on one
+but for the order of the additions, which moves its results by about 1e-8. Which backends the
+resources are does not change that: <code>"js"</code> and <code>"wasm"</code> in any mix give
+the same results bit for bit, and a GPU beside <code>"wasm"</code> agrees within 1e-4. A
+checkpoint made on two resources resumes on two others exactly
+(<a class="link" href="#/docs/backends/several">Several devices</a>).
+</p>
+<h2 class="h6" id="remote">Another instance's device</h2>
+<p>
+One GradWeaver instance offers its resources with
+<code>gw.backend.offerResources(channel, { resources })</code>; another adds one as a
+<code>"remote"</code> resource and uses it as a local one, alone or beside local resources.
+The other instance compiles the model for its own device. GradWeaver does no networking: a
+<code>Channel</code> sends through a connection of the application, and
+<code>gw.backend.createChannel()</code> makes one for a WebSocket, a Worker or a MessagePort.
+On another instance's <code>"js"</code> resource, in a worker thread or over a channel within
+one process, a model trains bit for bit as on a local one. The
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/getting-started/05-distributed">example</a>
+trains on the resource of a child process; a WebSocket between two machines is not tested yet
+(<a class="link" href="#/docs/backends/remote">Another instance's device</a>).
+</p>
+<h2 class="h6" id="plugins">Ops, kernels and rules of your own</h2>
+<ul>
+<li><code>gw.ops.define()</code> adds an op: made of other ops, which then runs everywhere, or with a kernel in JavaScript, its reference. A saved model records it.</li>
+<li><code>gw.backend.registerKernel()</code> adds a kernel for an op on a backend. A kernel says which version of the backend interface it was written for, and one written for another is refused with the reason.</li>
+<li><code>gw.compiler.registerRewrite()</code> adds a rule that replaces a pattern of ops with one op that a backend runs faster. Models do not change.</li>
+</ul>
+<p>
+The <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/07-custom-ops.mjs">example</a>
+defines softsign and softplus, and, as a plugin would, a one-pass kernel for the mean of
+squares with a rule that puts it into the built-in <code>MeanSquaredError</code>; the model
+trains bit for bit as without the rule (<a class="link" href="#/docs/custom/ops">Ops of your own</a>,
+<a class="link" href="#/docs/custom/plugins">Kernels and rewrite rules</a>).
+</p>
+<h2 class="h6" id="narrower">Narrower floats for trained weights</h2>
+<p>
+<code>gw.precision.apply(model, plan)</code> makes a new model whose weights, and layer
+outputs, are stored in narrower float types: float16, bfloat16, or FP8 and FP4, floats of 8
+and 4 bits. Each such weight keeps a float32 master copy, so the new model can be fine-tuned
+with the rounding in place. <code>gw.precision.suggest()</code> finds the plan whose weights
+take the fewest bytes and that keeps to a goal, such as an accuracy at most a point lower, by
+measuring each weight in each type on data you give it. In the
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/08-smaller-models.mjs">tutorial</a>,
+it keeps a classifier's accuracy within a point with FP8 kernels and FP4 biases (FP4 alone cost
+a kernel 1.6 to 13 points), and the saved model takes 38 KB instead of 97 KB
+(<a class="link" href="#/docs/saving/precision">Narrower weights</a>).
+</p>
+<h2 class="h6" id="gpus">The next day: choosing a GPU</h2>
+<p>
+On a machine with several GPUs, <code>gw.backend.listDevices("webgpu")</code> lists them, and
+the <code>device</code> option picks one by its index or by a name such as
+<code>"amd"</code>. It was tested on a laptop with an NVIDIA GTX 1660 Ti and an AMD Radeon
+Vega 10, which each train the same networks as the CPU
+(<a class="link" href="#/docs/backends/gpus">Choosing a GPU</a>).
+</p>

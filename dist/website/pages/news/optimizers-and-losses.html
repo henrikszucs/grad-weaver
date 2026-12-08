@@ -1,0 +1,70 @@
+<h1 class="h4">Seven more optimizers, learning-rate schedules and sixteen more losses</h1>
+<p class="lead">
+Until today GradWeaver trained with Adam or AdamW, and four losses. Five steps of the
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/docs/plans/2026-12-08-optimizers-losses-initializers.md">plan of optimizers, losses and initializers</a>
+added seven optimizers, six learning-rate schedules and sixteen losses, so that models ported
+from Keras and PyTorch can train as they were trained there.
+</p>
+<h2 class="h6" id="optimizers">Optimizers</h2>
+<p>
+An <strong>optimizer</strong> is the rule that changes the weights after each batch, from
+their gradients. Beside <code>Adam</code> and <code>AdamW</code> there are now
+<code>SGD</code> (with momentum and Nesterov's momentum), <code>RMSprop</code> (also centered,
+and with momentum), <code>Adagrad</code>, <code>Adadelta</code>, <code>Adamax</code>,
+<code>Nadam</code> and <code>Lion</code>, and <code>Adam</code> takes <code>amsgrad</code>.
+Each has Keras 3's rule and defaults, and every optimizer takes weight decay (each weight
+shrunk a little at every step, biases left out if you name them), <code>clipNorm</code> and
+<code>clipValue</code> (<a class="link" href="#/docs/optimizers/built-in">The optimizers</a>,
+<a class="link" href="#/docs/optimizers/options">Options of every optimizer</a>).
+</p>
+<pre><code class="language-js">const optimizer = new gw.optimizers.SGD({
+    "learningRate": new gw.optimizers.schedules.CosineDecay({ "initialLearningRate": 0.1, "decaySteps": 1000 }),
+    "momentum": 0.9,
+    "nesterov": true,
+    "weightDecay": 0.0005
+});</code></pre>
+<p>
+Each new rule agrees with Keras's own within 2e-6, gives the interpreter's results bit for bit when
+compiled, resumes from a checkpoint bit for bit with its state, and trains on WebGPU and WebGL
+as on the CPU. An update is fused into one loop per weight, of 4 ops for SGD with momentum,
+7 for Adagrad, 9 for RMSprop and 14 for Adam. On the Dense benchmark networks, a training step
+with SGD, RMSprop or Adagrad took 0.63 to 0.99 times Adam's on the CPU; on the convolutional
+networks and the Transformer, where the layers' work dominates, about as long.
+</p>
+<h2 class="h6" id="schedules">Learning-rate schedules</h2>
+<p>
+A learning rate may now change as training goes: <code>ExponentialDecay</code>,
+<code>InverseTimeDecay</code>, <code>PiecewiseConstantDecay</code>,
+<code>PolynomialDecay</code>, <code>CosineDecay</code> (with a warmup) and
+<code>CosineDecayRestarts</code>, in <code>gw.optimizers.schedules</code>. They follow
+Keras's, and a saved model keeps its schedule, which a function given as the learning rate
+cannot be (<a class="link" href="#/docs/optimizers/schedules">Learning-rate schedules</a>).
+</p>
+<h2 class="h6" id="losses">Losses</h2>
+<p>
+A <strong>loss</strong> measures how wrong a model's answers are; training makes it smaller.
+Beside <code>MeanSquaredError</code>, <code>SoftmaxCrossEntropy</code>,
+<code>SparseSoftmaxCrossEntropy</code> and <code>BinaryCrossEntropy</code>, there are now:
+</p>
+<ul>
+<li><strong>For numbers</strong>: <code>MeanAbsoluteError</code>, <code>Huber</code>, <code>LogCosh</code>, <code>MeanSquaredLogarithmicError</code>, <code>MeanAbsolutePercentageError</code>, <code>CosineSimilarity</code> and <code>Poisson</code> (<a class="link" href="#/docs/losses/regression">Predicting numbers</a>).</li>
+<li><strong>For classes</strong>: <code>KLDivergence</code>; the focal cross-entropies, which count the samples a model already gets right with confidence less, <code>BinaryFocalCrossEntropy</code>, <code>SoftmaxFocalCrossEntropy</code> and <code>SparseSoftmaxFocalCrossEntropy</code>; and <code>Hinge</code>, <code>SquaredHinge</code> and <code>CategoricalHinge</code>. The three cross-entropies take <code>labelSmoothing</code> (<a class="link" href="#/docs/losses/classification">Predicting classes</a>).</li>
+<li><strong>For segmentation</strong>, a class for every pixel: <code>Dice</code> and <code>Tversky</code> (<a class="link" href="#/docs/losses/segmentation">Segmentation</a>).</li>
+</ul>
+<p>
+They follow Keras's formulas, and agree with Keras's losses within 1e-5 in float32. Where
+GradWeaver differs, the documentation says so: the losses that take the logarithm of a
+probability take scores, as the cross-entropies do, so that they are calculated without
+overflow, and <code>Poisson</code> takes the logarithm of a rate; and every loss gives one
+value per sample, Dice and Tversky too.
+</p>
+<h2 class="h6" id="next">Not yet</h2>
+<p>
+The plan's sixth step, Keras's initializers (<code>Constant</code>, <code>RandomNormal</code>,
+<code>TruncatedNormal</code>, <code>VarianceScaling</code>, <code>GlorotNormal</code>,
+<code>HeUniform</code>, <code>LecunNormal</code>, <code>LecunUniform</code> and
+<code>Identity</code>), is not done yet; the initializers there are today are
+<code>Zeros</code>, <code>Ones</code>, <code>RandomUniform</code>, <code>HeNormal</code>,
+<code>GlorotUniform</code> and <code>Orthogonal</code>. The new optimizers' speed on WebGPU is
+not measured yet either.
+</p>

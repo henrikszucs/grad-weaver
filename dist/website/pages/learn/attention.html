@@ -1,0 +1,452 @@
+<h1 class="h4">Attention and Transformers</h1>
+<p class="lead">
+Attention lets every position of a sequence look at every other one directly, and take from it
+what it needs. This lesson works it out by hand on three tokens, then builds the Transformer
+from it, the network behind today's language models.
+</p>
+<h2 class="h6" id="limits">One state for a whole sequence</h2>
+<p>
+A recurrent layer (<a class="link" href="#/learn/sequences">Sequences</a>) passes everything it
+has read through one state, step after step. For the first word of a text to matter at the
+hundredth, the state has to carry it through 99 steps, and what it carries fades on the way.
+And step 100 cannot be computed before step 99, so a long sequence is computed one step at a
+time, while a GPU is fastest when it has much work to do at once.
+</p>
+<p>
+<strong>Attention</strong> goes another way. Every position looks at every position of the
+sequence directly, however far away, and decides how much of each to take in. All positions do
+this at the same time, as a few products of matrices, which is the work GPUs do best.
+</p>
+<h2 class="h6" id="idea">Attention in words</h2>
+<p>
+Think of a library. You come with a question; each book has a title on its spine and a content
+inside. You compare your question with every title, and read most of the books whose titles
+fit it best. Attention does the same with vectors, and softly. Each position has:
+</p>
+<ul>
+<li>a <strong>query</strong>, the question it asks,</li>
+<li>a <strong>key</strong>, the title it offers to the questions of others,</li>
+<li>and a <strong>value</strong>, the content it gives to whoever looks at it.</li>
+</ul>
+<p>
+For one query, attention scores every position by the dot product of the query and that
+position's key: the sum of their numbers multiplied in pairs, large when the two vectors point
+the same way. Softmax turns the scores into <strong>weights</strong>, positive and adding up to
+1 (<a class="link" href="#/learn/classification">Classification</a> uses it for chances). The
+answer is the values, each multiplied by its weight, added up: a weighted mean of the values.
+</p>
+<p class="formula">weight<sub><var>j</var></sub> = softmax<sub><var>j</var></sub>(<var>q</var> · <var>k</var><sub><var>j</var></sub> / √<var>d</var>) &nbsp;&nbsp; answer = Σ<sub><var>j</var></sub> weight<sub><var>j</var></sub> · <var>v</var><sub><var>j</var></sub></p>
+<p>
+<var>q</var> is the query, <var>k</var><sub><var>j</var></sub> and
+<var>v</var><sub><var>j</var></sub> the key and the value of position <var>j</var>, and
+<var>d</var> the length of a query or key; the division by √<var>d</var> is explained
+<a class="link" href="#/learn/attention/self-attention">below</a>. A position never picks only
+one other: it takes a little of each, and much of those whose keys fit its query.
+</p>
+<h2 class="h6" id="by-hand">Attention by hand</h2>
+<p>
+Here are three tokens with queries, keys and values of two numbers, and the arithmetic in plain
+JavaScript, without GradWeaver:
+</p>
+<pre><code class="language-js" data-run>// Three tokens, each with a query, a key and a value of 2 numbers. In a network, layers make
+// them from the tokens' vectors; here they are given, to follow the arithmetic.
+const queries = [[2, 0], [1, 1], [0, 3]];
+const keys = [[2, 0], [0, 2], [1, 1]];
+const values = [[1, 0], [0, 1], [1, 1]];
+
+const dot = (a, b) =&gt; a.reduce((sum, x, i) =&gt; sum + x * b[i], 0);
+const show = (numbers) =&gt; numbers.map((x) =&gt; x.toFixed(3)).join(" ");
+
+// Softmax: e to the power of each score, divided by their sum, so that they add up to 1.
+function softmax(scores) {
+    const exps = scores.map((score) =&gt; Math.exp(score));
+    const sum = exps.reduce((a, b) =&gt; a + b, 0);
+    return exps.map((value) =&gt; value / sum);
+}
+
+for (const [position, query] of queries.entries()) {
+    // How well the query matches each key, divided by the square root of their length.
+    const scores = keys.map((key) =&gt; dot(query, key) / Math.sqrt(query.length));
+    const weights = softmax(scores);
+    // The answer: the values, each multiplied by its weight, added up.
+    const answer = values[0].map((_, i) =&gt; weights.reduce((sum, weight, j) =&gt; sum + weight * values[j][i], 0));
+    console.log(`token ${position}: scores ${show(scores)}, weights ${show(weights)}, answer ${show(answer)}`);
+}</code></pre>
+<pre class="output"><code>token 0: scores 2.828 0.000 1.414, weights 0.768 0.045 0.187, answer 0.955 0.232
+token 1: scores 1.414 1.414 1.414, weights 0.333 0.333 0.333, answer 0.667 0.667
+token 2: scores 0.000 4.243 2.121, weights 0.013 0.882 0.106, answer 0.118 0.987</code></pre>
+<p>
+Token 0 asks with the query [2, 0]. Its dot products with the keys [2, 0], [0, 2] and [1, 1]
+are 4, 0 and 2; divided by √2, they are 2.828, 0 and 1.414. Softmax makes them 0.768, 0.045
+and 0.187, and the answer is
+</p>
+<p class="formula">0.768 · [1, 0] + 0.045 · [0, 1] + 0.187 · [1, 1] = [0.955, 0.232]</p>
+<p>
+Token 0 took in mostly its own value. Token 1's query [1, 1] fits every key equally, so it
+takes the plain mean of the three values. Token 2's query [0, 3] fits token 1's key best, and
+takes 88% of its answer from there.
+</p>
+<figure class="figure">
+<svg viewBox="0 0 500 170" role="img" aria-label="The attention weights of the program: query 0 gives 0.768, 0.045 and 0.187 to keys 0, 1 and 2; query 1 gives 0.333 to each; query 2 gives 0.013, 0.882 and 0.106">
+<text class="label" x="195" y="30" text-anchor="middle">key 0</text>
+<text class="label" x="285" y="30" text-anchor="middle">key 1</text>
+<text class="label" x="375" y="30" text-anchor="middle">key 2</text>
+<text class="label" x="285" y="12" text-anchor="middle">the token it looks at</text>
+<text class="label" x="140" y="64" text-anchor="end">query 0</text>
+<rect class="node" x="150" y="40" width="90" height="40"/>
+<rect class="area" x="150" y="40" width="69.1" height="40"/>
+<text x="195" y="64.5" text-anchor="middle">0.768</text>
+<rect class="node" x="240" y="40" width="90" height="40"/>
+<rect class="area" x="240" y="40" width="4.1" height="40"/>
+<text x="285" y="64.5" text-anchor="middle">0.045</text>
+<rect class="node" x="330" y="40" width="90" height="40"/>
+<rect class="area" x="330" y="40" width="16.8" height="40"/>
+<text x="375" y="64.5" text-anchor="middle">0.187</text>
+<text class="label" x="140" y="104" text-anchor="end">query 1</text>
+<rect class="node" x="150" y="80" width="90" height="40"/>
+<rect class="area" x="150" y="80" width="30.0" height="40"/>
+<text x="195" y="104.5" text-anchor="middle">0.333</text>
+<rect class="node" x="240" y="80" width="90" height="40"/>
+<rect class="area" x="240" y="80" width="30.0" height="40"/>
+<text x="285" y="104.5" text-anchor="middle">0.333</text>
+<rect class="node" x="330" y="80" width="90" height="40"/>
+<rect class="area" x="330" y="80" width="30.0" height="40"/>
+<text x="375" y="104.5" text-anchor="middle">0.333</text>
+<text class="label" x="140" y="144" text-anchor="end">query 2</text>
+<rect class="node" x="150" y="120" width="90" height="40"/>
+<rect class="area" x="150" y="120" width="1.1" height="40"/>
+<text x="195" y="144.5" text-anchor="middle">0.013</text>
+<rect class="node" x="240" y="120" width="90" height="40"/>
+<rect class="area" x="240" y="120" width="79.3" height="40"/>
+<text x="285" y="144.5" text-anchor="middle">0.882</text>
+<rect class="node" x="330" y="120" width="90" height="40"/>
+<rect class="area" x="330" y="120" width="9.5" height="40"/>
+<text x="375" y="144.5" text-anchor="middle">0.106</text>
+</svg>
+<figcaption>The weights of the program, a row for each token's query: how much of each token's value it takes. Each row adds up to 1.</figcaption>
+</figure>
+<h2 class="h6" id="self-attention">Self-attention, scaling and heads</h2>
+<p>
+In a network, nobody writes the queries, keys and values. Each comes from a token's vector
+through a matrix of learned weights, as a <code>Dense</code> layer without an activation
+makes it: three matrices, one for each. Training finds matrices whose questions and titles are
+useful. When the queries, the keys and the values all come from the same sequence, it is
+<strong>self-attention</strong>: each position looks at every position of its own sequence,
+itself included. In <strong>cross-attention</strong> the queries come from one sequence and
+the keys and values from another, as when a translation looks at the sentence it translates.
+</p>
+<p>
+<strong>Scaling.</strong> The dot product of two longer vectors is a sum of more products, and
+grows. Large scores make softmax give nearly all the weight to one position, and then training
+hardly changes anything, since a small change of the scores barely moves the weights. Dividing
+by √<var>d</var> keeps the scores of every length in the same range. This is
+<strong>scaled dot-product attention</strong>.
+</p>
+<p>
+<strong>Heads.</strong> One attention gives one weighted mean per position: it can look for
+one thing at a time. <code>MultiHeadAttention</code> runs several <strong>heads</strong> side
+by side, each with its own matrices, so that one head can follow the word before and another
+the subject of the sentence. Each head's queries and keys are <code>keyDim</code> numbers long;
+the heads' answers are joined and turned back into vectors of the input's length by one more
+learned matrix.
+</p>
+<pre><code class="language-js">// Self-attention: 4 heads of 16 numbers each. [batch, steps, features] gives the same shape.
+const attended = new gw.layers.MultiHeadAttention({ "heads": 4, "keyDim": 16 }).connect(vectors);
+
+// Cross-attention: the queries from one sequence, the keys and values from another.
+const context = new gw.layers.MultiHeadAttention({ "heads": 4, "keyDim": 16 }).connect(decoded, encoded);</code></pre>
+<h2 class="h6" id="positions">Positions and the causal mask</h2>
+<p>
+Attention does not see order. Shuffle the positions of a sequence, and every position still
+finds the same keys and values, only elsewhere: its answer stays the same. For "the dog bit
+the man" that is wrong. So the position goes into the vectors before attention:
+<code>PositionEmbedding</code> adds to each position a learned vector of its own, as GPT-2
+does, and the same word at step 2 and at step 5 then has two different vectors. (The first
+Transformer added fixed waves of sines instead; GradWeaver has the learned kind built in.)
+</p>
+<p>
+A model that writes text guesses each token from the tokens before it
+(<a class="link" href="#/learn/generative-models">Generative models</a>). It trains on whole
+sentences at once, a guess at every position, so position 3 must not look at position 4,
+whose token is the answer it has to guess. A <strong>causal mask</strong> forbids it:
+with <code>"causal": true</code>, step <var>t</var> may look at positions 0 to <var>t</var>
+only. Its weights for later positions are 0.
+</p>
+<figure class="figure">
+<svg viewBox="0 0 500 228" role="img" aria-label="A causal mask over 5 steps: step 0 may look at position 0, step 1 at positions 0 and 1, and so on, step 4 at positions 0 to 4">
+<text class="label" x="260" y="14" text-anchor="middle">position it may look at</text>
+<text class="label" x="188" y="32" text-anchor="middle">0</text>
+<text class="label" x="224" y="32" text-anchor="middle">1</text>
+<text class="label" x="260" y="32" text-anchor="middle">2</text>
+<text class="label" x="296" y="32" text-anchor="middle">3</text>
+<text class="label" x="332" y="32" text-anchor="middle">4</text>
+<text class="label" x="160" y="62" text-anchor="end">step 0</text>
+<rect class="node-accent" x="170" y="40" width="36" height="36"/>
+<text x="188" y="62.5" text-anchor="middle">✓</text>
+<rect class="node" x="206" y="40" width="36" height="36"/>
+<rect class="node" x="242" y="40" width="36" height="36"/>
+<rect class="node" x="278" y="40" width="36" height="36"/>
+<rect class="node" x="314" y="40" width="36" height="36"/>
+<text class="label" x="160" y="98" text-anchor="end">step 1</text>
+<rect class="node-accent" x="170" y="76" width="36" height="36"/>
+<text x="188" y="98.5" text-anchor="middle">✓</text>
+<rect class="node-accent" x="206" y="76" width="36" height="36"/>
+<text x="224" y="98.5" text-anchor="middle">✓</text>
+<rect class="node" x="242" y="76" width="36" height="36"/>
+<rect class="node" x="278" y="76" width="36" height="36"/>
+<rect class="node" x="314" y="76" width="36" height="36"/>
+<text class="label" x="160" y="134" text-anchor="end">step 2</text>
+<rect class="node-accent" x="170" y="112" width="36" height="36"/>
+<text x="188" y="134.5" text-anchor="middle">✓</text>
+<rect class="node-accent" x="206" y="112" width="36" height="36"/>
+<text x="224" y="134.5" text-anchor="middle">✓</text>
+<rect class="node-accent" x="242" y="112" width="36" height="36"/>
+<text x="260" y="134.5" text-anchor="middle">✓</text>
+<rect class="node" x="278" y="112" width="36" height="36"/>
+<rect class="node" x="314" y="112" width="36" height="36"/>
+<text class="label" x="160" y="170" text-anchor="end">step 3</text>
+<rect class="node-accent" x="170" y="148" width="36" height="36"/>
+<text x="188" y="170.5" text-anchor="middle">✓</text>
+<rect class="node-accent" x="206" y="148" width="36" height="36"/>
+<text x="224" y="170.5" text-anchor="middle">✓</text>
+<rect class="node-accent" x="242" y="148" width="36" height="36"/>
+<text x="260" y="170.5" text-anchor="middle">✓</text>
+<rect class="node-accent" x="278" y="148" width="36" height="36"/>
+<text x="296" y="170.5" text-anchor="middle">✓</text>
+<rect class="node" x="314" y="148" width="36" height="36"/>
+<text class="label" x="160" y="206" text-anchor="end">step 4</text>
+<rect class="node-accent" x="170" y="184" width="36" height="36"/>
+<text x="188" y="206.5" text-anchor="middle">✓</text>
+<rect class="node-accent" x="206" y="184" width="36" height="36"/>
+<text x="224" y="206.5" text-anchor="middle">✓</text>
+<rect class="node-accent" x="242" y="184" width="36" height="36"/>
+<text x="260" y="206.5" text-anchor="middle">✓</text>
+<rect class="node-accent" x="278" y="184" width="36" height="36"/>
+<text x="296" y="206.5" text-anchor="middle">✓</text>
+<rect class="node-accent" x="314" y="184" width="36" height="36"/>
+<text x="332" y="206.5" text-anchor="middle">✓</text>
+</svg>
+<figcaption>A causal mask over 5 steps: each step may look at itself and at the positions before it, never after.</figcaption>
+</figure>
+<p>
+Padding needs a mask too, so that no position looks at the filler after a short sentence: with
+<code>"mask": true</code>, the attention layer takes a <code>PaddingMask</code> of the tokens
+as its last input, as the recurrent layers do.
+</p>
+<h2 class="h6" id="transformer">A Transformer block</h2>
+<p>
+A <strong>Transformer</strong> is a stack of blocks, each of two parts. First attention, where
+the positions exchange what they know. Then a <strong>feed-forward</strong> part, two
+<code>Dense</code> layers that work on each position by itself (a <code>Dense</code> layer on
+<code>[batch, steps, features]</code> uses the same weights at every step), where each position
+works on what it gathered. Around each part there is a residual connection (<code>Add</code>),
+and before each a <code>LayerNormalization</code>
+(<a class="link" href="#/learn/deep-networks">Deep networks</a>), so that blocks can be stacked
+deep and still train. A block gives the shape it takes, so the same block can follow itself:
+GPT-2's smallest model has 12.
+</p>
+<figure class="figure">
+<svg viewBox="0 0 500 418" role="img" aria-label="A Transformer block from top to bottom: the input goes through LayerNormalization and MultiHeadAttention, and is added to what they give; the sum goes through LayerNormalization and two Dense layers, and is added to what they give. The two additions are the residual connections">
+<text x="250" y="16" text-anchor="middle">[batch, steps, features]</text>
+<line class="edge" x1="250" y1="22" x2="250" y2="49"/>
+<path class="edge" d="M253.0,42.7 L250,49 L247.0,42.7"/>
+<rect class="node" x="135" y="50" width="230" height="30" rx="6"/>
+<text x="250" y="69.5" text-anchor="middle">LayerNormalization</text>
+<line class="edge" x1="250" y1="80" x2="250" y2="99"/>
+<path class="edge" d="M253.0,92.7 L250,99 L247.0,92.7"/>
+<rect class="node-accent" x="135" y="100" width="230" height="30" rx="6"/>
+<text x="250" y="119.5" text-anchor="middle">MultiHeadAttention</text>
+<line class="edge" x1="250" y1="130" x2="250" y2="148"/>
+<path class="edge" d="M253.0,141.7 L250,148 L247.0,141.7"/>
+<circle class="node" cx="250" cy="160" r="11"/>
+<text x="250" y="164.5" text-anchor="middle">+</text>
+<line class="edge" x1="250" y1="171" x2="250" y2="199"/>
+<path class="edge" d="M253.0,192.7 L250,199 L247.0,192.7"/>
+<rect class="node" x="135" y="200" width="230" height="30" rx="6"/>
+<text x="250" y="219.5" text-anchor="middle">LayerNormalization</text>
+<line class="edge" x1="250" y1="230" x2="250" y2="249"/>
+<path class="edge" d="M253.0,242.7 L250,249 L247.0,242.7"/>
+<rect class="node-accent" x="135" y="250" width="230" height="30" rx="6"/>
+<text x="250" y="269.5" text-anchor="middle">Dense, 4 × features, GELU</text>
+<line class="edge" x1="250" y1="280" x2="250" y2="299"/>
+<path class="edge" d="M253.0,292.7 L250,299 L247.0,292.7"/>
+<rect class="node-accent" x="135" y="300" width="230" height="30" rx="6"/>
+<text x="250" y="319.5" text-anchor="middle">Dense, features</text>
+<line class="edge" x1="250" y1="330" x2="250" y2="348"/>
+<path class="edge" d="M253.0,341.7 L250,348 L247.0,341.7"/>
+<circle class="node" cx="250" cy="360" r="11"/>
+<text x="250" y="364.5" text-anchor="middle">+</text>
+<line class="edge" x1="250" y1="371" x2="250" y2="393"/>
+<path class="edge" d="M253.0,386.7 L250,393 L247.0,386.7"/>
+<text x="250" y="408" text-anchor="middle">[batch, steps, features]</text>
+<polyline class="edge" points="250,36 95,36 95,160"/>
+<line class="edge" x1="95" y1="160" x2="238" y2="160"/>
+<path class="edge" d="M231.7,157.0 L238,160 L231.7,163.0"/>
+<polyline class="edge" points="250,186 95,186 95,360"/>
+<line class="edge" x1="95" y1="360" x2="238" y2="360"/>
+<path class="edge" d="M231.7,357.0 L238,360 L231.7,363.0"/>
+<text class="label" x="88" y="100" text-anchor="end">residual</text>
+<text class="label" x="88" y="273" text-anchor="end">residual</text>
+<path class="axis" d="M375,50 L382,50 L382,130 L375,130"/>
+<text class="label" x="390" y="94">attention</text>
+<path class="axis" d="M375,200 L382,200 L382,330 L375,330"/>
+<text class="label" x="390" y="269">feed-forward</text>
+</svg>
+<figcaption>A Transformer block, with the normalization before each part, as in GPT-2 and the program below. The first Transformer normalized after each addition instead.</figcaption>
+</figure>
+<p>
+In GradWeaver the block is a few lines, which the repository's Shakespeare example and the
+program below both use:
+</p>
+<pre><code class="language-js">// x: [batch, steps, features], features = 64
+const attended = new gw.layers.MultiHeadAttention({ "heads": 4, "keyDim": 16, "causal": true })
+    .connect(new gw.layers.LayerNormalization().connect(x));
+x = new gw.layers.Add().connect(x, attended);
+const hidden = new gw.layers.Dense({ "units": 4 * 64, "activation": "gelu" })
+    .connect(new gw.layers.LayerNormalization().connect(x));
+x = new gw.layers.Add().connect(x, new gw.layers.Dense({ "units": 64 }).connect(hidden));</code></pre>
+<h2 class="h6" id="program">The program</h2>
+<p>
+The task needs attention: each sequence is 8 tokens, numbers from 0 to 9, and the first one is
+a position, from 1 to 7. The answer is the token at that position: for
+<code>3 0 1 3 8 8 2 3</code> it is 3, the token at position 3 (counting from 0). The first
+position has to look at another position, and which one depends on its own token. The model is
+one Transformer block, and the answer is read from the first position's vector.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// A random-number generator that starts from a seed: the same seed gives the same numbers, so
+// every run makes the same data.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+
+// 1. The data: sequences of 8 tokens, numbers from 0 to 9. The first token is a position, from
+// 1 to 7, and the answer is the token at that position: [3, 5, 1, 8, 2, ...] gives 8.
+const LENGTH = 8;
+const TOKENS = 10;
+const random = randomFrom(1);
+
+function sequence() {
+    const tokens = Array.from({ "length": LENGTH }, () =&gt; Math.floor(random() * TOKENS));
+    tokens[0] = 1 + Math.floor(random() * (LENGTH - 1));
+    return tokens;
+}
+
+function datasetOf(sequences) {
+    const dataset = new gw.data.Dataset(async (tokens) =&gt; ({
+        "x": new gw.data.Tensor(new Int32Array(tokens), [LENGTH], { "dtype": "int32" }),
+        "y": new gw.data.Tensor(new Int32Array([tokens[tokens[0]]]), [])
+    }), { "batch": 32, "shuffle": true, "seed": 1 });
+    dataset.add(...sequences);
+    return dataset;
+}
+const training = Array.from({ "length": 1000 }, sequence);
+const validation = Array.from({ "length": 500 }, sequence);
+
+// 2. The model: a vector for each token and each position, one Transformer block, and a score
+// per token from what the first position took in.
+const WIDTH = 32;
+const tokens = new gw.layers.Input({ "shape": [LENGTH], "dtype": "int32" });
+const vectors = new gw.layers.Embedding({ "inputDim": TOKENS, "outputDim": WIDTH }).connect(tokens);
+let x = new gw.layers.PositionEmbedding().connect(vectors);
+// Attention, with normalization before it and a residual connection around it.
+const attended = new gw.layers.MultiHeadAttention({ "heads": 2, "keyDim": WIDTH / 2 })
+    .connect(new gw.layers.LayerNormalization().connect(x));
+x = new gw.layers.Add().connect(x, attended);
+// The feed-forward part: two Dense layers on every position by itself, also with a residual.
+const hidden = new gw.layers.Dense({ "units": 4 * WIDTH, "activation": "gelu" })
+    .connect(new gw.layers.LayerNormalization().connect(x));
+x = new gw.layers.Add().connect(x, new gw.layers.Dense({ "units": WIDTH }).connect(hidden));
+// The answer is read from the first position alone: Cropping1D cuts off the other 7.
+const first = new gw.layers.Cropping1D({ "cropping": [0, LENGTH - 1] }).connect(x);   // [batch, 1, WIDTH]
+const scores = new gw.layers.Dense({ "units": TOKENS }).connect(new gw.layers.Flatten().connect(first));
+
+const model = await gw.model.create({
+    "inputs": [tokens],
+    "outputs": [scores],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+    "metrics": [new gw.metrics.SparseCategoricalAccuracy()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.005 })
+});
+
+// 3. Train, and measure on sequences kept apart.
+await model.fit(datasetOf(training), {
+    "epochs": 5,
+    "validationData": datasetOf(validation),
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            console.log(`epoch ${epoch + 1}: loss ${logs.losses.train[0].toFixed(3)}, validation accuracy ${logs.metrics.val[0].toFixed(3)}`);
+        }
+    }
+});
+
+// 4. Three of the sequences kept apart, and the model's answers.
+using batch = new gw.data.Tensor(new Int32Array(validation.slice(0, 3).flat()), [3, LENGTH], { "dtype": "int32" });
+using output = await model.predict(batch);
+const values = await output.data();
+for (let i = 0; i &lt; 3; i++) {
+    const row = Array.from(values.subarray(i * TOKENS, (i + 1) * TOKENS));
+    console.log(`${validation[i].join(" ")}: the model answers ${row.indexOf(Math.max(...row))}`);
+}
+await model.dispose();</code></pre>
+<pre class="output"><code>epoch 1: loss 2.161, validation accuracy 0.800
+epoch 2: loss 0.175, validation accuracy 1.000
+epoch 3: loss 0.001, validation accuracy 1.000
+epoch 4: loss 0.000, validation accuracy 1.000
+epoch 5: loss 0.000, validation accuracy 1.000
+3 0 1 3 8 8 2 3: the model answers 3
+6 3 5 3 4 6 8 4: the model answers 8
+4 6 4 8 2 6 2 1: the model answers 2</code></pre>
+<ol>
+<li>
+<strong>The model.</strong> <code>Embedding</code> and <code>PositionEmbedding</code>
+give each token a vector of 32 numbers that says which token it is and where. The block's
+attention has 2 heads of 16 numbers; its feed-forward part has 128 units. Of the block's
+result, <code>[batch, 8, 32]</code>, only the first position is kept, and a
+<code>Dense</code> layer gives a score for each of the 10 tokens.
+</li>
+<li>
+<strong>Training.</strong> After one epoch, the model answers 80% of the sequences it never
+trained on; after two, all of them. To answer, the first position's query has to ask, in
+effect, "who is at position <var>p</var>?", each position's key has to answer with its
+place, and its value has to carry its token: training found matrices that do it.
+</li>
+</ol>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>Delete the attention (the <code>attended</code> line and the <code>Add</code> after it): the validation accuracy stays near 0.1, a guess among 10 tokens. Without attention, the first position sees only itself.</li>
+<li>Add <code>"causal": true</code> to the attention: the same, near 0.1. The first position may look only at itself.</li>
+<li>Leave out the <code>PositionEmbedding</code> (<code>let x = vectors;</code>): the accuracy reaches only 0.302 after 5 epochs. Without positions, attention cannot find "position 3".</li>
+</ul>
+</div>
+<p>
+Real language models are the same blocks, larger and many more: vectors of thousands of numbers,
+dozens of blocks, vocabularies of tens of thousands of tokens, and text of billions of words
+and more. The repository's
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/nlp/shakespeare">examples/nlp/shakespeare</a>
+trains a small one, two blocks with a causal mask, on the characters of Shakespeare's plays
+and writes text with it; on a GPU it trains in seconds. Every attention layer and its options
+(<code>GroupQueryAttention</code>, which recent language models use, among them) is in
+<a class="link" href="#/docs/layers/sequences">Sequences and attention</a>.
+</p>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>In attention, each position has a query, a key and a value; its answer is the values weighted by softmax of query · key / √<var>d</var>.</li>
+<li>Every position looks at every other directly and all at once, instead of through a state passed along.</li>
+<li>The queries, keys and values come from learned matrices; several heads look for different things side by side.</li>
+<li>Attention does not see order: <code>PositionEmbedding</code> adds it. A causal mask keeps a model that writes from looking ahead.</li>
+<li>A Transformer block is attention, then two <code>Dense</code> layers on each position, each part with normalization and a residual connection.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/generative-models">Generative models</a>, which use such
+networks to write text and make pictures.
+</p>
