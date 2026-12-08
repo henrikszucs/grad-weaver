@@ -9,9 +9,10 @@
 //   wrap where the host saturates stays here; see backend/webgpu/dtypes/). GPUs have no
 //   float64, and the built-in losses, metrics and Adam use it for their scalar sums, so this is
 //   common, but the work is small.
-// - Small work whose inputs are all on the host already: a few scalars, such as the step
-//   counter and the bias correction of Adam. A GPU kernel would cost more to start than the
-//   work itself, and running it on the device would mean reading its result back.
+// - Small work whose inputs are all on the host already, where the host has a kernel for it: a
+//   few scalars, such as the step counter and the bias correction of Adam. A GPU kernel would
+//   cost more to start than the work itself, and running it on the device would mean reading
+//   its result back.
 // - `dim`: its value follows from shapes alone, so it never needs its input's data.
 //
 // Moving a value to the device costs little: it is written into the device's queue. Moving
@@ -37,13 +38,15 @@ const isSmall = (value) => !hasBatch(value.shape) && sizeOf(value.shape) <= SMAL
 /**
  * Returns an array with the location of each instruction of the program, HOST or DEVICE.
  * - canRun(instruction): true if the device can run it (its dtypes and a kernel)
+ * - hostCanRun(instruction): true if the host has a kernel for it, which small work needs to
+ *                        stay there (an op of a plugin may have a kernel on the device alone)
  * - canStore(dtype):     true if the device can hold values of this dtype
  * - forced(instruction): HOST or DEVICE if the location is forced (a kernel chosen by name),
  *                        undefined otherwise
  * - smallOnHost:         false places small work on the device too (tests do, to run small
  *                        cases on it)
  */
-export function place(program, { canRun, canStore, forced = () => undefined, smallOnHost = true }) {
+export function place(program, { canRun, hostCanRun = () => true, canStore, forced = () => undefined, smallOnHost = true }) {
     const { values, instructions, assigns } = program;
     const producer = new Map(instructions.map((instruction, position) => [instruction.output, position]));
 
@@ -83,7 +86,7 @@ export function place(program, { canRun, canStore, forced = () => undefined, sma
             } else if (!canRun(instruction)) {
                 location[position] = HOST;
             } else {
-                const small = smallOnHost && isSmall(values[instruction.output]) && instruction.inputs.every(onHost);
+                const small = smallOnHost && isSmall(values[instruction.output]) && instruction.inputs.every(onHost) && hostCanRun(instruction);
                 location[position] = small ? HOST : DEVICE;
             }
         });

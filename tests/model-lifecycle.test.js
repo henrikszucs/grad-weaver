@@ -423,6 +423,32 @@ test("a batch whose data does not fit stops fit() before a later batch trains, a
     }
 });
 
+// A model whose steps the other instance could not compile closed its replica there, which was
+// never opened: the other instance answered with an error, which this one took as the instance
+// failing, and the resource was lost for the models after it.
+test("a model that fails to compile on another instance's resource leaves the resource working", async () => {
+    const ends = [];
+    ends.push(new gw.backend.Channel({ "send": (bytes) => setImmediate(() => ends[1].receive(bytes)) }));
+    ends.push(new gw.backend.Channel({ "send": (bytes) => setImmediate(() => ends[0].receive(bytes)) }));
+    const offered = await gw.backend.addResource({ "backend": CPU.name });
+    gw.backend.offerResources(ends[1], { "resources": [offered] });
+    const remote = await gw.backend.addResource({ "backend": "remote", "options": { "channel": ends[0], "resource": offered } });
+    const create = (compile) => {
+        const input = new Input({ "shape": [1] });
+        const output = new Dense({ "units": 1 }).connect(input);
+        return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam(), "resources": [remote], compile });
+    };
+    try {
+        await assert.rejects(create({ "kernels": { "matmul": "js.matmul.nowhere" } }), gw.errors.CompileError);
+        const model = await create({});
+        assert.equal((await model.fit(arrayDataset(line(8), { "batch": 4 }), { "epochs": 1 })).length, 1);
+        await model.dispose();
+    } finally {
+        await gw.backend.removeResource(remote);
+        await gw.backend.removeResource(offered);
+    }
+});
+
 // --- Memory -----------------------------------------------------------------------------------
 
 test("device memory stays bounded over many batch sizes, and all of it comes back", async () => {

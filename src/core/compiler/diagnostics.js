@@ -15,6 +15,8 @@
 //                     device says), and rounded back to `dtype` after each op
 // - "dtype-on-host":  the device cannot hold `dtype`, so the work on it runs on the host
 // - "op-on-host":     the device has no kernel for `ops` on `dtype`, so they run on the host
+// - "op-on-fallback": the device's backend has no kernel for `ops`, so they run on `fallback`, the
+//                     resource of compile.fallback, values moving between the two through the host
 // - "master-weights": `variables` of `dtype` are kept and trained in `masterDType`, and every
 //                     forward pass uses them rounded to `dtype` (an info)
 // - "kernel-missing", "kernel-not-found", "kernel-not-usable", "kernel-not-applicable": errors
@@ -39,7 +41,7 @@ export function compileError(code, message, details = {}) {
     return { "level": "error", code, message, "ops": [], "layers": [], ...details };
 }
 
-function messageOf(code, { dtype, computeDType, storageDType, onHost, ops }, resource) {
+function messageOf(code, { dtype, computeDType, storageDType, onHost, ops, fallback }, resource) {
     switch (code) {
         case "dtype-widened": {
             const where = onHost ? `on the host for resource "${resource}"` : `on resource "${resource}"`;
@@ -51,6 +53,8 @@ function messageOf(code, { dtype, computeDType, storageDType, onHost, ops }, res
         }
         case "dtype-on-host":
             return `Resource "${resource}" cannot hold ${dtype}, so the work on it runs on the host (${list(ops)}), and values move between the device and the host.`;
+        case "op-on-fallback":
+            return `Resource "${resource}" has no kernel for ${list(ops)}, so it runs on resource "${fallback}" (compile.fallback), and values move between the two through the host.`;
         default:
             return `Resource "${resource}" has no kernel for ${list(ops)} on ${dtype}, so it runs on the host, and values move between the device and the host.`;
     }
@@ -129,7 +133,7 @@ function manyOpsWarnings(manyOps, resource) {
 export function summarize(notes, resource, masterVariables = [], manyOps = []) {
     const merged = new Map();
     for (const note of notes) {
-        const key = [note.code, note.dtype, note.computeDType, note.onHost].join("|");
+        const key = [note.code, note.dtype, note.computeDType, note.onHost, note.fallback].join("|");
         if (!merged.has(key)) {
             merged.set(key, { ...note, "ops": new Set(), "scopes": new Set() });
         }
@@ -150,6 +154,9 @@ export function summarize(notes, resource, masterVariables = [], manyOps = []) {
             "ops": [...ops].sort(),
             "layers": [...scopes].filter((scope) => scope !== null).sort()
         };
+        if (code === "op-on-fallback") {
+            diagnostic.fallback = entry.fallback;
+        }
         if (code === "dtype-widened") {
             diagnostic.computeDType = computeDType;
             if (storageDType) {

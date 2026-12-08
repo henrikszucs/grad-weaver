@@ -10,13 +10,15 @@ import { resolveShape, sizeOf } from "../../graph/shape.js";
 import { finishPhases, planPhases, planTransfers, turnEndOf } from "./device-phases.js";
 import { aliasesOf, inPlaceAssigns } from "./in-place.js";
 import { BufferPool, lastUses } from "./memory.js";
-import { describe, generatedStep, hostArrayKey, hostConstants, hostStep, outputsOf, passthroughStep, unitKernel, valueRecords } from "./steps.js";
+import { fallbackStep } from "./fallback.js";
+import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostStep, outputsOf, passthroughStep, unitKernel, valueRecords } from "./steps.js";
 
 /**
  * Prepares a step for one batch size (undefined for a step without a batch dimension).
  * - sides:     where each unit runs (sides.js)
  * - overrides: op -> kernel name, forced
- * - buffers:   collects the buffers that the plan allocates on the device
+ * - owned:     { buffers, fallbacks }: collect the buffers that the plan allocates on the device,
+ *              and its steps on the fallback resource (fallback.js)
  * - keepResults: true where the results stay on the device (planTransfers())
  * Returns { host, device, phases, assignPhase, endsTurn, inPlace, variablesOnHost,
  * variablesOnDevice, readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, buffers,
@@ -29,7 +31,7 @@ import { describe, generatedStep, hostArrayKey, hostConstants, hostStep, outputs
  * those of them that are a variable's memory are copied into before the variable is assigned, the
  * plan's device memory and its size, and a line per unit for plan().
  */
-export function buildDevicePlan(program, batch, sides, overrides, buffers, keepResults = false) {
+export function buildDevicePlan(program, batch, sides, overrides, { buffers, fallbacks }, keepResults = false) {
     const { values, instructions, fetches, assigns } = program;
     const { device } = sides.onDevice;
 
@@ -151,6 +153,11 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers, keepR
         if (unit.passthrough) {
             steps.push(passthroughStep(unit, records));
             description.push(describe(unit, layer, "(shares memory)", values[unit.output].dtype));
+        } else if (location === HOST && sides.onFallback(unit, values)) {
+            pool.take(unit.output);
+            const { step, line } = fallbackStep(unit, values, shapeOf, records, { "fallback": sides.fallback, "owned": fallbacks, layer });
+            steps.push(step);
+            description.push(line);
         } else if (unit.fused) {
             unit.outputs.filter((output) => !assignedInPlace.has(output)).forEach((output) => pool.take(output));
             const aliases = location === HOST ? new Map() : aliasesOf(unit, inPlace);
@@ -161,7 +168,7 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers, keepR
         } else {
             const output = unit.output;
             pool.take(output);
-            const { run, scratch, scratchLayout, constants, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer });
+            const { run, scratch, scratchLayout, constants, as, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer });
             const inputs = unit.inputs.map((input) => records[input]);
             if (location === HOST) {
                 // A host kernel's scratch memory and constants, as host plans give them (host-plan.js).
@@ -182,7 +189,17 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers, keepR
                     device.write(buffer, data, dtype);
                     return { "data": buffer, "shape": [data.length], dtype };
                 });
-                steps.push(() => run(inputs, records[output], own.buffer, kept));
+                // A kernel cast around writes memory of its own, rounded into the result.
+                const widened = as === values[output].dtype ? null : castAround(records[output], as, { backend, device, "allocate": (byteLength) => {
+                    const buffer = device.allocate(byteLength);
+                    buffers.push(buffer);
+                    bytes += byteLength;
+                    return buffer;
+                } });
+                steps.push(widened === null ? () => run(inputs, records[output], own.buffer, kept) : () => {
+                    run(inputs, widened.record, own.buffer, kept);
+                    widened.round();
+                });
             }
             description.push(line);
         }

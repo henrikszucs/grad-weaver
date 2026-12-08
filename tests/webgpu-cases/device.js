@@ -32,12 +32,12 @@ add("an op the GPU has no kernel for is a compile error, unless compile.fallback
     const fetches = [ops.mul(ops.testHalve(ops.mul(x, 3)), 2)];
     throws(
         () => new Executable(graph, { fetches }, { "backend": "webgpu", device }),
-        (error) => error instanceof gw.errors.CompileError && /Backend "webgpu" has no kernel for: testHalve\. To run it on the CPU instead, set compile\.fallback to "resource:<id>"/.test(error.message),
+        (error) => error instanceof gw.errors.CompileError && /Backend "webgpu" has no kernel for: testHalve\. To run it on another resource instead, set compile\.fallback to "resource:<id>"/.test(error.message),
         "without a fallback"
     );
-    const results = await compare(device, graph, { fetches }, { "x": [[1, 2, 3, 4, 5, 6, 7, 8], [2, 4]] }, { "fallback": "cpu", "exact": true });
+    const results = await compare(device, graph, { fetches }, { "x": [[1, 2, 3, 4, 5, 6, 7, 8], [2, 4]] }, { "fallback": { "resource": "cpu", "backend": "js" }, "exact": true });
     same(results[0], [3, 6, 9, 12, 15, 18, 21, 24], "the host halves between work on the GPU");
-    const executable = new Executable(graph, { fetches }, { "backend": "webgpu", device, "fallback": "cpu" });
+    const executable = new Executable(graph, { fetches }, { "backend": "webgpu", device, "fallback": { "resource": "cpu", "backend": "js" } });
     check(executable.plan(2).nodes.some((node) => node.kernel === "js.testHalve.test"), "testHalve runs on the host");
     check(executable.notes.some((note) => note.code === "op-on-host" && note.op === "testHalve"), "diagnostics tell");
     executable.dispose();
@@ -63,7 +63,7 @@ add("a host kernel in a step on the GPU gets the scratch memory it asks for", as
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 4]);
     const fetches = [ops.mul(ops.testScratch(ops.mul(x, 3)), 2)];
-    const results = await compare(device, graph, { fetches }, { "x": [[1, 2, 3, 4, 5, 6, 7, 8], [2, 4]] }, { "fallback": "cpu", "exact": true });
+    const results = await compare(device, graph, { fetches }, { "x": [[1, 2, 3, 4, 5, 6, 7, 8], [2, 4]] }, { "fallback": { "resource": "cpu", "backend": "js" }, "exact": true });
     same(results[0], [12, 24, 36, 48, 60, 72, 84, 96], "the host doubles with its scratch memory between work on the GPU");
 });
 

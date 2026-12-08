@@ -45,8 +45,9 @@ export class PeerReplica {
     #planned = new Map();
 
     /**
-     * Opens a replica on the local `resource` from an "open" message: { graph, steps, compile,
-     * names } (the variables it holds) and `initial`, their starting values (tensors, in order).
+     * Opens a replica on the local `resource` from an "open" message: { graph, steps, compile
+     * ({ kernels, fusion, rewrites, fallback }: fallback true for a model with one), names } (the
+     * variables it holds) and `initial`, their starting values (tensors, in order).
      * Throws a CompileError if a step cannot be compiled here.
      */
     constructor(resource, { graph: data, steps, compile = {}, names }, initial) {
@@ -63,7 +64,13 @@ export class PeerReplica {
         });
         const store = storeFor(graph, device, names);
         try {
-            const options = executableOptions(compile, { resource, backend, device, "fallback": null });
+            // A model with a fallback on the other instance: here, the ops the backend has no
+            // kernel for run on the CPU, with the "js" kernels.
+            if (compile.fallback !== undefined && typeof compile.fallback !== "boolean") {
+                throw new TypeError("The compile option fallback of a replica must be true or false.");
+            }
+            const fallback = compile.fallback === true && device.hostMemory === false ? { "backend": "js" } : null;
+            const options = executableOptions(compile, { resource, backend, device, fallback });
             this.#steps = compileExecutables(graph, Object.fromEntries(Object.entries(steps).map(([name, step]) => [name, stepOf(graph, step)])), options);
         } catch (error) {
             store.dispose();

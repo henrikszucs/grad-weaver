@@ -13,8 +13,8 @@ import { serializeGraph } from "../../core/graph/serialize.js";
 import { checkFeeds } from "../../core/runtime/step.js";
 import { VariableStore } from "../../core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../../core/tensor/index.js";
-import { notImplemented, ResourceLostError } from "../../errors.js";
-import { stepsOf } from "../compile.js";
+import { ResourceLostError } from "../../errors.js";
+import { fallbackResource, stepsOf } from "../compile.js";
 import { withRandomStep } from "../replica.js";
 
 // Replicas made so far: each one's handle on its channel.
@@ -88,10 +88,9 @@ export class RemoteReplica {
         this.device = getResource(resource).device;
         this.#connection = this.device.connection;
         requireOps(built.graph, this.device.welcome.ops, resource);
-        // The other instance compiles with resources of its own: a fallback names one of this one's.
-        if (compile.fallback !== undefined && compile.fallback !== "error") {
-            throw notImplemented(`compile.fallback on another instance's resource ("${resource}")`);
-        }
+        // The other instance compiles with resources of its own: a fallback names one of this
+        // one's, and there the ops its backend has no kernel for run on its CPU.
+        const fallback = fallbackResource(compile.fallback) !== null;
         const steps = stepsOf(built, names);
         this.#names = Object.keys(steps);
         const heldNames = held ?? [...built.graph.variables.keys()];
@@ -108,7 +107,7 @@ export class RemoteReplica {
             heldNames.forEach((name) => initial.push(starting.tensor(name)));
             this.#opened = this.#connection.request({
                 "type": "open", "handle": this.#handle, "resource": this.device.peer.id, "graph": serializeGraph(built.graph),
-                "steps": refs, "compile": { kernels, fusion, rewrites }, "names": heldNames
+                "steps": refs, "compile": { kernels, fusion, rewrites, fallback }, "names": heldNames
             }, initial).then(({ header, tensors }) => {
                 tensors.forEach((tensor) => tensor.dispose());
                 // The other instance's word: checked, so that diagnostics() and plan() can rely on it.

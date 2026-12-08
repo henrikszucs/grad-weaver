@@ -133,7 +133,8 @@ class Peer {
                 this.#replica(header).drop(header.store);
                 return none;
             case "close":
-                this.#replica(header).dispose();
+                // A replica whose "open" failed is closed too, as its model lets it go: nothing to do.
+                this.#replicas.get(header.handle)?.dispose();
                 this.#replicas.delete(header.handle);
                 return none;
             default:

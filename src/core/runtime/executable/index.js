@@ -70,10 +70,13 @@ export class Executable {
      *             device with memory of its own, forcing a "js" kernel runs the op on the host.
      * - fusion:   false turns element-wise fusion off (for debugging and comparison)
      * - rewrites: false turns the rewrite rules off (for debugging and comparison)
-     * - fallback: on a device with memory of its own, the id of the "js" resource that runs the
-     *             ops the backend has no kernel for, on the host; null (the default) makes such
-     *             an op a compile error. Work that placement puts on the host on purpose (dtypes
-     *             the device cannot hold or calculate exactly, small work) needs none.
+     * - fallback: on a device with memory of its own, the resource that runs the ops the backend
+     *             has no kernel for: { resource, backend, device }. "js" runs them on the host,
+     *             with the rest of the host work; another backend each as a step of its own on
+     *             that resource's device, values moving through the host (fallback.js). Null (the
+     *             default) makes such an op a compile error. Work that placement puts on the host
+     *             on purpose (dtypes the device cannot hold or calculate exactly, small work)
+     *             needs none.
      * - resource: the resource id, for diagnostics
      * - smallOnHost: false places small work on the device too, where placement would keep it on
      *             the host (tests: the conformance sweep, whose cases are small)
@@ -89,7 +92,12 @@ export class Executable {
         this.#device = device;
         this.#overrides = kernels;
         this.#resource = resource;
-        const sides = new Sides({ backend, device, "overrides": kernels, fusion, smallOnHost });
+        // Each unit that runs on a fallback other than "js" is a step of its own there.
+        const onFallback = fallback === null || fallback.backend === "js" ? null : {
+            ...fallback,
+            "compile": (part, step) => new Executable(part, step, { "backend": fallback.backend, "device": fallback.device, "resource": fallback.resource, fusion, rewrites })
+        };
+        const sides = new Sides({ backend, device, "overrides": kernels, fusion, smallOnHost, "fallback": onFallback });
         this.#sides = sides;
         let program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) }, { "lower": (description) => !sides.keepsComposite(description) });
         // Patterns that the backend runs as one op (ops/rewrites.js), not where a kernel is forced.
@@ -201,18 +209,22 @@ export class Executable {
     // Prepares the plan of a batch size (see PreparedPlans).
     #build(batch, keep) {
         const buffers = [];
+        // The steps of the plan on the fallback resource (fallback.js).
+        const fallbacks = [];
         try {
             return this.#sides.hostMemory
                 ? buildHostPlan(this.#program, batch, this.#sides.onHost, this.#overrides, buffers)
-                : buildDevicePlan(this.#program, batch, this.#sides, this.#overrides, buffers, keep);
+                : { ...buildDevicePlan(this.#program, batch, this.#sides, this.#overrides, { buffers, fallbacks }, keep), fallbacks };
         } catch (error) {
             // Nothing that was allocated for a plan that could not be finished stays behind.
             buffers.forEach((buffer) => this.#device.free(buffer));
+            fallbacks.forEach((step) => step.dispose());
             throw error;
         }
     }
 
     #free(plan) {
         plan.buffers.forEach((buffer) => this.#device.free(buffer));
+        plan.fallbacks?.forEach((step) => step.dispose());
     }
 }

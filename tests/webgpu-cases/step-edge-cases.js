@@ -1,13 +1,17 @@
 // GPU cases: fixed bugs of steps on a device with memory of its own (src/core/runtime/executable/),
-// each kept by a case: what a step that assigns a variable reads of it, and steps that follow
-// each other. They run on the backend of the devices they are given (`devices.backend`, default
+// each kept by a case: what a step that assigns a variable reads of it, steps that follow each
+// other, and where small work runs. They run on the backend of the devices they are given (`devices.backend`, default
 // "webgpu"), so that the WebGL cases can run them too.
 
+import { listKernels, registerKernel } from "../../src/backend/kernels.js";
+import { getDType } from "../../src/core/dtype/index.js";
 import { BATCH } from "../../src/core/graph/batch.js";
 import { Executable } from "../../src/core/runtime/executable/index.js";
 import { run } from "../../src/core/runtime/interpreter.js";
 import { DeviceVariableStore, VariableStore } from "../../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../../src/core/tensor/index.js";
+import { defineReferenceKernel } from "../../src/ops/reference/index.js";
+import { defineOp } from "../../src/ops/registry.js";
 import { caseList, compare, newGraph, same } from "./checks.js";
 
 export const { cases, add } = caseList();
@@ -97,4 +101,27 @@ add("a step started behind others reads the variables they assign after their tu
         variables.dispose();
         feeds.x.dispose();
     }
+});
+
+// An op that only the GPUs have a kernel for (their kernel of "neg"), as a plugin's may be.
+defineOp({ "name": "testGpuNegated", "inputs": ["x"], "shape": ([x]) => x, "dtype": ([x]) => x });
+defineReferenceKernel("testGpuNegated", ([x], attrs, output) => {
+    const result = output.data ?? new (getDType(output.dtype).array)(x.data.length);
+    for (let i = 0; i < x.data.length; i++) {
+        result[i] = -x.data[i];
+    }
+    return result;
+});
+for (const backend of ["webgpu", "webgl2", "webgl"]) {
+    const [negate] = listKernels(backend, "neg");
+    registerKernel({ "op": "testGpuNegated", backend, "name": `${backend}.testGpuNegated.test`, "dtypes": ["float32"], "create": (node, device) => negate.create(node, device) });
+}
+
+// Placement keeps small work on the host (a few scalars), also where the host had no kernel for
+// it: such a step did not compile.
+add("small work that only the GPU has a kernel for runs on the GPU", async (devices) => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [3]);
+    const results = await compare(devices.device, graph, { "fetches": [ops.testGpuNegated(ops.mul(x, 2))] }, { "x": [[1, -2, 3], [3]] }, { "backend": backendOf(devices), "exact": true });
+    same(results[0], [-2, 4, -6], "negated on the GPU");
 });

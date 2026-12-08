@@ -4,7 +4,7 @@
 
 import { defaultResource, getResource } from "../backend/registry.js";
 import { Executable } from "../core/runtime/executable/index.js";
-import { CompileError, notImplemented as notYet } from "../errors.js";
+import { CompileError } from "../errors.js";
 import { precisionOf } from "../precision/uniform.js";
 import { requireObject } from "./checks.js";
 
@@ -44,21 +44,37 @@ export function keptCompile({ precision, ...kept }) {
 
 /**
  * The resource that work runs on when the model's backend has no kernel for an op (see "When a
- * backend lacks a kernel" in docs/plans/2026-11-27-core-architecture.md): null for "error", the
- * default, which makes such a model fail to compile with the ops named. A backend whose device has
- * memory of its own (a GPU) can hand such work to the host's "js" kernels, so the resource named
- * must be a "js" one. A "js" model needs no fallback: every op has a "js" kernel.
+ * backend lacks a kernel" in docs/plans/2026-11-27-core-architecture.md), for a model on
+ * `resource`: { resource, backend, device } (the Executable option), or null for "error", the
+ * default, which makes such a model fail to compile with the ops named. Only a device with memory
+ * of its own (a GPU) hands work over: a CPU backend has a kernel for every op, as "js" does. The
+ * resource named is one of this instance's, not "remote"; in a model on several resources it may
+ * be one of them, which then runs without a fallback.
  */
 function fallbackOf(fallback = "error", resource) {
+    const id = fallbackResource(fallback);
+    if (id === null) {
+        return null;
+    }
+    const target = getResource(id);
+    // The fallback itself, in a model on several resources, runs without one.
+    if (id === resource || getResource(resource).device.hostMemory !== false) {
+        return null;
+    }
+    return { "resource": id, "backend": target.backend, "device": target.device };
+}
+
+// The id of the resource that compile.fallback names (checked: one of this instance's, not
+// "remote"), or null for "error".
+export function fallbackResource(fallback = "error") {
     if (fallback === "error") {
         return null;
     }
     const id = fallback.slice("resource:".length);
-    const target = getResource(id);
-    if (target.backend !== "js") {
-        throw notYet(`Falling back to a resource of backend "${target.backend}"`);
+    if (getResource(id).backend === "remote") {
+        throw new TypeError(`"compile.fallback": resource "${id}" is another instance's ("remote"); a fallback runs on a resource of this one.`);
     }
-    return getResource(resource).device.hostMemory === false ? id : null;
+    return id;
 }
 
 // The resources of create() and load(): checked, or a "js" resource if none are given.
@@ -88,8 +104,8 @@ export function compileSteps(built, { resource, backend, device }, compile, name
 
 /**
  * The options of an Executable from the compile options of a model (kernels, fusion, rewrites,
- * with their defaults) and where it runs: { resource, backend, device, fallback } (the id of a
- * resource that takes the ops the backend has no kernel for, or null).
+ * with their defaults) and where it runs: { resource, backend, device, fallback } (the resource
+ * that takes the ops the backend has no kernel for, { resource, backend, device }, or null).
  */
 export function executableOptions(compile, { resource, backend, device, fallback }) {
     return { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true, "rewrites": compile.rewrites ?? true, fallback, resource };

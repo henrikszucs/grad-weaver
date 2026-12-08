@@ -37,8 +37,8 @@ async function modelOn(resources, { apply = null, compile } = {}) {
 }
 
 // Trains and evaluates a model on `resources`, and predicts: everything it gives, as data.
-async function trainOn(resources) {
-    const model = await modelOn(resources);
+async function trainOn(resources, compile) {
+    const model = await modelOn(resources, { compile });
     const logs = await model.fit(datasetOf(), { "epochs": 2 });
     const evaluation = await model.evaluate(datasetOf());
     using probe = new gw.data.Tensor(samples.slice(0, 3).flatMap((sample) => sample.x), [3, 8]);
@@ -77,6 +77,9 @@ test("a model on another instance's resource trains, evaluates and predicts as o
     // A local primary and the remote resource: as two local ones.
     const local = await gw.backend.addResource({ "backend": CPU.name });
     assert.deepEqual(await trainOn([local, remote]), await trainOn([local, offered]));
+    // With a fallback, which names a resource of this instance: the other one falls back to its
+    // CPU where its backend has no kernel (a CPU backend has one for every op).
+    assert.deepEqual(await trainOn([remote], { "fallback": `resource:${local}` }), await trainOn([offered]));
     for (const resource of [remote, offered, local]) {
         await gw.backend.removeResource(resource);
     }
@@ -118,8 +121,10 @@ test("a peer that lacks an op of the model, or a resource, or that speaks anothe
         await assert.rejects(modelOn([peer.resource], { "apply": new Halve() }), /lacks ops this model uses: halved \(version 1\)/);
         // The steps compile there: a kernel forced by a name the other instance does not have.
         await assert.rejects(modelOn([peer.resource], { "compile": { "kernels": { "matmul": "js.matmul.nowhere" } } }), gw.errors.CompileError);
-        // The other instance compiles with its own resources; a fallback names one of this one's.
-        await assert.rejects(modelOn([peer.resource], { "compile": { "fallback": "resource:anything" } }), /compile\.fallback on another instance's resource \("[^"]+"\) is not implemented yet/);
+        // A fallback names a resource of this instance (the other instance then falls back to its
+        // CPU), and not another instance's.
+        await assert.rejects(modelOn([peer.resource], { "compile": { "fallback": "resource:anything" } }), /Unknown resource "anything"/);
+        await assert.rejects(modelOn([peer.resource], { "compile": { "fallback": `resource:${peer.resource}` } }), (error) => error instanceof TypeError && /is another instance's \("remote"\)/.test(error.message));
         await assert.rejects(gw.backend.addResource({ "backend": "remote", "options": { "channel": gw.backend.createChannel(other), "resource": "gpu0" } }), /offers no resource "gpu0" on this channel\. It offers: "worker-cpu"/);
     } finally {
         await peer.end();
@@ -285,7 +290,7 @@ test("a reply that is not what it claims rejects its request, and throws nothing
 test("a replica that cannot be made on another instance's resource leaves no tensors behind", async () => {
     const peer = await peerAnswering(() => undefined);
     const before = gw.memory().tensors;
-    await assert.rejects(modelOn([peer.resource], { "compile": { "fallback": `resource:${peer.offered}` } }), /is not implemented yet/);
+    await assert.rejects(modelOn([peer.resource], { "compile": { "kernels": { "matmul": "js.matmul.nowhere" } } }), gw.errors.CompileError);
     assert.equal(gw.memory().tensors, before);
     await gw.backend.removeResource(peer.resource);
     await gw.backend.removeResource(peer.offered);

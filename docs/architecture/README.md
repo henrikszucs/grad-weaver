@@ -51,7 +51,7 @@ src/
                            host-plan.js with host-memory.js (operands in a "wasm" memory, arrays after
                            growth), device-plan.js, device-phases.js, device-run.js with tails.js (what a
                            step does after its turn), in-place.js (an assignment made in the variable's
-                           buffer)
+                           buffer), fallback.js (units on the fallback resource, each a step of its own)
             variables/     store.js (VariableStore), memory-store.js (MemoryVariableStore: in a "wasm" device's
                            memory), device-store.js (DeviceVariableStore), local.js (withOwn), values.js
                            (starting values)

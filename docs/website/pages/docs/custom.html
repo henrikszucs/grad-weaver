@@ -121,8 +121,9 @@ gw.ops.define({
 <ul>
     <li>
         On a GPU, a primitive op needs a kernel of yours (below), or the compile option
-        <code>"fallback": "resource:&lt;id&gt;"</code> of a <code>"js"</code> resource.
-        Otherwise the model is refused.
+        <code>"fallback": "resource:&lt;id&gt;"</code>, which runs it on another resource: a
+        <code>"js"</code> or <code>"wasm"</code> resource on the CPU, or another GPU with a kernel
+        for it, the values passing through the CPU. Otherwise the model is refused.
     </li>
     <li>In TypeScript, declare the op on <code>ops.OpBuilder</code> by module augmentation.</li>
 </ul>
@@ -156,7 +157,8 @@ gw.compiler.registerRewrite({
     that reads FP8 values, multiplies in float16 and sums in float32. On <code>"js"</code> and
     <code>"wasm"</code>, a float32 kernel of a primitive op also runs bfloat16, FP8, FP4 and
     codebooks, which the CPU holds in float32, with each result rounded afterwards, exactly as the
-    reference does.
+    reference does. On a GPU it runs the floats the GPU stores in float32 (bfloat16, and float16
+    and FP8 where it has no 16-bit floats), each result rounded on the GPU afterwards.
     <code>model.plan()</code> shows which kernel runs each op, and what it calculates and sums in. The repository's
     <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/07-custom-ops.mjs">07-custom-ops.mjs</a>
     defines <code>meanSquare</code>, its <code>"js"</code> kernel and this rule, end to end.

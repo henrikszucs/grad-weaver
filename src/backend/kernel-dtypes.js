@@ -2,15 +2,21 @@
 // and how a node's dtype meets it (see "Kernel registry" and "Three dtypes per computation" in
 // docs/plans/2026-11-27-core-architecture.md). An entry names three roles: the dtype tensors are
 // stored in (the node's result, and its inputs of the same dtype), the one the kernel calculates
-// in, and the one it sums in. A kernel takes a node whose result is stored in a dtype it declares;
-// on a device whose memory is host memory, also one of a packed float that the host holds in a
-// wider array of its own (bfloat16, the FP8 and FP4 formats and codebooks in float32; wider packed
-// floats in float64), where it declares that array's dtype: the compiler casts around it. The
-// kernel is made for the node as if it were of that dtype, which the values already are on the
-// host, and its result is rounded to the node's dtype afterwards, as the host rounds the result of
-// every kernel of a packed dtype (hostStep() in core/runtime/executable/steps.js). That is what
-// the reference does too, so the result is the same, bit for bit; a composite op, whose reference
-// rounds every value its decomposition stores, is never cast around.
+// in, and the one it sums in. A kernel takes a node whose result is stored in a dtype it declares,
+// and also a narrower float whose values are held in a dtype it declares: the compiler casts
+// around it. The kernel is made for the node as if it were of that dtype, which its values already
+// are where they are held, and its result is rounded to the node's dtype afterwards:
+// - On a device whose memory is host memory: a packed float that the host holds in a wider array
+//   of its own (bfloat16, the FP8 and FP4 formats and codebooks in float32; wider packed floats in
+//   float64), rounded as the host rounds the result of every kernel of a packed dtype (hostStep()
+//   in core/runtime/executable/steps.js). That is what the reference does too, so the result is
+//   the same, bit for bit.
+// - On a device with memory of its own (a GPU): a float that the device stores in float32
+//   (`device.storageDType()`: bfloat16, and float16 and FP8 where it has no 16-bit storage), for a
+//   kernel of float32; the kernel writes memory of its own, which the backend's kernel of `cast`
+//   rounds into the result (castAround() in core/runtime/executable/steps.js).
+// A composite op, whose reference rounds every value its decomposition stores, is never cast
+// around.
 
 import { getDType } from "../core/dtype/index.js";
 import { getOp } from "../ops/registry.js";
@@ -47,10 +53,13 @@ export function dtypeEntry(entry) {
 // or null.
 function castDType(op, dtype, device) {
     const resolved = getDType(dtype);
-    if (device.hostMemory === false || !resolved.packed || resolved.kind !== "float" || getOp(op).decompose) {
+    if (resolved.kind !== "float" || getOp(op).decompose) {
         return null;
     }
-    return ARRAY_DTYPES.get(resolved.array);
+    if (device.hostMemory === false) {
+        return resolved.name !== "float32" && device.storageDType?.(resolved.name) === "float32" ? "float32" : null;
+    }
+    return resolved.packed ? ARRAY_DTYPES.get(resolved.array) : null;
 }
 
 /**

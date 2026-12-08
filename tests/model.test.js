@@ -516,21 +516,27 @@ test("data that does not fit the model is reported in the model's terms", async 
     await assert.rejects(model.predict(wrong), /has been disposed/);
 });
 
-test("what is not implemented yet says so", async () => {
-    // The stubs that AGENTS.md lists, each of which throws notImplemented() (src/errors.js).
-    const create = (options) => {
+test("compile.fallback names another resource of this instance", async () => {
+    const create = (resources, compile) => {
         const input = new Input({ "shape": [1] });
         return gw.model.create({
-            "inputs": [input],
+            "inputs": [input], resources, compile,
             "outputs": [new Dense({ "units": 1 }).connect(input)],
             "losses": [new gw.losses.MeanSquaredError()],
-            "optimizer": new gw.optimizers.Adam(),
-            ...options
+            "optimizer": new gw.optimizers.Adam()
         });
     };
-    // A fallback to a resource that is not "js".
+    // A CPU backend has a kernel for every op: a fallback of any backend changes nothing there.
     const wasm = await gw.backend.addResource({ "backend": "wasm" });
-    await assert.rejects(create({ "compile": { "fallback": `resource:${wasm}` } }), /Falling back to a resource of backend "wasm" is not implemented yet/);
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const model = await create([cpu], { "fallback": `resource:${wasm}` });
+    assert.deepEqual(model.diagnostics().filter((diagnostic) => diagnostic.code === "op-on-fallback"), []);
+    await model.dispose();
+    // In a model on several resources, the fallback may be one of them, which runs without one.
+    const both = await create([cpu, wasm], { "fallback": `resource:${wasm}` });
+    assert.equal(both.plan(wasm).nodes.length > 0, true);
+    await both.dispose();
+    await gw.backend.removeResource(cpu);
     await gw.backend.removeResource(wasm);
 });
 

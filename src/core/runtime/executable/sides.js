@@ -1,7 +1,7 @@
 // Where the work of a step runs: on the device, and on a device with memory of its own (a GPU)
-// also on the host, with the "js" kernels. Decides which composite ops a step keeps, where each
-// instruction runs (compiler/placement.js), and which element-wise work each side fuses
-// (compiler/fusion.js).
+// also on the host, with the "js" kernels, and on the fallback resource (fallback.js). Decides
+// which composite ops a step keeps, where each instruction runs (compiler/placement.js), and which
+// element-wise work each side fuses (compiler/fusion.js).
 
 import { getGenerator, kernelUsable, listKernels } from "../../../backend/kernels.js";
 import { getOp } from "../../../ops/registry.js";
@@ -30,8 +30,11 @@ export class Sides {
      * - overrides:       op -> kernel name, to force a choice
      * - fusion:          false turns element-wise fusion off
      * - smallOnHost:     false places small work on the device too (see placement.js)
+     * - fallback:        on a device with memory of its own, the resource that runs the ops its
+     *                    backend has no kernel for, other than the host's "js" kernels:
+     *                    { resource, backend, device, compile(graph, step) } (fallback.js), or null
      */
-    constructor({ backend, device, overrides, fusion, smallOnHost = true }) {
+    constructor({ backend, device, overrides, fusion, smallOnHost = true, fallback = null }) {
         this.#overrides = overrides;
         this.#smallOnHost = smallOnHost;
         // Fusion needs a backend that can generate kernels, in a runtime that allows it.
@@ -42,6 +45,15 @@ export class Sides {
         this.hostMemory = device.hostMemory !== false;
         this.onDevice = { backend, device, "generator": generatorOf(backend) };
         this.onHost = this.hostMemory ? this.onDevice : { "backend": HOST_BACKEND, "device": HOST_DEVICE, "generator": generatorOf(HOST_BACKEND) };
+        this.fallback = this.hostMemory ? null : fallback;
+    }
+
+    // True if an instruction runs on the fallback resource: its op is one the device's backend has
+    // no kernel for at all, on values the device holds (work on others is the host's on purpose).
+    onFallback(instruction, values) {
+        return this.fallback !== null && !instruction.fused && !getOp(instruction.op).passthrough && instruction.op !== "dim"
+            && !Object.hasOwn(this.#overrides, instruction.op) && listKernels(this.onDevice.backend, instruction.op).length === 0
+            && [instruction.output, ...instruction.inputs].every((index) => this.onDevice.device.canStore(values[index].dtype));
     }
 
     // The side that runs the work at a location, HOST or DEVICE.
@@ -111,7 +123,10 @@ export class Sides {
             }
             return listKernels(HOST_BACKEND, instruction.op).some((kernel) => kernel.name === name) ? HOST : undefined;
         };
-        const location = place(program, { canRun, "canStore": (dtype) => device.canStore(dtype), forced, "smallOnHost": this.#smallOnHost });
+        const host = this.onHost;
+        const hostCanRun = (instruction) => listKernels(host.backend, instruction.op)
+            .some((kernel) => kernel.supports === null && kernelUsable(kernel, program.values[instruction.output].dtype, host.device));
+        const location = place(program, { canRun, hostCanRun, "canStore": (dtype) => device.canStore(dtype), forced, "smallOnHost": this.#smallOnHost });
         this.#where = new Map(program.instructions.map((instruction, position) => [instruction, location[position]]));
     }
 
@@ -127,7 +142,7 @@ export class Sides {
             const where = this.#where;
             const canFuse = (instruction) => {
                 const { generator } = this.of(where.get(instruction));
-                return generator !== null && generator.canEmit(instruction, program) && !forced(instruction);
+                return generator !== null && generator.canEmit(instruction, program) && !forced(instruction) && !this.onFallback(instruction, program.values);
             };
             return fuse(program, canFuse, {
                 "keyOf": (instruction) => where.get(instruction),

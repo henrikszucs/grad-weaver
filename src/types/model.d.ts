@@ -30,12 +30,19 @@ export namespace model {
          */
         rewrites?: boolean;
         /**
-         * What to do when the backend has no kernel at all for an op (after composite ops are
-         * lowered): "error" (the default) makes `model.create` reject with a CompileError that
-         * names the ops; "resource:<id>" runs them on that resource instead, which must be a "js"
-         * resource for now (a GPU backend then runs them on the CPU). Work that a GPU backend
-         * puts on the CPU by design (float64, dtypes it cannot calculate exactly, small work)
-         * needs no fallback.
+         * What to do when a GPU backend has no kernel at all for an op (after composite ops are
+         * lowered), as for an op of a plugin with kernels for other backends: "error" (the
+         * default) makes `model.create` reject with a CompileError that names the ops;
+         * "resource:<id>" runs them on that resource of this instance instead: a "js" one on the
+         * CPU, with the rest of the work the GPU leaves to the CPU; another ("wasm", another GPU)
+         * each op as a step of its own there, values moving between the two through the host
+         * (slow: for what would not run otherwise). The resource cannot be a "remote" one; in a
+         * model on several resources it may be one of them, which then runs without a fallback.
+         * On another instance's resource ("remote"), that instance runs them on its CPU,
+         * whichever resource is named. The CPU backends have a kernel for every op and
+         * need none, and work that a GPU backend puts on the CPU by design (float64, dtypes it
+         * cannot calculate exactly, small work) needs none either. `model.diagnostics()` names
+         * the ops a fallback runs ("op-on-fallback").
          */
         fallback?: "error" | `resource:${string}`;
         /**
@@ -206,6 +213,9 @@ export namespace model {
      *   runs on the host, and values move between the device and the host.
      * - "op-on-host": the device has no kernel for `ops` on `dtype` (on a GPU: their exact
      *   result could need more than 32 bits on the way), so they run on the host.
+     * - "op-on-fallback": the device's backend has no kernel for `ops`, so they run on
+     *   `fallback`, the resource of `compile.fallback`, values moving between the two through
+     *   the host.
      * - "master-weights" (an info): `variables` of `dtype` are kept and trained in
      *   `masterDType`, and every forward pass uses them rounded to `dtype`.
      * - "many-ops" (a warning): a layer is more than 10,000 ops in a pass, which is slow to
@@ -214,7 +224,7 @@ export namespace model {
      *   errors of kernel selection and of the compile option `kernels`.
      */
     export type DiagnosticCode =
-        | "dtype-widened" | "dtype-on-host" | "op-on-host" | "master-weights" | "many-ops"
+        | "dtype-widened" | "dtype-on-host" | "op-on-host" | "op-on-fallback" | "master-weights" | "many-ops"
         | "kernel-missing" | "kernel-not-found" | "kernel-not-usable" | "kernel-not-applicable"
         | (string & {});
 
@@ -242,6 +252,8 @@ export namespace model {
         masterDType?: DType;
         /** "master-weights": the variables. */
         variables?: string[];
+        /** "op-on-fallback": the resource that runs `ops`. */
+        fallback?: string;
         /** The ops concerned. */
         ops: string[];
         /** Where they come from: layer names, "loss:<name>", "metric:<name>", "optimizer". */

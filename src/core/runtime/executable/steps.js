@@ -1,7 +1,7 @@
 // What the plans on both kinds of devices (host-plan.js, device-plan.js) share: the records of
-// values, the key of host arrays in a pool, the values a unit computes, a unit's kernel, the steps
-// of passthrough units, host kernels and generated kernels, a unit's line in plan(), and the
-// checks of the variable store a run is given.
+// values, the key of host arrays in a pool, the values a unit computes, a unit's kernel and the
+// rounding of one cast around on a device, the steps of passthrough units, host kernels and
+// generated kernels, a unit's line in plan(), and the checks of the variable store a run is given.
 
 import { kernelNode, kernelTakes, selectKernel } from "../../../backend/kernels.js";
 import { getDType } from "../../dtype/index.js";
@@ -40,15 +40,29 @@ export function unitNode(unit, values, shapeOf) {
 // The kernel of a unit that is neither fused nor a passthrough, on `backend` and `device`: chosen
 // for its node, and made: { run, scratch (bytes), scratchLayout (what a device of typed memory
 // makes its scratch memory as, or undefined), constants ([{ values, dtype }], arrays the kernel
-// reads, which a plan puts on the device once: a table of weights, say), line (its line in
-// plan()) }.
+// reads, which a plan puts on the device once: a table of weights, say), as (the dtype the kernel
+// is made for: the result's, or the one it is cast around in), line (its line in plan()) }.
 export function unitKernel(unit, values, shapeOf, { backend, device, overrides, layer }) {
     const node = unitNode(unit, values, shapeOf);
     const kernel = selectKernel(node, backend, device, overrides);
     // Made for the node as the kernel sees it: cast around, the step rounds its result.
     const { run, scratch = 0, scratchLayout, constants = [] } = kernel.create(kernelNode(kernel, node, device), device);
-    const { compute, accumulate } = kernelTakes(kernel, node.output.dtype, device);
-    return { run, scratch, scratchLayout, constants, "line": describe(unit, layer, kernel.name, node.output.dtype, compute, accumulate) };
+    const { compute, accumulate, as } = kernelTakes(kernel, node.output.dtype, device);
+    return { run, scratch, scratchLayout, constants, as, "line": describe(unit, layer, kernel.name, node.output.dtype, compute, accumulate) };
+}
+
+/**
+ * A kernel cast around on a device with memory of its own (kernelTakes() in
+ * backend/kernel-dtypes.js): it writes its result `as` (float32) into memory of its own, which
+ * `allocate(byteLength)` gives, and the backend's kernel of `cast` rounds that into `output`, the
+ * unit's record. Returns { record, round() }: the record the kernel writes, and the rounding.
+ */
+export function castAround(output, as, { backend, device, allocate }) {
+    const { shape, dtype } = output;
+    const node = { "op": "cast", "attrs": { dtype }, "inputs": [{ shape, "dtype": as }], "output": { shape, dtype } };
+    const { run } = selectKernel(node, backend, device).create(node, device);
+    const record = { "data": allocate(device.byteLength(as, shape.reduce((size, length) => size * length, 1))), shape, "dtype": as };
+    return { record, "round": () => run([record], output, null, []) };
 }
 
 // A kernel's constants as records on the host, which a run hands to the kernel: their values.

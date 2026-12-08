@@ -95,7 +95,13 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
         }
         for (let position = 0; position < phases.length; position++) {
             const phase = phases[position];
-            phase.host.forEach((step) => step());
+            // A step on the fallback resource returns a Promise (fallback.js).
+            for (const step of phase.host) {
+                const pending = step();
+                if (pending instanceof Promise) {
+                    await pending;
+                }
+            }
             for (const index of phase.uploads) {
                 const place = fed.get(index)?.place;
                 if (place) {

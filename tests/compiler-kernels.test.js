@@ -158,12 +158,18 @@ test("kernel dtype declarations: what the \"js\" kernels store, calculate and su
     assert.deepEqual(takes("js.reduceSum.rows", "int32"), ["int32", "int32", "int32", "int32"]);
     assert.deepEqual(takes("js.reduceSum.rows", "int5"), ["int5", "float64", "float64", "int5"]);
     assert.deepEqual(takes("js.add.reference", "bool"), ["bool", "bool", "bool", "bool"]);
-    // A kernel of float32 takes a packed float the host holds in float32 by being cast around,
-    // on a device of host memory only, and an integer never.
+    // A kernel of float32 takes a packed float the host holds in float32 by being cast around;
+    // on a device with memory of its own, a float it stores in float32 (storageDType()); an
+    // integer never.
     registerKernel({ "op": "exp", "backend": "test-cast", "name": "test.exp.f32", "dtypes": ["float32"], "create": () => ({ "run": () => null }) });
     const [f32] = listKernels("test-cast", "exp");
-    assert.deepEqual(kernelTakes(f32, "bfloat16", host), { "storage": "bfloat16", "compute": "float32", "accumulate": "float32", "as": "float32" });
+    const cast = { "storage": "bfloat16", "compute": "float32", "accumulate": "float32", "as": "float32" };
+    assert.deepEqual(kernelTakes(f32, "bfloat16", host), cast);
     assert.equal(kernelTakes(f32, "bfloat16", gpu), null);
+    const storing = { ...gpu, "storageDType": (dtype) => (dtype === "float16" ? "float16" : "float32") };
+    assert.deepEqual(kernelTakes(f32, "bfloat16", storing), cast);
+    assert.equal(kernelTakes(f32, "float16", storing), null);
+    assert.equal(kernelTakes(f32, "int5", storing), null);
     assert.equal(kernelTakes(f32, "float16", host), null);
     assert.equal(kernelTakes(f32, "int5", host), null);
     // It sees the node as float32: its result and the inputs of the same dtype.

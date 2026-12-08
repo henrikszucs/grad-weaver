@@ -127,7 +127,9 @@ await gw.backend.addResource({
 <p>
     The other instance runs whatever it is sent: decide who may connect. An op of your own must
     be defined there too, before <code>offerResources()</code>
-    (<a class="link" href="#/docs/custom/ops">Ops of your own</a>).
+    (<a class="link" href="#/docs/custom/ops">Ops of your own</a>). With the compile option
+    <code>fallback</code>, which names a resource of this instance, the other instance runs the ops
+    its GPU has no kernel for on its own CPU.
     The repository's
     <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/getting-started/05-distributed">distributed example</a>
     trains on a child process over IPC, and on another machine over a WebSocket.

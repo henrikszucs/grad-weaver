@@ -8,6 +8,7 @@ import { CompileError } from "../../../errors.js";
 import { getOp } from "../../../ops/registry.js";
 import { compileError } from "../../compiler/diagnostics.js";
 import { DEVICE, HOST } from "../../compiler/placement.js";
+import { fallbackProblems } from "./fallback.js";
 
 /**
  * Checks that every unit of a program has a kernel on the side that runs it (sides.js). Only
@@ -19,7 +20,9 @@ import { DEVICE, HOST } from "../../compiler/placement.js";
  * of this device. If it has shape limits (`supports`), those are checked when a batch size
  * is prepared, where the shapes are known.
  * - overrides: op -> kernel name, forced
- * - fallback:  the "js" resource that runs what the device's backend has no kernel for, or null
+ * - fallback:  the resource that runs what the device's backend has no kernel for ({ backend,
+ *              ... }; what runs on one other than "js", sides.fallback, is compiled there to
+ *              check it, fallback.js), or null
  * - resource:  the resource id, for diagnostics
  */
 export function checkCoverage(program, sides, { overrides, fallback, resource }) {
@@ -60,7 +63,7 @@ export function checkCoverage(program, sides, { overrides, fallback, resource })
     // backend -> "op (dtype)" -> op
     const missing = new Map();
     for (const unit of instructions) {
-        if (unit.fused || unit.passthrough) {
+        if (unit.fused || unit.passthrough || sides.onFallback(unit, values)) {
             continue;
         }
         const dtype = values[unit.output].dtype;
@@ -92,8 +95,11 @@ export function checkCoverage(program, sides, { overrides, fallback, resource })
             }
         }
         if (lacking.size > 0) {
-            error("kernel-missing", `Backend "${backend}" has no kernel for: ${[...lacking].join(", ")}. To run ${lacking.size === 1 ? "it" : "them"} on the CPU instead, set compile.fallback to "resource:<id>" with the id of a "js" resource.`, { "ops": [...lacking] });
+            error("kernel-missing", `Backend "${backend}" has no kernel for: ${[...lacking].join(", ")}. To run ${lacking.size === 1 ? "it" : "them"} on another resource instead, set compile.fallback to "resource:<id>" with its id (a "js" resource runs ${lacking.size === 1 ? "it" : "them"} on the CPU).`, { "ops": [...lacking] });
         }
+    }
+    if (sides.fallback !== null) {
+        errors.push(...fallbackProblems(program, sides));
     }
     if (errors.length > 0) {
         throw new CompileError(errors);
