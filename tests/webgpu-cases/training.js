@@ -14,7 +14,7 @@ import { Random } from "../../src/core/random.js";
 import { Executable } from "../../src/core/runtime/executable/index.js";
 import { Tensor } from "../../src/core/tensor/index.js";
 import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
-import { arrayDataset, exportBytes, waveSamples } from "../models.js";
+import { arrayDataset, classSamples, classTarget, CLASSIFICATION_LOSSES, exportBytes, waveSamples } from "../models.js";
 
 export const { cases, add } = caseList();
 
@@ -668,6 +668,47 @@ add("the regression losses train a model on the GPU as on the CPU, their work th
             agree(trained.prediction, reference.prediction, "float32", 1e-4, `${name}: predictions`);
             // Each value's loss and its mean per sample run on the GPU; the host adds up the
             // samples' losses in float64, as it does for every loss.
+            const hosted = trained.model.plan().nodes.filter((node) => node.layer.startsWith("loss:") && /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64");
+            check(hosted.length === 0, `${name}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
+            await reference.model.dispose();
+            await trained.model.dispose();
+        }
+    } finally {
+        await gw.backend.removeResource(cpu);
+        await gw.backend.removeResource(gpu);
+    }
+});
+
+add("the classification and segmentation losses train a model on the GPU as on the CPU, their work there", async () => {
+    const train = async (resource, loss, samples, activation) => {
+        const input = new gw.layers.Input({ "shape": [16] });
+        const hidden = new gw.layers.Dense({ "units": 24, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 5 }) }).connect(input);
+        const output = new gw.layers.Dense({ "units": 3, activation, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(hidden);
+        const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [loss], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }), "resources": [resource] });
+        const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new Tensor(x, [16]), "y": classTarget(y) }), { "batch": 16 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 3 });
+        const probe = new Tensor(samples.slice(0, 4).flatMap((sample) => sample.x), [4, 16]);
+        const predicted = await model.predict(probe);
+        const prediction = Array.from(await predicted.data());
+        predicted.dispose();
+        probe.dispose();
+        return { model, history, prediction };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        for (const [make, numbers = false, activation] of CLASSIFICATION_LOSSES) {
+            const random = new Random(4, "classification data");
+            const samples = classSamples(48, () => random.uniform(), numbers);
+            const name = make().constructor.typeName;
+            const reference = await train(cpu, make(), samples, activation);
+            const trained = await train(gpu, make(), samples, activation);
+            trained.history.forEach((epoch, index) => {
+                agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `${name}: loss of epoch ${index}`);
+            });
+            agree(trained.prediction, reference.prediction, "float32", 1e-4, `${name}: predictions`);
+            // Each loss runs on the GPU, but for the host's sum of the samples' losses in float64.
             const hosted = trained.model.plan().nodes.filter((node) => node.layer.startsWith("loss:") && /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64");
             check(hosted.length === 0, `${name}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
             await reference.model.dispose();

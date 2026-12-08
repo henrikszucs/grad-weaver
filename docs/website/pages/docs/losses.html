@@ -39,12 +39,50 @@
     <table class="stripes ops">
         <thead><tr><th>Loss</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>SoftmaxCrossEntropy</code></td><td>For one class out of several, such as a digit: a score per class on the last axis. Targets: one-hot (1 for the true class, 0 for the rest), or probabilities that add up to 1. With more axes than [batch, classes], the mean over the positions.</td></tr>
-            <tr><td><code>SparseSoftmaxCrossEntropy</code></td><td>SoftmaxCrossEntropy with each target the number of its true class: int32, [batch, ...]. This takes far less memory with many classes, such as the words of a vocabulary. A number outside the classes, or equal to <code>ignoreClass</code> (padding, say), counts as 0. Options: <code>ignoreClass</code>.<div class="backends"><span class="backend host">webgl · host for class numbers</span></div></td></tr>
-            <tr><td><code>BinaryCrossEntropy</code></td><td>For yes-or-no answers: each value is a score, above 0 meaning yes. Targets: 1 or 0, or probabilities. Several values per sample give their mean.</td></tr>
+            <tr><td><code>SoftmaxCrossEntropy</code></td><td>For one class out of several, such as a digit: a score per class on the last axis. Targets: one-hot (1 for the true class, 0 for the rest), or probabilities that add up to 1. With more axes than [batch, classes], the mean over the positions. Option: <code>labelSmoothing</code> (0).</td></tr>
+            <tr><td><code>SparseSoftmaxCrossEntropy</code></td><td>SoftmaxCrossEntropy with each target the number of its true class: int32, [batch, ...]. This takes far less memory with many classes, such as the words of a vocabulary. A number outside the classes, or equal to <code>ignoreClass</code> (padding, say), counts as 0. Options: <code>ignoreClass</code>, <code>labelSmoothing</code> (0).<div class="backends"><span class="backend host">webgl · host for class numbers</span></div></td></tr>
+            <tr><td><code>BinaryCrossEntropy</code></td><td>For yes-or-no answers: each value is a score, above 0 meaning yes. Targets: 1 or 0, or probabilities. Several values per sample give their mean. Option: <code>labelSmoothing</code> (0).</td></tr>
+            <tr><td><code>KLDivergence</code></td><td>How far the output's probabilities are from the targets': <code>Σ y (log y − log p)</code> over the classes, 0 where they agree. Scores and targets as SoftmaxCrossEntropy's; a target of 0 adds 0. It differs from SoftmaxCrossEntropy by the targets' entropy alone, which no weight changes: for distilling one model's probabilities into another, say.</td></tr>
+            <tr><td><code>BinaryFocalCrossEntropy</code></td><td>BinaryCrossEntropy with each value's term times <code>(1 − pt)^gamma</code>, where pt is the probability given the right answer: sure right answers count for little, so training dwells on the hard ones, such as rare objects among much background. With <code>applyClassBalancing</code>, a yes also counts <code>alpha</code> and a no <code>1 − alpha</code>. Options: <code>gamma</code> (2), <code>alpha</code> (0.25), <code>applyClassBalancing</code> (false), <code>labelSmoothing</code> (0).</td></tr>
+            <tr><td><code>SoftmaxFocalCrossEntropy</code></td><td>The focal loss of one class out of several: <code>−alpha (1 − p)^gamma log p</code> of the true class's probability p, or with probabilities as targets each class's term times its target. Options: <code>gamma</code> (2), <code>alpha</code> (0.25), <code>labelSmoothing</code> (0).</td></tr>
+            <tr><td><code>SparseSoftmaxFocalCrossEntropy</code></td><td>SoftmaxFocalCrossEntropy with class numbers as targets, as SparseSoftmaxCrossEntropy takes them. Options: <code>gamma</code> (2), <code>alpha</code> (0.25), <code>ignoreClass</code>.<div class="backends"><span class="backend host">webgl · host for class numbers</span></div></td></tr>
+            <tr><td><code>Hinge</code></td><td>The loss of a support vector machine, for yes-or-no answers: <code>max(1 − y ŷ, 0)</code> for targets of −1 and 1 (0 counts as −1), 0 once the score has the target's sign and is at least 1 in size. Several values per sample give their mean.</td></tr>
+            <tr><td><code>SquaredHinge</code></td><td>Hinge's loss squared, <code>max(1 − y ŷ, 0)²</code>: its gradient falls to 0 smoothly at the margin.</td></tr>
+            <tr><td><code>CategoricalHinge</code></td><td>The hinge for one class out of several, with one-hot targets: <code>max(0, n − p + 1)</code>, where p is the true class's score and n the largest of the others' and 0. 0 once the true class's score is at least 1 and leads every other by 1.</td></tr>
         </tbody>
     </table>
 </div>
+<p>
+    Label smoothing takes a share <code>labelSmoothing</code> of the true class's probability and
+    spreads it over all classes, as Keras's: targets y become
+    <code>y × (1 − labelSmoothing) + labelSmoothing / classes</code> (2 classes for yes or no), which
+    keeps a model from growing ever surer of its answers. The losses are Keras's, with these
+    differences: the focal losses and KLDivergence take scores (Keras's focal losses take them with
+    <code>from_logits</code>; its KLDivergence takes probabilities, and counts a target of 0 as
+    1e-7); Hinge takes each target of 0 as −1 on its own, where Keras converts 0 and 1 only when
+    every target of the batch is one or the other.
+</p>
+
+<h2 class="h6" id="segmentation">Segmentation</h2>
+<p>
+    For outputs that mark which pixels belong to an object: these measure how much of the target
+    the output covers and how little beyond it, so that a small object counts as much as the
+    background around it. They take probabilities (a sigmoid's or a softmax's) and targets of 0
+    and 1.
+</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Loss</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td><code>Dice</code></td><td><code>1 − 2 Σ y ŷ / (Σ y + Σ ŷ + 1e-7)</code> over a sample's positions: 0 where the output is the target, 1 where they do not meet.</td></tr>
+            <tr><td><code>Tversky</code></td><td><code>1 − TP / (TP + alpha FP + beta FN + 1e-7)</code> over a sample's positions, with <code>TP = Σ y ŷ</code>, <code>FP = Σ (1 − y) ŷ</code> and <code>FN = Σ y (1 − ŷ)</code>: Dice with false positives and false negatives weighed apart (with 0.5 and 0.5 it is Dice). A larger <code>beta</code> counts a missed part of the object more. Options: <code>alpha</code> (0.5), <code>beta</code> (0.5).</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    Each gives one value per sample, where Keras's take the whole batch at once by default: an
+    epoch's loss is then the mean over its samples, whatever the batches.
+</p>
 
 <h2 class="h6" id="own">Your own</h2>
 <p>

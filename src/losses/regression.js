@@ -3,10 +3,7 @@
 // (MeanSquaredLogarithmicError, MeanAbsolutePercentageError), of the angle between them
 // (CosineSimilarity), and of counts (Poisson). Each gives the mean over a sample's positions.
 
-import { inFloats, Loss, perSample, requirePositive } from "./loss.js";
-
-// Keras's epsilon, which keeps a division or a logarithm away from 0.
-const EPSILON = 1e-7;
+import { EPSILON, inFloats, Loss, perSample, requirePositive } from "./loss.js";
 
 // The difference of the output and its targets, in floats.
 const differenceOf = (yTrue, yPred, ops) => ops.sub(inFloats(yPred, ops), inFloats(yTrue, ops));

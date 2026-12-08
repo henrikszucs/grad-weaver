@@ -5,8 +5,9 @@ import { test } from "node:test";
 import { gradients } from "../src/core/compiler/autodiff.js";
 import { BATCH } from "../src/core/graph/batch.js";
 import {
-    BinaryCrossEntropy, CosineSimilarity, Huber, LogCosh, MeanAbsoluteError, MeanAbsolutePercentageError, MeanSquaredLogarithmicError, Poisson,
-    SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy
+    BinaryCrossEntropy, BinaryFocalCrossEntropy, CategoricalHinge, CosineSimilarity, Dice, Hinge, Huber, KLDivergence, LogCosh, MeanAbsoluteError,
+    MeanAbsolutePercentageError, MeanSquaredLogarithmicError, Poisson, SoftmaxCrossEntropy, SoftmaxFocalCrossEntropy, SparseSoftmaxCrossEntropy,
+    SparseSoftmaxFocalCrossEntropy, SquaredHinge, Tversky
 } from "../src/losses/index.js";
 import { defineOp, getOp, listOps } from "../src/ops/registry.js";
 import { assertClose, evaluate, newGraph } from "./helpers.js";
@@ -249,6 +250,40 @@ test("the regression losses", async () => {
     }
     await checkGradients([POSITIVE], of(new MeanSquaredLogarithmicError(), B[0]));
     await checkGradients([A], of(new Poisson(), [0, 1, 4, 2, 0, 7]));
+});
+
+test("the classification and segmentation losses", async () => {
+    // A's rows hold no tie (CategoricalHinge's largest), and no hinge reaches its margin exactly.
+    const targets = (ops, values) => ops.constant(values, [2, 3], "float64");
+    const of = (loss, values) => (ops, a) => ops.reduceSum(loss.call(targets(ops, values), a, ops));
+    const oneHot = [0, 1, 0, 0, 0, 1];
+    const probabilities = [0.2, 0.3, 0.5, 0, 0.6, 0.4];
+    const yesNo = [1, 0, 1, 0, 0.5, 1];
+    for (const [loss, values] of [
+        [new SoftmaxCrossEntropy({ "labelSmoothing": 0.1 }), probabilities],
+        [new BinaryCrossEntropy({ "labelSmoothing": 0.2 }), yesNo],
+        [new KLDivergence(), probabilities],
+        [new BinaryFocalCrossEntropy(), yesNo],
+        [new BinaryFocalCrossEntropy({ "gamma": 0.5, "applyClassBalancing": true, "labelSmoothing": 0.1 }), yesNo],
+        [new SoftmaxFocalCrossEntropy(), probabilities],
+        [new SoftmaxFocalCrossEntropy({ "gamma": 0.5, "labelSmoothing": 0.1 }), oneHot],
+        [new Hinge(), [1, 0, 1, -1, 1, 0]],
+        [new SquaredHinge(), [1, 0, 1, -1, 1, 0]],
+        [new CategoricalHinge(), oneHot],
+        [new Dice(), yesNo],
+        [new Tversky({ "alpha": 0.3, "beta": 0.7 }), yesNo]
+    ]) {
+        await checkGradients([A], of(loss, values));
+    }
+    // Class numbers: one ignored (2), and one that names no class (9).
+    const scores = Array.from({ "length": 24 }, (_, index) => Math.sin(index * 1.3) * 2);
+    for (const loss of [
+        new SparseSoftmaxCrossEntropy({ "labelSmoothing": 0.1, "ignoreClass": 2 }),
+        new SparseSoftmaxFocalCrossEntropy({ "ignoreClass": 2 }),
+        new SparseSoftmaxFocalCrossEntropy({ "gamma": 0.5 })
+    ]) {
+        await checkGradients([[scores, [2, 3, 4]]], (ops, x) => ops.reduceSum(loss.call(ops.constant([1, 3, 0, 2, 9, 1], [2, 3], "int32"), x, ops)));
+    }
 });
 
 test("the batch dimension: a dense layer with mean squared error", async () => {

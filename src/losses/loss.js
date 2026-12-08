@@ -1,5 +1,5 @@
 // The Loss base class, which every loss extends, and what the built-in losses share: calculating
-// in floats, one value per sample, and the checks of their options. A loss is written in ops,
+// in floats, one value per sample, Keras's epsilon, and the checks of their options. A loss is written in ops,
 // like a layer, so it runs on every backend. The built-in ones calculate in floats: an output of
 // integers or bools (and its targets) is cast to float32 first, since a difference would wrap in
 // an integer dtype.
@@ -7,6 +7,9 @@
 import { nextName, requireName, typeNameOf } from "../core/naming.js";
 import { requireClassOptions } from "../core/options.js";
 import { real } from "../ops/definitions/rules.js";
+
+// Keras's epsilon, which keeps a division or a logarithm away from 0.
+export const EPSILON = 1e-7;
 
 export class Loss {
     static className = "Loss";
@@ -48,6 +51,22 @@ export function perSample(values, ops) {
 export function requirePositive(loss, name, value) {
     if (typeof value !== "number" || !(value > 0) || !Number.isFinite(value)) {
         throw new TypeError(`Loss "${loss.name}": "${name}" must be a positive number.`);
+    }
+    return value;
+}
+
+// A loss's option that must be a finite number of 0 or more.
+export function requireNonNegative(loss, name, value) {
+    if (typeof value !== "number" || !(value >= 0) || !Number.isFinite(value)) {
+        throw new TypeError(`Loss "${loss.name}": "${name}" must be a number of 0 or more.`);
+    }
+    return value;
+}
+
+// A loss's option that must be a number from 0 to 1.
+export function requireFraction(loss, name, value) {
+    if (typeof value !== "number" || !(value >= 0 && value <= 1)) {
+        throw new TypeError(`Loss "${loss.name}": "${name}" must be a number from 0 to 1.`);
     }
     return value;
 }

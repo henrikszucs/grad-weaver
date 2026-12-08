@@ -29,8 +29,9 @@ import {
     ZeroPadding2D, ZeroPadding3D
 } from "./layers/index.js";
 import {
-    BinaryCrossEntropy, CosineSimilarity, Huber, LogCosh, Loss, MeanAbsoluteError as MeanAbsoluteErrorLoss, MeanAbsolutePercentageError, MeanSquaredError,
-    MeanSquaredLogarithmicError, Poisson, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy
+    BinaryCrossEntropy, BinaryFocalCrossEntropy, CategoricalHinge, CosineSimilarity, Dice, Hinge, Huber, KLDivergence, LogCosh, Loss,
+    MeanAbsoluteError as MeanAbsoluteErrorLoss, MeanAbsolutePercentageError, MeanSquaredError, MeanSquaredLogarithmicError, Poisson, SoftmaxCrossEntropy,
+    SoftmaxFocalCrossEntropy, SparseSoftmaxCrossEntropy, SparseSoftmaxFocalCrossEntropy, SquaredHinge, Tversky
 } from "./losses/index.js";
 import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR, SparseCategoricalAccuracy } from "./metrics/index.js";
 import { create, load, Model } from "./model/index.js";
@@ -63,7 +64,8 @@ export const layers = {
 };
 export const losses = {
     Loss, MeanSquaredError, "MeanAbsoluteError": MeanAbsoluteErrorLoss, Huber, LogCosh, MeanSquaredLogarithmicError, MeanAbsolutePercentageError, CosineSimilarity,
-    Poisson, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy
+    Poisson, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy, KLDivergence, BinaryFocalCrossEntropy, SoftmaxFocalCrossEntropy,
+    SparseSoftmaxFocalCrossEntropy, Hinge, SquaredHinge, CategoricalHinge, Dice, Tversky
 };
 export const metrics = { Metric, PSNR, CategoricalAccuracy, SparseCategoricalAccuracy, BinaryAccuracy, MeanAbsoluteError };
 export const optimizers = {

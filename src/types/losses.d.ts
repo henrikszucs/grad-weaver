@@ -101,15 +101,28 @@ export namespace losses {
      */
     export class Poisson extends Loss {}
 
+    export interface LabelSmoothingOptions extends LossOptions {
+        /**
+         * From 0 to 1: the share of the true class's probability given to all classes alike, as
+         * Keras's: targets y become `y * (1 - labelSmoothing) + labelSmoothing / classes` (2
+         * classes for yes-or-no answers), which keeps a model from growing sure without bound.
+         * Default: 0.
+         */
+        labelSmoothing?: number;
+    }
+
     /**
      * Cross-entropy for picking one class out of several. The output gives a score per class
      * along its last axis, with no activation (softmax is part of the loss). The targets are the
      * true class one-hot, or probabilities that add up to 1. An output with more axes than
      * [batch, classes] gives the mean over its positions.
      */
-    export class SoftmaxCrossEntropy extends Loss {}
+    export class SoftmaxCrossEntropy extends Loss {
+        constructor(options?: LabelSmoothingOptions);
+        readonly labelSmoothing: number;
+    }
 
-    export interface SparseSoftmaxCrossEntropyOptions extends LossOptions {
+    export interface SparseSoftmaxCrossEntropyOptions extends LabelSmoothingOptions {
         /**
          * A class number whose positions count as a loss of 0: padding, say. The mean of a
          * sample is over all its positions, those included. Default: none.
@@ -121,12 +134,15 @@ export namespace losses {
      * SoftmaxCrossEntropy with the true class given as its number: an output of scores
      * [batch, ..., classes] takes targets [batch, ...] of int32, which take far less memory than
      * one-hot ones when there are many classes (the words of a vocabulary). A class number
-     * outside 0 to classes - 1 counts as a loss of 0. For one-hot targets of the same classes,
-     * the loss is SoftmaxCrossEntropy's, bit for bit.
+     * outside 0 to classes - 1 names no class: a loss of 0, or with label smoothing only the
+     * smoothing's share. Label smoothing makes no one-hot targets: the loss is `1 - α` times the
+     * true class's term and α times the mean of every class's. Without it, the loss of one-hot
+     * targets of the same classes is SoftmaxCrossEntropy's, bit for bit.
      */
     export class SparseSoftmaxCrossEntropy extends Loss {
         constructor(options?: SparseSoftmaxCrossEntropyOptions);
         readonly ignoreClass: number | null;
+        readonly labelSmoothing: number;
     }
 
     /**
@@ -135,5 +151,124 @@ export namespace losses {
      * probabilities. Several values per sample give their mean. As every built-in loss, it
      * calculates in floats: an output of integers or bools is cast to "float32" first.
      */
-    export class BinaryCrossEntropy extends Loss {}
+    export class BinaryCrossEntropy extends Loss {
+        constructor(options?: LabelSmoothingOptions);
+        readonly labelSmoothing: number;
+    }
+
+    /**
+     * The Kullback-Leibler divergence of the output's probabilities from the targets': `Σ y (log y
+     * - log p)` over the classes, 0 where they agree. The output gives scores, as
+     * SoftmaxCrossEntropy's (Keras's takes probabilities); the targets are probabilities, and a
+     * term whose target is 0 is 0 (Keras counts it as 1e-7). It differs from SoftmaxCrossEntropy
+     * by the targets' entropy alone: the same gradient. For distilling one model into another,
+     * say.
+     */
+    export class KLDivergence extends Loss {}
+
+    export interface FocalOptions extends LossOptions {
+        /** How much the term of a sure right answer shrinks, `(1 - p)^gamma`: 0 or more. Default: 2. */
+        gamma?: number;
+        /** A weight from 0 to 1 (see each loss). Default: 0.25. */
+        alpha?: number;
+    }
+
+    export interface BinaryFocalCrossEntropyOptions extends FocalOptions, LabelSmoothingOptions {
+        /** Weigh a yes by `alpha` and a no by `1 - alpha`. Default: false. */
+        applyClassBalancing?: boolean;
+    }
+
+    /**
+     * The focal cross-entropy of yes-or-no answers (Lin et al., 2017), as Keras's: the
+     * BinaryCrossEntropy of scores, each value's times `(1 - pt)^gamma`, where pt is the
+     * probability given the right answer, so that training dwells on the answers it gets wrong;
+     * with class balancing, a yes counts `alpha` and a no `1 - alpha` besides. Takes scores, as
+     * Keras's with `from_logits`.
+     */
+    export class BinaryFocalCrossEntropy extends Loss {
+        constructor(options?: BinaryFocalCrossEntropyOptions);
+        readonly gamma: number;
+        readonly alpha: number;
+        readonly applyClassBalancing: boolean;
+        readonly labelSmoothing: number;
+    }
+
+    export interface SoftmaxFocalCrossEntropyOptions extends FocalOptions, LabelSmoothingOptions {}
+
+    /**
+     * The focal cross-entropy for picking one class out of several, Keras's
+     * CategoricalFocalCrossentropy of scores: `-alpha (1 - p)^gamma log p` of the true class's
+     * probability p, or with targets of probabilities the sum of each class's such term times its
+     * target. Scores and targets as SoftmaxCrossEntropy's.
+     */
+    export class SoftmaxFocalCrossEntropy extends Loss {
+        constructor(options?: SoftmaxFocalCrossEntropyOptions);
+        readonly gamma: number;
+        readonly alpha: number;
+        readonly labelSmoothing: number;
+    }
+
+    export interface SparseSoftmaxFocalCrossEntropyOptions extends FocalOptions {
+        /** A class number whose positions count as a loss of 0, as SparseSoftmaxCrossEntropy's. Default: none. */
+        ignoreClass?: number;
+    }
+
+    /**
+     * SoftmaxFocalCrossEntropy with the true class given as its number, as
+     * SparseSoftmaxCrossEntropy takes it: int32 targets [batch, ...]. A class number outside 0 to
+     * classes - 1 counts as a loss of 0. The loss of one-hot targets of the same classes is
+     * SoftmaxFocalCrossEntropy's, bit for bit.
+     */
+    export class SparseSoftmaxFocalCrossEntropy extends Loss {
+        constructor(options?: SparseSoftmaxFocalCrossEntropyOptions);
+        readonly gamma: number;
+        readonly alpha: number;
+        readonly ignoreClass: number | null;
+    }
+
+    /**
+     * The hinge loss of yes-or-no answers, as Keras's: `max(1 - y ŷ, 0)` for targets y of -1 and
+     * 1, 0 where the output has the target's sign and is at least 1 in size. A target of 0 is
+     * taken as -1, each on its own (Keras converts 0 and 1 only where every target of the batch
+     * is one or the other). The output as it is, with no activation. Several values per sample
+     * give their mean.
+     */
+    export class Hinge extends Loss {}
+
+    /** Hinge's loss squared, `max(1 - y ŷ, 0)²`, smooth where the margin is reached. Targets as Hinge's. */
+    export class SquaredHinge extends Loss {}
+
+    /**
+     * The hinge loss for picking one class out of several, as Keras's: `max(0, n - p + 1)` for
+     * one-hot targets, where p is the true class's score and n the largest of the others' and 0.
+     * 0 where the true class's score is at least 1 and leads every other by 1. Other axes than
+     * [batch, classes] give the mean over their positions.
+     */
+    export class CategoricalHinge extends Loss {}
+
+    /**
+     * The Dice loss, `1 - 2 Σ y ŷ / (Σ y + Σ ŷ + 1e-7)` over a sample's positions (Keras's default
+     * takes the whole batch at once): 0 where the output is the target, 1 where they do not
+     * meet. For segmentation: outputs of probabilities, targets of 0 and 1.
+     */
+    export class Dice extends Loss {}
+
+    export interface TverskyOptions extends LossOptions {
+        /** The weight of false positives, `Σ (1 - y) ŷ`: 0 or more. Default: 0.5. */
+        alpha?: number;
+        /** The weight of false negatives, `Σ y (1 - ŷ)`: 0 or more. Default: 0.5. */
+        beta?: number;
+    }
+
+    /**
+     * The Tversky loss, `1 - TP / (TP + alpha FP + beta FN + 1e-7)` over a sample's positions, with
+     * `TP = Σ y ŷ`: the Dice loss with false positives and false negatives weighed apart (with
+     * 0.5 and 0.5 it is the Dice loss). A larger beta weighs a missed part of the target more:
+     * for small objects, say.
+     */
+    export class Tversky extends Loss {
+        constructor(options?: TverskyOptions);
+        readonly alpha: number;
+        readonly beta: number;
+    }
 }

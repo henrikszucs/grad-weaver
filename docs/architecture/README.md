@@ -179,7 +179,8 @@ src/
     data/                  dataset.js (Dataset), sample.js (a loaded sample's life), stack.js (batches),
                            cache.js (the samples kept, on a GPU and the host), memory-size.js ("32MB")
     losses/                index.js (gw.losses), loss.js (Loss, and what the built-in ones share), regression.js,
-                           cross-entropy.js, classes.js (class numbers as targets)
+                           cross-entropy.js (with KLDivergence), focal.js, hinge.js, segmentation.js (Dice,
+                           Tversky), classes.js (the axis of classes; class numbers as targets)
     compiler/              index.js: gw.compiler (registerRewrite; the compiler itself is core/compiler/)
     precision/             gw.precision: index.js (planOf, apply), tensors.js (a saved model's weights and layer
                            outputs), plan.js (checking plans), edit.js (applying one to the saved graph),

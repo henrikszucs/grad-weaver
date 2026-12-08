@@ -10,6 +10,7 @@ import { probeContext } from "../../src/backend/webgl/context.js";
 import { webgl, webgl2 } from "../../src/backend/webgl/index.js";
 import { Random } from "../../src/core/random.js";
 import { agree, caseList, check } from "../webgpu-cases/checks.js";
+import { classSamples, classTarget, CLASSIFICATION_LOSSES } from "../models.js";
 
 export const { cases, add } = caseList();
 
@@ -17,15 +18,17 @@ const MODULES = { "webgl2": webgl2, "webgl": webgl };
 
 // Trains a model made by `layers()` on `resource` and returns its losses, an evaluation and the
 // model's predictions for the first samples. `between()` runs before each call on the model and
-// after each batch, as an application's drawing would.
-export async function trainOn(resource, layers, samples, { shape, loss, epochs, batch, between = () => {}, optimizer = () => new gw.optimizers.Adam({ "learningRate": 0.01 }) }) {
+// after each batch, as an application's drawing would; `target(y)` makes a sample's target.
+export async function trainOn(resource, layers, samples, {
+    shape, loss, epochs, batch, between = () => {}, optimizer = () => new gw.optimizers.Adam({ "learningRate": 0.01 }), target = (y) => new gw.data.Tensor(y, [y.length])
+}) {
     const { input, output } = layers();
     between();
     const model = await gw.model.create({
         "inputs": [input], "outputs": [output], "resources": [resource],
         "losses": [loss()], "optimizer": optimizer()
     });
-    const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, shape), "y": new gw.data.Tensor(y, [y.length]) }), { batch });
+    const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, shape), "y": target(y) }), { batch });
     dataset.add(...samples);
     between();
     const history = await model.fit(dataset, { epochs, "callbacks": { "onBatchEnd": () => between() } });
@@ -41,21 +44,33 @@ export async function trainOn(resource, layers, samples, { shape, loss, epochs, 
     return { "losses": history.map((epoch) => epoch.losses.train[0]), "evaluation": evaluation.losses[0], predictions, plan };
 }
 
-// Trains on the CPU and on the backend, and checks that they agree.
-async function trainsAsOnTheCpu(backend, layers, samples, options, tolerance) {
+// Runs `use({ cpu, gpu })` with a resource of the CPU and one of the backend, removed afterwards.
+// A case that trains many models trains them all on one pair: each resource of the backend has a
+// WebGL context of its own, and WebKit loses a page's oldest context (the resource that later
+// cases share) once it has too many, counting those of removed resources.
+async function withResources(backend, use) {
     const cpu = await gw.backend.addResource({ "backend": "js" });
     const gpu = await gw.backend.addResource({ backend });
     try {
-        const reference = await trainOn(cpu, layers, samples, options);
-        const trained = await trainOn(gpu, layers, samples, options);
-        agree(trained.losses, reference.losses, "float64", tolerance, "losses");
-        agree([trained.evaluation], [reference.evaluation], "float64", tolerance, "evaluation");
-        agree(trained.predictions, reference.predictions, "float32", tolerance, "predictions");
-        return trained.plan;
+        return await use({ cpu, gpu });
     } finally {
         await gw.backend.removeResource(gpu);
         await gw.backend.removeResource(cpu);
     }
+}
+
+// Trains on the CPU and on the backend, on the resources `on` ({ cpu, gpu }) or on new ones, and
+// checks that they agree. Resolves to the plan of the backend's model.
+async function trainsAsOnTheCpu(backend, layers, samples, options, tolerance, on = null) {
+    if (on === null) {
+        return withResources(backend, (resources) => trainsAsOnTheCpu(backend, layers, samples, options, tolerance, resources));
+    }
+    const reference = await trainOn(on.cpu, layers, samples, options);
+    const trained = await trainOn(on.gpu, layers, samples, options);
+    agree(trained.losses, reference.losses, "float64", tolerance, "losses");
+    agree([trained.evaluation], [reference.evaluation], "float64", tolerance, "evaluation");
+    agree(trained.predictions, reference.predictions, "float32", tolerance, "predictions");
+    return trained.plan;
 }
 
 add("the README model trains as on the CPU, its products and updates on the GPU", async ({ backend }) => {
@@ -86,23 +101,25 @@ add("the optimizers train as on the CPU, updating the weights on the GPU", async
         const hidden = new gw.layers.Dense({ "units": 24, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 3 }) }).connect(input);
         return { input, "output": new gw.layers.Dense({ "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 4 }) }).connect(hidden) };
     };
-    for (const optimizer of [
-        () => new gw.optimizers.SGD({ "learningRate": 0.05, "momentum": 0.9, "nesterov": true, "weightDecay": 0.01 }),
-        () => new gw.optimizers.RMSprop({ "momentum": 0.5, "centered": true, "clipValue": 0.1 }),
-        () => new gw.optimizers.Adagrad({ "learningRate": 0.05 }),
-        () => new gw.optimizers.Adadelta({ "learningRate": 0.5 }),
-        () => new gw.optimizers.Adamax({ "learningRate": 0.01 }),
-        () => new gw.optimizers.Nadam({ "learningRate": 0.005 }),
-        () => new gw.optimizers.Lion({ "learningRate": 0.001, "weightDecay": 0.1 })
-    ]) {
-        const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [16], "loss": () => new gw.losses.MeanSquaredError(), "epochs": 3, "batch": 16, optimizer }, 1e-4);
-        // The host calculates only the step's float64 scalars (the learning rate, the decay's
-        // share of it, the coefficients of the count of updates and Nadam's product of momenta),
-        // each group of them ending in its cast to float32 for the GPU.
-        const scalar = (node) => node.dtype === "float64" || node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").at(-1) === "cast";
-        const hosted = plan.nodes.filter((node) => node.layer === "optimizer" && /^(js|wasm)\./.test(node.kernel) && !scalar(node));
-        check(hosted.length === 0, `${optimizer().constructor.typeName}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
-    }
+    await withResources(backend, async (on) => {
+        for (const optimizer of [
+            () => new gw.optimizers.SGD({ "learningRate": 0.05, "momentum": 0.9, "nesterov": true, "weightDecay": 0.01 }),
+            () => new gw.optimizers.RMSprop({ "momentum": 0.5, "centered": true, "clipValue": 0.1 }),
+            () => new gw.optimizers.Adagrad({ "learningRate": 0.05 }),
+            () => new gw.optimizers.Adadelta({ "learningRate": 0.5 }),
+            () => new gw.optimizers.Adamax({ "learningRate": 0.01 }),
+            () => new gw.optimizers.Nadam({ "learningRate": 0.005 }),
+            () => new gw.optimizers.Lion({ "learningRate": 0.001, "weightDecay": 0.1 })
+        ]) {
+            const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [16], "loss": () => new gw.losses.MeanSquaredError(), "epochs": 3, "batch": 16, optimizer }, 1e-4, on);
+            // The host calculates only the step's float64 scalars (the learning rate, the decay's
+            // share of it, the coefficients of the count of updates and Nadam's product of momenta),
+            // each group of them ending in its cast to float32 for the GPU.
+            const scalar = (node) => node.dtype === "float64" || node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").at(-1) === "cast";
+            const hosted = plan.nodes.filter((node) => node.layer === "optimizer" && /^(js|wasm)\./.test(node.kernel) && !scalar(node));
+            check(hosted.length === 0, `${optimizer().constructor.typeName}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
+        }
+    });
 });
 
 add("the regression losses train as on the CPU, their work on the GPU", async ({ backend }) => {
@@ -117,17 +134,39 @@ add("the regression losses train as on the CPU, their work on the GPU", async ({
         const hidden = new gw.layers.Dense({ "units": 24, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 5 }) }).connect(input);
         return { input, "output": new gw.layers.Dense({ "units": 3, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(hidden) };
     };
-    for (const loss of [
-        () => new gw.losses.MeanAbsoluteError(), () => new gw.losses.Huber({ "delta": 0.5 }), () => new gw.losses.LogCosh(),
-        () => new gw.losses.MeanSquaredLogarithmicError(), () => new gw.losses.MeanAbsolutePercentageError(), () => new gw.losses.CosineSimilarity(),
-        () => new gw.losses.Poisson()
-    ]) {
-        const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [16], loss, "epochs": 3, "batch": 16 }, 1e-4);
-        // Each value's loss and its mean per sample run on the GPU; the host adds up the samples'
-        // losses in float64, as it does for every loss.
-        const hosted = plan.nodes.filter((node) => node.layer.startsWith("loss:") && /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64");
-        check(hosted.length === 0, `${loss().constructor.typeName}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
-    }
+    await withResources(backend, async (on) => {
+        for (const loss of [
+            () => new gw.losses.MeanAbsoluteError(), () => new gw.losses.Huber({ "delta": 0.5 }), () => new gw.losses.LogCosh(),
+            () => new gw.losses.MeanSquaredLogarithmicError(), () => new gw.losses.MeanAbsolutePercentageError(), () => new gw.losses.CosineSimilarity(),
+            () => new gw.losses.Poisson()
+        ]) {
+            const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [16], loss, "epochs": 3, "batch": 16 }, 1e-4, on);
+            // Each value's loss and its mean per sample run on the GPU; the host adds up the samples'
+            // losses in float64, as it does for every loss.
+            const hosted = plan.nodes.filter((node) => node.layer.startsWith("loss:") && /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64");
+            check(hosted.length === 0, `${loss().constructor.typeName}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
+        }
+    });
+});
+
+add("the classification and segmentation losses train as on the CPU, their work on the GPU", async ({ backend }) => {
+    await withResources(backend, async (on) => {
+        for (const [loss, numbers = false, activation] of CLASSIFICATION_LOSSES) {
+            const random = new Random(4, "classification data");
+            const samples = classSamples(48, () => random.uniform(), numbers);
+            const layers = () => {
+                const input = new gw.layers.Input({ "shape": [16] });
+                const hidden = new gw.layers.Dense({ "units": 24, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 5 }) }).connect(input);
+                return { input, "output": new gw.layers.Dense({ "units": 3, activation, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(hidden) };
+            };
+            const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [16], loss, "epochs": 3, "batch": 16, "target": classTarget }, 1e-4, on);
+            // Each loss runs on the GPU, but for the host's sum of the samples' losses in float64, and
+            // on "webgl", which holds no int32, the comparisons of class numbers (bools).
+            const onHost = (node) => node.dtype === "float64" || (backend === "webgl" && numbers && node.dtype === "bool");
+            const hosted = plan.nodes.filter((node) => node.layer.startsWith("loss:") && /^(js|wasm)\./.test(node.kernel) && !onHost(node));
+            check(hosted.length === 0, `${loss().constructor.typeName}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
+        }
+    });
 });
 
 add("a convolutional network with dropout and normalization trains as on the CPU", async ({ backend }) => {
