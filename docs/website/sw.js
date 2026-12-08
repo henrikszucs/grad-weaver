@@ -28,6 +28,7 @@ const PRECACHE = [
     "css/learn.css",
     "css/art.css",
     "js/app.js",
+    "js/art.js",
     "js/code.js",
     "js/lessons.js",
     "js/navigation.js",
@@ -152,7 +153,10 @@ self.addEventListener("activate", (event) => {
 async function networkFirst(request) {
     const cache = await caches.open(CACHE);
     try {
-        const response = await fetch(request);
+        // Asked of the server each time, past the browser's HTTP cache (which a host may let keep a
+        // file for minutes, and which Firefox uses as it is for a page it restores); a navigation's
+        // request cannot be changed, and the browser asks for the page itself anyway.
+        const response = await fetch(request.mode === "navigate" ? request : new Request(request, { "cache": "no-cache" }));
         if (response.ok && response.type === "basic") {
             await cache.put(request, response.clone());
         }

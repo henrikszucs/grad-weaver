@@ -11,11 +11,12 @@ const PLATFORM = [
 ];
 
 // The website's pages and service worker (docs/website/) use these as well: the browser's storage,
-// history and media queries, the service worker's caches and clients, beercss's ui(), and what the
-// demos use to unzip their data.
+// history and media queries, the service worker's caches and clients, beercss's ui(), what the
+// demos use to unzip their data, and what the home page's drawing moves with.
 const WEBSITE = [
-    "Blob", "CSS", "DecompressionStream", "Request", "Response", "addEventListener", "caches", "clearTimeout", "getComputedStyle", "history",
-    "isSecureContext", "localStorage", "location", "matchMedia", "scrollY", "ui"
+    "Blob", "CSS", "DOMMatrix", "DOMPoint", "DecompressionStream", "Request", "Response", "addEventListener", "caches",
+    "cancelAnimationFrame", "clearTimeout", "getComputedStyle", "history", "isSecureContext", "localStorage", "location", "matchMedia",
+    "scrollY", "ui"
 ];
 
 export default [

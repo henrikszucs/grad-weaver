@@ -10,6 +10,7 @@
 // Hashes work on any static host and in any folder, with no server that maps paths to
 // index.html. Each history entry keeps its scroll position, so Back returns to where one was.
 
+import { startArt } from "./art.js";
 import { enhanceCode } from "./code.js";
 import { markSide, startNavigation } from "./navigation.js";
 import { finishLesson, listLessons } from "./lessons.js";
@@ -200,6 +201,9 @@ async function render() {
         }
         if (route.news || route.key === "home") {
             listNews(page);
+        }
+        if (route.key === "home") {
+            current.cleanup = startArt(page);
         }
         if (route.post) {
             finishPost(page, route.post);

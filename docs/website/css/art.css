@@ -29,9 +29,14 @@ body.dark {
     overflow: visible;
 }
 
+/* The home page's: as wide as its section, its height following the width; on a narrow screen
+   it keeps its middle (preserveAspectRatio="xMidYMid slice") and the sides are cut. */
 .hero .art {
-    max-inline-size: 40rem;
+    max-inline-size: none;
+    block-size: clamp(13rem, 26vw, 21rem);
     margin-block: 0 1rem;
+    overflow: hidden;
+    pointer-events: none;
 }
 
 /* Fills: the theme's roles and their containers, the accents, the surfaces. */
@@ -50,6 +55,7 @@ body.dark {
 .art .bg3 { fill: var(--surface-container-highest); }
 .art .ink { fill: var(--on-surface); }
 .art .paper { fill: var(--surface); }
+.art .muted { fill: var(--outline-variant); }
 
 /* Lines, unfilled: the same colours, the outlines and the page's surface. */
 .art :is(.lp, .lt, .lw, .lc, .lo, .lov, .lpaper) {
@@ -80,6 +86,14 @@ body.dark {
     font-family: inherit;
     font-size: 13px;
     font-weight: 500;
+}
+
+/* A symbol of the mathematics, floating in an illustration. */
+.art text.glyph {
+    font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
+    font-size: 26px;
+    font-style: italic;
+    font-weight: 600;
 }
 
 .art text.on-primary {

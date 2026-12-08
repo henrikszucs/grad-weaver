@@ -36,6 +36,7 @@ css/site.css            the shell's styles, on top of beercss; css/docs.css: the
                         the home, Learn, News and Getting started pages (inline SVG drawn with its classes: the theme's
                         colours and two accents of its own, so they follow the mode and the colour chosen)
 js/app.js               the entry: appearance, router, the service worker, the install button
+js/art.js               the home page's drawing, whose objects drift away from the mouse pointer or a finger
 js/router.js            moves between pages by the hash, without loading the page again
 js/navigation.js        the side navigation of the docs, the lessons and the demos (groups and submenus that fold), in a
                         column on large screens and the drawer on others, and marking the page shown in it
