@@ -9,7 +9,8 @@ jobs:
     check:
         runs-on: ubuntu-latest
         # A test that hangs (a worker kept alive, say) fails the run instead of using the default 6 hours.
-        timeout-minutes: 60
+        # The WebGPU cases in Node run on a software Vulkan driver, in both test runs.
+        timeout-minutes: 90
         env:
             # Strict tests (tests/strict.js): what skips itself on a developer's machine for a missing
             # browser, WebGPU on SwiftShader, WebGL, built dist/ or PyTorch fails here, where all of
@@ -36,6 +37,16 @@ jobs:
             # GPU (SwiftShader) runs the WebGPU cases there; Firefox and WebKit run the CPU pages
             # and the WebGL cases, drawn in software too.
             - run: npx playwright install --with-deps chromium firefox webkit
+            # Mesa's software Vulkan driver (lavapipe), the adapter of WebGPU in Node (the "webgpu"
+            # package, Dawn) on this runner without a GPU: the WebGPU cases in Node
+            # (tests/webgpu-*.test.js) run on it, and fail without it (GRADWEAVER_STRICT). Firefox's
+            # WebGPU and Deno's may find it too.
+            - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+            # The other runtimes of the platform examples (examples/getting-started/06-platforms/).
+            - uses: denoland/setup-deno@v2
+              with:
+                  deno-version: v2.x
+            - uses: oven-sh/setup-bun@v2
             - run: npm run lint
             # PyTorch (CPU; the runner has no GPU) and safetensors for tests/pytorch.test.js, which
             # runs exported models in PyTorch: npm run dependency installs them into .venvs/pytorch/,
@@ -72,6 +83,9 @@ jobs:
             - run: node examples/getting-started/10-training-options.mjs
             - run: node examples/getting-started/06-platforms/node/main.mjs
             - run: node examples/getting-started/06-platforms/node/main.cjs
+            - run: bun examples/getting-started/06-platforms/node/main.mjs
+            - run: deno run main.mjs
+              working-directory: examples/getting-started/06-platforms/deno
             - run: node examples/classification/iris/main.mjs
             - run: node examples/classification/penguins/main.mjs
             - run: node examples/classification/spirals/main.mjs

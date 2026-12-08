@@ -55,6 +55,11 @@ async function serve() {
     return { "url": `http://localhost:${server.address().port}`, "close": () => server.close() };
 }
 
+// What Firefox is started with: its WebGPU, which it keeps behind this preference on Linux (on by
+// default on Windows and macOS), so that the WebGPU pages use it wherever it finds an adapter.
+// Playwright's WebKit on Linux has no WebGPU to turn on (navigator.gpu is undefined; 27.2).
+const FIREFOX_PREFERENCES = { "dom.webgpu.enabled": true };
+
 // A headless browser of an engine with `args` (Chromium's command line): for Chromium,
 // Playwright's, or else Microsoft Edge; for Firefox and WebKit, Playwright's. Null, having skipped
 // the test (or, under GRADWEAVER_STRICT, failed it), where none starts.
@@ -65,7 +70,7 @@ export async function launch(context, args = [], engine = "chromium") {
     }
     if (engine !== "chromium") {
         try {
-            return await playwright[engine].launch({ "headless": true, args });
+            return await playwright[engine].launch({ "headless": true, args, ...(engine === "firefox" ? { "firefoxUserPrefs": FIREFOX_PREFERENCES } : {}) });
         } catch (error) {
             skipOrFail(context, `Playwright's ${ENGINES[engine]} does not start here; install it with "npx playwright install ${engine}" (${error.message.split("\n")[0]})`);
             return null;

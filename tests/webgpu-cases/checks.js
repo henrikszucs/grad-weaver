@@ -32,7 +32,10 @@ export async function unlessRefused(open) {
 // Two devices of the GPU, or { skipped } where there is none, or it is refused.
 export async function openDevices() {
     if (!(await webgpu.isAvailable())) {
-        return { "skipped": "no WebGPU adapter here" };
+        // A browser without WebGPU (Playwright's WebKit on Linux), or with it and no adapter
+        // (Firefox's on a machine without Vulkan).
+        const browser = typeof window === "object" && typeof navigator === "object";
+        return { "skipped": browser && !navigator.gpu ? "this browser has no WebGPU (navigator.gpu)" : "no WebGPU adapter here" };
     }
     return unlessRefused(async () => {
         const device = await webgpu.createDevice({ "resource": "test-gpu" });
