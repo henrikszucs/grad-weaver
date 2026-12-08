@@ -1,0 +1,103 @@
+<h1 class="h4">Initializers</h1>
+<p class="lead">
+    An initializer gives a weight its starting values, before training changes them. A layer
+    takes one for each of its weights, as an option: <code>kernelInitializer</code>,
+    <code>biasInitializer</code>, and others the layer names. Every layer has a good default, so
+    you need one only to start a layer differently.
+</p>
+
+<pre><code class="language-js">const layer = new gw.layers.Dense({
+    "units": 64,
+    "activation": "tanh",
+    "kernelInitializer": new gw.initializers.GlorotNormal({ "seed": 1 }),
+    "biasInitializer": new gw.initializers.Constant({ "value": 0.1 })
+});</code></pre>
+
+<h2 class="h6" id="seeds">Seeds and devices</h2>
+<p>
+    Initializers run on the CPU, from random numbers made from a seed (<code>seed</code>, 0 by
+    default). Each weight draws from a stream of its own, named after its layer, so the same model
+    with the same seeds starts with the same weights every time, on every device: a model that
+    trains on a GPU starts exactly as it does on the CPU. A saved model keeps its weights, not its
+    initializers.
+</p>
+
+<h2 class="h6" id="defaults">What layers start with</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Layers</th><th>Weights</th></tr></thead>
+        <tbody>
+            <tr><td>Dense, the convolutions</td><td>Kernels <code>HeNormal</code>, biases <code>Zeros</code></td></tr>
+            <tr><td>The attention layers</td><td>Projections <code>GlorotUniform</code>, biases <code>Zeros</code></td></tr>
+            <tr><td>SimpleRNN, LSTM, GRU</td><td>Kernels <code>GlorotUniform</code>, recurrent kernels <code>Orthogonal</code>, biases <code>Zeros</code> (an LSTM's forget gate starts at 1)</td></tr>
+            <tr><td>Embedding, PositionEmbedding</td><td><code>RandomUniform</code>, from -0.05 to 0.05</td></tr>
+            <tr><td>The normalization layers</td><td>Scales <code>Ones</code>, offsets <code>Zeros</code></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="fixed">Fixed values</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Initializer</th><th>What it gives</th></tr></thead>
+        <tbody>
+            <tr><td><code>Zeros</code></td><td>Every value 0: biases, and offsets.</td></tr>
+            <tr><td><code>Ones</code></td><td>Every value 1: scales.</td></tr>
+            <tr><td><code>Constant</code></td><td>Every value the same. Options: <code>value</code> (0 by default).</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="random">Random values</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Initializer</th><th>What it gives</th></tr></thead>
+        <tbody>
+            <tr><td><code>RandomUniform</code></td><td>Any value in a range, each as likely. Options: <code>min</code> and <code>max</code> (-0.05 and 0.05 by default).</td></tr>
+            <tr><td><code>RandomNormal</code></td><td>Values from a normal distribution (a bell curve). Options: <code>mean</code> (0) and <code>stddev</code>, its standard deviation (0.05).</td></tr>
+            <tr><td><code>TruncatedNormal</code></td><td>The same, but a value more than two deviations from the mean is drawn again, so none is far out. Options: <code>mean</code> (0) and <code>stddev</code> (0.05).</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="scaled">Scaled to the layer</h2>
+<p>
+    A layer with many inputs adds up many weighted values, so its weights must start smaller for
+    its outputs to keep a sensible size. These initializers take that into account. They count a
+    kernel's <em>fan in</em> (how many inputs feed one output) and <em>fan out</em> (how many
+    outputs one input feeds); for a convolution, both are multiplied by the window's size. Each
+    gives values whose variance is a scale divided by one of those counts.
+</p>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Initializer</th><th>What it gives</th></tr></thead>
+        <tbody>
+            <tr><td><code>VarianceScaling</code></td><td>Values of variance <code>scale</code> / n, where n is the fan in, the fan out or their average, from a truncated normal distribution (widened so that the variance stays right), a normal one or a uniform one. Options: <code>scale</code> (1), <code>mode</code> (<code>"fanIn"</code>, <code>"fanOut"</code> or <code>"fanAvg"</code>; <code>"fanIn"</code> by default) and <code>distribution</code> (<code>"truncatedNormal"</code>, <code>"untruncatedNormal"</code> or <code>"uniform"</code>; <code>"truncatedNormal"</code> by default).</td></tr>
+            <tr><td><code>HeNormal</code></td><td>For layers with relu: a normal distribution, deviation √(2 / fan in). Not truncated, unlike Keras's.</td></tr>
+            <tr><td><code>HeUniform</code></td><td>For layers with relu: uniform between ±√(6 / fan in).</td></tr>
+            <tr><td><code>GlorotUniform</code></td><td>For layers without relu (tanh, sigmoid, attention): uniform between ±√(6 / (fan in + fan out)).</td></tr>
+            <tr><td><code>GlorotNormal</code></td><td>The same as a truncated normal distribution, deviation √(2 / (fan in + fan out)).</td></tr>
+            <tr><td><code>LecunNormal</code></td><td>For layers with selu: a truncated normal distribution, deviation √(1 / fan in).</td></tr>
+            <tr><td><code>LecunUniform</code></td><td>Uniform between ±√(3 / fan in).</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="matrices">Matrices</h2>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Initializer</th><th>What it gives</th></tr></thead>
+        <tbody>
+            <tr><td><code>Orthogonal</code></td><td>A matrix whose rows or columns are at right angles to each other and of length 1, times <code>gain</code> (1): a state multiplied by it keeps its size, which is why recurrent kernels start with it. Every dimension but the last counts as rows. Options: <code>gain</code>.</td></tr>
+            <tr><td><code>Identity</code></td><td>Ones on the diagonal and zeros elsewhere, times <code>gain</code> (1): a Dense layer that starts by passing its inputs on. Only for matrices of two dimensions. Options: <code>gain</code>.</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="h6" id="own">Your own</h2>
+<p>
+    An initializer of your own extends <code>gw.initializers.Initializer</code> and returns one
+    number per value from <code>initialize(shape, random)</code>. Draw from <code>random</code>
+    (<code>uniform()</code>, <code>normal()</code>), not <code>Math.random()</code>, so that runs
+    repeat. It can also return values you have, as <a class="link" href="#/docs/import">Importing weights</a> shows.
+</p>

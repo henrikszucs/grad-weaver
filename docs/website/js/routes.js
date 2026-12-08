@@ -79,6 +79,7 @@ export const DOCS = [
             { "slug": "losses", "title": "Losses", "icon": "trending_down" },
             { "slug": "metrics", "title": "Metrics", "icon": "monitoring" },
             { "slug": "optimizers", "title": "Optimizers", "icon": "tune" },
+            { "slug": "initializers", "title": "Initializers", "icon": "start" },
             {
                 "slug": "ops",
                 "title": "Ops",

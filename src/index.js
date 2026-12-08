@@ -17,7 +17,10 @@ import { Tensor } from "./core/tensor/index.js";
 import { Dataset } from "./data/dataset.js";
 import { Codebook, DType, Float, Integer } from "./dtypes/index.js";
 import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } from "./errors.js";
-import { GlorotUniform, HeNormal, Initializer, Ones, Orthogonal, RandomUniform, Zeros } from "./initializers/index.js";
+import {
+    Constant, GlorotNormal, GlorotUniform, HeNormal, HeUniform, Identity, Initializer, LecunNormal, LecunUniform, Ones, Orthogonal,
+    RandomNormal, RandomUniform, TruncatedNormal, VarianceScaling, Zeros
+} from "./initializers/index.js";
 import {
     Activation, Add, AdditiveAttention, AlphaDropout, Attention, Average, AveragePooling1D, AveragePooling2D, AveragePooling3D, BatchNormalization,
     Bidirectional, Concatenate, Conv1D, Conv1DTranspose, Conv2D, Conv2DTranspose, Conv3D, Conv3DTranspose, Cropping1D, Cropping2D, Cropping3D, Dense,
@@ -51,7 +54,10 @@ export const data = { Tensor, Dataset };
 export const dtypes = { DType, Integer, Float, Codebook, "list": listDTypes };
 export const ops = { BATCH, define };
 export const activations = { "define": activationRegistry.define };
-export const initializers = { Initializer, Zeros, Ones, HeNormal, GlorotUniform, RandomUniform, Orthogonal };
+export const initializers = {
+    Initializer, Zeros, Ones, Constant, RandomUniform, RandomNormal, TruncatedNormal, VarianceScaling,
+    GlorotUniform, GlorotNormal, HeNormal, HeUniform, LecunNormal, LecunUniform, Orthogonal, Identity
+};
 export const layers = {
     Layer, Input, Flatten, Reshape, Permute, RepeatVector, Dense, Conv1D, Conv2D, Conv3D, Conv1DTranspose, Conv2DTranspose, Conv3DTranspose, DepthwiseConv1D,
     DepthwiseConv2D, SeparableConv1D, SeparableConv2D, MaxPooling1D, MaxPooling2D, MaxPooling3D, AveragePooling1D, AveragePooling2D, AveragePooling3D,

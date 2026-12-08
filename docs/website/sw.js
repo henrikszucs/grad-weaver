@@ -113,6 +113,7 @@ const PRECACHE = [
     "pages/docs/losses.html",
     "pages/docs/metrics.html",
     "pages/docs/optimizers.html",
+    "pages/docs/initializers.html",
     "pages/docs/ops.html",
     "pages/docs/ops/values.html",
     "pages/docs/ops/arithmetic.html",

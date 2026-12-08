@@ -43,18 +43,79 @@ export namespace initializers {
 
     export class Zeros extends Initializer {}
     export class Ones extends Initializer {}
+
+    export interface ConstantOptions extends InitializerOptions {
+        /** Every starting value. Default 0. */
+        value?: number;
+    }
+
+    /** Every value the same: `value`. */
+    export class Constant extends Initializer {
+        constructor(options?: ConstantOptions);
+    }
+
+    export interface NormalOptions extends InitializerOptions {
+        /** Default 0. */
+        mean?: number;
+        /** The standard deviation, 0 or more. Default 0.05. */
+        stddev?: number;
+    }
+
+    /** Normal with mean `mean` and standard deviation `stddev`. */
+    export class RandomNormal extends Initializer {
+        constructor(options?: NormalOptions);
+    }
+
     /**
-     * Normal with standard deviation sqrt(2 / fanIn) (He et al. 2015), for layers with relu.
-     * fanIn is the number of inputs of one output: every dimension of the kernel but the last.
+     * Normal with mean `mean` and standard deviation `stddev`, cut at two deviations from the
+     * mean: a value beyond is drawn again (so the values' own deviation is about 0.88 · stddev).
+     */
+    export class TruncatedNormal extends Initializer {
+        constructor(options?: NormalOptions);
+    }
+
+    export interface VarianceScalingOptions extends InitializerOptions {
+        /** Above 0. Default 1. */
+        scale?: number;
+        /** Which count of the kernel divides the scale: its fan in, its fan out or their average. Default "fanIn". */
+        mode?: "fanIn" | "fanOut" | "fanAvg";
+        /**
+         * Default "truncatedNormal": cut at two deviations, and widened so that its values keep
+         * the variance; "untruncatedNormal"; "uniform", between ±sqrt(3 · scale / n).
+         */
+        distribution?: "truncatedNormal" | "untruncatedNormal" | "uniform";
+    }
+
+    /**
+     * Values of variance scale / n (Keras's VarianceScaling), where n is the kernel's fan in (the
+     * inputs that feed one output), its fan out or their average. As Keras's: a kernel [inputs,
+     * outputs] has those fans; one of more dimensions, [..., inputs, outputs] (a convolution's
+     * [height, width, in, out]), has them times the product of the others; one of one dimension
+     * has it as both. The presets below take only `seed`.
+     */
+    export class VarianceScaling extends Initializer {
+        constructor(options?: VarianceScalingOptions);
+    }
+
+    /**
+     * Normal with standard deviation sqrt(2 / fanIn) (He et al. 2015), for layers with relu:
+     * VarianceScaling with scale 2, "fanIn", "untruncatedNormal". Not truncated, unlike Keras's.
      */
     export class HeNormal extends Initializer {}
+    /** Uniform between ±sqrt(6 / fanIn), for layers with relu: VarianceScaling with scale 2, "fanIn", "uniform". */
+    export class HeUniform extends Initializer {}
     /**
      * Uniform between -limit and limit, limit = sqrt(6 / (fanIn + fanOut)) (Glorot & Bengio
      * 2010), for layers without relu: the default of MultiHeadAttention's projections, and of a
-     * Dense layer in Keras. A kernel [inputs, outputs] has those fans; a convolution kernel
-     * [height, width, in, out] has them times height * width.
+     * Dense layer in Keras. VarianceScaling with scale 1, "fanAvg", "uniform".
      */
     export class GlorotUniform extends Initializer {}
+    /** Truncated normal with deviation sqrt(2 / (fanIn + fanOut)): VarianceScaling with scale 1, "fanAvg". */
+    export class GlorotNormal extends Initializer {}
+    /** Truncated normal with deviation sqrt(1 / fanIn) (LeCun 1998), for selu: VarianceScaling with scale 1, "fanIn". */
+    export class LecunNormal extends Initializer {}
+    /** Uniform between ±sqrt(3 / fanIn): VarianceScaling with scale 1, "fanIn", "uniform". */
+    export class LecunUniform extends Initializer {}
 
     export interface RandomUniformOptions extends InitializerOptions {
         /** Default -0.05. */
@@ -82,5 +143,18 @@ export namespace initializers {
      */
     export class Orthogonal extends Initializer {
         constructor(options?: OrthogonalOptions);
+    }
+
+    export interface IdentityOptions extends InitializerOptions {
+        /** The diagonal's value. Default 1. */
+        gain?: number;
+    }
+
+    /**
+     * The identity matrix times `gain`: ones on the diagonal, also of a matrix that is not
+     * square, zeros elsewhere. Takes shapes of exactly two dimensions.
+     */
+    export class Identity extends Initializer {
+        constructor(options?: IdentityOptions);
     }
 }
