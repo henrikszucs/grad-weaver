@@ -24,6 +24,9 @@ async function applicationDevice() {
 
 // An invalid call of the application's: a buffer of no usage.
 const invalidBuffer = (device) => device.createBuffer({ "size": 4, "usage": 0 });
+// Another, whose error differs: Firefox reports an uncaptured error that repeats an earlier one's
+// message only once.
+const invalidSampler = (device) => device.createSampler({ "maxAnisotropy": 0 });
 
 add("a model trains on the application's own GPUDevice, with WebGPU's default limits, as on the CPU, and the device stays open", async () => {
     const { device } = await applicationDevice();
@@ -66,7 +69,7 @@ add("on the application's GPUDevice, its errors are its own and the resource's a
         invalidBuffer(device);
         gpu.write(buffer, new Float32Array([1, 2, 3, 4]), "float32");
         const read = gpu.read(buffer, "float32", 4);
-        invalidBuffer(device);
+        invalidSampler(device);
         await gpu.submit();
         same(await read, [1, 2, 3, 4], "the values");
         // The resource reports its own errors.

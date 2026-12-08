@@ -58,7 +58,7 @@ export class Pixels {
             images.forEach((image) => this.#requireReadable(image));
             const dispatches = [];
             for (const [k, image] of images.entries()) {
-                const { texture, normalized } = this.#textureOf(image, made);
+                const { texture, normalized } = await this.#textureOf(image, made);
                 const { source, workgroups } = fromPixelsShader(this.#target, { width, height, channels, normalized, dtype, resize, round });
                 const handle = this.#pipelines.get(source);
                 await this.#pipelines.compiled();
@@ -137,20 +137,33 @@ export class Pixels {
 
     // The texture of an image (one that #requireReadable() passed), { texture, normalized }: a
     // GPUTexture as it is, or a texture of its own that the image is copied into (added to `made`).
-    #textureOf(image, made) {
+    async #textureOf(image, made) {
         if (image.kind === "gpuTexture") {
             return { "texture": image.texture, "normalized": FORMATS[image.texture.format] };
         }
         const { width, height } = image;
         const texture = this.#scopes.run(() => this.#gpu.createTexture({ "size": [width, height], "format": "rgba8unorm", "usage": TEXTURE_BINDING | TEXTURE_COPY_DST | RENDER_ATTACHMENT }));
         made.push(texture);
-        this.#scopes.run(() => {
-            if (image.kind === "data") {
-                this.#gpu.queue.writeTexture({ texture }, image.data, { "bytesPerRow": width * 4, "rowsPerImage": height }, [width, height]);
-            } else {
-                this.#gpu.queue.copyExternalImageToTexture({ "source": image.source }, { texture, "premultipliedAlpha": false }, [width, height]);
+        const copy = (source) => this.#scopes.run(() => this.#gpu.queue.copyExternalImageToTexture({ source }, { texture, "premultipliedAlpha": false }, [width, height]));
+        if (image.kind === "data") {
+            this.#scopes.run(() => this.#gpu.queue.writeTexture({ texture }, image.data, { "bytesPerRow": width * 4, "rowsPerImage": height }, [width, height]));
+            return { texture, "normalized": true };
+        }
+        try {
+            copy(image.source);
+        } catch (error) {
+            // A source that the queue does not take (a VideoFrame, in Firefox) goes through an
+            // ImageBitmap.
+            if (!(error instanceof TypeError) || typeof createImageBitmap !== "function") {
+                throw error;
             }
-        });
+            const bitmap = await createImageBitmap(image.source);
+            try {
+                copy(bitmap);
+            } finally {
+                bitmap.close();
+            }
+        }
         return { texture, "normalized": true };
     }
 }

@@ -48,7 +48,9 @@ export const MATH = {
     // Math.pow: 1 where y is 0, NaN where either is NaN; 0 or Infinity for x = 0 or ±Infinity and
     // for y = ±Infinity, but NaN for |x| = 1 there (from bits: a division by 0 need not give one);
     // a whole y up to 32 by squaring, which keeps the sign of a negative x (and is within a few
-    // units in the last place); otherwise exp2(y log2|x|), NaN for a negative x.
+    // units in the last place); otherwise exp2(y log2|x|), NaN for a negative x, with log2 of a
+    // subnormal |x| as log2(|x| 2^32) - 32: a GPU's log2 may take a subnormal's exponent for the
+    // smallest normal one's (llvmpipe does), and a GPU that takes it for 0 makes |x| 2^32 0.
     "powF32": [
         "fn powF32(x: f32, y: f32) -> f32 {",
         "    let bits = bitcast<u32>(x);",
@@ -88,7 +90,9 @@ export const MATH = {
         "    } else if (x < 0.0 && !whole) {",
         `        return ${fromBits("0x7fc00000u", "bits")};`,
         "    } else {",
-        "        p = exp2(y * log2(a));",
+        "        let small = a < 1.17549435e-38;",
+        "        let scaled = select(a, a * 4294967296.0, small);",
+        "        p = select(exp2(y * (log2(scaled) - select(0.0, 32.0, small))), select(infinity, 0.0, y > 0.0), scaled == 0.0);",
         "    }",
         "    let odd = whole && abs(y) < 16777216.0 && y - 2.0 * floor(y * 0.5) != 0.0;",
         "    return select(p, -p, odd && (bits & 0x80000000u) != 0u);",

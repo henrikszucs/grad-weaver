@@ -2,7 +2,9 @@
 
 import gw from "../../src/index.js";
 import webgpu from "../../src/backend/webgpu/index.js";
+import { layoutOf } from "../../src/backend/webgpu/dtypes/index.js";
 import { findGPU } from "../../src/backend/webgpu/gpu.js";
+import { tableRounding } from "../../src/backend/webgpu/wgsl/rounding.js";
 import { BATCH } from "../../src/core/graph/batch.js";
 import { Executable } from "../../src/core/runtime/executable/index.js";
 import { inTurn } from "../../src/core/runtime/turns.js";
@@ -249,4 +251,15 @@ add("the staging buffers kept for reads are bounded, and none outlives the resou
     }
     check(live.size === 0, `nothing of the resource's is left on the application's device: ${live.size} buffers`);
     device.destroy();
+});
+
+// A codebook's rounding initialized its tables of levels and thresholds with bitcast<f32>(), which
+// is valid WGSL, but Firefox's compiler (naga) does not evaluate it in a constant expression and
+// refused the shader. They are tables of u32 now, which the function reads with bitcast; the
+// rounding itself is checked on the GPU by the rounding case of elementwise.js.
+add("a codebook's rounding initializes no value at module scope with bitcast", () => {
+    const { rounding } = layoutOf(new gw.dtypes.Codebook({ "levels": [-1, -0.25, 0, 0.5, 2] }).name);
+    const declarations = tableRounding("round0", rounding).split("\n").filter((line) => /^(var|const)\b/.test(line));
+    check(declarations.length === 2 && declarations.every((line) => !line.includes("bitcast")), `the declarations: ${declarations.join("; ")}`);
+    return null;
 });

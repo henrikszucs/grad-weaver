@@ -26,13 +26,17 @@ function statisticsPasses(layout, inputCount, maxWorkgroups) {
 // sums of `terms` terms per chunk.
 const scratchOf = (layout, perGroup, terms) => 4 * (perGroup * layout.groups + (layout.chunks > 1 ? terms * layout.groups * layout.chunks : 0));
 
+// The variance of each group; of no elements 0 / 0, NaN, as on the host, which a GPU's division
+// need not make (llvmpipe makes 0): written as its bits, from a value the shader computes (item &
+// 0u is 0).
 export function varianceShader(node, target) {
     const [x] = node.inputs;
     const layout = groupLayout(x, node.attrs.axes);
+    const value = layout.size === 0 ? "bitcast<f32>(0x7fc00000u | (item & 0u))" : `scratch[${layout.groups}u + item] / ${layout.size}.0`;
     return {
         "passes": [
             ...statisticsPasses(layout, 1, target.maxWorkgroups),
-            perItem(1, layout.groups, [`output0[item] = scratch[${layout.groups}u + item] / ${layout.size}.0;`], target.maxWorkgroups)
+            perItem(1, layout.groups, [`output0[item] = ${value};`], target.maxWorkgroups)
         ],
         "scratch": scratchOf(layout, 2, 1)
     };

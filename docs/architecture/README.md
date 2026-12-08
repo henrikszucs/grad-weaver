@@ -123,8 +123,8 @@ src/
                            reads.js, waiting.js, scratch.js: kernels' shared textures, state.js: the context's state
                            its work needs);
                            glsl/ (dialect.js: GLSL ES 3.00 and 1.00, heads.js, copies.js and pixels.js with sampling.js: shaders
-                           outside its source(), texels.js, functions.js with math.js and trig.js (as
-                           the WGSL ones), numbers.js, values.js
+                           outside its source(), texels.js, functions.js with math.js, pow.js and trig.js
+                           (as the WGSL ones), numbers.js, values.js
                            and rounding.js: values of every dtype, indexing.js, elementwise.js: the emitter);
                            shaders/ (products.js, products-packed.js, products-blocked.js, shape.js, conv.js, packed.js,
                            conv-blocked.js, kernel-gradient.js, kernel-gradient-packed.js, kernel-gradient-blocked.js,

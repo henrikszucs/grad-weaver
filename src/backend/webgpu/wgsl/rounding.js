@@ -55,14 +55,17 @@ export function floatRounding(name, format) {
     return lines.join("\n");
 }
 
+// The bits of float32 values as a WGSL table of u32 at module scope, which a shader reads with
+// bitcast<f32>(): a table of bitcast<f32>() values would be valid WGSL too, but Firefox's
+// compiler (naga) does not evaluate bitcast in the constant expression that initializes it.
+const bitsTable = (name, values) => `var<private> ${name}: array<u32, ${values.length}> = array<u32, ${values.length}>(${values.map((value) => `0x${bitsOf(value).toString(16)}u`).join(", ")});`;
+
 // A WGSL function that rounds a float32 to the nearest level of a codebook, with thresholds
 // taken from the host's quantizer (see codebookRounding() in backend/gpu/formats.js).
 export function tableRounding(name, { levels, thresholds, nan, zero, negativeZero }) {
-    const lines = [
-        `var<private> ${name}Levels: array<f32, ${levels.length}> = array<f32, ${levels.length}>(${levels.map(exactF32).join(", ")});`
-    ];
+    const lines = [bitsTable(`${name}Levels`, levels)];
     if (thresholds.length > 0) {
-        lines.push(`var<private> ${name}Thresholds: array<f32, ${thresholds.length}> = array<f32, ${thresholds.length}>(${thresholds.map(exactF32).join(", ")});`);
+        lines.push(bitsTable(`${name}Thresholds`, thresholds));
     }
     lines.push(
         `fn ${name}(x: f32) -> f32 {`,
@@ -84,7 +87,7 @@ export function tableRounding(name, { levels, thresholds, nan, zero, negativeZer
             "            break;",
             "        }",
             "        let middle = (low + high) / 2u;",
-            `        if (${name}Thresholds[middle] <= x) {`,
+            `        if (bitcast<f32>(${name}Thresholds[middle]) <= x) {`,
             "            low = middle + 1u;",
             "        } else {",
             "            high = middle;",
@@ -92,6 +95,6 @@ export function tableRounding(name, { levels, thresholds, nan, zero, negativeZer
             "    }"
         );
     }
-    lines.push(`    return ${name}Levels[low];`, "}");
+    lines.push(`    return bitcast<f32>(${name}Levels[low]);`, "}");
     return lines.join("\n");
 }

@@ -10,7 +10,8 @@ import { broadcastSteps } from "../../../ops/reference/util.js";
 import { exactFloat, Glsl, inputsOf, offset } from "../glsl/index.js";
 import { groupLayout, pass, scratchInput } from "./groups.js";
 
-// Lines that set `mean` and `variance` of the group at `base` of input0, `size` elements.
+// Lines that set `mean` and `variance` of the group at `base` of input0, `size` elements. The
+// variance of no elements is 0 / 0, NaN, as on the host, which a GPU's division need not make.
 function statistics(glsl, groups) {
     const at = `input0_at(base + ${groups.element("e")})`;
     return [
@@ -24,7 +25,7 @@ function statistics(glsl, groups) {
         `    float deviation = ${at} - mean;`,
         "    variance += deviation * deviation;",
         "}",
-        `variance = variance / ${groups.size}.0;`
+        groups.size === 0 ? `variance = ${glsl.use("notANumber")}();` : `variance = variance / ${groups.size}.0;`
     ];
 }
 
