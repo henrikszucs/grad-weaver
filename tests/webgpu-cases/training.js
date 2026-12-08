@@ -1,10 +1,10 @@
 // GPU cases: models that train on the GPU as on the CPU (convolutional networks, classifiers,
 // the reshaping, merging, activation, normalization and noise layers and TimeDistributed, the
 // convolution layers of one, two and three axes, the recurrent layers, Transformers and the
-// attention variants, the README model, also with each optimizer, layers of narrow dtypes and
-// the diagnostics of what of them runs widened or on the host), saving and loading them, and how
-// training uses the GPU: loading the next batch while a step runs, steps that follow each other,
-// and removing the resource during fit().
+// attention variants, the README model, also with each optimizer, a model with each regression
+// loss, layers of narrow dtypes and the diagnostics of what of them runs widened or on the host),
+// saving and loading them, and how training uses the GPU: loading the next batch while a step
+// runs, steps that follow each other, and removing the resource during fit().
 
 import gw from "../../src/index.js";
 import { getResource } from "../../src/backend/registry.js";
@@ -596,7 +596,18 @@ add("the optimizers train the README model on the GPU as on the CPU, updating it
         ]) {
             const name = make().constructor.typeName;
             const reference = await trainReadme(cpu, { "optimizer": make() });
-            const trained = await trainReadme(gpu, { "optimizer": make() });
+            const gpuDevice = getResource(gpu).device;
+            let submits = 0;
+            gpuDevice.submit = function submit() {
+                submits++;
+                return Object.getPrototypeOf(this).submit.call(this);
+            };
+            const batches = [];
+            const trained = await trainReadme(gpu, { "optimizer": make(), "onBatchEnd": () => batches.push(submits) });
+            delete gpuDevice.submit;
+            // Each step waits for the GPU once, at its end, for the loss: what the host keeps
+            // (the count of updates, Nadam's product of momenta) adds no wait.
+            batches.forEach((count, index) => check(count === index + 1, `${name}: submits after batch ${index}: ${count}`));
             trained.history.forEach((epoch, index) => {
                 agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `${name}: loss of epoch ${index}`);
             });
@@ -609,6 +620,56 @@ add("the optimizers train the README model on the GPU as on the CPU, updating it
             const scalar = (node) => node.dtype === "float64" || node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").at(-1) === "cast";
             const hosted = updates.filter((node) => /^(js|wasm)\./.test(node.kernel) && !scalar(node));
             check(updates.some((node) => node.kernel.startsWith("webgpu.")) && hosted.length === 0, `${name}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
+            await reference.model.dispose();
+            await trained.model.dispose();
+        }
+    } finally {
+        await gw.backend.removeResource(cpu);
+        await gw.backend.removeResource(gpu);
+    }
+});
+
+add("the regression losses train a model on the GPU as on the CPU, their work there", async () => {
+    const random = new Random(3, "regression data");
+    // Positive targets away from 0, which every regression loss takes.
+    const samples = Array.from({ "length": 48 }, () => {
+        const x = Array.from({ "length": 16 }, () => random.uniform());
+        return { x, "y": [x[0] + x[1] + 0.5, 2 * x[2] + 0.5, 3 * x[3] + 1] };
+    });
+    const train = async (resource, loss) => {
+        const input = new gw.layers.Input({ "shape": [16] });
+        const hidden = new gw.layers.Dense({ "units": 24, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 5 }) }).connect(input);
+        const output = new gw.layers.Dense({ "units": 3, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(hidden);
+        const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [loss], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }), "resources": [resource] });
+        const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new Tensor(x, [16]), "y": new Tensor(y, [3]) }), { "batch": 16 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 3 });
+        const probe = new Tensor(samples.slice(0, 4).flatMap((sample) => sample.x), [4, 16]);
+        const predicted = await model.predict(probe);
+        const prediction = Array.from(await predicted.data());
+        predicted.dispose();
+        probe.dispose();
+        return { model, history, prediction };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        for (const make of [
+            () => new gw.losses.MeanAbsoluteError(), () => new gw.losses.Huber({ "delta": 0.5 }), () => new gw.losses.LogCosh(),
+            () => new gw.losses.MeanSquaredLogarithmicError(), () => new gw.losses.MeanAbsolutePercentageError(), () => new gw.losses.CosineSimilarity(),
+            () => new gw.losses.Poisson()
+        ]) {
+            const name = make().constructor.typeName;
+            const reference = await train(cpu, make());
+            const trained = await train(gpu, make());
+            trained.history.forEach((epoch, index) => {
+                agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `${name}: loss of epoch ${index}`);
+            });
+            agree(trained.prediction, reference.prediction, "float32", 1e-4, `${name}: predictions`);
+            // Each value's loss and its mean per sample run on the GPU; the host adds up the
+            // samples' losses in float64, as it does for every loss.
+            const hosted = trained.model.plan().nodes.filter((node) => node.layer.startsWith("loss:") && /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64");
+            check(hosted.length === 0, `${name}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
             await reference.model.dispose();
             await trained.model.dispose();
         }

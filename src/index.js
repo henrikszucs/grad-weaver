@@ -28,7 +28,10 @@ import {
     Softmax, SpaceToDepth, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D, Subtract, TimeDistributed, UnitNormalization, ZeroPadding1D,
     ZeroPadding2D, ZeroPadding3D
 } from "./layers/index.js";
-import { BinaryCrossEntropy, Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy } from "./losses/index.js";
+import {
+    BinaryCrossEntropy, CosineSimilarity, Huber, LogCosh, Loss, MeanAbsoluteError as MeanAbsoluteErrorLoss, MeanAbsolutePercentageError, MeanSquaredError,
+    MeanSquaredLogarithmicError, Poisson, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy
+} from "./losses/index.js";
 import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR, SparseCategoricalAccuracy } from "./metrics/index.js";
 import { create, load, Model } from "./model/index.js";
 import { offerResources } from "./model/remote/peer.js";
@@ -58,7 +61,10 @@ export const layers = {
     MultiHeadAttention, GroupQueryAttention, Attention, AdditiveAttention, PaddingMask, SimpleRNN, LSTM, GRU, Bidirectional,
     TimeDistributed, Resize, SpaceToDepth, DepthToSpace, Cropping1D, Cropping2D, Cropping3D, ZeroPadding1D, ZeroPadding2D, ZeroPadding3D
 };
-export const losses = { Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy };
+export const losses = {
+    Loss, MeanSquaredError, "MeanAbsoluteError": MeanAbsoluteErrorLoss, Huber, LogCosh, MeanSquaredLogarithmicError, MeanAbsolutePercentageError, CosineSimilarity,
+    Poisson, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy
+};
 export const metrics = { Metric, PSNR, CategoricalAccuracy, SparseCategoricalAccuracy, BinaryAccuracy, MeanAbsoluteError };
 export const optimizers = {
     Optimizer, SGD, RMSprop, Adagrad, Adadelta, Adam, AdamW, Adamax, Nadam, Lion,

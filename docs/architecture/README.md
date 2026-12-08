@@ -178,7 +178,8 @@ src/
                            CosineDecayRestarts), settings.js (saving built-in schedules)
     data/                  dataset.js (Dataset), sample.js (a loaded sample's life), stack.js (batches),
                            cache.js (the samples kept, on a GPU and the host), memory-size.js ("32MB")
-    losses/                index.js (Loss and the built-in losses), classes.js (class numbers as targets)
+    losses/                index.js (gw.losses), loss.js (Loss, and what the built-in ones share), regression.js,
+                           cross-entropy.js, classes.js (class numbers as targets)
     compiler/              index.js: gw.compiler (registerRewrite; the compiler itself is core/compiler/)
     precision/             gw.precision: index.js (planOf, apply), tensors.js (a saved model's weights and layer
                            outputs), plan.js (checking plans), edit.js (applying one to the saved graph),

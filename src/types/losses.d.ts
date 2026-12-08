@@ -43,6 +43,64 @@ export namespace losses {
      */
     export class MeanSquaredError extends Loss {}
 
+    /** The mean of the absolute differences over all values of a sample: less moved by a few large errors. */
+    export class MeanAbsoluteError extends Loss {}
+
+    export interface HuberOptions extends LossOptions {
+        /** Where the loss turns from squared to absolute, a positive number. Default: 1. */
+        delta?: number;
+    }
+
+    /**
+     * Huber's loss, as Keras's: half the squared difference x where |x| <= delta, and
+     * `delta * |x| - delta² / 2` beyond. Squared errors near the targets, absolute ones far
+     * from them.
+     */
+    export class Huber extends Loss {
+        constructor(options?: HuberOptions);
+        readonly delta: number;
+    }
+
+    /**
+     * The logarithm of the hyperbolic cosine of the difference: about x² / 2 near the targets and
+     * |x| - log 2 far from them. Calculated so that it cannot overflow.
+     */
+    export class LogCosh extends Loss {}
+
+    /**
+     * The mean squared difference of log(1 + value), for outputs and targets that are not
+     * negative: relative errors. Values below 1e-7 count as 1e-7, as in Keras.
+     */
+    export class MeanSquaredLogarithmicError extends Loss {}
+
+    /** `100 * |y - ŷ| / |y|`, with |y| at least 1e-7, as in Keras. */
+    export class MeanAbsolutePercentageError extends Loss {}
+
+    export interface CosineSimilarityOptions extends LossOptions {
+        /**
+         * The axis of the vectors, counting the batch dimension as 0, or from the end if
+         * negative; not the batch dimension. Default: -1, the last.
+         */
+        axis?: number;
+    }
+
+    /**
+     * Minus the cosine of the angle between output and target along an axis, as Keras's: -1
+     * where they point the same way, 1 where they are opposite. Each norm counts as at least
+     * 1e-7, so a zero vector gives 0. Other axes give the mean over their positions.
+     */
+    export class CosineSimilarity extends Loss {
+        constructor(options?: CosineSimilarityOptions);
+        readonly axis: number;
+    }
+
+    /**
+     * The negative log-likelihood of counts under Poisson distributions whose rates the output
+     * gives as logarithms s: `exp(s) - y * s`. Log rates, as PyTorch's `PoissonNLLLoss` takes by
+     * default; Keras's `Poisson` takes the rates themselves (its output `exp(s)` here).
+     */
+    export class Poisson extends Loss {}
+
     /**
      * Cross-entropy for picking one class out of several. The output gives a score per class
      * along its last axis, with no activation (softmax is part of the loss). The targets are the

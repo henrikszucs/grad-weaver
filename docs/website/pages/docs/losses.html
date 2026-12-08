@@ -11,9 +11,22 @@
         <thead><tr><th>Loss</th><th>What it does</th></tr></thead>
         <tbody>
             <tr><td><code>MeanSquaredError</code></td><td>For numbers, such as a price: the mean of the squared differences. Targets have the output's shape and dtype; integer and bool outputs become float32 first.</td></tr>
+            <tr><td><code>MeanAbsoluteError</code></td><td>The mean of the absolute differences: less moved by a few large errors than the squared ones.</td></tr>
+            <tr><td><code>Huber</code></td><td>Squared near the targets, absolute far from them: half the squared difference x where |x| ≤ <code>delta</code>, <code>delta × |x| − delta² / 2</code> beyond. Option: <code>delta</code> (1).</td></tr>
+            <tr><td><code>LogCosh</code></td><td>log cosh x of the difference x: about x² / 2 near the targets, |x| − log 2 far from them, a smooth Huber. Calculated so that it cannot overflow.</td></tr>
+            <tr><td><code>MeanSquaredLogarithmicError</code></td><td>The mean squared difference of log(1 + value): relative errors, for values that are not negative and span orders of magnitude. Values below 1e-7 count as 1e-7.</td></tr>
+            <tr><td><code>MeanAbsolutePercentageError</code></td><td>The absolute difference as a percentage of the target: <code>100 × |y − ŷ| / |y|</code>, with |y| at least 1e-7.</td></tr>
+            <tr><td><code>CosineSimilarity</code></td><td>Minus the cosine of the angle between output and target along <code>axis</code> (−1, the last; the batch dimension is 0): −1 when they point the same way, 1 when opposite. Each length counts as at least 1e-7, so a zero vector gives 0. Other axes give the mean over their positions.</td></tr>
+            <tr><td><code>Poisson</code></td><td>For counts, such as visits per day: the output gives the logarithm s of each rate, and the loss is <code>exp(s) − y × s</code>. Log rates, as PyTorch's <code>PoissonNLLLoss</code> takes by default, so that a rate is never negative; Keras's <code>Poisson</code> takes the rates, which here are <code>exp(s)</code>.</td></tr>
         </tbody>
     </table>
 </div>
+<p>
+    Each gives one value per sample, the mean over its positions, as Keras's do. They are
+    Keras's, but for <code>Poisson</code>'s log rates, and <code>MeanSquaredLogarithmicError</code>
+    uses <a class="link" href="#/docs/ops/functions/exponentials">log1p</a>, which is more exact near 0
+    than Keras's <code>log(1 + x)</code>.
+</p>
 
 <h2 class="h6" id="classification">Predicting classes</h2>
 <p>

@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gradients } from "../src/core/compiler/autodiff.js";
 import { BATCH } from "../src/core/graph/batch.js";
-import { BinaryCrossEntropy, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy } from "../src/losses/index.js";
+import {
+    BinaryCrossEntropy, CosineSimilarity, Huber, LogCosh, MeanAbsoluteError, MeanAbsolutePercentageError, MeanSquaredLogarithmicError, Poisson,
+    SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy
+} from "../src/losses/index.js";
 import { defineOp, getOp, listOps } from "../src/ops/registry.js";
 import { assertClose, evaluate, newGraph } from "./helpers.js";
 
@@ -234,6 +237,18 @@ test("softmax and binary cross-entropy", async () => {
     // One-hot targets, and probabilities.
     await checkGradients([A], (ops, a) => ops.reduceSum(softmax.call(targets(ops, [0, 1, 0, 0.2, 0.3, 0.5]), a, ops)));
     await checkGradients([A], (ops, a) => ops.reduceSum(binary.call(targets(ops, [1, 0, 1, 0, 0.5, 1]), a, ops)));
+});
+
+test("the regression losses", async () => {
+    // A - B differs from 0 everywhere, and from Huber's delta (both near and far values); POSITIVE
+    // stays above MSLE's 1e-7; B holds no 0, where MAPE divides.
+    const targets = (ops, values) => ops.constant(values, [2, 3], "float64");
+    const of = (loss, values) => (ops, a) => ops.reduceSum(loss.call(targets(ops, values), a, ops));
+    for (const loss of [new MeanAbsoluteError(), new Huber(), new Huber({ "delta": 0.5 }), new LogCosh(), new MeanAbsolutePercentageError(), new CosineSimilarity()]) {
+        await checkGradients([A], of(loss, B[0]));
+    }
+    await checkGradients([POSITIVE], of(new MeanSquaredLogarithmicError(), B[0]));
+    await checkGradients([A], of(new Poisson(), [0, 1, 4, 2, 0, 7]));
 });
 
 test("the batch dimension: a dense layer with mean squared error", async () => {

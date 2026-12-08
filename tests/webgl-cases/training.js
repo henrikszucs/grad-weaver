@@ -1,9 +1,9 @@
 // WebGL cases: models that train on "webgl2" and "webgl" as on the CPU, within float32 precision
-// (the README model, a model with each optimizer, a convolutional network with dropout and
-// normalization, whose random numbers and integer work run on the host, sequences through
-// TimeDistributed, the
-// normalizations and noise, the recurrent layers, the attention variants and the convolution
-// layers of one, two and three axes); what "auto" takes; and removing the resource.
+// (the README model, a model with each optimizer and with each regression loss, a convolutional
+// network with dropout and normalization, whose random numbers and integer work run on the host,
+// sequences through TimeDistributed, the normalizations and noise, the recurrent layers, the
+// attention variants and the convolution layers of one, two and three axes); what "auto" takes;
+// and removing the resource.
 
 import gw from "../../src/index.js";
 import { probeContext } from "../../src/backend/webgl/context.js";
@@ -102,6 +102,31 @@ add("the optimizers train as on the CPU, updating the weights on the GPU", async
         const scalar = (node) => node.dtype === "float64" || node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").at(-1) === "cast";
         const hosted = plan.nodes.filter((node) => node.layer === "optimizer" && /^(js|wasm)\./.test(node.kernel) && !scalar(node));
         check(hosted.length === 0, `${optimizer().constructor.typeName}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
+    }
+});
+
+add("the regression losses train as on the CPU, their work on the GPU", async ({ backend }) => {
+    const random = new Random(3, "regression data");
+    // Positive targets away from 0, which every regression loss takes.
+    const samples = Array.from({ "length": 48 }, () => {
+        const x = Array.from({ "length": 16 }, () => random.uniform());
+        return { x, "y": [x[0] + x[1] + 0.5, 2 * x[2] + 0.5, 3 * x[3] + 1] };
+    });
+    const layers = () => {
+        const input = new gw.layers.Input({ "shape": [16] });
+        const hidden = new gw.layers.Dense({ "units": 24, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 5 }) }).connect(input);
+        return { input, "output": new gw.layers.Dense({ "units": 3, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(hidden) };
+    };
+    for (const loss of [
+        () => new gw.losses.MeanAbsoluteError(), () => new gw.losses.Huber({ "delta": 0.5 }), () => new gw.losses.LogCosh(),
+        () => new gw.losses.MeanSquaredLogarithmicError(), () => new gw.losses.MeanAbsolutePercentageError(), () => new gw.losses.CosineSimilarity(),
+        () => new gw.losses.Poisson()
+    ]) {
+        const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [16], loss, "epochs": 3, "batch": 16 }, 1e-4);
+        // Each value's loss and its mean per sample run on the GPU; the host adds up the samples'
+        // losses in float64, as it does for every loss.
+        const hosted = plan.nodes.filter((node) => node.layer.startsWith("loss:") && /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64");
+        check(hosted.length === 0, `${loss().constructor.typeName}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
     }
 });
 
