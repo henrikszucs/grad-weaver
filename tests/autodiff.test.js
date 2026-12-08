@@ -415,6 +415,23 @@ test("maxPool and avgPool: windows that overlap, leave gaps or a rest, with padd
     await checkGradients([volume], (ops, x) => weighed(ops, ops.avgPool(x, [2, 3, 2], null, "same")));
 });
 
+test("resample with each filter, larger and smaller, and its transpose; resize, spaceToDepth and depthToSpace", async () => {
+    const rows = [spread(42, 24), [2, 7, 3], [BATCH, 7, 3]];
+    for (const method of ["linear", "cubic", "lanczos3", "lanczos5", "area", "nearest"]) {
+        for (const size of [4, 11]) {
+            await checkGradients([rows], (ops, x) => weighed(ops, ops.resample(x, 1, size, method)));
+            await checkGradients([rows], (ops, x) => weighed(ops, ops.resample(x, 1, size, method, false, true)));
+        }
+    }
+    // Along two axes, one of them transposed.
+    await checkGradients([rows], (ops, x) => weighed(ops, ops.resample(ops.resample(x, 1, 5, "cubic"), 2, 2, "lanczos3", true, true)));
+    const image = [spread(192, 25), [2, 4, 6, 4], [BATCH, 4, 6, 4]];
+    await checkGradients([image], (ops, x) => weighed(ops, ops.resize(x, [7, 3], "cubic")));
+    await checkGradients([image], (ops, x) => weighed(ops, ops.resize(x, [8, 12], "nearest")));
+    await checkGradients([image], (ops, x) => weighed(ops, ops.spaceToDepth(x, 2)));
+    await checkGradients([image], (ops, x) => weighed(ops, ops.depthToSpace(x, 2)));
+});
+
 test("indexSelect, indexAdd, flip, roll, pad, tile, repeat and stack", async () => {
     // Index 2 is picked twice, -1 names no slice, and 1 of three is picked once, as is 0.
     const indices = (ops) => ops.constant([2, 0, 2, -1, 1], [5], "int32");

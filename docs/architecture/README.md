@@ -58,14 +58,16 @@ src/
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
                            equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd; reduce.js: the
                            reductions, argMax; scan.js: cumulativeSum; conv.js with conv-shapes.js, the shape
-                           rules of 2 and 3 spatial axes); rules.js (dtype rules); composite/:
+                           rules of 2 and 3 spatial axes; resample.js with resample-taps.js, the tables of
+                           taps every kernel shares); rules.js (dtype rules); composite/:
                            the ops defined by a decomposition (softmax.js, normalize.js, layer-ops.js,
                            matmul-transposed.js, max-grad.js, attention.js, attention-grad.js,
                            elementwise.js: comparisons, trunc, clip, ...; activations.js: softplus, elu, ...;
                            arrange.js: flip, roll, tile, repeat, stack; pad.js; one-hot.js; reduce.js:
                            reduceMin, argMin, logSumExp, reduceAny, reduceAll; random.js: randomNormal;
                            conv3d.js: conv3d, its transpose and kernel gradient, with conv3d-taps.js;
-                           pool.js: maxPool, avgPool, with pool-windows.js: windows of slices and reshapes)
+                           pool.js: maxPool, avgPool, with pool-windows.js: windows of slices and reshapes;
+                           resize.js; space-depth.js: spaceToDepth, depthToSpace)
         reference/         the reference kernels, one file per family, named as its definitions file;
                            registry.js, util.js (unary, binary, broadcasting, around(): a value around an
                            axis), functions.js (erf, round half to even, the floored remainder); index.js
@@ -85,7 +87,7 @@ src/
                            attention.js with attention-heads.js (a head's loops),
                            attention-bounds.js (the terms of ±0 its products leave out) and
                            attention-softmax.js (the weights: masks, softmax per dtype), both
-                           "wasm"'s too, composite.js;
+                           "wasm"'s too, resample.js, composite.js;
                            threads/: pool.js (the worker threads of a device), options.js (a pool
                            from a resource's options), start.js (starting them, workerUrl; how the
                            calling thread waits), worker.js (what a worker runs), scratch.js (shared
@@ -141,13 +143,15 @@ src/
                            rebuildModel), options.js, scope.js
         file/              the model.gw format: format.js, writer.js, byte-reader.js, reader.js
         pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
-                           spatial.js (convolutions and pooling), helpers.js (Python), names.js,
+                           spatial.js (convolutions, pooling and resampling), helpers.js (Python), names.js,
                            dtypes.js, safetensors.js
     layers/                layer.js (Layer, buildInner); core.js, reshaping.js (Reshape, Permute,
                            RepeatVector), image.js (sizes; sequence, image and volume checks),
                            activation.js (Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax),
                            dropout.js (with SpatialDropout1D/2D/3D),
                            noise.js (GaussianNoise, GaussianDropout, AlphaDropout), normalization.js,
+                           resizing.js (Resize, SpaceToDepth, DepthToSpace), borders.js (Cropping1D/2D/3D,
+                           ZeroPadding1D/2D/3D),
                            group-normalization.js, norms.js (RMSNormalization, UnitNormalization),
                            embedding.js (with PositionEmbedding), concatenate.js, add.js, merging.js
                            (Subtract, Multiply, Average, Maximum, Minimum, Dot), mask.js (PaddingMask),

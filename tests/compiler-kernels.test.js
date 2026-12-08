@@ -339,6 +339,35 @@ test("pooling compiles to the interpreter's results, bit for bit, in every dtype
     }
 });
 
+test("resample, its transpose, resize and the blocks of pixels compile to the interpreter's results, bit for bit, in every dtype", () => {
+    const random = new Random(32, "resample");
+    const numbers = (count, dtype) => Array.from({ "length": count }, (_, index) => {
+        if (dtype === "bool") {
+            return random.below(2);
+        }
+        if (index === 0 || index === count - 1) {
+            return index === 0 ? Infinity : -0;
+        }
+        return random.below(20) === 0 ? NaN : random.normal() * 50;
+    });
+    for (const dtype of ["float32", "float64", "float16", "int32", "uint8", "fp8_e4m3", "bool", "int4"]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 5, 6, 2], dtype);
+        const fetches = [
+            ...["nearest", "linear", "cubic", "lanczos3", "lanczos5", "area"].flatMap((method) => [
+                ops.resample(x, 1, 9, method), ops.resample(x, 2, 4, method), ops.resample(x, 2, 2, method, false),
+                ops.resample(x, 1, 3, method, true, true), ops.resize(x, [3, 13], method)
+            ]),
+            ops.spaceToDepth(ops.slice(x, 1, 0, 4), 2), ops.depthToSpace(x, 1)
+        ];
+        runBoth(graph, { fetches }, { "x": [numbers(120, dtype), [2, 5, 6, 2], dtype] });
+        const executable = new Executable(graph, { fetches }, options());
+        const kernels = executable.plan(2).nodes.filter((node) => node.op === "resample").map((node) => node.kernel);
+        executable.dispose();
+        assert.ok(kernels.length > 0 && kernels.every((kernel) => kernel === "js.resample.rows"), dtype);
+    }
+});
+
 test("gathering, joining and random numbers compile to the interpreter's results, bit for bit", () => {
     const random = new Random(8, "gathering");
     const numbers = (count) => Array.from({ "length": count }, () => (random.below(20) === 0 ? NaN : random.normal() * 10));

@@ -20,12 +20,13 @@ import { CompileError, GradWeaverError, OutOfMemoryError, ResourceLostError } fr
 import { GlorotUniform, HeNormal, Initializer, Ones, Orthogonal, RandomUniform, Zeros } from "./initializers/index.js";
 import {
     Activation, Add, AdditiveAttention, AlphaDropout, Attention, Average, AveragePooling1D, AveragePooling2D, AveragePooling3D, BatchNormalization,
-    Bidirectional, Concatenate, Conv1D, Conv1DTranspose, Conv2D, Conv2DTranspose, Conv3D, Conv3DTranspose, Dense, DepthwiseConv1D, DepthwiseConv2D, Dot,
-    Dropout, ELU, Embedding, Flatten, GaussianDropout, GaussianNoise, GlobalAveragePooling1D, GlobalAveragePooling2D, GlobalAveragePooling3D,
-    GlobalMaxPooling1D, GlobalMaxPooling2D, GlobalMaxPooling3D, GroupNormalization, GroupQueryAttention, GRU, Input, Layer, LayerNormalization, LeakyReLU,
-    LSTM, MaxPooling1D, MaxPooling2D, MaxPooling3D, Maximum, Minimum, MultiHeadAttention, Multiply, PaddingMask, Permute, PositionEmbedding, PReLU, ReLU,
-    RepeatVector, Reshape, RMSNormalization, SeparableConv1D, SeparableConv2D, SimpleRNN, Softmax, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D,
-    Subtract, TimeDistributed, UnitNormalization
+    Bidirectional, Concatenate, Conv1D, Conv1DTranspose, Conv2D, Conv2DTranspose, Conv3D, Conv3DTranspose, Cropping1D, Cropping2D, Cropping3D, Dense,
+    DepthToSpace, DepthwiseConv1D, DepthwiseConv2D, Dot, Dropout, ELU, Embedding, Flatten, GaussianDropout, GaussianNoise, GlobalAveragePooling1D,
+    GlobalAveragePooling2D, GlobalAveragePooling3D, GlobalMaxPooling1D, GlobalMaxPooling2D, GlobalMaxPooling3D, GroupNormalization, GroupQueryAttention, GRU,
+    Input, Layer, LayerNormalization, LeakyReLU, LSTM, MaxPooling1D, MaxPooling2D, MaxPooling3D, Maximum, Minimum, MultiHeadAttention, Multiply,
+    PaddingMask, Permute, PositionEmbedding, PReLU, ReLU, RepeatVector, Reshape, Resize, RMSNormalization, SeparableConv1D, SeparableConv2D, SimpleRNN,
+    Softmax, SpaceToDepth, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D, Subtract, TimeDistributed, UnitNormalization, ZeroPadding1D,
+    ZeroPadding2D, ZeroPadding3D
 } from "./layers/index.js";
 import { BinaryCrossEntropy, Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy } from "./losses/index.js";
 import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR, SparseCategoricalAccuracy } from "./metrics/index.js";
@@ -52,7 +53,7 @@ export const layers = {
     GaussianNoise, GaussianDropout, AlphaDropout, BatchNormalization, LayerNormalization, GroupNormalization, RMSNormalization,
     UnitNormalization, Embedding, PositionEmbedding, Concatenate, Add, Subtract, Multiply, Average, Maximum, Minimum, Dot,
     MultiHeadAttention, GroupQueryAttention, Attention, AdditiveAttention, PaddingMask, SimpleRNN, LSTM, GRU, Bidirectional,
-    TimeDistributed
+    TimeDistributed, Resize, SpaceToDepth, DepthToSpace, Cropping1D, Cropping2D, Cropping3D, ZeroPadding1D, ZeroPadding2D, ZeroPadding3D
 };
 export const losses = { Loss, MeanSquaredError, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy };
 export const metrics = { Metric, PSNR, CategoricalAccuracy, SparseCategoricalAccuracy, BinaryAccuracy, MeanAbsoluteError };

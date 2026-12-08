@@ -3,6 +3,7 @@
 
 export { Activation, ELU, LeakyReLU, PReLU, ReLU, Softmax } from "./activation.js";
 export { Add } from "./add.js";
+export { Cropping1D, Cropping2D, Cropping3D, ZeroPadding1D, ZeroPadding2D, ZeroPadding3D } from "./borders.js";
 export { AdditiveAttention, Attention, GroupQueryAttention, MultiHeadAttention } from "./attention/index.js";
 export { Concatenate } from "./concatenate.js";
 export { Conv1D, Conv1DTranspose, Conv2D, Conv2DTranspose, Conv3D, Conv3DTranspose, DepthwiseConv1D, DepthwiseConv2D, SeparableConv1D, SeparableConv2D } from "./conv/index.js";
@@ -22,4 +23,5 @@ export {
 } from "./pooling/index.js";
 export { Bidirectional, GRU, LSTM, SimpleRNN } from "./recurrent/index.js";
 export { Permute, RepeatVector, Reshape } from "./reshaping.js";
+export { DepthToSpace, Resize, SpaceToDepth } from "./resizing.js";
 export { TimeDistributed } from "./wrappers.js";

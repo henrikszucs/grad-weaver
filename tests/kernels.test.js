@@ -615,6 +615,28 @@ test("cumulativeSum: running sums along an axis, exclusive and reversed, in doub
     assert.deepEqual((await compute([[[], [2, 0]]], (ops, v) => ops.cumulativeSum(v, 1))).values, []);
 });
 
+test("resample: half-pixel centres, the filters' weights, the taps outside left out, and the transpose", async () => {
+    // Doubled, linear: centres at -0.25, 0.25, 0.75 and 1.25; outside, the edge alone.
+    assert.deepEqual((await compute([[[0, 4], [2]]], (ops, v) => ops.resample(v, 0, 4))).values, [0, 1, 3, 4]);
+    // Along the first axis of [2, 2]: each column on its own.
+    assert.deepEqual((await compute([[[0, 10, 4, 30], [2, 2]]], (ops, v) => ops.resample(v, 0, 4))).values, [0, 10, 1, 15, 3, 25, 4, 30]);
+    // Keys's cubic at distances 1.75, 0.75, 0.25 and 1.25: -0.0234375, 0.2265625, 0.8671875, -0.0703125.
+    // Result 2's centre is at 0.75: its tap at -1 is left out, and the others scaled by 1 / 1.0234375.
+    const cubic = await compute([[[0, 0, 8, 0, 0], [5]]], (ops, v) => ops.resample(v, 0, 10, "cubic"));
+    const edge = 8 * Math.fround(-0.0703125 / 1.0234375);
+    assert.deepEqual(cubic.values.slice(2, 8), [edge, 1.8125, 6.9375, 6.9375, 1.8125, edge]);
+    // Area halves: the mean of each pair; nearest takes the position under each centre.
+    assert.deepEqual((await compute([[[1, 2, 3, 4], [4]]], (ops, v) => ops.resample(v, 0, 2, "area"))).values, [1.5, 3.5]);
+    assert.deepEqual((await compute([[[5, 6, 7], [3]]], (ops, v) => ops.resample(v, 0, 2, "nearest"))).values, [5, 7]);
+    // Shrinking by 2 with linear: without antialiasing the pairs' means, with it [1, 3, 3, 1] / 8
+    // around each centre (the first three scaled to 1, at the edge).
+    const x = [[8, 0, 0, 0, 0, 8], [6]];
+    assert.deepEqual((await compute([x], (ops, v) => ops.resample(v, 0, 3, "linear", false))).values, [4, 0, 4]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.resample(v, 0, 3))).values, [Math.fround(24 / 7), 0, Math.fround(24 / 7)]);
+    // The transpose: each input position gets the gradients of the results it fed, weighted.
+    assert.deepEqual((await compute([[[1, 2, 3, 4], [4]]], (ops, v) => ops.resample(v, 0, 2, "linear", true, true))).values, [1 + 1.5 + 0.75, 0.5 + 2.25 + 4]);
+});
+
 test("softmax, logSoftmax and sigmoid, also for extreme values", async () => {
     const x = [[1, 2, 3, 1000, 0, -1000], [2, 3]];
     const exps = [Math.exp(1), Math.exp(2), Math.exp(3)];

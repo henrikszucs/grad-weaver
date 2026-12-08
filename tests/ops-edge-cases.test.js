@@ -332,7 +332,10 @@ function everyOp() {
     const deepGradient = ops.conv3dKernelGradient(volume, deep, [2, 2, 1], [1, 1, 1], "valid", [1, 1, 1], 1, [1, 0, 1, 0, 0, 0]);
     // Pooling, of the image and the volume.
     const pooled = [ops.maxPool(image, [2, 2], [1, 2], "same"), ops.avgPool(volume, [2, 2, 1], null, "same")];
-    const convolutions = [back, kernelGradient, deepBack, deepGradient, ...pooled].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
+    // Resampling: the image scaled, blocks of its pixels as channels and back, and a transpose.
+    const scaled = ops.resize(image, [4, 4], "lanczos3", false);
+    const resampled = [ops.depthToSpace(ops.spaceToDepth(scaled, 2), 2), ops.resample(x, 2, 5, "nearest", true, true)];
+    const convolutions = [back, kernelGradient, deepBack, deepGradient, ...pooled, ...resampled].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
     // Gathering and joining, and random numbers.
     const indices = ops.cast(ops.mul(flat, 3), "int32");
     const picked = ops.gather(ops.constant([1, 2, 3, 4, 5, 6], [3, 2]), indices);

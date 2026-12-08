@@ -461,6 +461,98 @@ export namespace layers {
         constructor(options?: GlobalPoolingOptions);
     }
 
+    export interface ResizeOptions extends LayerOptions {
+        /** The result's size along each spatial axis: one number for all, or one per axis. Either this or `scale`. */
+        size?: number | number[];
+        /**
+         * A factor per spatial axis (or one for all), any number above 0: the result's size is
+         * floor(size · scale), at least 1. Either this or `size`.
+         */
+        scale?: number | number[];
+        /** The filter: "linear" by default (see ops.ResampleMethod). */
+        method?: ops.ResampleMethod;
+        /** When shrinking, widen the filter by the scale so that every position counts. Default true; nearest and area ignore it. */
+        antialias?: boolean;
+    }
+
+    /**
+     * Scales sequences, images or volumes [batch, ...axes, channels] (one to three spatial axes)
+     * up or down, to a size or by a factor: the op resize, as TensorFlow 2's tf.image.resize. In
+     * place of Keras's Resizing and of UpSampling1D, 2D and 3D (Resize with "nearest" and a whole
+     * `scale`); with antialiasing, it shrinks as blur pooling does.
+     */
+    export class Resize extends Layer {
+        constructor(options: ResizeOptions);
+    }
+
+    export interface BlocksOptions extends LayerOptions {
+        /** The side of a block of pixels, a whole number of at least 1. */
+        blockSize: number;
+    }
+
+    /**
+     * Each block of blockSize x blockSize pixels of images [batch, height, width, channels] as
+     * the channels of one pixel, in TensorFlow's order: [batch, height / b, width / b, b · b ·
+     * channels]. PyTorch's PixelUnshuffle orders the channels the other way.
+     */
+    export class SpaceToDepth extends Layer {
+        constructor(options: BlocksOptions);
+    }
+
+    /** The channels of each pixel as a block of blockSize x blockSize pixels: SpaceToDepth undone (as PixelShuffle, in TensorFlow's order). */
+    export class DepthToSpace extends Layer {
+        constructor(options: BlocksOptions);
+    }
+
+    /**
+     * Rows at the edges of each spatial axis, as Keras gives them: one number for every side;
+     * for a sequence, [before, after]; otherwise one number per axis (for both its sides) or a
+     * pair [before, after] per axis.
+     */
+    export type Borders1D = number | [number, number];
+    export type Borders2D = number | [number, number] | [[number, number], [number, number]];
+    export type Borders3D = number | [number, number, number] | [[number, number], [number, number], [number, number]];
+
+    /** The options of Cropping1D, 2D and 3D: the rows `cropping` cuts. */
+    export interface CroppingOptions<B> extends LayerOptions {
+        cropping?: B;
+    }
+
+    /** The options of ZeroPadding1D, 2D and 3D: the rows of zeros `padding` adds. */
+    export interface ZeroPaddingOptions<B> extends LayerOptions {
+        padding?: B;
+    }
+
+    /** Cuts rows from the start and the end of each sequence [batch, steps, channels]: `cropping`, default 1. */
+    export class Cropping1D extends Layer {
+        constructor(options?: CroppingOptions<Borders1D>);
+    }
+
+    /** Cuts rows and columns from the edges of each image: `cropping`, [[top, bottom], [left, right]] or less; default 0. */
+    export class Cropping2D extends Layer {
+        constructor(options?: CroppingOptions<Borders2D>);
+    }
+
+    /** Cuts from the edges of each volume, along depth, height and width: `cropping`, default 1. */
+    export class Cropping3D extends Layer {
+        constructor(options?: CroppingOptions<Borders3D>);
+    }
+
+    /** Adds zeros at the start and the end of each sequence: `padding`, default 1. */
+    export class ZeroPadding1D extends Layer {
+        constructor(options?: ZeroPaddingOptions<Borders1D>);
+    }
+
+    /** Adds rows and columns of zeros around each image: `padding`, [[top, bottom], [left, right]] or less; default 1. */
+    export class ZeroPadding2D extends Layer {
+        constructor(options?: ZeroPaddingOptions<Borders2D>);
+    }
+
+    /** Adds zeros around each volume, along depth, height and width: `padding`, default 1. */
+    export class ZeroPadding3D extends Layer {
+        constructor(options?: ZeroPaddingOptions<Borders3D>);
+    }
+
     export interface ActivationOptions extends LayerOptions {
         /** A registered name, such as "tanh", or a function (x, ops) => value. */
         activation: activations.Activation;

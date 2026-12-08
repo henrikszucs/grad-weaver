@@ -650,6 +650,46 @@ test("in PyTorch: the pooling layers in 1-D to 3-D, and maxPool and avgPool of i
     await model.dispose();
 });
 
+test("in PyTorch: Resize with every filter, SpaceToDepth, DepthToSpace, Cropping and ZeroPadding, and resample of integers", { skip }, async () => {
+    const L = gw.layers;
+    const flat = (layer) => new L.Flatten().connect(layer);
+    const sequence = new Input({ "shape": [7, 3] });
+    const image = new Input({ "shape": [6, 5, 4] });
+    const volume = new Input({ "shape": [4, 3, 5, 2] });
+    const layers = [
+        ...["nearest", "linear", "cubic", "lanczos3", "lanczos5", "area"].flatMap((method) => [
+            new L.Resize({ "size": [9, 3], method }).connect(image),
+            new L.Resize({ "scale": 0.5, method, "antialias": false }).connect(image)
+        ]),
+        new L.Resize({ "size": 12, "method": "cubic" }).connect(sequence),
+        new L.Resize({ "scale": [2, 1.5, 0.5], "method": "lanczos3" }).connect(volume),
+        new L.DepthToSpace({ "blockSize": 2 }).connect(new L.SpaceToDepth({ "blockSize": 2 }).connect(new L.Cropping2D({ "cropping": [[0, 0], [1, 0]] }).connect(image))),
+        new L.DepthToSpace({ "blockSize": 2 }).connect(image),
+        new L.Cropping1D({ "cropping": [2, 1] }).connect(sequence),
+        new L.Cropping3D().connect(volume),
+        new L.ZeroPadding1D({ "padding": [1, 3] }).connect(sequence),
+        new L.ZeroPadding2D().connect(image),
+        new L.ZeroPadding3D({ "padding": [[1, 0], [0, 2], [1, 1]] }).connect(volume)
+    ];
+    // Nearest copies integers, and the other filters give float32.
+    class Resampled extends gw.layers.Layer {
+        call([ints], ops) {
+            const rows = (value) => ops.reshape(value, [value.shape[0], -1]);
+            return [rows(ops.resample(ints, 1, 11, "nearest")), rows(ops.resample(ints, 1, 3, "area"))];
+        }
+    }
+    const ints = new Input({ "shape": [7, 2], "dtype": "int32" });
+    const resampled = new Resampled().connect(ints);
+    const model = await create([sequence, image, volume, ints], [new L.Concatenate().connect(...layers.map(flat)), resampled.output(0), resampled.output(1)]);
+    await agrees(model, [
+        [numbers(2 * 7 * 3, 18), [2, 7, 3]],
+        [numbers(2 * 6 * 5 * 4, 19), [2, 6, 5, 4]],
+        [numbers(2 * 4 * 3 * 5 * 2, 20), [2, 4, 3, 5, 2]],
+        [[3, 5, -1, 2, 7, 0, 4, 1, 9, -6, 3, 3, 2, 8, 1, 0, -4, 6, 5, 5, 1, 2, 7, 7, -2, 0, 3, 1], [2, 7, 2], "int32"]
+    ], { "tolerance": 1e-5 });
+    await model.dispose();
+});
+
 test("in PyTorch: a shared layer reads one set of weights", { skip }, async () => {
     const input = new Input({ "shape": [5] });
     const shared = new Dense({ "units": 5, "activation": "tanh", "name": "shared" });

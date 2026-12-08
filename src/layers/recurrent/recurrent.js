@@ -1,7 +1,7 @@
 // Recurrent: the base class of the recurrent layers (cells.js), which read a sequence step by step
 // and keep a state, a memory of what they have read. A layer is unrolled when the graph is built:
 // the number of steps is known then, so each step's cell becomes ops of the graph. See "Recurrent
-// layers" in docs/plans/2026-12-07-ops-and-layers.md.
+// layers" in docs/plans/done/2026-12-07-ops-and-layers.md.
 
 import { resolve as resolveActivation } from "../../activations/index.js";
 import { getDType } from "../../core/dtype/index.js";

@@ -469,6 +469,40 @@ test("pooling: shapes in one to three dimensions, strides that default to the wi
     assert.throws(() => ops.avgPool(ops.input("loose", [2, BATCH, 3]), [2]), /needs \[batch, steps, channels\]/);
 });
 
+test("resample, resize, spaceToDepth and depthToSpace: shapes, dtypes, defaults, and what they refuse", () => {
+    const { ops } = newGraph();
+    const image = ops.input("image", [BATCH, 6, 8, 3]);
+    assert.deepEqual(ops.resample(image, 1, 13).shape, [BATCH, 13, 8, 3]);
+    assert.deepEqual(ops.resample(image, -2, 2, "area").shape, [BATCH, 6, 2, 3]);
+    assert.deepEqual(ops.resample(image, 2, 3).node.attrs, { "axis": 2, "size": 3, "method": "linear", "antialias": true, "transposed": false });
+    const bytes = ops.input("bytes", [4, 2], "uint8");
+    assert.equal(ops.resample(bytes, 0, 3, "cubic").dtype, "float32");
+    assert.equal(ops.resample(ops.input("halves", [4, 2], "float16"), 0, 3, "bilinear").dtype, "float16");
+    assert.equal(ops.resample(bytes, 0, 3, "nearest").dtype, "uint8");
+    // Nearest's transpose adds: bools count as int32.
+    assert.equal(ops.resample(ops.input("flags", [4, 2], "bool"), 0, 3, "nearest", true, true).dtype, "int32");
+    assert.deepEqual(ops.resize(image, [3, 16]).shape, [BATCH, 3, 16, 3]);
+    assert.deepEqual(ops.resize(ops.input("sequence", [BATCH, 9, 2]), [4], "lanczos5").shape, [BATCH, 4, 2]);
+    assert.deepEqual(ops.resize(ops.input("volume", [2, 3, 4, 5, 1], "int8"), [6, 2, 5], "nearest").shape, [2, 6, 2, 5, 1]);
+    assert.equal(ops.resize(ops.input("ints", [2, 3, 4, 1], "int32"), [3, 4]).dtype, "float32");
+    assert.deepEqual(ops.spaceToDepth(image, 2).shape, [BATCH, 3, 4, 12]);
+    assert.deepEqual(ops.depthToSpace(ops.input("deep", [BATCH, 2, 3, 8], "bool"), 2).shape, [BATCH, 4, 6, 2]);
+    assert.equal(ops.depthToSpace(ops.input("deep4", [1, 2, 3, 8], "int4"), 2).dtype, "int4");
+
+    assert.throws(() => ops.resample(image, 0, 4), /cannot scale the batch dimension/);
+    assert.throws(() => ops.resample(image, 1, 0), /to at least one position, not 0/);
+    assert.throws(() => ops.resample(ops.input("empty", [0, 2]), 0, 3), /needs at least one position to scale/);
+    assert.throws(() => ops.resample(image, 1, 4, "bilinearly"), /resample's method is "nearest", "linear"/);
+    assert.throws(() => ops.resample(image, 4, 4), /out of range/);
+    assert.throws(() => ops.resize(image, [3]), /1 to 3 spatial axes of \[batch, ...axes, channels\]: 1 sizes for \[batch, 6, 8, 3\]/);
+    assert.throws(() => ops.resize(image, [3, 0]), /at least one position along each axis, not 0/);
+    assert.throws(() => ops.resize(ops.input("loose", [2, BATCH, 3]), [2]), /of a known size of at least 1/);
+    assert.throws(() => ops.spaceToDepth(image, 4), /a height and width that blocks of 4 divide/);
+    assert.throws(() => ops.depthToSpace(image, 2), /channels that blocks of 2 x 2 divide/);
+    assert.throws(() => ops.spaceToDepth(ops.input("row", [BATCH, 4, 3]), 2), /needs images \[batch, height, width, channels\]/);
+    assert.throws(() => ops.spaceToDepth(image, 0), /a block size of at least 1/);
+});
+
 test("gather and scatterAdd: shapes, dtypes, and what they refuse", () => {
     const { ops } = newGraph();
     const table = ops.input("table", [10, 4, 2]);

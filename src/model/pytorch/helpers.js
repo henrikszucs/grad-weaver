@@ -55,6 +55,14 @@ export const HELPERS = {
     y = F.conv_transpose3d(x.permute(0, 4, 1, 2, 3), kernel.permute(4, 3, 0, 1, 2), stride=strides, dilation=dilations, groups=groups)
     return F.pad(y, (pads[4], pads[5], pads[2], pads[3], pads[0], pads[1])).permute(0, 2, 3, 4, 1)`,
 
+    "_resample": `def _resample(x, dim, indices, weights):
+    """x resampled along \`dim\`: position r of the result is the sum over t of weights[r, t]
+    times x's position indices[r, t] (slots of weight 0 fill a row out)."""
+    picked = torch.index_select(x, dim, indices.reshape(-1)).unflatten(dim, tuple(indices.shape))
+    shape = [1] * picked.dim()
+    shape[dim], shape[dim + 1] = indices.shape
+    return (picked * weights.reshape(shape)).sum(dim + 1, dtype=x.dtype)`,
+
     "_pool_windows": `def _pool_windows(x, window, strides, pads, fill):
     """The windows of x [batch, ...sizes, channels], as [batch, ...out, channels, ...window]: x
     padded by pads (before and after each spatial axis) with \`fill\`, then unfolded."""

@@ -73,10 +73,13 @@ function dtypeEntry(entry) {
  * - supports(node, device): shape and attribute limits. Left out: a *general* kernel, which
  *             accepts everything. Every op a backend offers needs one.
  * - cost(node, device): estimated seconds per call; the lowest wins. Default 1.
- * - create(node, device): returns { run(inputs, output, scratch), scratch }. `inputs` are
- *             { data, shape, dtype }, `output` is the same with `data` being the buffer to write
- *             the result into, and `scratch` (bytes, default 0) memory of the kernel's own, which
- *             the plan allocates and hands to every run (a Uint8Array on a CPU).
+ * - create(node, device): returns { run(inputs, output, scratch, constants), scratch,
+ *             constants }. `inputs` are { data, shape, dtype }, `output` is the same with `data`
+ *             being the buffer to write the result into, `scratch` (bytes, default 0) memory of
+ *             the kernel's own, which the plan allocates and hands to every run (a Uint8Array on
+ *             a CPU), and `constants` (default none) values the kernel reads, [{ values, dtype }]
+ *             (a typed array of the dtype's host values), which the plan writes to the device
+ *             once, each to memory of its own, and hands to every run as { data, shape, dtype }.
  *             run() may return another array instead; the caller then copies it. On a CPU
  *             device whose threads are waited for asynchronously (backend/js/threads/pool.js),
  *             it may return a Promise of either, which the step waits for.

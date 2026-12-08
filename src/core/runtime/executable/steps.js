@@ -39,12 +39,19 @@ export function kernelNode(unit, values, shapeOf) {
 
 // The kernel of a unit that is neither fused nor a passthrough, on `backend` and `device`: chosen
 // for its node, and made: { run, scratch (bytes), scratchLayout (what a device of typed memory
-// makes its scratch memory as, or undefined), line (its line in plan()) }.
+// makes its scratch memory as, or undefined), constants ([{ values, dtype }], arrays the kernel
+// reads, which a plan puts on the device once: a table of weights, say), line (its line in
+// plan()) }.
 export function unitKernel(unit, values, shapeOf, { backend, device, overrides, layer }) {
     const node = kernelNode(unit, values, shapeOf);
     const kernel = selectKernel(node, backend, device, overrides);
-    const { run, scratch = 0, scratchLayout } = kernel.create(node, device);
-    return { run, scratch, scratchLayout, "line": describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)) };
+    const { run, scratch = 0, scratchLayout, constants = [] } = kernel.create(node, device);
+    return { run, scratch, scratchLayout, constants, "line": describe(unit, layer, kernel.name, node.output.dtype, computeDType(kernel, node.output.dtype)) };
+}
+
+// A kernel's constants as records on the host, which a run hands to the kernel: their values.
+export function hostConstants(constants) {
+    return constants.map(({ values, dtype }) => ({ "data": values, "shape": [values.length], dtype }));
 }
 
 // The step of a unit that passes its input through: its result is the input's memory.
@@ -62,10 +69,11 @@ export function describe(unit, layer, kernel, dtype, computeDType = dtype) {
 }
 
 // The step of a kernel that runs on the host: it calculates with ordinary numbers, and a result
-// of a narrow dtype is rounded afterwards. `scratch` is the record of its scratch memory, or null.
+// of a narrow dtype is rounded afterwards. `scratch` is the record of its scratch memory, or null,
+// and `constants` the records of its constants (hostConstants()).
 // Returns nothing, or a Promise where the kernel returns one (a CPU device whose threads are
 // waited for asynchronously), which resolves once the result is in place.
-export function hostStep(run, inputs, output, scratch = null) {
+export function hostStep(run, inputs, output, scratch = null, constants = []) {
     const { packed } = getDType(output.dtype);
     const finish = (result) => {
         if (result !== output.data) {
@@ -76,7 +84,7 @@ export function hostStep(run, inputs, output, scratch = null) {
         }
     };
     return () => {
-        const result = run(inputs, output, scratch?.data);
+        const result = run(inputs, output, scratch?.data, constants);
         if (result instanceof Promise) {
             return result.then(finish);
         }

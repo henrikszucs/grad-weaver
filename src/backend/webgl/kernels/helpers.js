@@ -11,9 +11,11 @@ export const VERSIONS = { "webgl2": 2, "webgl": 1 };
 
 /**
  * A kernel of `op` on a WebGL backend that draws several fragment shaders in turn.
- * `build(node, target)` returns { passes: [{ source, inputs, output }], scratch }: each pass reads
- * the textures named in `inputs` (indices of the node's inputs, or "scratch") as its samplers
- * input0, input1, ..., and draws into `output`, "result" or "scratch" (or several, an array,
+ * `build(node, target)` returns { passes: [{ source, inputs, output }], scratch, constants }: each
+ * pass reads the textures named in `inputs` (indices of the node's inputs, "scratch", or
+ * "constant0", "constant1", ...: the kernel's `constants`, [{ values, dtype }], none by default,
+ * which the plan writes to textures once) as its samplers input0, input1, ..., and draws into
+ * `output`, "result" or "scratch" (or several, an array,
  * through draw buffers, as many as `target.maxDrawBuffers`); `scratch` is how many
  * float32 values the kernel's own texture holds, which the plan allocates (0: none), or, with
  * `packed: true`, how many texels of four float32 values (scratchLayout { packed: true }). A
@@ -35,7 +37,7 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
             if (sizeOf(node.output.shape) === 0) {
                 return { "run": () => undefined };
             }
-            const { passes, scratch, packed = false } = build(node, device.target);
+            const { passes, scratch, packed = false, constants = [] } = build(node, device.target);
             const label = `${op} [${node.output.shape.join(", ")}]`;
             const prepared = passes.map((pass, index) => ({
                 ...pass,
@@ -44,7 +46,7 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
             const bytesOf = (part) => (part.packed ? 16 * part.count : device.byteLength("float32", part.count));
             const parts = Array.isArray(scratch) ? scratch.map((part) => ({ "byteLength": bytesOf(part), "packed": part.packed ?? false })) : null;
             return {
-                "run": (inputs, output, own) => {
+                "run": (inputs, output, own, kept = []) => {
                     const textureOf = (name) => {
                         if (name === "result") {
                             return output.data;
@@ -52,12 +54,16 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
                         if (typeof name === "number") {
                             return inputs[name].data;
                         }
+                        if (name.startsWith("constant")) {
+                            return kept[Number(name.slice(8))].data;
+                        }
                         return parts ? own.parts[Number(name.slice(7))] : own;
                     };
                     for (const { program, inputs: read, output: written } of prepared) {
                         device.draw(program, read.map(textureOf), (Array.isArray(written) ? written : [written]).map(textureOf));
                     }
                 },
+                constants,
                 ...(parts
                     ? { "scratch": parts.reduce((sum, part) => sum + part.byteLength, 0), "scratchLayout": { parts } }
                     : { "scratch": packed ? 16 * scratch : device.byteLength("float32", scratch), ...(packed ? { "scratchLayout": { "packed": true } } : {}) })
@@ -67,14 +73,17 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
 }
 
 /**
- * A kernel of `op` that draws one fragment shader, which reads the node's inputs:
- * `shader(node, target)` returns its source. Options as passesKernel()'s.
+ * A kernel of `op` that draws one fragment shader, which reads the node's inputs, then its
+ * constants: `shader(node, target)` returns its source, or { source, constants }, constants as
+ * passesKernel()'s. Options as passesKernel()'s.
  */
 export function shaderKernel(backend, op, shader, options) {
-    return passesKernel(backend, op, (node, target) => ({
-        "passes": [{ "source": shader(node, target), "inputs": node.inputs.map((_, index) => index), "output": "result" }],
-        "scratch": 0
-    }), options);
+    return passesKernel(backend, op, (node, target) => {
+        const made = shader(node, target);
+        const { source, constants = [] } = typeof made === "string" ? { "source": made } : made;
+        const inputs = [...node.inputs.map((_, index) => index), ...constants.map((_, k) => `constant${k}`)];
+        return { "passes": [{ source, inputs, "output": "result" }], "scratch": 0, constants };
+    }, options);
 }
 
 // The kernel generator: the shaders of a fused group of element-wise instructions, each drawing

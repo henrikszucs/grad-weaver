@@ -16,7 +16,7 @@ import { Tensor } from "../../tensor/index.js";
 import { feedValue, requireVariables } from "../step.js";
 import { needsOperandsInMemory, stageOperands, takeExternal } from "./host-memory.js";
 import { BufferPool, lastUses } from "./memory.js";
-import { describe, generatedStep, hostArrayKey, hostStep, passthroughStep, unitKernel, valueRecords } from "./steps.js";
+import { describe, generatedStep, hostArrayKey, hostConstants, hostStep, passthroughStep, unitKernel, valueRecords } from "./steps.js";
 
 /**
  * Prepares a step for one batch size (undefined for a step without a batch dimension).
@@ -93,12 +93,12 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
             description.push(describe(unit, layer, `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
         } else {
             pool.take(unit.output);
-            const { run, "scratch": size, line } = unitKernel(unit, values, shapeOf, { backend, device, overrides, layer });
+            const { run, "scratch": size, constants, line } = unitKernel(unit, values, shapeOf, { backend, device, overrides, layer });
             const own = size > 0 ? { "data": newArray(Uint8Array, size).array, "owned": true } : null;
             if (own !== null) {
                 scratch.push(own);
             }
-            steps.push(hostStep(run, unit.inputs.map((input) => data[input]), data[unit.output], own));
+            steps.push(hostStep(run, unit.inputs.map((input) => data[input]), data[unit.output], own, hostConstants(constants)));
             description.push(line);
         }
         // Outputs are taken before inputs are given back, so a unit never writes into a

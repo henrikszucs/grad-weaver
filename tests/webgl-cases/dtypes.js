@@ -245,6 +245,31 @@ add("argMax, cumulativeSum and the reductions made of reduceMax over dtypes, wit
     check(expected.every((name) => kernels.includes(name)), `where they run: ${kernels.join(", ")}`);
 });
 
+add("resample with every filter, its transpose and resize, over dtypes, up and down; its table goes to a texture once", async ({ device, backend }) => {
+    const random = new Random(14, "webgl resample");
+    const numbers = (count) => Array.from({ "length": count }, (_, i) => (i % 13 === 0 ? -0 : Math.round(random.normal() * 12) / 4));
+    const methods = ["nearest", "linear", "cubic", "lanczos3", "lanczos5", "area"];
+    for (const dtype of ["float32", "float16", "fp8_e4m3", "int32", "uint8", "bool", "int4"]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 5, 6, 2], dtype);
+        const fetches = methods.flatMap((method) => [ops.resample(x, 1, 9, method), ops.resample(x, 2, 4, method, false), ops.resample(x, 1, 3, method, true, true), ops.resize(x, [3, 13], method)]);
+        await compare(device, graph, { fetches }, { "x": [numbers(120), [2, 5, 6, 2], dtype] }, { "tolerance": stepOf, backend });
+    }
+    // Images of more than a row of the texture; nearest copies NaN, infinities and -0 where texels
+    // hold them.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 40, 48, 3]);
+    const fetches = [ops.resize(x, [17, 100], "lanczos3"), ops.resample(x, 2, 7, "area"), ops.resample(x, 1, 64, "cubic", true, true), ops.resize(x, [80, 30], "nearest")];
+    const special = backend === "webgl2" ? [NaN, Infinity, -Infinity, -0] : [-0];
+    const image = Array.from({ "length": 11520 }, (_, i) => special[i % 997] ?? random.normal());
+    const finite = image.map((value) => (Number.isFinite(value) ? value : 0));
+    await compare(device, graph, { "fetches": fetches.slice(0, 3) }, { "x": [finite, [2, 40, 48, 3]] }, { "tolerance": 1e-5, backend });
+    await compare(device, graph, { "fetches": fetches.slice(3) }, { "x": [image, [2, 40, 48, 3]] }, { "tolerance": 0, backend });
+    const kernels = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.map((node) => node.kernel);
+    // Two for each resize, and one each for the two resamples.
+    check(kernels.filter((name) => name === `${backend}.resample.direct`).length === 6, `where they run: ${kernels.join(", ")}`);
+});
+
 add("random numbers are bit for bit the host's, for any step, seed and stream; on the device of \"webgl2\"", async ({ device, backend }) => {
     for (const [step, seed, stream] of [[0, 0, ""], [1, 7, "drop"], [2 ** 32 - 1, 2 ** 32 - 1, "/layer#12:random3"]]) {
         const { graph, ops } = newGraph();

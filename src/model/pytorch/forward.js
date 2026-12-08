@@ -23,7 +23,8 @@ const converted = (value, from, to) => castValues(new (getDType(from).array)([va
  * - values: SymbolicTensor -> { literal, dtype } for a scalar constant, or { text, dtype }; the
  *           graph inputs are in it already, and the statements add the rest
  * - module: { parameter(node): the expression of a read variable; buffer(node): of a constant
- *           kept as a buffer; names: forward()'s local names }
+ *           kept as a buffer; names: forward()'s local names }. An op's entry in OPS keeps a
+ *           table of its own as a buffer too: ctx.constant(values, shape, dtype).
  * - used:   { helpers: Set, batch, device }, which the statements set where they need them
  * Returns the lines, without indentation.
  */
@@ -67,7 +68,8 @@ export function writeStatements(nodes, values, module, used, comments = true) {
         "helper": (name) => {
             used.helpers.add(name);
             return name;
-        }
+        },
+        "constant": (value, shape, dtype) => module.buffer({ "attrs": { value, shape, dtype } })
     };
 
     let scope;

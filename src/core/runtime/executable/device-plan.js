@@ -10,7 +10,7 @@ import { resolveShape, sizeOf } from "../../graph/shape.js";
 import { finishPhases, planPhases, planTransfers, turnEndOf } from "./device-phases.js";
 import { aliasesOf, inPlaceAssigns } from "./in-place.js";
 import { BufferPool, lastUses } from "./memory.js";
-import { describe, generatedStep, hostArrayKey, hostStep, outputsOf, passthroughStep, unitKernel, valueRecords } from "./steps.js";
+import { describe, generatedStep, hostArrayKey, hostConstants, hostStep, outputsOf, passthroughStep, unitKernel, valueRecords } from "./steps.js";
 
 /**
  * Prepares a step for one batch size (undefined for a step without a batch dimension).
@@ -161,19 +161,28 @@ export function buildDevicePlan(program, batch, sides, overrides, buffers, keepR
         } else {
             const output = unit.output;
             pool.take(output);
-            const { run, scratch, scratchLayout, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer });
+            const { run, scratch, scratchLayout, constants, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer });
             const inputs = unit.inputs.map((input) => records[input]);
             if (location === HOST) {
-                // A host kernel's scratch memory, as host plans give it (host-plan.js).
-                steps.push(hostStep(run, inputs, records[output], scratch > 0 ? { "data": new Uint8Array(scratch) } : null));
+                // A host kernel's scratch memory and constants, as host plans give them (host-plan.js).
+                steps.push(hostStep(run, inputs, records[output], scratch > 0 ? { "data": new Uint8Array(scratch) } : null, hostConstants(constants)));
             } else {
                 // Memory a device kernel asks for, of its own (partial sums, say): allocated
-                // below, then handed to every run.
+                // below, then handed to every run. Its constants are written now, once, each to
+                // a buffer of its own, which no other kernel writes.
                 const own = { "buffer": null };
                 if (scratch > 0) {
                     scratchRequests.push({ "byteLength": scratch, "layout": scratchLayout, own });
                 }
-                steps.push(() => run(inputs, records[output], own.buffer));
+                const kept = constants.map(({ values: data, dtype }) => {
+                    const byteLength = device.byteLength(dtype, data.length);
+                    const buffer = device.allocate(byteLength);
+                    buffers.push(buffer);
+                    bytes += byteLength;
+                    device.write(buffer, data, dtype);
+                    return { "data": buffer, "shape": [data.length], dtype };
+                });
+                steps.push(() => run(inputs, records[output], own.buffer, kept));
             }
             description.push(line);
         }

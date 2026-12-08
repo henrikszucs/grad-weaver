@@ -15,6 +15,7 @@ import "./scan.js";
 import "./conv.js";
 import "./gather.js";
 import "./pick.js";
+import "./resample.js";
 import "./random.js";
 import "./quantize.js";
 

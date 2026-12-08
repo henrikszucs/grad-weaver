@@ -79,6 +79,17 @@ export namespace ops {
     export type Operand = SymbolicTensor | number;
 
     /**
+     * The filters of resample and resize, along each axis:
+     * - "nearest": the input position whose centre is nearest, as TensorFlow 2's and PyTorch's
+     *   "nearest-exact"; a copy, without arithmetic
+     * - "linear" ("bilinear"): a triangle, 2 taps
+     * - "cubic" ("bicubic"): Keys's cubic convolution with a = −0.5 (as TensorFlow's and PIL's), 4 taps
+     * - "lanczos3", "lanczos5": sinc windowed by sinc over 3 or 5 lobes, 6 or 10 taps
+     * - "area": each input position weighted by how much of it the result position covers
+     */
+    export type ResampleMethod = "nearest" | "linear" | "bilinear" | "cubic" | "bicubic" | "lanczos3" | "lanczos5" | "area";
+
+    /**
      * Emits ops into the graph. More ops are added as the op catalog grows, and an op of one's
      * own (`ops.define`) is a method of it too: `ops.<name>(...inputs, ...attributes)`. In
      * TypeScript, declare it by augmenting this interface:
@@ -95,7 +106,7 @@ export namespace ops {
      * clip; the activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish and
      * logSigmoid; flip, roll, pad, tile, repeat, stack and oneHot; reduceMin, argMin, logSumExp,
      * reduceAny and reduceAll; randomNormal; conv3d, conv3dTranspose and
-     * conv3dKernelGradient; and maxPool and avgPool.
+     * conv3dKernelGradient; maxPool and avgPool; and resize, spaceToDepth and depthToSpace.
      */
     export interface OpBuilder {
         /**
@@ -399,6 +410,43 @@ export namespace ops {
          * result's dtype.
          */
         avgPool(x: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same"): SymbolicTensor;
+        /**
+         * x scaled along one axis to `size` positions, up or down, as TensorFlow 2's resize scales
+         * an axis: result position i maps to (i + 0.5) · length / size − 0.5 (half-pixel centres),
+         * and is a weighted sum of the input positions near it, as `method` weighs them (see
+         * ResampleMethod). `antialias` (default true), when shrinking, widens linear, cubic and
+         * Lanczos by the scale, so that every input position counts; nearest and area ignore it.
+         * Taps outside x are left out and the others' weights scaled to sum to 1. The weights are
+         * computed on the host in doubles and rounded to the result's dtype once, the same on every
+         * backend; each element sums its taps in doubles from +0, in order, and is rounded once.
+         * A NaN or an infinity reaches only the results whose taps cover it. A float keeps its
+         * dtype, integers and bools give "float32"; nearest copies, keeping any dtype.
+         * `transposed` (default false) is the gradient, the same table inverted: x is of the
+         * result's length along the axis and `size` the input's, and each position gets the sum
+         * of the values of the positions it fed, times their weights (transposed nearest counts:
+         * bools give "int32"). Not along the batch dimension.
+         */
+        resample(x: SymbolicTensor, axis: number, size: number, method?: ResampleMethod, antialias?: boolean, transposed?: boolean): SymbolicTensor;
+        /**
+         * Sequences, images or volumes x [batch, ...axes, channels] (one to three spatial axes)
+         * scaled to `size`, one size per axis, up or down: resample along each spatial axis in
+         * turn, the first first, each rounded to the dtype before the next (an axis that keeps its
+         * size is left as it is). As tf.image.resize, and Keras's Resizing. `method` defaults to
+         * "linear", `antialias` to true. Composite.
+         */
+        resize(x: SymbolicTensor, size: number[], method?: ResampleMethod, antialias?: boolean): SymbolicTensor;
+        /**
+         * Each block of b x b pixels of images [batch, height, width, channels] as the channels of
+         * one pixel: [batch, height / b, width / b, b · b · channels], in TensorFlow's order (the
+         * block's rows, then its columns, then the channels). b divides the height and the width.
+         * Keeps every value and the dtype. Composite: a reshape, a transpose and a reshape.
+         */
+        spaceToDepth(x: SymbolicTensor, blockSize: number): SymbolicTensor;
+        /**
+         * spaceToDepth undone: the channels of each pixel [batch, height, width, b · b · c] as a
+         * block of b x b pixels, [batch, height · b, width · b, c]. Composite.
+         */
+        depthToSpace(x: SymbolicTensor, blockSize: number): SymbolicTensor;
         /**
          * Rows of `x` picked by integer indices: x is [rows, ...row], without the batch
          * dimension (a table, such as the vectors of an Embedding), and the result is

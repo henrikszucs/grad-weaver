@@ -273,9 +273,15 @@ export namespace backend {
      *   memory is a texture of the device, as `scratchLayout` asks.
      */
     export interface KernelInstance {
-        run(inputs: KernelValue<any>[], output: KernelValue<any>, scratch?: any): TypedArray | void;
+        run(inputs: KernelValue<any>[], output: KernelValue<any>, scratch?: any, constants?: KernelValue<any>[]): TypedArray | void;
         scratch?: number;
         scratchLayout?: unknown;
+        /**
+         * Values the kernel reads besides its inputs (a table of weights, say), as the host holds
+         * them: the plan writes each to the device once, to memory of its own, and every run gets
+         * them as `constants`, in this order.
+         */
+        constants?: { values: TypedArray; dtype: DType }[];
     }
 
     /**

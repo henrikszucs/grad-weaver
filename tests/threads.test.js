@@ -183,6 +183,15 @@ test("pooling on several threads is bit for bit the interpreter's", () => {
     }
 });
 
+test("resampling on several threads is bit for bit the interpreter's", () => {
+    // Images of 2^17 elements scaled along each axis, up and down, and transposed.
+    const { graph, ops } = newGraph();
+    const xShape = [8, 32, 64, 8];
+    const x = ops.input("x", xShape);
+    const fetches = [ops.resize(x, [17, 128], "lanczos3"), ops.resample(x, 2, 24, "area"), ops.resample(x, 1, 64, "cubic", true, true), ops.resample(x, 2, 7, "nearest")];
+    runBoth(graph, fetches, { "x": [numbers(sizeOf(xShape)), xShape, "float32"] });
+});
+
 test("a model trains the same on one thread and on four", async () => {
     const samples = Array.from({ "length": 64 }, () => ({
         "x": Array.from({ "length": 16 * 16 * 3 }, () => random.normal()),

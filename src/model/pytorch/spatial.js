@@ -1,10 +1,14 @@
 // The Python expressions of the ops over the windows of sequences, images and volumes (see
 // ops.js, whose OPS holds them): the convolutions, padded first; their transposes, cut or padded
-// to their size; and pooling, over windows unfolded from x padded as GradWeaver pads it.
+// to their size; pooling, over windows unfolded from x padded as GradWeaver pads it; and
+// resample, with GradWeaver's own table of taps, kept as buffers (F.interpolate has other
+// numbers for bicubic, and no Lanczos).
 
 import { castValues, getDType } from "../../core/dtype/index.js";
+import { normalizeAxis } from "../../core/graph/shape.js";
 import { lowestOf, windowAxes } from "../../ops/definitions/composite/pool-windows.js";
 import { spatialAxes } from "../../ops/definitions/conv-shapes.js";
+import { methodOf, tapsOfNode } from "../../ops/definitions/resample-taps.js";
 import { torchDType } from "./dtypes.js";
 import { literal } from "./names.js";
 
@@ -46,7 +50,23 @@ function poolArguments(node) {
     return [window, steps, pads].map(tuple).join(", ");
 }
 
+// resample: nearest picks its positions (torch.index_select); the others weigh them (_resample),
+// a row's slots after its last taking its first position with weight 0.
+function resample(node, ctx) {
+    const x = node.inputs[0];
+    const dtype = result(node);
+    const { count, taps, indices, weights } = tapsOfNode(x.shape, node.attrs, dtype);
+    const axis = normalizeAxis(node.attrs.axis, x.shape.length);
+    const positions = Int32Array.from(indices, (j, k) => (j >= 0 ? j : Math.max(indices[k - (k % taps)], 0)));
+    if (methodOf(node.attrs.method) === "nearest" && !node.attrs.transposed) {
+        return `torch.index_select(${ctx.ref(x)}, ${axis}, ${ctx.constant(positions.filter((_, k) => k % taps === 0), [count], "int32")})`;
+    }
+    const weighed = castValues(Float64Array.from(weights, (w, k) => (indices[k] >= 0 ? w : 0)), dtype);
+    return `${ctx.helper("_resample")}(${ctx.tensor(x, dtype)}, ${axis}, ${ctx.constant(positions, [count, taps], "int32")}, ${ctx.constant(weighed, [count, taps], dtype)})`;
+}
+
 export const SPATIAL_OPS = {
+    resample,
     "conv2d": convolution("_conv2d", 2),
     "conv2dTranspose": transposedConvolution("_conv2d_transpose"),
     "conv3d": convolution("_conv3d", 3),

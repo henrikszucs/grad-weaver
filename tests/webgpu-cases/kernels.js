@@ -624,6 +624,31 @@ add("argMax, cumulativeSum, the reductions made of reduceMax and normal random n
     check(["webgpu.argMax.rows", "webgpu.cumulativeSum.rows", "webgpu.randomUniform.philox"].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
 });
 
+add("resample with every filter, its transpose and resize, over dtypes, up and down; its table goes to the GPU once", async ({ device, plain }) => {
+    const random = new Random(14, "resample");
+    const numbers = (count) => Array.from({ "length": count }, (_, i) => (i % 13 === 0 ? -0 : Math.round(random.normal() * 12) / 4));
+    const methods = ["nearest", "linear", "cubic", "lanczos3", "lanczos5", "area"];
+    for (const target of [device, plain]) {
+        for (const dtype of ["float32", "float16", "fp8_e4m3", "int32", "uint8", "bool", "int4"]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, 5, 6, 2], dtype);
+            const fetches = methods.flatMap((method) => [ops.resample(x, 1, 9, method), ops.resample(x, 2, 4, method, false), ops.resample(x, 1, 3, method, true, true), ops.resize(x, [3, 13], method)]);
+            await compare(target, graph, { fetches }, { "x": [numbers(120), [2, 5, 6, 2], dtype] }, { "tolerance": stepOf });
+        }
+    }
+    // Images of more elements than a workgroup has invocations; nearest copies NaN, infinities and -0.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 40, 48, 3]);
+    const fetches = [ops.resize(x, [17, 100], "lanczos3"), ops.resample(x, 2, 7, "area"), ops.resample(x, 1, 64, "cubic", true, true), ops.resize(x, [80, 30], "nearest")];
+    const image = Array.from({ "length": 11520 }, (_, i) => [NaN, Infinity, -Infinity, -0][i % 997] ?? random.normal());
+    const finite = image.map((value) => (Number.isFinite(value) ? value : 0));
+    await compare(device, graph, { "fetches": fetches.slice(0, 3) }, { "x": [finite, [2, 40, 48, 3]] }, { "tolerance": 1e-5 });
+    await compare(device, graph, { "fetches": fetches.slice(3) }, { "x": [image, [2, 40, 48, 3]] }, { "tolerance": 0 });
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+    // Two for each resize, and one each for the two resamples.
+    check(kernels.filter((name) => name === "webgpu.resample.taps").length === 6, `they run on the GPU: ${kernels.join(", ")}`);
+});
+
 add("random numbers on the GPU are bit for bit the host's, for any step, seed and stream", async ({ device }) => {
     for (const [step, seed, stream] of [[0, 0, ""], [1, 7, "drop"], [2 ** 32 - 1, 2 ** 32 - 1, "/layer#12:random3"]]) {
         const { graph, ops } = newGraph();

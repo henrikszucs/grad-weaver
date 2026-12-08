@@ -88,7 +88,7 @@ export const DOCS = [
                     { "slug": "functions", "title": "Functions" },
                     { "slug": "comparisons", "title": "Comparisons and logic" },
                     { "slug": "activations", "title": "Activations" },
-                    { "slug": "products", "title": "Products, convolutions and pooling" },
+                    { "slug": "products", "title": "Products, convolutions, pooling and resampling" },
                     { "slug": "reductions", "title": "Reductions and normalization" },
                     { "slug": "attention", "title": "Attention and quantization" }
                 ]

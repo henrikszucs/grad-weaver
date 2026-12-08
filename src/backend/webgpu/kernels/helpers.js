@@ -25,10 +25,12 @@ export function bindingOf(device, pipeline) {
 
 /**
  * A kernel of `op` that runs one compute shader or several in turn. `build(node, target)` returns
- * { passes: [{ source, workgroups, count }], scratch }: the shaders, and the bytes of scratch
- * memory the kernel needs, which the plan allocates. A pass binds the node's inputs (those whose
- * indices are in its `inputs`, if it has them), the scratch memory if there is any, then the
- * result (unless its `result` is false). A pass of no invocations (`count` 0) does not run.
+ * { passes: [{ source, workgroups, count }], scratch, constants }: the shaders, the bytes of
+ * scratch memory the kernel needs, which the plan allocates, and the kernel's constants
+ * ([{ values, dtype }], none by default: a table, which the plan writes to the GPU once). A pass
+ * binds the node's inputs (those whose indices are in its `inputs`, if it has them), the
+ * constants, the scratch memory if there is any, then the result (unless its `result` is false).
+ * A pass of no invocations (`count` 0) does not run.
  * - dtypes: the dtypes it handles (default: every dtype whose result the GPU calculates exactly,
  *           supports() in dtypes/index.js)
  * - cost:   its cost estimate for a node, for kernel selection
@@ -40,31 +42,36 @@ export function passesKernel(op, build, { dtypes = (dtype) => supports(op, dtype
         dtypes,
         ...(cost ? { cost } : {}),
         "create": (node, device) => {
-            const { passes, scratch } = build(node, device.target);
+            const { passes, scratch, constants = [] } = build(node, device.target);
             const every = node.inputs.map((_, index) => index);
             const prepared = passes.filter((pass) => pass.count > 0).map((pass) => {
                 const pipeline = device.pipeline(pass.source);
                 return { pipeline, "bind": bindingOf(device, pipeline), "inputs": pass.inputs ?? every, "result": pass.result ?? true, "workgroups": pass.workgroups };
             });
             return {
-                "run": (inputs, output, own) => {
+                "run": (inputs, output, own, kept = []) => {
                     for (const pass of prepared) {
-                        const buffers = [...pass.inputs.map((index) => inputs[index].data), ...(scratch > 0 ? [own] : []), ...(pass.result ? [output.data] : [])];
+                        const buffers = [...pass.inputs.map((index) => inputs[index].data), ...kept.map((constant) => constant.data), ...(scratch > 0 ? [own] : []), ...(pass.result ? [output.data] : [])];
                         device.dispatch(pass.pipeline, pass.bind(buffers), pass.workgroups);
                     }
                 },
-                scratch
+                scratch,
+                constants
             };
         }
     };
 }
 
 /**
- * A kernel of `op` that runs one compute shader, which binds the node's inputs then its result:
- * `shader(node, target)` returns { source, workgroups, count }. Options as passesKernel()'s.
+ * A kernel of `op` that runs one compute shader, which binds the node's inputs, its constants, then
+ * its result: `shader(node, target)` returns { source, workgroups, count, constants }, constants
+ * as passesKernel()'s (none if left out). Options as passesKernel()'s.
  */
 export function shaderKernel(op, shader, options) {
-    return passesKernel(op, (node, target) => ({ "passes": [shader(node, target)], "scratch": 0 }), options);
+    return passesKernel(op, (node, target) => {
+        const { constants = [], ...pass } = shader(node, target);
+        return { "passes": [pass], "scratch": 0, constants };
+    }, options);
 }
 
 // The kernel generator: one shader for each fused group of element-wise instructions. An input

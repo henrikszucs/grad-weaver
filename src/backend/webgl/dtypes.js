@@ -30,7 +30,7 @@ const PACKED_INT_PRODUCT_BITS = 15;
 const FLOAT_PRODUCT_BITS = 8;
 
 // The ops whose results are long sums of products or values.
-const LONG_SUMS = new Set(["matmul", "matmulTransposed", "reduceSum", "cumulativeSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd", "indexAdd"]);
+const LONG_SUMS = new Set(["matmul", "matmulTransposed", "reduceSum", "cumulativeSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd", "indexAdd", "resample"]);
 
 // The ops that need the bits of a float, which GLSL ES 1.00 does not see.
 const BITS = new Set(["isNaN", "isFinite"]);
