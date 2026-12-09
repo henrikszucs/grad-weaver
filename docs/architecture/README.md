@@ -101,6 +101,9 @@ src/
                            use them)
         wasm/              index.js (the backend), device.js (WasmDevice), memory.js (WasmMemory: the arena),
                            threads.js (each thread's instances of the modules);
+                           emit.js (the generator: fused element-wise groups as WebAssembly), its text in
+                           elementwise-text.js (the ops, the function) and elementwise-operands.js (loads
+                           and stores, broadcast inputs);
                            assembler/ (WebAssembly text to bytes: parse.js, numbers.js, opcodes.js, encode.js,
                            instructions.js, functions.js, module.js; index.js: assemble, compileModule);
                            kernels/ (register.js: what they share; block-text.js: the blocks' shared text;

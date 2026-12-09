@@ -5,6 +5,7 @@
 // first time a job needs it (from SHARED in backend/js/threads/jobs.js).
 
 import { SHARED } from "../js/threads/jobs.js";
+import { IMPORTS } from "./elementwise-text.js";
 
 // key -> { exports, memory } of this thread's instance
 const instances = new Map();
@@ -14,7 +15,7 @@ function instanceOf(key) {
     let instance = instances.get(key);
     if (instance === undefined) {
         const { module, memory } = SHARED.get(key);
-        instance = { "exports": new WebAssembly.Instance(module, { "env": { memory } }).exports, memory };
+        instance = { "exports": new WebAssembly.Instance(module, { ...IMPORTS, "env": { memory } }).exports, memory };
         instances.set(key, instance);
     }
     return instance;

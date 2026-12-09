@@ -8,10 +8,11 @@
 import { VERSION } from "../../../version.js";
 import { JOBS, SHARED } from "./jobs.js";
 // The kernels, which define the kinds of job they share (defineJob()): those of "js", its emitter
-// (generated element-wise code), and those of "wasm", which runs on the same pool.
+// (generated element-wise code), and those of "wasm" and its emitter, which run on the same pool.
 import "../kernels/index.js";
 import "../emit.js";
 import "../../wasm/kernels/index.js";
+import "../../wasm/emit.js";
 
 // The mark of a pool's worker: a field of a Node.js worker's workerData, a web worker's name.
 export const NODE_MARK = "gradweaverThread";

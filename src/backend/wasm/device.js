@@ -9,6 +9,7 @@
 import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { OutOfMemoryError } from "../../errors.js";
 import { CpuDevice } from "../js/cpu-device.js";
+import { IMPORTS } from "./elementwise-text.js";
 import { WasmMemory } from "./memory.js";
 import { addInstance, removeInstances } from "./threads.js";
 
@@ -53,12 +54,13 @@ export class WasmDevice extends CpuDevice {
     }
 
     // The exports of a module's instance over the device's memory, made once per module. The
-    // module imports the memory as "env" "memory", shared where the device's is.
+    // module imports the memory as "env" "memory", shared where the device's is, and may import
+    // functions of Math (elementwise-text.js IMPORTS).
     instantiate(module) {
         const memory = this.#requireMemory().memory;
         let exports = this.#instances.get(module);
         if (exports === undefined) {
-            exports = new WebAssembly.Instance(module, { "env": { memory } }).exports;
+            exports = new WebAssembly.Instance(module, { ...IMPORTS, "env": { memory } }).exports;
             this.#instances.set(module, exports);
         }
         return exports;

@@ -14,7 +14,7 @@ import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor/index.js";
-import { assertSameValues, CPU, newGraph, sizeOf, untilWorkersCompute } from "./helpers.js";
+import { assertSameValues, CPU, GENERATED, newGraph, sizeOf, untilWorkersCompute } from "./helpers.js";
 
 const { Dataset } = gw.data;
 const { Input, Conv2D, Flatten, Dense } = gw.layers;
@@ -308,7 +308,7 @@ test("fused element-wise work on several threads is bit for bit the interpreter'
         "scale": [[0.75], [], "float32"]
     });
     const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device });
-    assert.ok(executable.plan().nodes.some((node) => node.kernel === "js.generated" && node.op.includes("tanh")));
+    assert.ok(executable.plan().nodes.some((node) => node.kernel === GENERATED && node.op.includes("tanh")));
     executable.dispose();
 });
 

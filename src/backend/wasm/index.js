@@ -5,15 +5,17 @@
 // it runs every op and dtype, with the interpreter's results bit for bit. Its own kernels
 // (kernels/), written as WebAssembly text and assembled when first used (assembler/), take the
 // heaviest ops: the matrix products, the convolutions, attention, normalization and the
-// reductions (pooling among them).
+// reductions (pooling among them); and its own generator (emit.js) makes fused element-wise
+// groups of float32 and bool values WebAssembly too.
 
 import { inheritKernels } from "../kernels.js";
 // The "js" kernels and generator, which this backend runs too, register themselves as they load.
 import "../js/index.js";
 import { poolFromOptions } from "../js/threads/options.js";
 import { WasmDevice } from "./device.js";
-// Its own kernels register themselves as they load.
+// Its own kernels register themselves as they load, and so does its generator.
 import "./kernels/index.js";
+import "./emit.js";
 
 // A module whose one function returns a 128-bit SIMD constant: where it compiles, the runtime
 // has WebAssembly SIMD, and allows compiling WebAssembly (a Content Security Policy without
@@ -58,6 +60,6 @@ export default {
     }
 };
 
-// Every op without a kernel of its own runs on the "js" kernels, and fused element-wise groups on
-// the "js" generator.
+// Every op without a kernel of its own runs on the "js" kernels; fused element-wise groups run in
+// WebAssembly where its generator (emit.js) takes them, and on the "js" generator's code otherwise.
 inheritKernels("wasm", "js");

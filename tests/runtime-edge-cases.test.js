@@ -13,7 +13,7 @@ import { BATCH, batchTimes } from "../src/core/graph/batch.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../src/core/tensor/index.js";
-import { CPU, newGraph } from "./helpers.js";
+import { CPU, GENERATED, newGraph } from "./helpers.js";
 
 const RESOURCE = "runtime-edge-cases";
 const device = await CPU.module.createDevice({ "resource": RESOURCE });
@@ -215,9 +215,9 @@ test("a forced kernel is used even where the op would have been fused", () => {
         return { names, values };
     };
     const fused = kernelsOf({});
-    assert.deepEqual(fused.names, ["fused(exp, add) -> js.generated"]);
+    assert.deepEqual(fused.names, [`fused(exp, add) -> ${GENERATED}`]);
     const forced = kernelsOf({ "add": "js.add.reference" });
-    assert.deepEqual(forced.names, ["fused(exp) -> js.generated", "add -> js.add.reference"]);
+    assert.deepEqual(forced.names, [`fused(exp) -> ${GENERATED}`, "add -> js.add.reference"]);
     assert.deepEqual(forced.values, fused.values);
 });
 

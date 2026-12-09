@@ -211,6 +211,28 @@ const CASES = [
   (func $largest (param $a v128) (param $b v128)
     (drop (f32x4.max (local.get $a) (local.get $b))) (drop (f64x2.max (local.get $a) (local.get $b)))))`,
         "bytes": "0061736d0100000001060160027b7b00030201000a1401120020002001fde9011a20002001fdf5011a0b"
+    },
+    {
+        "name": "SIMD comparisons, rounding, smallest and a lane replaced",
+        "text": `(module
+  (func $more (param $a v128) (param $b v128)
+    (drop (i32x4.ne (local.get $a) (local.get $b))) (drop (f32x4.ne (local.get $a) (local.get $b)))
+    (drop (f32x4.ceil (local.get $a))) (drop (f32x4.floor (local.get $a)))
+    (drop (f32x4.trunc (local.get $a))) (drop (f32x4.nearest (local.get $a)))
+    (drop (f32x4.min (local.get $a) (local.get $b)))
+    (drop (i32x4.replace_lane 2 (local.get $a) (i32.const 7)))))`,
+        "bytes": "0061736d0100000001060160027b7b00030201000a3601340020002001fd381a20002001fd421a2000fd671a2000fd681a2000fd691a2000fd6a1a20002001fde8011a20004107fd1c021a0b"
+    },
+    {
+        "name": "bytes, and imported functions (numbered first, imports in the text's order)",
+        "text": `(module
+  (import "Math" "exp" (func $exp (param f64) (result f64)))
+  (import "env" "memory" (memory 1))
+  (import "Math" "pow" (func $pow (param f64 f64) (result f64)))
+  (func $bytes (export "bytes") (param $p i32) (result f64)
+    (i32.store8 offset=1 (local.get $p) (i32.load8_u (local.get $p)))
+    (call $pow (call $exp (f64.const 1)) (f64.const 2))))`,
+        "bytes": "0061736d0100000001110360017c017c60027c7c017c60017f017c022503044d61746803657870000003656e76066d656d6f7279020001044d61746803706f7700010302010207090105627974657300020a24012200200020002d00003a000144000000000000f03f100044000000000000004010010b"
     }
 ];
 

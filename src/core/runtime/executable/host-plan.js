@@ -90,7 +90,8 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
             const kernel = generator.emit(unit, values, shapes, device);
             steps.push(generatedStep(kernel, unit.inputs.map((input) => data[input]), unit.outputs.map((output) => data[output])));
             const dtype = values[unit.members.at(-1).output].dtype;
-            description.push(describe(unit, layer, `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
+            // A generator may hand a group to another's code ("wasm"'s to "js"'s): the kernel names it.
+            description.push(describe(unit, layer, kernel.name ?? `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
         } else {
             pool.take(unit.output);
             const { run, "scratch": size, constants, line } = unitKernel(unit, values, shapeOf, { backend, device, overrides, layer });

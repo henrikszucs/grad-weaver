@@ -167,7 +167,7 @@ test("model.plan() shows units, layers, kernels and memory", async () => {
     assert.equal(products.length, 3);
     assert.ok(products.every((node) => node.kernel === cpuKernel("matmulTransposed") && node.dtype === "float32" && node.computeDType === "float32"));
     assert.ok(!plan.nodes.some((node) => node.op === "transpose" || node.op === "matmul"));
-    assert.ok(plan.nodes.some((node) => node.kernel === "js.generated" && node.op.startsWith("fused(")));
+    assert.ok(plan.nodes.some((node) => node.kernel.endsWith(".generated") && node.op.startsWith("fused(")));
     assert.ok(plan.nodes.some((node) => node.layer === "plan_hidden"));
     assert.ok(plan.nodes.some((node) => node.layer.includes("optimizer")));
     // The plan is a copy.
@@ -216,9 +216,9 @@ test("compile options force a kernel or turn fusion off, without changing result
 
     assert.deepEqual(reference.losses, normal.losses);
     assert.deepEqual(unfused.losses, normal.losses);
-    assert.ok(normal.kernels.includes(cpuKernel("matmulTransposed")) && normal.kernels.includes("js.generated"));
+    assert.ok(normal.kernels.includes(cpuKernel("matmulTransposed")) && normal.kernels.some((name) => name.endsWith(".generated")));
     assert.ok(reference.kernels.includes("js.matmul.reference") && !reference.kernels.includes("js.matmul.rows"));
-    assert.ok(!unfused.kernels.includes("js.generated") && unfused.kernels.includes("js.add.reference"));
+    assert.ok(!unfused.kernels.some((name) => name.endsWith(".generated")) && unfused.kernels.includes("js.add.reference"));
 
     const input = new gw.layers.Input({ "shape": [1] });
     const base = { "inputs": [input], "outputs": [new gw.layers.Dense({ "units": 1 }).connect(input)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() };

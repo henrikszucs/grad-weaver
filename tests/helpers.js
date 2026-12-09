@@ -16,6 +16,11 @@ export { sizeOf } from "../src/core/graph/shape.js";
 // (tests/on-wasm.js). { name, module }: create a device with CPU.module.createDevice().
 export const CPU = getDefaultBackend();
 
+// The kernel that runs a fused group of float32 and bool values on the tests' CPU backend: the
+// generated code of "wasm" (backend/wasm/emit.js) or of "js". "wasm" runs a group of other
+// values as "js"'s, "js.generated".
+export const GENERATED = `${CPU.name}.generated`;
+
 // The kernel that runs a product, a convolution, attention, normalization or a reduction of
 // float32 or float64 values (matmul, dense, matmulTransposed where it reads its transposes in
 // place, conv2d, conv2dBias, conv2dTranspose, conv2dKernelGradient, attention, attentionGrad;

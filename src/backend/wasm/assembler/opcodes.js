@@ -45,9 +45,11 @@ export const INSTRUCTIONS = new Map([
     ["i32.load", memory(0x28, 2)],
     ["f32.load", memory(0x2a, 2)],
     ["f64.load", memory(0x2b, 3)],
+    ["i32.load8_u", memory(0x2d, 0)],
     ["i32.store", memory(0x36, 2)],
     ["f32.store", memory(0x38, 2)],
     ["f64.store", memory(0x39, 3)],
+    ["i32.store8", memory(0x3a, 0)],
     ["memory.size", { "code": [0x3f, 0x00], "immediates": "none" }],
     // Constants.
     ["i32.const", plain(0x41, "i32")],
@@ -84,13 +86,14 @@ export const INSTRUCTIONS = new Map([
     ["f32x4.splat", simd(0x13)],
     ["f64x2.splat", simd(0x14)],
     ["i32x4.extract_lane", simd(0x1b, "lane", { "lanes": 4 })],
+    ["i32x4.replace_lane", simd(0x1c, "lane", { "lanes": 4 })],
     ["f32x4.extract_lane", simd(0x1f, "lane", { "lanes": 4 })],
     ["f32x4.replace_lane", simd(0x20, "lane", { "lanes": 4 })],
     ["f64x2.extract_lane", simd(0x21, "lane", { "lanes": 2 })],
     ["f64x2.replace_lane", simd(0x22, "lane", { "lanes": 2 })],
     // SIMD: comparisons.
-    ["f32x4.eq", simd(0x41)],
-    ...run(simd, 0x43, ["f32x4.lt", "f32x4.gt", "f32x4.le", "f32x4.ge"]),
+    ["i32x4.ne", simd(0x38)],
+    ...run(simd, 0x41, ["f32x4.eq", "f32x4.ne", "f32x4.lt", "f32x4.gt", "f32x4.le", "f32x4.ge"]),
     ["f64x2.eq", simd(0x47)],
     ...run(simd, 0x49,["f64x2.lt", "f64x2.gt", "f64x2.le", "f64x2.ge"]),
     // SIMD: bitwise.
@@ -98,10 +101,12 @@ export const INSTRUCTIONS = new Map([
     ...run(simd, 0x50, ["v128.or", "v128.xor", "v128.bitselect"]),
     // SIMD: conversions.
     ...run(simd, 0x5e, ["f32x4.demote_f64x2_zero", "f64x2.promote_low_f32x4"]),
+    // SIMD: rounding.
+    ...run(simd, 0x67, ["f32x4.ceil", "f32x4.floor", "f32x4.trunc", "f32x4.nearest"]),
     // SIMD: arithmetic.
     ...run(simd, 0xe0, ["f32x4.abs", "f32x4.neg"]),
     ...run(simd, 0xe3, ["f32x4.sqrt", "f32x4.add", "f32x4.sub", "f32x4.mul", "f32x4.div"]),
-    ["f32x4.max", simd(0xe9)],
+    ...run(simd, 0xe8, ["f32x4.min", "f32x4.max"]),
     ...run(simd, 0xec, ["f64x2.abs", "f64x2.neg"]),
     ...run(simd, 0xef, ["f64x2.sqrt", "f64x2.add", "f64x2.sub", "f64x2.mul", "f64x2.div"]),
     ["f64x2.max", simd(0xf5)]

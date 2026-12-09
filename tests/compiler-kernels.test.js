@@ -13,7 +13,7 @@ import { BATCH } from "../src/core/graph/batch.js";
 import { Random } from "../src/core/random.js";
 import { Executable } from "../src/core/runtime/executable/index.js";
 import { buildModel } from "../src/model/build/index.js";
-import { compareWithInterpreter, CPU, cpuKernel, newGraph } from "./helpers.js";
+import { compareWithInterpreter, CPU, cpuKernel, GENERATED, newGraph } from "./helpers.js";
 
 const device = await CPU.module.createDevice({ "resource": "test-device" });
 const options = (extra = {}) => ({ "backend": CPU.name, device, ...extra });
@@ -503,7 +503,7 @@ test("the math ops, comparisons and logical ops run as generated code, bit for b
             runBoth(graph, { fetches }, feeds);
             runBoth(graph, { fetches }, feeds, { "fusion": false });
             const executable = new Executable(graph, { fetches }, options());
-            const generated = executable.plan(2).nodes.filter((node) => node.kernel === "js.generated").map((node) => node.op).join(" ");
+            const generated = executable.plan(2).nodes.filter((node) => node.kernel.endsWith(".generated")).map((node) => node.op).join(" ");
             executable.dispose();
             for (const op of ["pow", "sin", "erf", "mod", "round", "equal", "logicalAnd", "isNaN"]) {
                 assert.ok(generated.includes(op), `${op} is generated code (${dtype}, ${other})`);
@@ -701,7 +701,7 @@ test("rewrite rules leave a pattern alone where a value inside it is used, or th
     // only the product and the bias become one op, whose result is that sum, and relu stays.
     const inside = layerGraph("float32", { "fetchInside": true });
     runBoth(inside.graph, { "fetches": inside.fetches }, layerFeeds("float32", false));
-    assert.deepEqual(opsOf(inside.graph, inside.fetches), [`dense:${cpuKernel("dense")}`, "fused(relu):js.generated"]);
+    assert.deepEqual(opsOf(inside.graph, inside.fetches), [`dense:${cpuKernel("dense")}`, `fused(relu):${GENERATED}`]);
     // float16 has no kernel of dense on "js": the ops stay.
     const half = layerGraph("float16");
     assert.ok(opsOf(half.graph, half.fetches).some((entry) => entry.startsWith("matmul:")));
