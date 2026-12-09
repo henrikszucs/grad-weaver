@@ -1,4 +1,4 @@
-// The conformance sweep on a GPU (step 3 of docs/plans/2026-12-08-solid-backends.md): every op of
+// The conformance sweep on a GPU (step 3 of docs/plans/done/2026-12-08-solid-backends.md): every op of
 // the registry in its cases (cases.js), compiled for a GPU's device and compared with the
 // interpreter as agreement.js says. An op that a backend runs on the host or as its parts is run
 // so, and checked all the same; small work runs on the device too, where placement would keep it

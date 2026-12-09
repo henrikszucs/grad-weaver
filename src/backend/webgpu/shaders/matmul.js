@@ -47,11 +47,19 @@ function sizesOf(node) {
     return { quantized, a, b, readA, readB, batched, "M": rows, "N": columns, "K": inner, "products": count };
 }
 
-// The lines that load element `flat` of an operand (in the order of the shape it is read in) from
-// `array`, in the type of the product, and whether consecutive elements of its last dimension
-// are next to each other in memory.
-function loadOf(shader, array, input, read, flat, plain, type) {
-    const at = read.steps === null ? plain : offsetExpression(`(${flat})`, read.shape, read.steps);
+// The lines that load an element of an operand from `array`, in the type of the product, and
+// whether consecutive elements of its last dimension are next to each other in memory. The element
+// is `plain` where the operand is read as it is, else row `row` of the shape it is read in, all
+// dimensions but the last, at `last` along the last: from those, not from its index in the shape,
+// which would be divided by the last dimension again, a size that may be a parameter
+// (kernels/batch-sizes.js).
+function loadOf(shader, array, input, read, { row, last, plain }, type) {
+    const lastStep = read.shape.at(-1) === 1 ? 0 : read.steps?.at(-1);
+    const terms = read.steps === null ? [] : [
+        offsetExpression(`(${row})`, read.shape.slice(0, -1), read.steps.slice(0, -1)),
+        ...(lastStep === 0 ? [] : [lastStep === 1 ? last : `${last} * ${lastStep}u`])
+    ].filter((term) => term !== "0u");
+    const at = read.steps === null ? plain : (terms.join(" + ") || "0u");
     return {
         "lines": [`let value = ${shader.load(`${array}[${at}]`, input.dtype)};`, `return ${shader.widen("value", input.dtype, type)};`],
         "contiguous": read.steps === null || read.steps.at(-1) === 1
@@ -70,9 +78,9 @@ function productOf(shader, node) {
     const type = quantized ? "i32" : shader.computeOf(node.output.dtype);
     // Element (m, k) of product p is element (p * M + m) * K + k of a as it is read; b's matrix
     // is one for all products unless the product is batched.
-    const loadA = loadOf(shader, "input0", a, readA, `(p * ${rows}u + m) * ${inner}u + k`, `p * ${rows * inner}u + m * ${inner}u + k`, type);
-    const flatB = batched ? `(p * ${inner}u + k) * ${columns}u + n` : `k * ${columns}u + n`;
-    const loadB = loadOf(shader, bInput, b, readB, flatB, flatB, type);
+    const loadA = loadOf(shader, "input0", a, readA, { "row": `p * ${rows}u + m`, "last": "k", "plain": `p * ${rows * inner}u + m * ${inner}u + k` }, type);
+    const rowB = batched ? `p * ${inner}u + k` : "k";
+    const loadB = loadOf(shader, bInput, b, readB, { "row": rowB, "last": "n", "plain": `(${rowB}) * ${columns}u + n` }, type);
     return {
         "product": {
             "M": rows,

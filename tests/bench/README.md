@@ -122,7 +122,7 @@ node tests/bench/cpu-attention.mjs                         # shakespeare's shape
 node tests/bench/cpu-attention.mjs shakespeare --threads 1 --backends js --runs 30
 ```
 
-The same with dropout of 0.1 on the weights, as the attention layers train with `dropout`: through its parts (as the layers emitted it before step 7 of [the solid-backends plan](../../docs/plans/2026-12-08-solid-backends.md)), as the op `attentionDropout` and its gradient, and without dropout, beside the draw of the random numbers alone. The plan's step 7 has the numbers:
+The same with dropout of 0.1 on the weights, as the attention layers train with `dropout`: through its parts (as the layers emitted it before step 7 of [the solid-backends plan](../../docs/plans/done/2026-12-08-solid-backends.md)), as the op `attentionDropout` and its gradient, and without dropout, beside the draw of the random numbers alone. The plan's step 7 has the numbers:
 
 ```sh
 node tests/bench/attention-dropout.mjs                     # shakespeare's shapes, not causal, 256 steps; "js" and "wasm"; 1 thread and 8

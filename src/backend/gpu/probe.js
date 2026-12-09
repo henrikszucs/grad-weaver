@@ -1,5 +1,5 @@
 // The probe that a GPU device must pass when its resource is added (step 4 of
-// docs/plans/2026-12-08-solid-backends.md): one shader, run through the device's own buffers or
+// docs/plans/done/2026-12-08-solid-backends.md): one shader, run through the device's own buffers or
 // textures, draws or dispatches and reads, calculates what the backend relies on, and the host
 // checks it. A device that calculates below it (WebKit's WebGL 1 reports float32 and calculates
 // like half floats) is refused with a DeviceRefusedError that says what it got wrong, rather than

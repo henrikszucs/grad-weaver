@@ -20,6 +20,8 @@ import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostS
  * - owned:     { buffers, fallbacks }: collect the buffers that the plan allocates on the device,
  *              and its steps on the fallback resource (fallback.js)
  * - keepResults: true where the results stay on the device (planTransfers())
+ * - anyBatch:  true for a batch size other than the step's first: kernels are made to serve any
+ *              batch size where they can (PreparedPlans)
  * Returns { host, device, phases, assignPhase, endsTurn, inPlace, variablesOnHost,
  * variablesOnDevice, readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, buffers,
  * bytes, description }:
@@ -31,7 +33,7 @@ import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostS
  * those of them that are a variable's memory are copied into before the variable is assigned, the
  * plan's device memory and its size, and a line per unit for plan().
  */
-export function buildDevicePlan(program, batch, sides, overrides, { buffers, fallbacks }, keepResults = false) {
+export function buildDevicePlan(program, batch, sides, overrides, { buffers, fallbacks }, { keepResults = false, anyBatch = false } = {}) {
     const { values, instructions, fetches, assigns } = program;
     const { device } = sides.onDevice;
 
@@ -139,6 +141,16 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
         }
     });
 
+    // A kernel's constants on the device: written now, once, each to a buffer of its own, which no
+    // other kernel writes.
+    const keepConstants = (constants) => constants.map(({ values: data, dtype }) => {
+        const byteLength = device.byteLength(dtype, data.length);
+        const buffer = device.allocate(byteLength);
+        buffers.push(buffer);
+        bytes += byteLength;
+        device.write(buffer, data, dtype);
+        return { "data": buffer, "shape": [data.length], dtype };
+    });
     // The kernels' requests for scratch memory: { byteLength, layout, own }.
     const scratchRequests = [];
     // The steps of the units, each in its phase and on its side.
@@ -161,34 +173,27 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
         } else if (unit.fused) {
             unit.outputs.filter((output) => !assignedInPlace.has(output)).forEach((output) => pool.take(output));
             const aliases = location === HOST ? new Map() : aliasesOf(unit, inPlace);
-            const kernel = generator.emit(aliases.size > 0 ? { ...unit, aliases } : unit, values, shapes, target);
-            steps.push(generatedStep(kernel, unit.inputs.map((input) => records[input]), unit.outputs.map((output) => records[output])));
+            const kernel = generator.emit(aliases.size > 0 || anyBatch ? { ...unit, aliases, anyBatch } : unit, values, shapes, target);
+            const kept = location === HOST ? hostConstants(kernel.constants ?? []) : keepConstants(kernel.constants ?? []);
+            steps.push(generatedStep(kernel, unit.inputs.map((input) => records[input]), unit.outputs.map((output) => records[output]), kept));
             const dtype = values[unit.members.at(-1).output].dtype;
             description.push(describe(unit, layer, `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
         } else {
             const output = unit.output;
             pool.take(output);
-            const { run, scratch, scratchLayout, constants, as, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer });
+            const { run, scratch, scratchLayout, constants, as, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer, anyBatch });
             const inputs = unit.inputs.map((input) => records[input]);
             if (location === HOST) {
                 // A host kernel's scratch memory and constants, as host plans give them (host-plan.js).
                 steps.push(hostStep(run, inputs, records[output], scratch > 0 ? { "data": new Uint8Array(scratch) } : null, hostConstants(constants)));
             } else {
                 // Memory a device kernel asks for, of its own (partial sums, say): allocated
-                // below, then handed to every run. Its constants are written now, once, each to
-                // a buffer of its own, which no other kernel writes.
+                // below, then handed to every run; and its constants.
                 const own = { "buffer": null };
                 if (scratch > 0) {
                     scratchRequests.push({ "byteLength": scratch, "layout": scratchLayout, own });
                 }
-                const kept = constants.map(({ values: data, dtype }) => {
-                    const byteLength = device.byteLength(dtype, data.length);
-                    const buffer = device.allocate(byteLength);
-                    buffers.push(buffer);
-                    bytes += byteLength;
-                    device.write(buffer, data, dtype);
-                    return { "data": buffer, "shape": [data.length], dtype };
-                });
+                const kept = keepConstants(constants);
                 // A kernel cast around writes memory of its own, rounded into the result.
                 const widened = as === values[output].dtype ? null : castAround(records[output], as, { backend, device, "allocate": (byteLength) => {
                     const buffer = device.allocate(byteLength);

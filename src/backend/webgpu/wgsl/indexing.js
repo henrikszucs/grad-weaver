@@ -29,10 +29,12 @@ export function offsetExpression(index, shape, steps) {
 /**
  * How to cover `count` invocations with workgroups of `size`: a grid that stays within the
  * device's limit per dimension, and the stride that turns a grid position into an index:
- * index = id.x + id.y * stride.
+ * index = id.x + id.y * stride. The stride is the same for every count, so that it leaves the
+ * source alone (kernels/batch-sizes.js): a grid of one row has no id.y but 0, and a grid of more
+ * rows is as wide as the limit.
  */
 export function gridFor(count, size, maxPerDimension) {
     const groups = Math.max(1, Math.ceil(count / size));
     const x = Math.min(groups, maxPerDimension);
-    return { "workgroups": [x, Math.ceil(groups / x), 1], "stride": x * size };
+    return { "workgroups": [x, Math.ceil(groups / x), 1], "stride": maxPerDimension * size };
 }

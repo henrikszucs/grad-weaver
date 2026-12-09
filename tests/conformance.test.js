@@ -1,4 +1,4 @@
-// The conformance sweep on the CPU backend (step 1 of docs/plans/2026-12-08-solid-backends.md):
+// The conformance sweep on the CPU backend (step 1 of docs/plans/done/2026-12-08-solid-backends.md):
 // every op of the registry, in its cases (tests/conformance/), for every dtype it takes, compiled
 // as the interpreter computes it, bit for bit: with the compiler's passes, without fusion and
 // rewrites, and on three threads that share every job however small (step 3); and each

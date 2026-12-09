@@ -29,8 +29,9 @@ export function inheritKernels(backend, from) {
  * instructions into one kernel (see core/compiler/fusion.js).
  * - canGenerate():                  false if this runtime cannot run generated code
  * - canEmit(instruction, program):  true if the generator has code for an instruction
- * - emit(group, values, shapes, device): returns { run(inputs, outputs), source }; run() may
- *                                   return a Promise, as a kernel's may (registerKernel())
+ * - emit(group, values, shapes, device): returns { run(inputs, outputs, constants), source,
+ *                                   constants }; constants as a kernel's (registerKernel(), none
+ *                                   if left out); run() may return a Promise, as a kernel's may
  * - computeDType(dtype):            optional: the dtype generated code calculates a result of
  *                                   `dtype` in, if not `dtype` itself (for model.plan() and
  *                                   diagnostics)
@@ -72,7 +73,11 @@ export function getGenerator(backend) {
  *             once, each to memory of its own, and hands to every run as { data, shape, dtype }.
  *             run() may return another array instead; the caller then copies it. On a CPU
  *             device whose threads are waited for asynchronously (backend/js/threads/pool.js),
- *             it may return a Promise of either, which the step waits for.
+ *             it may return a Promise of either, which the step waits for. The node's inputs
+ *             and output also have `symbolic`, their shape with the batch dimension (BATCH),
+ *             and the node has `anyBatch` where its plan is for a batch size other than its
+ *             step's first: a kernel may then make code that serves any batch size, and reads
+ *             its own's numbers from a constant (backend/webgpu/kernels/batch-sizes.js).
  */
 export function registerKernel(definition) {
     const { op, backend, name, version = 1, dtypes, requires = [], supports = null, cost = () => 1, create } = definition;

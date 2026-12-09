@@ -9,6 +9,8 @@ export class Commands {
     #pass = null;
     // Buffers to destroy once what is recorded is sent or forgotten.
     #doomed = [];
+    // The work sent so far: a count of submits (nudges.js).
+    submits = 0;
 
     constructor(gpu) {
         this.#gpu = gpu;
@@ -53,6 +55,7 @@ export class Commands {
             this.#encoder = null;
             try {
                 this.#gpu.queue.submit([encoder.finish()]);
+                this.submits += 1;
             } finally {
                 this.#destroyDoomed();
             }

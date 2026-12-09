@@ -110,7 +110,7 @@ export class Executable {
         this.#program = sides.fuseProgram(program);
         // True if any shape of the step depends on the batch size.
         const batched = this.#program.values.some((value) => hasBatch(value.shape));
-        this.#plans = new PreparedPlans(batched, (batch, keep) => this.#build(batch, keep), (plan) => this.#free(plan));
+        this.#plans = new PreparedPlans(batched, (batch, keep, anyBatch) => this.#build(batch, keep, anyBatch), (plan) => this.#free(plan));
         checkCoverage(this.#program, sides, { "overrides": kernels, fallback, resource });
         this.#notes = findNotes(this.#program, sides, kernels);
     }
@@ -207,14 +207,14 @@ export class Executable {
     }
 
     // Prepares the plan of a batch size (see PreparedPlans).
-    #build(batch, keep) {
+    #build(batch, keep, anyBatch) {
         const buffers = [];
         // The steps of the plan on the fallback resource (fallback.js).
         const fallbacks = [];
         try {
             return this.#sides.hostMemory
                 ? buildHostPlan(this.#program, batch, this.#sides.onHost, this.#overrides, buffers)
-                : { ...buildDevicePlan(this.#program, batch, this.#sides, this.#overrides, { buffers, fallbacks }, keep), fallbacks };
+                : { ...buildDevicePlan(this.#program, batch, this.#sides, this.#overrides, { buffers, fallbacks }, { "keepResults": keep, anyBatch }), fallbacks };
         } catch (error) {
             // Nothing that was allocated for a plan that could not be finished stays behind.
             buffers.forEach((buffer) => this.#device.free(buffer));

@@ -2,6 +2,7 @@
 
 import gw from "../../src/index.js";
 import webgpu from "../../src/backend/webgpu/index.js";
+import { USAGE_MAP_READ } from "../../src/backend/webgpu/device/buffers.js";
 import { layoutOf } from "../../src/backend/webgpu/dtypes/index.js";
 import { findGPU } from "../../src/backend/webgpu/gpu.js";
 import { tableRounding } from "../../src/backend/webgpu/wgsl/rounding.js";
@@ -262,4 +263,62 @@ add("a codebook's rounding initializes no value at module scope with bitcast", (
     const declarations = tableRounding("round0", rounding).split("\n").filter((line) => /^(var|const)\b/.test(line));
     check(declarations.length === 2 && declarations.every((line) => !line.includes("bitcast")), `the declarations: ${declarations.join("; ")}`);
     return null;
+});
+
+// Firefox answers a read (a staging buffer's mapAsync()) when its GPU process next looks at the
+// device: at once after a submit, else some 100 ms later, so that a read that waited alone, as
+// predict()'s, took 100 ms. While a read waits, the device now submits nothing every millisecond
+// or so (nudges.js). Here the application's GPUDevice answers reads as Firefox does: a mapAsync()
+// once a submit follows it, or after 300 ms.
+add("a read that waits alone is answered at once by a GPU that answers reads only after a submit, as Firefox's", async () => {
+    const real = await (await (await findGPU()).requestAdapter()).requestDevice();
+    const forward = (target, key) => {
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+    };
+    let submits = 0;
+    const queue = new Proxy(real.queue, {
+        get(target, key) {
+            return key !== "submit" ? forward(target, key) : (buffers) => {
+                target.submit(buffers);
+                submits += 1;
+            };
+        }
+    });
+    const createBuffer = (descriptor) => {
+        const buffer = real.createBuffer(descriptor);
+        if ((descriptor.usage & USAGE_MAP_READ) !== 0) {
+            const map = buffer.mapAsync.bind(buffer);
+            buffer.mapAsync = async (...args) => {
+                const after = submits;
+                await map(...args);
+                const start = performance.now();
+                while (submits === after && performance.now() - start < 300) {
+                    await new Promise((resolve) => setTimeout(resolve, 1));
+                }
+            };
+        }
+        return buffer;
+    };
+    const device = new Proxy(real, {
+        get(target, key) {
+            return key === "queue" ? queue : key === "createBuffer" ? createBuffer : forward(target, key);
+        }
+    });
+    const resource = await gw.backend.addResource({ "backend": "webgpu", device });
+    try {
+        const tensor = await new gw.data.Tensor(new Float32Array([1, 2, 3, 4]), [4]).to(resource);
+        const times = [];
+        for (let k = 0; k < 5; k++) {
+            const start = performance.now();
+            same(Array.from(await tensor.data()), [1, 2, 3, 4], "the values read");
+            times.push(performance.now() - start);
+        }
+        tensor.dispose();
+        times.sort((a, b) => a - b);
+        check(times[2] < 100, `a read takes ${times[2].toFixed(1)} ms (the median), not the 300 the GPU takes to answer it alone`);
+    } finally {
+        await gw.backend.removeResource(resource);
+        real.destroy();
+    }
 });

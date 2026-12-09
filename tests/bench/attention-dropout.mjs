@@ -1,7 +1,7 @@
 // Times attention with dropout: a training pass's attention and its gradient, at the shapes of the
 // shakespeare benchmark (workloads.mjs: 64 windows of 64 characters, 4 heads of 16, causal) and
 // others, as the attention layers emit it, on "js", "wasm" and "webgpu"
-// (docs/plans/2026-12-08-solid-backends.md, step 7). Each case runs:
+// (docs/plans/done/2026-12-08-solid-backends.md, step 7). Each case runs:
 // - "fused":         the attention op and its gradient, without dropout: what a layer without
 //                    dropout runs, the bound of what dropout inside the kernels can reach
 // - "parts":         with dropout of 0.1, as a layer emitted it before step 7: the weights, a draw

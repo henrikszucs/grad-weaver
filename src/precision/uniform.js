@@ -1,5 +1,5 @@
 // The compile option `precision`, a model's float dtype (decision 3 of
-// docs/plans/2026-12-08-solid-backends.md): a precision plan that gives the dtype to every weight
+// docs/plans/done/2026-12-08-solid-backends.md): a precision plan that gives the dtype to every weight
 // and layer output in float32, the default, applied as gw.precision.apply() applies one (edit.js),
 // so it rounds values and never changes how an op calculates. Weights and outputs of another
 // dtype, chosen when the layers were made, keep it; a plan applied later overrides it tensor by

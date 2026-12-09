@@ -27,14 +27,13 @@ export function outputsOf(unit) {
     return unit.fused ? unit.outputs : [unit.output];
 }
 
-// The node that a unit's kernel is chosen and created for: its op, with concrete shapes.
-export function unitNode(unit, values, shapeOf) {
-    return {
-        "op": unit.op,
-        "attrs": unit.attrs,
-        "inputs": unit.inputs.map((input) => ({ "shape": shapeOf(input), "dtype": values[input].dtype })),
-        "output": { "shape": shapeOf(unit.output), "dtype": values[unit.output].dtype }
-    };
+// The node that a unit's kernel is chosen and created for: its op, with concrete shapes, and the
+// symbolic shape of each value (with BATCH), from which a kernel can tell what follows the batch
+// size; and `anyBatch` where it is made for a plan of any batch size, for which a kernel serves
+// any where it can (backend/webgpu/kernels/batch-sizes.js).
+export function unitNode(unit, values, shapeOf, anyBatch = false) {
+    const record = (index) => ({ "shape": shapeOf(index), "dtype": values[index].dtype, "symbolic": values[index].shape });
+    return { "op": unit.op, "attrs": unit.attrs, "inputs": unit.inputs.map(record), "output": record(unit.output), ...(anyBatch ? { anyBatch } : {}) };
 }
 
 // The kernel of a unit that is neither fused nor a passthrough, on `backend` and `device`: chosen
@@ -42,8 +41,8 @@ export function unitNode(unit, values, shapeOf) {
 // makes its scratch memory as, or undefined), constants ([{ values, dtype }], arrays the kernel
 // reads, which a plan puts on the device once: a table of weights, say), as (the dtype the kernel
 // is made for: the result's, or the one it is cast around in), line (its line in plan()) }.
-export function unitKernel(unit, values, shapeOf, { backend, device, overrides, layer }) {
-    const node = unitNode(unit, values, shapeOf);
+export function unitKernel(unit, values, shapeOf, { backend, device, overrides, layer, anyBatch }) {
+    const node = unitNode(unit, values, shapeOf, anyBatch);
     const kernel = selectKernel(node, backend, device, overrides);
     // Made for the node as the kernel sees it: cast around, the step rounds its result.
     const { run, scratch = 0, scratchLayout, constants = [] } = kernel.create(kernelNode(kernel, node, device), device);
@@ -113,7 +112,7 @@ export function hostStep(run, inputs, output, scratch = null, constants = []) {
 // and outputs' records when it runs: values from outside the step, passthrough results and
 // values assigned in place (in-place.js) have theirs only while the step runs. Returns what the
 // kernel returns: nothing, or a Promise (see hostStep()).
-export function generatedStep(kernel, inputs, outputs) {
+export function generatedStep(kernel, inputs, outputs, kept = []) {
     const arrays = new Array(inputs.length);
     const results = new Array(outputs.length);
     return () => {
@@ -123,7 +122,7 @@ export function generatedStep(kernel, inputs, outputs) {
         for (let i = 0; i < outputs.length; i++) {
             results[i] = outputs[i].data;
         }
-        return kernel.run(arrays, results);
+        return kernel.run(arrays, results, kept);
     };
 }
 

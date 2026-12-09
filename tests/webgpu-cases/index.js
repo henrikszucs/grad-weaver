@@ -7,6 +7,7 @@
 // their group.
 
 import { cases as applicationDevice } from "./application-device.js";
+import { cases as batchSizes } from "./batch-sizes.js";
 import { cases as device } from "./device.js";
 import { cases as edgeCases } from "./edge-cases.js";
 import { cases as elementwise } from "./elementwise.js";
@@ -23,4 +24,4 @@ import { cases as training } from "./training.js";
 
 export { openDevices } from "./checks.js";
 
-export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...device, ...fallback, ...precision, ...training, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...probe];
+export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...device, ...fallback, ...precision, ...training, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...batchSizes, ...probe];

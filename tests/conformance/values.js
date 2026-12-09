@@ -1,6 +1,6 @@
 // The values that the conformance sweep (tests/conformance.test.js) feeds the ops: the dtypes it
 // sweeps, the edge values of each, and numbers from a seed. Free of Node, so that the GPU pages
-// can run the same cases (step 3 of docs/plans/2026-12-08-solid-backends.md).
+// can run the same cases (step 3 of docs/plans/done/2026-12-08-solid-backends.md).
 
 import { castValues, getDType } from "../../src/core/dtype/index.js";
 import { BATCH } from "../../src/core/graph/batch.js";

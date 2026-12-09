@@ -12,6 +12,7 @@ import { BufferCopies } from "./buffer-copies.js";
 import { bytesToWrite, paddedSize } from "./buffers.js";
 import { Commands } from "./commands.js";
 import { ErrorScopes } from "./error-scopes.js";
+import { Nudges } from "./nudges.js";
 import { Pipelines } from "./pipelines.js";
 import { Pixels } from "./pixels.js";
 import { Reads } from "./reads.js";
@@ -45,8 +46,10 @@ export class WebGpuDevice {
     // The work recorded since the last submit, and the error scopes that check it.
     #commands;
     #scopes;
-    // The reads queued since the last submit, and their staging buffers (reads.js).
+    // The reads queued since the last submit, and their staging buffers (reads.js); what keeps
+    // the queue moving while they wait (nudges.js).
     #reads;
+    #nudges;
     // The compute pipelines, by their source (pipelines.js).
     #pipelines;
 
@@ -71,6 +74,7 @@ export class WebGpuDevice {
         this.#buffers = new Allocations(gpu, resource, { "scopes": this.#scopes, "commands": this.#commands });
         this.#pipelines = new Pipelines(gpu, this.#scopes, resource);
         this.#reads = new Reads(gpu, this.#commands, this.#scopes, this.target);
+        this.#nudges = new Nudges(gpu.queue, this.#commands);
         this.pixels = new Pixels(gpu, { "commands": this.#commands, "scopes": this.#scopes, "pipelines": this.#pipelines, "target": this.target });
         this.bufferCopies = new BufferCopies((...copy) => this.copy(...copy));
     }
@@ -190,6 +194,9 @@ export class WebGpuDevice {
         this.#scopes.run(() => this.#commands.flush());
         const { reads, mapped } = this.#reads.take();
         const checked = this.#scopes.close();
+        if (mapped.length > 0) {
+            this.#nudges.during(Promise.allSettled(mapped));
+        }
         try {
             await Promise.all([checked, ...mapped]);
         } catch (error) {
@@ -216,6 +223,7 @@ export class WebGpuDevice {
         this.#destroyed = true;
         this.#buffers.freeAll();
         this.#reads.clear(new ResourceLostError(this.#resource, "it was removed"));
+        this.#nudges.stop();
         this.#pipelines.clear();
         this.pixels.clear();
         this.#commands.discard();

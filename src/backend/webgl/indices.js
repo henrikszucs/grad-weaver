@@ -5,7 +5,7 @@
 // (canStore(): a variable, a tensor or a kept result must hold every int32 value as it is), but
 // an instruction takes int32 values on the GPU where its result is exact from them as held, so
 // that Embedding, the sparse losses and argMax stay on the GPU (step 9 of
-// docs/plans/2026-12-08-solid-backends.md):
+// docs/plans/done/2026-12-08-solid-backends.md):
 // - gather and indexSelect, and scatterAdd and indexAdd, their indices, where the axis they
 //   index has at most 2^24 elements: an index out of range stays out of range, and names none;
 // - greater and equal, where the other operand is known to be below 2^24 in magnitude;

@@ -6,7 +6,7 @@ import stylistic from "@stylistic/eslint-plugin";
 // import is an error.
 const PLATFORM = [
     "AbortController", "AbortSignal", "Buffer", "ImageData", "MessageChannel", "OffscreenCanvas", "ReadableStream", "TextDecoder", "TextEncoder", "URL", "VideoFrame",
-    "WebAssembly", "WebSocket", "Worker", "atob", "btoa", "console", "createImageBitmap", "document", "fetch", "navigator", "performance",
+    "WebAssembly", "WebSocket", "Worker", "atob", "btoa", "clearTimeout", "console", "createImageBitmap", "document", "fetch", "navigator", "performance",
     "postMessage", "process", "requestAnimationFrame", "self", "setImmediate", "setTimeout", "structuredClone", "window"
 ];
 
@@ -15,7 +15,7 @@ const PLATFORM = [
 // demos use to unzip their data, and what the home page's drawing moves with.
 const WEBSITE = [
     "Blob", "CSS", "DOMMatrix", "DOMPoint", "DecompressionStream", "Request", "Response", "addEventListener", "caches",
-    "cancelAnimationFrame", "clearTimeout", "getComputedStyle", "history", "isSecureContext", "localStorage", "location", "matchMedia",
+    "cancelAnimationFrame", "getComputedStyle", "history", "isSecureContext", "localStorage", "location", "matchMedia",
     "scrollY", "ui"
 ];
 

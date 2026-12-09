@@ -179,9 +179,10 @@ add("narrow dtypes run widened on the GPU; float64 and packed-integer sums on th
 
     // Where the GPU has "shader-f16", fp8 takes 16 bits instead of 32.
     if (device.target.f16) {
+        // Two values of 32 x 64 elements, 2 bytes each instead of 4 (and the same parameters).
         const narrow = kernelsOf(device, graph, { "fetches": [scaled] }, 32).peakMemory;
         const wide = kernelsOf(plain, graph, { "fetches": [scaled] }, 32).peakMemory;
-        check(narrow * 2 === wide, `peak memory with f16 ${narrow}, without ${wide}`);
+        check(wide - narrow === 2 * 32 * 64 * 2, `peak memory with f16 ${narrow}, without ${wide}`);
     }
 
     const random = new Random(7, "where");
