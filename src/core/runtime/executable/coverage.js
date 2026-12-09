@@ -31,9 +31,8 @@ export function checkCoverage(program, sides, { overrides, fallback, resource })
     const errors = [];
     const error = (code, message, details) => errors.push(compileError(code, message, { resource, ...details }));
     // On a device with memory of its own, a unit on the device must also have every value
-    // in a dtype the device can hold.
-    const storable = (unit) => sides.locationOf(unit) !== DEVICE
-        || [unit.output, ...unit.inputs].every((index) => device.canStore(values[index].dtype));
+    // in a dtype the device can hold (for it).
+    const storable = (unit) => sides.locationOf(unit) !== DEVICE || sides.holdsOnDevice(unit, program);
     for (const [op, name] of Object.entries(overrides)) {
         const kernels = [...listKernels(backend, op), ...(sides.hostMemory ? [] : listKernels(sides.onHost.backend, op))];
         if (kernels.length === 0 && getOp(op).passthrough) {

@@ -3,6 +3,8 @@
 // node with concrete shapes; `target` is { version, texels, maxTextureSize, maxDrawBuffers } of the
 // device.
 
+export { attentionPasses } from "./attention.js";
+export { attentionGradPasses } from "./attention-grad.js";
 export { conv2dShader, conv2dTransposeShader } from "./conv.js";
 export { blockedConvPays, conv2dBlockedPasses, conv2dTransposeBlockedPasses } from "./conv-blocked.js";
 export { gatherShader, randomUniformShader, scatterAddShader } from "./gather.js";

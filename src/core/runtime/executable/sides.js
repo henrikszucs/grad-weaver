@@ -100,19 +100,27 @@ export class Sides {
         });
     }
 
+    // True if the device holds every value of an instruction of a program for it: of dtypes it
+    // stores, or as the device says it holds others for it (holdsFor(): int32 on "webgl").
+    holdsOnDevice(instruction, program) {
+        const { device } = this.onDevice;
+        return [instruction.output, ...instruction.inputs].every((index) => device.canStore(program.values[index].dtype))
+            || device.holdsFor?.(instruction, program) === true;
+    }
+
     // True if the device can run an instruction: it holds every value, and has a general kernel.
-    canRunOnDevice(instruction, values) {
-        const { backend, device } = this.onDevice;
-        return [instruction.output, ...instruction.inputs].every((index) => device.canStore(values[index].dtype))
+    canRunOnDevice(instruction, program) {
+        const { backend } = this.onDevice;
+        return this.holdsOnDevice(instruction, program)
             && listKernels(backend, instruction.op)
-                .some((kernel) => kernel.supports === null && kernelUsable(kernel, values[instruction.output].dtype, device));
+                .some((kernel) => kernel.supports === null && kernelUsable(kernel, program.values[instruction.output].dtype, this.onDevice.device));
     }
 
     // Decides where each instruction of a program runs, on a device with memory of its own
     // (see compiler/placement.js).
     placeOnDevice(program) {
         const { backend, device } = this.onDevice;
-        const canRun = (instruction) => this.canRunOnDevice(instruction, program.values);
+        const canRun = (instruction) => this.canRunOnDevice(instruction, program);
         const forced = (instruction) => {
             const name = this.#overrides[instruction.op];
             if (name === undefined) {

@@ -1,8 +1,8 @@
 // WebGL cases: every dtype each backend holds (src/backend/webgl/dtypes.js), against the
 // interpreter: element-wise work and casts, maximum and minimum, rounding to narrow dtypes and
 // arithmetic in them, gathering, random numbers and quantization; and what runs where. "webgl2"
-// calculates in float, int and uint; "webgl" holds integers and bools as floats, and int32 and
-// uint32 not at all.
+// calculates in float, int and uint; "webgl" holds integers and bools as floats, uint32 not at
+// all, and int32 as indices (indices.js).
 
 import gw from "../../src/index.js";
 import { getDType } from "../../src/core/dtype/index.js";
@@ -153,7 +153,7 @@ add("arithmetic on narrow dtypes agrees with the reference within a step of the 
     }
 });
 
-add("gather, scatterAdd, concat and slice over dtypes and bad indices; int32 indices on the host of \"webgl\"", async ({ device, backend }) => {
+add("gather, scatterAdd, concat and slice over dtypes and bad indices; int32 indices on the device, as indices on \"webgl\"", async ({ device, backend }) => {
     const random = new Random(10, "webgl gathering");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 4);
     for (const dtype of ["float32", "int32", "uint8", "int8", "float16", "fp8_e4m3", "bool", "int4"]) {
@@ -181,10 +181,10 @@ add("gather, scatterAdd, concat and slice over dtypes and bad indices; int32 ind
     const table = ops.input("table", [6, 3]);
     const step = { "fetches": [ops.gather(table, ops.input("indices", [BATCH, 4], "int32")), ops.gather(table, ops.input("small", [BATCH, 4], "uint16"))] };
     const kernels = kernelsOf(device, graph, step, 2, {}, backend).nodes.filter((node) => node.op === "gather").map((node) => node.kernel);
-    same(kernels, backend === "webgl2" ? ["webgl2.gather.direct", "webgl2.gather.direct"] : ["js.gather.reference", "webgl.gather.direct"], "where gather runs");
+    same(kernels, [`${backend}.gather.direct`, `${backend}.gather.direct`], "where gather runs");
 });
 
-add("indexSelect, indexAdd and the ops made of them over dtypes and bad indices; int32 indices on the host of \"webgl\"", async ({ device, backend }) => {
+add("indexSelect, indexAdd and the ops made of them over dtypes and bad indices; int32 indices on the device, as indices on \"webgl\"", async ({ device, backend }) => {
     const random = new Random(11, "webgl picking");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 4);
     for (const dtype of ["float32", "int32", "uint8", "int8", "float16", "fp8_e4m3", "bool", "int4"]) {
@@ -212,10 +212,10 @@ add("indexSelect, indexAdd and the ops made of them over dtypes and bad indices;
     const step = { "fetches": [ops.flip(x, [1]), ops.indexAdd(x, ops.input("indices", [4], "int32"), 2, 6), ops.indexAdd(x, ops.input("small", [4], "uint16"), 2, 6)] };
     // The plan puts host work first: the order of the list says nothing.
     const kernels = kernelsOf(device, graph, step, 2, {}, backend).nodes.filter((node) => node.op.startsWith("index")).map((node) => node.kernel).sort();
-    same(kernels, [`${backend}.indexSelect.direct`, backend === "webgl2" ? "webgl2.indexAdd.direct" : "js.indexAdd.reference", `${backend}.indexAdd.direct`].sort(), "where they run");
+    same(kernels, [`${backend}.indexSelect.direct`, `${backend}.indexAdd.direct`, `${backend}.indexAdd.direct`].sort(), "where they run");
 });
 
-add("argMax, cumulativeSum and the reductions made of reduceMax over dtypes, with ties; argMax's int32 on the host of \"webgl\"", async ({ device, backend }) => {
+add("argMax, cumulativeSum and the reductions made of reduceMax over dtypes, with ties; argMax's indices on the device of both", async ({ device, backend }) => {
     const random = new Random(13, "webgl scans");
     // NaN and infinities where GLSL sees bits.
     const special = backend === "webgl2" ? [NaN, -0, 0, Infinity, -Infinity] : [-0, 0];
@@ -241,7 +241,7 @@ add("argMax, cumulativeSum and the reductions made of reduceMax over dtypes, wit
     const feeds = { "x": [Array.from({ "length": 1800 }, () => Math.round(random.normal() * 3)), [2, 3, 300]], "step": [[5], [], "uint32"] };
     await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5, backend });
     const kernels = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.map((node) => node.kernel);
-    const expected = [backend === "webgl2" ? "webgl2.argMax.direct" : "js.argMax.reference", `${backend}.cumulativeSum.direct`];
+    const expected = [`${backend}.argMax.direct`, `${backend}.cumulativeSum.direct`];
     check(expected.every((name) => kernels.includes(name)), `where they run: ${kernels.join(", ")}`);
 });
 

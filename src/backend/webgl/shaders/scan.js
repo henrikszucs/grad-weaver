@@ -39,7 +39,8 @@ export function argMaxShader(node, target) {
         "inputs": [{ "count": sizeOf(x.shape), "dtype": x.dtype }],
         "count": sizeOf(node.output.shape),
         body,
-        "results": [{ "value": "index", "dtype": node.output.dtype }]
+        // In the type int32 is calculated in: a float on "webgl", which holds it as indices.
+        "results": [{ "value": glsl.computeOf(node.output.dtype) === "float" ? "float(index)" : "index", "dtype": node.output.dtype }]
     });
 }
 

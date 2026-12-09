@@ -19,7 +19,7 @@
         <thead><tr><th>Metric</th><th>What it does</th></tr></thead>
         <tbody>
             <tr><td><code>CategoricalAccuracy</code></td><td>The share of predictions whose highest score is the true class (the one with the largest target), for SoftmaxCrossEntropy. A tie counts as right if the true class is among the highest.</td></tr>
-            <tr><td><code>SparseCategoricalAccuracy</code></td><td>The same with class numbers (int32), for SparseSoftmaxCrossEntropy. A number outside the classes is never right; <code>ignoreClass</code> is not counted. Options: <code>ignoreClass</code>.<div class="backends"><span class="backend host">webgl · host for class numbers</span></div></td></tr>
+            <tr><td><code>SparseCategoricalAccuracy</code></td><td>The same with class numbers (int32), for SparseSoftmaxCrossEntropy. A number outside the classes is never right; <code>ignoreClass</code> is not counted. Options: <code>ignoreClass</code>.<div class="backends"><span class="backend host">webgl · host for its count with ignoreClass</span></div></td></tr>
             <tr><td><code>BinaryAccuracy</code></td><td>The share of yes-or-no answers that are right. A score above <code>threshold</code> means yes, and so does a target above 0.5. Options: <code>threshold</code> (0 by default, for scores; 0.5 for probabilities).</td></tr>
         </tbody>
     </table>

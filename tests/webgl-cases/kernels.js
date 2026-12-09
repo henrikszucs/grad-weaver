@@ -149,7 +149,7 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides a
     }
 });
 
-add("a step of composite ops, bools and a gather stays on the device; int32 on the host of \"webgl\"", async ({ device, backend }) => {
+add("a step of composite ops, bools and a gather stays on the device, its int32 indices too (as indices on \"webgl\")", async ({ device, backend }) => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 5]);
     const indices = ops.input("indices", [BATCH], "int32");
@@ -163,11 +163,11 @@ add("a step of composite ops, bools and a gather stays on the device; int32 on t
         "indices": [[3, 0, 2], [3], "int32"],
         "table": [normals(20), [4, 5]]
     }, { "tolerance": 1e-5, backend });
-    // Everything runs on the device but, on "webgl", which holds no int32, the gather.
+    // Everything runs on the device: "webgl" holds int32 indices as floats (src/backend/webgl/indices.js).
     const onHost = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes
         .filter((node) => !node.kernel.startsWith(`${backend}.`) && !node.kernel.startsWith("("))
         .map((node) => `${node.op}: ${node.kernel}`);
-    check(onHost.join() === (backend === "webgl" ? "gather: js.gather.reference" : ""), `on the host: ${onHost.join(", ")}`);
+    check(onHost.length === 0, `on the host: ${onHost.join(", ")}`);
 });
 
 add("an allocation larger than the textures can be fails with OutOfMemoryError", async ({ device }) => {

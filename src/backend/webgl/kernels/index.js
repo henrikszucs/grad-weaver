@@ -9,7 +9,7 @@ import "../../../ops/definitions/index.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { argMaxShader, blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatShader, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, resampleShader, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { argMaxShader, attentionGradPasses, attentionPasses, blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatShader, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, resampleShader, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // The backends whose kernels these are.
@@ -49,7 +49,7 @@ const SHADERS = {
 };
 
 // Composite ops with kernels of their own (drawn in passes, shaders/groups.js and normalize.js),
-// for float32: other dtypes are lowered to their decompositions. Attention stays a decomposition.
+// for float32: other dtypes are lowered to their decompositions.
 const COMPOSITE = {
     "softmax": ["rows", softmaxPasses],
     "logSoftmax": ["rows", softmaxPasses],
@@ -137,6 +137,11 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     }
     registerKernel({ "name": `${backend}.conv2dBias.direct`, ...shaderKernel(backend, "conv2dBias", conv2dShader, { "dtypes": ["float32"] }) });
 }
+
+// Attention and its gradient as one op each, after FlashAttention (shaders/attention.js and
+// attention-grad.js), on WebGL 2.
+registerKernel({ "name": "webgl2.attention.rows", ...passesKernel("webgl2", "attention", attentionPasses, { "dtypes": ["float32"] }) });
+registerKernel({ "name": "webgl2.attentionGrad.rows", ...passesKernel("webgl2", "attentionGrad", attentionGradPasses, { "dtypes": ["float32"] }) });
 
 // Philox needs 32-bit integers, and its step is a uint32, which "webgl" holds on the host.
 registerKernel({ "name": "webgl2.randomUniform.philox", ...shaderKernel("webgl2", "randomUniform", randomUniformShader) });

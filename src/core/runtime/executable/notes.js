@@ -40,7 +40,7 @@ export function findNotes(program, sides, overrides) {
                 const held = [...new Set([member.output, ...member.inputs].map((index) => values[index].dtype))];
                 const unheld = held.filter((each) => !device.canStore(each));
                 unheld.forEach((each) => notes.push({ ...note, "code": "dtype-on-host", "dtype": each }));
-                if (unheld.length === 0 && !sides.canRunOnDevice(member, values)) {
+                if (unheld.length === 0 && !sides.canRunOnDevice(member, program)) {
                     notes.push({ ...note, "code": "op-on-host", dtype });
                 }
             }

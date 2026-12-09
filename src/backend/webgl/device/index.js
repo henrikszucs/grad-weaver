@@ -11,6 +11,7 @@ import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
 import { closeContext, onContextLost } from "../context.js";
 import { computeDTypeOf, fromTexels, layoutOf, toTexels } from "../dtypes.js";
+import { holdsIndicesFor } from "../indices.js";
 import { BufferCopies } from "./buffer-copies.js";
 import { Copies } from "./copies.js";
 import { Draws } from "./draws.js";
@@ -87,9 +88,18 @@ export class WebGlDevice {
         return this.#context.limits.maxTextureUnits;
     }
 
-    // True if the device holds the dtype (dtypes.js); the others run on the host.
+    // True if the device holds every value of the dtype (dtypes.js); the others run on the host,
+    // but for int32 on "webgl", which it holds as indices.
     canStore(dtype) {
-        return layoutOf(dtype, this.target.version) !== null;
+        const found = layoutOf(dtype, this.target.version);
+        return found !== null && !found.indices;
+    }
+
+    // True if the device holds every value of an instruction of a program for it: those of the
+    // dtypes it stores, and on "webgl" int32 values where the result is exact from them as it
+    // holds them (indices.js).
+    holdsFor(instruction, program) {
+        return this.target.version === 1 && holdsIndicesFor(instruction, program, (dtype) => this.canStore(dtype));
     }
 
     // The dtype a texel holds a dtype's values in (as a word or a float32 value).

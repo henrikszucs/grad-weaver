@@ -122,7 +122,8 @@ src/
                            kernels/ (index.js registers every kernel)
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            probe.js (the probe's shader in either dialect),
-                           dtypes.js (the dtypes each kind of texels holds, and their conversions);
+                           dtypes.js (the dtypes each kind of texels holds, and their conversions),
+                           indices.js (int32 as indices on "webgl": where an instruction takes them on the GPU);
                            device/ (WebGlDevice, with textures.js, programs.js, draws.js, copies.js, pixels.js,
                            buffer-copies.js,
                            reads.js, waiting.js, scratch.js: kernels' shared textures, state.js: the context's state
@@ -134,7 +135,7 @@ src/
                            shaders/ (products.js, products-packed.js, products-blocked.js, shape.js, conv.js, packed.js,
                            conv-blocked.js, kernel-gradient.js, kernel-gradient-packed.js, kernel-gradient-blocked.js,
                            reduce-split.js, gather.js, pick.js, scan.js: argMax and cumulativeSum, groups.js
-                           and normalize.js: composite ops); kernels/ (index.js
+                           and normalize.js: composite ops, attention.js and attention-grad.js); kernels/ (index.js
                            registers every kernel, helpers.js: kernels of one draw or several)
         gpu/               what every GPU backend can share: probe.js (the probe a device passes when its
                            resource is added: its checks and inputs, the verdict, DeviceRefusedError's lines),

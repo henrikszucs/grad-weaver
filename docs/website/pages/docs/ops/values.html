@@ -29,10 +29,10 @@
             <tr><td><code>broadcastTo(x, shape)</code></td><td>Repeats x to fill a larger shape</td></tr>
             <tr><td><code>concat(values, axis)</code></td><td>Joins tensors along an axis</td></tr>
             <tr><td><code>slice(x, axis, start, size)</code></td><td><code>size</code> elements of one axis, from <code>start</code> on</td></tr>
-            <tr><td><code>gather(x, indices)</code></td><td>Picks rows of a table by integer index, as an Embedding does; an index out of range gives zeros<div class="backends"><span class="backend host">webgl · host for int32 indices</span></div></td></tr>
-            <tr><td><code>scatterAdd(indices, values, rows)</code></td><td>Adds each row of values to the row its index names: the reverse of gather<div class="backends"><span class="backend host">webgl · host for int32 indices</span></div></td></tr>
-            <tr><td><code>indexSelect(x, indices, axis)</code></td><td>Picks slices along any axis but the batch by a list of integer indices, the same for every sample; an index out of range gives zeros<div class="backends"><span class="backend host">webgl · host for int32 indices</span></div></td></tr>
-            <tr><td><code>indexAdd(values, indices, axis, size)</code></td><td>Adds each slice of values to the slice its index names: the reverse of indexSelect<div class="backends"><span class="backend host">webgl · host for int32 indices</span></div></td></tr>
+            <tr><td><code>gather(x, indices)</code></td><td>Picks rows of a table by integer index, as an Embedding does; an index out of range gives zeros</td></tr>
+            <tr><td><code>scatterAdd(indices, values, rows)</code></td><td>Adds each row of values to the row its index names: the reverse of gather</td></tr>
+            <tr><td><code>indexSelect(x, indices, axis)</code></td><td>Picks slices along any axis but the batch by a list of integer indices, the same for every sample; an index out of range gives zeros</td></tr>
+            <tr><td><code>indexAdd(values, indices, axis, size)</code></td><td>Adds each slice of values to the slice its index names: the reverse of indexSelect</td></tr>
             <tr><td><code>flip(x, axes)</code> <span class="op-kind">composite</span></td><td>Reverses the order along each of the axes</td></tr>
             <tr><td><code>roll(x, shift, axis)</code> <span class="op-kind">composite</span></td><td>Moves the elements along an axis; those that pass the end come in at the start</td></tr>
             <tr><td><code>pad(x, pads, mode, value)</code> <span class="op-kind">composite</span></td><td>Adds a border: <code>pads</code> holds [before, after] for each axis. The border holds <code>value</code> (<code>"constant"</code>, the default), x mirrored at its edges (<code>"reflect"</code>), the edge repeated (<code>"replicate"</code>) or x from its other end (<code>"circular"</code>)</td></tr>

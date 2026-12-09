@@ -44,7 +44,9 @@ export const INTERFACE_VERSION = 1;
 // its values (without a read, that can be before the device has run it), and maxBindings, the
 // buffers one kernel may take (fused groups are split to it). Optional: abandon(reason), which
 // gives up unsent the work recorded since the last submit; storageDType(dtype), the dtype its
-// buffers hold a dtype's values in; compiled(), which resolves once the kernels' code made so far
+// buffers hold a dtype's values in; holdsFor(instruction, program), true where it holds for an
+// instruction values of a dtype it does not store, which placement then puts on it (int32 as
+// indices on "webgl"; core/runtime/executable/sides.js); compiled(), which resolves once the kernels' code made so far
 // is compiled; inPlace: false where a kernel cannot write the memory it reads (WebGL), so
 // that assignments are not made in place (core/runtime/executable/in-place.js); where its
 // memory is typed (WebGL), allocate(bytes, layout), which makes a kernel's scratch memory in the

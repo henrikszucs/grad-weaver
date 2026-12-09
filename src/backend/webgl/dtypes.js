@@ -12,7 +12,9 @@
 // float32 values: bool, the 8- and 16-bit integers, float16, the packed floats that float32
 // holds, packed integers of up to 24 bits, codebooks. Its arithmetic is float32's, exact below
 // 2^24, so supports() leaves on the host what can pass that before it is wrapped: products of
-// 16-bit integers, and long sums of integers. int32 and uint32 stay on the host there.
+// 16-bit integers, and long sums of integers. uint32 stays on the host there, and so does int32,
+// but as indices (indices.js): the GPU holds them as float32 values for the instructions whose
+// results are exact from them (a layout with `indices`), and gives them as argMax's result only.
 // Everything else (float64, wider packed dtypes) runs on the host on both.
 
 import { getDType } from "../../core/dtype/index.js";
@@ -55,8 +57,8 @@ export function layoutOf(dtype, version) {
 
 const layouts = { "2": new WeakMap(), "1": new WeakMap() };
 
-function layout(compute, kind, rounding = null) {
-    return Object.freeze({ compute, kind, rounding });
+function layout(compute, kind, rounding = null, indices = false) {
+    return Object.freeze({ compute, kind, rounding, indices });
 }
 
 function findLayout(dtype, version) {
@@ -67,7 +69,7 @@ function findLayout(dtype, version) {
         case "float32":
             return layout("float", "float");
         case "int32":
-            return words ? layout("int", "int") : null;
+            return words ? layout("int", "int") : layout("float", "int", null, true);
         case "uint32":
             return words ? layout("uint", "uint") : null;
         case "bool":
@@ -121,6 +123,10 @@ export function supports(op, dtype, version) {
         return null;
     }
     const { rounding, kind } = found;
+    if (found.indices) {
+        // Indices, which no op but argMax gives on the GPU (indices.js).
+        return op === "argMax" ? { "storage": dtype, "compute": "float32", "accumulate": "float32" } : null;
+    }
     if (version === 2) {
         // Saturating integers: a sum of many can wrap in int, and so can a product of wide ones.
         if (rounding?.kind === "clamp" && (LONG_SUMS.has(op) || (op === "mul" && rounding.bits > PACKED_INT_PRODUCT_BITS))) {

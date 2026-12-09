@@ -2,8 +2,8 @@
 // (the README model, a model with each optimizer and with each regression loss, a convolutional
 // network with dropout and normalization, whose random numbers and integer work run on the host,
 // sequences through TimeDistributed, the normalizations and noise, the recurrent layers, the
-// attention variants and the convolution layers of one, two and three axes); what "auto" takes;
-// and removing the resource.
+// attention variants, a model of tokens and the convolution layers of one, two and three axes);
+// what "auto" takes; and removing the resource.
 
 import gw from "../../src/index.js";
 import { probeContext } from "../../src/backend/webgl/context.js";
@@ -20,13 +20,13 @@ const MODULES = { "webgl2": webgl2, "webgl": webgl };
 // model's predictions for the first samples. `between()` runs before each call on the model and
 // after each batch, as an application's drawing would; `target(y)` makes a sample's target.
 export async function trainOn(resource, layers, samples, {
-    shape, loss, epochs, batch, between = () => {}, optimizer = () => new gw.optimizers.Adam({ "learningRate": 0.01 }), target = (y) => new gw.data.Tensor(y, [y.length])
+    shape, loss, epochs, batch, between = () => {}, optimizer = () => new gw.optimizers.Adam({ "learningRate": 0.01 }), target = (y) => new gw.data.Tensor(y, [y.length]), metrics = () => []
 }) {
     const { input, output } = layers();
     between();
     const model = await gw.model.create({
         "inputs": [input], "outputs": [output], "resources": [resource],
-        "losses": [loss()], "optimizer": optimizer()
+        "losses": [loss()], "metrics": metrics(), "optimizer": optimizer()
     });
     const dataset = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, shape), "y": target(y) }), { batch });
     dataset.add(...samples);
@@ -160,10 +160,9 @@ add("the classification and segmentation losses train as on the CPU, their work 
                 return { input, "output": new gw.layers.Dense({ "units": 3, activation, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(hidden) };
             };
             const plan = await trainsAsOnTheCpu(backend, layers, samples, { "shape": [16], loss, "epochs": 3, "batch": 16, "target": classTarget }, 1e-4, on);
-            // Each loss runs on the GPU, but for the host's sum of the samples' losses in float64, and
-            // on "webgl", which holds no int32, the comparisons of class numbers (bools).
-            const onHost = (node) => node.dtype === "float64" || (backend === "webgl" && numbers && node.dtype === "bool");
-            const hosted = plan.nodes.filter((node) => node.layer.startsWith("loss:") && /^(js|wasm)\./.test(node.kernel) && !onHost(node));
+            // Each loss runs on the GPU, but for the host's sum of the samples' losses in float64; on
+            // "webgl" too, which holds class numbers as indices for their comparisons.
+            const hosted = plan.nodes.filter((node) => node.layer.startsWith("loss:") && /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64");
             check(hosted.length === 0, `${loss().constructor.typeName}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
         }
     });
@@ -276,6 +275,35 @@ add("Attention, AdditiveAttention and GroupQueryAttention, with masks and dropou
     const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
     const hosted = plan.nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel) && node.op !== "randomUniform");
     check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
+});
+
+add("a model of tokens (Embedding, PaddingMask, a sparse loss and its accuracy) trains as on the CPU, its comparisons and gathers on the GPU", async ({ backend }) => {
+    const random = new Random(18, "tokens");
+    // Sequences of 6 tokens from 1 to 7 padded with zeros in front: which of 1, 2 and 3 comes most often?
+    const samples = Array.from({ "length": 48 }, () => {
+        const padding = random.below(3);
+        const x = Array.from({ "length": 6 }, (_, step) => (step < padding ? 0 : 1 + random.below(7)));
+        const counts = [1, 2, 3].map((token) => x.filter((each) => each === token).length);
+        return { x, "y": [counts.indexOf(Math.max(...counts))] };
+    });
+    const layers = () => {
+        const L = gw.layers;
+        const input = new L.Input({ "shape": [6] });
+        const mask = new L.PaddingMask().connect(input);
+        const x = new L.Embedding({ "inputDim": 8, "outputDim": 4 }).connect(input);
+        const attended = new L.Attention({ "mask": true }).connect(x, x, x, mask);
+        return { input, "output": new L.Dense({ "units": 3 }).connect(new L.Flatten().connect(attended)) };
+    };
+    const plan = await trainsAsOnTheCpu(backend, layers, samples, {
+        "shape": [6], "epochs": 3, "batch": 12, "target": classTarget,
+        "loss": () => new gw.losses.SparseSoftmaxCrossEntropy({ "ignoreClass": 2 }),
+        "metrics": () => [new gw.metrics.SparseCategoricalAccuracy({ "ignoreClass": 2 })]
+    }, 1e-4);
+    // On the host, of the layers, the loss and the metric, only sums in float64 and int32 results:
+    // the tokens cast to int32 for the Embedding, and the metric's count of the positions that count.
+    const own = (node) => node.layer !== "" && node.layer !== "optimizer";
+    const hosted = plan.nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64" && node.dtype !== "int32");
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} (${node.dtype}) ${node.kernel}`).join(", ")}`);
 });
 
 add("the convolution layers of one, two and three axes train as on the CPU, none of their work on the host", async ({ backend }) => {

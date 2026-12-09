@@ -7,6 +7,7 @@
 import webgpu from "../../src/backend/webgpu/index.js";
 import { layoutOf } from "../../src/backend/webgpu/dtypes/index.js";
 import { getDType } from "../../src/core/dtype/index.js";
+import { BATCH } from "../../src/core/graph/batch.js";
 import { createBuilder } from "../../src/core/graph/builder.js";
 import { Graph } from "../../src/core/graph/graph.js";
 import { Random } from "../../src/core/random.js";
@@ -185,6 +186,43 @@ export function kernelsOf(device, graph, step, batch = 2, kernels = {}, backend 
 }
 
 // --- Inputs for rounding ----------------------------------------------------------------------
+
+// Attention and its gradients on sequences of [steps, positions, heads, keyDim, valueDim], with a mask of `mask`'s shape (or none) and the causal mask or not, into a new
+// graph's fetches and feeds; `random` makes the values. With `dropout` ({ rate, seed, step }),
+// attentionDropout and its gradient, a stream of their own for each case.
+export function attentionGraph(random, cases, dropout = null) {
+    const { graph, ops } = newGraph();
+    const feeds = {};
+    const fetches = [];
+    const numbers = (count, scale) => Array.from({ "length": count }, () => random.normal() * scale);
+    for (const [[steps, positions, heads, keyDim, valueDim], mask, causal] of cases) {
+        const name = String(fetches.length);
+        const input = (prefix, shape, dtype = "float32") => {
+            const size = 2 * shape.slice(1).reduce((a, b) => a * b, 1);
+            // Every position of the second sample hidden by a mask per position; else a third.
+            feeds[prefix + name] = [dtype === "bool"
+                ? Array.from({ "length": size }, (_, index) => (index >= size / 2 && shape[2] === 1 ? 0 : (random.below(3) === 0 ? 0 : 1)))
+                : numbers(size, prefix === "g" ? 1 : 0.6), [2, ...shape.slice(1)], dtype];
+            return ops.input(prefix + name, shape, dtype);
+        };
+        const q = input("q", [BATCH, steps, heads, keyDim]);
+        const k = input("k", [BATCH, positions, heads, keyDim]);
+        const v = input("v", [BATCH, positions, heads, valueDim]);
+        const g = input("g", [BATCH, steps, heads, valueDim]);
+        const allowed = mask === null ? ops.constant(1, [], "bool") : input("mask", mask, "bool");
+        if (dropout === null) {
+            const output = ops.attention(q, k, v, allowed, causal);
+            fetches.push(output, ops.attentionGrad(q, k, v, allowed, output, g, causal));
+            continue;
+        }
+        const step = ops.input(`step${name}`, [], "uint32");
+        feeds[`step${name}`] = [[dropout.step], [], "uint32"];
+        const { rate, seed } = dropout;
+        const output = ops.attentionDropout(q, k, v, allowed, step, causal, rate, seed, `case ${name}`);
+        fetches.push(output, ops.attentionDropoutGrad(q, k, v, allowed, step, output, g, causal, rate, seed, `case ${name}`));
+    }
+    return { graph, fetches, feeds };
+}
 
 // Float32 numbers that test rounding to a dtype: special values, numbers around its limits, ties
 // (exactly halfway between two of its values) and their neighbours, and random numbers.
