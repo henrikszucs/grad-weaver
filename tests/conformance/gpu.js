@@ -37,6 +37,10 @@ function pairsOf(spec) {
     return pairs.filter((pair) => !seen.has(pair.join()) && seen.add(pair.join()));
 }
 
+// How many builds an op checks at a time on a GPU, so that their reads overlap: Firefox answers a
+// read every 100 ms, which one at a time made its sweep take hours.
+const CONCURRENCY = 8;
+
 // A value as a mismatch names it, -0 as -0.
 const shown = (value) => (Object.is(value, -0) ? "-0" : String(value));
 
@@ -162,7 +166,7 @@ export function conformanceCases(target) {
         "run": async (devices) => {
             const { device, backend } = target(devices);
             const placed = [];
-            const { failures, counts } = await sweepOp(op, (built) => check(device, backend, op, built, placed), { pairsOf });
+            const { failures, counts } = await sweepOp(op, (built) => check(device, backend, op, built, placed), { pairsOf, "concurrency": CONCURRENCY });
             const refused = counts.filter(([, ran]) => ran === 0).map(([name]) => name);
             if (refused.length > 0) {
                 throw new Error(`the cases ${refused.join(", ")} of ${op.name} ran for no dtype`);
