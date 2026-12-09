@@ -18,6 +18,29 @@ test("Philox4x32-10 matches the published test vectors", () => {
     );
 });
 
+test("Philox's high words of products, found through a double, are exact: as Philox in BigInt", () => {
+    // Philox4x32-10 with exact 64-bit products.
+    const reference = ([c0, c1, c2, c3], [k0, k1]) => {
+        let [a, b, c, d] = [c0, c1, c2, c3].map(BigInt);
+        let [x, y] = [k0, k1].map(BigInt);
+        const mask = 0xffffffffn;
+        for (let round = 0; round < 10; round++) {
+            const [p0, p1] = [0xd2511f53n * a, 0xcd9e8d57n * c];
+            [a, b, c, d] = [(p1 >> 32n) ^ b ^ x, p1 & mask, (p0 >> 32n) ^ d ^ y, p0 & mask];
+            [x, y] = [(x + 0x9e3779b9n) & mask, (y + 0xbb67ae85n) & mask];
+        }
+        return [a, b, c, d].map(Number);
+    };
+    // Words at the edges of the products (0, 1, 2^16, the largest), and numbers from a seed.
+    const edges = [0, 1, 2, 0xffff, 0x10000, 0x7fffffff, 0x80000000, 0xfffffffe, 0xffffffff];
+    const random = new Random(3, "philox-products");
+    for (let n = 0; n < 3000; n++) {
+        const word = (k) => (n < 729 ? edges[Math.floor(n / 9 ** k) % 9] : random.uint32());
+        const [counter, key] = [[word(0), word(1), word(2), word(0)], [word(1), random.uint32()]];
+        assert.deepEqual(philox(counter, key), reference(counter, key), `${counter}, ${key}`);
+    }
+});
+
 test("the same seed and name give the same numbers; another name gives others", () => {
     const first = new Random(42, "dense_1/kernel");
     const again = new Random(42, "dense_1/kernel");

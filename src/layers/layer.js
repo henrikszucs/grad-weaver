@@ -15,6 +15,14 @@ import { requireClassOptions } from "../core/options.js";
 // the prototype chain.
 const STATE = Symbol("gradweaver.layer.state");
 
+/**
+ * For the built-in layers whose ops draw random numbers themselves (attentionDropout): the
+ * member of a call() context (model/build/forward.js) that takes the next of the layer node's
+ * random streams, as context.randomUniform() would, without drawing: it takes { seed } and gives
+ * { step, seed, stream }, the inputs and attributes of a randomUniform op.
+ */
+export const RANDOM_STREAM = Symbol("gradweaver.context.randomStream");
+
 // For the model: the wiring of a layer node.
 export function layerState(layer) {
     return layer[STATE];

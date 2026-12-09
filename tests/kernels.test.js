@@ -1189,6 +1189,33 @@ test("reduceMaxGrad: the largest elements share the gradient, whatever its dtype
     assert.deepEqual(thirds.values, new Array(3).fill(0.34375));
 });
 
+test("attentionDropout: the weights dropout keeps, scaled by 1 / (1 - rate), times the values; and its gradients", async () => {
+    // One step, four positions, one head, keys and values of one number, in float64.
+    const [q, k, v, g] = [0.5, [1, -1, 2, 0], [3, 5, -2, 4], 0.5];
+    const sequences = [[[q], [1, 1, 1, 1], "float64"], [k, [1, 4, 1, 1], "float64"], [v, [1, 4, 1, 1], "float64"], [[3], [], "uint32"]];
+    const [rate, seed, stream] = [0.5, 9, "dropout"];
+    // The draws: one for each weight, [batch, heads, steps, positions], as randomUniform's.
+    const draws = (await compute([[[3], [], "uint32"]], (ops, step) => ops.randomUniform(step, [1, 1, 1, 4], seed, stream))).values;
+    assert.ok(draws.some((u) => u < rate) && draws.some((u) => u >= rate), `${draws}`);
+    const exps = k.map((key) => Math.exp(q * key - q * 2));
+    const w = exps.map((each) => each / exps.reduce((a, b) => a + b));
+    const kept = w.map((weight, j) => (draws[j] < rate ? 0 : weight / (1 - rate)));
+    const output = kept.reduce((sum, weight, j) => sum + weight * v[j], 0);
+    const result = await compute(sequences, (ops, query, key, value, step) => ops.attentionDropout(query, key, value, null, step, false, rate, seed, stream));
+    assertClose(result.values, [output]);
+    // A score's gradient is w (d - g o), d being g v where the pair is kept, scaled, and 0 where
+    // it is dropped; the value's gradient is the kept weight times g.
+    const all = await compute([...sequences, [[g], [1, 1, 1, 1], "float64"]], (ops, query, key, value, step, gradient) => {
+        const made = ops.attentionDropout(query, key, value, null, step, false, rate, seed, stream);
+        return ops.attentionDropoutGrad(query, key, value, ops.constant(1, [], "bool"), step, made, gradient, false, rate, seed, stream);
+    });
+    const scores = w.map((weight, j) => weight * ((draws[j] < rate ? 0 : (g * v[j]) / (1 - rate)) - g * output));
+    assertClose(all.values, [scores.reduce((sum, score, j) => sum + score * k[j], 0), ...scores.map((score) => score * q), ...kept.map((weight) => weight * g)]);
+    // A rate of 0 keeps every weight: attention's result.
+    const none = await compute(sequences, (ops, query, key, value, step) => ops.attentionDropout(query, key, value, null, step, false, 0, seed, stream));
+    assertClose(none.values, [w.reduce((sum, weight, j) => sum + weight * v[j], 0)]);
+});
+
 test("attentionGrad: the three gradients of a sample, flattened one after the other; nothing for an empty batch", async () => {
     // One step, two positions, one head, keys and values of one number: weights w = softmax(q k).
     const [q, k, v, g] = [2, [1, -1], [3, 5], 0.5];

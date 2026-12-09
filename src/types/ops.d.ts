@@ -101,12 +101,13 @@ export namespace ops {
      * compiler runs the decomposition instead. Their kernels give the decomposition's results:
      * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
      * sigmoid, variance, normalize, normalizeGrad, reduceMaxGrad, attention, attentionGrad,
-     * dense, conv2dBias, matmulTransposed, dequantize and quantizedMatmul; the comparisons less,
-     * lessEqual, greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and
-     * clip; the activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish and
-     * logSigmoid; flip, roll, pad, tile, repeat, stack and oneHot; reduceMin, argMin, logSumExp,
-     * reduceAny and reduceAll; randomNormal; conv3d, conv3dTranspose and
-     * conv3dKernelGradient; maxPool and avgPool; and resize, spaceToDepth and depthToSpace.
+     * attentionDropout, attentionDropoutGrad, dense, conv2dBias, matmulTransposed, dequantize and
+     * quantizedMatmul; the comparisons less, lessEqual, greaterEqual and notEqual, logicalXor,
+     * trunc, square, reciprocal, rsqrt and clip; the activations softplus, softsign, elu, selu,
+     * hardSigmoid, hardSilu, mish and logSigmoid; flip, roll, pad, tile, repeat, stack and oneHot;
+     * reduceMin, argMin, logSumExp, reduceAny and reduceAll; randomNormal; conv3d,
+     * conv3dTranspose and conv3dKernelGradient; maxPool and avgPool; and resize, spaceToDepth
+     * and depthToSpace.
      */
     export interface OpBuilder {
         /**
@@ -618,6 +619,23 @@ export namespace ops {
          * flattened, one after the other, which attention's gradient rule cuts apart. Composite.
          */
         attentionGrad(query: SymbolicTensor, key: SymbolicTensor, value: SymbolicTensor, mask: SymbolicTensor, output: SymbolicTensor, gradient: SymbolicTensor, causal?: boolean): SymbolicTensor;
+        /**
+         * attention with dropout on its weights, as a training pass of the attention layers with
+         * `dropout` makes it: a weight is dropped (0) where its number of a draw of randomUniform
+         * of `step`, `seed` and `stream` (one number for each weight, of the shape [batch, heads,
+         * steps, positions]) is below `rate`, from 0 up to, but not including, 1; the others are
+         * multiplied by 1 / (1 - rate), as the Dropout layer does. `step` is a uint32 scalar, as
+         * randomUniform's. Composite: where attention has kernels of its own, so has this one,
+         * which draws the numbers it needs and keeps neither them nor the weights; elsewhere it is
+         * its decomposition: the weights, the draw, and the weights kept times the values.
+         */
+        attentionDropout(query: SymbolicTensor, key: SymbolicTensor, value: SymbolicTensor, mask: SymbolicTensor | null, step: SymbolicTensor, causal: boolean, rate: number, seed?: number, stream?: string): SymbolicTensor;
+        /**
+         * The gradients of attentionDropout's query, key and value, as one op, which computes the
+         * weights and draws the numbers again: as attentionGrad, with `step`, `rate`, `seed` and
+         * `stream` as attentionDropout's. Composite.
+         */
+        attentionDropoutGrad(query: SymbolicTensor, key: SymbolicTensor, value: SymbolicTensor, mask: SymbolicTensor, step: SymbolicTensor, output: SymbolicTensor, gradient: SymbolicTensor, causal: boolean, rate: number, seed?: number, stream?: string): SymbolicTensor;
     }
 
     /** The types an op's attribute can have. "values" is a typed array; "shape" may hold BATCH. */

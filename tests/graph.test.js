@@ -751,6 +751,50 @@ test("attention and its gradient: their shapes and dtypes, and what they refuse"
     assert.throws(() => ops.attentionGrad(q, k, v, mask, output, ops.input("few", [BATCH, 4, 2, 2])), /the gradient must be \[batch, 4, 2, 6\], but it is \[batch, 4, 2, 2\]/);
 });
 
+test("attentionDropout and its gradient: their shapes and dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const q = ops.input("q", [BATCH, 4, 2, 3]);
+    const k = ops.input("k", [BATCH, 5, 2, 3]);
+    const v = ops.input("v", [BATCH, 5, 2, 6]);
+    const mask = ops.input("mask", [BATCH, 1, 4, 5], "bool");
+    const step = ops.input("step", [], "uint32");
+    const output = ops.attentionDropout(q, k, v, mask, step, true, 0.25, 7, "heads");
+    assert.deepEqual([output.shape, output.dtype], [[BATCH, 4, 2, 6], "float32"]);
+    assert.deepEqual(output.node.attrs, { "causal": true, "rate": 0.25, "seed": 7, "stream": "heads" });
+    // Without a mask, one that allows everything; the seed and the stream at their defaults.
+    const unmasked = ops.attentionDropout(q, k, v, null, step, false, 0.1);
+    assert.deepEqual([unmasked.node.inputs[3].shape, unmasked.node.attrs.seed, unmasked.node.attrs.stream], [[], 0, ""]);
+    const all = ops.attentionDropoutGrad(q, k, v, mask, step, output, output, true, 0.25, 7, "heads");
+    assert.deepEqual([all.shape, all.dtype], [[BATCH, 4 * 2 * 3 + 5 * 2 * 3 + 5 * 2 * 6], "float32"]);
+    for (const name of ["attentionDropout", "attentionDropoutGrad"]) {
+        assert.equal(typeof getOp(name).decompose, "function", name);
+        assert.equal(hasReferenceKernel(name), false, name);
+    }
+    assert.throws(() => ops.attentionDropout(q, k, v, mask, step, false, 1), /the rate must be from 0 up to, but not including, 1, but it is 1/);
+    assert.throws(() => ops.attentionDropout(q, k, v, mask, step, false, -0.5), /the rate must be from 0/);
+    assert.throws(() => ops.attentionDropout(q, k, v, mask, step, false), /rate/);
+    assert.throws(() => ops.attentionDropout(q, k, v, mask, step, false, 0.1, -1), /The seed of attentionDropout must be an integer/);
+    assert.throws(() => ops.attentionDropout(q, k, v, mask, ops.input("steps", [2], "uint32"), false, 0.1), /takes the step as a scalar, but got shape \[2\]/);
+    assert.throws(() => ops.attentionDropout(q, k, v, mask, ops.input("int", [], "int32"), false, 0.1), /takes the step as uint32, not int32/);
+    assert.throws(() => ops.attentionDropout(q, ops.input("narrow", [BATCH, 5, 2, 2]), v, mask, step, false, 0.1), /attentionDropout: the query .* do not fit together/);
+    assert.throws(() => ops.attentionDropoutGrad(q, k, v, mask, step, output, ops.input("few", [BATCH, 4, 2, 2]), false, 0.1), /attentionDropoutGrad: the gradient must be \[batch, 4, 2, 6\], but it is \[batch, 4, 2, 2\]/);
+});
+
+test("attentionDropout has a gradient of its own where attention does, and its decomposition's elsewhere", () => {
+    const sequences = (keyDim) => [[BATCH, 8, 4, keyDim], [BATCH, 8, 4, keyDim], [BATCH, 8, 4, keyDim]];
+    const gradientOps = (keyDim) => {
+        const { graph, ops } = newGraph();
+        const [q, k, v] = sequences(keyDim).map((shape, index) => ops.input(`x${index}`, shape));
+        const before = graph.nodes.length;
+        gradients(graph, ops, ops.reduceSum(ops.attentionDropout(q, k, v, null, ops.input("step", [], "uint32"), true, 0.1)), [q, k, v]);
+        return new Set(graph.nodes.slice(before).map((node) => node.op));
+    };
+    const fused = gradientOps(16);
+    assert.ok(fused.has("attentionDropoutGrad") && !fused.has("softmax") && !fused.has("randomUniform"), [...fused].join(", "));
+    const decomposed = gradientOps(64);
+    assert.ok(!decomposed.has("attentionDropoutGrad") && decomposed.has("softmax"), [...decomposed].join(", "));
+});
+
 test("attention is one op with a gradient of its own where that pays, and its decomposition elsewhere", () => {
     // [batch, length, heads, size] of query, key and value.
     const sequences = (steps, positions, keyDim, valueDim = keyDim) => [[BATCH, steps, 4, keyDim], [BATCH, positions, 4, keyDim], [BATCH, positions, 4, valueDim]];

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../src/index.js";
-import { Random } from "../src/core/random.js";
+import { hashString, philox, Random } from "../src/core/random.js";
 import { run } from "../src/core/runtime/interpreter.js";
 import { VariableStore } from "../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../src/core/tensor/index.js";
@@ -61,8 +61,9 @@ function project(rows, { kernel, bias }, units) {
     return rows.map((row) => Array.from({ "length": units }, (_, unit) => row.reduce((sum, value, index) => sum + value * kernel[index * units + unit], bias ? bias[unit] : 0)));
 }
 
-// `mask`: null, one value per position, or one row of them per step.
-function byHand({ query, value, key, mask = null }, weights, { heads, keyDim, valueDim, units, causal = false }) {
+// `mask`: null, one value per position, or one row of them per step. `kept(head, step, position)`
+// multiplies each weight: dropout's 0 or 1 / (1 - rate).
+function byHand({ query, value, key, mask = null }, weights, { heads, keyDim, valueDim, units, causal = false }, kept = () => 1) {
     const queries = project(query, weights.query, heads * keyDim);
     const keys = project(key, weights.key, heads * keyDim);
     const values = project(value, weights.value, heads * valueDim);
@@ -76,7 +77,7 @@ function byHand({ query, value, key, mask = null }, weights, { heads, keyDim, va
             const exps = scores.map((score) => Math.exp(score - largest));
             const total = exps.reduce((a, b) => a + b);
             for (let column = 0; column < valueDim; column++) {
-                joined[step].push(exps.reduce((sum, weight, position) => sum + (weight / total) * part(values[position], valueDim)[column], 0));
+                joined[step].push(exps.reduce((sum, weight, position) => sum + (weight / total) * kept(head, step, position) * part(values[position], valueDim)[column], 0));
             }
         });
     }
@@ -84,9 +85,25 @@ function byHand({ query, value, key, mask = null }, weights, { heads, keyDim, va
 }
 
 /**
+ * Dropout's factor of each weight of the layer named "attention" in training step `step`, as the
+ * Dropout layer draws: number ((sample * heads + head) * steps + step) * positions + position of
+ * its first random stream, "attention:random0", 0 where it is below the rate (as float32), and
+ * 1 / (1 - rate) elsewhere.
+ */
+function droppedByHand({ heads, dropout, seed = 0 }, steps, positions, step) {
+    return (sample) => (head, i, j) => {
+        const index = ((sample * heads + head) * steps + i) * positions + j;
+        const block = Math.floor(index / 4);
+        const words = philox([block, 0, step, 0], [seed, hashString("attention:random0")]);
+        return (words[3 - (index % 4)] >>> 8) * 2 ** -24 < Math.fround(dropout) ? 0 : 1 / (1 - dropout);
+    };
+}
+
+/**
  * Runs a MultiHeadAttention of `options` on random sequences of `shapes`, and on `mask`
  * ({ shape, dtype, values }: a mask input for a batch of 2) if one is given, and compares its
- * results with byHand(). Returns them: { shape, values }.
+ * results with byHand(); with `options.dropout`, its training pass in training step 3. Returns
+ * them: { shape, values }.
  */
 function compareByHand(random, options, shapes, mask = null) {
     const batch = 2;
@@ -95,8 +112,11 @@ function compareByHand(random, options, shapes, mask = null) {
         : attention(options, shapes);
     const samples = shapes.map(([length, features]) => Array.from({ "length": batch * length * features }, () => random.normal()));
     const units = options.outputDim ?? shapes[0][1];
-    const result = model.evaluate(mask ? [...samples, mask.values] : samples, batch);
+    const step = 3;
+    const result = model.evaluate(mask ? [...samples, mask.values] : samples, batch, { "training": Boolean(options.dropout), step });
     assert.deepEqual(result.shape, [batch, shapes[0][0], units]);
+    const positions = (shapes[2] ?? shapes[1] ?? shapes[0])[0];
+    const dropped = options.dropout ? droppedByHand(options, shapes[0][0], positions, step) : () => () => 1;
     const weights = Object.fromEntries(["query", "key", "value", "output"].map((name) => [name, {
         "kernel": model.weight(`${name}/kernel`),
         "bias": options.useBias === false ? null : model.weight(`${name}/bias`)
@@ -110,7 +130,7 @@ function compareByHand(random, options, shapes, mask = null) {
             const values = mask.values.slice(sample * size, (sample + 1) * size);
             sampleMask = mask.shape.length === 1 ? values : rowsOf(values, ...mask.shape);
         }
-        expected.push(...byHand({ query, value, key, "mask": sampleMask }, weights, { "valueDim": options.keyDim, ...options, units }).flat());
+        expected.push(...byHand({ query, value, key, "mask": sampleMask }, weights, { "valueDim": options.keyDim, ...options, units }, dropped(sample)).flat());
     }
     assertClose(result.values, expected, 1e-5);
     model.release();
@@ -131,6 +151,22 @@ test("MultiHeadAttention: self-attention, attention to other sequences, and the 
     for (const [options, shapes] of cases) {
         compareByHand(random, options, shapes);
     }
+});
+
+test("MultiHeadAttention with dropout, training: the weights it keeps, scaled, as calculated by hand", () => {
+    const random = new Random(6, "attention");
+    const cases = [
+        [{ "heads": 2, "keyDim": 3, "dropout": 0.5, ...biased }, [[4, 5]]],
+        [{ "heads": 3, "keyDim": 2, "valueDim": 4, "dropout": 0.3, "seed": 11, "causal": true, ...biased }, [[4, 5], [6, 3]]],
+        // Heads of 40 numbers, which attentionDropout runs as its decomposition.
+        [{ "heads": 1, "keyDim": 40, "dropout": 0.25, "seed": 2 }, [[3, 2], [5, 7]]]
+    ];
+    for (const [options, shapes] of cases) {
+        const result = compareByHand(random, options, shapes);
+        assert.ok(result.values.every(Number.isFinite));
+    }
+    // With a padding mask too.
+    compareByHand(random, { "heads": 2, "keyDim": 2, "dropout": 0.5, "causal": true }, [[3, 4], [5, 4]], { "shape": [5], "dtype": "bool", "values": [1, 1, 0, 1, 0, 1, 0, 1, 1, 1] });
 });
 
 test("MultiHeadAttention with a mask per position or per step, of bools or numbers, with the causal mask or not, as calculated by hand", () => {

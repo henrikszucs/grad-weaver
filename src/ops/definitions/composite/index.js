@@ -15,6 +15,7 @@ import "./matmul-transposed.js";
 import "./max-grad.js";
 import "./attention.js";
 import "./attention-grad.js";
+import "./attention-dropout.js";
 import "./arrange.js";
 import "./pad.js";
 import "./one-hot.js";

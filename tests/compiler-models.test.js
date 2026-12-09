@@ -353,7 +353,8 @@ test("a model of Dense layers on sequences trains exactly like the interpreter",
 // layer normalization and Dense layers) trains bit for bit like the interpreter. With `mask`, its
 // attention takes a PaddingMask of the tokens too, which are padded with 0 in front: steps that
 // may look at no position (padding, and every step of a sequence of padding alone) included.
-// Without dropout, attention is one op (and its gradient's), also in training.
+// Attention is one op, and its gradient another, also in training: attentionDropout and its
+// gradient with dropout, attention and attentionGrad without.
 function transformerBlockTrainsExactly(mask, dropout = 0.25) {
     const tokens = new gw.layers.Input({ "shape": [6], "dtype": "int32" });
     const embedded = new gw.layers.PositionEmbedding().connect(new gw.layers.Embedding({ "inputDim": 7, "outputDim": 8 }).connect(tokens));
@@ -378,7 +379,7 @@ function transformerBlockTrainsExactly(mask, dropout = 0.25) {
     const compiled = new VariableStore(graph);
     const executable = new Executable(graph, train, options());
     const attentionOps = executable.plan(4).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel);
-    assert.deepEqual(new Set(attentionOps), new Set(dropout > 0 ? [] : ["attention", "attentionGrad"].map(cpuKernel)));
+    assert.deepEqual(new Set(attentionOps), new Set((dropout > 0 ? ["attentionDropout", "attentionDropoutGrad"] : ["attention", "attentionGrad"]).map(cpuKernel)));
     for (let step = 0; step < 6; step++) {
         const batch = step % 3 === 2 ? 2 : 4;
         const sequences = mask ? Array.from({ "length": batch }, padded).flat() : Array.from({ "length": batch * 6 }, () => random.below(7));
@@ -408,7 +409,7 @@ test("a Transformer block with a padding mask and the causal mask trains exactly
     transformerBlockTrainsExactly(true);
 });
 
-test("a Transformer block without dropout, whose attention is one op, trains exactly like the interpreter, also with a padding mask", () => {
+test("a Transformer block without dropout trains exactly like the interpreter, also with a padding mask", () => {
     transformerBlockTrainsExactly(false, 0);
     transformerBlockTrainsExactly(true, 0);
 });

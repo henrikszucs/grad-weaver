@@ -8,41 +8,54 @@ const M1 = 0xcd9e8d57;
 const W0 = 0x9e3779b9;
 const W1 = 0xbb67ae85;
 
-// The high 32 bits of the 64-bit product of two unsigned 32-bit numbers.
-// Done on 16-bit halves, so every intermediate value stays exact in a double.
-function mulHigh(a, b) {
-    const a0 = a & 0xffff;
-    const a1 = a >>> 16;
-    const b0 = b & 0xffff;
-    const b1 = b >>> 16;
-    const middle = a0 * b1 + a1 * b0 + Math.floor((a0 * b0) / 65536);
-    return (a1 * b1 + Math.floor(middle / 65536)) >>> 0;
+/**
+ * One block of four 32-bit numbers, into out[0] to out[3] (a Uint32Array, always: V8 makes the
+ * function half as fast once it has also seen an array), without making arrays: for the kernels,
+ * which draw many. The counter is c0 to c3, the key k0 and k1, all unsigned 32-bit numbers.
+ *
+ * The high 32 bits of a 64-bit product a * b are found from the product in a double, which is
+ * within 2^11 of the exact one: less the low 32 bits (Math.imul), that is within 2^12 of the high
+ * word times 2^32, so it is the high word to within 2^-20 once divided by 2^32, and adding 0.5
+ * and truncating finds it exactly: with no arrays made, three times as fast as products of
+ * 16-bit halves were.
+ */
+export function philoxInto(c0, c1, c2, c3, k0, k1, out) {
+    for (let round = 0; round < 10; round++) {
+        const low0 = Math.imul(M0, c0) >>> 0;
+        const high0 = ((M0 * c0 - low0) * 2 ** -32 + 0.5) >>> 0;
+        const low1 = Math.imul(M1, c2) >>> 0;
+        const high1 = ((M1 * c2 - low1) * 2 ** -32 + 0.5) >>> 0;
+        c0 = (high1 ^ c1 ^ k0) >>> 0;
+        c1 = low1;
+        c2 = (high0 ^ c3 ^ k1) >>> 0;
+        c3 = low0;
+        k0 = (k0 + W0) >>> 0;
+        k1 = (k1 + W1) >>> 0;
+    }
+    out[0] = c0;
+    out[1] = c1;
+    out[2] = c2;
+    out[3] = c3;
+    return out;
 }
+
+// The block that philox() computes.
+const WORDS = new Uint32Array(4);
 
 /**
  * One block of four 32-bit numbers.
  * - counter: four unsigned 32-bit numbers
  * - key:     two unsigned 32-bit numbers
  */
-export function philox(counter, key) {
-    let [c0, c1, c2, c3] = counter;
-    let [k0, k1] = key;
-    for (let round = 0; round < 10; round++) {
-        if (round > 0) {
-            k0 = (k0 + W0) >>> 0;
-            k1 = (k1 + W1) >>> 0;
-        }
-        const high0 = mulHigh(M0, c0);
-        const low0 = Math.imul(M0, c0) >>> 0;
-        const high1 = mulHigh(M1, c2);
-        const low1 = Math.imul(M1, c2) >>> 0;
-        c0 = (high1 ^ c1 ^ k0) >>> 0;
-        c1 = low1;
-        c2 = (high0 ^ c3 ^ k1) >>> 0;
-        c3 = low0;
-    }
-    return [c0, c1, c2, c3];
+export function philox([c0, c1, c2, c3], [k0, k1]) {
+    return [...philoxInto(c0, c1, c2, c3, k0, k1, WORDS)];
 }
+
+/**
+ * Number i of a draw of the op randomUniform (ops/definitions/random.js), from `words`, its block
+ * floor(i / 4) as philoxInto() gives it: the top 24 bits of word 3 - (i mod 4), times 2^-24.
+ */
+export const uniformOf = (words, i) => (words[3 - (i % 4)] >>> 8) * 2 ** -24;
 
 // A 32-bit hash of a string (FNV-1a). Gives each named use of a seed its own stream.
 export function hashString(text) {

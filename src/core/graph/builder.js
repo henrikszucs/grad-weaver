@@ -38,9 +38,11 @@ export function createBuilder(graph) {
     builder.assign = (variable, value) => {
         graph.addNode("assign", [value], { "variable": variableName(variable) });
     };
-    // attention without a mask: one that allows every pair, a single true.
-    const attention = builder.attention;
-    builder.attention = (query, key, value, mask = null, ...rest) => attention(query, key, value, mask ?? builder.constant(1, [], "bool"), ...rest);
+    // attention and attentionDropout without a mask: one that allows every pair, a single true.
+    for (const name of ["attention", "attentionDropout"]) {
+        const op = builder[name];
+        builder[name] = (query, key, value, mask = null, ...rest) => op(query, key, value, mask ?? builder.constant(1, [], "bool"), ...rest);
+    }
     // A -1 in the new shape is worked out from x's (see inferShape()); the node holds the result.
     const reshape = builder.reshape;
     builder.reshape = (x, shape, ...rest) => reshape(x, x instanceof SymbolicTensor && Array.isArray(shape) ? inferShape(x.shape, shape) : shape, ...rest);

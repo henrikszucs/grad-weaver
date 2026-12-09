@@ -1,6 +1,6 @@
 // Edge cases of the composite ops (src/ops/definitions/composite/): integer and bool inputs of
 // the ops that calculate in floats, reduceMaxGrad with a gradient that is no native float, and
-// attentionGrad of an empty batch. Each a fixed bug; the compiled step agrees with the
+// attentionGrad (and attentionDropoutGrad) of an empty batch. Each a fixed bug; the compiled step agrees with the
 // interpreter bit for bit.
 
 import assert from "node:assert/strict";
@@ -79,16 +79,21 @@ test("reduceMaxGrad takes a gradient of integers, bools or a packed float", asyn
 });
 
 // A fixed bug: the decomposition left the size of each flattened gradient to a -1, which a
-// batch of 0 leaves open, so the interpreter threw where the compiled step gave a result.
-test("attention and attentionGrad of an empty batch give empty results, compiled or not", () => {
-    for (const causal of [false, true]) {
+// batch of 0 leaves open, so the interpreter threw where the compiled step gave a result. So also
+// with dropout (attentionDropout), whose gradient's decomposition is attentionGrad's.
+test("attention and attentionGrad of an empty batch give empty results, compiled or not, also with dropout", () => {
+    for (const [causal, dropout] of [[false, false], [true, false], [true, true]]) {
         const { graph, ops } = newGraph();
         const query = ops.input("query", [BATCH, 2, 1, 3]);
         const key = ops.input("key", [BATCH, 4, 1, 3]);
         const value = ops.input("value", [BATCH, 4, 1, 2]);
         const mask = ops.constant(1, [], "bool");
-        const output = ops.attention(query, key, value, mask, causal);
-        const all = ops.attentionGrad(query, key, value, mask, output, ops.input("gradient", [BATCH, 2, 1, 2]), causal);
+        const gradient = ops.input("gradient", [BATCH, 2, 1, 2]);
+        const step = ops.constant(4, [], "uint32");
+        const output = dropout ? ops.attentionDropout(query, key, value, mask, step, causal, 0.3) : ops.attention(query, key, value, mask, causal);
+        const all = dropout
+            ? ops.attentionDropoutGrad(query, key, value, mask, step, output, gradient, causal, 0.3)
+            : ops.attentionGrad(query, key, value, mask, output, gradient, causal);
         assert.deepEqual(all.shape, [BATCH, 6 + 12 + 8]);
         const feeds = { "query": [[], [0, 2, 1, 3]], "key": [[], [0, 4, 1, 3]], "value": [[], [0, 4, 1, 2]], "gradient": [[], [0, 2, 1, 2]] };
         assert.deepEqual(runBoth(graph, { "fetches": [output, all] }, feeds), [[], []]);

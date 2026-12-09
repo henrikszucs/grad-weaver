@@ -1,4 +1,6 @@
-// The loops of the "wasm" kernels of attention and attentionGrad (attention.js), over a range of
+// The loops of the "wasm" kernels of attention and attentionGrad (attention.js), and with a job's
+// `dropout` of attentionDropout and attentionDropoutGrad, whose dropout is the "js" kernels'
+// (backend/js/kernels/attention-dropout.js), done in JavaScript as softmax is; over a range of
 // units, each a head of a sample, as the "js" kernels' (backend/js/kernels/attention-heads.js),
 // whose arithmetic they do step for step: a head's products (its scores, the weights times the
 // values, and the gradient's products) in WebAssembly, with the products' functions (products.js
@@ -17,6 +19,7 @@
 // memory and gives back to it.
 
 import { finiteRows, termsOf } from "../../js/kernels/attention-bounds.js";
+import { Dropout } from "../../js/kernels/attention-dropout.js";
 import { allowedPairs, SOFTMAX } from "../../js/kernels/attention-softmax.js";
 import { roundingOf } from "../../js/threads/jobs.js";
 import { bufferOf, exportsOf } from "../threads.js";
@@ -110,6 +113,9 @@ export function heads(job, start, end, thread, gradient) {
     const scores = new ARRAYS[job.dtype](square);
     const weights = new ARRAYS[job.dtype](square);
     const allowed = new Uint8Array(square);
+    // With dropout, the weights that multiply the values are those it keeps.
+    const drops = job.dropout && new Dropout(job.dropout, count, steps, positions, job.dtype);
+    const kept = drops ? new ARRAYS[job.dtype](square) : weights;
     const [sb, sh, si, sj] = job.maskStrides;
     const line = (width) => ({ "ais": count * width * size, "aks": size, "bks": count * width * size, "bjs": size, "cs": count * width * size });
     for (let unit = start; unit < end; unit++) {
@@ -120,20 +126,22 @@ export function heads(job, start, end, thread, gradient) {
         scores.set(memory.subarray(index(at.scores), index(at.scores) + square));
         allowedPairs(mask, job.mask + b * sb + h * sh, si, sj, job, allowed);
         SOFTMAX[job.dtype](scores, weights, allowed, steps, positions);
-        memory.set(weights, index(at.weights));
+        drops?.keep(b, h, weights, kept, gradient ? allowed : null);
+        memory.set(kept, index(at.weights));
         if (!gradient) {
             // The weights times the values: each step's sum over the positions.
             productOf(exports, memory, { ...line(valueDim), "a": at.weights, "ais": positions * size, "b": job.v + rowAt(b, 0, h, positions, valueDim) * size, "c": job.out + rowAt(b, 0, h, steps, valueDim) * size },
-                weights, positions, 1, steps, positions, valueDim);
+                kept, positions, 1, steps, positions, valueDim);
             continue;
         }
-        gradientOfHead(job, { exports, memory, size, round, at, index, rowAt, columns, line, weights, allowed, scores }, b, h);
+        gradientOfHead(job, { exports, memory, size, round, at, index, rowAt, columns, line, weights, kept, drops, allowed, scores }, b, h);
     }
 }
 
-// attentionGrad's work on head h of sample b, once its weights are computed: the scores' gradient,
-// then the query's, the key's and the value's.
-function gradientOfHead(job, { exports, memory, size, round, at, index, rowAt, columns, line, weights, allowed, scores }, b, h) {
+// attentionGrad's work on head h of sample b, once its weights are computed (and those dropout
+// kept, in memory at `at.weights`): the scores' gradient, then the query's, the key's and the
+// value's.
+function gradientOfHead(job, { exports, memory, size, round, at, index, rowAt, columns, line, weights, kept, drops, allowed, scores }, b, h) {
     const { steps, positions, heads: count, keyDim, valueDim, sampleSizes: [querySize, keySize, valueSize] } = job;
     const sampleStart = b * (querySize + keySize + valueSize);
     const [queryStart, gradientStart] = [rowAt(b, 0, h, steps, keyDim), rowAt(b, 0, h, steps, valueDim)];
@@ -154,9 +162,18 @@ function gradientOfHead(job, { exports, memory, size, round, at, index, rowAt, c
         }
         dot = round(dot);
         const row = i * positions;
+        if (drops === null) {
+            for (let j = 0; j < positions; j++) {
+                const pair = row + j;
+                scores[pair] = allowed[pair] ? round(weights[pair] * round(scores[pair] - dot)) : 0;
+            }
+            continue;
+        }
+        // With dropout, g . v is that of the pairs kept, scaled, and 0 for those dropped.
+        const { dropped, scale } = drops;
         for (let j = 0; j < positions; j++) {
             const pair = row + j;
-            scores[pair] = allowed[pair] ? round(weights[pair] * round(scores[pair] - dot)) : 0;
+            scores[pair] = allowed[pair] ? round(weights[pair] * round((dropped[pair] ? 0 : round(scores[pair] * scale)) - dot)) : 0;
         }
     }
     memory.set(scores, index(at.scoresGrad));
@@ -169,5 +186,5 @@ function gradientOfHead(job, { exports, memory, size, round, at, index, rowAt, c
     productOf(exports, memory, { ...line(keyDim), "a": at.scoresGrad, "ais": size, "aks": positions * size, "b": job.q + queryStart * size, "c": out(querySize + h * keyDim) },
         scores, 1, positions, positions, steps, keyDim);
     productOf(exports, memory, { ...line(valueDim), "a": at.weights, "ais": size, "aks": positions * size, "b": job.g + gradientStart * size, "c": out(querySize + keySize + h * valueDim) },
-        weights, 1, positions, positions, steps, valueDim);
+        kept, 1, positions, positions, steps, valueDim);
 }

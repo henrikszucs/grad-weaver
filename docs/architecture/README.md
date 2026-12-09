@@ -64,6 +64,7 @@ src/
                            taps every kernel shares); rules.js (dtype rules); composite/:
                            the ops defined by a decomposition (softmax.js, normalize.js, layer-ops.js,
                            matmul-transposed.js, max-grad.js, attention.js, attention-grad.js,
+                           attention-dropout.js: attention with dropout and its gradient,
                            elementwise.js: comparisons, trunc, clip, ...; activations.js: softplus, elu, ...;
                            arrange.js: flip, roll, tile, repeat, stack; pad.js; one-hot.js; reduce.js:
                            reduceMin, argMin, logSumExp, reduceAny, reduceAll; random.js: randomNormal;
@@ -88,9 +89,10 @@ src/
                            (the loops of several groups: depthwise), softmax.js,
                            normalize.js and max-grad.js with groups.js (walking a reduction's groups),
                            attention.js with attention-heads.js (a head's loops),
-                           attention-bounds.js (the terms of ±0 its products leave out) and
-                           attention-softmax.js (the weights: masks, softmax per dtype), both
-                           "wasm"'s too, resample.js, composite.js; dtypes.js (what they declare of
+                           attention-bounds.js (the terms of ±0 its products leave out),
+                           attention-softmax.js (the weights: masks, softmax per dtype) and
+                           attention-dropout.js (the dropout's draws), all three "wasm"'s too,
+                           resample.js, composite.js; dtypes.js (what they declare of
                            their dtypes);
                            threads/: pool.js (the worker threads of a device), options.js (a pool
                            from a resource's options), start.js (starting them, workerUrl; how the

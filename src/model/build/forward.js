@@ -7,7 +7,7 @@ import { isBatch } from "../../core/graph/batch.js";
 import { SymbolicTensor } from "../../core/graph/graph.js";
 import { validateShape } from "../../core/graph/shape.js";
 import { requireSeed } from "../../core/random.js";
-import { layerState } from "../../layers/layer.js";
+import { layerState, RANDOM_STREAM } from "../../layers/layer.js";
 import { declaredInputCount } from "./layers.js";
 import { withScope } from "./scope.js";
 
@@ -29,16 +29,28 @@ function randomStep(graph, ops) {
 // <node> is the node's `streamName` (see randomStreamNames() in layers.js).
 function contextOf(graph, ops, streamName, training, addLoss) {
     let draws = 0;
-    // A draw of `op` (randomUniform or randomNormal) from the node's next stream.
-    const draw = (op) => (shape, options = {}) => {
+    const requireOptions = (op, options) => {
         if (options === null || typeof options !== "object") {
             throw new TypeError(`${op}() options must be an object.`);
         }
-        const resolved = validateShape(shape, { "allowBatch": true });
-        const seed = requireSeed(options.seed ?? 0, `The "seed" of ${op}()`);
-        return ops[op](randomStep(graph, ops), [...resolved], seed, `${streamName}:random${draws++}`);
     };
-    return Object.freeze({ training, addLoss, "randomUniform": draw("randomUniform"), "randomNormal": draw("randomNormal") });
+    // The node's next stream, for a draw of `op`: { step, seed, stream }.
+    const next = (op, options) => {
+        requireOptions(op, options);
+        const seed = requireSeed(options.seed ?? 0, `The "seed" of ${op}()`);
+        return { "step": randomStep(graph, ops), seed, "stream": `${streamName}:random${draws++}` };
+    };
+    // A draw of `op` (randomUniform or randomNormal) from the node's next stream.
+    const draw = (op) => (shape, options = {}) => {
+        requireOptions(op, options);
+        const resolved = validateShape(shape, { "allowBatch": true });
+        const { step, seed, stream } = next(op, options);
+        return ops[op](step, [...resolved], seed, stream);
+    };
+    return Object.freeze({
+        training, addLoss, "randomUniform": draw("randomUniform"), "randomNormal": draw("randomNormal"),
+        [RANDOM_STREAM]: (options = {}) => next("randomUniform", options)
+    });
 }
 
 /**

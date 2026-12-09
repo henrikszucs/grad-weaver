@@ -1,5 +1,6 @@
-// The loops of the "js" kernels of attention and attentionGrad (attention.js), over a range of
-// units, each a head of a sample, so that threads can share them. They do their decompositions'
+// The loops of the "js" kernels of attention and attentionGrad (attention.js), and of
+// attentionDropout and attentionDropoutGrad with a job's `dropout` (attention-dropout.js), over a
+// range of units, each a head of a sample, so that threads can share them. They do their decompositions'
 // arithmetic (see composite.js): each of a head's six products in blocks of 4 by 4 results
 // (multiplyBlocks(), as js.matmul.rows), each result's terms in order, in doubles, rounded once;
 // softmax as js.softmax.rows (attention-softmax.js). A pair that is hidden gets no score and no
@@ -13,6 +14,7 @@
 import { gradientSizes } from "../../../ops/definitions/composite/attention.js";
 import { broadcastSteps } from "../../../ops/reference/util.js";
 import { finiteRows, termsOf } from "./attention-bounds.js";
+import { Dropout } from "./attention-dropout.js";
 import { allowedPairs, SOFTMAX } from "./attention-softmax.js";
 import { multiplyBlocks } from "./blocks.js";
 
@@ -90,24 +92,42 @@ function productOf(factors, rowStride, termStride, rows, terms, sequence, sequen
 // The units of an attention job: a head of a sample each.
 export const headsOf = ({ query }) => query.shape[0] * query.shape[2];
 
-/** attention for the units [start, end): { query, key, value, mask: { data, shape }, causal, output }. */
-export function attend({ query, key, value, mask, causal, dtype, output }, round, start, end) {
+// The dropout of a job (null without one), and the array of the weights that multiply the values:
+// `weights`, or with dropout those it keeps.
+function dropoutOf(dropout, all, dtype) {
+    if (dropout === null) {
+        return [null, all.weights];
+    }
+    return [new Dropout(dropout, all.heads, all.steps, all.positions, dtype), new all.Floats(all.steps * all.positions)];
+}
+
+/**
+ * attention, or with `dropout` ({ rate, seed, stream, counter }) attentionDropout, for the units
+ * [start, end): { query, key, value, mask: { data, shape }, causal, output }.
+ */
+export function attend({ query, key, value, mask, causal, dtype, output, dropout = null }, round, start, end) {
     const all = new Heads(query, key, mask, causal, dtype);
     const { steps, heads, positions, weights } = all;
+    const [drops, kept] = dropoutOf(dropout, all, dtype);
     const valueDim = value.shape[3];
     for (let unit = start; unit < end; unit++) {
         const [b, h] = [Math.floor(unit / heads), unit % heads];
         all.compute(b, h);
+        drops?.keep(b, h, weights, kept);
         // The weights times the values, each step's sum over the positions in order.
-        productOf(weights, positions, 1, steps, positions, value.data, all.rowAt(b, 0, h, positions, valueDim), heads * valueDim, valueDim,
+        productOf(kept, positions, 1, steps, positions, value.data, all.rowAt(b, 0, h, positions, valueDim), heads * valueDim, valueDim,
             output, all.rowAt(b, 0, h, steps, valueDim));
     }
 }
 
-/** attentionGrad for the units [start, end): { query, key, value, mask, result, gradient, causal, output }. */
-export function attendGrad({ query, key, value, mask, result, gradient, causal, dtype, output }, round, start, end) {
+/**
+ * attentionGrad, or with `dropout` attentionDropoutGrad, for the units [start, end): { query, key,
+ * value, mask, result, gradient, causal, output }.
+ */
+export function attendGrad({ query, key, value, mask, result, gradient, causal, dtype, output, dropout = null }, round, start, end) {
     const all = new Heads(query, key, mask, causal, dtype);
     const { steps, heads, keyDim, positions, weights, allowed } = all;
+    const [drops, kept] = dropoutOf(dropout, all, dtype);
     const valueDim = value.shape[3];
     const [querySize, keySize, valueSize] = gradientSizes(query.shape, key.shape, value.shape);
     const [q, k, v, o, g] = [query.data, key.data, value.data, result.data, gradient.data];
@@ -118,6 +138,7 @@ export function attendGrad({ query, key, value, mask, result, gradient, causal, 
         const [b, h] = [Math.floor(unit / heads), unit % heads];
         const sampleStart = b * (querySize + keySize + valueSize);
         all.compute(b, h);
+        drops?.keep(b, h, weights, kept, allowed);
         // Where the rows of this head start: steps of the query and gradient, positions of the
         // key and value.
         const [queryStart, gradientStart] = [all.rowAt(b, 0, h, steps, keyDim), all.rowAt(b, 0, h, steps, valueDim)];
@@ -131,8 +152,16 @@ export function attendGrad({ query, key, value, mask, result, gradient, causal, 
                 dot += round(g[gAt + d] * o[gAt + d]);
             }
             dot = round(dot);
+            if (drops === null) {
+                for (let j = 0, at = i * positions; j < positions; j++, at++) {
+                    scoresGrad[at] = allowed[at] ? round(weights[at] * round(round(products[at]) - dot)) : 0;
+                }
+                continue;
+            }
+            // With dropout, g . v is that of the pairs kept, scaled, and 0 for those dropped.
+            const { dropped, scale } = drops;
             for (let j = 0, at = i * positions; j < positions; j++, at++) {
-                scoresGrad[at] = allowed[at] ? round(weights[at] * round(round(products[at]) - dot)) : 0;
+                scoresGrad[at] = allowed[at] ? round(weights[at] * round((dropped[at] ? 0 : round(products[at] * scale)) - dot)) : 0;
             }
         }
         // The query's: each step's sum over the positions of the scores' gradient times the key.
@@ -140,6 +169,6 @@ export function attendGrad({ query, key, value, mask, result, gradient, causal, 
         // The key's and the value's: each position's sums over the steps, of the scores' gradient
         // times the query, and of the weight times the gradient (read transposed where they are).
         productOf(scoresGrad, 1, positions, positions, steps, q, queryStart, keyStride, keyDim, output, sampleStart + querySize + h * keyDim);
-        productOf(weights, 1, positions, positions, steps, g, gradientStart, valueStride, valueDim, output, sampleStart + querySize + keySize + h * valueDim);
+        productOf(kept, 1, positions, positions, steps, g, gradientStart, valueStride, valueDim, output, sampleStart + querySize + keySize + h * valueDim);
     }
 }

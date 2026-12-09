@@ -1,5 +1,6 @@
 // "wasm" kernels of attention and attentionGrad (ops/definitions/composite/attention.js and
-// attention-grad.js), for float32 and float64: a head of a sample at a time (attention-heads.js),
+// attention-grad.js), and of attentionDropout and attentionDropoutGrad (attention-dropout.js), for
+// float32 and float64: a head of a sample at a time (attention-heads.js),
 // its products in WebAssembly and its softmax in JavaScript, bit for bit the "js" kernels'. Each
 // is a job whose units, the heads of the samples, the device's threads share; each thread has
 // scratch memory of its own, which the kernel asks the plan for.
@@ -32,8 +33,9 @@ function maskStrides(shape) {
     return broadcastSteps(shape, [0, 0, 0, 0]);
 }
 
-// A kernel of attention (`gradient` false) or attentionGrad.
-function create(node, device, gradient) {
+// A kernel of attention (`gradient` false) or attentionGrad; with `dropout`, of attentionDropout
+// or attentionDropoutGrad, whose fifth input is the step.
+function create(node, device, gradient, dropout) {
     const { dtype } = node.output;
     const size = SIZES[dtype];
     const [query, key, value, mask] = node.inputs.map((input) => input.shape);
@@ -51,12 +53,15 @@ function create(node, device, gradient) {
         "key": device.instanceKey(compileModule(productModuleText({ dtype, "contiguous": true, "epilogue": null, "shared": device.shared }))),
         dtype, batch, steps, positions, "heads": count, keyDim, valueDim, "causal": node.attrs.causal,
         "maskStrides": maskStrides(mask), "sampleSizes": gradientSizes(query, key, value),
-        offsets, scratchBytes, "q": 0, "k": 0, "v": 0, "mask": 0, "o": 0, "g": 0, "out": 0, "scratch": 0, "memoryBytes": 0
+        offsets, scratchBytes, "q": 0, "k": 0, "v": 0, "mask": 0, "o": 0, "g": 0, "out": 0, "scratch": 0, "memoryBytes": 0, "dropout": null
     };
+    const { rate, seed, stream } = node.attrs;
     return {
         "scratch": device.slots * scratchBytes,
         "run": (inputs, output, scratch) => {
-            [job.q, job.k, job.v, job.mask, job.o, job.g] = inputs.map((input) => input.data.byteOffset);
+            const sequences = dropout ? [...inputs.slice(0, 4), ...inputs.slice(5)] : inputs;
+            [job.q, job.k, job.v, job.mask, job.o, job.g] = sequences.map((input) => input.data.byteOffset);
+            job.dropout = dropout ? { rate, seed, stream, "counter": inputs[4].data[0] } : null;
             job.out = output.data.byteOffset;
             job.scratch = scratch.byteOffset;
             // What the memory holds now, which every thread's view of it must cover.
@@ -66,9 +71,10 @@ function create(node, device, gradient) {
     };
 }
 
-// float32 or float64 sequences (and result and gradient) of the result's dtype; the mask is bools.
-const supports = (node) => sameDType(node, { "3": "bool" });
+// float32 or float64 sequences (and result and gradient) of the result's dtype; the mask is bools,
+// the step of dropout uint32.
+const supports = (dropout) => (node) => sameDType(node, dropout ? { "3": "bool", "4": "uint32" } : { "3": "bool" });
 
-for (const [op, gradient] of [["attention", false], ["attentionGrad", true]]) {
-    registerWasmKernel(op, "heads", { supports, "create": (node, device) => create(node, device, gradient) });
+for (const [op, gradient, dropout] of [["attention", false, false], ["attentionGrad", true, false], ["attentionDropout", false, true], ["attentionDropoutGrad", true, true]]) {
+    registerWasmKernel(op, "heads", { "supports": supports(dropout), "create": (node, device) => create(node, device, gradient, dropout) });
 }

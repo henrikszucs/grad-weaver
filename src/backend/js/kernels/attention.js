@@ -1,6 +1,7 @@
 // "js" kernels of attention and attentionGrad (ops/definitions/composite/attention.js and
-// attention-grad.js): the loops of attention-heads.js, one head of one sample at a time, as a job
-// whose units the device's threads share when it has several.
+// attention-grad.js), and of attentionDropout and attentionDropoutGrad (attention-dropout.js):
+// the loops of attention-heads.js, one head of one sample at a time, as a job whose units the
+// device's threads share when it has several.
 
 import "../../../ops/definitions/index.js";
 import { defineJob, roundingOf } from "../threads/jobs.js";
@@ -31,4 +32,18 @@ compositeKernel("attention", "js.attention.heads", ([query, key, value, mask], o
 compositeKernel("attentionGrad", "js.attentionGrad.heads", ([query, key, value, mask, result, gradient], output, { causal }, round, device) => runJob(device, "attentionGrad", {
     "query": operand(query), "key": operand(key), "value": operand(value), "mask": operand(mask),
     "result": operand(result), "gradient": operand(gradient), causal, "dtype": output.dtype, "output": output.data
+}, output.data));
+
+// The dropout of a job: the op's attributes and the step.
+const dropoutOf = ({ rate, seed, stream }, step) => ({ rate, seed, stream, "counter": step.data[0] });
+
+compositeKernel("attentionDropout", "js.attentionDropout.heads", ([query, key, value, mask, step], output, attrs, round, device) => runJob(device, "attention", {
+    "query": operand(query), "key": operand(key), "value": operand(value), "mask": operand(mask), "causal": attrs.causal,
+    "dtype": output.dtype, "output": output.data, "dropout": dropoutOf(attrs, step)
+}, output.data));
+
+compositeKernel("attentionDropoutGrad", "js.attentionDropoutGrad.heads", ([query, key, value, mask, step, result, gradient], output, attrs, round, device) => runJob(device, "attentionGrad", {
+    "query": operand(query), "key": operand(key), "value": operand(value), "mask": operand(mask),
+    "result": operand(result), "gradient": operand(gradient), "causal": attrs.causal, "dtype": output.dtype, "output": output.data,
+    "dropout": dropoutOf(attrs, step)
 }, output.data));

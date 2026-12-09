@@ -130,20 +130,9 @@ defineOp({
     "decompose": (ops, [query, key, value, mask], { causal }) => mixedValues(ops, attentionWeights(ops, query, key, allowedOf(ops, query, key, mask, causal)), value, query.dtype),
     // From the inputs, the result and its gradient, all three gradients in one op, cut apart.
     // Where attention does not fuse well, through the decomposition (null).
-    "grad": (ops, [query, key, value, mask], [output], [gradient], { causal }) => {
-        if (!fusesWell(query.dtype, query.shape, key.shape, value.shape)) {
-            return null;
-        }
-        const all = ops.attentionGrad(query, key, value, mask, output, gradient, causal);
-        const sizes = gradientSizes(query.shape, key.shape, value.shape);
-        let start = 0;
-        const gradients = [query, key, value].map((input, index) => {
-            const part = ops.reshape(ops.slice(all, 1, start, sizes[index]), input.shape);
-            start += sizes[index];
-            return part;
-        });
-        return [...gradients, null];
-    }
+    "grad": (ops, [query, key, value, mask], [output], [gradient], { causal }) => (fusesWell(query.dtype, query.shape, key.shape, value.shape)
+        ? [...cutGradients(ops, ops.attentionGrad(query, key, value, mask, output, gradient, causal), query, key, value), null]
+        : null)
 });
 
 // How many numbers of a sample each gradient takes in attentionGrad's result: the query's, the
@@ -151,3 +140,26 @@ defineOp({
 export function gradientSizes(query, key, value) {
     return [query, key, value].map((shape) => sizeOf(shape.slice(1)));
 }
+
+// The gradients of the query, the key and the value, cut apart from `all`, the result of
+// attentionGrad or attentionDropoutGrad.
+export function cutGradients(ops, all, query, key, value) {
+    const sizes = gradientSizes(query.shape, key.shape, value.shape);
+    let start = 0;
+    return [query, key, value].map((input, index) => {
+        const part = ops.reshape(ops.slice(all, 1, start, sizes[index]), input.shape);
+        start += sizes[index];
+        return part;
+    });
+}
+
+/**
+ * Where dropout of `rate` drops the weights [batch, heads, steps, positions] of attentionDropout
+ * (attention-dropout.js), as bools: where a draw of randomUniform of the step, the seed and the
+ * stream, one for each weight, is below the rate, as the Dropout layer draws (dropValues() of
+ * layers/dropout.js).
+ */
+export const droppedPairs = (ops, weights, { step, rate, seed, stream }) => ops.greater(rate, ops.randomUniform(step, weights.shape, seed, stream));
+
+// x where dropout keeps a pair, scaled by 1 / (1 - rate), and 0 where it drops one (`dropped`).
+export const keptPairs = (ops, x, dropped, rate) => ops.select(dropped, 0, ops.mul(x, 1 / (1 - rate)));

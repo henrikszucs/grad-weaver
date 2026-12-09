@@ -1,26 +1,25 @@
 // What MultiHeadAttention and GroupQueryAttention share: projections of the query, key and value
 // into heads, attention in each head, and a projection of the heads' results joined. The
-// attention itself is one op (ops/definitions/composite/attention.js), except in the training
-// pass of a layer with dropout, which drops weights between its parts. Where the key and the
-// value have fewer heads than the query (GroupQueryAttention), each of theirs serves several
-// query heads in a row, repeated before the op.
+// attention itself is one op (ops/definitions/composite/attention.js), or in the training pass of
+// a layer with dropout attentionDropout (attention-dropout.js), which drops weights as the
+// Dropout layer does. Where the key and the value have fewer heads than the query
+// (GroupQueryAttention), each of theirs serves several query heads in a row, repeated before the
+// op.
 
 import { GlorotUniform, Zeros } from "../../initializers/index.js";
-import { allowedPairs, attentionWeights, mixedValues } from "../../ops/definitions/composite/attention.js";
-import { dropValues } from "../dropout.js";
-import { Layer, requireInitializer } from "../layer.js";
+import { Layer, RANDOM_STREAM, requireInitializer } from "../layer.js";
 import { attentionOptions, sequenceInputs, sequenceShapes } from "./inputs.js";
 
 /**
  * [batch, steps, heads, valueDim]: attention of queries, keys and values [batch, length, heads,
  * size], with `allowed` (bools that broadcast to the scores [batch, heads, steps, positions], or
- * null) and the layer's causal mask: the attention op, or in a training pass with dropout its
- * parts, with dropout on the weights.
+ * null) and the layer's causal mask: the attention op, or in a training pass with dropout
+ * attentionDropout, which draws from the layer's next random stream.
  */
 export function attend(layer, ops, context, queries, keys, values, allowed) {
     if (context.training && layer.dropout > 0) {
-        const weights = attentionWeights(ops, queries, keys, allowedPairs(ops, allowed, layer.causal, queries.shape[1], keys.shape[1]));
-        return mixedValues(ops, dropValues(ops, context, weights, layer.dropout, layer.seed), values, queries.dtype);
+        const { step, seed, stream } = context[RANDOM_STREAM]({ "seed": layer.seed });
+        return ops.attentionDropout(queries, keys, values, allowed, step, layer.causal, layer.dropout, seed, stream);
     }
     return ops.attention(queries, keys, values, allowed, layer.causal);
 }

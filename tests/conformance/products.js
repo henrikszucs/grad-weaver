@@ -15,6 +15,13 @@ const IMAGE = [2, 5, 6, 3];
 
 // attention's output, made from its inputs as the layer makes it, for its gradient.
 const attended = (causal) => (ops, [query, key, value, mask, gradient]) => [query, key, value, mask, ops.attention(query, key, value, mask, causal), gradient];
+// The same of attentionDropout, whose dropout is DROPOUT.
+const DROPOUT = { "rate": 0.4, "seed": 3, "stream": "conformance" };
+const dropped = (causal) => (ops, [query, key, value, mask, step, gradient]) => [
+    query, key, value, mask, step, ops.attentionDropout(query, key, value, mask, step, causal, DROPOUT.rate, DROPOUT.seed, DROPOUT.stream), gradient
+];
+// The step of a training pass, as the model feeds it.
+const step = (value) => ({ "shape": [], "dtype": "uint32", "values": [value] });
 
 export const PRODUCT_CASES = [
     ["matmul", [
@@ -96,5 +103,16 @@ export const PRODUCT_CASES = [
         "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [2, 1, 1, 4], "dtype": "bool", "values": [1, 0, 1, 1] }, x([2, 4, 2, 3])],
         "prepare": attended(causal),
         "attrs": { causal }
+    }))],
+    ["attentionDropout", [
+        { "name": "padding mask", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4]), x([2, 5, 2, 3]), { "shape": [2, 1, 1, 5], "dtype": "bool", "values": [1, 1, 0, 1, 0] }, step(7)], "attrs": DROPOUT },
+        { "name": "causal, the last step", "inputs": [x([2, 6, 2, 4]), x([2, 6, 2, 4]), x([2, 6, 2, 3]), { "shape": [], "dtype": "bool", "values": [1] }, step(2 ** 32 - 1)], "attrs": { ...DROPOUT, "causal": true } },
+        { "name": "edges", "inputs": [edges([1, 5, 1, 3]), edges([1, 5, 1, 3]), edges([1, 5, 1, 2]), { "shape": [], "dtype": "bool", "values": [1] }, step(1)], "attrs": DROPOUT }
+    ]],
+    ["attentionDropoutGrad", [false, true].map((causal) => ({
+        "name": causal ? "causal" : "masked",
+        "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [2, 1, 1, 4], "dtype": "bool", "values": [1, 0, 1, 1] }, step(5), x([2, 4, 2, 3])],
+        "prepare": dropped(causal),
+        "attrs": { ...DROPOUT, causal }
     }))]
 ];

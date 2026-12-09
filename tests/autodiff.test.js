@@ -556,6 +556,25 @@ test("attention, through the ops of its gradient, with and without masks", async
     await checkGradients([wide, wide, narrow], (ops, q, k, v) => ops.reduceSum(ops.mul(ops.attention(q, k, v, null, true), ops.constant([1.5, -2], [2, 1, 1], "float64"))));
 });
 
+test("attentionDropout, through the ops of its gradient, with and without masks", async () => {
+    // As attention's (above), with half of the weights dropped: the draws depend on the step only,
+    // so the result is smooth in the query, the key and the value.
+    const query = [spread(16, 34), [2, 2, 2, 2], [BATCH, 2, 2, 2]];
+    const key = [spread(24, 35), [2, 3, 2, 2], [BATCH, 3, 2, 2]];
+    const value = [spread(36, 36), [2, 3, 2, 3], [BATCH, 3, 2, 3]];
+    const weighed = (ops, result) => ops.reduceSum(ops.mul(result, ops.constant(spread(12, 37), [2, 2, 3], "float64")));
+    const dropped = (ops, q, k, v, mask, causal) => ops.attentionDropout(q, k, v, mask, ops.constant(5, [], "uint32"), causal, 0.5, 3, "drop");
+    for (const causal of [false, true]) {
+        await checkGradients([query, key, value], (ops, q, k, v) => weighed(ops, dropped(ops, q, k, v, null, causal)));
+    }
+    const mask = (ops) => ops.constant([1, 0, 1, 0, 0, 0], [1, 1, 2, 3], "bool");
+    await checkGradients([query, key, value], (ops, q, k, v) => weighed(ops, dropped(ops, q, k, v, mask(ops), true)));
+    // Keys of 33 numbers: through the decomposition.
+    const wide = [spread(66, 38), [1, 2, 1, 33], [BATCH, 2, 1, 33]];
+    const narrow = [spread(2, 39), [1, 2, 1, 1], [BATCH, 2, 1, 1]];
+    await checkGradients([wide, wide, narrow], (ops, q, k, v) => ops.reduceSum(ops.mul(dropped(ops, q, k, v, null, true), ops.constant([1.5, -2], [2, 1, 1], "float64"))));
+});
+
 test("random numbers pass no gradient: dropout's gradient is its mask", async () => {
     await checkGradients([A], (ops, a) => {
         const draws = ops.randomUniform(ops.constant(3, [], "uint32"), [2, 3], 1, "drop");
@@ -658,7 +677,7 @@ test("a composite op differentiated through its decomposition counts a repeated 
 });
 
 // The ops that gradient rules emit, differentiated again (through their decompositions).
-test("reduceMaxGrad and attentionGrad, the gradients of gradients", async () => {
+test("reduceMaxGrad, attentionGrad and attentionDropoutGrad, the gradients of gradients", async () => {
     // reduceMaxGrad is linear in g; x only chooses, so nothing flows to it.
     const x = [0.5, 2, 2, 0.7, -0.3, 1.5];
     await checkGradients([[[1.5, -0.5], [2]]], (ops, g) => {
@@ -675,6 +694,13 @@ test("reduceMaxGrad and attentionGrad, the gradients of gradients", async () => 
             const mask = ops.constant([1, 1, 0, 1, 1, 1], [1, 1, 2, 3], "bool");
             const all = ops.attentionGrad(q, k, v, mask, ops.attention(q, k, v, mask, causal), g, causal);
             return ops.reduceSum(ops.mul(all, ops.constant(spread(16, 26), [16], "float64")));
+        }, { "tolerance": 1e-5 });
+        // And attentionDropoutGrad, with half of the weights dropped.
+        await checkGradients([query, key, value, gradient], (ops, q, k, v, g) => {
+            const [mask, step] = [ops.constant([1, 1, 0, 1, 1, 1], [1, 1, 2, 3], "bool"), ops.constant(2, [], "uint32")];
+            const made = ops.attentionDropout(q, k, v, mask, step, causal, 0.5, 1, "drop");
+            const all = ops.attentionDropoutGrad(q, k, v, mask, step, made, g, causal, 0.5, 1, "drop");
+            return ops.reduceSum(ops.mul(all, ops.constant(spread(16, 27), [16], "float64")));
         }, { "tolerance": 1e-5 });
     }
 });
