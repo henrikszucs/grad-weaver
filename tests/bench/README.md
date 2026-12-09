@@ -8,7 +8,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `compare.mjs` (`npm run bench:compare`) | the same models trained in GradWeaver, PyTorch, TensorFlow and TensorFlow.js |
 | `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
 | `cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
-| `attention-dropout.mjs` | the CPU time of attention with dropout and its gradient on `"js"` and `"wasm"`: as its parts, as the fused op, and without dropout, with the draws alone, at the shapes of `shakespeare` and others |
+| `attention-dropout.mjs` | the time of attention with dropout and its gradient on `"js"` and `"wasm"` (and with `--backends webgpu`, the GPU's): as its parts, as the fused op, and without dropout, with the draws alone, at the shapes of `shakespeare` and others |
 | `depthwise.mjs` | the time of depthwise convolutions, their input and kernel gradients, and the pointwise convolution after each, at the sizes of MobileNet's layers, on `"js"`, `"wasm"` and WebGPU |
 | `conv3d.mjs` | the time of conv3d, its input and kernel gradients (composite: a conv2d per depth tap), the 2-D work alone, and a direct loop, at the sizes of video networks' layers, on `"js"`, `"wasm"` and WebGPU |
 | `pooling.mjs` | the time of maxPool and avgPool (composite: windows of slices and reshapes, then a reduction), alone and with their gradients, and a direct loop of max pooling, at the sizes of pooling layers in 1-D to 3-D networks, on `"js"`, `"wasm"` and WebGPU |
@@ -127,6 +127,7 @@ The same with dropout of 0.1 on the weights, as the attention layers train with 
 ```sh
 node tests/bench/attention-dropout.mjs                     # shakespeare's shapes, not causal, 256 steps; "js" and "wasm"; 1 thread and 8
 node tests/bench/attention-dropout.mjs shakespeare --threads 8 --backends wasm
+node tests/bench/attention-dropout.mjs --backends webgpu     # the GPU (Dawn in Node; in WSL, Mesa's lavapipe, on the CPU)
 ```
 
 Depthwise convolutions (from the sources; operands kept as variables, the time of a step that only sums a value of the result's shape taken off; the median of the runs), each beside the 1 x 1 convolution that follows it in a MobileNet block, which does 2 · channels / 9 times its multiply-adds: a depthwise convolution that takes about as long is too slow. Step 5 of [the ops and layers plan](../../docs/plans/done/2026-12-07-ops-and-layers.md) has the numbers, before and after the `"js"` kernels' grouped loops:

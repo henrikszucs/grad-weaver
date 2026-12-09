@@ -1,5 +1,6 @@
 // The kernels of attention and attentionGrad (ops/definitions/composite/attention.js and
-// attention-grad.js) on the GPU, for float32, after FlashAttention: each invocation takes one row
+// attention-grad.js) on the GPU, for float32, and of attentionDropout and attentionDropoutGrad,
+// with attention-dropout.js, after FlashAttention: each invocation takes one row
 // of one head (a step of the query, or a position of the key) and walks over the rows of the
 // other sequence a tile at a time, which its workgroup loads into workgroup memory, keeping
 // softmax's largest score and sum as it goes. No score or weight of every pair is stored, so
@@ -9,6 +10,7 @@
 
 import { MASKED } from "../../../ops/definitions/composite/attention.js";
 import { broadcastSteps, gridFor, Shader } from "../wgsl/index.js";
+import { dropoutConstants, dropoutFunctions, kept, numbersLine } from "./attention-dropout.js";
 
 // Invocations per workgroup: as many rows of one head of one sample.
 const ROWS = 64;
@@ -28,13 +30,17 @@ export function geometryOf(node) {
 
 /**
  * The declarations of a pass's buffers: the op's inputs `inputs` (by index, bound in this order as
- * input0, ...; bools as u32), then the statistics in scratch memory (`stats`: "read", "read_write"
- * or null for none), then the result (unless `result` is false).
+ * input0, ...; bools and the step as u32), with dropout its constant (attention-dropout.js), then
+ * the statistics in scratch memory (`stats`: "read", "read_write" or null for none; as vec4u with
+ * dropout, whose bits follow them), then the result (unless `result` is false).
  */
 export function declarations(node, inputs, stats = null, result = true) {
-    const lines = inputs.map((index, position) => `@group(0) @binding(${position}) var<storage, read> input${position}: array<${node.inputs[index].dtype === "bool" ? "u32" : "f32"}>;`);
+    const lines = inputs.map((index, position) => `@group(0) @binding(${position}) var<storage, read> input${position}: array<${node.inputs[index].dtype === "float32" ? "f32" : "u32"}>;`);
+    if (node.op.startsWith("attentionDropout")) {
+        lines.push(`@group(0) @binding(${lines.length}) var<storage, read> dropout: vec4u;`);
+    }
     if (stats !== null) {
-        lines.push(`@group(0) @binding(${lines.length}) var<storage, ${stats}> stats: array<vec4f>;`);
+        lines.push(`@group(0) @binding(${lines.length}) var<storage, ${stats}> stats: array<${node.op === "attentionDropoutGrad" ? "vec4u" : "vec4f"}>;`);
     }
     if (result) {
         lines.push(`@group(0) @binding(${lines.length}) var<storage, read_write> result: array<f32>;`);
@@ -174,20 +180,26 @@ export function onlineSoftmax(rescale) {
     ];
 }
 
-// attention: each step's softmax-weighted sum of the values, its weights found as it goes.
+// attention: each step's softmax-weighted sum of the values, its weights found as it goes; and
+// attentionDropout, whose sum counts every weight, but whose values each weigh what dropout
+// keeps of their weight.
 export function attentionShader(node, target) {
     const geometry = geometryOf(node);
     const { batch, steps, heads, keyDim, positions, valueDim } = geometry;
+    const dropout = node.op === "attentionDropout";
+    const inputs = dropout ? [0, 1, 2, 3, 4] : [0, 1, 2, 3];
     const shader = new Shader(target);
     const rows = tileRows(vec4s(keyDim) + vec4s(valueDim));
     const start = prologue(shader, geometry, steps);
     const pair = [
         ...dotLines("score", "q", "keys", `t * ${vec4s(keyDim)}u`, keyDim),
         ...onlineSoftmax(each(valueDim, (c) => `acc${c} *= scale;`)),
-        ...addLines("acc", "weight", (c) => `values[t * ${vec4s(valueDim)}u + ${c}u]`, valueDim)
+        ...(dropout ? [`let share = ${kept("weight", "dropped(numbers, j)")};`] : []),
+        ...addLines("acc", dropout ? "share" : "weight", (c) => `values[t * ${vec4s(valueDim)}u + ${c}u]`, valueDim)
     ];
     const lines = [
-        ...declarations(node, [0, 1, 2, 3]),
+        ...declarations(node, inputs),
+        ...(dropout ? ["", dropoutFunctions("input4")] : []),
         "",
         `var<workgroup> keys: array<vec4f, ${rows * vec4s(keyDim)}>;`,
         `var<workgroup> values: array<vec4f, ${rows * vec4s(valueDim)}>;`,
@@ -195,6 +207,7 @@ export function attentionShader(node, target) {
         ...start.lines,
         `    let qAt = ${rowAt("r", steps, heads, keyDim)};`,
         ...indent([...registers("q", "input0", "qAt", keyDim), ...accumulators("acc", valueDim), "var largest = 0.0;", "var sum = 0.0;", "var seen = false;"], 1),
+        ...(dropout ? [`    ${numbersLine(geometry, "r")}`] : []),
         ...positionsWalk(geometry, [["keys", "input1", keyDim], ["values", "input2", valueDim]], rows, "input3", pair),
         "    if (!inside) {",
         "        return;",
@@ -203,7 +216,8 @@ export function attentionShader(node, target) {
         "        // Every position hidden: all scores are MASKED, so all weights are alike.",
         `        for (var j = 0u; j < ${positions}u; j++) {`,
         `            let vAt = ${rowAt("j", positions, heads, valueDim)};`,
-        ...indent(addLines("acc", "1.0", (c) => chunk("input2", "vAt", c, valueDim), valueDim), 3),
+        ...(dropout ? [`            let share = ${kept("1.0", "dropped(numbers, j)")};`] : []),
+        ...indent(addLines("acc", dropout ? "share" : "1.0", (c) => chunk("input2", "vAt", c, valueDim), valueDim), 3),
         "        }",
         `        sum = f32(${positions});`,
         "    }",
@@ -211,5 +225,6 @@ export function attentionShader(node, target) {
         ...indent(storeLines("acc", "result", "oAt", valueDim, "sum"), 1),
         "}"
     ];
-    return { "passes": [{ "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, "inputs": [0, 1, 2, 3], "result": true }], "scratch": 0 };
+    const pass = { "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, inputs, "result": true };
+    return { "passes": [pass], "scratch": 0, "constants": dropout ? dropoutConstants(node) : [] };
 }

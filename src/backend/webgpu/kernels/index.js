@@ -131,11 +131,14 @@ registerKernel({ "name": "webgpu.matmul.split", ...passesKernel("matmul", matmul
 registerKernel({ "name": "webgpu.dense.split", ...passesKernel("dense", matmulSplitShader, { "cost": splitCost }), "dtypes": ["float32"] });
 registerKernel({ "name": "webgpu.quantizedMatmul.split", ...passesKernel("quantizedMatmul", matmulSplitShader, { "cost": splitCost }), "dtypes": ["float32"] });
 
-// attention and its gradient (shaders/attention.js, attention-grad.js): float32, where the ops'
-// kernelInputs allow; elsewhere they are lowered. Not every pass reads all inputs, and the
-// first pass of the gradient writes only statistics to scratch memory, not the result.
+// attention and its gradient (shaders/attention.js, attention-grad.js), without dropout and with
+// (attentionDropout: shaders/attention-dropout.js): float32, where the ops' kernelInputs allow;
+// elsewhere they are lowered. Not every pass reads all inputs, and the first pass of a gradient
+// writes only statistics (and the dropout's bits) to scratch memory, not the result.
 registerKernel({ "name": "webgpu.attention.rows", ...passesKernel("attention", attentionShader), "dtypes": ["float32"] });
 registerKernel({ "name": "webgpu.attentionGrad.rows", ...passesKernel("attentionGrad", attentionGradShader), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.attentionDropout.rows", ...passesKernel("attentionDropout", attentionShader), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.attentionDropoutGrad.rows", ...passesKernel("attentionDropoutGrad", attentionGradShader), "dtypes": ["float32"] });
 
 // A product of transposes, read as they are (matmulTransposed, which ops/rewrites.js puts where a
 // transpose feeds a matmul): in the dtypes that matmul runs in on the device.

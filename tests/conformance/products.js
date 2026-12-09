@@ -22,6 +22,8 @@ const dropped = (causal) => (ops, [query, key, value, mask, step, gradient]) => 
 ];
 // The step of a training pass, as the model feeds it.
 const step = (value) => ({ "shape": [], "dtype": "uint32", "values": [value] });
+// A mask of each position of 2 samples, which hides from the second all of them.
+const seesNothing = (positions) => ({ "shape": [2, 1, 1, positions], "dtype": "bool", "values": Array.from({ "length": 2 * positions }, (_, index) => (index < positions && index % 3 !== 1 ? 1 : 0)) });
 
 export const PRODUCT_CASES = [
     ["matmul", [
@@ -107,12 +109,29 @@ export const PRODUCT_CASES = [
     ["attentionDropout", [
         { "name": "padding mask", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4]), x([2, 5, 2, 3]), { "shape": [2, 1, 1, 5], "dtype": "bool", "values": [1, 1, 0, 1, 0] }, step(7)], "attrs": DROPOUT },
         { "name": "causal, the last step", "inputs": [x([2, 6, 2, 4]), x([2, 6, 2, 4]), x([2, 6, 2, 3]), { "shape": [], "dtype": "bool", "values": [1] }, step(2 ** 32 - 1)], "attrs": { ...DROPOUT, "causal": true } },
-        { "name": "edges", "inputs": [edges([1, 5, 1, 3]), edges([1, 5, 1, 3]), edges([1, 5, 1, 2]), { "shape": [], "dtype": "bool", "values": [1] }, step(1)], "attrs": DROPOUT }
+        { "name": "edges", "inputs": [edges([1, 5, 1, 3]), edges([1, 5, 1, 3]), edges([1, 5, 1, 2]), { "shape": [], "dtype": "bool", "values": [1] }, step(1)], "attrs": DROPOUT },
+        { "name": "a sample that sees nothing", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4]), x([2, 5, 2, 3]), seesNothing(5), step(9)], "attrs": DROPOUT },
+        // More positions than a GPU kernel keeps the bits of in one vec4u (128).
+        { "name": "long rows", "inputs": [x([1, 3, 1, 4]), x([1, 150, 1, 4]), x([1, 150, 1, 3]), { "shape": [], "dtype": "bool", "values": [1] }, step(4)], "attrs": DROPOUT }
     ]],
-    ["attentionDropoutGrad", [false, true].map((causal) => ({
-        "name": causal ? "causal" : "masked",
-        "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [2, 1, 1, 4], "dtype": "bool", "values": [1, 0, 1, 1] }, step(5), x([2, 4, 2, 3])],
-        "prepare": dropped(causal),
-        "attrs": { ...DROPOUT, causal }
-    }))]
+    ["attentionDropoutGrad", [
+        ...[false, true].map((causal) => ({
+            "name": causal ? "causal" : "masked",
+            "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [2, 1, 1, 4], "dtype": "bool", "values": [1, 0, 1, 1] }, step(5), x([2, 4, 2, 3])],
+            "prepare": dropped(causal),
+            "attrs": { ...DROPOUT, causal }
+        })),
+        {
+            "name": "long rows, a sample that sees nothing",
+            "inputs": [x([2, 3, 1, 4]), x([2, 150, 1, 4]), x([2, 150, 1, 3]), seesNothing(150), step(6), x([2, 3, 1, 3])],
+            "prepare": dropped(false),
+            "attrs": DROPOUT
+        },
+        {
+            "name": "long rows, causal",
+            "inputs": [x([1, 130, 1, 2]), x([1, 130, 1, 2]), x([1, 130, 1, 2]), { "shape": [], "dtype": "bool", "values": [1] }, step(8), x([1, 130, 1, 2])],
+            "prepare": dropped(true),
+            "attrs": { ...DROPOUT, "causal": true }
+        }
+    ]]
 ];

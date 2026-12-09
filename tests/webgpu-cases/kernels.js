@@ -218,8 +218,9 @@ add("reduceMaxGrad on the GPU: ties share, NaN and signed zeros count, small and
 });
 
 // Attention and its gradients on sequences of [steps, positions, heads, keyDim, valueDim], with a mask of `mask`'s shape (or none) and the causal mask or not, into a new
-// graph's fetches and feeds; `random` makes the values.
-function attentionGraph(random, cases) {
+// graph's fetches and feeds; `random` makes the values. With `dropout` ({ rate, seed, step }),
+// attentionDropout and its gradient, a stream of their own for each case.
+function attentionGraph(random, cases, dropout = null) {
     const { graph, ops } = newGraph();
     const feeds = {};
     const fetches = [];
@@ -239,8 +240,16 @@ function attentionGraph(random, cases) {
         const v = input("v", [BATCH, positions, heads, valueDim]);
         const g = input("g", [BATCH, steps, heads, valueDim]);
         const allowed = mask === null ? ops.constant(1, [], "bool") : input("mask", mask, "bool");
-        const output = ops.attention(q, k, v, allowed, causal);
-        fetches.push(output, ops.attentionGrad(q, k, v, allowed, output, g, causal));
+        if (dropout === null) {
+            const output = ops.attention(q, k, v, allowed, causal);
+            fetches.push(output, ops.attentionGrad(q, k, v, allowed, output, g, causal));
+            continue;
+        }
+        const step = ops.input(`step${name}`, [], "uint32");
+        feeds[`step${name}`] = [[dropout.step], [], "uint32"];
+        const { rate, seed } = dropout;
+        const output = ops.attentionDropout(q, k, v, allowed, step, causal, rate, seed, `case ${name}`);
+        fetches.push(output, ops.attentionDropoutGrad(q, k, v, allowed, step, output, g, causal, rate, seed, `case ${name}`));
     }
     return { graph, fetches, feeds };
 }
@@ -268,6 +277,31 @@ add("attention and its gradient on the GPU: masks, the causal mask, steps that s
     // attention fuses them only on long sequences (fusesWell()), so their kernels are forced.
     const wide = attentionGraph(random, [[[80, 75, 1, 64, 60], [BATCH, 1, 1, 75], true]]);
     await compare(device, wide.graph, { "fetches": wide.fetches }, wide.feeds, { "tolerance": 1e-4, "kernels": ATTENTION_KERNELS });
+});
+
+const DROPOUT_KERNELS = { "attentionDropout": "webgpu.attentionDropout.rows", "attentionDropoutGrad": "webgpu.attentionDropoutGrad.rows" };
+
+add("attention with dropout and its gradient on the GPU: the pairs the interpreter drops, in rows of any length, also of steps that see nothing", async ({ device }) => {
+    const random = new Random(47, "attentionDropout");
+    // Attention's cases above, and more positions than a vec4u of bits holds (128): a step whose
+    // pairs take two, with a mask that hides everything from the second sample, and under the
+    // causal mask, workgroups of positions in both. Numbers from a step near 2^32.
+    const { graph, fetches, feeds } = attentionGraph(random, [
+        [[70, 70, 2, 16, 16], null, true],
+        [[5, 7, 3, 6, 5], [BATCH, 1, 1, 7], false],
+        [[9, 9, 2, 3, 2], [BATCH, 1, 9, 9], true],
+        [[4, 6, 3, 4, 4], [BATCH, 3, 4, 6], false],
+        [[3, 150, 1, 4, 4], [BATCH, 1, 1, 150], false],
+        [[140, 140, 1, 4, 4], null, true]
+    ], { "rate": 0.3, "seed": 11, "step": 2 ** 32 - 3 });
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4 });
+    const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel));
+    same([...kernels].sort(), Object.values(DROPOUT_KERNELS).sort(), "the kernels");
+    // Heads of 64, forced (see above), and every weight dropped or none.
+    for (const rate of [0, 0.999]) {
+        const wide = attentionGraph(random, [[[80, 75, 1, 64, 60], [BATCH, 1, 1, 75], true]], { rate, "seed": 2, "step": 0 });
+        await compare(device, wide.graph, { "fetches": wide.fetches }, wide.feeds, { "tolerance": 1e-4, "kernels": DROPOUT_KERNELS });
+    }
 });
 
 add("reductions: any axes, kept dimensions, short and long sums", async ({ device }) => {

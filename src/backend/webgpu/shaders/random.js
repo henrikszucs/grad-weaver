@@ -7,7 +7,8 @@ import { gridFor, Shader, WORKGROUP } from "../wgsl/index.js";
 
 // Philox4x32-10, as philox() in core/random.js computes it. WGSL has no 64-bit integers, so the
 // high half of a product is put together from products of 16-bit halves, which are exact.
-const PHILOX = [
+// attention-dropout.js draws with it too.
+export const PHILOX = [
     "fn mulHigh(a: u32, b: u32) -> u32 {",
     "    let a0 = a & 0xffffu;",
     "    let a1 = a >> 16u;",

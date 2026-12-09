@@ -516,25 +516,21 @@ const smallTransformer = (mask, dropout = 0.2) => async () => {
     trained.history.forEach((epoch, index) => {
         agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `loss of epoch ${index}`);
     });
-    // The batched products of attention, its Dense projections as one kernel each, its softmax
-    // and its dropout all run on the GPU.
+    // Its Dense projections run on the GPU as one kernel each, and attention and its gradient as
+    // kernels of their own, with dropout (which they draw themselves) and without.
     const nodes = trained.model.plan().nodes;
     const kernels = nodes.map((node) => node.kernel);
-    // (Attention's products read its heads' transposes as they are: webgpu.matmulTransposed.)
-    // Without dropout, attention and its gradient are kernels of their own.
     const expected = dropout > 0
-        ? ["webgpu.matmul", "webgpu.dense.", "webgpu.softmax.", "webgpu.randomUniform."]
+        ? ["webgpu.dense.", "webgpu.attentionDropout.", "webgpu.attentionDropoutGrad."]
         : ["webgpu.dense.", "webgpu.attention.", "webgpu.attentionGrad."];
     for (const prefix of expected) {
         check(kernels.some((kernel) => kernel.startsWith(prefix)), `${prefix}* runs on the GPU: ${[...new Set(kernels)].join(", ")}`);
     }
-    // So do the masks: the padding mask's "or" (maximum) and its "and" with the causal mask, which
-    // the attention op applies itself.
+    // So does the padding mask's "or" (maximum); its "and" with the causal mask is the attention
+    // op's own.
     if (mask) {
         const generated = nodes.filter((node) => node.kernel === "webgpu.generated").map((node) => node.op);
-        for (const op of dropout > 0 ? ["maximum", "minimum"] : ["maximum"]) {
-            check(generated.some((group) => group.includes(op)), `${op} runs on the GPU: ${generated.join(", ")}`);
-        }
+        check(generated.some((group) => group.includes("maximum")), `maximum runs on the GPU: ${generated.join(", ")}`);
     }
     await reference.model.dispose();
     await trained.model.dispose();
