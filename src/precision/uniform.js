@@ -52,8 +52,8 @@ export function overPrecision(plan, tensors, precision) {
  * A model's built parts (buildModel() or readModel()) with the uniform plan of `precision` (a dtype
  * name, or undefined) applied: built again from the edited saved form, its variables starting
  * where the given parts' start (their `initial` values, or else their initializers'), cast to
- * what each is kept in now, its training counters and its layers' release kept. The parts as
- * given when the plan changes nothing.
+ * what each is kept in now, its training counters, its layers' description and their release
+ * kept. The parts as given when the plan changes nothing.
  */
 export function withPrecision(built, precision, { parallel }) {
     if (precision === undefined) {
@@ -79,5 +79,6 @@ export function withPrecision(built, precision, { parallel }) {
     rebuilt.initial = initial;
     rebuilt.training = built.training ?? null;
     rebuilt.release = built.release;
+    rebuilt.layers = built.layers;
     return rebuilt;
 }

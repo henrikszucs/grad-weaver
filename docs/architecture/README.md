@@ -179,7 +179,8 @@ src/
                            run at the same time), batch-shares.js (splitting a batch, averaging), pass.js (a pass over a
                            dataset), batches.js (a pass's batches), pause.js (giving the thread back), values.js
                            (variables on their way between replicas), places.js (where the tensors a step
-                           takes are), compile.js, feeds.js, checks.js, save.js (export's files), load.js, quantize.js
+                           takes are), compile.js, feeds.js, checks.js, save.js (export's files), load.js, quantize.js,
+                           weights.js (getWeights, setWeights), summary.js (the layers and parameters)
         remote/            remote peers: remote-replica.js (a replica whose steps run on another instance),
                            peer.js (offerResources: answering that instance), peer-replica.js (its replica here),
                            remote-store.js (its variables, and values its stages keep there)

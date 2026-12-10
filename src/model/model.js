@@ -1,7 +1,8 @@
 // The Model class, which gw.model.create() and load() resolve to. It runs its methods as calls
 // in its call queue (queue.js), which orders them and frees the model once it is disposed; its
 // runner (runner.js) holds the compiled steps, the variables and the training counters, and runs
-// them. fit()'s epochs are in fit.js, saving is in save.js, copying weights from a file in load.js.
+// them. fit()'s epochs are in fit.js, saving is in save.js, copying weights from a file in load.js,
+// reading and setting them in weights.js, and the summary in summary.js.
 
 import { summarize } from "../core/compiler/diagnostics.js";
 import { requireDataset, requireResourceId, weightsOf } from "./checks.js";
@@ -10,6 +11,8 @@ import { loadWeights } from "./load.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
 import { exportFiles } from "./save.js";
+import { summaryOf } from "./summary.js";
+import { getWeights, setWeights } from "./weights.js";
 
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
 
@@ -24,9 +27,7 @@ export class Model {
     #built;
     #compile;
     #distribution;
-    // The compiled steps, the variables and the training counters.
     #runner;
-    // The order of the calls on the model, and its disposal.
     #queue;
 
     /**
@@ -54,10 +55,8 @@ export class Model {
      * - epochs:         passes over the dataset
      * - validationData: a Dataset to evaluate after every epoch
      * - signal:         an AbortSignal; training stops before the next step
-     * - callbacks:      { onEpochEnd(epoch, logs), onBatchEnd(batch, logs) }; fit() waits for
-     *                   a callback that returns a Promise
-     * Resolves to one logs entry per finished epoch:
-     * { losses: { train, val }, metrics: { train, val } }.
+     * - callbacks:      { onEpochEnd(epoch, logs), onBatchEnd(batch, logs) }, which fit() awaits
+     * Resolves to a logs entry per finished epoch, { losses: { train, val }, metrics: { train, val } }.
      * Disposing the model from a callback stops training in the same way as the signal.
      */
     fit(dataset, options = {}) {
@@ -74,7 +73,6 @@ export class Model {
      * - options.weights: "declared" (default): the weights in the dtypes they were declared
      *   in, as every forward pass uses them; "master": the float32 master weights of narrow
      *   variables, unrounded. The difference between the two is what the narrow dtypes cost.
-     *   A model without master weights gives the same results either way.
      */
     evaluate(dataset, options = {}) {
         return this.#queue.enqueue(async () => {
@@ -112,22 +110,11 @@ export class Model {
     /**
      * Saves the model: calls `callback(chunk, file)` for every chunk of the file, in order, and
      * waits for a callback that returns a Promise. The native format is one file, "model.gw"
-     * (see model/file/): the graph that the layers, losses and metrics made, and every weight
-     * in its own dtype; a narrow weight with master weights is saved narrow, as every forward
-     * pass and evaluate() used it. The backward pass and the optimizer's update are built again
-     * when the file is loaded.
-     * - options.optimizer: true makes a checkpoint, from which training resumes exactly: it
-     *   also holds the masters of narrow weights, the optimizer's state and settings, and the
-     *   training counters. Default false.
-     * - options.quantize: "int8" or "int4" saves the matrices and kernels (weights of two
-     *   dimensions or more in float16, float32 or float64) as integer codes with one scale per
-     *   channel of the last axis: a file about 4 or 8 times smaller, whose model calculates with
-     *   the values the codes stand for. Biases, normalization parameters and narrow weights are
-     *   saved as they are. Not with optimizer: true.
-     * - options.format: "gradweaver" (the default), or "pytorch": two files, "model.py", a
-     *   PyTorch module whose forward() is the model's inference pass (what predict() computes),
-     *   and "model.safetensors", its weights (with quantize, as codes and scales). Not with
-     *   optimizer: true.
+     * (see model/file/). ExportOptions in src/types/model.d.ts says what each option does.
+     * - options.optimizer: true makes a checkpoint, from which training resumes exactly
+     * - options.quantize:  "int8" or "int4" saves matrices and kernels as codes and scales
+     * - options.format:    "gradweaver" (the default), or "pytorch", "model.py" and
+     *                      "model.safetensors"
      */
     export(callback, options = {}) {
         return this.#queue.enqueue(async () => {
@@ -142,27 +129,51 @@ export class Model {
 
     /**
      * Copies weights from a saved model into this one, matched by variable name ("<layer
-     * name>/<variable name>"): the way to reuse trained layers in a new model. Shapes must be
-     * equal; dtypes are converted (a narrow weight with a master gets the saved value, or the
-     * saved master where the file has one; a weight saved as codes and scales, the values they
-     * stand for). Optimizer state and metrics are not touched.
-     * - options.strict: true (the default) requires every weight of this model to be in the
-     *   file and every weight of the file to be in this model; false copies those that match.
+     * name>/<variable name>"): the way to reuse trained layers in a new model (see load.js).
+     * - options.strict: true (the default) requires the same weights in the file and in this
+     *   model; false copies those that match.
      */
     loadWeights(source, options = {}) {
         return this.#queue.enqueue(async () => {
             await loadWeights(this.#built, this.#runner.variables, source, options);
-            // On several resources, the others get the weights before the next step.
             this.#runner.weightsChanged();
         });
     }
 
     /**
+     * Resolves to copies of the weights that a model file holds, tensors on the host by variable
+     * name, which the caller frees.
+     * - options.names:   the weights to read. Default: all.
+     * - options.weights: "declared" (default): as every forward pass uses them; "master": as they
+     *   are kept and trained, which setWeights() gives back exactly.
+     */
+    getWeights(options = {}) {
+        return this.#queue.enqueue(() => getWeights(this.#built, this.#runner.variables, options));
+    }
+
+    /**
+     * Copies the values of tensors into the weights they are named after, converted to the dtype
+     * each is kept in. The tensors stay the caller's. Optimizer state is not touched.
+     * - options.strict: true requires every weight of the model to be given. Default false.
+     */
+    setWeights(values, options = {}) {
+        return this.#queue.enqueue(async () => {
+            await setWeights(this.#built, this.#runner.variables, values, options);
+            this.#runner.weightsChanged();
+        });
+    }
+
+    /** The model's layers, their output shapes and weights; String(summary) is a table. */
+    summary() {
+        this.#requireLive();
+        return summaryOf(this.#built);
+    }
+
+    /**
      * Shows what the compiler chose for the training step on a resource (default: the primary
      * one), or for the prediction step of a model that cannot train: for every unit of work its
-     * op, the layer it comes from, the kernel, and the dtype it is stored and calculated in;
-     * and the device memory the step needs, in bytes.
-     * The memory is for the batch size of the last training step (1 before any training).
+     * op, layer, kernel and dtypes; and the device memory the step needs, in bytes, for the batch
+     * size of the last training step (1 before any training).
      */
     plan(resourceId) {
         this.#requireLive();
@@ -171,9 +182,8 @@ export class Model {
     }
 
     /**
-     * How the model's resources share its work, now: { mode, resources }, the mode "single",
-     * "replicas" or "sections", and per resource what it does: its share of a training batch, or
-     * the layers it holds (see Distribution in src/types/model.d.ts).
+     * How the model's resources share its work, now: { mode, resources } (see Distribution in
+     * src/types/model.d.ts).
      */
     distribution() {
         this.#requireLive();
@@ -182,11 +192,8 @@ export class Model {
 
     /**
      * What the compiler has to tell about the model on a resource (default: the primary one),
-     * over all its steps: a list of { level, code, message, resource, dtype, computeDType,
-     * storageDType, ops, layers }, errors first, then warnings, then infos. For example a
-     * warning that fp8_e4m3 is calculated in float32 there, or that float64 runs on the host
-     * of a GPU. See core/compiler/diagnostics.js for the codes. Errors never appear here: a
-     * model with errors is not created, and its CompileError carries them.
+     * over all its steps, warnings first, then infos (core/compiler/diagnostics.js). Errors never
+     * appear here: a model with errors is not created, and its CompileError carries them.
      */
     diagnostics(resourceId) {
         this.#requireLive();
@@ -196,14 +203,12 @@ export class Model {
     }
 
     /**
-     * Frees the model's weights and state, and gives its layers back for use in another
-     * model. Safe to call more than once, and after the model's resource was removed.
-     * Called from a callback of fit(), it stops the training. The layers are given back at
-     * once; the memory is freed when fit() has ended.
+     * Frees the model's weights and state, and gives its layers back for use in another model.
+     * Safe to call more than once, and after its resource was removed. Called from a callback of
+     * fit(), it stops the training: the layers are given back at once, the memory when fit() ends.
      */
     dispose() {
-        // Safe while fit() still runs: until it stops, it runs steps that were compiled
-        // already, and nothing in them uses the layer objects.
+        // Safe while fit() still runs: nothing in its compiled steps uses the layer objects.
         return this.#queue.dispose(() => this.#built.release());
     }
 
@@ -215,14 +220,12 @@ export class Model {
         return this.#runner.ready();
     }
 
-    // For gw.precision (src/precision/model.js): the model's parts, and its call queue, through
-    // which it reads them while no step runs.
+    // For gw.precision: the model's parts, and its call queue, to read them while no step runs.
     [INTERNALS]() {
         return { "built": this.#built, "runner": this.#runner, "compile": this.#compile, "distribution": this.#distribution, "queue": this.#queue };
     }
 
-    // The resource that plan() or diagnostics() asks about: one the model runs on, by default the
-    // primary.
+    // The resource that plan() or diagnostics() asks about: by default the primary.
     #resourceOf(resourceId) {
         const { resources } = this.#runner;
         const resource = resourceId ?? resources[0];

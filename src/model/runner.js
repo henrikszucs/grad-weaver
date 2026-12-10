@@ -142,7 +142,7 @@ export class Runner {
         (goesOn ? [this.#primary] : this.#replicas).forEach((replica) => replica.requireResource());
     }
 
-    // The primary's variables changed outside a step (loadWeights()): the others get them too.
+    // The primary's variables changed outside a step (Model.setWeights()): the others get them too.
     weightsChanged() {
         this.#sharing.weightsChanged();
     }

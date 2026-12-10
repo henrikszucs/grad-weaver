@@ -146,7 +146,46 @@ with <code>dispose()</code> or a <code>using</code> declaration. Free a model wi
 <code>await model.dispose()</code>; its layers can then go into another model.
 <code>gw.memory()</code> reports live tensors and the bytes each resource uses.
 </p>
+<h2 class="h6" id="weights">Reading and setting weights</h2>
+<p>
+<code>getWeights()</code> copies a model's weights into tensors, by name
+(<code>"&lt;layer name&gt;/&lt;variable name&gt;"</code>). <code>setWeights()</code> copies
+tensors into the weights they are named after; the others stay as they are. Both also work in a
+callback of <code>fit()</code>.
+</p>
+<pre><code class="language-js">const weights = await model.getWeights({ "names": ["hidden/kernel", "hidden/bias"] });
+console.log(weights["hidden/kernel"].shape, await weights["hidden/kernel"].data());
+
+using zeros = new gw.data.Tensor(new Float32Array(64), [64]);
+await model.setWeights({ "hidden/bias": zeros });
+
+// The tensors that getWeights() made are yours to free.
+Object.values(weights).forEach((tensor) =&gt; tensor.dispose());</code></pre>
+<ul>
+<li>Shapes must be equal; number types are converted. A name the model does not have is an error, and <code>{ "strict": true }</code> also asks for every weight.</li>
+<li>To go back to these weights later, read them with <code>{ "weights": "master" }</code>: a weight in a narrow number type trains in a wider copy, its master, and this reads the master, unrounded.</li>
+<li>The optimizer's state is neither read nor set. A <a class="link" href="#/docs/saving/checkpoints">checkpoint</a> holds it.</li>
+</ul>
 <h2 class="h6" id="inspect">Looking inside</h2>
+<p>
+<code>model.summary()</code> lists the layers with their output shapes and their parameters
+(the numbers in their weights). Printed as text, it is a table:
+</p>
+<pre><code class="language-js">console.log(String(model.summary()));</code></pre>
+<pre class="output"><code>Layer   Type          Output               Parameters
+-----------------------------------------------------
+image   input         [batch, 28, 28, 1]            0
+conv    conv2d        [batch, 26, 26, 16]         160
+pool    maxPooling2d  [batch, 13, 13, 16]           0
+flat    flatten       [batch, 2704]                 0
+hidden  dense         [batch, 64]             173,120
+scores  dense         [batch, 10]                 650
+
+Parameters: 173,930 (173,930 trainable, 0 not trainable)</code></pre>
+<p>
+<code>summary().layers</code> has the same as data, with each weight's name, shape and number
+type. A loaded model has no types of layers: its file does not hold them.
+</p>
 <ul>
 <li><code>model.plan()</code> shows the memory the training step needs, and the kernel that runs each op. An op is a basic math step, such as matmul; a kernel is its code on a backend.</li>
 <li><code>model.diagnostics()</code> lists warnings, such as a dtype (number type) a GPU calculates in a wider one.</li>

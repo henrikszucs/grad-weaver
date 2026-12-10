@@ -1,6 +1,6 @@
 // Small checks of what gw.model's functions and a Model's methods are given, shared by the
-// modules of model/: options objects, datasets, resource ids, and the weights that an
-// evaluation or a prediction uses.
+// modules of model/: options objects, datasets, resource ids, and which weights an evaluation or
+// a prediction uses, or getWeights() gives.
 
 import { Dataset } from "../data/dataset.js";
 import { requireOptions } from "../core/options.js";
@@ -20,10 +20,10 @@ export function requireResourceId(resourceId, method, note) {
     }
 }
 
-// options.weights of evaluate() and predict() (named by `what`): "declared", the default, or
-// "master".
-export function weightsOf(options, what) {
-    const { weights = "declared" } = requireOptions(options, ["weights"], `The options of ${what}`);
+// options.weights of evaluate(), predict() and getWeights() (named by `what`): "declared", the
+// default, or "master". `known` are the options that the method has.
+export function weightsOf(options, what, known = ["weights"]) {
+    const { weights = "declared" } = requireOptions(options, known, `The options of ${what}`);
     if (weights !== "declared" && weights !== "master") {
         throw new TypeError(`${what}: "weights" must be "declared" or "master".`);
     }

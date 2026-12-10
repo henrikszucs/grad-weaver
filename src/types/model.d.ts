@@ -10,13 +10,14 @@ import { layers } from "./layers.js";
 import { losses } from "./losses.js";
 import { metrics } from "./metrics.js";
 import { optimizers } from "./optimizers.js";
-import { ChunkCallback, DType, DTypeLike, ModelSource } from "./shared.js";
+import { ChunkCallback, DType, DTypeLike, ModelSource, Shape } from "./shared.js";
 
 export namespace model {
     /**
      * An option that the options objects of this namespace do not have (a misspelt one, say) is
      * refused with a TypeError that lists theirs: those of `create`, `load` and their `compile`,
-     * of `fit` and its `callbacks`, `evaluate`, `predict`, `export` and `loadWeights`.
+     * of `fit` and its `callbacks`, `evaluate`, `predict`, `export`, `loadWeights`, `getWeights`
+     * and `setWeights`.
      */
     export interface CompileOptions {
         /** Force a kernel for an op, by kernel name. For debugging. */
@@ -197,6 +198,50 @@ export namespace model {
         weights?: "declared" | "master";
     }
 
+    export interface GetWeightsOptions extends WeightsOptions {
+        /** The weights to read, by name ("<layer name>/<variable name>"). Default: all. */
+        names?: string[];
+    }
+
+    /** A weight of a model, as `Model.summary` lists it. */
+    export interface WeightSummary {
+        /** "<layer name>/<variable name>", as `getWeights` and `setWeights` name it. */
+        name: string;
+        shape: Shape;
+        /** The dtype it was declared in; one with a master is kept and trained in a wider one. */
+        dtype: DType;
+        trainable: boolean;
+    }
+
+    export interface LayerSummary {
+        name: string;
+        /**
+         * The kind of layer: "dense", "conv2d", or a class's own `typeName`. Null for a model made
+         * by `model.load` or `precision.apply`: a saved model does not hold it.
+         */
+        type: string | null;
+        /** One shape per output, the batch dimension as "batch" (a multiple of it as "batch*4"). */
+        outputShapes: (number | string)[][];
+        /** The number of values in `weights`. */
+        parameters: number;
+        /** Its weights. One that several layers use is listed with the first of them alone. */
+        weights: WeightSummary[];
+    }
+
+    /** What `Model.summary` gives. `String(summary)` is a table, to print. */
+    export interface Summary {
+        /**
+         * The layers, inputs included, each after those that feed it. A loaded model has no layer
+         * that calculates nothing (a Dropout with the rate 0): it leaves nothing in a file.
+         */
+        layers: LayerSummary[];
+        /** The number of values in all weights; shared ones count once. */
+        parameters: number;
+        /** How many of them the optimizer trains. */
+        trainableParameters: number;
+        toString(): string;
+    }
+
     export interface EvaluationLogs {
         losses: number[];
         metrics: number[];
@@ -214,7 +259,7 @@ export namespace model {
         /**
          * `fit` waits for a callback that returns a Promise. Calls on the model are queued,
          * except while `fit` waits for a callback: then they run at once, so a callback can
-         * `evaluate`, `predict` or `dispose` (which stops the training like the signal).
+         * `evaluate`, `predict`, `getWeights`, `setWeights` or `dispose` (which stops the training like the signal).
          *
          * `onBatchEnd` gets the losses of that batch, and the metrics of the epoch so far,
          * and sees the model as that batch left it. On a GPU it therefore makes every step wait
@@ -375,6 +420,26 @@ export namespace model {
          * sides; false copies those that match. Optimizer state is not touched.
          */
         loadWeights(source: ModelSource, options?: { strict?: boolean }): Promise<void>;
+        /**
+         * Copies of the weights, tensors on the host by variable name, which the caller frees:
+         * what a model file holds as weights, the averages of BatchNormalization included, without
+         * optimizer state and metrics. With `{ weights: "master" }`, each as it is kept and
+         * trained, unrounded: those, given to `setWeights`, bring the model's weights back
+         * exactly. By default, each as every forward pass uses it: a narrow weight in its own
+         * dtype, and a scaled one ("int8" or "int4" with a master) as the float values its codes
+         * stand for.
+         */
+        getWeights(options?: GetWeightsOptions): Promise<Record<string, data.Tensor>>;
+        /**
+         * Copies the values of tensors, on the host or on a GPU, into the weights they are named
+         * after. Shapes must be equal; dtypes are converted to the one each weight is kept in (a
+         * scaled weight takes float values, not codes). The tensors stay the caller's. A name the
+         * model does not have is an error, and then nothing is set. `strict` (default false)
+         * requires every weight to be given. Optimizer state is not touched.
+         */
+        setWeights(values: Record<string, data.Tensor>, options?: { strict?: boolean }): Promise<void>;
+        /** The layers, their output shapes and weights, and the number of parameters. */
+        summary(): Summary;
         /**
          * Shows what the compiler chose for the training step on a resource (default: the
          * primary resource), or for the prediction step of a model that cannot train, and the

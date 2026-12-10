@@ -8,6 +8,7 @@ import { BATCH } from "../../core/graph/batch.js";
 import { createBuilder } from "../../core/graph/builder.js";
 import { Graph } from "../../core/graph/graph.js";
 import { formatShape } from "../../core/graph/shape.js";
+import { typeNameOf } from "../../core/naming.js";
 import { layerState } from "../../layers/layer.js";
 import { finishModel } from "./finish.js";
 import { emitPass } from "./forward.js";
@@ -48,7 +49,8 @@ export { rebuildModel, saveParts } from "./saved.js";
 
 /**
  * Builds the graph of a model. Returns everything the model needs to run its steps (see
- * finishModel()), and `release`. With `parallel` (several resources), its training step is
+ * finishModel()), `layers` (for summary(): { name, type, shapes } of each layer node, in order;
+ * a model built from a saved form has none), and `release`. With `parallel` (several resources), its training step is
  * split into a gradient step and an update step (split.js).
  *
  * A layer object belongs to one model at a time: its variables live in that model's graph.
@@ -131,5 +133,7 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, o
         "losses": emitLosses(graph, ops, losses, targets, passes, sampleWeight),
         "metrics": emitMetrics(graph, ops, metrics, targets, passes)
     };
-    return finishModel(graph, ops, parts, optimizer, { parallel });
+    // For model.summary(): each layer node, in order, with its type and its outputs' shapes.
+    const described = order.map((layer, index) => ({ "name": layer.name, "type": typeNameOf(layerState(layer).original), "shapes": trainingPass.result.shapes[index] }));
+    return { ...finishModel(graph, ops, parts, optimizer, { parallel }), "layers": described };
 }

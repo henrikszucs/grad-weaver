@@ -63,6 +63,10 @@ await resumed.fit(dataset, { "epochs": 5 });</code></pre>
     keeps its weights while the rest trains.
 </p>
 <pre><code class="language-js">await fineTuned.loadWeights(createReadStream("model.gw"), { "strict": false });</code></pre>
+<p>
+    To copy weights between models without a file, or to change them in code, see
+    <a class="link" href="#/docs/models/weights">Reading and setting weights</a>.
+</p>
 
 <h2 class="h6" id="pytorch">PyTorch export</h2>
 <p>

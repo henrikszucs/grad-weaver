@@ -1,25 +1,15 @@
 // Loading from a model file: readModel() rebuilds a saved model with the values of its
 // variables (for model.load() in index.js), and loadWeights() copies the weights of a file into
-// a model that exists (Model.loadWeights()). The file format is in file/.
+// a model that exists (Model.loadWeights()). The file format is in file/. What loadWeights() shares
+// with setWeights() is in weights.js.
 
-import { getDType, isScaledWeight, valuesFrom } from "../core/dtype/index.js";
+import { isScaledWeight } from "../core/dtype/index.js";
 import { formatShape, sameShape } from "../core/graph/shape.js";
-import { requireOptions } from "../core/options.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
 import { checkLoadOptions, rebuildModel, saveParts } from "./build/index.js";
 import { damaged, openModelFile } from "./file/index.js";
 import { dequantizeValues, quantizedNames } from "./quantize.js";
-
-/**
- * A file's values (as file.read() gives them, in the typed array of the entry's `dtype`) as a
- * variable keeps them, in `masterDType`: as they are where the file holds them in that dtype, a
- * native one (the reader gave them a buffer of their own, so nothing else changes them); else
- * converted.
- */
-function keptValues(values, dtype, masterDType) {
-    const { array, packed, kind } = getDType(masterDType);
-    return dtype === masterDType && !packed && kind !== "bool" && values.constructor === array ? values : valuesFrom(values, masterDType);
-}
+import { keptValues, requireWeightShape, strictOf, weightVariables } from "./weights.js";
 
 /**
  * Reads a model file for model.load(): checks it, rebuilds its model with the training options
@@ -121,17 +111,11 @@ function sourceOf(entries, { name, masterDType }) {
  * each code times its channel's scale, rounded once to the dtype it is kept in.
  */
 export async function loadWeights(built, store, source, options) {
-    const { strict = true } = requireOptions(options, ["strict"], "The options of loadWeights()");
-    if (typeof strict !== "boolean") {
-        throw new TypeError("loadWeights(): \"strict\" must be true or false.");
-    }
+    const strict = strictOf(options, "loadWeights()", true);
     const file = await openModelFile(source);
     try {
         const entries = new Map(file.header.variables.map((entry) => [`${entry.role}:${entry.name}`, entry]));
-        const metricVariables = new Set(built.metricVariables);
-        const own = saveParts(built).graph.variables
-            .filter(({ name }) => !metricVariables.has(name))
-            .map(({ name }) => built.graph.getVariable(name));
+        const own = [...weightVariables(built).values()];
         const sources = new Map(own.map((variable) => [variable.name, sourceOf(entries, variable)]).filter(([, keys]) => keys !== null));
         // The file's weights (a checkpoint holds a scaled weight by its master alone), but codes
         // and scales that stand for one of the model's.
@@ -146,9 +130,7 @@ export async function loadWeights(built, store, source, options) {
         const matched = own.filter((variable) => sources.has(variable.name));
         for (const variable of matched) {
             const [{ shape }, scale] = sources.get(variable.name).map((key) => entries.get(key));
-            if (!sameShape(shape, variable.shape)) {
-                throw new RangeError(`loadWeights(): variable "${variable.name}" has shape ${formatShape(shape)} in the file, but ${formatShape(variable.shape)} in this model.`);
-            }
+            requireWeightShape(variable, shape, "loadWeights()", "in the file");
             if (scale !== undefined && !sameShape(scale.shape, [shape.at(-1)])) {
                 throw damaged(`the scale "${scale.name}" has shape ${formatShape(scale.shape)}, not one value per channel of its codes' last axis`);
             }

@@ -53,7 +53,8 @@ function contextOf(graph, ops, streamName, training, addLoss) {
 
 /**
  * Emits the ops of every layer, in order: one pass through the layers, for training or not.
- * Returns the model outputs and the extra loss terms that layers added. The layers are what
+ * Returns the model outputs, the extra loss terms that layers added, and each layer's output
+ * shapes. The layers are what
  * build() (index.js) knows of them:
  * - order:        the layer nodes, each after the nodes that feed it (orderLayers())
  * - placeholders: model input layer -> its graph input
@@ -119,5 +120,5 @@ export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, 
         }
         return produced[index];
     });
-    return { values, extraLosses };
+    return { values, extraLosses, "shapes": order.map((layer) => results.get(layer).map((value) => value.shape)) };
 }

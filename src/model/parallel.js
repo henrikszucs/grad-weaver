@@ -66,8 +66,8 @@ export class Parallel {
         return Math.round(this.report()[index].share * size);
     }
 
-    // The primary's variables changed outside a step (loadWeights()): the others get them before
-    // their next step.
+    // The primary's variables changed outside a step (loadWeights(), setWeights()): the others get
+    // them before their next step.
     weightsChanged() {
         this.#stale = new Set(this.#replicas.slice(1));
     }

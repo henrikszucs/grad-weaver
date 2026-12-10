@@ -3,9 +3,9 @@
 // convolution layers of one, two and three axes, the recurrent layers, Transformers and the
 // attention variants, the README model, also with each optimizer, a model with each regression
 // loss, layers of narrow dtypes and the diagnostics of what of them runs widened or on the host),
-// saving and loading them; the metrics of classes; losses with weights; and how training uses the
-// GPU: loading the next batch while a step runs, steps that follow each other, and removing the
-// resource during fit().
+// saving and loading them; the metrics of classes; losses with weights; weights read and set back;
+// and how training uses the GPU: loading the next batch while a step runs, steps that follow each
+// other, and removing the resource during fit().
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/registry.js";
@@ -17,6 +17,7 @@ import { Tensor } from "../../../src/core/tensor/index.js";
 import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { arrayDataset, classSamples, classTarget, CLASSIFICATION_LOSSES, exportBytes, waveSamples } from "../../helpers/models.js";
+import { weightsSetBack } from "../../helpers/weight-models.js";
 import { weightedTrainingAgrees } from "../../helpers/weighted-models.js";
 
 export const { cases, add } = caseList();
@@ -1263,5 +1264,18 @@ add("a precision plan applied on the GPU: narrow weights and layer outputs, as o
         await model.dispose();
         await gw.backend.removeResource(gpu);
         await gw.backend.removeResource(cpu);
+    }
+});
+
+add("weights read from the GPU and set back, from the host or from the GPU, change no result", async () => {
+    const resource = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        for (const [plan, place] of [[false, null], [true, null], [false, resource]]) {
+            const { equal, moved } = await weightsSetBack({ plan, "resources": [resource] }, place);
+            equal.forEach(([what, before, after]) => check(before.length === after.length && before.every((value, index) => Object.is(value, after[index])), `${what}: ${after}, not ${before}`));
+            moved.forEach(([what, before, between]) => check(before.some((value, index) => value !== between[index]), `${what}: training moves it`));
+        }
+    } finally {
+        await gw.backend.removeResource(resource);
     }
 });

@@ -1,6 +1,6 @@
 # Plan: Training essentials (metrics, weights, regularizers, fit helpers, importing weights, text generation)
 
-**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 and 2 are done (2026-12-10). Next: step 3.
+**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 3 are done (2026-12-10). Next: step 4.
 **Date:** 2026-12-10
 **Related:** the core plan's [Losses and metrics](2026-11-27-core-architecture.md#losses-and-metrics) and its open question 10 (weights per sample); [the optimizers, losses and initializers plan](done/2026-12-08-optimizers-losses-initializers.md), whose "Not in this plan" list and open questions 1 and 4 this takes up; [the distributed training plan](2026-12-10-distributed-training.md), whose steps 14 (the key-value cache in sections) and 15 (microbatches) build on steps 6 and 8 here.
 
@@ -122,6 +122,13 @@ summary(): Summary;
 - Both go through the call queue, so they also work from a callback of `fit()`.
 - `summary()` is made from the graph: nodes carry their layer's name (`scope`), also in a file, so it works for loaded models. `type` (`"dense"`) is known only for a model built in code, and null for a loaded one. Shared variables count once.
 
+**As built (2026-12-10):**
+
+- **Set back, weights change no result**, bit for bit, when they are read with `weights: "master"`: on one resource, on two, in sections, on another instance and on the GPU backends (`tests/unit/model/weights.test.js`, and a case in both GPU `training.js` files). Early stopping (step 5) should therefore keep the masters.
+- **The declared values** of a narrow float also predict the same when set back, but its master is then the rounded value. Those of a scaled weight predict the same only to rounding: the scale found again from them can differ in its last bit.
+- **`setWeights()` sets all or nothing:** names, tensors and shapes are checked before the first weight changes.
+- **`summary()` of a model built in code** takes its layers from the build, not the graph, so that it also lists layers that calculate nothing (a Dropout with the rate 0). A loaded model's summary is otherwise the same, without the types. The batch dimension is the text `"batch"`, as in messages and files.
+
 ### 4. Regularizers
 
 A new namespace, `gw.regularizers`: the base class `Regularizer` (`call(weight, ops)` returns a scalar), `L1`, `L2` and `L1L2`, with Keras's formulas (`l1 · Σ|w|`, `l2 · Σw²`) and defaults (0.01 for `L1` and `L2`, 0 for both of `L1L2`).
@@ -242,7 +249,7 @@ Each step lands on its own, with its tests, declarations, `docs/architecture/api
 |---|---|---|---|---|
 | 1 | **Metrics** (done) | M | | Each agrees with Keras's, or with a float64 loop where definitions differ, and gives the same on one and on three resources |
 | 2 | **Class and sample weights** (done) | M | | With `"weights"`, a weight of 2 trains as the same sample twice, and values agree with PyTorch's; with `"samples"`, with Keras's; weights of 1 agree with the unweighted loss; replicas and sections agree with one resource as they do today |
-| 3 | **`getWeights()`, `setWeights()`, `summary()`** | S | | Weights read and set back change no result, on every backend, for master and scaled weights and in sections |
+| 3 | **`getWeights()`, `setWeights()`, `summary()`** (done) | S | | Weights read and set back change no result, on every backend, for master and scaled weights and in sections |
 | 4 | **Regularizers** | S | | Gradients agree with Keras's; a model without them has the graph hash it had |
 | 5 | **Early stopping, `reduceOnPlateau`** | S | 3 | The restored weights are the best epoch's, bit for bit; a resumed checkpoint keeps the reduced rate |
 | 6 | **Gradient accumulation** | M | | n batches agree with one n times as large within rounding; a checkpoint inside a group resumes bit for bit |
