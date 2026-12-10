@@ -12,7 +12,7 @@ import { layerState } from "../../layers/layer.js";
 import { finishModel } from "./finish.js";
 import { emitPass } from "./forward.js";
 import { checkLayers, orderLayers, randomStreamNames, requireUnowned } from "./layers.js";
-import { emitLosses, emitMetrics, targetFormats } from "./losses-metrics.js";
+import { emitLosses, emitMetrics, SAMPLE_WEIGHT, targetFormats } from "./losses-metrics.js";
 import { checkOptions } from "./options.js";
 import { assignsOf, withMasterReads } from "./scope.js";
 
@@ -31,12 +31,14 @@ export { rebuildModel, saveParts } from "./saved.js";
 //   targets; the losses of each pass; the metrics' accumulators, updates and results. `parts`
 //   says which node is what:
 //   { inputNames, targetNames,
+//     sampleWeight:    the graph input of the samples' weights, or null without `sampleWeights`
 //     outputs:         { training, inference, master }: the model outputs of each pass
 //                      (master: null without master weights)
 //     extraLosses:     what layers added with context.addLoss(), in the training pass
 //     trainingAssigns: the "assign" nodes that layers emitted in the training pass
 //     lossWeights:     one number per loss
-//     losses:          [{ name, training, inference, master }]: each loss per sample, per pass
+//     losses:          [{ name, training, inference, master, weight }]: each loss per sample, per
+//                      pass, and what the samples weigh in its mean (null: each alike)
 //     metrics:         { names, variables, updates: { training, inference, master }, results } }
 //   build() below makes them for a new model, rebuildModel() (saved.js) for a loaded one.
 // - What follows from those and an optimizer: the loss sums that steps fetch, the objective,
@@ -75,7 +77,7 @@ export function buildModel(options, { parallel = false } = {}) {
 // Makes the parts of a new model (see above) from the checked options of model.create(), and
 // finishes its graph (with its training step split for several resources: `parallel`). The layers
 // it builds are added to `taken`.
-function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, taken, parallel) {
+function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, optimizer }, taken, parallel) {
     const graph = new Graph();
     const ops = createBuilder(graph);
 
@@ -115,16 +117,18 @@ function build({ inputs, outputs, losses, metrics, lossWeights, optimizer }, tak
     // that its loss asks for (by default the output's own shape and dtype).
     const targetNames = outputs.map((_, index) => `target:${index}`);
     const targets = targetFormats(trainingPass.result.values, losses, metrics).map((format, index) => ops.input(targetNames[index], format.shape, format.dtype));
+    const sampleWeight = sampleWeights ? ops.input(SAMPLE_WEIGHT, [BATCH], "float32") : null;
 
     const passes = { "training": trainingPass.result.values, "inference": inferencePass.values, "master": masterPass?.values ?? null };
     const parts = {
         inputNames,
         targetNames,
+        "sampleWeight": sampleWeights ? SAMPLE_WEIGHT : null,
         "outputs": passes,
         "extraLosses": trainingPass.result.extraLosses,
         "trainingAssigns": trainingPass.assigns,
         lossWeights,
-        "losses": emitLosses(graph, ops, losses, targets, passes),
+        "losses": emitLosses(graph, ops, losses, targets, passes, sampleWeight),
         "metrics": emitMetrics(graph, ops, metrics, targets, passes)
     };
     return finishModel(graph, ops, parts, optimizer, { parallel });

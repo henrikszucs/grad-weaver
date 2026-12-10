@@ -243,7 +243,8 @@ src/
     losses/                index.js (gw.losses), loss.js (Loss, and what the built-in ones share), regression.js,
                            cross-entropy.js (with KLDivergence), focal.js, hinge.js, segmentation.js (Dice,
                            Tversky), classes.js (the axis of classes; class numbers as targets, the class
-                           named, ignoreClass)
+                           named, ignoreClass), weights.js (the bases of the losses with classWeights or
+                           positiveWeight)
     compiler/              index.js: gw.compiler (registerRewrite; the compiler itself is core/compiler/)
     precision/             gw.precision: index.js (planOf, apply), tensors.js (a saved model's weights and layer
                            outputs), plan.js (checking plans), edit.js (applying one to the saved graph),

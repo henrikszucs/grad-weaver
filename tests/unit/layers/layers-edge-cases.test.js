@@ -158,8 +158,8 @@ test("a built-in class refuses an option it does not have, and a class of the us
     refused(() => new optimizers.AdamW({ "decay": 0.1 }), /gw\.optimizers\.AdamW has no option "decay"\. Its options: beta1, beta2, epsilon, amsgrad, learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay\./);
     refused(() => new optimizers.schedules.CosineDecay({ "initialLearningRate": 0.1, "decaySteps": 10, "warmup": 2 }), /gw\.optimizers\.schedules\.CosineDecay has no option "warmup"\. Its options: initialLearningRate, decaySteps, alpha, warmupTarget, warmupSteps\./);
     refused(() => optimizerFromSettings({ "type": "adam", "learningRate": 0.1, "momentum": 0.9 }), /gw\.optimizers\.Adam has no option "momentum"/);
-    refused(() => new losses.MeanSquaredError({ "reduction": "sum" }), /gw\.losses\.MeanSquaredError has no option "reduction"\. Its options: name\./);
-    refused(() => new losses.SparseSoftmaxCrossEntropy({ "ignoreClas": 0 }), /gw\.losses\.SparseSoftmaxCrossEntropy has no option "ignoreClas"\. Its options: ignoreClass, labelSmoothing, name\./);
+    refused(() => new losses.MeanSquaredError({ "reduction": "sum" }), /gw\.losses\.MeanSquaredError has no option "reduction"\. Its options: name, divideBy\./);
+    refused(() => new losses.SparseSoftmaxCrossEntropy({ "ignoreClas": 0 }), /gw\.losses\.SparseSoftmaxCrossEntropy has no option "ignoreClas"\. Its options: labelSmoothing, ignoreClass, classWeights, name, divideBy\./);
     refused(() => new metrics.PSNR({ "max": 255 }), /gw\.metrics\.PSNR has no option "max"\. Its options: maxValue, name, output\./);
     refused(() => new metrics.BinaryAccuracy({ "treshold": 0.5 }), /gw\.metrics\.BinaryAccuracy has no option "treshold"/);
     refused(() => new initializers.RandomUniform({ "minimum": 0 }), /gw\.initializers\.RandomUniform has no option "minimum"\. Its options: min, max, seed\./);

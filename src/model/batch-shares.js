@@ -12,8 +12,8 @@ function rows(tensor, start, size) {
 }
 
 /**
- * Splits a batch ({ size, x, y }) into shares of `sizes` samples along the batch dimension:
- * [{ index, size, x, y }]; a share of no samples is left out. The tensors are new, for the caller
+ * Splits a batch ({ size, x, y, weights }) into shares of `sizes` samples along the batch dimension:
+ * [{ index, size, x, y, weights }]; a share of no samples is left out. The tensors are new, for the caller
  * to free.
  */
 export function splitBatch(batch, sizes) {
@@ -21,7 +21,8 @@ export function splitBatch(batch, sizes) {
     let start = 0;
     sizes.forEach((size, index) => {
         if (size > 0) {
-            shares.push({ index, size, "x": batch.x.map((tensor) => rows(tensor, start, size)), "y": batch.y.map((tensor) => rows(tensor, start, size)) });
+            const [x, y, weights] = [batch.x, batch.y, batch.weights].map((tensors) => tensors.map((tensor) => rows(tensor, start, size)));
+            shares.push({ index, size, x, y, weights });
         }
         start += size;
     });

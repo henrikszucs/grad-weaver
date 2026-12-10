@@ -15,18 +15,37 @@ export const EPSILON = 1e-7;
 
 export class Loss {
     static className = "Loss";
-    static options = ["name"];
+    static options = ["name", "divideBy"];
 
+    /**
+     * @param options
+     * - name:     default: generated from the class name and a counter
+     * - divideBy: what the mean over a batch divides the weighted losses by, where samples or
+     *             classes have weights. "weights" (the default): the sum of the weights, as
+     *             PyTorch. "samples": the number of samples, as Keras.
+     */
     constructor(options = {}) {
         requireClassOptions(options, new.target, "Loss options", "losses");
         requireName(options.name, "A loss's");
         this.name = options.name ?? nextName(typeNameOf(this));
+        const { divideBy = "weights" } = options;
+        if (divideBy !== "weights" && divideBy !== "samples") {
+            throw new TypeError(`Loss "${this.name}": "divideBy" must be "weights" or "samples".`);
+        }
+        this.divideBy = divideBy;
     }
 
     // Custom losses: return one value per sample (shape [batch]). `yPred` is the model output,
     // with the batch dimension, and `yTrue` its targets, as targetOf() describes them.
     call(yTrue, yPred, ops) {
         throw new Error(`Loss "${this.name}" does not implement call(yTrue, yPred, ops).`);
+    }
+
+    // For a loss whose call() multiplies by weights of its own (of classes, say): what each sample
+    // weighs, [batch], from the targets; null (the default) where every sample weighs 1. With
+    // `divideBy` "weights", the loss of a batch is the sum of call()'s values over that of these.
+    weightOf(yTrue, ops) {
+        return null;
     }
 
     // The targets this loss compares an output with: { shape, dtype }, the shape with the batch

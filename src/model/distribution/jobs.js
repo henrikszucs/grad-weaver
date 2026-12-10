@@ -9,9 +9,9 @@ import { batchesOf } from "../batches.js";
  * stopped before all its steps had started. `width` is how many batches may be on their way; the
  * other options are runPass()'s.
  */
-export async function runJobs(iterator, { width, lossCount, place, start, metrics, stopped }) {
+export async function runJobs(iterator, { width, sumCount, means, place, start, metrics, stopped }) {
     const batches = batchesOf(iterator, true, place);
-    const sums = new Array(lossCount).fill(0);
+    const sums = new Array(sumCount).fill(0);
     let samples = 0;
     const running = new Set();
     let failure = null;
@@ -46,7 +46,7 @@ export async function runJobs(iterator, { width, lossCount, place, start, metric
         if (samples === 0) {
             throw new Error("The dataset produced no batches. Add data definitions with dataset.add(), and check \"dropRemainder\".");
         }
-        return { "losses": sums.map((sum) => sum / samples), "metrics": await metrics() };
+        return { "losses": means(sums, samples), "metrics": await metrics() };
     } finally {
         await Promise.all(running);
         await batches.close();

@@ -71,6 +71,12 @@ export namespace model {
         inputs: layers.Layer[];
         outputs: layers.Source[];
         /**
+         * true: the losses multiply each sample's by the `weight` that the dataset's loader returns
+         * beside `x` and `y` (1 where it returns none), and divide by what each loss's `divideBy`
+         * says. A saved model keeps this, also with new losses. Default: false.
+         */
+        sampleWeights?: boolean;
+        /**
          * Resource ids; the first is the primary. Default: a "js" resource, added if needed.
          * Several resources share the work (data parallelism): each batch is split into shares,
          * as equal as can be, and each resource computes its share's gradients; they are
@@ -174,6 +180,7 @@ export namespace model {
         distribution?: DistributionMode | ReplicasOptions | SectionsOptions;
     }
 
+    /** A loss is the mean over the epoch's samples: where they or their classes have weights, as the loss's `divideBy` says. */
     export interface Logs {
         losses: { train: number[]; val: number[] };
         metrics: { train: number[]; val: number[] };

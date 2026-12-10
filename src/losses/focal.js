@@ -6,9 +6,10 @@
 // (SoftmaxFocalCrossEntropy) or as its number (SparseSoftmaxFocalCrossEntropy). Each takes
 // scores, with no activation, as the cross-entropies do.
 
-import { classNumbersOf, ignoreClassOf, ofNamedClass, requireClassAxis, withoutIgnored } from "./classes.js";
+import { ofNamedClass, requireClassAxis, withoutIgnored } from "./classes.js";
 import { labelSmoothingOf, sigmoidCrossEntropy, smoothed } from "./cross-entropy.js";
-import { inFloats, Loss, perSample, requireFraction, requireNonNegative } from "./loss.js";
+import { inFloats, requireFraction, requireNonNegative } from "./loss.js";
+import { ClassNumberLoss, OneHotLoss, YesNoLoss } from "./weights.js";
 
 // The options every focal loss has: gamma, of 0 or more (at 0 no term shrinks), and alpha, from 0
 // to 1.
@@ -37,13 +38,13 @@ const focus = (logProbabilities, gamma, ops) => power(ops.neg(ops.expm1(logProba
  * no. With class balancing, a yes counts alpha and a no 1 - alpha besides. Several values per
  * sample give their mean.
  */
-export class BinaryFocalCrossEntropy extends Loss {
+export class BinaryFocalCrossEntropy extends YesNoLoss {
     static typeName = "binaryFocalCrossEntropy";
     static className = "BinaryFocalCrossEntropy";
     static options = ["gamma", "alpha", "applyClassBalancing", "labelSmoothing"];
 
     /**
-     * @param options the loss options, and
+     * @param options those of YesNoLoss (weights.js), and
      * - gamma: how much a sure answer's term shrinks, a number of 0 or more. Default 2.
      * - alpha: the weight of a yes with class balancing, from 0 to 1 (a no's is 1 - alpha).
      *          Default 0.25.
@@ -69,10 +70,10 @@ export class BinaryFocalCrossEntropy extends Loss {
         const wrong = ops.add(ops.mul(targets, ops.sigmoid(ops.neg(scores))), ops.mul(no, ops.sigmoid(scores)));
         const losses = ops.mul(power(wrong, this.gamma, ops), sigmoidCrossEntropy(scores, targets, ops));
         if (!this.applyClassBalancing) {
-            return perSample(losses, ops);
+            return this.weighted(losses, yTrue, ops);
         }
         const weights = ops.add(ops.mul(targets, this.alpha), ops.mul(no, 1 - this.alpha));
-        return perSample(ops.mul(weights, losses), ops);
+        return this.weighted(ops.mul(weights, losses), yTrue, ops);
     }
 }
 
@@ -82,13 +83,13 @@ export class BinaryFocalCrossEntropy extends Loss {
  * targets of probabilities the sum of each class's such term times its target. An output with
  * more axes than [batch, classes] gives the mean over its positions.
  */
-export class SoftmaxFocalCrossEntropy extends Loss {
+export class SoftmaxFocalCrossEntropy extends OneHotLoss {
     static typeName = "softmaxFocalCrossEntropy";
     static className = "SoftmaxFocalCrossEntropy";
     static options = ["gamma", "alpha", "labelSmoothing"];
 
     /**
-     * @param options the loss options, and
+     * @param options those of OneHotLoss (weights.js), and
      * - gamma: how much a sure answer's term shrinks, a number of 0 or more. Default 2.
      * - alpha: the weight of every term, from 0 to 1. Default 0.25.
      * - labelSmoothing: from 0 to 1, as SoftmaxCrossEntropy's. Default 0.
@@ -104,7 +105,7 @@ export class SoftmaxFocalCrossEntropy extends Loss {
         const targets = smoothed(yTrue, this.labelSmoothing, yPred.shape.at(-1), ops);
         const logProbabilities = ops.logSoftmax(yPred, -1);
         const terms = ops.mul(focus(logProbabilities, this.gamma, ops), ops.mul(targets, logProbabilities));
-        return perSample(ops.mul(ops.reduceSum(terms, [-1]), -this.alpha), ops);
+        return this.weighted(ops.mul(ops.reduceSum(terms, [-1]), -this.alpha), yTrue, ops);
     }
 }
 
@@ -114,25 +115,19 @@ export class SoftmaxFocalCrossEntropy extends Loss {
  * outside 0 to classes - 1 counts as a loss of 0, and so do the positions of `ignoreClass`. The
  * loss of one-hot targets of the same classes is SoftmaxFocalCrossEntropy's, bit for bit.
  */
-export class SparseSoftmaxFocalCrossEntropy extends Loss {
+export class SparseSoftmaxFocalCrossEntropy extends ClassNumberLoss {
     static typeName = "sparseSoftmaxFocalCrossEntropy";
     static className = "SparseSoftmaxFocalCrossEntropy";
-    static options = ["gamma", "alpha", "ignoreClass"];
+    static options = ["gamma", "alpha"];
 
     /**
-     * @param options the loss options, and
+     * @param options those of ClassNumberLoss (weights.js), and
      * - gamma: how much a sure answer's term shrinks, a number of 0 or more. Default 2.
      * - alpha: the weight of every term, from 0 to 1. Default 0.25.
-     * - ignoreClass: a class number whose positions do not count (padding). Default: none.
      */
     constructor(options = {}) {
         super(options);
         focusOf(this, options);
-        this.ignoreClass = ignoreClassOf(options, `Loss "${this.name}"`);
-    }
-
-    targetOf(output) {
-        return classNumbersOf(output, `Loss "${this.name}"`);
     }
 
     call(yTrue, yPred, ops) {
@@ -140,6 +135,6 @@ export class SparseSoftmaxFocalCrossEntropy extends Loss {
         // so that p is 1 and the term 0.
         const named = ofNamedClass(ops, yTrue, ops.logSoftmax(yPred, -1));
         const losses = ops.mul(ops.mul(focus(named, this.gamma, ops), named), -this.alpha);
-        return perSample(withoutIgnored(ops, losses, yTrue, this.ignoreClass), ops);
+        return this.weighted(withoutIgnored(ops, losses, yTrue, this.ignoreClass), yTrue, ops);
     }
 }

@@ -4,8 +4,9 @@
 // divergence, the cross-entropy less the targets' own entropy. Each takes scores, with no
 // activation, so that it cannot overflow or take the log of 0.
 
-import { classNumbersOf, ignoreClassOf, ofNamedClass, requireClassAxis, withoutIgnored } from "./classes.js";
+import { ofNamedClass, requireClassAxis, withoutIgnored } from "./classes.js";
 import { inFloats, Loss, perSample, requireFraction } from "./loss.js";
+import { ClassNumberLoss, OneHotLoss, YesNoLoss } from "./weights.js";
 
 // The labelSmoothing option: from 0 to 1, default 0.
 export const labelSmoothingOf = (loss, options) => requireFraction(loss, "labelSmoothing", options.labelSmoothing ?? 0);
@@ -31,13 +32,13 @@ export function sigmoidCrossEntropy(scores, targets, ops) {
  * or take the log of 0. An output with more axes than [batch, classes] (a class per pixel, say)
  * gives the mean over its positions.
  */
-export class SoftmaxCrossEntropy extends Loss {
+export class SoftmaxCrossEntropy extends OneHotLoss {
     static typeName = "softmaxCrossEntropy";
     static className = "SoftmaxCrossEntropy";
     static options = ["labelSmoothing"];
 
     /**
-     * @param options the loss options, and
+     * @param options those of OneHotLoss (weights.js), and
      * - labelSmoothing: from 0 to 1, the share of the true class's probability given to all
      *                   classes alike, as Keras's: targets y become y (1 - α) + α / classes.
      *                   Default 0.
@@ -50,7 +51,7 @@ export class SoftmaxCrossEntropy extends Loss {
     call(yTrue, yPred, ops) {
         requireClassAxis(yPred, `Loss "${this.name}"`);
         const targets = smoothed(yTrue, this.labelSmoothing, yPred.shape.at(-1), ops);
-        return perSample(ops.neg(ops.reduceSum(ops.mul(targets, ops.logSoftmax(yPred, -1)), [-1])), ops);
+        return this.weighted(ops.neg(ops.reduceSum(ops.mul(targets, ops.logSoftmax(yPred, -1)), [-1])), yTrue, ops);
     }
 }
 
@@ -61,27 +62,21 @@ export class SoftmaxCrossEntropy extends Loss {
  * vocabulary). A class number outside 0 to classes - 1 names no class, as targets of all 0s: a
  * loss of 0, or with label smoothing only the smoothing's share. With `ignoreClass`, the
  * positions of that class count as 0: padding, say. The mean of a sample is over all its
- * positions, those included. Without label smoothing, the loss of one-hot targets of the same
- * classes is SoftmaxCrossEntropy's, bit for bit.
+ * positions, those included; with `classWeights`, both kinds of position weigh 0. Without label
+ * smoothing, the loss of one-hot targets of the same classes is SoftmaxCrossEntropy's, bit for bit.
  */
-export class SparseSoftmaxCrossEntropy extends Loss {
+export class SparseSoftmaxCrossEntropy extends ClassNumberLoss {
     static typeName = "sparseSoftmaxCrossEntropy";
     static className = "SparseSoftmaxCrossEntropy";
-    static options = ["ignoreClass", "labelSmoothing"];
+    static options = ["labelSmoothing"];
 
     /**
-     * @param options the loss options, and
-     * - ignoreClass: a class number whose positions do not count (padding). Default: none.
+     * @param options those of ClassNumberLoss (weights.js), and
      * - labelSmoothing: from 0 to 1, as SoftmaxCrossEntropy's. Default 0.
      */
     constructor(options = {}) {
         super(options);
-        this.ignoreClass = ignoreClassOf(options, `Loss "${this.name}"`);
         this.labelSmoothing = labelSmoothingOf(this, options);
-    }
-
-    targetOf(output) {
-        return classNumbersOf(output, `Loss "${this.name}"`);
     }
 
     call(yTrue, yPred, ops) {
@@ -94,7 +89,7 @@ export class SparseSoftmaxCrossEntropy extends Loss {
         const likelihood = labelSmoothing === 0
             ? named
             : ops.add(ops.mul(named, 1 - labelSmoothing), ops.mul(ops.reduceMean(logProbabilities, [-1]), labelSmoothing));
-        return perSample(withoutIgnored(ops, ops.neg(likelihood), yTrue, this.ignoreClass), ops);
+        return this.weighted(withoutIgnored(ops, ops.neg(likelihood), yTrue, this.ignoreClass), yTrue, ops);
     }
 }
 
@@ -105,13 +100,13 @@ export class SparseSoftmaxCrossEntropy extends Loss {
  * which is -(y log p + (1 - y) log(1 - p)) for p = sigmoid(s), written so that no exp() can
  * overflow whatever the score. Several values per sample (independent answers) give their mean.
  */
-export class BinaryCrossEntropy extends Loss {
+export class BinaryCrossEntropy extends YesNoLoss {
     static typeName = "binaryCrossEntropy";
     static className = "BinaryCrossEntropy";
     static options = ["labelSmoothing"];
 
     /**
-     * @param options the loss options, and
+     * @param options those of YesNoLoss (weights.js), and
      * - labelSmoothing: from 0 to 1, as Keras's: targets y become y (1 - α) + α / 2. Default 0.
      */
     constructor(options = {}) {
@@ -120,7 +115,7 @@ export class BinaryCrossEntropy extends Loss {
     }
 
     call(yTrue, yPred, ops) {
-        return perSample(sigmoidCrossEntropy(inFloats(yPred, ops), smoothed(yTrue, this.labelSmoothing, 2, ops), ops), ops);
+        return this.weighted(sigmoidCrossEntropy(inFloats(yPred, ops), smoothed(yTrue, this.labelSmoothing, 2, ops), ops), yTrue, ops);
     }
 }
 

@@ -1,4 +1,4 @@
-// The samples a Dataset loads, { x: [Tensor], y: [Tensor], pins, cached }: checking what the
+// The samples a Dataset loads, { x: [Tensor], y: [Tensor], weight, pins, cached }: checking what the
 // loader returned, and its lifetime (what the cache keeps is cache.js's).
 
 import { Tensor } from "../core/tensor/index.js";
@@ -12,8 +12,16 @@ function tensorList(value, part, definition) {
     return list;
 }
 
+// A sample's weight: a number of 0 or more, or null where the loader gave none.
+function weightOf({ weight = null }, definition) {
+    if (weight !== null && !(typeof weight === "number" && weight >= 0 && Number.isFinite(Math.fround(weight)))) {
+        throw new TypeError(`The loader must return a number of 0 or more as a sample's "weight", but it is ${String(weight)} (definition: ${describe(definition)}).`);
+    }
+    return weight;
+}
+
 /**
- * The sample of what a loader returned for a definition: { x, y, pins: 1, cached: false }. The
+ * The sample of what a loader returned for a definition: { x, y, weight, pins: 1, cached: false }. The
  * dataset owns what the loader returned, also when it cannot use it: its tensors are then freed.
  */
 export function sampleOf(raw, definition) {
@@ -21,7 +29,7 @@ export function sampleOf(raw, definition) {
         throw new TypeError(`The loader must return { x, y }, but returned ${String(raw)} (definition: ${describe(definition)}).`);
     }
     try {
-        return { "x": tensorList(raw.x, "x", definition), "y": tensorList(raw.y, "y", definition), "pins": 1, "cached": false };
+        return { "x": tensorList(raw.x, "x", definition), "y": tensorList(raw.y, "y", definition), "weight": weightOf(raw, definition), "pins": 1, "cached": false };
     } catch (error) {
         [raw.x, raw.y].flat().forEach((item) => {
             if (item instanceof Tensor) {

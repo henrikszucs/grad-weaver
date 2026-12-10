@@ -34,7 +34,7 @@ export class Single {
      */
     step(name, batch, stores, { step, learningRate }) {
         const [replica] = this.#replicas;
-        const feeds = batchFeeds(batch, this.#built.inputNames, this.#built.targetNames);
+        const feeds = batchFeeds(batch, this.#built);
         const rate = learningRate === null ? null : new Tensor([learningRate], [], { "dtype": "float64" });
         if (rate !== null) {
             feeds[LEARNING_RATE] = rate;

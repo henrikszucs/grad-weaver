@@ -1,6 +1,6 @@
 # Plan: Training essentials (metrics, weights, regularizers, fit helpers, importing weights, text generation)
 
-**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Step 1 is done (2026-12-10). Next: step 2.
+**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 and 2 are done (2026-12-10). Next: step 3.
 **Date:** 2026-12-10
 **Related:** the core plan's [Losses and metrics](2026-11-27-core-architecture.md#losses-and-metrics) and its open question 10 (weights per sample); [the optimizers, losses and initializers plan](done/2026-12-08-optimizers-losses-initializers.md), whose "Not in this plan" list and open questions 1 and 4 this takes up; [the distributed training plan](2026-12-10-distributed-training.md), whose steps 14 (the key-value cache in sections) and 15 (microbatches) build on steps 6 and 8 here.
 
@@ -92,7 +92,18 @@ new gw.losses.SparseSoftmaxCrossEntropy({ "classWeights": [1, 5, 2], "divideBy":
 - Without weights the two are the same, and the graph is today's.
 - With `"weights"`, a loss gives two values per sample: its weighted sum and its weight. An output with several positions per sample counts every position of the batch alike, as PyTorch does. The losses that `fit()` and `evaluate()` report are divided the same way, over the whole pass.
 - A batch whose weights are all 0 has a loss of 0 and no gradient, where PyTorch gives NaN.
-- **Several resources:** a share's own sum of weights is the wrong divisor, and with several outputs each loss has its own. So a small step first adds up the weights of the whole batch on the primary (it needs only targets and sample weights), and every share is given these divisors. The shares' gradients are then added up instead of averaged. Only weighted models run this step.
+- **Several resources:** a share's own sum of weights is the wrong divisor, and with several outputs each loss has its own. So a small step first calculates the mean weight of the whole batch on the primary (it needs only targets and sample weights), and every share divides its mean loss by it. The shares' gradients are then averaged by their sizes, as ever. (The plan was to divide by the sum and add the gradients up; with the mean, the averaging stays as it is.) Only weighted models run this step.
+
+**Done (2026-12-10):**
+
+- **Values and gradients** agree with PyTorch's for `"weights"` and with Keras's for `"samples"`, within 1e-5 (`tests/reference/pytorch-loss-weights.test.js`, `keras-loss-weights.test.js`).
+- **Training:** a weight of 2 trains as the same sample twice, within rounding. Weights of 1 train bit for bit as none (`tests/unit/training/loss-weights.test.js`).
+- **Several resources** agree with one within 2e-5, also where a share's weights are all 0; sections agree bit for bit (`tests/unit/model/weighted-resources.test.js`). Another instance's resource can hold a share or be the primary.
+- **Models without weights** are unchanged: graphs, logs and checkpoints of every loss were compared before and after, on one resource, on two and in sections.
+- **On a GPU**, class weights are calculated there. A step reads one more number per loss with class weights, together with the losses.
+- **`positiveWeight`** follows the same default as the rest. PyTorch's own `pos_weight` divides by the number of values, so its equal here is `divideBy: "samples"`.
+- **Label smoothing** comes first and the weight of the true class after it, as in Keras. PyTorch weighs each class's smoothed term instead.
+- **`weightOf(yTrue, ops)`** gives a loss of one's own the same choice of divisor.
 
 ### 3. Access to a model
 
@@ -230,7 +241,7 @@ Each step lands on its own, with its tests, declarations, `docs/architecture/api
 | | Step | Size | Needs | Done when |
 |---|---|---|---|---|
 | 1 | **Metrics** (done) | M | | Each agrees with Keras's, or with a float64 loop where definitions differ, and gives the same on one and on three resources |
-| 2 | **Class and sample weights** | M | | With `"weights"`, a weight of 2 trains as the same sample twice, and values agree with PyTorch's; with `"samples"`, with Keras's; weights of 1 agree with the unweighted loss; replicas and sections agree with one resource as they do today |
+| 2 | **Class and sample weights** (done) | M | | With `"weights"`, a weight of 2 trains as the same sample twice, and values agree with PyTorch's; with `"samples"`, with Keras's; weights of 1 agree with the unweighted loss; replicas and sections agree with one resource as they do today |
 | 3 | **`getWeights()`, `setWeights()`, `summary()`** | S | | Weights read and set back change no result, on every backend, for master and scaled weights and in sections |
 | 4 | **Regularizers** | S | | Gradients agree with Keras's; a model without them has the graph hash it had |
 | 5 | **Early stopping, `reduceOnPlateau`** | S | 3 | The restored weights are the best epoch's, bit for bit; a resumed checkpoint keeps the reduced rate |
@@ -241,7 +252,7 @@ Each step lands on its own, with its tests, declarations, `docs/architecture/api
 
 **Order.** Steps 1 to 5 are small or medium, and each helps most users, so they come first. Step 7 opens the library to existing models, and is a good point for the first release (`0.1.0`). Step 8 is the largest and touches the model build, saving and precision plans; nothing else waits for it.
 
-**Step 9:** a tutorial on unbalanced data (`classWeights`, `F1`, `AUC`, early stopping); a tutorial that loads PyTorch weights and fine-tunes them; `examples/nlp/shakespeare/` writing with `generate()`; a website page for regularizers (the metrics have theirs); the README's features; the core plan's open question 10 answered; this plan moved to `done/`.
+**Step 9:** a tutorial on unbalanced data (`classWeights`, `F1`, `AUC`, early stopping); a tutorial that loads PyTorch weights and fine-tunes them; `examples/nlp/shakespeare/` writing with `generate()`; a website page for regularizers (the metrics have theirs); the README's features; this plan moved to `done/`.
 
 ## Where the code goes
 
@@ -293,4 +304,4 @@ Confirmed by the owner on 2026-12-10 (2 and 4 as the owner changed them):
 
 1. **Sharded files** (`model-00001-of-00003.safetensors`): should `loadWeights()` take a list of sources that count as one? Until then, one call per file with `strict: false` works, without the check for missing weights.
 2. **Padding in generation:** prompts of different lengths in one batch need a position per sample and a mask. Is one length enough at first?
-3. **`ignoreClass` still counts padding in a sample's mean** (the second half of the core plan's open question 10). With `divideBy: "weights"`, an ignored position could simply weigh 0, but that would change the reported losses of existing models. Should it be an option of the loss?
+3. **`ignoreClass` still counts padding in a sample's mean** (the second half of the core plan's open question 10). With `classWeights`, ignored positions weigh 0 since step 2, so weights of 1 for every class give the mean over the counted positions. Without them the mean is as before, so that existing models report the same losses. Is that enough, or should it be an option of its own?

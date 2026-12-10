@@ -87,7 +87,7 @@ export class Sections {
 
     // As Single's step().
     async step(name, batch, stores, { step, learningRate }) {
-        const feeds = batchFeeds(batch, this.#built.inputNames, this.#built.targetNames);
+        const feeds = batchFeeds(batch, this.#built);
         const rate = learningRate === null ? null : new Tensor([learningRate], [], { "dtype": "float64" });
         try {
             return valuesOf(await this.#run(name, rate === null ? feeds : { ...feeds, [LEARNING_RATE]: rate }, stores, batch.size, step));

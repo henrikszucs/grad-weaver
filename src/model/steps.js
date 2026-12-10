@@ -16,7 +16,7 @@ export function startStep(name, batch, { built, sharing, stores, counters, train
     try {
         // Data that does not fit fails here, as the step starts, not later when it runs: on a
         // device, a pass starts the next step without waiting for this one, and must not.
-        checkFeeds(built.graph, batchFeeds(batch, built.inputNames, built.targetNames));
+        checkFeeds(built.graph, batchFeeds(batch, built));
         const learningRate = training ? built.optimizer.learningRateAt(counters.step) : null;
         running = sharing.step(name, batch, stores, { "step": counters.step, learningRate });
     } catch (error) {

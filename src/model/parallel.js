@@ -7,14 +7,16 @@
 // variables that changed. Only the primary updates weights, so all resources hold the same ones,
 // although their arithmetic differs. Evaluations split their batches the same way; each resource
 // counts its share's metrics in accumulators of its own, which are added up on the primary. The
-// losses of a step are sums over its samples, so the shares' add up.
+// losses of a step are sums over its samples, so the shares' add up. Where samples or classes have
+// weights, the primary first calculates what the whole batch's mean losses are divided by, and each
+// share divides by it.
 
 import { Tensor, VALUES } from "../core/tensor/index.js";
 import { splitBatch, weightedMean } from "./batch-shares.js";
 import { LEARNING_RATE } from "./build/index.js";
 import { runStage } from "./distribution/sections/stage.js";
 import { FixedShares } from "./distribution/shares.js";
-import { batchFeeds } from "./feeds.js";
+import { batchFeeds, targetFeeds } from "./feeds.js";
 import { runTogether } from "./together.js";
 import { copiesOf, giveTo, groupsOf } from "./values.js";
 
@@ -104,9 +106,10 @@ export class Parallel {
         // With the primary alone, its gradients stay where the update takes them.
         const only = learningRate !== null && shares.length === 1 && shares[0].index === 0;
         const count = name === "gradients" ? this.#built.split.losses : null;
+        let divisors = {};
         const run = async (share) => {
             const start = performance.now();
-            const feeds = batchFeeds(share, this.#built.inputNames, this.#built.targetNames);
+            const feeds = { ...batchFeeds(share, this.#built), ...divisors };
             // Each share draws random numbers of its own (Dropout).
             const randomStep = learningRate === null ? 0 : step * this.#replicas.length + share.index;
             const on = (index) => {
@@ -128,6 +131,9 @@ export class Parallel {
         };
         try {
             await this.refresh(shares.map((share) => this.#replicas[share.index]));
+            if (name === "gradients") {
+                divisors = await this.#divisors(batch);
+            }
             if (alone) {
                 for (const share of shares) {
                     await run(share);
@@ -143,8 +149,21 @@ export class Parallel {
             return sums;
         } finally {
             results.forEach((fetched) => fetched?.forEach(({ host, kept }) => [host, kept].forEach((value) => value?.dispose())));
-            shares.forEach((share) => [...share.x, ...share.y].forEach((tensor) => tensor.dispose()));
+            shares.forEach((share) => [...share.x, ...share.y, ...share.weights].forEach((tensor) => tensor.dispose()));
+            Object.values(divisors).forEach((tensor) => tensor.dispose());
         }
+    }
+
+    // What the gradient step is fed besides a share, where losses have weights: the divisors of the
+    // whole batch's mean losses, by their inputs' names.
+    async #divisors(batch) {
+        const { divisors, divisorInputs } = this.#built.split;
+        if (divisors === null) {
+            return {};
+        }
+        const [primary] = this.#replicas;
+        const values = await primary.run("divisors", { "feeds": targetFeeds(batch, this.#built), "variables": primary.variables }, 0);
+        return Object.fromEntries(divisorInputs.map((input, index) => [input, values[index]]));
     }
 
     /**

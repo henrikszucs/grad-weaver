@@ -54,7 +54,7 @@ export class Balanced extends Parallel {
         if (options.learningRate !== null) {
             return super.step(name, batch, stores, options);
         }
-        const feeds = batchFeeds(batch, this.#built.inputNames, this.#built.targetNames);
+        const feeds = batchFeeds(batch, this.#built);
         return this.#router.run(name, batch.size, async (replica) => {
             await this.refresh([replica]);
             const losses = valuesOf(await replica.run(name, { feeds, "variables": stores[this.#replicas.indexOf(replica)] }, 0));

@@ -8,6 +8,16 @@ export namespace losses {
     /** A built-in loss refuses an option it does not have with a TypeError; a class of one's own takes any. */
     export interface LossOptions {
         name?: string;
+        /**
+         * What the mean over a batch, and over the samples of an epoch, divides by where classes or
+         * samples have weights (`classWeights`, `positiveWeight`, `data.Sample.weight`). Without
+         * weights the two are the same. Default: "weights".
+         * - "weights": `Σ weight * loss / Σ weight`, as PyTorch's `CrossEntropyLoss` with `weight`:
+         *   a sample of weight 2 counts as that sample twice. Where every weight is 0, the loss is 0.
+         * - "samples": `Σ weight * loss / number of samples`, as Keras's `class_weight` and
+         *   `sample_weight`, and PyTorch's `BCEWithLogitsLoss` with `pos_weight`.
+         */
+        divideBy?: "weights" | "samples";
     }
 
     /** What targets a loss or metric compares an output with: the shape starts with ops.BATCH. */
@@ -19,6 +29,7 @@ export namespace losses {
     export class Loss {
         constructor(options?: LossOptions);
         readonly name: string;
+        readonly divideBy: "weights" | "samples";
         /**
          * Custom losses: return one value per sample. `yPred` is the model output, with the batch
          * dimension, and `yTrue` its targets, as `targetOf` describes them.
@@ -28,6 +39,13 @@ export namespace losses {
             yPred: ops.SymbolicTensor,
             ops: ops.OpBuilder
         ): ops.SymbolicTensor;
+        /**
+         * Custom losses whose `call` multiplies by weights of its own (of classes, say): return
+         * what each sample weighs, one value per sample, from the targets; with `divideBy`
+         * "weights", the mean divides by them. Default: null, every sample weighs 1. Do not count
+         * the weights of samples: the model multiplies by those.
+         */
+        protected weightOf(yTrue: ops.SymbolicTensor, ops: ops.OpBuilder): ops.SymbolicTensor | null;
         /**
          * The targets this loss compares `output` with. By default the output's own shape and
          * dtype: one target value per output value. Override it for targets of another kind, as
@@ -111,6 +129,29 @@ export namespace losses {
         labelSmoothing?: number;
     }
 
+    export interface ClassWeightsOptions extends LossOptions {
+        /**
+         * For classes that are not equally frequent or important: an array with a number of 0 or
+         * more for each class, not all 0. The loss of a position is multiplied by the weight of its
+         * true class (of targets that are probabilities, by the sum of each times its class's
+         * weight), after label smoothing, as Keras does. What the mean divides by is `divideBy`'s.
+         * Default: none, every position counts alike.
+         */
+        classWeights?: number[];
+    }
+
+    export interface PositiveWeightOptions extends LossOptions {
+        /**
+         * For "yes" answers that are rarer or more important than "no": what a yes counts, a
+         * positive number, where a no counts 1. The loss of a value with the target y is multiplied
+         * by `y * positiveWeight + (1 - y)`. What the mean divides by is `divideBy`'s: PyTorch's
+         * `pos_weight` is this with "samples". Default: 1.
+         */
+        positiveWeight?: number;
+    }
+
+    export interface SoftmaxCrossEntropyOptions extends LabelSmoothingOptions, ClassWeightsOptions {}
+
     /**
      * Cross-entropy for picking one class out of several. The output gives a score per class
      * along its last axis, with no activation (softmax is part of the loss). The targets are the
@@ -118,14 +159,17 @@ export namespace losses {
      * [batch, classes] gives the mean over its positions.
      */
     export class SoftmaxCrossEntropy extends Loss {
-        constructor(options?: LabelSmoothingOptions);
+        constructor(options?: SoftmaxCrossEntropyOptions);
         readonly labelSmoothing: number;
+        readonly classWeights: readonly number[] | null;
     }
 
-    export interface SparseSoftmaxCrossEntropyOptions extends LabelSmoothingOptions {
+    export interface SparseSoftmaxCrossEntropyOptions extends LabelSmoothingOptions, ClassWeightsOptions {
         /**
          * A class number whose positions count as a loss of 0: padding, say. The mean of a
-         * sample is over all its positions, those included. Default: none.
+         * sample is over all its positions, those included. With `classWeights`, these positions
+         * weigh 0, as PyTorch's `ignore_index`: weights of 1 for every class give the mean over the
+         * positions that count. Default: none.
          */
         ignoreClass?: number;
     }
@@ -141,9 +185,12 @@ export namespace losses {
      */
     export class SparseSoftmaxCrossEntropy extends Loss {
         constructor(options?: SparseSoftmaxCrossEntropyOptions);
+        readonly classWeights: readonly number[] | null;
         readonly ignoreClass: number | null;
         readonly labelSmoothing: number;
     }
+
+    export interface BinaryCrossEntropyOptions extends LabelSmoothingOptions, PositiveWeightOptions {}
 
     /**
      * Cross-entropy for yes-or-no answers. Each output value is a score, with no activation:
@@ -152,7 +199,8 @@ export namespace losses {
      * calculates in floats: an output of integers or bools is cast to "float32" first.
      */
     export class BinaryCrossEntropy extends Loss {
-        constructor(options?: LabelSmoothingOptions);
+        constructor(options?: BinaryCrossEntropyOptions);
+        readonly positiveWeight: number;
         readonly labelSmoothing: number;
     }
 
@@ -173,7 +221,7 @@ export namespace losses {
         alpha?: number;
     }
 
-    export interface BinaryFocalCrossEntropyOptions extends FocalOptions, LabelSmoothingOptions {
+    export interface BinaryFocalCrossEntropyOptions extends FocalOptions, LabelSmoothingOptions, PositiveWeightOptions {
         /** Weigh a yes by `alpha` and a no by `1 - alpha`. Default: false. */
         applyClassBalancing?: boolean;
     }
@@ -190,10 +238,11 @@ export namespace losses {
         readonly gamma: number;
         readonly alpha: number;
         readonly applyClassBalancing: boolean;
+        readonly positiveWeight: number;
         readonly labelSmoothing: number;
     }
 
-    export interface SoftmaxFocalCrossEntropyOptions extends FocalOptions, LabelSmoothingOptions {}
+    export interface SoftmaxFocalCrossEntropyOptions extends FocalOptions, LabelSmoothingOptions, ClassWeightsOptions {}
 
     /**
      * The focal cross-entropy for picking one class out of several, Keras's
@@ -203,12 +252,13 @@ export namespace losses {
      */
     export class SoftmaxFocalCrossEntropy extends Loss {
         constructor(options?: SoftmaxFocalCrossEntropyOptions);
+        readonly classWeights: readonly number[] | null;
         readonly gamma: number;
         readonly alpha: number;
         readonly labelSmoothing: number;
     }
 
-    export interface SparseSoftmaxFocalCrossEntropyOptions extends FocalOptions {
+    export interface SparseSoftmaxFocalCrossEntropyOptions extends FocalOptions, ClassWeightsOptions {
         /** A class number whose positions count as a loss of 0, as SparseSoftmaxCrossEntropy's. Default: none. */
         ignoreClass?: number;
     }
@@ -221,6 +271,7 @@ export namespace losses {
      */
     export class SparseSoftmaxFocalCrossEntropy extends Loss {
         constructor(options?: SparseSoftmaxFocalCrossEntropyOptions);
+        readonly classWeights: readonly number[] | null;
         readonly gamma: number;
         readonly alpha: number;
         readonly ignoreClass: number | null;

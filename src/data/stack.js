@@ -56,8 +56,12 @@ async function stack(samples, part, index) {
     return new Tensor(values, shape, { "dtype": first.dtype });
 }
 
-// Stacks every tensor of the samples: { x: [Tensor], y: [Tensor] }. Nothing is left behind
-// if a sample does not fit the others.
+// The samples' weights as one tensor on the host, in a list, 1 for a sample without one; an empty
+// list where no sample has one.
+const weightsOf = (samples) => (samples.some(({ weight }) => typeof weight === "number") ? [new Tensor(Float32Array.from(samples, ({ weight }) => weight ?? 1), [samples.length])] : []);
+
+// Stacks every tensor of the samples, and their weights: { x: [Tensor], y: [Tensor], weights:
+// [Tensor] or [] }. Nothing is left behind if a sample does not fit the others.
 export async function stackAll(samples) {
     const made = [];
     try {
@@ -75,7 +79,7 @@ export async function stackAll(samples) {
                 result[part].push(tensor);
             }
         }
-        return result;
+        return { ...result, "weights": weightsOf(samples) };
     } catch (error) {
         made.forEach((tensor) => tensor.dispose());
         throw error;

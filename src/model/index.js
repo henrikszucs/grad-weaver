@@ -21,6 +21,8 @@ export { Model };
  * - optimizer:   an optimizer
  * - metrics:     default none
  * - lossWeights: one weight per loss. Default 1 for each.
+ * - sampleWeights: true for a model whose losses weigh each sample by the `weight` its dataset's
+ *                loader returns. Default false.
  * - resources:   resource ids. Default: a "js" resource, added if needed.
  * - compile:     { kernels, fusion, rewrites, fallback, precision }: force a kernel for an op
  *                by name, or turn element-wise fusion or the rewrite rules off (for debugging);
@@ -32,7 +34,7 @@ export { Model };
  *                options (distribution/options.js). Default: equal shares of every batch.
  */
 export async function create(options) {
-    requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "optimizer", "resources", "compile", "distribution"], "The options of model.create()");
+    requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "sampleWeights", "optimizer", "resources", "compile", "distribution"], "The options of model.create()");
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.create()");
     const distribution = checkDistribution(options.distribution, resources);

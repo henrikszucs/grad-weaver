@@ -215,6 +215,11 @@ export namespace data {
     export interface Sample {
         x: Tensor | Tensor[];
         y: Tensor | Tensor[];
+        /**
+         * How much the sample counts in the losses: a number of 0 or more, for a model created with
+         * `sampleWeights: true` (any other refuses it). Metrics count every sample alike. Default: 1.
+         */
+        weight?: number;
     }
 
     /**

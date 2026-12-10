@@ -16,24 +16,25 @@ let lastPause = 0;
  * Runs a pass. Resolves to { losses, metrics } (means over all samples), or null if it was
  * stopped before all its steps had run.
  * - iterator:     the batches of the pass (dataset[BATCHES])
- * - lossCount:    the losses a step gives
+ * - sumCount:     the sums a step gives for its losses (finishModel() in build/finish.js)
+ * - means(sums, samples): the mean losses of those sums over so many samples
  * - ahead:        true where the next batch is loaded while a step runs: a device with memory of
  *                 its own computes, or another instance
  * - overlap:      true where a step may start before the losses of the one before are read: on
  *                 one resource with memory of its own
  * - place(batch): resolves to a batch as the steps take it (placeBatch() in places.js)
  * - start(batch): starts a step on a batch and takes the batch: { losses, size, failed }, where
- *                 `losses` resolves to the step's losses once it has run, and `failed` is true
+ *                 `losses` resolves to the step's sums once it has run, and `failed` is true
  *                 once it has failed
  * - metrics():    resolves to the metrics of the pass so far
  * - stopped, onBatchEnd, callback: see Runner.pass()
  */
-export async function runPass(iterator, { lossCount, ahead, overlap, place, start, metrics, stopped, onBatchEnd, callback }) {
+export async function runPass(iterator, { sumCount, means, ahead, overlap, place, start, metrics, stopped, onBatchEnd, callback }) {
     const batches = batchesOf(iterator, ahead, place);
     // A callback after a batch is given its losses and the metrics so far, and sees the model as
     // that batch left it, so then every step waits for its results.
     const overlapping = overlap && !onBatchEnd;
-    const sums = new Array(lossCount).fill(0);
+    const sums = new Array(sumCount).fill(0);
     let samples = 0;
     // The step whose losses are still to be read, while the next one runs.
     let pending = null;
@@ -72,7 +73,7 @@ export async function runPass(iterator, { lossCount, ahead, overlap, place, star
             } else {
                 const losses = await count(step);
                 if (onBatchEnd) {
-                    await callback(onBatchEnd, index, { "losses": losses.map((sum) => sum / step.size), "metrics": await metrics() });
+                    await callback(onBatchEnd, index, { "losses": means(losses, step.size), "metrics": await metrics() });
                 }
             }
             // Give control back to the event loop now and then.
@@ -89,7 +90,7 @@ export async function runPass(iterator, { lossCount, ahead, overlap, place, star
         if (samples === 0) {
             throw new Error("The dataset produced no batches. Add data definitions with dataset.add(), and check \"dropRemainder\".");
         }
-        return { "losses": sums.map((sum) => sum / samples), "metrics": await metrics() };
+        return { "losses": means(sums, samples), "metrics": await metrics() };
     } finally {
         // A step still running when the pass ends early is waited for; its losses do not count.
         await pending?.losses.catch(() => {});

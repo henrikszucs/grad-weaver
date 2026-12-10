@@ -65,7 +65,9 @@ draws normally distributed ones the same way, as GaussianNoise does.
 <h2 class="h6" id="losses-metrics">Losses and metrics</h2>
 <p>
 A loss's <code>call()</code> gets the targets and the model's output, both with the batch
-dimension, and returns one value per sample.
+dimension, and returns one value per sample. A loss that multiplies by weights of its own, such
+as one per class, also returns what each sample weighs from <code>weightOf(yTrue, ops)</code>,
+which the mean then divides by.
 </p>
 <pre><code class="language-js">class MeanAbsoluteError extends gw.losses.Loss {
     call(yTrue, yPred, ops) {

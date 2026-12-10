@@ -37,13 +37,13 @@ the softmax or sigmoid itself, safely even for large scores
 <table class="stripes ops">
 <thead><tr><th>Loss</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>SoftmaxCrossEntropy</code></td><td>For one class out of several, such as a digit: a score per class on the last axis. Targets: one-hot (1 for the true class, 0 for the rest), or probabilities that add up to 1. With more axes than [batch, classes], the mean over the positions. Option: <code>labelSmoothing</code> (0).</td></tr>
-<tr><td><code>SparseSoftmaxCrossEntropy</code></td><td>SoftmaxCrossEntropy with each target the number of its true class: int32, [batch, ...]. This takes far less memory with many classes, such as the words of a vocabulary. A number outside the classes, or equal to <code>ignoreClass</code> (padding, say), counts as 0. Options: <code>ignoreClass</code>, <code>labelSmoothing</code> (0).</td></tr>
-<tr><td><code>BinaryCrossEntropy</code></td><td>For yes-or-no answers: each value is a score, above 0 meaning yes. Targets: 1 or 0, or probabilities. Several values per sample give their mean. Option: <code>labelSmoothing</code> (0).</td></tr>
+<tr><td><code>SoftmaxCrossEntropy</code></td><td>For one class out of several, such as a digit: a score per class on the last axis. Targets: one-hot (1 for the true class, 0 for the rest), or probabilities that add up to 1. With more axes than [batch, classes], the mean over the positions. Options: <code>labelSmoothing</code> (0), <code>classWeights</code>.</td></tr>
+<tr><td><code>SparseSoftmaxCrossEntropy</code></td><td>SoftmaxCrossEntropy with each target the number of its true class: int32, [batch, ...]. This takes far less memory with many classes, such as the words of a vocabulary. A number outside the classes, or equal to <code>ignoreClass</code> (padding, say), counts as 0. Options: <code>ignoreClass</code>, <code>labelSmoothing</code> (0), <code>classWeights</code>.</td></tr>
+<tr><td><code>BinaryCrossEntropy</code></td><td>For yes-or-no answers: each value is a score, above 0 meaning yes. Targets: 1 or 0, or probabilities. Several values per sample give their mean. Options: <code>labelSmoothing</code> (0), <code>positiveWeight</code> (1).</td></tr>
 <tr><td><code>KLDivergence</code></td><td>How far the output's probabilities are from the targets': <code>Σ y (log y − log p)</code> over the classes, 0 where they agree. Scores and targets as SoftmaxCrossEntropy's; a target of 0 adds 0. It differs from SoftmaxCrossEntropy by the targets' entropy alone, which no weight changes: for distilling one model's probabilities into another, say.</td></tr>
-<tr><td><code>BinaryFocalCrossEntropy</code></td><td>BinaryCrossEntropy with each value's term times <code>(1 − pt)^gamma</code>, where pt is the probability given the right answer: sure right answers count for little, so training dwells on the hard ones, such as rare objects among much background. With <code>applyClassBalancing</code>, a yes also counts <code>alpha</code> and a no <code>1 − alpha</code>. Options: <code>gamma</code> (2), <code>alpha</code> (0.25), <code>applyClassBalancing</code> (false), <code>labelSmoothing</code> (0).</td></tr>
-<tr><td><code>SoftmaxFocalCrossEntropy</code></td><td>The focal loss of one class out of several: <code>−alpha (1 − p)^gamma log p</code> of the true class's probability p, or with probabilities as targets each class's term times its target. Options: <code>gamma</code> (2), <code>alpha</code> (0.25), <code>labelSmoothing</code> (0).</td></tr>
-<tr><td><code>SparseSoftmaxFocalCrossEntropy</code></td><td>SoftmaxFocalCrossEntropy with class numbers as targets, as SparseSoftmaxCrossEntropy takes them. Options: <code>gamma</code> (2), <code>alpha</code> (0.25), <code>ignoreClass</code>.</td></tr>
+<tr><td><code>BinaryFocalCrossEntropy</code></td><td>BinaryCrossEntropy with each value's term times <code>(1 − pt)^gamma</code>, where pt is the probability given the right answer: sure right answers count for little, so training dwells on the hard ones, such as rare objects among much background. With <code>applyClassBalancing</code>, a yes also counts <code>alpha</code> and a no <code>1 − alpha</code>. Options: <code>gamma</code> (2), <code>alpha</code> (0.25), <code>applyClassBalancing</code> (false), <code>labelSmoothing</code> (0), <code>positiveWeight</code> (1).</td></tr>
+<tr><td><code>SoftmaxFocalCrossEntropy</code></td><td>The focal loss of one class out of several: <code>−alpha (1 − p)^gamma log p</code> of the true class's probability p, or with probabilities as targets each class's term times its target. Options: <code>gamma</code> (2), <code>alpha</code> (0.25), <code>labelSmoothing</code> (0), <code>classWeights</code>.</td></tr>
+<tr><td><code>SparseSoftmaxFocalCrossEntropy</code></td><td>SoftmaxFocalCrossEntropy with class numbers as targets, as SparseSoftmaxCrossEntropy takes them. Options: <code>gamma</code> (2), <code>alpha</code> (0.25), <code>ignoreClass</code>, <code>classWeights</code>.</td></tr>
 <tr><td><code>Hinge</code></td><td>The loss of a support vector machine, for yes-or-no answers: <code>max(1 − y ŷ, 0)</code> for targets of −1 and 1 (0 counts as −1), 0 once the score has the target's sign and is at least 1 in size. Several values per sample give their mean.</td></tr>
 <tr><td><code>SquaredHinge</code></td><td>Hinge's loss squared, <code>max(1 − y ŷ, 0)²</code>: its gradient falls to 0 smoothly at the margin.</td></tr>
 <tr><td><code>CategoricalHinge</code></td><td>The hinge for one class out of several, with one-hot targets: <code>max(0, n − p + 1)</code>, where p is the true class's score and n the largest of the others' and 0. 0 once the true class's score is at least 1 and leads every other by 1.</td></tr>
@@ -79,6 +79,50 @@ and 1.
 <p>
 Each gives one value per sample, where Keras's take the whole batch at once by default: an
 epoch's loss is then the mean over its samples, whatever the batches.
+</p>
+<h2 class="h6" id="weights">Weights: what counts more</h2>
+<p>
+Where one class is rare, a model can get a small loss by ignoring it. Weights make its samples
+count more. To weigh <strong>classes</strong>, give the loss a number per class, or for
+yes-or-no answers the weight of a yes (a no counts 1):
+</p>
+<pre><code class="language-js">new gw.losses.SparseSoftmaxCrossEntropy({ "classWeights": [1, 5, 2] });
+new gw.losses.BinaryCrossEntropy({ "positiveWeight": 10 });</code></pre>
+<p>
+To weigh single <strong>samples</strong>, let the dataset's loader return a
+<code>weight</code>, and create the model with <code>sampleWeights</code>. This works with every
+loss. A sample without a weight counts 1:
+</p>
+<pre><code class="language-js">const dataset = new gw.data.Dataset(async (row) =&gt; ({
+    "x": new gw.data.Tensor(row.values, [8]),
+    "y": new gw.data.Tensor([row.price], [1]),
+    "weight": row.checked ? 1 : 0.2
+}), { "batch": 32 });
+
+const model = await gw.model.create({
+    "inputs": [input], "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam(),
+    "sampleWeights": true
+});</code></pre>
+<p>
+The loss of a batch is then a weighted mean. Every loss takes <code>divideBy</code>, which says
+what the sum is divided by:
+</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th><code>divideBy</code></th><th>The loss of a batch</th><th>As in</th></tr></thead>
+<tbody>
+<tr><td><code>"weights"</code> (the default)</td><td>Σ weight × loss / Σ weight: a weight of 2 is the same as having the sample twice</td><td>PyTorch's <code>CrossEntropyLoss</code> with <code>weight</code></td></tr>
+<tr><td><code>"samples"</code></td><td>Σ weight × loss / number of samples: larger weights also make larger steps</td><td>Keras's <code>class_weight</code> and <code>sample_weight</code>; PyTorch's <code>pos_weight</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>
+The losses that <code>fit()</code> and <code>evaluate()</code> report are divided the same way;
+metrics count every sample alike. With <code>classWeights</code>, positions of
+<code>ignoreClass</code> weigh 0, so padding does not dilute the mean: weights of 1 for every
+class do only that.
 </p>
 <h2 class="h6" id="own">Your own</h2>
 <p>

@@ -13,26 +13,48 @@ import { replicatedVariables, splitTraining } from "./split.js";
 // The graph input that the learning rate of a training step is fed to.
 export const LEARNING_RATE = "optimizer:learningRate";
 
+// What the mean loss of a batch is divided by where its samples have weights ([batch]): their mean
+// weight, so that the quotient is the weighted sum over the sum of the weights; 1 where every
+// weight is 0, as the losses then are.
+function divisorOf(graph, ops, { name, weight }) {
+    return withScope(graph, `loss:${name}`, () => {
+        const mean = ops.reduceMean(weight);
+        return ops.select(ops.greater(mean, 0), mean, 1);
+    });
+}
+
 /**
  * Emits the part of a model that follows from `parts` and an optimizer (see the parts of a
  * model in index.js), and returns what the model runs: { graph, parts, optimizer, inputNames,
- * targetNames, train, split, evaluate, predict, master, masterVariables, manyOps, metricResults,
+ * targetNames, sampleWeight, lossDivisors, train, split, evaluate, predict, master, masterVariables, manyOps, metricResults,
  * metricVariables }. Without an optimizer the model has no training step: `train` and `split`
  * are null. With `parallel` (a model on several resources), its training step is `split` (see
- * split.js), and `train` is null; otherwise `split` is.
+ * split.js), and `train` is null; otherwise `split` is. A step's loss sums are one per loss, then
+ * the sum of the weights of each loss that has them: `lossDivisors` gives its position, per loss,
+ * or null (meanLosses() in feeds.js).
  */
 export function finishModel(graph, ops, parts, optimizer, { parallel = false } = {}) {
     const { losses, metrics, outputs } = parts;
+    const weighted = losses.filter((loss) => loss.weight !== null);
     // Fetched as sums, so that the host can average over all samples of an epoch.
-    const sumsOf = (pass) => losses.map((loss) => withScope(graph, `loss:${loss.name}`, () => ops.reduceSum(ops.cast(loss[pass], "float64"))));
+    const sumOf = ({ name }, values) => withScope(graph, `loss:${name}`, () => ops.reduceSum(ops.cast(values, "float64")));
+    const sumsOf = (pass) => [...losses.map((loss) => sumOf(loss, loss[pass])), ...weighted.map((loss) => sumOf(loss, loss.weight))];
 
     let train = null;
     let split = null;
     if (optimizer) {
+        // On several resources, a share divides by the mean weight of the whole batch, which it is
+        // fed: averaged by the shares' sizes, the gradients are then the whole batch's.
+        const divisors = new Map(weighted.map((loss, index) => {
+            const divisor = divisorOf(graph, ops, loss);
+            const input = `divisor:${index}`;
+            return [loss, { divisor, input, "value": parallel ? ops.input(input, [], divisor.dtype) : divisor }];
+        }));
         // The value that training minimises: the weighted mean losses, plus terms from layers.
         let objective = null;
         losses.forEach((loss, index) => {
-            const term = ops.mul(ops.reduceMean(loss.training), parts.lossWeights[index]);
+            const mean = ops.reduceMean(loss.training);
+            const term = ops.mul(divisors.has(loss) ? ops.div(mean, divisors.get(loss).value) : mean, parts.lossWeights[index]);
             objective = objective ? ops.add(objective, term) : term;
         });
         for (const extra of parts.extraLosses) {
@@ -58,7 +80,7 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         // of its variables.
         const learningRateInput = () => ops.input(LEARNING_RATE, [], "float64");
         if (parallel) {
-            split = splitTraining(graph, ops, { parts, optimizer, "losses": sumsOf("training"), byVariable, learningRateInput });
+            split = splitTraining(graph, ops, { parts, optimizer, "losses": sumsOf("training"), "divisors": [...divisors.values()], byVariable, learningRateInput });
         } else {
             const trained = [...byVariable.keys()];
             const optimizerAssigns = optimizerUpdate(graph, ops, optimizer, trained, trained.map((name) => byVariable.get(name)), learningRateInput);
@@ -85,6 +107,8 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         optimizer,
         "inputNames": parts.inputNames,
         "targetNames": parts.targetNames,
+        "sampleWeight": parts.sampleWeight,
+        "lossDivisors": losses.map((loss) => (loss.weight === null ? null : losses.length + weighted.indexOf(loss))),
         train,
         split,
         replicated,

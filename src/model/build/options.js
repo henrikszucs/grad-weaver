@@ -51,7 +51,8 @@ function outputReference(output) {
 }
 
 // Checks the options of model.create() that describe the model, and returns them with their
-// defaults: { inputs, outputs (as references), losses, metrics, lossWeights, optimizer }.
+// defaults: { inputs, outputs (as references), losses, metrics, lossWeights, sampleWeights,
+// optimizer }.
 export function checkOptions(options) {
     if (options === null || typeof options !== "object") {
         throw new TypeError("model.create() needs an options object.");
@@ -61,6 +62,7 @@ export function checkOptions(options) {
     const losses = requireArray(options.losses, "losses");
     const metrics = options.metrics ?? [];
     const lossWeights = options.lossWeights ?? losses.map(() => 1);
+    const { sampleWeights = false } = options;
 
     if (!inputs.every((input) => input instanceof Layer)) {
         throw new TypeError("model.create(): every input must be a layer.");
@@ -81,8 +83,11 @@ export function checkOptions(options) {
     }
     checkLossWeights(lossWeights, losses.length, "model.create()");
     checkMetrics(metrics, outputs.length, "model.create()");
+    if (typeof sampleWeights !== "boolean") {
+        throw new TypeError("model.create(): \"sampleWeights\" must be true or false. The weights themselves come with the samples: the dataset's loader returns { x, y, weight }.");
+    }
     requireOptimizer(options.optimizer, "model.create()");
-    return { inputs, outputs, losses, metrics, lossWeights, "optimizer": options.optimizer };
+    return { inputs, outputs, losses, metrics, lossWeights, sampleWeights, "optimizer": options.optimizer };
 }
 
 /**

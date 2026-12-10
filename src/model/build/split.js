@@ -6,7 +6,9 @@
 //   count the share in the resource's own accumulators;
 // - the update step, which only the primary resource runs: the optimizer, given the gradients
 //   (averaged over the shares by the runner) as graph inputs, and the layers' assignments of
-//   the averaged values.
+//   the averaged values;
+// - where losses have weights, the divisors step, which the primary runs first, on the targets of
+//   the whole batch: what the shares' mean losses are divided by.
 // The primary then gives the others the variables that changed, so that every resource holds
 // the same weights although their arithmetic differs.
 
@@ -32,12 +34,14 @@ export function replicatedVariables(steps, metricNames) {
 
 /**
  * The split training step. `losses` are the loss sums a step fetches, `byVariable` each trained
- * variable's gradient (summed over its reads), `learningRateInput()` makes the learning rate's input. Returns { gradients, update, losses, trained,
- * assigned }: the two steps; how many losses come first in the gradient step's fetches; and the
- * trained variables and the assigned ones, in the order of the fetches after the losses
- * ({ variable, input }). finishModel() adds `replicated` (replicatedVariables()).
+ * variable's gradient (summed over its reads), `divisors` the weighted losses' ({ divisor, input }:
+ * the value, and the graph input the gradient step takes it from), and `learningRateInput()` makes
+ * the learning rate's input. Returns { gradients, update, divisors, divisorInputs, losses, trained,
+ * assigned }: the steps (`divisors` null without weights); the names of the divisors' inputs; how
+ * many loss sums come first in the gradient step's fetches; and the trained variables and the
+ * assigned ones, in the order of the fetches after those ({ variable, input }).
  */
-export function splitTraining(graph, ops, { parts, optimizer, losses, byVariable, learningRateInput }) {
+export function splitTraining(graph, ops, { parts, optimizer, losses, divisors, byVariable, learningRateInput }) {
     const trained = [...byVariable.keys()].map((name) => ({ "variable": name, "input": `${GRADIENT}${name}` }));
     const assigned = parts.trainingAssigns.map((node) => ({ "variable": node.attrs.variable, "input": `${ASSIGNED}${node.attrs.variable}` }));
     const gradients = {
@@ -58,6 +62,8 @@ export function splitTraining(graph, ops, { parts, optimizer, losses, byVariable
     return {
         gradients,
         "update": { "fetches": [], "assigns": [...layerAssigns, ...optimizerAssigns] },
+        "divisors": divisors.length === 0 ? null : { "fetches": divisors.map(({ divisor }) => divisor), "assigns": [] },
+        "divisorInputs": divisors.map(({ input }) => input),
         "losses": losses.length,
         trained,
         assigned

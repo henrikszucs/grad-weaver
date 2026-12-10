@@ -2,7 +2,7 @@
 // docs/plans/2026-11-27-core-architecture.md.
 //
 // A dataset holds *definitions* (anything: a file name, an object, ...) and a *loader* that
-// turns one definition into one sample { x, y }, without a batch dimension. Samples are
+// turns one definition into one sample { x, y, weight }, without a batch dimension. Samples are
 // loaded when a batch needs them, and stacked into tensors with a leading batch dimension:
 // on the GPU resource that holds them all, or on the host (stack.js).
 
@@ -34,9 +34,10 @@ export class Dataset {
     #cache;
 
     /**
-     * @param loader  async (definition) => { x, y }: one sample, without a batch dimension.
+     * @param loader  async (definition) => { x, y, weight }: one sample, without a batch dimension.
      *                x and y are each a Tensor, or an array of Tensors for a model with several
-     *                inputs or outputs. The dataset takes ownership of the tensors and disposes them.
+     *                inputs or outputs; weight, a number, is for a model with `sampleWeights`
+     *                (default 1). The dataset takes ownership of the tensors and disposes them.
      * @param options
      * - seed:          seed for `shuffle` and `split`. Default 0.
      * - cacheMemory:   the memory loaded samples may take where kept (cache.js): a size (bytes,
@@ -129,8 +130,8 @@ export class Dataset {
     }
 
     /**
-     * The batches of one epoch: { x, y, size, dispose() }, where x and y are arrays of tensors
-     * with a leading batch dimension. The caller disposes each batch. `target`: { resource,
+     * The batches of one epoch: { x, y, weights, size, dispose() }, arrays of tensors with a leading
+     * batch dimension (weights: one tensor, or none where no sample has a weight). The caller disposes each batch. `target`: { resource,
      * device } of the GPU of the model that runs on them, where the cache keeps samples first
      * (cache.js), or null.
      */
@@ -154,12 +155,11 @@ export class Dataset {
                 // Samples are only needed until they are stacked; the cache keeps its own.
                 samples.forEach(unpin);
             }
-            const { x, y } = stacked;
+            const { x, y, weights } = stacked;
             yield {
-                x,
-                y,
+                ...stacked,
                 "size": samples.length,
-                "dispose": () => [...x, ...y].forEach((tensor) => tensor.dispose())
+                "dispose": () => [...x, ...y, ...weights].forEach((tensor) => tensor.dispose())
             };
         }
     }

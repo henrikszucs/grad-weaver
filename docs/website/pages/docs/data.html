@@ -81,6 +81,11 @@ const validation = dataset.split(0.1);   // moves 10% into a new dataset</code><
     axis: <code>[]</code> for one class per sample, <code>[100]</code> for a class at each of 100
     positions.
 </p>
+<p>
+    A loader may also return a <code>weight</code>, a number that says how much the sample counts in
+    the losses, for a model created with <code>sampleWeights</code>
+    (<a class="link" href="#/docs/losses/weights">Weights</a>).
+</p>
 
 <h2 class="h6" id="pixels">Images and video frames</h2>
 <p>

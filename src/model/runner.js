@@ -5,7 +5,7 @@
 // when.
 
 import { BATCHES } from "../data/dataset.js";
-import { valuesOf } from "./feeds.js";
+import { meanLosses, valuesOf, weighBatch } from "./feeds.js";
 import { AGAIN } from "./distribution/balanced.js";
 import { runJobs } from "./distribution/jobs.js";
 import { runPass } from "./pass.js";
@@ -197,11 +197,12 @@ export class Runner {
             // The epoch number continues over calls of fit(), so that a shuffled dataset comes
             // in a new order every epoch, not in the same orders for every call.
             return await (jobs === undefined ? runPass : runJobs)(dataset[BATCHES](training ? this.#counters.epoch : 0, cacheTarget(keeper)), {
-                "lossCount": training ? (this.#built.split?.losses ?? this.#built.train.fetches.length) : this.#built.evaluate.fetches.length,
+                "sumCount": training ? (this.#built.split?.losses ?? this.#built.train.fetches.length) : this.#built.evaluate.fetches.length,
                 "width": jobs,
                 "ahead": this.#replicas.some((replica) => replica.onDevice),
                 "overlap": keeper !== null,
-                "place": (batch) => placeBatch(batch, keeper?.device ?? null),
+                "means": (sums, samples) => meanLosses(sums, samples, this.#built.lossDivisors),
+                "place": async (batch) => weighBatch(await placeBatch(batch, keeper?.device ?? null), this.#built.sampleWeight),
                 "start": (batch) => startStep(step, batch, { ...this.#parts, stores, training }),
                 "metrics": () => this.#metrics(stores),
                 stopped,

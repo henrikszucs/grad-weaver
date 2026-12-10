@@ -3,10 +3,12 @@
 // replace a loaded model's. And the targets they compare the outputs with, in the format that
 // the losses ask for (Loss.targetOf()).
 
+import { inDType } from "../../activations/shared.js";
 import { getDType, hasDType, sameDType } from "../../core/dtype/index.js";
 import { BATCH } from "../../core/graph/batch.js";
 import { SymbolicTensor } from "../../core/graph/graph.js";
 import { formatShape, sameShape } from "../../core/graph/shape.js";
+import { inFloats } from "../../losses/loss.js";
 import { metricState } from "../../metrics/index.js";
 import { assignsOf, withScope } from "./scope.js";
 
@@ -60,20 +62,50 @@ export function checkTargets(targets, outputs, replacing, kept) {
     }
 }
 
-// The loss of every sample (shape [batch]) for each loss and each pass that exists:
-// [{ name, training, inference, master }].
-export function emitLosses(graph, ops, losses, targets, passes) {
+// The graph input of the samples' weights, of a model with `sampleWeights`: float32 [batch].
+export const SAMPLE_WEIGHT = "sampleWeight";
+
+// What each sample weighs in the mean of a loss, [batch] in float32: the loss's own weights (of its
+// classes) times the sample's (`sampleWeight`, or null). Null where the mean divides by the number
+// of samples: without weights, or by the loss's `divideBy`. The same for every pass.
+function emitWeight(graph, ops, loss, target, sampleWeight) {
+    if (loss.divideBy === "samples") {
+        return null;
+    }
+    return withScope(graph, `loss:${loss.name}`, () => {
+        const own = loss.weightOf(target, ops);
+        if (own === null) {
+            return sampleWeight;
+        }
+        if (!(own instanceof SymbolicTensor) || own.graph !== graph || !sameShape(own.shape, [BATCH])) {
+            throw new RangeError(`Loss "${loss.name}": weightOf() must return one value per sample (shape [batch]), or null.`);
+        }
+        const weight = inDType(ops, own, "float32");
+        return sampleWeight === null ? weight : ops.mul(weight, sampleWeight);
+    });
+}
+
+// The loss of every sample (shape [batch]), times its weight where samples have one
+// (`sampleWeight`, or null), for each loss and each pass that exists, and what the samples weigh in
+// the loss's mean (emitWeight()): [{ name, training, inference, master, weight }].
+export function emitLosses(graph, ops, losses, targets, passes, sampleWeight) {
     const perPass = (values) => (values === null ? null : losses.map((loss, index) => {
         const perSample = withScope(graph, `loss:${loss.name}`, () => loss.call(targets[index], values[index], ops));
         if (!(perSample instanceof SymbolicTensor) || perSample.graph !== graph || !sameShape(perSample.shape, [BATCH])) {
             throw new RangeError(`Loss "${loss.name}" must return one value per sample (shape [batch]).`);
         }
-        return perSample;
+        return sampleWeight === null ? perSample : withScope(graph, `loss:${loss.name}`, () => ops.mul(inFloats(perSample, ops), sampleWeight));
     }));
     const training = perPass(passes.training);
     const inference = perPass(passes.inference);
     const master = perPass(passes.master);
-    return losses.map((loss, index) => ({ "name": loss.name, "training": training[index], "inference": inference[index], "master": master?.[index] ?? null }));
+    return losses.map((loss, index) => ({
+        "name": loss.name,
+        "training": training[index],
+        "inference": inference[index],
+        "master": master?.[index] ?? null,
+        "weight": emitWeight(graph, ops, loss, targets[index], sampleWeight)
+    }));
 }
 
 // The metrics: their accumulators, declared once; their updates, per pass; their results.

@@ -12,6 +12,17 @@ import { upgradeGraph } from "./upgrade.js";
 // The passes through the layers that a model's parts are given for (see index.js).
 export const PASSES = ["training", "inference", "master"];
 
+// A loss of a model's parts or description with each value mapped: its passes', and its weight
+// where it has one. A description without weights has no such key, as files had none before them.
+const mapLoss = ({ name, weight, ...values }, map) => ({
+    name,
+    ...Object.fromEntries(PASSES.map((pass) => [pass, values[pass] ? map(values[pass]) : null])),
+    ...(weight ? { "weight": map(weight) } : {})
+});
+
+// The values of a loss: its passes', and its weight.
+const valuesOf = (loss) => [...PASSES.map((pass) => loss[pass]), loss.weight].filter(Boolean);
+
 /**
  * A saved model's description (what saveParts() makes as `model`) after its graph's nodes moved:
  * `value` gives a value's new [node, output], `position` an assignment's new position, and
@@ -24,7 +35,7 @@ export function moveDescription(model, { value, position, output = value }) {
         "outputs": perPass(model.outputs, output),
         "extraLosses": model.extraLosses.map(value),
         "trainingAssigns": model.trainingAssigns.map(position),
-        "losses": model.losses.map((loss) => ({ ...loss, ...Object.fromEntries(PASSES.map((pass) => [pass, loss[pass] ? value(loss[pass]) : null])) })),
+        "losses": model.losses.map((loss) => mapLoss(loss, value)),
         "metrics": { ...model.metrics, "updates": perPass(model.metrics.updates, position), "results": model.metrics.results.map(value) }
     };
 }
@@ -36,11 +47,12 @@ export function moveDescription(model, { value, position, output = value }) {
  * `graph.nodes`. The variables that the graph keeps are the ones a saved model has values for.
  */
 export function saveParts({ graph, parts }) {
-    const inputNodes = [...parts.inputNames, ...parts.targetNames].map((name) => graph.inputs.get(name).node);
+    const weightName = parts.sampleWeight === null ? [] : [parts.sampleWeight];
+    const inputNodes = [...parts.inputNames, ...parts.targetNames, ...weightName].map((name) => graph.inputs.get(name).node);
     const values = [
         ...PASSES.flatMap((pass) => parts.outputs[pass] ?? []),
         ...parts.extraLosses,
-        ...parts.losses.flatMap((loss) => PASSES.map((pass) => loss[pass]).filter(Boolean)),
+        ...parts.losses.flatMap(valuesOf),
         ...parts.metrics.results
     ];
     const assigns = [...parts.trainingAssigns, ...PASSES.flatMap((pass) => parts.metrics.updates[pass])];
@@ -52,11 +64,12 @@ export function saveParts({ graph, parts }) {
         "model": {
             "inputs": [...parts.inputNames],
             "targets": [...parts.targetNames],
+            ...(parts.sampleWeight === null ? {} : { "sampleWeight": parts.sampleWeight }),
             "outputs": Object.fromEntries(PASSES.map((pass) => [pass, parts.outputs[pass]?.map(value) ?? null])),
             "extraLosses": parts.extraLosses.map(value),
             "trainingAssigns": parts.trainingAssigns.map(node),
             "lossWeights": [...parts.lossWeights],
-            "losses": parts.losses.map((loss) => ({ "name": loss.name, ...Object.fromEntries(PASSES.map((pass) => [pass, loss[pass] ? value(loss[pass]) : null])) })),
+            "losses": parts.losses.map((loss) => mapLoss(loss, value)),
             "metrics": {
                 "names": [...parts.metrics.names],
                 "variables": [...parts.metrics.variables],
@@ -71,7 +84,8 @@ export function saveParts({ graph, parts }) {
 /**
  * Checks what saveParts() made, read from a file, before it is used: the serialized `data` and
  * the description `model`. Returns the lists that rebuildModel() uses: { inputNames,
- * targetNames, outputs, savedLosses, savedMetrics }.
+ * targetNames, weightName (the samples' weights, in a list: none or one), outputs, savedLosses,
+ * savedMetrics }.
  */
 function checkDescription(data, model) {
     const isIndex = (item) => Number.isInteger(item) && item >= 0;
@@ -87,6 +101,7 @@ function checkDescription(data, model) {
     }
     const inputNames = list(model.inputs, (name) => typeof name === "string", "the model inputs");
     const targetNames = list(model.targets, (name) => typeof name === "string", "the targets");
+    const weightName = list(model.sampleWeight === undefined ? [] : [model.sampleWeight], (name) => typeof name === "string", "the samples' weights");
     const outputs = model.outputs ?? {};
     const outputCount = list(outputs.training, isRef, "the outputs").length;
     for (const pass of ["inference", "master"]) {
@@ -96,7 +111,7 @@ function checkDescription(data, model) {
     }
     list(model.extraLosses, isRef, "the extra losses");
     list(model.trainingAssigns, isIndex, "the assignments of the training pass");
-    const savedLosses = list(model.losses, (loss) => typeof loss?.name === "string" && isRef(loss.training) && isRef(loss.inference) && (loss.master === null || isRef(loss.master)), "the losses");
+    const savedLosses = list(model.losses, (loss) => typeof loss?.name === "string" && isRef(loss.training) && isRef(loss.inference) && (loss.master === null || isRef(loss.master)) && (loss.weight === undefined || isRef(loss.weight)), "the losses");
     list(model.lossWeights, Number.isFinite, "the loss weights");
     const savedMetrics = model.metrics ?? {};
     list(savedMetrics.names, (name) => typeof name === "string", "the metric names");
@@ -107,7 +122,7 @@ function checkDescription(data, model) {
         || savedMetrics.results.length !== savedMetrics.names.length || savedLosses.some((loss) => (loss.master === null) !== (outputs.master === null))) {
         throw damaged("its outputs, targets, losses and metrics do not fit together");
     }
-    return { inputNames, targetNames, outputs, savedLosses, savedMetrics };
+    return { inputNames, targetNames, weightName, outputs, savedLosses, savedMetrics };
 }
 
 /**
@@ -121,7 +136,7 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
     // Nodes of older op versions are upgraded (upgrade.js) before anything is built on them.
     const upgraded = upgradeGraph(saved.graph);
     const { graph: data, model } = upgraded === null ? saved : { "graph": upgraded.graph, "model": moveDescription(saved.model, upgraded) };
-    const { inputNames, targetNames, outputs, savedLosses, savedMetrics } = checkDescription(data, model);
+    const { inputNames, targetNames, weightName, outputs, savedLosses, savedMetrics } = checkDescription(data, model);
 
     // Only the nodes that are used: replaced losses and metrics are left out, together with
     // their variables, so that the new ones can take their names. The targets stay unless both
@@ -131,7 +146,7 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
         ...PASSES.flatMap((pass) => outputs[pass] ?? []).map(([index]) => index),
         ...model.extraLosses.map(([index]) => index),
         ...model.trainingAssigns,
-        ...[...inputNames, ...(keepTargets ? targetNames : [])].map((name) => {
+        ...[...inputNames, ...weightName, ...(keepTargets ? targetNames : [])].map((name) => {
             const index = Array.isArray(data.nodes) ? data.nodes.findIndex((node) => node?.op === "input" && node.attrs?.name === name) : -1;
             if (index < 0) {
                 throw damaged(`it has no graph input "${name}"`);
@@ -140,7 +155,7 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
         })
     ];
     if (losses === undefined) {
-        roots.push(...savedLosses.flatMap((loss) => PASSES.map((pass) => loss[pass]).filter(Boolean)).map(([index]) => index));
+        roots.push(...savedLosses.flatMap(valuesOf).map(([index]) => index));
     }
     if (metrics === undefined) {
         roots.push(...savedMetrics.results.map(([index]) => index), ...PASSES.flatMap((pass) => savedMetrics.updates[pass]));
@@ -177,16 +192,18 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
     } else {
         targets = targetFormats(passes.training, losses, metrics).map((format, index) => ops.input(targetNames[index], format.shape, format.dtype));
     }
+    const [sampleWeight = null] = weightName;
     const parts = {
         inputNames,
         targetNames,
+        sampleWeight,
         "outputs": passes,
         "extraLosses": model.extraLosses.map(value),
         "trainingAssigns": model.trainingAssigns.map(assign),
         "lossWeights": lossWeights ?? (losses === undefined ? model.lossWeights : losses.map(() => 1)),
         "losses": losses === undefined
-            ? savedLosses.map((loss) => ({ "name": loss.name, ...Object.fromEntries(PASSES.map((pass) => [pass, loss[pass] ? value(loss[pass]) : null])) }))
-            : emitLosses(graph, ops, losses, targets, passes),
+            ? savedLosses.map((loss) => ({ "weight": null, ...mapLoss(loss, value) }))
+            : emitLosses(graph, ops, losses, targets, passes, sampleWeight === null ? null : graph.inputs.get(sampleWeight)),
         "metrics": metrics === undefined
             ? {
                 "names": savedMetrics.names,
