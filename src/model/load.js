@@ -1,15 +1,18 @@
 // Loading from a model file: readModel() rebuilds a saved model with the values of its
 // variables (for model.load() in index.js), and loadWeights() copies the weights of a file into
-// a model that exists (Model.loadWeights()). The file format is in file/. What loadWeights() shares
-// with setWeights() is in weights.js.
+// a model that exists (Model.loadWeights()): of a model file, or of a safetensors file (import/).
+// The file format is in file/. What loadWeights() shares with setWeights() is in weights.js.
 
 import { isScaledWeight } from "../core/dtype/index.js";
 import { formatShape, sameShape } from "../core/graph/shape.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
 import { checkLoadOptions, rebuildModel, saveParts } from "./build/index.js";
-import { damaged, openModelFile } from "./file/index.js";
+import { byteReader } from "./file/byte-reader.js";
+import { damaged, MAGIC, openModelFile } from "./file/index.js";
+import { loadOptions, loadSafetensorsWeights } from "./import/index.js";
 import { dequantizeValues, quantizedNames } from "./quantize.js";
-import { keptValues, requireWeightShape, strictOf, weightVariables } from "./weights.js";
+import { openSafetensors } from "./safetensors/index.js";
+import { keptValues, requireWeightShape, weightVariables } from "./weights.js";
 
 /**
  * Reads a model file for model.load(): checks it, rebuilds its model with the training options
@@ -106,14 +109,39 @@ function sourceOf(entries, { name, masterDType }) {
 }
 
 /**
- * Copies the weights of a model file into a model (see Model.loadWeights()): `built` is what
+ * Copies the weights of a file into a model (see Model.loadWeights()): `built` is what
  * model/build made of the model, `store` the store of its variables, and `options` those of
- * loadWeights(). A weight the file holds as codes and a scale gets the values they stand for,
- * each code times its channel's scale, rounded once to the dtype it is kept in.
+ * loadWeights(). A model file starts with its magic bytes; anything else is read as a
+ * safetensors file, whose first eight bytes are the length of a header that starts with "{".
  */
 export async function loadWeights(built, store, source, options) {
-    const strict = strictOf(options, "loadWeights()", true);
-    const file = await openModelFile(source);
+    const { strict, layout, names } = loadOptions(options);
+    const reader = byteReader(source, "file of weights");
+    const start = await reader.peek(9);
+    if (start.length < 9) {
+        reader.cancel();
+        throw new RangeError("The file of weights ends in its first bytes; it is truncated.");
+    }
+    if (MAGIC.every((byte, index) => start[index] === byte)) {
+        if (layout !== undefined || names !== undefined) {
+            reader.cancel();
+            throw new TypeError("loadWeights(): \"layout\" and \"names\" are for safetensors files, and this is a GradWeaver model file.");
+        }
+        return loadModelFileWeights(built, store, await openModelFile(reader), strict);
+    }
+    if (start[8] !== 0x7b) {
+        reader.cancel();
+        throw new TypeError("loadWeights() reads a GradWeaver model file or a safetensors file, and this is neither.");
+    }
+    return loadSafetensorsWeights(built, store, await openSafetensors(reader), { strict, layout, names });
+}
+
+/**
+ * Copies the weights of an open model file into a model. A weight the file holds as codes and a
+ * scale gets the values they stand for, each code times its channel's scale, rounded once to the
+ * dtype it is kept in.
+ */
+async function loadModelFileWeights(built, store, file, strict) {
     try {
         const entries = new Map(file.header.variables.map((entry) => [`${entry.role}:${entry.name}`, entry]));
         const own = [...weightVariables(built).values()];

@@ -160,6 +160,7 @@ src/
                             cpu/: what the CPU backends share (threads, the device); gpu/: what the GPU backends share
     model/                  Model (model.js), its runner and replicas, passes over datasets, several resources
                             (parallel.js), build/ (the model's graph), file/ (model.gw), pytorch/ (export),
+                            safetensors/ (the format), import/ (loadWeights() of safetensors, PyTorch's layouts),
                             remote/ (replicas on another instance), quantize.js, save.js, load.js
     precision/              gw.precision: plans, applying them, suggesting them
     layers/, losses/, metrics/, optimizers/, initializers/, regularizers/, activations/, dtypes/,

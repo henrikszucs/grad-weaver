@@ -1,6 +1,6 @@
 # Plan: Training essentials (metrics, weights, regularizers, fit helpers, importing weights, text generation)
 
-**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 6 are done (2026-12-10). Next: step 7.
+**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 7 are done (2026-12-10). Next: step 8.
 **Date:** 2026-12-10
 **Related:** the core plan's [Losses and metrics](2026-11-27-core-architecture.md#losses-and-metrics) and its open question 10 (weights per sample); [the optimizers, losses and initializers plan](done/2026-12-08-optimizers-losses-initializers.md), whose "Not in this plan" list and open questions 1 and 4 this takes up; [the distributed training plan](2026-12-10-distributed-training.md), whose steps 14 (the key-value cache in sections) and 15 (microbatches) build on steps 6 and 8 here.
 
@@ -242,6 +242,16 @@ await model.loadWeights(source, {
 - **Keras:** its layouts are ours already. Its `.weights.h5` is HDF5, which we do not parse. The documentation has a Python script of a few lines that writes such a model as safetensors.
 - Equal weights do not mean equal outputs: PyTorch's normalizations use an epsilon of 1e-5 where ours default to 0.001, and its strided convolutions pad both sides alike. The documentation lists what to set.
 
+**As built (2026-12-10):**
+
+- **Code:** `src/model/safetensors/` (the reader, the writer moved out of `pytorch/`, the dtype codes) and `src/model/import/` (GradWeaver's keys, PyTorch's layouts, the conversions). `gw.data.readSafetensors()` takes `names` as a function or a list of keys, and passes over the others without holding them (`skip()` of the byte reader).
+- **Every row of the table, and more, gives PyTorch's outputs** within float32 precision (`tests/reference/pytorch-import.test.js`, 22 modules): Linear; Conv1d to Conv3d, grouped and dilated, strided; ConvTranspose1d to 3d; depthwise in 1-D and 2-D; BatchNorm, LayerNorm, GroupNorm and RMSNorm; Embedding; MultiheadAttention with one projection matrix and with three; RNN, LSTM, GRU; a bidirectional LSTM; a Linear under TimeDistributed; and an nn.Sequential through `names`. A test with the GRU's gates or the kernels' axes wrong fails.
+- **The kernels share one permutation:** `[out, in, ...size]` to `[...size, in, out]` covers Linear, every convolution and the transposed ones, since ours is `[...size, out, in]` where PyTorch's is `[in, out, ...size]`.
+- **The PyTorch export loads back unchanged**, layers with names that are no identifiers and quantized exports included (as a model file of the same quantization gives them). Damaged files are refused before anything is read of their tensors (a test reads the data only if asked).
+- **A module saved on its own** has keys without a prefix: `names` takes `""` for it.
+- **Keras:** the website's page "Import from TensorFlow" has the script, which needs only NumPy (it writes the file itself); `tests/reference/keras-import.test.js` runs it as the page has it. Its fixes: Keras's `*_cell` segment dropped, `attention_output` as `output`, weight names in camelCase, and the depthwise kernels and attention's projections reshaped (the same values in the same order).
+- **The layers of a model** in `built.layers` now carry `prefix` (the layer whose variables they use) and `inner` (the layers built inside them, with their types), from a `prefix` in the layer state that `buildInner()` sets.
+
 ### 8. Text generation with a key-value cache
 
 **What a token costs.** Today each one runs all `steps` positions through every layer. With a cache, only the new position runs, and attention looks at the stored keys and values of the earlier ones.
@@ -280,7 +290,7 @@ Each step lands on its own, with its tests, declarations, `docs/architecture/api
 | 4 | **Regularizers** (done) | S | | Gradients agree with Keras's; a model without them has the graph hash it had |
 | 5 | **Early stopping, `reduceOnPlateau`** (done) | S | 3 | The restored weights are the best epoch's, bit for bit; a resumed checkpoint keeps the reduced rate |
 | 6 | **Gradient accumulation** (done) | M | | n batches agree with one n times as large within rounding; a checkpoint inside a group resumes bit for bit |
-| 7 | **Safetensors and PyTorch's layouts** | L | 3 | For every row of the table, a PyTorch module's weights give its outputs within float32 precision; our own PyTorch export loads back unchanged; damaged files are refused before anything is allocated |
+| 7 | **Safetensors and PyTorch's layouts** (done) | L | 3 | For every row of the table, a PyTorch module's weights give its outputs within float32 precision; our own PyTorch export loads back unchanged; damaged files are refused before anything is allocated |
 | 8 | **Generation** | L | | Scores of the decoding pass agree with `predict()`'s at every position within float32 precision; at a context of 256 on `"wasm"`, a token takes at most a fifth of the time it takes today |
 | 9 | **Examples and documents** | S | all | See below |
 

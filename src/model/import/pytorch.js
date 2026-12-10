@@ -1,0 +1,120 @@
+// PyTorch's layouts, for loadWeights() with { layout: "pytorch" } (index.js): for each layer type
+// whose work a torch.nn module does, where that module's state_dict keeps each of the layer's
+// weights, and how (convert.js). A layer's module is at a prefix of the keys: its name, or what
+// the option `names` gives for it ("" for a module saved on its own, whose keys have none). The
+// table is in the docs, on the page of models.
+
+import { as, at, blocks, kernel, stacked, summed, vectorBlocks } from "./convert.js";
+
+// nn.Linear and the convolutions: a kernel and a bias.
+const projection = (module) => ({ "kernel": kernel(at(module, "weight")), "bias": as(at(module, "bias")) });
+
+// The normalizations: an affine transform, `weight` and `bias`.
+const affine = (module) => ({ "gamma": as(at(module, "weight")), "beta": as(at(module, "bias")) });
+
+// nn.RNN, nn.LSTM and nn.GRU, layer 0 (`suffix` "_l0", or "_l0_reverse" for the backward layer of
+// a bidirectional one). nn.RNN and nn.LSTM have our gates in our order (an LSTM's i, f, g, o);
+// they add two biases. nn.GRU's are r, z, n where ours are z, r, n, and it resets after the
+// product, as a GRU with resetAfter does, whose bias is [input bias, recurrent bias].
+function recurrent(module, suffix, gates) {
+    const key = (name) => at(module, `${name}${suffix}`);
+    if (gates !== "gru") {
+        return { "kernel": kernel(key("weight_ih")), "recurrentKernel": kernel(key("weight_hh")), "bias": summed(key("bias_ih"), key("bias_hh")) };
+    }
+    const order = [1, 0, 2];
+    return {
+        "kernel": blocks(key("weight_ih"), 3, order),
+        "recurrentKernel": blocks(key("weight_hh"), 3, order),
+        "bias": (variable) => variable.shape.length === 2
+            ? stacked([vectorBlocks(key("bias_ih"), 3, order), vectorBlocks(key("bias_hh"), 3, order)])
+            : "a GRU with resetAfter: false, which nn.GRU does not have"
+    };
+}
+
+// nn.MultiheadAttention (with batch_first=True): the query, key and value projections in one
+// matrix [3 · E, E], or three where key and value have other sizes, their biases in one, and
+// out_proj.
+function attention(module, has) {
+    const joined = has(at(module, "in_proj_weight"));
+    const projection = (part, name) => ({
+        [`${name}/kernel`]: joined ? blocks(at(module, "in_proj_weight"), 3, [part]) : kernel(at(module, `${name[0]}_proj_weight`)),
+        [`${name}/bias`]: vectorBlocks(at(module, "in_proj_bias"), 3, [part])
+    });
+    return {
+        ...projection(0, "query"),
+        ...projection(1, "key"),
+        ...projection(2, "value"),
+        "output/kernel": kernel(at(module, "out_proj.weight")),
+        "output/bias": as(at(module, "out_proj.bias"))
+    };
+}
+
+// Layer type -> (module, suffix, has) -> { local variable name -> a conversion, or a function of
+// the variable that gives one or says why there is none }.
+const LAYOUTS = {
+    "dense": projection,
+    "conv1d": projection,
+    "conv2d": projection,
+    "conv3d": projection,
+    "conv1dTranspose": projection,
+    "conv2dTranspose": projection,
+    "conv3dTranspose": projection,
+    "depthwiseConv1d": projection,
+    "depthwiseConv2d": projection,
+    "batchNormalization": (module) => ({ ...affine(module), "movingMean": as(at(module, "running_mean")), "movingVariance": as(at(module, "running_var")) }),
+    "layerNormalization": affine,
+    "groupNormalization": affine,
+    "rmsNormalization": (module) => ({ "scale": as(at(module, "weight")) }),
+    "embedding": (module) => ({ "embeddings": as(at(module, "weight")) }),
+    "multiHeadAttention": (module, suffix, has) => attention(module, has),
+    "simpleRnn": (module, suffix) => recurrent(module, suffix, "simpleRnn"),
+    "lstm": (module, suffix) => recurrent(module, suffix, "lstm"),
+    "gru": (module, suffix) => recurrent(module, suffix, "gru")
+};
+
+// Keys of a module's state_dict that hold no weight of the layer: BatchNorm's count of batches.
+const COUNTERS = { "batchNormalization": ["num_batches_tracked"] };
+
+/**
+ * Where a model's weights are in a file of PyTorch's layouts. `layers` are the model's layer
+ * nodes (built.layers: { name, type, prefix, inner }), `weights` its weight variables by name,
+ * `has(key)` whether the file has a key, and `names` layer name -> module prefix. Returns
+ * { conversions: variable name -> conversion, reasons: variable name -> why it has none,
+ * consumed(key): true for a key that holds no weight }.
+ */
+export function pytorchPlan(layers, weights, has, names) {
+    const conversions = new Map();
+    const reasons = new Map();
+    const consumed = new Set();
+    // The weights of a layer (prefix), but those of the layers inside it.
+    const ownWeights = ({ prefix, inner }) => [...weights.values()].filter(({ name }) => name.startsWith(`${prefix}/`)
+        && !inner.some((layer) => name.startsWith(`${layer.prefix}/`)));
+    const walk = (layer, module, suffix) => {
+        const { prefix, type, inner } = layer;
+        if (type === "bidirectional") {
+            walk(inner[0], module, "_l0");
+            walk(inner[1], module, "_l0_reverse");
+        } else if (type === "timeDistributed") {
+            walk(inner[0], module, suffix);
+        }
+        const layout = LAYOUTS[type]?.(module, suffix, has) ?? {};
+        for (const variable of ownWeights(layer)) {
+            const local = variable.name.slice(prefix.length + 1);
+            const found = typeof layout[local] === "function" ? layout[local](variable) : layout[local];
+            if (typeof found === "object") {
+                conversions.set(variable.name, found);
+            } else {
+                reasons.set(variable.name, found ?? (LAYOUTS[type] ? `PyTorch's layout of a ${type} layer has nothing for it` : `no PyTorch layout is known for layers of type ${type}`));
+            }
+        }
+        (COUNTERS[type] ?? []).forEach((name) => consumed.add(at(module, name)));
+    };
+    const seen = new Set();
+    for (const layer of layers) {
+        if (!seen.has(layer.prefix)) {
+            seen.add(layer.prefix);
+            walk(layer, names[layer.prefix] ?? layer.prefix, "_l0");
+        }
+    }
+    return { conversions, reasons, "consumed": (key) => consumed.has(key) };
+}

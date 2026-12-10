@@ -66,6 +66,7 @@ export function buildModel(options, { parallel = false } = {}) {
         taken.forEach((state) => {
             state.built = false;
             state.wrapper = null;
+            state.prefix = null;
         });
         taken.length = 0;
     };
@@ -134,7 +135,14 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, o
         "losses": emitLosses(graph, ops, losses, targets, passes, sampleWeight),
         "metrics": emitMetrics(graph, ops, metrics, targets, passes)
     };
-    // For model.summary(): each layer node, in order, with its type and its outputs' shapes.
-    const described = order.map((layer, index) => ({ "name": layer.name, "type": typeNameOf(layerState(layer).original), "shapes": trainingPass.result.shapes[index] }));
+    // For model.summary(): each layer node, in order, with its type and its outputs' shapes; and
+    // for loadWeights() with PyTorch's layout (model/import/), the layer whose variables it uses
+    // (`prefix`: they are "<prefix>/<name>") and the layers inside it, each { prefix, type, inner }.
+    const innerOf = (outer) => taken.filter((state) => state.wrapper === outer)
+        .map((state) => ({ "prefix": state.prefix, "type": typeNameOf(state.original), "inner": innerOf(state.original) }));
+    const described = order.map((layer, index) => {
+        const { original } = layerState(layer);
+        return { "name": layer.name, "type": typeNameOf(original), "shapes": trainingPass.result.shapes[index], "prefix": original.name, "inner": innerOf(original) };
+    });
     return { ...finishModel(graph, ops, parts, optimizer, { parallel }), "layers": described };
 }

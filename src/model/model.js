@@ -129,8 +129,8 @@ export class Model {
     }
 
     /**
-     * Copies weights from a saved model into this one, matched by variable name ("<layer
-     * name>/<variable name>"): the way to reuse trained layers in a new model (see load.js).
+     * Copies weights from a model file or a safetensors file (with the options `layout` and
+     * `names`, see import/) into this one, by variable name: to reuse trained layers (load.js).
      * - options.strict: true (the default) requires the same weights in the file and in this
      *   model; false copies those that match.
      */

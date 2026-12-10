@@ -1,70 +1,69 @@
 <h1 class="h4">Model import</h1>
 <p class="lead">
 GradWeaver loads its own files, <code>model.gw</code>
-(<a class="link" href="#/docs/saving/load">Loading</a>). It cannot read the files of other
-frameworks yet.
+(<a class="link" href="#/docs/saving/load">Loading</a>), and the weights of other frameworks'
+models in safetensors files, into the same model built in GradWeaver.
 </p>
 <div class="scroll">
 <table class="stripes">
 <thead><tr><th>Framework</th><th>Import</th></tr></thead>
 <tbody>
-<tr><td><a class="link" href="#/docs/import/pytorch">PyTorch</a> (a state dict, safetensors)</td><td><span class="planned">Not implemented yet</span></td></tr>
+<tr><td><a class="link" href="#/docs/import/pytorch">PyTorch</a></td><td>Weights in a safetensors file, in PyTorch's layouts (<code>"layout": "pytorch"</code>); a state dict once written as safetensors</td></tr>
+<tr><td><a class="link" href="#/docs/import/tensorflow">TensorFlow</a> (Keras)</td><td>Weights, written as safetensors by a short Python script; SavedModel <span class="planned">Not implemented yet</span></td></tr>
 <tr><td><a class="link" href="#/docs/import/onnx">ONNX</a></td><td><span class="planned">Not implemented yet</span></td></tr>
-<tr><td><a class="link" href="#/docs/import/tensorflow">TensorFlow</a> (Keras, SavedModel)</td><td><span class="planned">Not implemented yet</span></td></tr>
 </tbody>
 </table>
 </div>
-<h2 class="h6" id="by-hand">Until then: weights by hand</h2>
+<h2 class="h6" id="weights">Weights, not models</h2>
 <p>
-Build the same model in GradWeaver, then give each layer its trained weights through an
-initializer of your own, which returns the values instead of random ones.
-<code>Dense</code>, the convolution layers, <code>Embedding</code>,
-<code>PositionEmbedding</code> and <code>PReLU</code> take one for each of their weights. The
-normalization layers take none, so their weights cannot come over this way.
+A safetensors file holds weights by name, and nothing of the model that computes with them.
+So build the model in GradWeaver first, with the layers that do the same work, then load the
+weights into it with <code>model.loadWeights()</code>, which tells the format by the file's
+first bytes:
 </p>
-<ol>
-<li>Write the weights out as JSON, with the other framework: its page shows how (<a class="link" href="#/docs/import/pytorch">PyTorch</a>, <a class="link" href="#/docs/import/onnx">ONNX</a>, <a class="link" href="#/docs/import/tensorflow">TensorFlow</a>).</li>
-<li>Bring each weight into GradWeaver's layout, which the framework's page compares with its own.</li>
-<li>Give the values to the layers, through initializers.</li>
-</ol>
+<pre><code class="language-js">import { readFile } from "node:fs/promises";
+
+await model.loadWeights(await readFile("model.safetensors"), {
+    "layout": "pytorch",
+    "names": { "conv_1": "features.0", "norm_1": "features.1", "scores": "classifier" }
+});</code></pre>
+<ul>
+<li><code>names</code> gives a layer's name the prefix of its weights' keys in the file. Without it, each layer's keys start with its own name: <code>"conv_1.kernel"</code> for the weight <code>"conv_1/kernel"</code>.</li>
+<li><code>layout</code> is <code>"gradweaver"</code> (the default: weights shaped as GradWeaver and Keras shape them, which is also what the <a class="link" href="#/docs/export/pytorch">PyTorch export</a> writes, so an exported model's weights load back unchanged) or <code>"pytorch"</code>, which converts the weights of <code>torch.nn</code> modules layer by layer (<a class="link" href="#/docs/import/pytorch">PyTorch</a>).</li>
+<li>By default the weights of the file and of the model must be the same: where they differ, <code>loadWeights()</code> lists both sides. <code>"strict": false</code> copies those that match, a part of a larger model, say. Shapes must be equal either way, and everything is checked before a weight is set.</li>
+</ul>
+<p>
+Compare a few predictions with the other framework's before you rely on the model: equal
+weights do not mean equal settings (an epsilon, a padding). Once it agrees,
+<code>model.export()</code> saves it as a <code>model.gw</code>, which loads directly from then
+on.
+</p>
+<h2 class="h6" id="by-hand">Weights by hand</h2>
+<p>
+Where a file names or joins its weights in a way of its own (published models often do),
+<code>gw.data.readSafetensors()</code> reads its tensors as they are, onto the host, and
+<code>model.setWeights()</code> sets them, once you have brought them into GradWeaver's
+layout. Its option <code>names</code> picks tensors, by a function of the key or a list of
+keys; the others are passed over without being held in memory. The header is checked before
+anything is read, so a damaged file is refused.
+</p>
+<pre><code class="language-js">// A matrix [rows, columns] of values, transposed.
+const transposed = (values, rows, columns) =&gt; values.map((_, index) =&gt; values[(index % rows) * columns + Math.floor(index / rows)]);
+
+const { tensors } = await gw.data.readSafetensors(await readFile("model.safetensors"), {
+    "names": (key) =&gt; key.startsWith("fc.")
+});
+// nn.Linear(784, 128): its weight [128, 784], transposed to a kernel [784, 128].
+const weight = Array.from(await tensors["fc.weight"].data());
+const kernel = new gw.data.Tensor(transposed(weight, 128, 784), [784, 128]);
+await model.setWeights({ "hidden/kernel": kernel, "hidden/bias": tensors["fc.bias"] });
+[kernel, ...Object.values(tensors)].forEach((tensor) =&gt; tensor.dispose());</code></pre>
 <p>GradWeaver's layouts:</p>
 <ul>
 <li>A <code>Dense</code> kernel is <code>[inputs, units]</code>, and its bias <code>[units]</code>.</li>
 <li>A <code>Conv2D</code> kernel is <code>[height, width, in, out]</code>; with <code>groups</code>, <code>in</code> is the channels of one group. A <code>Conv1D</code> kernel is <code>[size, in, out]</code>, a <code>Conv3D</code> kernel <code>[depth, height, width, in, out]</code>.</li>
 <li>A transposed one's (<code>Conv2DTranspose</code>) is <code>[height, width, out, in]</code>, and <code>Conv3DTranspose</code>'s <code>[depth, height, width, out, in]</code>.</li>
 <li>A depthwise one's (<code>DepthwiseConv2D</code>, and a separable one's <code>depthwiseKernel</code>) is <code>[height, width, 1, channels × depthMultiplier]</code>: result channel <code>c × depthMultiplier + m</code> is input channel <code>c</code>'s <code>m</code>-th.</li>
+<li>A recurrent layer's <code>kernel</code> is <code>[features, gates × units]</code> and its <code>recurrentKernel</code> <code>[units, gates × units]</code>, Keras's gates in Keras's order (an LSTM's input, forget, candidate, output; a GRU's update, reset, candidate); a GRU with <code>resetAfter</code> has a bias <code>[2, 3 × units]</code>, its input bias, then its recurrent one.</li>
 <li>Images are channels last: <code>[batch, height, width, channels]</code>.</li>
 </ul>
-<p>Here, a PyTorch <code>nn.Linear(784, 128)</code> becomes a <code>Dense</code> layer:</p>
-<pre><code class="language-js">import { readFile } from "node:fs/promises";
-
-// Starting values you already have, instead of random ones. Nested lists, as the other
-// framework writes them, become one flat list, row by row.
-class Given extends gw.initializers.Initializer {
-    constructor(values) {
-        super();
-        this.values = values;
-    }
-
-    initialize(shape) {
-        return this.values.flat(Infinity);
-    }
-}
-
-const weights = JSON.parse(await readFile("weights.json", "utf8"));
-// nn.Linear(784, 128): its weight [128, 784], transposed to a kernel [784, 128].
-const linear = weights["fc.weight"];
-const kernel = linear[0].map((_, input) =&gt; linear.map((row) =&gt; row[input]));
-
-const input = new gw.layers.Input({ "shape": [784] });
-const hidden = new gw.layers.Dense({
-    "units": 128,
-    "activation": "relu",
-    "kernelInitializer": new Given(kernel),
-    "biasInitializer": new Given(weights["fc.bias"])
-}).connect(input);</code></pre>
-<p>
-Compare a few predictions with the other framework's before you rely on the model. Once it
-agrees, <code>model.export()</code> saves it as a <code>model.gw</code>, which loads directly
-from then on.
-</p>

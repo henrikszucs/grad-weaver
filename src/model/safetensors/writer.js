@@ -1,17 +1,14 @@
-// Writes a safetensors file (https://github.com/huggingface/safetensors), the weights of an
-// exported PyTorch module: the length of a JSON header as a 64-bit little-endian integer, the
+// Writes a safetensors file (https://github.com/huggingface/safetensors), such as the weights of
+// an exported PyTorch module: the length of a JSON header as a 64-bit little-endian integer, the
 // header (each tensor's dtype, shape and byte range, and string metadata), padded with spaces
 // to a multiple of 8 bytes, then the tensors' bytes, little-endian, in the header's order.
 
 import { sizeOf } from "../../core/graph/shape.js";
 import { requireLittleEndian } from "../file/format.js";
-import { bytesOf, fileDType } from "./dtypes.js";
+import { bytesOf, fileDType, widthOf } from "./dtypes.js";
 
 // Bytes are written in chunks of at most this many.
 const CHUNK = 16 * 1024 * 1024;
-
-// The bytes of one element of each safetensors dtype.
-const WIDTH = { "BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1, "U16": 2, "I16": 2, "F16": 2, "BF16": 2, "U32": 4, "I32": 4, "F32": 4, "F64": 8 };
 
 /**
  * The chunks of a safetensors file, an async generator.
@@ -26,7 +23,7 @@ export async function* writeSafetensors(tensors, metadata) {
     let offset = 0;
     for (const { key, dtype, shape } of tensors) {
         const code = fileDType(dtype);
-        const length = WIDTH[code] * sizeOf(shape);
+        const length = widthOf(code) * sizeOf(shape);
         header[key] = { "dtype": code, "shape": [...shape], "data_offsets": [offset, offset + length] };
         offset += length;
     }

@@ -91,5 +91,6 @@ gives values whose variance is a scale divided by one of those counts.
 An initializer of your own extends <code>gw.initializers.Initializer</code> and returns one
 number per value from <code>initialize(shape, random)</code>. Draw from <code>random</code>
 (<code>uniform()</code>, <code>normal()</code>), not <code>Math.random()</code>, so that runs
-repeat. It can also return values you have, as <a class="link" href="#/docs/import">Importing weights</a> shows.
+repeat. It can also return values you have, though <code>model.setWeights()</code> sets
+weights you have more simply (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
 </p>

@@ -1,0 +1,181 @@
+// Model.loadWeights() of safetensors files (src/model/import/): the PyTorch export loads back
+// unchanged, quantized too; `names` and `strict`; PyTorch's layouts converted (here against
+// tensors this test rearranges itself; tests/reference/pytorch-import.test.js runs PyTorch); and
+// what is refused, with a message that says what to do.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import gw from "../../../src/index.js";
+import { writeSafetensors } from "../../../src/model/safetensors/index.js";
+import { concatBytes, exportBytes } from "../../helpers/models.js";
+
+const L = gw.layers;
+
+const create = (inputs, output) => gw.model.create({ inputs, "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD() });
+
+// A model of two dense layers with the names given.
+const dense = (first = "hidden", second = "scores") => {
+    const input = new L.Input({ "shape": [3] });
+    return create([input], new L.Dense({ "units": 2, "name": second }).connect(new L.Dense({ "units": 4, "name": first }).connect(input)));
+};
+
+// The model.safetensors of a PyTorch export.
+async function exportedWeights(model, options = {}) {
+    const chunks = [];
+    await model.export((chunk, file) => file === "model.safetensors" && chunks.push(chunk), { "format": "pytorch", ...options });
+    return concatBytes(chunks);
+}
+
+// A safetensors file of { key: [shape, values] }, in float32.
+async function fileOf(tensors) {
+    const chunks = [];
+    const list = Object.entries(tensors).map(([key, [shape, values]]) => ({ key, "dtype": "float32", shape, "values": async () => Float32Array.from(values) }));
+    for await (const chunk of writeSafetensors(list, {})) {
+        chunks.push(chunk);
+    }
+    return concatBytes(chunks);
+}
+
+// The weights of a model as arrays, by name.
+async function weightsOf(model) {
+    const tensors = await model.getWeights();
+    const values = {};
+    for (const [name, tensor] of Object.entries(tensors)) {
+        values[name] = Array.from(await tensor.data());
+        tensor.dispose();
+    }
+    return values;
+}
+
+// A matrix [rows, columns] of values (in rows) transposed.
+const transposed = (values, rows, columns) => Array.from({ "length": values.length }, (_, index) => values[(index % rows) * columns + Math.floor(index / rows)]);
+
+test("loadWeights() loads the weights of a PyTorch export back unchanged, of layers with any name, quantized too", async () => {
+    const make = () => {
+        const input = new L.Input({ "shape": [5, 3] });
+        const odd = new L.Dense({ "units": 4, "name": "1st layer" }).connect(input);
+        const reserved = new L.Bidirectional({ "layer": new L.GRU({ "units": 2, "name": "gru" }), "name": "forward" }).connect(odd);
+        return create([input], new L.Dense({ "units": 2, "name": "scores" }).connect(reserved));
+    };
+    const source = await make();
+    const target = await make();
+    await target.loadWeights(await exportedWeights(source));
+    assert.deepEqual(await weightsOf(target), await weightsOf(source));
+    // A quantized export gives what its codes stand for, as a model file of the same does.
+    const fromModelFile = await make();
+    await fromModelFile.loadWeights(await exportBytes(source, { "quantize": "int8" }));
+    await target.loadWeights(await exportedWeights(source, { "quantize": "int8" }));
+    assert.deepEqual(await weightsOf(target), await weightsOf(fromModelFile));
+    [source, target, fromModelFile].forEach((model) => model.dispose());
+});
+
+test("loadWeights() of a safetensors file: names, strict, and what it refuses", async () => {
+    const source = await dense();
+    const bytes = await exportedWeights(source);
+    const expected = await weightsOf(source);
+    // `names` puts a layer's weights under another prefix.
+    const renamed = await dense("encoder", "head");
+    await renamed.loadWeights(bytes, { "names": { "encoder": "hidden", "head": "scores" } });
+    assert.deepEqual(Object.values(await weightsOf(renamed)), Object.values(expected));
+    // Without them the weights differ, which `strict` refuses with both lists, and `strict: false` passes over.
+    await assert.rejects(renamed.loadWeights(bytes), /the weights of the file and of this model differ\. Not in the file: encoder\/kernel \(the file has no encoder\.kernel\), .* Not in this model: hidden\.kernel, hidden\.bias, scores\.kernel, scores\.bias\. Pass \{ strict: false \}/);
+    const partly = await dense("hidden", "head");
+    await partly.loadWeights(bytes, { "strict": false });
+    assert.deepEqual((await weightsOf(partly))["hidden/kernel"], expected["hidden/kernel"]);
+    // Shapes are checked before anything is set.
+    const wider = await (async () => {
+        const input = new L.Input({ "shape": [3] });
+        return create([input], new L.Dense({ "units": 2, "name": "scores" }).connect(new L.Dense({ "units": 5, "name": "hidden" }).connect(input)));
+    })();
+    const before = await weightsOf(wider);
+    await assert.rejects(wider.loadWeights(bytes), /variable "hidden\/kernel" has shape \[3, 5\] in this model, so "hidden\.kernel" needs shape \[3, 5\], but has \[3, 4\] in the file/);
+    assert.deepEqual(await weightsOf(wider), before);
+    // Two weights at one key, options of the wrong kind, and a file of neither format.
+    const twins = await (async () => {
+        const input = new L.Input({ "shape": [3] });
+        return create([input], new L.Dense({ "units": 2, "name": "a_b" }).connect(new L.Dense({ "units": 2, "name": "a-b" }).connect(input)));
+    })();
+    await assert.rejects(twins.loadWeights(await fileOf({ "a_b.kernel": [[3, 2], new Array(6).fill(1)] }), { "strict": false }), /weights "a-b\/kernel" and "a_b\/kernel" of this model are both at "a_b\.kernel" of the file\. Say where their layers are with \{ names \}/);
+    await assert.rejects(renamed.loadWeights(bytes, { "names": { "decoder": "x" } }), /"names" names "decoder", which this model has no layer of that holds weights/);
+    await assert.rejects(renamed.loadWeights(bytes, { "names": ["hidden"] }), /"names" must be an object/);
+    await assert.rejects(renamed.loadWeights(bytes, { "layout": "keras" }), /"layout" must be "gradweaver" or "pytorch"/);
+    await assert.rejects(source.loadWeights(await exportBytes(source), { "layout": "gradweaver" }), /"layout" and "names" are for safetensors files, and this is a GradWeaver model file/);
+    await assert.rejects(source.loadWeights(new TextEncoder().encode("not a file of weights")), /loadWeights\(\) reads a GradWeaver model file or a safetensors file, and this is neither/);
+    // A file is named by its format once its first bytes tell it.
+    await assert.rejects(source.loadWeights(bytes.slice(0, bytes.length - 3)), /The safetensors file ends in the bytes of tensor "scores\.bias"; it is truncated/);
+    const modelFile = await exportBytes(source);
+    await assert.rejects(source.loadWeights(modelFile.slice(0, modelFile.length - 3)), /The model file ends in the values of variable "scores\/bias"; it is truncated/);
+    await assert.rejects(source.loadWeights(Uint8Array.of(1, 2)), /The file of weights ends in its first bytes; it is truncated/);
+    // PyTorch's layout needs the layer types, which a loaded model does not have.
+    const loaded = await gw.model.load(await exportBytes(source));
+    await assert.rejects(loaded.loadWeights(bytes, { "layout": "pytorch" }), /PyTorch's layout is converted by layer type, which a loaded model does not know\. Read the file with gw\.data\.readSafetensors\(\) and set the weights with setWeights\(\)/);
+    await loaded.loadWeights(bytes);
+    [source, renamed, partly, wider, twins, loaded].forEach((model) => model.dispose());
+});
+
+test("loadWeights() with PyTorch's layout: kernels transposed, a GRU's gates reordered, attention's projections cut", async () => {
+    const input = new L.Input({ "shape": [4, 3] });
+    const conv = new L.Conv1D({ "filters": 2, "kernelSize": 2, "padding": "same", "name": "conv" }).connect(input);
+    const gru = new L.GRU({ "units": 2, "returnSequences": true, "name": "gru" }).connect(conv);
+    const attention = new L.MultiHeadAttention({ "heads": 1, "keyDim": 2, "name": "attention" }).connect(gru);
+    const norm = new L.BatchNormalization({ "name": "norm" }).connect(attention);
+    const model = await create([input], new L.Dense({ "units": 1, "name": "linear" }).connect(norm));
+    const ours = await weightsOf(model);
+    // Our weights as PyTorch holds them, rearranged here by index.
+    const k = ours["conv/kernel"];
+    const convWeight = Array.from({ "length": 12 }, (_, index) => {
+        const [out, inside, tap] = [Math.floor(index / 6), Math.floor(index / 2) % 3, index % 2];
+        return k[(tap * 3 + inside) * 2 + out];
+    });
+    // Our gates z, r, n as PyTorch's r, z, n: columns [r | z | n] of our matrices, as rows.
+    const gates = (values, rows) => {
+        const torch = transposed(values, rows, 6);
+        return [...torch.slice(2 * rows, 4 * rows), ...torch.slice(0, 2 * rows), ...torch.slice(4 * rows)];
+    };
+    const gateBias = (values) => [...values.slice(2, 4), ...values.slice(0, 2), ...values.slice(4, 6)];
+    const file = await fileOf({
+        "conv.weight": [[2, 3, 2], convWeight],
+        "conv.bias": [[2], ours["conv/bias"]],
+        "gru.weight_ih_l0": [[6, 2], gates(ours["gru/kernel"], 2)],
+        "gru.weight_hh_l0": [[6, 2], gates(ours["gru/recurrentKernel"], 2)],
+        "gru.bias_ih_l0": [[6], gateBias(ours["gru/bias"].slice(0, 6))],
+        "gru.bias_hh_l0": [[6], gateBias(ours["gru/bias"].slice(6))],
+        "attention.in_proj_weight": [[6, 2], ["query", "key", "value"].flatMap((name) => transposed(ours[`attention/${name}/kernel`], 2, 2))],
+        "attention.in_proj_bias": [[6], ["query", "key", "value"].flatMap((name) => ours[`attention/${name}/bias`])],
+        "attention.out_proj.weight": [[2, 2], transposed(ours["attention/output/kernel"], 2, 2)],
+        "attention.out_proj.bias": [[2], ours["attention/output/bias"]],
+        "norm.weight": [[2], ours["norm/gamma"]],
+        "norm.bias": [[2], ours["norm/beta"]],
+        "norm.running_mean": [[2], ours["norm/movingMean"]],
+        "norm.running_var": [[2], ours["norm/movingVariance"]],
+        "norm.num_batches_tracked": [[], [0]],
+        "linear.weight": [[1, 2], transposed(ours["linear/kernel"], 2, 1)],
+        "linear.bias": [[1], ours["linear/bias"]]
+    });
+    const fresh = await (async () => {
+        const x = new L.Input({ "shape": [4, 3] });
+        const c = new L.Conv1D({ "filters": 2, "kernelSize": 2, "padding": "same", "name": "conv" }).connect(x);
+        const g = new L.GRU({ "units": 2, "returnSequences": true, "name": "gru" }).connect(c);
+        const a = new L.MultiHeadAttention({ "heads": 1, "keyDim": 2, "name": "attention" }).connect(g);
+        const n = new L.BatchNormalization({ "name": "norm" }).connect(a);
+        return create([x], new L.Dense({ "units": 1, "name": "linear" }).connect(n));
+    })();
+    await fresh.loadWeights(file, { "layout": "pytorch" });
+    const loaded = await weightsOf(fresh);
+    for (const [name, values] of Object.entries(ours)) {
+        assert.deepEqual(loaded[name], values, name);
+    }
+    model.dispose();
+    fresh.dispose();
+});
+
+test("loadWeights() with PyTorch's layout names a layer it has no layout for, and a GRU without resetAfter", async () => {
+    const input = new L.Input({ "shape": [4, 4, 2] });
+    const model = await create([input], new L.SeparableConv2D({ "filters": 2, "kernelSize": 3, "name": "separable" }).connect(input));
+    await assert.rejects(model.loadWeights(await fileOf({}), { "layout": "pytorch" }), /Not in the file: separable\/depthwiseKernel \(no PyTorch layout is known for layers of type separableConv2d\)/);
+    const sequence = new L.Input({ "shape": [3, 2] });
+    const gru = await create([sequence], new L.GRU({ "units": 2, "resetAfter": false, "name": "gru" }).connect(sequence));
+    await assert.rejects(gru.loadWeights(await fileOf({}), { "layout": "pytorch", "strict": true }), /gru\/bias \(a GRU with resetAfter: false, which nn\.GRU does not have\)/);
+    model.dispose();
+    gru.dispose();
+});

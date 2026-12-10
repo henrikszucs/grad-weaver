@@ -108,8 +108,10 @@ export class Layer {
             // a time.
             "built": false,
             // The layer that holds this one inside it (TimeDistributed, Bidirectional), while a
-            // model holds both: freezing it freezes this one too.
-            "wrapper": null
+            // model holds both: freezing it freezes this one too; and where its variables are
+            // then ("<outer>/<path>").
+            "wrapper": null,
+            "prefix": null
         });
         requireBoolean(this, "trainable", trainable);
     }

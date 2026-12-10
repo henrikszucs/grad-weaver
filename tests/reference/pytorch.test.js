@@ -15,7 +15,7 @@ import { BATCH } from "../../src/core/graph/batch.js";
 import { createBuilder } from "../../src/core/graph/builder.js";
 import { Graph } from "../../src/core/graph/graph.js";
 import { pythonModule } from "../../src/model/pytorch/module.js";
-import { writeSafetensors } from "../../src/model/pytorch/safetensors.js";
+import { writeSafetensors } from "../../src/model/safetensors/index.js";
 import { Names } from "../../src/model/pytorch/names.js";
 import { Random } from "../../src/core/random.js";
 import { exportBytes } from "../helpers/models.js";

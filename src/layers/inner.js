@@ -48,6 +48,7 @@ export function buildInner(outer, inner, inputShapes, { path = inner.name, strea
     };
     state.built = true;
     state.wrapper = original;
+    state.prefix = state.building.prefix;
     building.taken.push(state);
     try {
         inner.build(inputShapes);

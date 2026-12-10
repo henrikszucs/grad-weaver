@@ -1,32 +1,83 @@
 <h1 class="h4">Import from TensorFlow</h1>
 <p class="lead">
-    A Keras model or a TensorFlow SavedModel loaded into GradWeaver.
+    The weights of a Keras model, written as a safetensors file by a short Python script, loaded
+    into the same model built in GradWeaver.
 </p>
-<div class="backends"><span class="planned">Not implemented yet</span></div>
-<p>
-    GradWeaver cannot load a Keras model or a TensorFlow SavedModel yet. Until it can, bring the
-    weights over by hand (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
-</p>
-
-<h2 class="h6" id="weights">The weights as JSON</h2>
-<p>Each Keras layer gives its weights in order (a Dense layer: its kernel, then its bias):</p>
-<pre><code class="language-python">import json
-import keras
-
-model = keras.saving.load_model("model.keras")
-weights = {}
-for layer in model.layers:
-    weights[layer.name] = [weight.tolist() for weight in layer.get_weights()]
-with open("weights.json", "w") as file:
-    json.dump(weights, file)</code></pre>
-
-<h2 class="h6" id="layouts">Layouts</h2>
 <p>
     Keras's layouts are GradWeaver's: a <code>Dense</code> kernel is <code>[inputs, units]</code>,
-    a <code>Conv2D</code> kernel <code>[height, width, in, out]</code>, and images are channels
-    last. A depthwise kernel holds the same numbers in the same order, in another shape:
-    Keras's <code>[height, width, channels, multiplier]</code> is GradWeaver's
-    <code>[height, width, 1, channels × multiplier]</code>. So the values go over as they are: in the file above, <code>weights["dense"][0]</code>
-    is the kernel of the layer named <code>dense</code>, and <code>weights["dense"][1]</code> its
-    bias.
+    a <code>Conv2D</code> kernel <code>[height, width, in, out]</code>, a recurrent layer's gates
+    are in the same order, and images are channels last. What differs is the names, and the shape
+    of two kinds of weight, whose values stay in the same order: a depthwise kernel, Keras's
+    <code>[height, width, channels, multiplier]</code>, is GradWeaver's
+    <code>[height, width, 1, channels × multiplier]</code>; attention's projections,
+    <code>[features, heads, size]</code> in Keras, are <code>[features, heads × size]</code>.
+    GradWeaver does not read Keras's <code>.keras</code> and <code>.weights.h5</code> files
+    (HDF5), nor a SavedModel, so the script below writes the weights in safetensors, under the
+    names <code>loadWeights()</code> looks for.
+</p>
+
+<h2 class="h6" id="script">The weights as safetensors</h2>
+<p>It needs Keras 3 and NumPy, and nothing else:</p>
+<pre><code class="language-python">import json, re, struct
+import keras
+import numpy as np
+
+def gradweaver_weights(model):
+    """The weights of a Keras model, as GradWeaver's loadWeights() looks for them."""
+    tensors = {}
+    for layer in model.layers:
+        for weight in layer.weights:
+            values = keras.ops.convert_to_numpy(weight)
+            depthwise = isinstance(layer, (keras.layers.DepthwiseConv1D, keras.layers.DepthwiseConv2D))
+            if weight.path.endswith("depthwise_kernel") or (depthwise and weight.path.endswith("/kernel")):
+                # [..., channels, multiplier] -&gt; [..., 1, channels * multiplier]
+                values = values.reshape(values.shape[:-2] + (1, -1))
+            if isinstance(layer, keras.layers.MultiHeadAttention) and values.ndim &gt; 1:
+                if "attention_output" in weight.path:
+                    values = values.reshape(-1, values.shape[-1])  # [heads, size, out] -&gt; [heads * size, out]
+                elif values.ndim == 3:
+                    values = values.reshape(values.shape[0], -1)  # [features, heads, size] -&gt; [features, heads * size]
+                else:
+                    values = values.reshape(-1)  # a bias [heads, size] -&gt; [heads * size]
+            # "lstm/lstm_cell/recurrent_kernel" is GradWeaver's "lstm/recurrentKernel", at "lstm.recurrentKernel".
+            parts = [part for part in weight.path.split("/") if not part.endswith("_cell")]
+            parts = ["output" if part == "attention_output" else part for part in parts]
+            parts[-1] = re.sub(r"_([a-z])", lambda match: match.group(1).upper(), parts[-1])
+            tensors[".".join(parts)] = np.ascontiguousarray(values)
+    return tensors
+
+def save_safetensors(tensors, path):
+    """A safetensors file, as the safetensors package's save_file() writes one."""
+    codes = {"float16": "F16", "float32": "F32", "float64": "F64", "int32": "I32", "int64": "I64", "uint8": "U8", "bool": "BOOL"}
+    header, offset = {}, 0
+    for key, values in tensors.items():
+        header[key] = {"dtype": codes[values.dtype.name], "shape": list(values.shape), "data_offsets": [offset, offset + values.nbytes]}
+        offset += values.nbytes
+    text = json.dumps(header).encode()
+    text += b" " * (-len(text) % 8)
+    with open(path, "wb") as file:
+        file.write(struct.pack("&lt;Q", len(text)) + text)
+        for values in tensors.values():
+            file.write(values.astype(values.dtype.newbyteorder("&lt;")).tobytes())
+
+model = keras.saving.load_model("model.keras")
+save_safetensors(gradweaver_weights(model), "model.safetensors")</code></pre>
+
+<h2 class="h6" id="load">Loading them</h2>
+<p>
+    Build the same model in GradWeaver, with the layers named as Keras named them (a layer's
+    <code>name</code> option; a <code>Bidirectional</code> layer's inner one too), then:
+</p>
+<pre><code class="language-js">import { readFile } from "node:fs/promises";
+
+await model.loadWeights(await readFile("model.safetensors"));</code></pre>
+<p>
+    The defaults are Keras's: a normalization's epsilon of 0.001, a GRU that resets after the
+    product (<code>resetAfter</code>), the recurrent layers' activations. A layer of a nested
+    model has its model's name before its own (<code>"encoder.dense.kernel"</code>), which the
+    option <code>names</code> maps: <code>{ "names": { "dense": "encoder.dense" } }</code>. Where
+    the weights of the file and of the model differ, <code>loadWeights()</code> refuses and lists
+    them both. <code>gw.data.readSafetensors()</code> reads the file as it is, for weights to set
+    by hand with <code>setWeights()</code>
+    (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
 </p>

@@ -1,32 +1,78 @@
 <h1 class="h4">Import from PyTorch</h1>
 <p class="lead">
-    A model trained in PyTorch, or its weights (a state dict, a safetensors file), loaded into
-    GradWeaver.
+    The weights of a PyTorch model, in a safetensors file, loaded into the same model built in
+    GradWeaver: with <code>"layout": "pytorch"</code>, each weight is converted from the layout
+    of the <code>torch.nn</code> module that does its layer's work.
 </p>
-<div class="backends"><span class="planned">Not implemented yet</span></div>
+
+<h2 class="h6" id="loading">Loading</h2>
+<pre><code class="language-js">import { readFile } from "node:fs/promises";
+
+// The PyTorch model: nn.Sequential(nn.Conv2d(3, 16, 3, padding=1), nn.BatchNorm2d(16),
+// nn.ReLU(), nn.AdaptiveAvgPool2d(1), nn.Flatten(), nn.Linear(16, 10)).
+const image = new gw.layers.Input({ "shape": [32, 32, 3] });
+const features = new gw.layers.Conv2D({ "filters": 16, "kernelSize": 3, "padding": "same", "name": "conv" }).connect(image);
+const normalized = new gw.layers.BatchNormalization({ "epsilon": 1e-5, "name": "norm" }).connect(features);
+const pooled = new gw.layers.GlobalAveragePooling2D().connect(new gw.layers.ReLU().connect(normalized));
+const scores = new gw.layers.Dense({ "units": 10, "name": "scores" }).connect(pooled);
+const model = await gw.model.create({ "inputs": [image], "outputs": [scores], "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.Adam() });
+
+// The keys of an nn.Sequential are its modules' places: "0.weight", "1.running_mean", "5.bias".
+await model.loadWeights(await readFile("model.safetensors"), {
+    "layout": "pytorch",
+    "names": { "conv": "0", "norm": "1", "scores": "5" }
+});</code></pre>
 <p>
-    GradWeaver cannot load a PyTorch model or its weights yet. Until it can, bring the weights
-    over by hand (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
+    <code>names</code> gives each layer the prefix of its module's keys; without it, a layer's
+    prefix is its own name. A module saved on its own has keys without a prefix
+    (<code>"weight"</code>, <code>"bias"</code>): give its layer <code>""</code>. A state dict
+    saved with <code>torch.save()</code> becomes a safetensors file in two lines of Python:
+</p>
+<pre><code class="language-python">import torch
+from safetensors.torch import save_file
+
+save_file({key: value.contiguous() for key, value in torch.load("model.pt", map_location="cpu").items()}, "model.safetensors")</code></pre>
+
+<h2 class="h6" id="modules">The modules</h2>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>PyTorch</th><th>GradWeaver</th><th>Conversion</th></tr></thead>
+        <tbody>
+            <tr><td><code>nn.Linear</code></td><td><code>Dense</code></td><td><code>weight</code> <code>[out, in]</code> transposed</td></tr>
+            <tr><td><code>nn.Conv1d</code> to <code>nn.Conv3d</code></td><td><code>Conv1D</code> to <code>Conv3D</code>; with <code>groups</code> = channels, <code>DepthwiseConv1D</code> and <code>DepthwiseConv2D</code></td><td><code>weight</code> <code>[out, in / groups, ...size]</code> to <code>[...size, in / groups, out]</code></td></tr>
+            <tr><td><code>nn.ConvTranspose1d</code> to <code>nn.ConvTranspose3d</code></td><td><code>Conv1DTranspose</code> to <code>Conv3DTranspose</code></td><td><code>weight</code> <code>[in, out, ...size]</code> to <code>[...size, out, in]</code></td></tr>
+            <tr><td><code>nn.BatchNorm1d</code> to <code>nn.BatchNorm3d</code></td><td><code>BatchNormalization</code></td><td><code>weight</code>, <code>bias</code>, <code>running_mean</code>, <code>running_var</code> renamed; <code>num_batches_tracked</code> is passed over</td></tr>
+            <tr><td><code>nn.LayerNorm</code>, <code>nn.GroupNorm</code>, <code>nn.RMSNorm</code></td><td><code>LayerNormalization</code>, <code>GroupNormalization</code>, <code>RMSNormalization</code></td><td>renamed</td></tr>
+            <tr><td><code>nn.Embedding</code></td><td><code>Embedding</code></td><td>as it is</td></tr>
+            <tr><td><code>nn.MultiheadAttention</code></td><td><code>MultiHeadAttention</code></td><td><code>in_proj_weight</code> <code>[3 · E, E]</code> cut in three and transposed (or <code>q_proj_weight</code>, <code>k_proj_weight</code>, <code>v_proj_weight</code>, where key and value have other sizes), <code>out_proj</code> transposed</td></tr>
+            <tr><td><code>nn.RNN</code>, <code>nn.LSTM</code></td><td><code>SimpleRNN</code>, <code>LSTM</code></td><td><code>weight_ih_l0</code>, <code>weight_hh_l0</code> transposed; the two biases added</td></tr>
+            <tr><td><code>nn.GRU</code></td><td><code>GRU</code> (with <code>resetAfter</code>, the default)</td><td>transposed, the gates reordered (PyTorch's reset, update, candidate are Keras's update, reset, candidate); the two biases are the rows of ours</td></tr>
+            <tr><td>A recurrent module with <code>bidirectional=True</code></td><td><code>Bidirectional</code></td><td>the forward layer from <code>_l0</code>, the backward one from <code>_l0_reverse</code></td></tr>
+            <tr><td>A module applied to every step</td><td><code>TimeDistributed</code></td><td>as its inner layer's, at the same prefix</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    A square matrix looks the same transposed, so the shapes cannot tell which layout a file has:
+    the conversion goes by the layer types, which only a model built in code knows. A model
+    loaded from a <code>model.gw</code> refuses <code>"layout": "pytorch"</code>; so does a layer
+    of a type the table lacks (<code>SeparableConv2D</code>, say), whose weights are then missing.
+    For those, and for a model that keeps its weights in a way of its own (GPT-2 joins query, key
+    and value in one matrix of its own layout), read the file with
+    <code>gw.data.readSafetensors()</code> and set the weights with <code>setWeights()</code>
+    (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>). Recurrent modules of
+    more than one layer (<code>num_layers</code>) are several GradWeaver layers, which only that
+    way can take the weights of layer <code>_l1</code> on.
 </p>
 
-<h2 class="h6" id="weights">The weights as JSON</h2>
-<pre><code class="language-python">import json
-import torch
-
-# A state dict: the model's weights by name, such as "fc.weight" and "fc.bias".
-state = torch.load("model.pt", map_location="cpu")
-weights = {}
-for name, tensor in state.items():
-    weights[name] = tensor.tolist()
-with open("weights.json", "w") as file:
-    json.dump(weights, file)</code></pre>
-
-<h2 class="h6" id="layouts">Layouts</h2>
+<h2 class="h6" id="settings">Settings to match</h2>
+<p>Equal weights compute the same only with the same settings:</p>
 <ul>
-    <li><code>nn.Linear</code> keeps its weight as <code>[units, inputs]</code>: transpose it for a <code>Dense</code> kernel, <code>[inputs, units]</code>.</li>
-    <li><code>nn.Conv2d</code> keeps <code>[out, in, height, width]</code>: reorder it to <code>[height, width, in, out]</code> for a <code>Conv2D</code> kernel. Its <code>dilation</code> and <code>groups</code> are the layer's <code>dilationRate</code> and <code>groups</code>, and a grouped kernel's <code>in</code> is the channels of one group in both. A depthwise <code>nn.Conv2d</code> (<code>groups</code> = channels), <code>[channels × multiplier, 1, height, width]</code>, reordered the same way, is a <code>DepthwiseConv2D</code> kernel, and <code>nn.Conv1d</code>'s <code>[out, in, size]</code> becomes a <code>Conv1D</code> kernel <code>[size, in, out]</code>, <code>nn.Conv3d</code>'s <code>[out, in, depth, height, width]</code> a <code>Conv3D</code> kernel <code>[depth, height, width, in, out]</code>.</li>
-    <li><code>nn.ConvTranspose2d</code> keeps <code>[in, out, height, width]</code>: reorder it to <code>[height, width, out, in]</code> for a <code>Conv2DTranspose</code> kernel (and <code>nn.ConvTranspose3d</code>'s <code>[in, out, depth, height, width]</code> to <code>[depth, height, width, out, in]</code> for a <code>Conv3DTranspose</code> kernel). Its <code>padding=0</code> is <code>"valid"</code>, with its <code>output_padding</code> as <code>outputPadding</code>. Another <code>padding</code> cuts as many positions off both ends, where <code>"same"</code> (Keras's) may cut more at one end than at the other: compare the sizes and the values.</li>
-    <li>Images and volumes are channels first in PyTorch and channels last in GradWeaver, so a <code>Dense</code> after a <code>Flatten</code> of an image needs its inputs reordered too.</li>
-    <li>Pooling has no weights, but <code>nn.AvgPool2d</code> with <code>padding</code> counts the zeros by default (<code>count_include_pad=True</code>), where <code>AveragePooling2D</code> with <code>"same"</code> never counts the positions outside the image, as Keras does; and PyTorch's padding is the same on both sides, where "same" puts an odd padding's extra position after.</li>
-    <li>Scaling has no weights either, but <code>F.interpolate</code>'s "nearest" picks other pixels than <code>Resize</code>'s (its "nearest-exact" picks the same ones), its bicubic uses a = −0.75, where <code>Resize</code>'s "cubic" uses −0.5 (TensorFlow's and PIL's), and it has no Lanczos: a model trained with one scales a little differently with the other. <code>nn.PixelShuffle</code> and <code>nn.PixelUnshuffle</code> order the channels of a block otherwise than <code>DepthToSpace</code> and <code>SpaceToDepth</code>, which follow TensorFlow: the convolution before them needs its output channels reordered.</li>
+    <li>The normalizations' epsilon is 1e-5 in PyTorch and 0.001 in GradWeaver (Keras's): set <code>"epsilon": 1e-5</code>. <code>nn.RMSNorm</code> without <code>eps</code> takes the dtype's smallest step; give it one.</li>
+    <li><code>nn.MultiheadAttention</code> takes <code>[steps, batch, features]</code> unless <code>batch_first=True</code>, and is called with query, key, value, where <code>connect()</code> takes query, value, key. Its <code>embed_dim</code> is <code>heads × keyDim</code>, and <code>add_bias_kv</code> has no counterpart.</li>
+    <li>PyTorch pads a convolution by a number of positions, the same on both sides; <code>"same"</code> is that for a stride of 1 and an odd kernel, and otherwise may put an extra position after.</li>
+    <li>Images and volumes are channels first in PyTorch and channels last in GradWeaver, so a <code>Dense</code> after a <code>Flatten</code> of an image needs its inputs reordered too: pool first, or permute in PyTorch before the flatten.</li>
+    <li>Pooling has no weights, but <code>nn.AvgPool2d</code> with <code>padding</code> counts the zeros by default (<code>count_include_pad=True</code>), where <code>AveragePooling2D</code> with <code>"same"</code> never counts the positions outside the image, as Keras does.</li>
+    <li>Scaling has no weights either, but <code>F.interpolate</code>'s "nearest" picks other pixels than <code>Resize</code>'s (its "nearest-exact" picks the same ones), its bicubic uses a = −0.75, where <code>Resize</code>'s "cubic" uses −0.5 (TensorFlow's and PIL's), and it has no Lanczos. <code>nn.PixelShuffle</code> and <code>nn.PixelUnshuffle</code> order the channels of a block otherwise than <code>DepthToSpace</code> and <code>SpaceToDepth</code>, which follow TensorFlow: the convolution before them needs its output channels reordered.</li>
 </ul>
+<p>Compare a few predictions with PyTorch's before you rely on the model.</p>

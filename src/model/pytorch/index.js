@@ -1,13 +1,13 @@
 // Export to PyTorch (Model.export(callback, { format: "pytorch" })): two files, model.py, a
 // PyTorch module that computes the model's inference pass (module.js), and model.safetensors,
-// its weights (safetensors.js). Made from what a saved model holds, so that a quantized model
+// its weights (../safetensors/). Made from what a saved model holds, so that a quantized model
 // and a loaded one export as any other.
 
 import { castValues } from "../../core/dtype/index.js";
 import { deserializeGraph } from "../../core/graph/serialize.js";
 import { VERSION } from "../../version.js";
 import { pythonModule } from "./module.js";
-import { writeSafetensors } from "./safetensors.js";
+import { writeSafetensors } from "../safetensors/index.js";
 
 const PYTORCH_MODULE = "model.py";
 const PYTORCH_WEIGHTS = "model.safetensors";

@@ -58,7 +58,9 @@ await resumed.fit(dataset, { "epochs": 5 });</code></pre>
 <p>
     Fine-tuning trains further from trained weights. <code>loadWeights()</code> copies a saved
     model's weights into another, matched by name
-    (<code>"&lt;layer name&gt;/&lt;variable name&gt;"</code>) and of equal shapes. By default
+    (<code>"&lt;layer name&gt;/&lt;variable name&gt;"</code>) and of equal shapes; it takes the
+    weights of PyTorch and Keras models from safetensors files too
+    (<a class="link" href="#/docs/import">Model import</a>). By default
     both must have the same weights; <code>"strict": false</code> copies those that match, to put
     new last layers on a trained model, say. A layer created with <code>"trainable": false</code>
     keeps its weights while the rest trains.

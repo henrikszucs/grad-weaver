@@ -201,6 +201,37 @@ export namespace model {
         weights?: "declared" | "master";
     }
 
+    export interface LoadWeightsOptions {
+        /**
+         * True (the default) requires the same weights in the file and in the model, and lists
+         * what differs; false copies those that match. Shapes must be equal either way.
+         */
+        strict?: boolean;
+        /**
+         * Of a safetensors file, how its tensors are laid out. "gradweaver" (the default): as
+         * this library and Keras shape weights, which is also how the PyTorch export writes
+         * them, at keys "<layer name>.<variable name>" ("." for each "/"; or as Python
+         * identifiers, as the export writes names that are not). "pytorch": as the `torch.nn`
+         * modules that do a layer's work hold them in their `state_dict`, converted by layer
+         * type: Linear (Dense), Conv1d to Conv3d (and their depthwise layers, with `groups`),
+         * ConvTranspose1d to ConvTranspose3d, BatchNorm, LayerNorm, GroupNorm, RMSNorm,
+         * Embedding, MultiheadAttention (`batch_first=True`), RNN, LSTM and GRU (layer 0, and
+         * both directions under Bidirectional; a GRU with `resetAfter: true`), each also inside
+         * TimeDistributed. A layer of another type is missing. The conversion needs the layer
+         * types, so a model loaded from a file refuses it: read such a file with
+         * `data.readSafetensors` and set the weights with `setWeights`. Equal weights do not
+         * mean equal settings: PyTorch's normalizations use an epsilon of 1e-5 where ours default
+         * to 0.001, and its padding is a number where ours is "valid" or "same".
+         */
+        layout?: "gradweaver" | "pytorch";
+        /**
+         * Of a safetensors file, layer name -> the prefix of the keys of its weights, such as
+         * `{ conv_1: "features.0" }`; "" for a module saved on its own, whose keys have none.
+         * Default: each layer's own name.
+         */
+        names?: Record<string, string>;
+    }
+
     export interface GetWeightsOptions extends WeightsOptions {
         /** The weights to read, by name ("<layer name>/<variable name>"). Default: all. */
         names?: string[];
@@ -463,14 +494,15 @@ export namespace model {
          */
         export(callback: ChunkCallback, options?: ExportOptions): Promise<void>;
         /**
-         * Copies weights from a saved model into this one, matched by variable name
-         * ("<layer name>/<variable name>"), to reuse trained layers. Shapes must be equal;
-         * dtypes are converted. A weight that the file holds as int8 or int4 codes with scales
-         * (a quantized export, or a weight a precision plan made "int8" or "int4") gets the
-         * values they stand for. `strict` (default true) requires the same weights on both
-         * sides; false copies those that match. Optimizer state is not touched.
+         * Copies weights from a saved model or a safetensors file into this one, matched by
+         * variable name ("<layer name>/<variable name>"; in a safetensors file see
+         * `LoadWeightsOptions`), to reuse trained layers. The format is told by the file's first
+         * bytes. Shapes must be equal; dtypes are converted. A weight that the file holds as int8
+         * or int4 codes with scales (a quantized export, or a weight a precision plan made "int8"
+         * or "int4") gets the values they stand for. Everything is checked before a weight is
+         * set. Optimizer state is not touched.
          */
-        loadWeights(source: ModelSource, options?: { strict?: boolean }): Promise<void>;
+        loadWeights(source: ModelSource, options?: LoadWeightsOptions): Promise<void>;
         /**
          * Copies of the weights, tensors on the host by variable name, which the caller frees:
          * what a model file holds as weights, the averages of BatchNormalization included, without

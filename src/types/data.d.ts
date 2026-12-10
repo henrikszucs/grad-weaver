@@ -1,8 +1,9 @@
-// The `data` namespace: tensors, the samples that a dataset's loader returns, and datasets.
+// The `data` namespace: tensors, the samples that a dataset's loader returns, datasets, and
+// reading safetensors files.
 
 /// <reference lib="esnext.disposable" />
 
-import { DType, DTypeLike, Shape, TypedArray } from "./shared.js";
+import { DType, DTypeLike, ModelSource, Shape, TypedArray } from "./shared.js";
 
 export namespace data {
     export interface TensorOptions {
@@ -281,4 +282,31 @@ export namespace data {
         /** Frees the samples kept by `cacheMemory`. The dataset can still be used afterwards. */
         dispose(): void;
     }
+
+    export interface SafetensorsOptions {
+        /**
+         * Which tensors to read: a function of the key that returns true for those, or a list of
+         * keys, each of which the file must have. The others are passed over without being held
+         * in memory. Default: all.
+         */
+        names?: ((key: string) => boolean) | string[];
+    }
+
+    export interface Safetensors {
+        /** The tensors, on the host, by key in the order of their bytes; the caller frees them. */
+        tensors: Record<string, Tensor>;
+        /** The strings of the file's `__metadata__`. */
+        metadata: Record<string, string>;
+    }
+
+    /**
+     * Reads the tensors of a safetensors file (Hugging Face's format, which PyTorch models are
+     * published in) onto the host, as they are: to convert weights by hand for
+     * `model.Model.setWeights`, where `loadWeights` does not know the layout. The header is
+     * checked before anything is allocated for the tensors: a damaged file is refused. int64 and
+     * uint64, which GradWeaver lacks, are read as int32 and uint32 where every value fits, and
+     * refused otherwise; another dtype GradWeaver lacks is refused for a tensor that is read.
+     * Every dtype of the PyTorch export reads back as it was written.
+     */
+    export function readSafetensors(source: ModelSource, options?: SafetensorsOptions): Promise<Safetensors>;
 }

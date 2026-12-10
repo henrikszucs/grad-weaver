@@ -22,22 +22,28 @@ const MODULE_ATTRIBUTES = [
 
 const RESERVED = new Set([...KEYWORDS, ...MODULE_ATTRIBUTES]);
 
+/**
+ * An identifier like `name`: letters, digits and "_", not starting with a digit or "_" (which
+ * nn.Module keeps for itself), and none of Python's or nn.Module's own. Names.take() makes it
+ * unique; loadWeights() looks for a weight under it (model/import/gradweaver.js).
+ */
+export function identifierOf(name) {
+    let base = String(name).replace(/[^A-Za-z0-9_]/g, "_");
+    if (base === "" || /^[0-9_]/.test(base)) {
+        base = `x${base}`;
+    }
+    return RESERVED.has(base) ? `${base}_` : base;
+}
+
 // The identifiers taken in one place (a module's attributes, or forward()'s local names).
 export class Names {
     constructor(reserved = []) {
         this.used = new Set(reserved);
     }
 
-    // An identifier like `name`, not taken yet: letters, digits and "_", not starting with a
-    // digit or "_" (which nn.Module keeps for itself), and none of Python's or nn.Module's own.
+    // An identifier like `name` (identifierOf()), not taken yet.
     take(name) {
-        let base = String(name).replace(/[^A-Za-z0-9_]/g, "_");
-        if (base === "" || /^[0-9_]/.test(base)) {
-            base = `x${base}`;
-        }
-        if (RESERVED.has(base)) {
-            base = `${base}_`;
-        }
+        const base = identifierOf(name);
         let candidate = base;
         for (let count = 2; this.used.has(candidate); count++) {
             candidate = `${base}_${count}`;

@@ -1,0 +1,124 @@
+// How the tensors of a file become the values of a weight, for loadWeights() of a safetensors file
+// (index.js): each conversion names the keys it reads, the shapes they must have for a weight of
+// a given shape, and the values it makes of them. as() takes a tensor as it is; the others
+// rearrange PyTorch's (pytorch.js).
+
+import { dequantizeValues } from "../quantize.js";
+
+/** The key of `name` in the module at `prefix`: "<prefix>.<name>", or `name` at the root (""). */
+export const at = (prefix, name) => (prefix === "" ? name : `${prefix}.${name}`);
+
+/**
+ * Values of a tensor of `shape` with its axes in another order: axis i of the result is axis
+ * order[i] of the tensor. In the typed array of the values.
+ */
+export function permute(values, shape, order) {
+    const strides = shape.map((_, axis) => shape.slice(axis + 1).reduce((product, length) => product * length, 1));
+    const lengths = order.map((axis) => shape[axis]);
+    const steps = order.map((axis) => strides[axis]);
+    const result = new values.constructor(values.length);
+    const index = lengths.map(() => 0);
+    let from = 0;
+    for (let to = 0; to < result.length; to++) {
+        result[to] = values[from];
+        // The next index of the result, and where it is in the tensor.
+        for (let axis = lengths.length - 1; axis >= 0; axis--) {
+            index[axis]++;
+            from += steps[axis];
+            if (index[axis] < lengths[axis]) {
+                break;
+            }
+            from -= steps[axis] * lengths[axis];
+            index[axis] = 0;
+        }
+    }
+    return result;
+}
+
+// A conversion: { keys, expected(shape) -> the shape of each key's tensor for a weight of
+// `shape`, values(tensors, shape) -> { values, dtype } }; tensors are { values, dtype } in the
+// order of keys.
+
+/** The tensor `key` as it is. */
+export const as = (key) => ({ "keys": [key], "expected": (shape) => [shape], "values": ([tensor]) => tensor });
+
+/** A weight the file holds as codes and a scale per channel (a quantized export). */
+export const dequantized = (codes, scale) => ({
+    "keys": [codes, scale],
+    "expected": (shape) => [shape, [shape.at(-1)]],
+    "values": ([held, scales]) => ({ "values": dequantizeValues(held.values, scales.values, "float64"), "dtype": "float64" })
+});
+
+/**
+ * A kernel as PyTorch holds it, [out, in, ...size], as ours, [...size, in, out]: a Linear's
+ * weight transposed, and a convolution's (of any kind) with its size first.
+ */
+export const kernel = (key) => {
+    const orderOf = (rank) => [...Array.from({ "length": rank - 2 }, (_, axis) => axis + 2), 1, 0];
+    // Axis `axis` of the tensor is axis order.indexOf(axis) of the weight.
+    const sourceOf = (shape) => orderOf(shape.length).map((_, axis) => shape[orderOf(shape.length).indexOf(axis)]);
+    return {
+        "keys": [key],
+        "expected": (shape) => [shape.length < 2 ? shape : sourceOf(shape)],
+        "values": ([tensor], shape) => ({ "values": permute(tensor.values, sourceOf(shape), orderOf(shape.length)), "dtype": tensor.dtype })
+    };
+};
+
+/** Rows of a matrix [count, columns] in another order: row block i of the result is blocks[i]. */
+function reorder(values, columns, width, blocks) {
+    const result = new values.constructor(values.length);
+    blocks.forEach((block, index) => result.set(values.subarray(block * width * columns, (block + 1) * width * columns), index * width * columns));
+    return result;
+}
+
+/**
+ * A matrix [in, parts.length · width] made of row blocks of a tensor [blocks · width, in]: block
+ * parts[i] gives columns i · width onward, transposed. A recurrent layer's gates in our order, or
+ * one projection of attention (parts [i] of three).
+ */
+export const blocks = (key, count, parts) => ({
+    "keys": [key],
+    "expected": ([inputs, width]) => [[count * width / parts.length, inputs]],
+    "values": ([tensor], [inputs, width]) => {
+        const rows = reorder(tensor.values, inputs, width / parts.length, parts);
+        return { "values": permute(rows.subarray(0, width * inputs), [width, inputs], [1, 0]), "dtype": tensor.dtype };
+    }
+});
+
+/** A vector [parts.length · width] of blocks of a tensor [count · width]: block parts[i] first. */
+export const vectorBlocks = (key, count, parts) => ({
+    "keys": [key],
+    "expected": ([width]) => [[count * width / parts.length]],
+    "values": ([tensor], [width]) => ({ "values": reorder(tensor.values, 1, width / parts.length, parts).slice(0, width), "dtype": tensor.dtype })
+});
+
+/** The sum of two tensors of the weight's shape (an LSTM's two biases), rounded once, from float64. */
+export const summed = (first, second) => ({
+    "keys": [first, second],
+    "expected": (shape) => [shape, shape],
+    "values": ([a, b]) => ({ "values": Float64Array.from(a.values, (value, index) => value + b.values[index]), "dtype": "float64" })
+});
+
+/**
+ * Rows of the weight from conversions of their own, each of shape `shape.slice(1)` (a GRU's two
+ * biases, [2, width]).
+ */
+export const stacked = (rows) => ({
+    "keys": rows.flatMap(({ keys }) => keys),
+    "expected": (shape) => rows.flatMap((row) => row.expected(shape.slice(1))),
+    "values": (tensors, shape) => {
+        const parts = [];
+        let next = 0;
+        for (const row of rows) {
+            parts.push(row.values(tensors.slice(next, next + row.keys.length), shape.slice(1)));
+            next += row.keys.length;
+        }
+        const values = new Float64Array(parts.reduce((sum, part) => sum + part.values.length, 0));
+        let at = 0;
+        for (const part of parts) {
+            values.set(part.values, at);
+            at += part.values.length;
+        }
+        return { values, "dtype": "float64" };
+    }
+});

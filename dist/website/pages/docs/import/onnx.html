@@ -4,24 +4,25 @@ A model in an ONNX file, from any framework that writes ONNX, loaded into GradWe
 </p>
 <div class="backends"><span class="planned">Not implemented yet</span></div>
 <p>
-GradWeaver cannot load an ONNX file yet. Until it can, bring the weights over by hand
-(<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
+GradWeaver cannot load an ONNX file, which holds a whole graph, yet. Its weights can come
+over: build the same model in GradWeaver, write the file's weights as safetensors, and load
+them (<a class="link" href="#/docs/import">Model import</a>).
 </p>
-<h2 class="h6" id="weights">The weights as JSON</h2>
+<h2 class="h6" id="weights">The weights as safetensors</h2>
 <p>An ONNX file keeps its weights as initializers, which the <code>onnx</code> package reads:</p>
-<pre><code class="language-python">import json
-import onnx
+<pre><code class="language-python">import onnx
 from onnx import numpy_helper
+from safetensors.numpy import save_file
 
 model = onnx.load("model.onnx")
-weights = {}
-for tensor in model.graph.initializer:
-    weights[tensor.name] = numpy_helper.to_array(tensor).tolist()
-with open("weights.json", "w") as file:
-    json.dump(weights, file)</code></pre>
+save_file({tensor.name: numpy_helper.to_array(tensor) for tensor in model.graph.initializer}, "model.safetensors")</code></pre>
 <h2 class="h6" id="layouts">Layouts</h2>
 <p>
 The weights keep the layouts of the framework that wrote the file: one exported from PyTorch
-has PyTorch's (<a class="link" href="#/docs/import/pytorch/layouts">PyTorch's layouts</a>),
-and its images are channels first.
+has PyTorch's (<a class="link" href="#/docs/import/pytorch/modules">The modules</a>), which
+<code>"layout": "pytorch"</code> converts, and its images are channels first. An exporter may
+rename a weight or store it already transposed, as one that folds constants does
+(<code>onnx::MatMul_12</code>, say): then read the file with
+<code>gw.data.readSafetensors()</code> and set the weights with <code>setWeights()</code>
+(<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
 </p>

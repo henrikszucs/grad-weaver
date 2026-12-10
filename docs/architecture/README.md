@@ -199,7 +199,12 @@ src/
         file/              the model.gw format: format.js, writer.js, byte-reader.js, reader.js
         pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
                            spatial.js (convolutions, pooling and resampling), helpers.js (Python), names.js,
-                           dtypes.js, safetensors.js
+                           dtypes.js
+        safetensors/       safetensors files: index.js (gw.data.readSafetensors), reader.js (the header
+                           checked before anything is read), writer.js (for the PyTorch export), dtypes.js
+        import/            loadWeights() of a safetensors file: index.js (options, checks, copying),
+                           gradweaver.js (keys of GradWeaver's layout), pytorch.js (torch.nn's layouts by
+                           layer type), convert.js (permutations, gates, sums)
     layers/                layer.js (Layer), inner.js (buildInner, requireOwnLayer: the layers that hold
                            layers), options.js (the option checks the layers share:
                            requireBoolean, requireCount, requirePositive, requireNotNegative, requireInteger); core.js, reshaping.js (Reshape, Permute,

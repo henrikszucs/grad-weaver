@@ -1,12 +1,18 @@
 // Reads a source of bytes chunk by chunk: a Uint8Array, a ReadableStream or an async iterable
-// of Uint8Arrays. The reader of model files (reader.js) takes exactly the bytes of each part
-// of a file from it.
+// of Uint8Arrays. The readers of model files (reader.js) and of safetensors files
+// (../safetensors/reader.js) take exactly the bytes of each part of a file from it.
 
 /**
- * Reads a source chunk by chunk. read(count, what) resolves to exactly `count` bytes in a buffer
- * of their own, or fails if the source ends first ("what" names the part, for the message).
+ * Reads a source chunk by chunk, a file of a kind ("model file", for the messages):
+ * - read(count, what): resolves to exactly `count` bytes in a buffer of their own, or fails if
+ *   the source ends first ("what" names the part, for the message)
+ * - skip(count, what): passes over `count` bytes without keeping them, or fails as read() does
+ * - peek(count):       resolves to a copy of the next bytes, at most `count`, which stay to read
+ * - named(kind):       the reader, its messages now naming the file as `kind` (once the format
+ *                      of a file is known from its first bytes)
+ * - atEnd(), cancel()
  */
-export function byteReader(source) {
+export function byteReader(source, kind = "model file") {
     let next;
     let cancel = () => {};
     if (source instanceof Uint8Array) {
@@ -37,7 +43,7 @@ export function byteReader(source) {
             Promise.resolve(iterator.return?.()).catch(() => {});
         };
     } else {
-        throw new TypeError("A saved model is read from a Uint8Array, a ReadableStream or an async iterable of Uint8Arrays.");
+        throw new TypeError(`A ${kind} is read from a Uint8Array, a ReadableStream or an async iterable of Uint8Arrays.`);
     }
 
     const chunks = [];
@@ -49,33 +55,70 @@ export function byteReader(source) {
             if (chunk === null) {
                 ended = true;
             } else if (!(chunk instanceof Uint8Array)) {
-                throw new TypeError("A saved model is read as Uint8Array chunks, but the source gave something else.");
+                throw new TypeError(`A ${label} is read as Uint8Array chunks, but the source gave something else.`);
             } else if (chunk.length > 0) {
                 chunks.push(chunk);
                 buffered += chunk.length;
             }
         }
     };
+    let label = kind;
+    const truncated = (what) => new RangeError(`The ${label} ends in ${what}; it is truncated.`);
+    // Takes `count` bytes off the front of the buffered chunks, which hold them; gives each piece
+    // and where it goes to `put`, if one is given.
+    const take = (count, put) => {
+        let taken = 0;
+        while (taken < count) {
+            const chunk = chunks[0];
+            const length = Math.min(chunk.length, count - taken);
+            put?.(chunk.subarray(0, length), taken);
+            taken += length;
+            if (length === chunk.length) {
+                chunks.shift();
+            } else {
+                chunks[0] = chunk.subarray(length);
+            }
+        }
+        buffered -= count;
+    };
     return {
+        named(name) {
+            label = name;
+            return this;
+        },
         async read(count, what) {
             await fill(count);
             if (buffered < count) {
-                throw new RangeError(`The model file ends in ${what}; it is truncated.`);
+                throw truncated(what);
             }
             const bytes = new Uint8Array(count);
-            let filled = 0;
-            while (filled < count) {
-                const chunk = chunks[0];
-                const take = Math.min(chunk.length, count - filled);
-                bytes.set(chunk.subarray(0, take), filled);
-                filled += take;
-                if (take === chunk.length) {
-                    chunks.shift();
-                } else {
-                    chunks[0] = chunk.subarray(take);
+            take(count, (piece, at) => bytes.set(piece, at));
+            return bytes;
+        },
+        async skip(count, what) {
+            let left = count;
+            while (left > 0) {
+                await fill(1);
+                if (buffered === 0) {
+                    throw truncated(what);
                 }
+                const length = Math.min(left, buffered);
+                take(length);
+                left -= length;
             }
-            buffered -= count;
+        },
+        async peek(count) {
+            await fill(count);
+            const bytes = new Uint8Array(Math.min(count, buffered));
+            let filled = 0;
+            for (const chunk of chunks) {
+                if (filled === bytes.length) {
+                    break;
+                }
+                const piece = chunk.subarray(0, bytes.length - filled);
+                bytes.set(piece, filled);
+                filled += piece.length;
+            }
             return bytes;
         },
         async atEnd() {

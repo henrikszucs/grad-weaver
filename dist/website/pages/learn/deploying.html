@@ -61,12 +61,12 @@ from model import load
 model = load("model.safetensors")
 print(model(torch.zeros(1, 8)))   # one sample of 8 numbers, as the program below takes</code></pre>
 <p>
-GradWeaver cannot write ONNX files or TensorFlow models yet, nor read the files of other
-frameworks. PyTorch can make an ONNX file from the exported module, a route GradWeaver does not
-test. The pages <a class="link" href="#/docs/export/pytorch">Export to PyTorch</a>,
+GradWeaver cannot write ONNX files or TensorFlow models yet. PyTorch can make an ONNX file
+from the exported module, a route GradWeaver does not test. The other way round, it loads the
+weights of PyTorch and Keras models from safetensors files into the same model built in
+GradWeaver. The pages <a class="link" href="#/docs/export/pytorch">Export to PyTorch</a>,
 <a class="link" href="#/docs/export/onnx">ONNX</a> and
-<a class="link" href="#/docs/import">Model import</a> say what there is, and how to bring
-weights from elsewhere by hand.
+<a class="link" href="#/docs/import">Model import</a> say what there is.
 </p>
 <h2 class="h6" id="smaller">Smaller models</h2>
 <p>

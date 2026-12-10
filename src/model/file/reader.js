@@ -56,7 +56,9 @@ function checkHeader(header) {
 }
 
 /**
- * Opens a model file. Resolves to { header, read, close }:
+ * Opens a model file: a Uint8Array, a ReadableStream or an async iterable of Uint8Arrays, or a
+ * reader of one already started (byteReader() of byte-reader.js). Resolves to
+ * { header, read, close }:
  * - header:  the checked header
  * - read():  resolves to the values of every variable: Map `${role}:${name}` -> values in the
  *            typed array of the entry's dtype. A file that ends early, or goes on after its last
@@ -66,7 +68,7 @@ function checkHeader(header) {
  */
 export async function openModelFile(source) {
     requireLittleEndian();
-    const reader = byteReader(source);
+    const reader = typeof source?.skip === "function" ? source.named("model file") : byteReader(source);
     try {
         const start = await reader.read(MAGIC.length + 4, "its first bytes");
         if (!MAGIC.every((byte, index) => start[index] === byte)) {
