@@ -5,6 +5,7 @@
 import { createBuilder } from "../../core/graph/builder.js";
 import { deserializeGraph, pruneGraphData, serializeGraph } from "../../core/graph/serialize.js";
 import { damaged } from "../file/format.js";
+import { checkDecoding, decodingNodes, mapDecoding } from "./decoding.js";
 import { finishModel } from "./finish.js";
 import { checkTargets, emitLosses, emitMetrics, targetFormats } from "./losses-metrics.js";
 import { upgradeGraph } from "./upgrade.js";
@@ -36,7 +37,8 @@ export function moveDescription(model, { value, position, output = value }) {
         "extraLosses": model.extraLosses.map(value),
         "trainingAssigns": model.trainingAssigns.map(position),
         "losses": model.losses.map((loss) => mapLoss(loss, value)),
-        "metrics": { ...model.metrics, "updates": perPass(model.metrics.updates, position), "results": model.metrics.results.map(value) }
+        "metrics": { ...model.metrics, "updates": perPass(model.metrics.updates, position), "results": model.metrics.results.map(value) },
+        ...(model.decoding === undefined ? {} : { "decoding": mapDecoding(model.decoding, { value, output }) })
     };
 }
 
@@ -48,8 +50,10 @@ export function moveDescription(model, { value, position, output = value }) {
  */
 export function saveParts({ graph, parts }) {
     const weightName = parts.sampleWeight === null ? [] : [parts.sampleWeight];
-    const inputNodes = [...parts.inputNames, ...parts.targetNames, ...weightName].map((name) => graph.inputs.get(name).node);
+    const decoding = decodingNodes(parts.decoding);
+    const inputNodes = [...parts.inputNames, ...parts.targetNames, ...weightName, ...decoding.inputs].map((name) => graph.inputs.get(name).node);
     const values = [
+        ...decoding.values,
         ...PASSES.flatMap((pass) => parts.outputs[pass] ?? []),
         ...parts.extraLosses,
         ...parts.losses.flatMap(valuesOf),
@@ -75,7 +79,9 @@ export function saveParts({ graph, parts }) {
                 "variables": [...parts.metrics.variables],
                 "updates": Object.fromEntries(PASSES.map((pass) => [pass, parts.metrics.updates[pass].map(node)])),
                 "results": parts.metrics.results.map(value)
-            }
+            },
+            // Only in the files of models that generate.
+            ...(parts.decoding ? { "decoding": mapDecoding(parts.decoding, { value }) } : {})
         }
     };
 }
@@ -118,6 +124,9 @@ function checkDescription(data, model) {
     list(savedMetrics.variables, (name) => typeof name === "string", "the metric variables");
     list(savedMetrics.results, isRef, "the metric results");
     PASSES.forEach((pass) => list(savedMetrics.updates?.[pass], isIndex, "the metric updates"));
+    if (!checkDecoding(model.decoding, outputCount, isRef)) {
+        throw damaged("the decoding pass");
+    }
     if (targetNames.length !== outputCount || savedLosses.length !== outputCount || model.lossWeights.length !== outputCount
         || savedMetrics.results.length !== savedMetrics.names.length || savedLosses.some((loss) => (loss.master === null) !== (outputs.master === null))) {
         throw damaged("its outputs, targets, losses and metrics do not fit together");
@@ -142,11 +151,13 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
     // their variables, so that the new ones can take their names. The targets stay unless both
     // are replaced: then the new losses say what the targets are.
     const keepTargets = losses === undefined || metrics === undefined;
+    const decoding = decodingNodes(model.decoding);
     const roots = [
         ...PASSES.flatMap((pass) => outputs[pass] ?? []).map(([index]) => index),
+        ...decoding.values.map(([index]) => index),
         ...model.extraLosses.map(([index]) => index),
         ...model.trainingAssigns,
-        ...[...inputNames, ...weightName, ...(keepTargets ? targetNames : [])].map((name) => {
+        ...[...inputNames, ...weightName, ...decoding.inputs, ...(keepTargets ? targetNames : [])].map((name) => {
             const index = Array.isArray(data.nodes) ? data.nodes.findIndex((node) => node?.op === "input" && node.attrs?.name === name) : -1;
             if (index < 0) {
                 throw damaged(`it has no graph input "${name}"`);
@@ -211,7 +222,8 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
                 "updates": Object.fromEntries(PASSES.map((pass) => [pass, savedMetrics.updates[pass].map(assign)])),
                 "results": savedMetrics.results.map(value)
             }
-            : emitMetrics(graph, ops, metrics, targets, passes)
+            : emitMetrics(graph, ops, metrics, targets, passes),
+        "decoding": mapDecoding(model.decoding, { value })
     };
     // A loaded model has no layer objects to give back.
     return { ...finishModel(graph, ops, parts, optimizer, { parallel }), "release": () => {} };

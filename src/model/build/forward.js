@@ -27,8 +27,10 @@ function randomStep(graph, ops) {
 
 // What a layer's call() gets besides its inputs. Each draw of a layer node, uniform or normal, is
 // a stream of its own: "<node>:random0", "<node>:random1", ... in the order of its draws, where
-// <node> is the node's `streamName` (see randomStreamNames() in layers.js).
-function contextOf(graph, ops, streamName, training, addLoss) {
+// <node> is the node's `streamName` (see randomStreamNames() in layers.js). With `prefill`, a
+// function, the context has prefill(name, value) too, for a layer to say what its decoding state
+// `name` starts from after this pass (see decoding.js).
+export function contextOf(graph, ops, streamName, training, addLoss, prefill = null) {
     let draws = 0;
     // The options of a draw: { seed }, and no other (a misspelt one would be a seed of 0).
     const requireDrawOptions = (op, options) => requireOptions(options, ["seed"], `${op}() options`);
@@ -47,7 +49,48 @@ function contextOf(graph, ops, streamName, training, addLoss) {
     };
     return Object.freeze({
         training, addLoss, "randomUniform": draw("randomUniform"), "randomNormal": draw("randomNormal"),
-        [RANDOM_STREAM]: (options = {}) => next("randomUniform", options)
+        [RANDOM_STREAM]: (options = {}) => next("randomUniform", options),
+        ...(prefill === null ? {} : { prefill })
+    });
+}
+
+/**
+ * What a layer of a pass is given: its graph input (`placeholders`: input layer -> value), or the
+ * outputs of its sources that the pass made already (`results`: layer -> its outputs).
+ */
+export function layerInputsOf(layer, placeholders, results) {
+    const state = layerState(layer);
+    if (state.input) {
+        return [placeholders.get(layer)];
+    }
+    return state.sources.map(({ "layer": source, index }) => {
+        const produced = results.get(source);
+        if (index >= produced.length) {
+            throw new RangeError(`Layer "${layer.name}" uses output ${index} of "${source.name}", which has ${produced.length} output(s).`);
+        }
+        return produced[index];
+    });
+}
+
+/** What a layer's call() or decode() (`method`) returned, as a list of values; checked. */
+export function producedList(graph, layer, produced, method) {
+    const list = Array.isArray(produced) ? produced : [produced];
+    if (list.length === 0 || !list.every((value) => value instanceof SymbolicTensor && value.graph === graph)) {
+        throw new TypeError(`Layer "${layer.name}": ${method} must return a value made with the op builder, or an array of them.`);
+    }
+    return list;
+}
+
+/**
+ * The model outputs (`outputs`, each { layer, index }) of a pass's `results`.
+ */
+export function outputsOf(outputs, results) {
+    return outputs.map(({ layer, index }) => {
+        const produced = results.get(layer);
+        if (index >= produced.length) {
+            throw new RangeError(`Output ${index} of layer "${layer.name}" does not exist; it has ${produced.length} output(s).`);
+        }
+        return produced[index];
     });
 }
 
@@ -74,8 +117,10 @@ function regularizerTerm(ops, { variable, regularizer }) {
  * - outputs:      the model outputs, as { layer, index }
  * - seedNames, streamNames: the names of their random streams (randomStreamNames())
  * - taken:        the layers the build has taken; a layer that this pass builds is added
+ * With `prefill` (the inference pass of a model that generates), each layer's context.prefill(name,
+ * value) calls prefill(layer, name, value).
  */
-export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, streamNames, taken }, training) {
+export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, streamNames, taken }, training, prefill = null) {
     const extraLosses = [];
     const addLoss = (value) => {
         if (!(value instanceof SymbolicTensor) || value.shape.length !== 0 || getDType(value.dtype).kind !== "float") {
@@ -89,15 +134,7 @@ export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, 
     const regularized = [];
     for (const layer of order) {
         const state = layerState(layer);
-        const layerInputs = state.input
-            ? [placeholders.get(layer)]
-            : state.sources.map(({ "layer": source, index }) => {
-                const produced = results.get(source);
-                if (index >= produced.length) {
-                    throw new RangeError(`Layer "${layer.name}" uses output ${index} of "${source.name}", which has ${produced.length} output(s).`);
-                }
-                return produced[index];
-            });
+        const layerInputs = layerInputsOf(layer, placeholders, results);
 
         // Layers that declare how many inputs they take are held to it, so that a source
         // that would be ignored is reported instead.
@@ -122,20 +159,11 @@ export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, 
             }
         }
 
-        const produced = withScope(graph, layer.name, () => layer.call(layerInputs, ops, contextOf(graph, ops, streamNames.get(layer), training, addLoss)));
-        const list = Array.isArray(produced) ? produced : [produced];
-        if (list.length === 0 || !list.every((value) => value instanceof SymbolicTensor && value.graph === graph)) {
-            throw new TypeError(`Layer "${layer.name}": call() must return a value made with the op builder, or an array of them.`);
-        }
-        results.set(layer, list);
+        const layerPrefill = prefill === null ? null : (name, value) => prefill(layer, name, value);
+        const produced = withScope(graph, layer.name, () => layer.call(layerInputs, ops, contextOf(graph, ops, streamNames.get(layer), training, addLoss, layerPrefill)));
+        results.set(layer, producedList(graph, layer, produced, "call()"));
         withScope(graph, layer.name, () => regularized.splice(0).forEach((each) => addLoss(regularizerTerm(ops, each))));
     }
-    const values = outputs.map(({ layer, index }) => {
-        const produced = results.get(layer);
-        if (index >= produced.length) {
-            throw new RangeError(`Output ${index} of layer "${layer.name}" does not exist; it has ${produced.length} output(s).`);
-        }
-        return produced[index];
-    });
+    const values = outputsOf(outputs, results);
     return { values, extraLosses, "shapes": order.map((layer) => results.get(layer).map((value) => value.shape)) };
 }

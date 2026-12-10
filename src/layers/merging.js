@@ -9,7 +9,7 @@ import { isBatch } from "../core/graph/batch.js";
 import { formatShape, normalizeAxis, sizeOf } from "../core/graph/shape.js";
 import { Layer } from "./layer.js";
 import { toUnitLength } from "./normalization/index.js";
-import { requireBoolean, requireInteger } from "./options.js";
+import { requireBoolean, requireInteger, requireStepsApart } from "./options.js";
 
 // The smallest length that Dot's `normalize` divides by: Keras's epsilon, as its Dot has it (and
 // as the loss CosineSimilarity has it).
@@ -30,6 +30,7 @@ function twoOrMore(layer, inputs, verb) {
  */
 export class Add extends Layer {
     static typeName = "add";
+    static stepwise = true;
     static className = "Add";
     static options = [];
 
@@ -58,6 +59,12 @@ export class Concatenate extends Layer {
         this.axis = requireInteger(this, "axis", axis);
     }
 
+    // Step by step where its axes leave the steps alone (see Layer.decode()).
+    decode(inputs, ops, context) {
+        requireStepsApart(this, this.axis, inputs[0].shape.length);
+        return this.call(inputs, ops, context);
+    }
+
     call(inputs, ops) {
         const dtype = twoOrMore(this, inputs, "joins").map((input) => input.dtype).reduce((a, b) => promote(a, b));
         return ops.concat(inputs.map((input) => inDType(ops, input, dtype)), this.axis);
@@ -67,6 +74,7 @@ export class Concatenate extends Layer {
 /** The first input minus the second, element by element. */
 export class Subtract extends Layer {
     static typeName = "subtract";
+    static stepwise = true;
     static className = "Subtract";
     static options = [];
     static inputCount = 2;
@@ -79,6 +87,7 @@ export class Subtract extends Layer {
 /** The product of two or more inputs, element by element, as a gate multiplies. */
 export class Multiply extends Layer {
     static typeName = "multiply";
+    static stepwise = true;
     static className = "Multiply";
     static options = [];
 
@@ -95,6 +104,7 @@ export class Multiply extends Layer {
  */
 export class Average extends Layer {
     static typeName = "average";
+    static stepwise = true;
     static className = "Average";
     static options = [];
 
@@ -107,6 +117,7 @@ export class Average extends Layer {
 /** The largest of two or more inputs, element by element (NaN if one is NaN). */
 export class Maximum extends Layer {
     static typeName = "maximum";
+    static stepwise = true;
     static className = "Maximum";
     static options = [];
 
@@ -118,6 +129,7 @@ export class Maximum extends Layer {
 /** The smallest of two or more inputs, element by element (NaN if one is NaN). */
 export class Minimum extends Layer {
     static typeName = "minimum";
+    static stepwise = true;
     static className = "Minimum";
     static options = [];
 

@@ -10,7 +10,7 @@ import { isBuiltInScope, nextName, typeNameOf } from "../core/naming.js";
 import { Initializer } from "../initializers/index.js";
 import { requireClassOptions, requireOptions } from "../core/options.js";
 import { Regularizer } from "../regularizers/index.js";
-import { requireBoolean } from "./options.js";
+import { notStepwise, requireBoolean } from "./options.js";
 
 // The wiring of a layer node. Kept under a symbol, not in private fields, because share()
 // creates a node whose prototype is the original layer, and private fields do not follow
@@ -185,6 +185,24 @@ export class Layer {
     // Runs once per graph and per shared node, so it must not store anything on the layer.
     call(inputs, ops, context) {
         throw new Error(`Layer "${this.name}" does not implement call(inputs, ops, context).`);
+    }
+
+    // True for a layer that treats every step of a sequence alike, on its own (Dense, an
+    // activation): its decode() is its call(). A class says so with `static stepwise = true`.
+    get stepwise() {
+        return this.constructor.stepwise === true;
+    }
+
+    /**
+     * The decoding pass of a model with `generation: true` (model/build/decoding.js): the outputs
+     * of one step, from inputs [batch, 1, ...]. A layer that is not stepwise and has no decode()
+     * of its own (attention, the recurrent layers) cannot generate.
+     */
+    decode(inputs, ops, context) {
+        if (!this.stepwise) {
+            throw notStepwise(this, "does not work one step at a time");
+        }
+        return this.call(inputs, ops, context);
     }
 
     // Declares a variable of this layer. Only inside build(). A trained one with a `regularizer`

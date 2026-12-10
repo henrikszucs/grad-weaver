@@ -5,7 +5,7 @@
 import { inDType } from "../../activations/shared.js";
 import { Ones, Zeros } from "../../initializers/index.js";
 import { Layer, layerState } from "../layer.js";
-import { requireBoolean, requireInteger, requirePositive } from "../options.js";
+import { requireBoolean, requireInteger, requirePositive, requireStepsApart } from "../options.js";
 import { featureAxis, normalizable, parameterOf } from "./shared.js";
 
 /**
@@ -55,6 +55,12 @@ export class BatchNormalization extends Layer {
         this.beta = this.center ? this.addVariable("beta", [features], { "initializer": new Zeros() }) : null;
         this.movingMean = this.addVariable("movingMean", [features], { "trainable": false });
         this.movingVariance = this.addVariable("movingVariance", [features], { "initializer": new Ones(), "trainable": false });
+    }
+
+    // Step by step where its axes leave the steps alone (see Layer.decode()).
+    decode(inputs, ops, context) {
+        requireStepsApart(this, this.axis, inputs[0].shape.length);
+        return this.call(inputs, ops, context);
     }
 
     call([x], ops, context) {

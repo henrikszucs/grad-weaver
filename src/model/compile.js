@@ -91,8 +91,8 @@ export async function resourcesOf(given, what) {
  * Compiles the steps of a model (`built`, what model/build makes) with the checked compile
  * options: those of `names` that the model has, of train (only with an optimizer), gradients
  * update and divisors (its split training step, on several resources), apply (with gradient
- * accumulation), evaluate, predict and metrics,
- * and with master weights evaluateMaster and predictMaster. `target` is where they run:
+ * accumulation), evaluate, predict and metrics, with master weights evaluateMaster and
+ * predictMaster, and with generation decode and prefill. `target` is where they run:
  * { resource (its id), backend, device }. Returns step name -> Executable.
  */
 export function compileSteps(built, { resource, backend, device }, compile, names) {
@@ -131,6 +131,12 @@ export function stepsOf(built, names) {
         if (built.split.divisors) {
             all.divisors = built.split.divisors;
         }
+    }
+    if (built.decode) {
+        all.decode = built.decode;
+    }
+    if (built.prefill) {
+        all.prefill = built.prefill;
     }
     if (built.master) {
         // With master weights: the same evaluation and prediction with the masters themselves.

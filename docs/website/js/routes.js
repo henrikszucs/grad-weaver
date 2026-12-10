@@ -22,7 +22,8 @@ export const DOCS = [
         "pages": [
             { "slug": "backends", "title": "Backends and devices", "icon": "memory" },
             { "slug": "custom", "title": "Custom layers and ops", "icon": "extension" },
-            { "slug": "saving", "title": "Saving and smaller models", "icon": "save" }
+            { "slug": "saving", "title": "Saving and smaller models", "icon": "save" },
+            { "slug": "generation", "title": "Text generation", "icon": "edit_note" }
         ]
     },
     {

@@ -8,7 +8,7 @@
 
 import { GlorotUniform, Zeros } from "../../initializers/index.js";
 import { Layer, RANDOM_STREAM, requireInitializer, requireRegularizer } from "../layer.js";
-import { requireBoolean } from "../options.js";
+import { notStepwise, requireBoolean } from "../options.js";
 import { attentionOptions, sequenceInputs, sequenceShapes } from "./inputs.js";
 
 /**
@@ -71,31 +71,74 @@ export class AttentionHeads extends Layer {
     call(inputs, ops, context) {
         const { query, value, key, mask, steps, positions } = sequenceInputs(this, inputs, ops);
         const { heads, keyValueHeads, keyDim, valueDim, projections } = this;
-        const project = (x, { kernel, bias }) => {
+        const { project, perHead, repeated } = helpersOf(this, ops);
+        // The queries are scaled before the product, as in Keras.
+        const queries = perHead(ops.mul(project(query, projections.query), 1 / Math.sqrt(keyDim)), heads, keyDim);
+        const keys = perHead(project(key, projections.key), keyValueHeads, keyDim);
+        const keyHeads = repeated(keys);
+        const values = perHead(project(value, projections.value), keyValueHeads, valueDim);
+        const valueHeads = repeated(values);
+        // Of a causal self-attention, the keys and values are what its decoding starts from.
+        context.prefill?.("key", keys);
+        context.prefill?.("value", values);
+
+        // [batch, steps, heads, valueDim]: each step's mix of the values, weighed by how well its
+        // query fits each position's key.
+        const mixed = attend(this, ops, context, queries, keyHeads, valueHeads, headsMask(ops, mask, steps, positions));
+        return project(ops.reshape(mixed, [mixed.shape[0], steps, heads * valueDim]), projections.output);
+    }
+
+    /**
+     * One step of a causal self-attention (see Layer.decode()): the step's key and value go into
+     * the caches, [batch, positions, keyValueHeads, size], at context.position, and its query
+     * attends to the positions up to it.
+     */
+    decode(inputs, ops, context) {
+        if (!this.causal || this.mask || inputs.some((input) => input !== inputs[0])) {
+            throw notStepwise(this, "is not a causal self-attention without a mask, the only kind that works one step at a time");
+        }
+        const { "query": x } = sequenceInputs(this, inputs, ops);
+        const { heads, keyValueHeads, keyDim, valueDim, projections } = this;
+        const { project, perHead, repeated } = helpersOf(this, ops);
+        const { position, length } = context;
+        // [1, positions, 1, 1]: each position's number, and the one of this step.
+        const numbers = ops.constant(Int32Array.from({ length }, (_, index) => index), [1, length, 1, 1], "int32");
+        const here = ops.equal(numbers, position);
+        const cached = (name, size, projection) => {
+            const step = perHead(project(x, projection), keyValueHeads, size);
+            const cache = ops.select(here, step, context.state(name, [length, keyValueHeads, size], step.dtype));
+            context.setState(name, cache);
+            return cache;
+        };
+        const queries = perHead(ops.mul(project(x, projections.query), 1 / Math.sqrt(keyDim)), heads, keyDim);
+        const keys = cached("key", keyDim, projections.key);
+        const values = cached("value", valueDim, projections.value);
+        // The positions up to this step's: [1, 1, 1, positions].
+        const allowed = ops.logicalNot(ops.greater(ops.reshape(numbers, [1, 1, 1, length]), position));
+        const mixed = ops.attention(queries, repeated(keys), repeated(values), allowed, false);
+        return project(ops.reshape(mixed, [mixed.shape[0], 1, heads * valueDim]), projections.output);
+    }
+}
+
+// What call() and decode() share: the projections, a sequence's parts per head, and the key and
+// value heads repeated for the query heads.
+function helpersOf({ heads, keyValueHeads }, ops) {
+    return {
+        "project": (x, { kernel, bias }) => {
             const product = ops.matmul(x, ops.read(kernel));
             return bias ? ops.add(product, ops.read(bias)) : product;
-        };
+        },
         // [batch, length, count * size] -> [batch, length, count, size]: the same values in order.
-        const perHead = (x, count, size) => ops.reshape(x, [x.shape[0], x.shape[1], count, size]);
+        "perHead": (x, count, size) => ops.reshape(x, [x.shape[0], x.shape[1], count, size]),
         // [batch, length, keyValueHeads, size] -> [batch, length, heads, size]: each head repeated
         // for the query heads it serves, in a row (Keras's repeat along the heads).
-        const repeated = (x) => {
+        "repeated": (x) => {
             if (keyValueHeads === heads) {
                 return x;
             }
             const [batch, length, , size] = x.shape;
             const shared = ops.reshape(x, [batch, length, keyValueHeads, 1, size]);
             return ops.reshape(ops.broadcastTo(shared, [batch, length, keyValueHeads, heads / keyValueHeads, size]), [batch, length, heads, size]);
-        };
-
-        // The queries are scaled before the product, as in Keras.
-        const queries = perHead(ops.mul(project(query, projections.query), 1 / Math.sqrt(keyDim)), heads, keyDim);
-        const keys = repeated(perHead(project(key, projections.key), keyValueHeads, keyDim));
-        const values = repeated(perHead(project(value, projections.value), keyValueHeads, valueDim));
-
-        // [batch, steps, heads, valueDim]: each step's mix of the values, weighed by how well its
-        // query fits each position's key.
-        const mixed = attend(this, ops, context, queries, keys, values, headsMask(ops, mask, steps, positions));
-        return project(ops.reshape(mixed, [mixed.shape[0], steps, heads * valueDim]), projections.output);
-    }
+        }
+    };
 }

@@ -1,0 +1,118 @@
+<h1 class="h4">Text generation</h1>
+<p class="lead">
+    A language model writes one token at a time, each from the ones before it. Created with
+    <code>generation: true</code>, a model writes a token by one step through its layers instead
+    of its whole context: its attention keeps the keys and values of the tokens before (a
+    key-value cache), and its recurrent layers their states.
+</p>
+
+<h2 class="h6" id="create">A model that generates</h2>
+<p>
+    The option <code>generation</code> of <code>gw.model.create()</code> gives the model a decoding
+    pass beside the others: one step of its input, at a position, with what the steps before it
+    left. A saved model keeps it, so a loaded one generates too.
+</p>
+<pre><code class="language-js">const input = new gw.layers.Input({ "shape": [256], "dtype": "int32" });   // the context
+let x = new gw.layers.Embedding({ "inputDim": 65, "outputDim": 64 }).connect(input);
+x = new gw.layers.PositionEmbedding().connect(x);
+const attended = new gw.layers.MultiHeadAttention({ "heads": 4, "keyDim": 16, "causal": true })
+    .connect(new gw.layers.LayerNormalization().connect(x));
+x = new gw.layers.Add().connect(x, attended);
+const scores = new gw.layers.Dense({ "units": 65 }).connect(new gw.layers.LayerNormalization().connect(x));
+
+const model = await gw.model.create({
+    "inputs": [input], "outputs": [scores],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.Adam(),
+    "generation": true
+});</code></pre>
+<p>
+    The model takes one input, sequences [batch, steps, ...]: its steps are the context. Every
+    layer must work one step at a time:
+</p>
+<ul>
+    <li>layers that treat each step on its own: Dense, Embedding, activations, Dropout and noise (which do nothing when predicting), Add and the other merging layers, LayerNormalization, RMSNormalization and the others over the features, TimeDistributed;</li>
+    <li>PositionEmbedding, which adds the vector of the step's position;</li>
+    <li>MultiHeadAttention and GroupQueryAttention with <code>causal: true</code>, of a sequence with itself and without a mask;</li>
+    <li>SimpleRNN, LSTM and GRU with <code>returnSequences</code>, reading forwards, without a mask.</li>
+</ul>
+<p>
+    Any other layer (Flatten, a convolution over the steps, attention that is not causal, a
+    normalization over the steps) makes <code>model.create()</code> refuse the model and name the
+    layer. A layer of your own works one step at a time with <code>decode()</code>
+    (<a class="link" href="#/docs/custom/decoding">Layers that generate</a>). A model in sections
+    (<code>distribution: "sections"</code>) does not generate.
+</p>
+
+<h2 class="h6" id="generate">Writing</h2>
+<p>
+    <code>model.generate()</code> writes tokens after a prompt, and resolves to them. The model's
+    first output gives the scores of the next token, [batch, steps, tokens].
+</p>
+<pre><code class="language-js">const tokens = await model.generate(encode("ROMEO:"), {
+    "length": 400, "temperature": 0.8, "topK": 40, "seed": 1,
+    "onToken": (token) =&gt; process.stdout.write(characters[token])
+});</code></pre>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Option</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td><code>length</code></td><td>How many tokens to write, at most (required).</td></tr>
+            <tr><td><code>temperature</code></td><td>What the scores are divided by before the softmax: below 1 likely tokens get likelier, above 1 less so; 0 takes the best token every time. Default 1.</td></tr>
+            <tr><td><code>topK</code></td><td>Draws only among the k best tokens. Default 0, all of them.</td></tr>
+            <tr><td><code>topP</code></td><td>Draws only among the fewest best tokens whose probabilities add up to p (nucleus sampling). Default 1.</td></tr>
+            <tr><td><code>seed</code></td><td>The same seed writes the same text, on every backend. Default 0.</td></tr>
+            <tr><td><code>stop</code></td><td>A token, or a list of them, that ends the text; it is not part of what is written.</td></tr>
+            <tr><td><code>scores</code></td><td><code>"logits"</code> (the default), or <code>"probabilities"</code> for a model whose last layer is a softmax.</td></tr>
+            <tr><td><code>onToken</code></td><td>Called with each token as it is written, and its index; awaited.</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    Several prompts of one length write side by side, in one batch: pass an array of them, and
+    get one array of tokens per prompt (<code>onToken</code> then gets one token per prompt, null
+    for those that have stopped). Generation runs on the model's primary resource.
+</p>
+
+<h2 class="h6" id="context">The prompt and the context</h2>
+<p>
+    The prompt runs as one inference pass, which fills the caches at once, where every state can
+    start from it: a model of attention layers. A model with recurrent layers reads its prompt a
+    token at a time. Once the context is full, the model starts again from the last half of the
+    text, with one pass, and goes on. So text longer than the context differs from what a window
+    moved on by one token would write. A model without attention or PositionEmbedding has no
+    context: its recurrent layers read on for as long as it writes.
+</p>
+
+<h2 class="h6" id="decoder">Choosing tokens yourself</h2>
+<p>
+    <code>model.decoder()</code> gives the scores and leaves the choice to you: for a beam
+    search, or output held to a grammar. <code>feed()</code> takes tokens (or a tensor [batch,
+    steps, ...] for other inputs) at the next positions and resolves to the scores after the last,
+    [batch, tokens], on the host; <code>reset()</code> starts again at position 0;
+    <code>dispose()</code> frees the caches.
+</p>
+<pre><code class="language-js">const decoder = model.decoder();
+let scores = await decoder.feed(encode("ROMEO:"));
+for (let index = 0; index &lt; 100; index++) {
+    const values = await scores.data();
+    scores.dispose();
+    const token = allowed(values);   // a choice of your own
+    scores = await decoder.feed([token]);
+}
+scores.dispose();
+await decoder.dispose();</code></pre>
+
+<h2 class="h6" id="speed">Speed</h2>
+<p>
+    Shakespeare's network (two Transformer blocks of width 64) with a context of 256, on
+    <code>"wasm"</code> with one thread: a token by <code>predict()</code> on the whole context
+    took 14.6 ms, a step of the decoding pass 0.40 ms. A prompt of the whole context fed at once
+    takes about what one <code>predict()</code> does, a quarter of the time token by token
+    (<code>tests/bench/generation.mjs</code>).
+</p>
+<p>
+    On a GPU, a step is little work, and the model waits for each token's scores before it can
+    choose the next. For a small model the wait costs more than the arithmetic: the same network
+    took about 2 ms a token on an RTX 3090 (through OpenGL in WSL), with or without the cache.
+    So write with a small model on the CPU (<code>"wasm"</code>), and measure a large one on both.
+</p>

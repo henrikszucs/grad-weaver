@@ -1,6 +1,6 @@
 # Plan: Training essentials (metrics, weights, regularizers, fit helpers, importing weights, text generation)
 
-**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 7 are done (2026-12-10). Next: step 8.
+**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 8 are done (2026-12-10). Next: step 9.
 **Date:** 2026-12-10
 **Related:** the core plan's [Losses and metrics](2026-11-27-core-architecture.md#losses-and-metrics) and its open question 10 (weights per sample); [the optimizers, losses and initializers plan](done/2026-12-08-optimizers-losses-initializers.md), whose "Not in this plan" list and open questions 1 and 4 this takes up; [the distributed training plan](2026-12-10-distributed-training.md), whose steps 14 (the key-value cache in sections) and 15 (microbatches) build on steps 6 and 8 here.
 
@@ -278,6 +278,16 @@ const tokens = await model.generate(prompt, {
 - **Below `generate()`**, `model.decoder()` gives the scores and leaves the choice to the caller (`feed(tokens)`, `reset()`, `dispose()`), for beam search or constrained output.
 - Predictions run on the primary. A cache held by each section stays step 14 of the distributed plan.
 
+**As built (2026-12-10):**
+
+- **The scores agree with `predict()`'s at every position, bit for bit on the CPU** (`"js"` and `"wasm"`), token by token and with a prompt at once, for attention, grouped attention with RMS normalization, the three recurrent layers, and attention before a GRU; on WebGPU within float32 (exactly equal there too, on lavapipe); for float16 models and precision plans within their precision; loaded from a file, from a checkpoint, and on two replicas (`tests/unit/model/generation.test.js`, and the GPU cases on WebGPU and WebGL).
+- **A token at a context of 256 on `"wasm"`, one thread: 14.6 ms by `predict()`, 0.40 ms by a step**, 37 times faster (the goal was 5); at 64, 2.5 ms and 0.23 ms; on 8 threads, 5.2 and 0.33 ms (`tests/bench/generation.mjs`). A prompt of the whole context at once costs what one `predict()` does, a quarter of token by token.
+- **On a GPU the CPU is faster** for a model of this size: on the RTX 3090 through OpenGL in WSL (GL over D3D12, not a native backend), a token took about 2 ms with the cache or without, the wait for its scores. The website's page says so: write with a small model on `"wasm"`, measure a large one on both.
+- **The decoding pass** is `decode()` of each layer (`Layer.decode()`: `call()` where the class sets `static stepwise = true`, else an error marked `NOT_STEPWISE`, which `model.create()` names). The states are graph inputs and outputs named `decode:state:<layer>/<name>`, asked for with `context.state()` and set with `setState()`; reading `context.position` gives the model its window. Normalization layers and Softmax and Concatenate decode where their axes leave the steps alone (`requireStepsApart()`).
+- **The prompt** runs through a fifth step, `prefill`: the inference pass, fetching its outputs and what attention gave `context.prefill()` (its keys and values before the heads are repeated). It exists only where every state has such a value, so a model with recurrent layers reads its prompt token by token (their last state would be the padding's).
+- **The model takes one input**, of steps; `generate()` wants tokens ([batch, steps]) and scores as the first output, and `decoder()` takes any input as a tensor [batch, steps, ...]. `generate()` has an option `scores: "probabilities"` for a model that ends in a softmax. Sampling is on the host, from `Random(seed, "generate")`.
+- **Saving:** a key `decoding` of the description, absent without generation, so older files and other models are as they were; a file without it loads and refuses `generate()`. Graph hashes of attention, recurrent, normalization and position models without the option are those of before step 8.
+
 ## Steps
 
 Each step lands on its own, with its tests, declarations, `docs/architecture/api.md` and the website's pages. As usual the CPU comes first, then the GPU backends.
@@ -291,7 +301,7 @@ Each step lands on its own, with its tests, declarations, `docs/architecture/api
 | 5 | **Early stopping, `reduceOnPlateau`** (done) | S | 3 | The restored weights are the best epoch's, bit for bit; a resumed checkpoint keeps the reduced rate |
 | 6 | **Gradient accumulation** (done) | M | | n batches agree with one n times as large within rounding; a checkpoint inside a group resumes bit for bit |
 | 7 | **Safetensors and PyTorch's layouts** (done) | L | 3 | For every row of the table, a PyTorch module's weights give its outputs within float32 precision; our own PyTorch export loads back unchanged; damaged files are refused before anything is allocated |
-| 8 | **Generation** | L | | Scores of the decoding pass agree with `predict()`'s at every position within float32 precision; at a context of 256 on `"wasm"`, a token takes at most a fifth of the time it takes today |
+| 8 | **Generation** (done) | L | | Scores of the decoding pass agree with `predict()`'s at every position within float32 precision; at a context of 256 on `"wasm"`, a token takes at most a fifth of the time it takes today |
 | 9 | **Examples and documents** | S | all | See below |
 
 **Order.** Steps 1 to 5 are small or medium, and each helps most users, so they come first. Step 7 opens the library to existing models, and is a good point for the first release (`0.1.0`). Step 8 is the largest and touches the model build, saving and precision plans; nothing else waits for it.

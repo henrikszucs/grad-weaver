@@ -25,8 +25,8 @@ export function withRandomStep(graph, feeds, randomStep) {
 
 // The steps of a model on one resource, of the primary of several, and of the others.
 export const STEPS = {
-    "single": ["train", "apply", "evaluate", "evaluateMaster", "predict", "predictMaster", "metrics"],
-    "primary": ["gradients", "update", "apply", "divisors", "evaluate", "evaluateMaster", "predict", "predictMaster", "metrics"],
+    "single": ["train", "apply", "evaluate", "evaluateMaster", "predict", "predictMaster", "metrics", "decode", "prefill"],
+    "primary": ["gradients", "update", "apply", "divisors", "evaluate", "evaluateMaster", "predict", "predictMaster", "metrics", "decode", "prefill"],
     "other": ["gradients", "evaluate", "evaluateMaster"],
     // Of the others where each one free takes the next job (distribution: "replicas").
     "equal": ["gradients", "evaluate", "evaluateMaster", "predict", "predictMaster"]

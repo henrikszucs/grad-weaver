@@ -8,11 +8,12 @@ import { inDType, leakyRelu, onFloats } from "../activations/shared.js";
 import { normalizeAxis } from "../core/graph/shape.js";
 import { Zeros } from "../initializers/index.js";
 import { Layer, requireInitializer, requireRegularizer } from "./layer.js";
-import { requireInteger, requireNotNegative } from "./options.js";
+import { requireInteger, requireNotNegative, requireStepsApart } from "./options.js";
 
 /** Applies an activation: a registered name, such as "tanh", or a function (x, ops) => value. */
 export class Activation extends Layer {
     static typeName = "activation";
+    static stepwise = true;
     static className = "Activation";
     static options = ["activation"];
     static inputCount = 1;
@@ -40,6 +41,7 @@ export class Activation extends Layer {
  */
 export class ReLU extends Layer {
     static typeName = "relu";
+    static stepwise = true;
     static className = "ReLU";
     static options = ["maxValue", "negativeSlope", "threshold"];
     static inputCount = 1;
@@ -76,6 +78,7 @@ export class ReLU extends Layer {
 /** x where it is above 0, and negativeSlope · x elsewhere. */
 export class LeakyReLU extends Layer {
     static typeName = "leakyRelu";
+    static stepwise = true;
     static className = "LeakyReLU";
     static options = ["negativeSlope"];
     static inputCount = 1;
@@ -144,6 +147,7 @@ export class PReLU extends Layer {
 /** x from 0 up, and alpha · (exp(x) − 1) below 0: a smooth curve down to −alpha. */
 export class ELU extends Layer {
     static typeName = "elu";
+    static stepwise = true;
     static className = "ELU";
     static options = ["alpha"];
     static inputCount = 1;
@@ -181,6 +185,12 @@ export class Softmax extends Layer {
         super(options);
         const { axis = -1 } = options;
         this.axis = requireInteger(this, "axis", axis);
+    }
+
+    // Step by step where its axes leave the steps alone (see Layer.decode()).
+    decode(inputs, ops, context) {
+        requireStepsApart(this, this.axis, inputs[0].shape.length);
+        return this.call(inputs, ops, context);
     }
 
     call([x], ops) {

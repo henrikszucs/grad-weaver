@@ -65,6 +65,49 @@ const sum = new Sum().connect(hidden, scaled);</code></pre>
     draws normally distributed ones the same way, as GaussianNoise does.
 </p>
 
+<h3 class="h6 small" id="decoding">Layers that generate</h3>
+<p>
+    A model created with <code>generation: true</code> (<a class="link" href="#/docs/generation">Text generation</a>)
+    calls each layer's <code>decode(inputs, ops, context)</code> for one step of a sequence,
+    inputs [batch, 1, ...]. A layer that treats each step on its own says so with
+    <code>static stepwise = true</code>, and its <code>call()</code> is its <code>decode()</code>.
+    One that looks back over the steps writes a <code>decode()</code> of its own, with what its
+    context has besides <code>call()</code>'s:
+</p>
+<ul>
+    <li><code>context.state(name, shape, dtype)</code>: a state the step before left, [batch, ...shape], zeros at first; and <code>context.setState(name, value)</code>, what it is after this step.</li>
+    <li><code>context.position</code>: the step's position, an int32 scalar from 0. Reading it gives the model a context of <code>context.length</code> steps, from whose last half a full one starts again.</li>
+</ul>
+<pre><code class="language-js">// Each step plus the one before it.
+class WithPrevious extends gw.layers.Layer {
+    call([x], ops) {
+        const [batch, steps, features] = x.shape;
+        const zeros = ops.broadcastTo(ops.constant(0, [], x.dtype), [batch, 1, features]);
+        return ops.add(x, ops.concat([zeros, ops.slice(x, 1, 0, steps - 1)], 1));
+    }
+
+    decode([x], ops, context) {
+        const [batch, , features] = x.shape;
+        const last = context.state("last", [features], x.dtype);
+        context.setState("last", ops.reshape(x, [batch, features]));
+        return ops.add(x, ops.reshape(last, [batch, 1, features]));
+    }
+}
+
+class Doubled extends gw.layers.Layer {
+    static stepwise = true;
+
+    call([x], ops) {
+        return ops.mul(x, 2);
+    }
+}</code></pre>
+<p>
+    A layer without either is refused by <code>model.create()</code> with its name. In the
+    inference pass, <code>context.prefill(name, value)</code> says what a state starts from after
+    a prompt, so that the prompt runs as one pass: attention gives its keys and values, [batch,
+    steps, ...], one per position.
+</p>
+
 <h2 class="h6" id="losses-metrics">Losses and metrics</h2>
 <p>
     A loss's <code>call()</code> gets the targets and the model's output, both with the batch

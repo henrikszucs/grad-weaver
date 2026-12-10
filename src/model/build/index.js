@@ -14,10 +14,12 @@ import { finishModel } from "./finish.js";
 import { emitPass } from "./forward.js";
 import { checkLayers, orderLayers, randomStreamNames, requireUnowned } from "./layers.js";
 import { emitLosses, emitMetrics, SAMPLE_WEIGHT, targetFormats } from "./losses-metrics.js";
+import { emitDecodingPass, prefillCollector } from "./decoding.js";
 import { checkOptions } from "./options.js";
 import { assignsOf, withMasterReads } from "./scope.js";
 
 export { BATCH_WEIGHT } from "./accumulate.js";
+export { DECODE_POSITION } from "./decoding.js";
 export { LEARNING_RATE } from "./finish.js";
 export { RANDOM_STEP } from "./forward.js";
 export { checkLoadOptions, requireOptimizer } from "./options.js";
@@ -41,7 +43,8 @@ export { rebuildModel, saveParts } from "./saved.js";
 //     lossWeights:     one number per loss
 //     losses:          [{ name, training, inference, master, weight }]: each loss per sample, per
 //                      pass, and what the samples weigh in its mean (null: each alike)
-//     metrics:         { names, variables, updates: { training, inference, master }, results } }
+//     metrics:         { names, variables, updates: { training, inference, master }, results }
+//     decoding:        with `generation`, the decoding pass (decoding.js), else null }
 //   build() below makes them for a new model, rebuildModel() (saved.js) for a loaded one.
 // - What follows from those and an optimizer: the loss sums that steps fetch, the objective,
 //   its gradients and the optimizer's update. finishModel() (finish.js) emits it for a new
@@ -81,7 +84,7 @@ export function buildModel(options, { parallel = false } = {}) {
 // Makes the parts of a new model (see above) from the checked options of model.create(), and
 // finishes its graph (with its training step split for several resources: `parallel`). The layers
 // it builds are added to `taken`.
-function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, optimizer }, taken, parallel) {
+function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, optimizer }, taken, parallel) {
     const graph = new Graph();
     const ops = createBuilder(graph);
 
@@ -99,12 +102,14 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, o
     // Emits the ops of every layer, in order. Returns the model outputs and the extra loss
     // terms that layers added.
     const layers = { order, placeholders, outputs, seedNames, streamNames, taken };
-    const forward = (training) => emitPass(graph, ops, layers, training);
+    const forward = (training, prefill = null) => emitPass(graph, ops, layers, training, prefill);
 
     requireUnowned(order);
 
     const trainingPass = assignsOf(graph, () => forward(true));
-    const inferencePass = forward(false);
+    // With generation, the inference pass tells what each layer's decoding starts from.
+    const collector = generation ? prefillCollector() : null;
+    const inferencePass = forward(false, collector?.prefill ?? null);
 
     for (const value of trainingPass.result.values) {
         if (value.shape[0] !== BATCH) {
@@ -116,6 +121,7 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, o
     // masters themselves, not rounded to their variables' dtypes. Only where there are masters.
     const hasMasters = [...graph.variables.values()].some((variable) => variable.masterDType !== variable.dtype);
     const masterPass = hasMasters ? withMasterReads(graph, () => forward(false)) : null;
+    const decoding = generation ? emitDecodingPass(graph, ops, { ...layers, inputNames }, collector.values) : null;
 
     // One graph input per model output, for the values the output should have, in the format
     // that its loss asks for (by default the output's own shape and dtype).
@@ -133,7 +139,8 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, o
         "trainingAssigns": trainingPass.assigns,
         lossWeights,
         "losses": emitLosses(graph, ops, losses, targets, passes, sampleWeight),
-        "metrics": emitMetrics(graph, ops, metrics, targets, passes)
+        "metrics": emitMetrics(graph, ops, metrics, targets, passes),
+        decoding
     };
     // For model.summary(): each layer node, in order, with its type and its outputs' shapes; and
     // for loadWeights() with PyTorch's layout (model/import/), the layer whose variables it uses

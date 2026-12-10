@@ -6,6 +6,7 @@ import { Layer, layerState, sourceReference } from "../../layers/layer.js";
 import { Loss } from "../../losses/index.js";
 import { Metric } from "../../metrics/index.js";
 import { Optimizer } from "../../optimizers/index.js";
+import { generationLength } from "./decoding.js";
 
 // Loss weights, as model.create() and load() (`method`) take them: one finite number per loss.
 function checkLossWeights(lossWeights, count, method) {
@@ -52,7 +53,7 @@ function outputReference(output) {
 
 // Checks the options of model.create() that describe the model, and returns them with their
 // defaults: { inputs, outputs (as references), losses, metrics, lossWeights, sampleWeights,
-// optimizer }.
+// generation, optimizer }.
 export function checkOptions(options) {
     if (options === null || typeof options !== "object") {
         throw new TypeError("model.create() needs an options object.");
@@ -62,7 +63,7 @@ export function checkOptions(options) {
     const losses = requireArray(options.losses, "losses");
     const metrics = options.metrics ?? [];
     const lossWeights = options.lossWeights ?? losses.map(() => 1);
-    const { sampleWeights = false } = options;
+    const { sampleWeights = false, generation = false } = options;
 
     if (!inputs.every((input) => input instanceof Layer)) {
         throw new TypeError("model.create(): every input must be a layer.");
@@ -86,8 +87,14 @@ export function checkOptions(options) {
     if (typeof sampleWeights !== "boolean") {
         throw new TypeError("model.create(): \"sampleWeights\" must be true or false. The weights themselves come with the samples: the dataset's loader returns { x, y, weight }.");
     }
+    if (typeof generation !== "boolean") {
+        throw new TypeError("model.create(): \"generation\" must be true or false.");
+    }
+    if (generation) {
+        generationLength(inputs);
+    }
     requireOptimizer(options.optimizer, "model.create()");
-    return { inputs, outputs, losses, metrics, lossWeights, sampleWeights, "optimizer": options.optimizer };
+    return { inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, "optimizer": options.optimizer };
 }
 
 /**

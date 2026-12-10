@@ -39,6 +39,13 @@ const attended = new gw.layers.GroupQueryAttention({
 
 // A decoder that looks at what an encoder read: [batch, decoderSteps, encoderFeatures].
 const context = new gw.layers.Attention().connect(decoded, encoded);</code></pre>
+<p>
+In a model that writes text a token at a time (<a class="link" href="#/docs/generation">Text generation</a>),
+MultiHeadAttention and GroupQueryAttention with <code>causal: true</code> keep the keys and
+values of the tokens before, and PositionEmbedding adds the vector of each new token's
+position. SimpleRNN, LSTM and GRU with <code>returnSequences</code> carry their states from
+token to token.
+</p>
 <h2 class="h6" id="recurrent">Recurrent layers</h2>
 <p>
 A recurrent layer reads a sequence step by step and keeps a state, a memory of what it has read so far. It takes

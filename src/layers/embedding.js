@@ -14,6 +14,7 @@ import { requireCount } from "./options.js";
  */
 export class Embedding extends Layer {
     static typeName = "embedding";
+    static stepwise = true;
     static className = "Embedding";
     static options = ["inputDim", "outputDim", "embeddingsInitializer", "embeddingsRegularizer"];
     static inputCount = 1;
@@ -81,5 +82,13 @@ export class PositionEmbedding extends Layer {
             throw new TypeError(`Layer "${this.name}" adds to float values, but its input is ${x.dtype}.`);
         }
         return ops.add(x, ops.read(this.positions));
+    }
+
+    // One step (see Layer.decode()): the row of its position added.
+    decode([x], ops, context) {
+        if (getDType(x.dtype).kind !== "float") {
+            throw new TypeError(`Layer "${this.name}" adds to float values, but its input is ${x.dtype}.`);
+        }
+        return ops.add(x, ops.gather(ops.read(this.positions), ops.reshape(context.position, [1])));
     }
 }

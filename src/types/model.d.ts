@@ -78,6 +78,19 @@ export namespace model {
          */
         sampleWeights?: boolean;
         /**
+         * true: the model also gets a decoding pass, which runs one step of its input at a
+         * position, with the states the steps before left (attention's keys and values, a
+         * recurrent layer's states), for `generate` and `decoder`. The model takes one input,
+         * sequences [batch, steps, ...], and every layer must work one step at a time
+         * (`layers.Layer.stepwise`, or a `decode` of its own): layers that treat each step on
+         * its own; Embedding and PositionEmbedding; MultiHeadAttention and GroupQueryAttention
+         * with `causal: true`, of one sequence with itself and without a mask; SimpleRNN, LSTM
+         * and GRU with `returnSequences`, reading forwards, without a mask. Anything else
+         * (Flatten, a convolution over the steps, attention that is not causal) is refused by
+         * name. A saved model keeps it. Not with `distribution: "sections"`. Default: false.
+         */
+        generation?: boolean;
+        /**
          * Resource ids; the first is the primary. Default: a "js" resource, added if needed.
          * Several resources share the work (data parallelism): each batch is split into shares,
          * as equal as can be, and each resource computes its share's gradients; they are
@@ -487,6 +500,26 @@ export namespace model {
         predict(input: data.Tensor, options?: WeightsOptions): Promise<data.Tensor>;
         predict(inputs: data.Tensor[], options?: WeightsOptions): Promise<data.Tensor[]>;
         /**
+         * Writes tokens after a prompt, one at a time, with a model created with `generation:
+         * true` whose input is tokens [batch, steps] and whose first output is their scores
+         * [batch, steps, tokens]. A token costs one step of the decoding pass: attention looks at
+         * the keys and values of the earlier ones, kept on the primary resource. The prompt runs
+         * as one inference pass where every state can start from it (a model without recurrent
+         * layers). Once the context (the input's steps) is full, it starts again from the last
+         * half of the text, so text longer than the context differs from what a window moved by
+         * one token would write. A prompt is an array of tokens, or several arrays of one length;
+         * resolves to the tokens written after it: an array, or one per prompt. Runs on the
+         * primary resource.
+         */
+        generate(prompt: ArrayLike<number>, options: GenerateOptions<number>): Promise<number[]>;
+        generate(prompts: ArrayLike<number>[], options: GenerateOptions<(number | null)[]>): Promise<number[][]>;
+        /**
+         * The steps of generation without the choice of tokens, for one's own (beam search,
+         * output held to a grammar): a `Decoder` of this model, which must have been created with
+         * `generation: true`. Free it with `dispose()`.
+         */
+        decoder(): Decoder;
+        /**
          * Saves the model: the graph that its layers, losses and metrics made, and every
          * weight in its own dtype (a narrow weight is saved narrow, as every forward pass and
          * `evaluate` used it). The backward pass and the optimizer's update are built again
@@ -549,6 +582,61 @@ export namespace model {
          */
         dispose(): Promise<void>;
         [Symbol.asyncDispose](): Promise<void>;
+    }
+
+    /** The options of `Model.generate`; `Written` is what `onToken` is given. */
+    export interface GenerateOptions<Written = number> {
+        /** How many tokens to write, at most. */
+        length: number;
+        /**
+         * What the scores are divided by before the softmax: below 1 the likely tokens get
+         * likelier, above 1 less so. 0 takes the best token every time. Default: 1.
+         */
+        temperature?: number;
+        /** Draws only among the `topK` best tokens. Default: 0, all of them. */
+        topK?: number;
+        /**
+         * Draws only among the fewest best tokens whose probabilities add up to `topP` at least
+         * (nucleus sampling). Default: 1, all of them.
+         */
+        topP?: number;
+        /** The draws are the same for the same seed, on every backend. Default: 0. */
+        seed?: number;
+        /** A token, or several, that ends a sequence; it is not part of what is written. */
+        stop?: number | number[];
+        /**
+         * What the model's first output gives: "logits" (the default), or "probabilities", whose
+         * logarithms are taken (a model whose last layer is a softmax).
+         */
+        scores?: "logits" | "probabilities";
+        /**
+         * Called with each token as it is written, and its index from 0; awaited. With several
+         * prompts, with one token per prompt, null for those that have ended.
+         */
+        onToken?: (written: Written, index: number) => void | Promise<void>;
+    }
+
+    /**
+     * What `Model.decoder` gives: the model's decoding pass, step by step, with the states it
+     * keeps. Its calls run in the model's order of calls.
+     */
+    export interface Decoder {
+        /** The steps fed since the start or `reset`; once the context is full, those it kept. */
+        readonly position: number;
+        /**
+         * Feeds steps of the model input at the next positions: a tensor [batch, steps, ...], or
+         * for a model of tokens an array of them (one sequence) or arrays of one length (several).
+         * Resolves to the model outputs after the last step, without the steps dimension, on the
+         * host: a tensor where the model has one output ([batch, tokens] for one of scores), else
+         * one per output. The caller frees them. The batch stays as first fed, until `reset`.
+         * Several steps at the start run as one inference pass where the model allows; once the
+         * context is full, it starts again from the last half of what it was fed.
+         */
+        feed(steps: data.Tensor | ArrayLike<number> | ArrayLike<number>[]): Promise<data.Tensor | data.Tensor[]>;
+        /** Forgets what was fed: the next step is at position 0. */
+        reset(): Promise<void>;
+        /** Frees the states it keeps. */
+        dispose(): Promise<void>;
     }
 
     export function create(options: ModelOptions): Promise<Model>;

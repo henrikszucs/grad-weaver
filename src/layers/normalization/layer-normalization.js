@@ -3,7 +3,7 @@
 
 import { Ones, Zeros } from "../../initializers/index.js";
 import { Layer } from "../layer.js";
-import { requireBoolean, requirePositive } from "../options.js";
+import { requireBoolean, requirePositive, requireStepsApart } from "../options.js";
 import { axesOf, keptShape, normalizable, parameterOf, requireAxis } from "./shared.js";
 
 /**
@@ -38,6 +38,12 @@ export class LayerNormalization extends Layer {
         const shape = axesOf(this, this.axis, inputShape.length + 1).map((axis) => inputShape[axis - 1]);
         this.gamma = this.scale ? this.addVariable("gamma", shape, { "initializer": new Ones() }) : null;
         this.beta = this.center ? this.addVariable("beta", shape, { "initializer": new Zeros() }) : null;
+    }
+
+    // Step by step where its axes leave the steps alone (see Layer.decode()).
+    decode(inputs, ops, context) {
+        requireStepsApart(this, this.axis, inputs[0].shape.length);
+        return this.call(inputs, ops, context);
     }
 
     call([x], ops) {

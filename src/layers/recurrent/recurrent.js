@@ -10,7 +10,7 @@ import { formatShape } from "../../core/graph/shape.js";
 import { GlorotUniform, Orthogonal, Zeros } from "../../initializers/index.js";
 import { Layer, requireInitializer, requireRegularizer } from "../layer.js";
 import { differsFrom } from "../mask.js";
-import { requireBoolean, requireCount } from "../options.js";
+import { notStepwise, requireBoolean, requireCount } from "../options.js";
 
 // Checks the shape of a mask, without the batch dimension: one value per step.
 function checkMask(layer, shape, steps) {
@@ -121,6 +121,30 @@ export class Recurrent extends Layer {
         const { outputs, states } = this.unroll(inputs, ops);
         const result = this.returnSequences ? this.sequenceOf(ops, outputs) : outputs.at(-1);
         return this.returnState ? [result, ...states] : result;
+    }
+
+    /**
+     * One step (see Layer.decode()), from the states the step before left (context.state()),
+     * zeros at first. Only a layer that reads forwards, without a mask, and gives every step's
+     * output works one step at a time.
+     */
+    decode(inputs, ops, context) {
+        if (this.goBackwards || this.mask || !this.returnSequences) {
+            throw notStepwise(this, "works one step at a time only with returnSequences, without goBackwards and a mask");
+        }
+        const [x] = inputs;
+        const batch = x.shape[0];
+        const weights = this.weightsOf(ops);
+        // The input's part of every gate, [batch, gates * units], as unroll() makes it for a step.
+        let part = ops.reshape(ops.matmul(x, weights.kernel), [batch, weights.kernel.shape[1]]);
+        if (weights.inputBias) {
+            part = ops.add(part, weights.inputBias);
+        }
+        const before = Array.from({ "length": this.constructor.states }, (_, index) => context.state(`state${index}`, [this.units], part.dtype));
+        const states = this.step(ops, part, before, weights);
+        states.forEach((state, index) => context.setState(`state${index}`, state));
+        const output = ops.reshape(states[0], [batch, 1, this.units]);
+        return this.returnState ? [output, ...states] : output;
     }
 
     // [batch, steps, units] of the outputs [batch, units], in order.

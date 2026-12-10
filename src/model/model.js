@@ -1,12 +1,13 @@
 // The Model class, which gw.model.create() and load() resolve to. It runs its methods as calls
 // in its call queue (queue.js), which orders them and frees the model once it is disposed; its
 // runner (runner.js) holds the compiled steps, the variables and the training counters, and runs
-// them. fit()'s epochs are in fit.js, saving is in save.js, copying weights from a file in load.js,
-// reading and setting them in weights.js, and the summary in summary.js.
+// them. fit() is in fit.js, saving in save.js, copying weights from a file in load.js, reading
+// and setting them in weights.js, the summary in summary.js, and generation in generation/.
 
 import { summarize } from "../core/compiler/diagnostics.js";
 import { requireDataset, requireResourceId, weightsOf } from "./checks.js";
 import { fit } from "./fit.js";
+import { Decoder, generateOn } from "./generation/index.js";
 import { loadWeights } from "./load.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
@@ -30,12 +31,9 @@ export class Model {
     #runner;
     #queue;
 
-    /**
-     * Use gw.model.create() or gw.model.load(). `built` is what model/build makes; a loaded
-     * model's also has `initial` (variable name -> values from the file, in the dtype each
-     * variable is kept in) and `training` (the counters of a checkpoint, or null). `distribution`
-     * is how its resources share the work (distribution/options.js), or null.
-     */
+    // Use gw.model.create() or load(). `built` is what model/build makes; a loaded model's has
+    // `initial` (variable name -> values from the file, in the dtype each is kept in) and `training`
+    // (a checkpoint's counters, or null). `distribution`: distribution/options.js, or null.
     constructor(built, resources, compile = {}, distribution = null) {
         if (!built?.graph || !Array.isArray(resources)) {
             throw new TypeError("A model is created with gw.model.create() or gw.model.load().");
@@ -49,16 +47,10 @@ export class Model {
     }
 
     /**
-     * Trains the model.
-     * @param dataset a gw.data.Dataset
-     * @param options
-     * - epochs:         passes over the dataset
-     * - validationData: a Dataset to evaluate after every epoch
-     * - earlyStopping, reduceOnPlateau: what to do once a value no longer gets better (monitor.js)
-     * - signal:         an AbortSignal; training stops before the next step
-     * - callbacks:      { onEpochEnd(epoch, logs), onBatchEnd(batch, logs) }, which fit() awaits
-     * Resolves to a logs entry per finished epoch (see Logs in src/types/model.d.ts).
-     * Disposing the model from a callback stops training in the same way as the signal.
+     * Trains the model on a gw.data.Dataset, with the options of FitOptions in
+     * src/types/model.d.ts (epochs, validationData, earlyStopping and reduceOnPlateau, monitor.js;
+     * signal; callbacks, which fit() awaits). Resolves to a logs entry per finished epoch.
+     * Disposing the model from a callback stops training as the signal does.
      */
     fit(dataset, options = {}) {
         return this.#queue.enqueue(async () => {
@@ -108,14 +100,22 @@ export class Model {
         }, { "beside": this.#runner.beside });
     }
 
+    // Writes tokens after a prompt, with a model created with `generation: true` (GenerateOptions).
+    generate(prompt, options = {}) {
+        return this.#queue.enqueue(() => generateOn(this.#built, this.#runner, prompt, options));
+    }
+
+    // The steps of generation, for the caller's own choice of tokens (generation/decoder.js).
+    decoder() {
+        this.#requireLive();
+        return new Decoder(this.#built, this.#runner, this.#queue);
+    }
+
     /**
      * Saves the model: calls `callback(chunk, file)` for every chunk of the file, in order, and
      * waits for a callback that returns a Promise. The native format is one file, "model.gw"
-     * (see model/file/). ExportOptions in src/types/model.d.ts says what each option does.
-     * - options.optimizer: true makes a checkpoint, from which training resumes exactly
-     * - options.quantize:  "int8" or "int4" saves matrices and kernels as codes and scales
-     * - options.format:    "gradweaver" (the default), or "pytorch", "model.py" and
-     *                      "model.safetensors"
+     * (model/file/); ExportOptions in src/types/model.d.ts says what each option does: optimizer
+     * (a checkpoint), quantize ("int8", "int4"), format ("gradweaver", "pytorch").
      */
     export(callback, options = {}) {
         return this.#queue.enqueue(async () => {
@@ -143,10 +143,8 @@ export class Model {
 
     /**
      * Resolves to copies of the weights that a model file holds, tensors on the host by variable
-     * name, which the caller frees.
-     * - options.names:   the weights to read. Default: all.
-     * - options.weights: "declared" (default): as every forward pass uses them; "master": as they
-     *   are kept and trained, which setWeights() gives back exactly.
+     * name, which the caller frees. options.names: those to read (default all); options.weights:
+     * "declared" (default, as passes use them) or "master" (as kept, which setWeights() takes).
      */
     getWeights(options = {}) {
         return this.#queue.enqueue(() => getWeights(this.#built, this.#runner.variables, options));

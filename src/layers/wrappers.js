@@ -16,6 +16,7 @@ import { Layer } from "./layer.js";
  */
 export class TimeDistributed extends Layer {
     static typeName = "timeDistributed";
+    static stepwise = true;
     static className = "TimeDistributed";
     static options = ["layer"];
     static inputCount = 1;

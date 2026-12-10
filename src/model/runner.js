@@ -21,27 +21,24 @@ export class Runner {
     // How the replicas share a step: a Single, a Parallel, a Balanced or a Sections.
     #sharing;
     #distribution;
-    // - step:      training steps so far: what a learning-rate schedule is given
-    // - epoch:     training epochs so far, over all calls of fit(): what a shuffled dataset orders by
-    // - rateScale: what the optimizer's learning rate is multiplied by (monitor.js)
-    // - lastBatch, learningRate: those of the last training step, for plan() and fit()'s logs
+    // step and epoch: of training so far (a schedule's step; a shuffled dataset's epoch, over all
+    // calls of fit()); rateScale: the learning rate's factor (monitor.js); lastBatch, learningRate:
+    // of the last training step, for plan() and fit()'s logs.
     #counters = { "step": 0, "epoch": 0, "rateScale": 1, "lastBatch": 1, "learningRate": null };
-    // Passes over a dataset that are running: replicas are dropped only between them.
+    // Passes over a dataset running (replicas are dropped only between them); true while one trains
+    // (predictions then run on the primary, whose weights count).
     #passes = 0;
-    // True while one of them trains: predictions then run on the primary, whose weights count.
     #training = false;
 
     // Compiles the steps on every resource (the first is the primary) and makes the variables,
-    // starting from `built.initial` and the counters from `built.training`, if the model was
-    // loaded (see the Model's constructor). `distribution` is the option, checked, or null. A model
-    // in sections is divided and compiled by ready().
+    // starting from `built.initial` and `built.training` of a loaded model. `distribution` is the
+    // option, checked, or null. A model in sections is divided and compiled by ready().
     constructor(built, resources, compile, distribution = null) {
         this.#built = built;
         this.#distribution = distribution;
         const { replicas, sharing } = shareAmong(built, resources, compile, distribution);
         this.#replicas = replicas;
         this.#sharing = sharing;
-        // A model in sections has its variables once it is ready().
         if (!sharing.ready) {
             this.#takeInitial();
         }
@@ -49,12 +46,11 @@ export class Runner {
         Object.assign(this.#counters, { step, epoch, rateScale });
     }
 
-    // The variables start from what a file held, once they exist.
+    // The variables start from what a file held.
     #takeInitial() {
         for (const [name, data] of this.#built.initial ?? []) {
             this.variables.set(name, data);
         }
-        // The store has them now; on a GPU it moves them to the device and may let go of them.
         this.#built.initial = null;
     }
 
@@ -67,13 +63,13 @@ export class Runner {
         return this.#replicas[0];
     }
 
-    // The resources the model runs on, the primary first.
+    // The resources, the primary first.
     get resources() {
         return this.#replicas.map((replica) => replica.resource);
     }
 
-    // Resolves once every replica can run: those on other instances have compiled their steps
-    // there (rejects with their CompileError), and a model in sections is divided.
+    // Resolves once every replica can run (those of other instances compiled, else their
+    // CompileError) and a model in sections is divided.
     async ready() {
         if (this.#sharing.ready) {
             await this.#sharing.ready();
@@ -109,11 +105,8 @@ export class Runner {
         return this.#replicaOn(resource).notes;
     }
 
-    /**
-     * The plan of the training step on a resource (the gradient step on several), or of its
-     * evaluation or prediction step where it has none, for its share of the batch size of the
-     * last training step.
-     */
+    // The plan of the training (or gradient) step on a resource, else its prediction or evaluation
+    // step, for its share of the batch size of the last training step.
     plan(resource) {
         const index = this.#replicas.findIndex((replica) => replica.resource === resource);
         const replica = this.#replicas[index];
@@ -124,7 +117,7 @@ export class Runner {
         return replica.plan(name, Math.max(1, this.#sharing.shareOf?.(index, this.#counters.lastBatch) ?? this.#counters.lastBatch));
     }
 
-    // Counts an epoch of training whose steps have all run.
+    // Counts an epoch whose steps have all run.
     countEpoch() {
         this.#counters.epoch++;
     }
@@ -134,12 +127,10 @@ export class Runner {
         this.#counters.rateScale *= factor;
     }
 
-    // Fails once a resource was removed or lost: its memory went with it. Checked before every
-    // call on the model (queue.js), and by each replica before every step. Another resource than
-    // the primary fails only until the application removes it (gw.backend.removeResource()): then
-    // the model goes on without it, from the primary's weights, at the next call that is not
-    // made while a pass runs. With distribution "replicas" it goes on without asking; in sections
-    // every resource holds weights of its own, and none can go.
+    // Fails once a resource was removed or lost (before every call, queue.js, and step). Another
+    // than the primary fails until the application removes it (gw.backend.removeResource()); then
+    // the model goes on without it at the next call outside a pass. With "replicas" it goes on
+    // without asking; in sections every resource holds weights of its own, and none can go.
     requireResource() {
         const { goesOn = false } = this.#sharing;
         if (this.#passes === 0 && this.#sharing.dropped) {
@@ -153,20 +144,29 @@ export class Runner {
         this.#sharing.weightsChanged();
     }
 
-    // The name of the compiled step of evaluate() or predict() (`kind`) for options.weights.
+    // The step of evaluate() or predict() (`kind`) for options.weights (without masters, the
+    // declared weights are the masters).
     stepFor(kind, weights) {
-        // Without master weights, the masters are the declared weights.
         return weights === "master" && this.#built.master ? `${kind}Master` : kind;
     }
 
-    // Runs a prediction step on one tensor per model input: on the primary, on a replica that is
-    // free (balanced.js), or through the sections. Resolves to one tensor per output: on the
-    // primary's GPU where every input is there, else on the host (places.js).
+    // Runs a prediction on one tensor per model input: on the primary, a free replica (balanced.js)
+    // or the sections. Resolves to one tensor per output: on the primary's GPU where every input
+    // is there, else on the host (places.js).
     predict(step, inputs) {
         if (this.#sharing.jobs !== undefined && !this.#training) {
             return this.#sharing.predict(step, inputs, (replica) => predictOn(replica, step, inputs, this.#parts));
         }
         return predictOn(this.#sharing.variables ? null : this.#primary, step, inputs, this.#parts);
+    }
+
+    // Runs a step of generation (model/generation/) on the primary, its results kept on its GPU.
+    decodeStep(name, feeds) {
+        if (this.#sharing.variables) {
+            throw new Error("A model in sections does not generate: its layers are on several resources.");
+        }
+        const primary = this.#primary;
+        return primary.run(name, { feeds, "variables": primary.variables, "keep": primary.onDevice }, this.#counters.step);
     }
 
     /**
@@ -230,7 +230,7 @@ export class Runner {
         return this.pass(dataset, { training, evaluation, stopped, onBatchEnd, callback });
     }
 
-    // Frees the compiled steps and the variables on every resource, and ends the runner's use.
+    // Frees the steps and the variables on every resource.
     dispose() {
         this.#replicas.forEach((replica) => replica.dispose());
     }

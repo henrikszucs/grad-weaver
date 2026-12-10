@@ -11,6 +11,7 @@ import { requireBoolean, requireCount } from "./options.js";
 // A model input. Passes its value through unchanged.
 export class Input extends Layer {
     static typeName = "input";
+    static stepwise = true;
     static className = "Input";
     static options = [];
     static inputCount = 1;
@@ -47,6 +48,7 @@ export class Flatten extends Layer {
 // (the same weights for every step).
 export class Dense extends Layer {
     static typeName = "dense";
+    static stepwise = true;
     static className = "Dense";
     static options = ["units", "activation", "kernelInitializer", "biasInitializer", "useBias", "kernelRegularizer", "biasRegularizer"];
     static inputCount = 1;

@@ -68,6 +68,31 @@ export namespace layers {
          * their own (the op randomNormal), the same on every backend for a seed (default 0).
          */
         randomNormal(shape: ops.Dimension[], options?: { seed?: number }): ops.SymbolicTensor;
+        /**
+         * In the inference pass of a model created with `generation: true`: says that the
+         * layer's decoding state `name` starts from `value` after this pass, [batch, steps, ...]
+         * as `DecodeContext.state` declares it, so that a prompt runs as one pass (attention's
+         * keys and values). Absent in the other passes.
+         */
+        readonly prefill?: (name: string, value: ops.SymbolicTensor) => void;
+    }
+
+    /**
+     * What a layer's `decode` receives: one step of a sequence, at `position`, in a model
+     * created with `generation: true`.
+     */
+    export interface DecodeContext extends CallContext {
+        /** The step's position in the sequence, from 0: an int32 scalar. Reading it gives the model a context of `length` steps. */
+        readonly position: ops.SymbolicTensor;
+        /** The steps of the model input: the context. */
+        readonly length: number;
+        /**
+         * A state of the layer that the step before left, [batch, ...shape] of `dtype`: zeros
+         * at first. A layer asks for each once, and sets it with `setState`.
+         */
+        state(name: string, shape: ops.Dimension[], dtype: DTypeLike): ops.SymbolicTensor;
+        /** What the state `name` is after this step, of its shape and dtype. */
+        setState(name: string, value: ops.SymbolicTensor): void;
     }
 
     export interface LayerVariableOptions extends ops.VariableOptions {
@@ -101,6 +126,21 @@ export namespace layers {
             inputs: ops.SymbolicTensor[],
             ops: ops.OpBuilder,
             context: CallContext
+        ): ops.SymbolicTensor | ops.SymbolicTensor[];
+        /**
+         * True for a layer that treats each step of a sequence on its own, so that its `decode`
+         * is its `call`: a class says so with `static stepwise = true`.
+         */
+        readonly stepwise: boolean;
+        /**
+         * Custom layers: one step of a sequence, inputs [batch, 1, ...], in a model created with
+         * `generation: true`. By default `call`, where the layer is `stepwise`; else it throws, and
+         * the model is refused with the layer's name.
+         */
+        protected decode(
+            inputs: ops.SymbolicTensor[],
+            ops: ops.OpBuilder,
+            context: DecodeContext
         ): ops.SymbolicTensor | ops.SymbolicTensor[];
         /** Custom layers: declares a variable, inside `build`. */
         protected addVariable(name: string, shape: Shape, options?: LayerVariableOptions): ops.Variable;

@@ -181,6 +181,9 @@ src/
                            (variables on their way between replicas), places.js (where the tensors a step
                            takes are), compile.js, feeds.js, checks.js, save.js (export's files), load.js, quantize.js,
                            weights.js (getWeights, setWeights), summary.js (the layers and parameters)
+        generation/        text generation: index.js (generate()), stepper.js (the decoding pass token by
+                           token, the prompt at once, a full context), decoder.js (model.decoder()),
+                           generate.js, sampling.js (temperature, topK, topP)
         remote/            remote peers: remote-replica.js (a replica whose steps run on another instance),
                            peer.js (offerResources: answering that instance), peer-replica.js (its replica here),
                            remote-store.js (its variables, and values its stages keep there)
@@ -193,7 +196,7 @@ src/
         build/             the model's graph: index.js (buildModel), layers.js, forward.js (the passes through
                            the layers), losses-metrics.js, finish.js (objective, gradients, optimizer update),
                            split.js (the training step of several resources), accumulate.js (gradient
-                           accumulation), saved.js (saveParts,
+                           accumulation), decoding.js (the decoding pass of generation), saved.js (saveParts,
                            rebuildModel), upgrade.js (nodes of older op versions upgraded), options.js,
                            scope.js
         file/              the model.gw format: format.js, writer.js, byte-reader.js, reader.js

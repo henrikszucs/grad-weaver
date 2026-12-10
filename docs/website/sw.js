@@ -93,6 +93,7 @@ const PRECACHE = [
     "pages/docs/backends.html",
     "pages/docs/custom.html",
     "pages/docs/saving.html",
+    "pages/docs/generation.html",
     "pages/docs/training.html",
     "pages/docs/inference.html",
     "pages/docs/comparison.html",

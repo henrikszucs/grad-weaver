@@ -17,6 +17,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
 | `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
 | `optimizers.mjs` | the time of a training step of each benchmark with SGD (with momentum), RMSprop and Adagrad beside its own optimizer (Adam), on `"js"`, `"wasm"` and WebGPU |
+| `generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
 | `quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
 
 ## The benchmarks
@@ -166,6 +167,14 @@ What an optimizer costs (after `npm run build`): each benchmark's model trained 
 node tests/bench/optimizers.mjs                            # every benchmark, every backend this machine has; 1 thread
 node tests/bench/optimizers.mjs mnist cifar10-cnn --backend js,wasm --threads 8 --runs 3
 node tests/bench/optimizers.mjs --optimizers sgd,adam --steps 100
+```
+
+What a token costs with generation (`generation: true`, the sources, not the build): shakespeare's network (two Transformer blocks of width 64, four heads, 65 characters) at a context of 64 and 256, a token by `predict()` on the whole context and by a step of the decoding pass at the context's last position, with the steps before it in the cache; and a prompt of the whole context fed at once (one inference pass) and token by token. Step 8 of [the training essentials plan](../../docs/plans/2026-12-10-training-essentials.md) has the numbers: at 256 on `"wasm"` with one thread, 14.6 ms by `predict()` and 0.40 ms a step; on the RTX 3090 through OpenGL in WSL, about 2 ms either way, the wait for each token's scores:
+
+```sh
+node tests/bench/generation.mjs                            # "js" and "wasm", 1 thread, contexts 64 and 256
+node tests/bench/generation.mjs --backends wasm --threads 8 --contexts 256,512 --runs 40
+GALLIUM_DRIVER=d3d12 node tests/bench/generation.mjs --backends webgpu --api opengl
 ```
 
 What quantized files cost (after `npm run build`; on the CPU, `"wasm"` by default, whose results are `"js"`'s). Each model trains in float32 on its whole training set, then is exported with `quantize: "int8"` and `"int4"` and loaded again; all three are measured on the whole test set: accuracy, mean loss, and the test samples a file gives another class than the float32 model. The models: the classifier of [08-smaller-models.mjs](../../examples/getting-started/08-smaller-models.mjs) (`tutorial`, on its made-up data), and the benchmarks on images:

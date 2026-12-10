@@ -27,8 +27,9 @@ function divisorOf(graph, ops, { name, weight }) {
 /**
  * Emits the part of a model that follows from `parts` and an optimizer (see the parts of a
  * model in index.js), and returns what the model runs: { graph, parts, optimizer, inputNames,
- * targetNames, sampleWeight, lossDivisors, train, split, apply, accumulation, evaluate, predict, master, masterVariables, manyOps, metricResults,
- * metricVariables }. Without an optimizer the model has no training step: `train` and `split`
+ * targetNames, sampleWeight, lossDivisors, train, split, apply, accumulation, evaluate, predict, master, decoding, decode, prefill,
+ * masterVariables, manyOps, metricResults, metricVariables }. `decoding` is the part of a model
+ * that generates (decoding.js), `decode` and `prefill` its steps; else all three are null. Without an optimizer the model has no training step: `train` and `split`
  * are null. With `parallel` (a model on several resources), its training step is `split` (see
  * split.js), and `train` is null; otherwise `split` is. With `accumulation`, the optimizer's
  * accumulationSteps, above 1, `train` or the update step only add the gradients up, and `apply`
@@ -119,6 +120,11 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     // the model trains) and in its evaluations.
     const replicated = parallel ? replicatedVariables([...(split ? [split.gradients] : []), evaluate, ...(master ? [master.evaluate] : [])], metrics.variables) : null;
     const masterVariables = [...graph.variables.values()].filter((variable) => variable.masterDType !== variable.dtype);
+    // With generation: a step of the decoding pass, the model outputs and then the states it
+    // leaves; and a prompt's inference pass with what the states start from, where it gives that.
+    const { decoding = null } = parts;
+    const decode = decoding === null ? null : { "fetches": [...decoding.outputs, ...decoding.states.map((state) => state.output)] };
+    const prefill = decoding?.prefill ? { "fetches": [...outputs.inference, ...decoding.prefill] } : null;
     return {
         graph,
         parts,
@@ -135,6 +141,9 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         evaluate,
         "predict": { "fetches": outputs.inference },
         master,
+        decoding,
+        decode,
+        prefill,
         masterVariables,
         // Layers of many ops, for a "many-ops" warning in model.diagnostics().
         "manyOps": layersOfManyOps(outputs.inference),

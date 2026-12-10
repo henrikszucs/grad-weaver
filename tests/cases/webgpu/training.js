@@ -16,6 +16,7 @@ import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { Tensor } from "../../../src/core/tensor/index.js";
 import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
 import { accumulatedTrainingAgrees } from "../../helpers/accumulated-models.js";
+import { generationAgrees } from "../../helpers/generation-models.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { arrayDataset, classSamples, classTarget, CLASSIFICATION_LOSSES, exportBytes, waveSamples } from "../../helpers/models.js";
 import { regularizedTrainingAgrees } from "../../helpers/regularized-models.js";
@@ -1315,5 +1316,15 @@ add("weights with regularizers train on the GPU as on the CPU, the terms there",
     } finally {
         await gw.backend.removeResource(gpu);
         await gw.backend.removeResource(cpu);
+    }
+});
+
+add("a model generates on the GPU: its decoding pass gives predict()'s scores, and those the CPU's", async () => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        await generationAgrees(cpu, gpu);
+    } finally {
+        await Promise.all([cpu, gpu].map((id) => gw.backend.removeResource(id)));
     }
 });

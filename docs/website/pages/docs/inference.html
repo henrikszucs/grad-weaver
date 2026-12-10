@@ -43,6 +43,14 @@ using frame = await gw.data.Tensor.fromPixels([video], { "resource": "gpu", "cha
 using output = await model.predict(frame);   // [1, 64, 64, 3], on the GPU
 await output.toPixels(canvas);   // a 2D canvas: the values are read back for it</code></pre>
 
+<h2 class="h6" id="generation">Text, a token at a time</h2>
+<p>
+    A language model that writes calls itself once per token. Created with
+    <code>generation: true</code>, it runs one step through its layers per token, not its whole
+    context, and <code>model.generate()</code> does the rest
+    (<a class="link" href="#/docs/generation">Text generation</a>).
+</p>
+
 <h2 class="h6" id="memory">Free each prediction</h2>
 <p>
     Tensors hold memory that JavaScript's garbage collector does not see, on a GPU too. Declare

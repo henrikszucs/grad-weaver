@@ -4,7 +4,7 @@
 
 import { Ones } from "../../initializers/index.js";
 import { Layer } from "../layer.js";
-import { requirePositive } from "../options.js";
+import { requirePositive, requireStepsApart } from "../options.js";
 import { axesOf, keptShape, normalizable, parameterOf, requireAxis } from "./shared.js";
 
 // The smallest length that UnitNormalization divides by, as Keras's (its epsilon of 1e-12): a
@@ -51,6 +51,12 @@ export class RMSNormalization extends Layer {
         this.scale = this.addVariable("scale", shape, { "initializer": new Ones() });
     }
 
+    // Step by step where its axes leave the steps alone (see Layer.decode()).
+    decode(inputs, ops, context) {
+        requireStepsApart(this, this.axis, inputs[0].shape.length);
+        return this.call(inputs, ops, context);
+    }
+
     call([x], ops) {
         const input = normalizable(ops, x);
         const axes = axesOf(this, this.axis, x.shape.length);
@@ -78,6 +84,12 @@ export class UnitNormalization extends Layer {
     constructor(options = {}) {
         super(options);
         this.axis = requireAxis(this, options.axis ?? -1);
+    }
+
+    // Step by step where its axes leave the steps alone (see Layer.decode()).
+    decode(inputs, ops, context) {
+        requireStepsApart(this, this.axis, inputs[0].shape.length);
+        return this.call(inputs, ops, context);
     }
 
     call([x], ops) {

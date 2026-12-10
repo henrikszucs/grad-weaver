@@ -66,7 +66,8 @@ export function tensorsOf({ graph: data, model }, graph = deserializeGraph(data)
             }
         }
     });
-    PASSES.forEach((pass) => (model.outputs[pass] ?? []).forEach((ref) => outside.set(keyOf(ref), ref)));
+    // The model outputs of every pass, the decoding pass's too (a model that generates).
+    [...PASSES.flatMap((pass) => model.outputs[pass] ?? []), ...(model.decoding?.outputs ?? [])].forEach((ref) => outside.set(keyOf(ref), ref));
     const inference = ancestorsOf(data.nodes, rootsOf(model, "inference"));
     const layers = new Map();
     for (const ref of [...outside.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1])) {

@@ -12,6 +12,7 @@ import { requireNotNegative } from "./options.js";
 /** Adds normal noise of deviation `stddev` to every value while the model trains. */
 export class GaussianNoise extends Layer {
     static typeName = "gaussianNoise";
+    static stepwise = true;
     static className = "GaussianNoise";
     static options = ["stddev", "seed"];
     static inputCount = 1;
@@ -43,6 +44,7 @@ export class GaussianNoise extends Layer {
  */
 export class GaussianDropout extends Layer {
     static typeName = "gaussianDropout";
+    static stepwise = true;
     static className = "GaussianDropout";
     static options = ["rate", "seed"];
     static inputCount = 1;
@@ -82,6 +84,7 @@ const SELU_SCALE = 1.0507009873554805;
  */
 export class AlphaDropout extends Layer {
     static typeName = "alphaDropout";
+    static stepwise = true;
     static className = "AlphaDropout";
     static options = ["rate", "seed"];
     static inputCount = 1;
