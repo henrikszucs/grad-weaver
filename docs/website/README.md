@@ -45,7 +45,7 @@ css/palette.css         the default palette, green: Material dynamic colour of #
 css/site.css            the shell's styles, on top of beercss; css/docs.css: the side navigation (of the docs, the
                         lessons and the demos), a page's menu of its sections and its pager; css/content.css: the
                         pages' (code, tables, home, backend labels); css/learn.css: the lessons' and the news' (cards,
-                        figures, a program's output, the boxes of a lesson); css/art.css: the illustrations at the top of
+                        the lessons' justified text, figures, animations and their player, a program's output, the boxes of a lesson); css/art.css: the illustrations at the top of
                         the home, Learn, News and Getting started pages (inline SVG drawn with its classes: the theme's
                         colours and two accents of its own, so they follow the mode and the colour chosen)
 js/app.js               the entry: appearance, router, the service worker
@@ -58,6 +58,8 @@ js/pages.js             what the router adds to pages: a page's menu of its sect
 js/routes.js            the two books: the documentation's pages, in order and in groups, and their subpages; the
                         lessons, in order and by level
 js/lessons.js           the Learn page's list of lessons, and a lesson's frame (way up, level and number, pager)
+js/animations/          the lessons' animations: index.js (their registry), player.js (the button and the bar), draw.js
+                        (what they are drawn with), points.js (the points of the first lessons), a module for each
 js/news.js              the news: every post, newest first, with its date, kind and summary (none
                         until the library's first release)
 js/posts.js             the News page's list (a page of PER_PAGE posts at a time, of every kind or one,
@@ -98,6 +100,10 @@ A long page becomes a page and its subpages, as Ops and Layers are: each subpage
 A lesson is `pages/learn/<slug>.html` and an entry in `LESSONS` (`js/routes.js`), in its level, with an icon and a line that says what it teaches, which the Learn page shows on its card; and a line in `PRECACHE`. Its page is `#/learn/<slug>`; the router adds the way up to the Learn page, its level and number, the menu of its sections and the links to the lessons before and after it. The Learn page has a section per level, at `#/learn/<level>`, so a lesson's slug is never a level's id (`tests/website/website.test.js` checks).
 
 Write it as a documentation page is written, for a reader who knows some JavaScript and no machine learning: an idea in plain words, then a program that shows it. A whole program is `<pre><code class="language-js" data-run>`, followed by what it prints, `<pre class="output"><code>`: `tests/website/website-programs.test.js` runs every such program (with `"gradweaver"` taken from `src/`) and compares, so a change of the library that changes the numbers shows there. Make its data from a seeded generator, never `Math.random()`, so that the output is the same on every run. A lesson may end with `<div class="in-short">` and set things to try in `<div class="try-it">`, and draws its figures as inline SVG with the classes of `css/learn.css` only (`line`, `dot`, `node`, `axis`, ...), so that they follow the mode and the colour.
+
+### An animation
+
+A figure that moves is `<figure class="figure" data-animation="<name>">` with an empty `<svg viewBox="..." role="img" aria-label="...">` and a `<figcaption>`; an entry in `ANIMATIONS` (`js/animations/index.js`), a module in `js/animations/`, and a line in `PRECACHE`. The module exports `{ seconds, steps, frame(t) }`: `frame(t)` gives the picture and a sentence about it for any `t` from 0 to 1, from `t` alone, since the reader drags the bar anywhere. Calculate what it shows, with the numbers of the lesson, rather than draw it by hand. `player.js` adds the button, the bar and the line of text; nothing moves until the reader starts it. `tests/website/website-animations.test.js` goes through every animation.
 
 ## Adding a news post
 

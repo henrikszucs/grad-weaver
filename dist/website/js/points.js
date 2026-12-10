@@ -1,0 +1,1 @@
+import{d as r}from"./draw.js";let e=r(1),t=Array.from({length:100},()=>{var r=4*e()-2;return[r,2*r+1+.6*(e()-.5)]}),n=a=>t.reduce((r,[e,t])=>r+a(e,t),0)/t.length;var a=([t,a])=>n((r,e)=>(t*r+a-e)**2);function l(e,t){var l=[[0,0]];for(let r=0;r<t;r++){let[t,a]=l[r];l.push([t-e*n((r,e)=>2*(t*r+a-e)*r),a-e*n((r,e)=>2*(t*r+a-e))])}return l}export{t as P,l as d,a as l};

@@ -181,6 +181,10 @@ const output = new gw.layers.Dense({ "units": 1 }).connect(hidden);</code></pre>
     activations the pieces are curved instead of straight, but the idea is the same: a hidden
     layer gives the network pieces, and the next layer puts them together.
 </p>
+<figure class="figure" data-animation="hinges">
+    <svg viewBox="0 0 500 265" role="img" aria-label="Seven hinges are added one after the other, and their sum bends from a flat line into one that follows a wave"></svg>
+    <figcaption>Seven hinges that add up to a wave. Their bends are chosen by hand here; in a network, training finds them.</figcaption>
+</figure>
 
 <h2 class="h6" id="parameters">Counting parameters</h2>
 <p>

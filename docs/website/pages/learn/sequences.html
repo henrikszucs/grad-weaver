@@ -144,6 +144,10 @@ const vectors = new gw.layers.Embedding({ "inputDim": 7, "outputDim": 8 }).conne
     and what came 20 steps ago is mostly gone. Training has the same problem from the other side:
     the gradient that reaches the early steps shrinks step by step, so they learn little.
 </p>
+<figure class="figure" data-animation="recurrent">
+    <svg viewBox="0 0 540 245" role="img" aria-label="A recurrent layer of one unit reads a 1 and then seven zeros; its state rises to 0.91 and shrinks at every step, to 0.14"></svg>
+    <figcaption>A <code>SimpleRNN</code> of one unit, with the weights 1.5 for the input and 0.8 for the state, and no bias.</figcaption>
+</figure>
 <p>
     <code>LSTM</code> (long short-term memory) adds a second vector, the <strong>cell</strong>, a
     memory that changes only as <strong>gates</strong> allow. A gate is a number from 0 to 1 for

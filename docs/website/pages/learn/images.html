@@ -358,6 +358,10 @@
     output is 10, 10 and 11; beside it, it is below zero. An activation after the convolution,
     usually ReLU, keeps the places where the pattern is and sets the rest to 0.
 </p>
+<figure class="figure" data-animation="convolution">
+    <svg viewBox="0 0 494 200" role="img" aria-label="The 3 by 3 kernel slides over the 5 by 5 input, place by place, and the 3 by 3 output fills with the sums"></svg>
+    <figcaption>The kernel at each of its 9 places, with the sums of its three rows.</figcaption>
+</figure>
 <p>
     Two things make this work for pictures. The same 9 weights and bias are used at every place,
     so a line in the bottom right gives the same answer as one in the top left: the layer learns a

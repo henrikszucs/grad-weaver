@@ -69,6 +69,14 @@ same probabilities.
 </svg>
 <figcaption>The scores of three classes, and the probabilities softmax makes of them. The probabilities add up to 1.</figcaption>
 </figure>
+<p>
+Drag the bar to change the score of class 0. The other two scores stay at 1.0 and 0.1, but all
+three probabilities move, since they share the same sum:
+</p>
+<figure class="figure" data-animation="softmax">
+<svg viewBox="0 0 500 240" role="img" aria-label="The score of class 0 rises from −1 to 4, and its probability from 0.088 to 0.935, while the probabilities of the other two classes shrink"></svg>
+<figcaption>One score changes, and softmax changes every probability.</figcaption>
+</figure>
 <h2 class="h6" id="cross-entropy">The loss: cross-entropy</h2>
 <p>
 The loss of a classifier is <strong>cross-entropy</strong>: minus the logarithm (the natural

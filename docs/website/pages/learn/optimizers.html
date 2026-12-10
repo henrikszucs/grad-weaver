@@ -39,6 +39,10 @@
     the changes cancel out in the velocity. The momentum says how much of the velocity stays from
     one step to the next; 0.9 is common.
 </p>
+<figure class="figure" data-animation="valley">
+    <svg viewBox="0 0 520 290" role="img" aria-label="Two paths down a long, narrow valley: gradient descent zigzags and creeps along it, momentum speeds up and reaches the lowest point"></svg>
+    <figcaption>A valley 100 times as steep across as along it, with the same learning rate for both.</figcaption>
+</figure>
 <p>
     <strong>Nesterov's momentum</strong> takes the step from where the velocity is about to carry
     the weight, rather than from where it is, which corrects an overshoot one step earlier. In

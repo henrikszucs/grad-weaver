@@ -817,6 +817,10 @@ temperature 1.5: "the cat sat on the log. the cat.ead gh the mat. the cat. the d
     </svg>
     <figcaption>A picture of a shirt, 10 × 10 pixels, noised as the demo's schedule does at steps 0, 100, 250, 500, 750 and 999 of 1,000 (the same noise at every step, made larger).</figcaption>
 </figure>
+<figure class="figure" data-animation="noise">
+    <svg viewBox="0 0 520 200" role="img" aria-label="A shirt of 10 by 10 pixels, noise, and the two added: over 1,000 steps the part of the picture falls from 1 to 0.006 and the part of the noise rises to 1"></svg>
+    <figcaption>The formula above at every step: forwards as training adds the noise, backwards as the network learns to take it away.</figcaption>
+</figure>
 <p>
     The network learns the way back. A training sample is a picture noised to a random step, and
     the step itself; the answer is the noise that was added, which is known, since training added

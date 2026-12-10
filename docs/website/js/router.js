@@ -10,6 +10,7 @@
 // Hashes work on any static host and in any folder, with no server that maps paths to
 // index.html. Each history entry keeps its scroll position, so Back returns to where one was.
 
+import { startAnimations } from "./animations/player.js";
 import { startArt } from "./art.js";
 import { enhanceCode } from "./code.js";
 import { markSide, startNavigation } from "./navigation.js";
@@ -146,6 +147,8 @@ function markNavigation(route) {
     page.className = markSide(route) ? "s12 m12 l9" : "s12 m12 l12";
     // The news has no side column: its pages are a column of reading width, in the middle.
     page.classList.toggle("reading", route.nav === "news");
+    // The lessons' text fills the column beside theirs, justified (css/learn.css).
+    page.classList.toggle("lessons", route.nav === "learn");
 }
 
 function reveal(section, smooth) {
@@ -197,6 +200,7 @@ async function render() {
         }
         if (route.book === "learn") {
             finishLesson(page, route.doc);
+            current.cleanup = startAnimations(page);
         }
         if (route.overview === "learn") {
             listLessons(page);

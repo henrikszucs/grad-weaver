@@ -88,6 +88,14 @@ main.responsive {
     line-height: 1.65rem;
 }
 
+/* Beside the side column, the page keeps a little room on its right, as the column does on its
+   left. */
+@media (min-width: 993px) {
+    #side:not([hidden]) + #page {
+        padding-inline-end: 1.5rem;
+    }
+}
+
 #page :is(h1, h2, h3)[id],
 #page :is(h1, h2, h3) {
     scroll-margin-top: 5.5rem;
