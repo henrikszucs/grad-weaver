@@ -16,7 +16,7 @@ export namespace model {
     /**
      * An option that the options objects of this namespace do not have (a misspelt one, say) is
      * refused with a TypeError that lists theirs: those of `create`, `load` and their `compile`,
-     * of `fit` and its `callbacks`, `evaluate`, `predict`, `export`, `loadWeights`, `getWeights`
+     * of `fit`, its `callbacks`, `earlyStopping` and `reduceOnPlateau`, `evaluate`, `predict`, `export`, `loadWeights`, `getWeights`
      * and `setWeights`.
      */
     export interface CompileOptions {
@@ -171,7 +171,8 @@ export namespace model {
      * `losses`, `lossWeights`, `metrics` and `optimizer` replace the saved ones; new loss
      * weights default to 1. A model whose optimizer could not be saved (a class of your own,
      * or a learning rate given as a function) needs `optimizer` to train; without it, it
-     * predicts and evaluates.
+     * predicts and evaluates. An `optimizer` that replaces a saved one trains with its own
+     * learning rate, not one that `reduceOnPlateau` had lowered.
      */
     export interface LoadOptions extends Partial<TrainingOptions> {
         /** As for create(); a checkpoint resumes on any number of resources. */
@@ -185,6 +186,8 @@ export namespace model {
     export interface Logs {
         losses: { train: number[]; val: number[] };
         metrics: { train: number[]; val: number[] };
+        /** The learning rate of the epoch's last step. */
+        learningRate: number;
     }
 
     export interface WeightsOptions {
@@ -247,9 +250,57 @@ export namespace model {
         metrics: number[];
     }
 
+    /** The value that `earlyStopping` or `reduceOnPlateau` watches, epoch by epoch. */
+    export interface MonitorOptions {
+        /**
+         * "loss" (the default): the losses times their `lossWeights`, added up; or the `name` of
+         * one of the model's metrics. The value on `validationData`, or without it on the
+         * training data.
+         */
+        monitor?: string;
+        /**
+         * Whether a smaller ("min") or a larger value ("max") is better. Needed for a metric;
+         * "min" by default for the loss. NaN and infinity are never better.
+         */
+        mode?: "min" | "max";
+        /** By how much a value must be better for `patience` to count afresh. Default: 0. */
+        minDelta?: number;
+    }
+
+    export interface EarlyStoppingOptions extends MonitorOptions {
+        /** Training stops after this many epochs in a row without a better value. */
+        patience: number;
+        /**
+         * true (the default): however `fit` ends, after its last epoch, by `patience` or by the
+         * `signal`, the model has the weights of the epoch with the best value, also where that
+         * is less than `minDelta` better. A copy of the weights is kept on the host for it. The
+         * optimizer's state stays that of the last step, and so do the weights if `fit` rejects,
+         * or no epoch had a value that counts. false: the weights of the last step, and no copy.
+         */
+        restoreBestWeights?: boolean;
+    }
+
+    export interface ReduceOnPlateauOptions extends MonitorOptions {
+        /** The rate is lowered after this many epochs in a row without a better value. Default: 10. */
+        patience?: number;
+        /** What the learning rate is multiplied by, above 0 and below 1. Default: 0.1. */
+        factor?: number;
+        /** The rate is not lowered below this. Default: 0. */
+        minLearningRate?: number;
+    }
+
     export interface FitOptions {
         epochs: number;
         validationData?: data.Dataset;
+        /** Stops training once a value no longer gets better, and keeps the best weights. */
+        earlyStopping?: EarlyStoppingOptions;
+        /**
+         * Lowers the learning rate when a value no longer gets better: the optimizer's, be it a
+         * number, a schedule or a function. The rate stays lowered in later calls of `fit`, and a
+         * checkpoint keeps it; what was counted starts afresh in every call. Both act before
+         * `onEpochEnd`, so a checkpoint saved there has the next epoch's rate.
+         */
+        reduceOnPlateau?: ReduceOnPlateauOptions;
         /**
          * Stops training before the next step. `fit` then resolves with the epochs finished
          * so far: an epoch counts if all of its steps have run, including those of
@@ -287,7 +338,7 @@ export namespace model {
         /**
          * Make a checkpoint, from which training resumes exactly: also save the optimizer's
          * state and settings, the float32 masters of narrow weights, and the training
-         * counters. A scaled weight (`ops.Variable.dtype`) is saved by its master, where a
+         * counters, with what `reduceOnPlateau` has lowered the learning rate by. A scaled weight (`ops.Variable.dtype`) is saved by its master, where a
          * model file holds its codes and scales. Default: false.
          */
         optimizer?: boolean;

@@ -56,7 +56,9 @@ A schedule gives the learning rate of each step, from 0 for the first: pass one 
 model keeps them with its optimizer, so a checkpoint resumes the schedule where it
 stopped. A schedule of your own extends
 <code>gw.optimizers.schedules.LearningRateSchedule</code> and implements
-<code>rateAt(step)</code>; like a function, it is not saved.
+<code>rateAt(step)</code>; like a function, it is not saved. To lower the rate only when
+training stalls, use <code>reduceOnPlateau</code> of <code>fit()</code>
+(<a class="link" href="#/docs/models/plateau">Lowering the learning rate</a>).
 </p>
 <pre><code class="language-js">const learningRate = new gw.optimizers.schedules.CosineDecay({
     "initialLearningRate": 0, "warmupTarget": 0.001, "warmupSteps": 500, "decaySteps": 10000

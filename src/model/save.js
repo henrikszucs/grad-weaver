@@ -102,9 +102,9 @@ function savedModel(built, store, checkpoint, quantize) {
 
 /**
  * The chunks of a model's native file, an async generator, from the model (see savedModel()),
- * its training counters { step, epoch } and the options.
+ * its training counters { step, epoch, rateScale } and the options.
  */
-function writeModel(built, store, counters, checkpoint, quantize) {
+function writeModel(built, store, { step, epoch, rateScale }, checkpoint, quantize) {
     const { graph, model, entries } = savedModel(built, store, checkpoint, quantize);
     const header = {
         "library": "gradweaver",
@@ -112,7 +112,7 @@ function writeModel(built, store, counters, checkpoint, quantize) {
         graph,
         model,
         "optimizer": built.optimizer ? optimizerSettings(built.optimizer) : null,
-        ...(checkpoint ? { "training": { "step": counters.step, "epoch": counters.epoch } } : {})
+        ...(checkpoint ? { "training": { step, epoch, ...(rateScale === 1 ? {} : { rateScale }) } } : {})
     };
     return writeModelFile(header, entries);
 }
@@ -121,7 +121,7 @@ function writeModel(built, store, counters, checkpoint, quantize) {
  * The files of a model as Model.export() saves them, an async generator of { file, chunk }: the
  * native file, or with format "pytorch" model.py and model.safetensors. `built` is what
  * model/build made of the model, `store` the store of its variables, `counters` its training
- * counters { step, epoch }, and `options` those of export(), checked when the first chunk is
+ * counters { step, epoch, rateScale }, and `options` those of export(), checked when the first chunk is
  * asked for.
  */
 export async function* exportFiles(built, store, counters, options) {

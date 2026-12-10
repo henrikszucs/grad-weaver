@@ -38,7 +38,8 @@ export async function readModel(source, options, { parallel = false } = {}) {
                 built.initial.set(name, keptValues(values.get(`${role}:${name}`), dtype, variable.masterDType));
             }
         }
-        built.training = header.training ?? null;
+        // An optimizer that replaces the file's has the learning rate it was given, not scaled.
+        built.training = training.optimizer && header.optimizer && header.training ? { ...header.training, "rateScale": 1 } : header.training ?? null;
         return built;
     } catch (error) {
         file.close();

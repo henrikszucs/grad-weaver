@@ -54,9 +54,10 @@ export class Model {
      * @param options
      * - epochs:         passes over the dataset
      * - validationData: a Dataset to evaluate after every epoch
+     * - earlyStopping, reduceOnPlateau: what to do once a value no longer gets better (monitor.js)
      * - signal:         an AbortSignal; training stops before the next step
      * - callbacks:      { onEpochEnd(epoch, logs), onBatchEnd(batch, logs) }, which fit() awaits
-     * Resolves to a logs entry per finished epoch, { losses: { train, val }, metrics: { train, val } }.
+     * Resolves to a logs entry per finished epoch (see Logs in src/types/model.d.ts).
      * Disposing the model from a callback stops training in the same way as the signal.
      */
     fit(dataset, options = {}) {
@@ -64,7 +65,7 @@ export class Model {
             if (!this.#built.train && !this.#built.split) {
                 throw new Error("This model cannot train: it was loaded without an optimizer, and its file holds none (an optimizer class of your own, or a learning rate given as a function, cannot be saved). Pass one: gw.model.load(source, { optimizer }).");
             }
-            return fit(this.#runner, dataset, options, { "stopped": (signal) => this.#stopped(signal), "callback": (each, ...args) => this.#queue.callback(each, ...args) });
+            return fit(this.#built, this.#runner, dataset, options, { "stopped": (signal) => this.#stopped(signal), "callback": (each, ...args) => this.#queue.callback(each, ...args) });
         });
     }
 

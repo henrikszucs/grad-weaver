@@ -16,7 +16,8 @@ import { castValues, getDType } from "../../core/dtype/index.js";
 //   model:     which of its nodes are outputs, losses and metrics (saveParts() in
 //              model/build/saved.js)
 //   optimizer: the settings of a built-in optimizer, or null (optimizerSettings())
-//   training:  { step, epoch }: only in checkpoints
+//   training:  { step, epoch, rateScale }: only in checkpoints; without rateScale (what the
+//              optimizer's learning rate is multiplied by) it is 1
 //   variables: [{ name, role, dtype, shape, offset, byteLength }] }
 // Roles: "weight": every variable the graph keeps, except metric accumulators, in its own
 // dtype: a narrow weight is saved narrow, as every forward pass used it. Checkpoints also hold

@@ -297,12 +297,10 @@ test loss: 0.3905</code></pre>
     for a number of epochs, the <strong>patience</strong>, waiting for a new lowest value.
 </p>
 <p>
-    GradWeaver has no early-stopping option of its own; it has the two parts to build one.
-    <code>fit()</code> takes an <code>AbortSignal</code> as <code>signal</code>, and stops before
-    its next step once the signal is aborted. The callback <code>onEpochEnd</code> sees the
-    validation loss after every epoch. To keep the best weights, the program below saves the model
-    in memory with <code>export()</code> at each new lowest loss, and copies those weights back
-    with <code>loadWeights()</code> at the end. It is the program above, with steps 3 to 5 changed.
+    In GradWeaver it is an option of <code>fit()</code>: <code>earlyStopping</code>, with the
+    <code>patience</code> in epochs. However training ends, the model then has the weights of the
+    epoch with the lowest validation loss. The program below is the one above, with steps 3 and 4
+    changed.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -352,52 +350,30 @@ const model = await gw.model.create({
     "optimizer": new gw.optimizers.Adam({ "learningRate": 0.002 })
 });
 
-// 3. The weights, kept in memory: export() gives the model file in chunks.
-async function weightsOf(model) {
-    const chunks = [];
-    await model.export((chunk) =&gt; {
-        chunks.push(chunk);
-    });
-    return new Uint8Array(await new Blob(chunks).arrayBuffer());
-}
-
-// 4. Train for up to 1000 epochs. Keep the weights of the best validation loss so far, and stop
-//    when it has not improved for 50 epochs.
-const patience = 50;
-const stop = new AbortController();
-let best = { "loss": Infinity, "epoch": 0, "weights": null };
+// 3. Train for up to 1000 epochs, and stop when the validation loss has not fallen to a new
+//    lowest value for 50 epochs. The model ends with the weights of its best epoch.
 const history = await model.fit(datasetOf(training, { "batch": 12 }), {
     "epochs": 1000,
     "validationData": datasetOf(validation, { "batch": 100 }),
-    "signal": stop.signal,
-    "callbacks": {
-        "onEpochEnd": async (epoch, logs) =&gt; {
-            const loss = logs.losses.val[0];
-            if (loss &lt; best.loss) {
-                best = { loss, "epoch": epoch + 1, "weights": await weightsOf(model) };
-            } else if (epoch + 1 - best.epoch &gt;= patience) {
-                stop.abort();
-            }
-        }
-    }
+    "earlyStopping": { "patience": 50 }
 });
+const losses = history.map((logs) =&gt; logs.losses.val[0]);
+const lowest = Math.min(...losses);
 console.log(`stopped after ${history.length} epochs`);
-console.log(`best: epoch ${best.epoch}, validation ${best.loss.toFixed(4)}`);
+console.log(`best: epoch ${losses.indexOf(lowest) + 1}, validation ${lowest.toFixed(4)}`);
 
-// 5. Go back to the best weights, and measure the test points once.
-await model.loadWeights(best.weights);
-const { losses } = await model.evaluate(datasetOf(test, { "batch": 100 }));
-console.log(`test loss: ${losses[0].toFixed(4)}`);
+// 4. Measure the test points once.
+const result = await model.evaluate(datasetOf(test, { "batch": 100 }));
+console.log(`test loss: ${result.losses[0].toFixed(4)}`);
 await model.dispose();</code></pre>
 <pre class="output"><code>stopped after 231 epochs
 best: epoch 181, validation 0.2477
 test loss: 0.2465</code></pre>
 <ul>
-    <li><strong>The callback is <code>async</code>:</strong> <code>fit()</code> waits for it, so <code>export()</code> saves the weights of that very epoch.</li>
-    <li><strong>Stopping:</strong> the lowest validation loss came at epoch 181, and the 50 epochs after it brought no lower one, so the callback aborted the signal. <code>fit()</code> resolved with the logs of the 231 epochs it finished.</li>
-    <li><strong>The best weights:</strong> <code>loadWeights()</code> put the weights of epoch 181 back. On the test points they have a loss of 0.2465, where the network trained for 1000 epochs had 0.3905.</li>
+    <li><strong>Stopping:</strong> the lowest validation loss came at epoch 181, and the 50 epochs after it brought no lower one. <code>fit()</code> resolved with the logs of the 231 epochs it finished.</li>
+    <li><strong>The best weights:</strong> <code>fit()</code> kept a copy of the weights at each new lowest loss, and put those of epoch 181 back at the end. On the test points they have a loss of 0.2465, where the network trained for 1000 epochs had 0.3905.</li>
 </ul>
-<p class="note"><i>info</i><span>Saving at every new best costs a write of the whole model. It is small here; for a large model, you could look for a new best only every few epochs, or write the weights to a file instead of memory (<a class="link" href="#/docs/saving/export">Saving</a>).</span></p>
+<p class="note"><i>info</i><span>The validation points chose the epoch, so the validation loss of that epoch is a little too good. That is why the test points are measured at the end: they chose nothing.</span></p>
 
 <div class="try-it">
     <p><strong>Try it</strong></p>
@@ -414,13 +390,12 @@ test loss: 0.2465</code></pre>
         <li>A model is good if it does well on data it has not seen: generalization. A low training loss alone does not show it.</li>
         <li>The training set trains the model, the validation set guides the choices, and the test set measures the result once, at the end.</li>
         <li>Underfitting: both losses high. Overfitting: the training loss falls while the validation loss rises. Capacity and the amount of data decide which.</li>
-        <li>Early stopping ends the training when the validation loss stops improving and keeps the best weights; in GradWeaver, with <code>signal</code>, <code>onEpochEnd</code>, <code>export()</code> and <code>loadWeights()</code>.</li>
+        <li>Early stopping ends the training when the validation loss stops improving and keeps the best weights; in GradWeaver, with the option <code>earlyStopping</code> of <code>fit()</code>.</li>
     </ul>
 </div>
 <p>
     Next: <a class="link" href="#/learn/regularization">Regularization</a>, ways to make a large
     network learn the rule without stopping it early. In the documentation:
-    <a class="link" href="#/docs/models/fit">Training</a>,
-    <a class="link" href="#/docs/models/stopping">Stopping early</a> and
-    <a class="link" href="#/docs/saving/fine-tuning">loadWeights()</a>.
+    <a class="link" href="#/docs/models/fit">Training</a> and
+    <a class="link" href="#/docs/models/stopping">Stopping early</a>.
 </p>

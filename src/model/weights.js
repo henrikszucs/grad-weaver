@@ -1,6 +1,7 @@
 // A model's weights, read and set by name: Model.getWeights() and Model.setWeights(), and what
 // loadWeights() (load.js) shares with them: which variables are the model's weights, the check of
-// a shape, and how given values become those a variable is kept in.
+// a shape, and how given values become those a variable is kept in. And the copy of all of them
+// that early stopping keeps (monitor.js).
 
 import { castValues, getDType, isScaledWeight, valuesFrom } from "../core/dtype/index.js";
 import { formatShape, sameShape } from "../core/graph/shape.js";
@@ -9,7 +10,7 @@ import { Tensor } from "../core/tensor/index.js";
 import { saveParts } from "./build/index.js";
 import { weightsOf } from "./checks.js";
 import { scaledValues } from "./quantize.js";
-import { copiesOf, groupsOf } from "./values.js";
+import { copiesOf, giveTo, groupsOf } from "./values.js";
 
 /**
  * The weights of a model (`built`: what model/build made of it), name -> variable: the variables a
@@ -37,6 +38,23 @@ export function requireWeightShape(variable, shape, what, where) {
 export function keptValues(values, dtype, masterDType) {
     const { array, packed, kind } = getDType(masterDType);
     return dtype === masterDType && !packed && kind !== "bool" && values.constructor === array ? values : valuesFrom(values, masterDType);
+}
+
+/**
+ * Copies of all weights of a model, on the host, each as it is kept (masters unrounded), for
+ * putBack(): [{ names, values }], in the groups they travel in.
+ */
+export async function keptWeights(built, store) {
+    const kept = [];
+    for (const names of groupsOf(built.graph, weightVariables(built).keys())) {
+        kept.push({ names, "values": await copiesOf(store, names) });
+    }
+    return kept;
+}
+
+/** Gives a model's store the weights that keptWeights() read from it: exactly those. */
+export function putBack(store, kept) {
+    kept.forEach(({ names, values }) => giveTo(store, names, values));
 }
 
 // The `strict` of loadWeights() and setWeights() (`what`), checked.

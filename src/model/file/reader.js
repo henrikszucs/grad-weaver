@@ -20,9 +20,12 @@ function checkHeader(header) {
     }
     defineGraphDTypes(header.graph);
     if (header.training !== undefined) {
-        const { step, epoch } = header.training ?? {};
+        const { step, epoch, rateScale = 1 } = header.training ?? {};
         if (!Number.isInteger(step) || step < 0 || !Number.isInteger(epoch) || epoch < 0) {
             throw damaged("its training counters are not counts");
+        }
+        if (!Number.isFinite(rateScale) || rateScale < 0 || rateScale > 1) {
+            throw damaged("the scale of its learning rate is not from 0 to 1");
         }
     }
     if (!Array.isArray(header.variables)) {

@@ -14,6 +14,7 @@ import { agree, caseList, check } from "../webgpu/checks.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { classSamples, classTarget, CLASSIFICATION_LOSSES } from "../../helpers/models.js";
 import { regularizedTrainingAgrees } from "../../helpers/regularized-models.js";
+import { bestWeightsRestored } from "../../helpers/watched-models.js";
 import { weightsSetBack } from "../../helpers/weight-models.js";
 import { weightedTrainingAgrees } from "../../helpers/weighted-models.js";
 
@@ -432,6 +433,20 @@ add("weights read from the GPU and set back, from the host or from the GPU, chan
             const { equal, moved } = await weightsSetBack({ plan, "resources": [resource] }, place);
             equal.forEach(([what, before, after]) => check(before.length === after.length && before.every((value, index) => Object.is(value, after[index])), `${what}: ${after}, not ${before}`));
             moved.forEach(([what, before, between]) => check(before.some((value, index) => value !== between[index]), `${what}: training moves it`));
+        }
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});
+
+add("early stopping on the GPU ends with the best epoch's weights, bit for bit", async ({ backend }) => {
+    const resource = await gw.backend.addResource({ backend });
+    try {
+        for (const plan of [false, true]) {
+            const { epochs, equal, moved } = await bestWeightsRestored({ plan, "resources": [resource] });
+            check(epochs === 5, `stopped after ${epochs} epochs, not 5`);
+            equal.forEach(([what, best, after]) => check(best.length === after.length && best.every((value, index) => Object.is(value, after[index])), `${what}: ${after}, not ${best}`));
+            moved.forEach(([what, last, after]) => check(last.some((value, index) => value !== after[index]), `${what}: training moved it`));
         }
     } finally {
         await gw.backend.removeResource(resource);

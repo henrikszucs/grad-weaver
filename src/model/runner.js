@@ -23,8 +23,9 @@ export class Runner {
     #distribution;
     // - step:      training steps so far: what a learning-rate schedule is given
     // - epoch:     training epochs so far, over all calls of fit(): what a shuffled dataset orders by
-    // - lastBatch: the batch size of the last training step, for plan()
-    #counters = { "step": 0, "epoch": 0, "lastBatch": 1 };
+    // - rateScale: what the optimizer's learning rate is multiplied by (monitor.js)
+    // - lastBatch, learningRate: those of the last training step, for plan() and fit()'s logs
+    #counters = { "step": 0, "epoch": 0, "rateScale": 1, "lastBatch": 1, "learningRate": null };
     // Passes over a dataset that are running: replicas are dropped only between them.
     #passes = 0;
     // True while one of them trains: predictions then run on the primary, whose weights count.
@@ -44,8 +45,8 @@ export class Runner {
         if (!sharing.ready) {
             this.#takeInitial();
         }
-        this.#counters.step = built.training?.step ?? 0;
-        this.#counters.epoch = built.training?.epoch ?? 0;
+        const { step = 0, epoch = 0, rateScale = 1 } = built.training ?? {};
+        Object.assign(this.#counters, { step, epoch, rateScale });
     }
 
     // The variables start from what a file held, once they exist.
@@ -98,9 +99,9 @@ export class Runner {
         return { mode, "resources": this.#replicas.map((replica, index) => ({ "resource": replica.resource, ...each[index] })) };
     }
 
-    // The training counters, which a checkpoint saves.
+    // The training counters: a checkpoint saves `step`, `epoch` and `rateScale`.
     get counters() {
-        return { "step": this.#counters.step, "epoch": this.#counters.epoch };
+        return { ...this.#counters };
     }
 
     // What the compiler noted about the steps on a resource (see core/compiler/diagnostics.js).
@@ -126,6 +127,11 @@ export class Runner {
     // Counts an epoch of training whose steps have all run.
     countEpoch() {
         this.#counters.epoch++;
+    }
+
+    // Multiplies the learning rate of every step from now on by `factor`.
+    scaleRate(factor) {
+        this.#counters.rateScale *= factor;
     }
 
     // Fails once a resource was removed or lost: its memory went with it. Checked before every
@@ -224,14 +230,12 @@ export class Runner {
         return this.pass(dataset, { training, evaluation, stopped, onBatchEnd, callback });
     }
 
-    // Frees the compiled steps and the variables on every resource. The runner cannot be used
-    // afterwards.
+    // Frees the compiled steps and the variables on every resource, and ends the runner's use.
     dispose() {
         this.#replicas.forEach((replica) => replica.dispose());
     }
 
-    // The current value of every metric, from the accumulators of a pass (`stores`, one per
-    // resource).
+    // The value of every metric now, from the accumulators of a pass (`stores`, one per resource).
     async #metrics(stores) {
         if (this.#built.metricResults.length === 0) {
             return [];

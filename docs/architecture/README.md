@@ -171,8 +171,8 @@ src/
         remote/            index.js (the "remote" backend: a device that stands for another instance's
                            resource), channel.js (Channel), create-channel.js (createChannel), messages.js
                            (the wire format), connection.js (the handshake, requests and their answers)
-    model/                 index.js (create, load), model.js (Model), fit.js (fit()'s epochs), queue.js (the
-                           order of calls), runner.js (passes, counters), steps.js (starting a step or a
+    model/                 index.js (create, load), model.js (Model), fit.js (fit()'s epochs), monitor.js
+                           (early stopping, reduceOnPlateau), queue.js (the order of calls), runner.js (passes, counters), steps.js (starting a step or a
                            prediction), sharing.js (how the resources share the work), replicas.js (making a model's
                            replicas, dropping removed ones), replica.js (a resource's steps and variables),
                            single.js (one resource), parallel.js (several resources), together.js (steps that

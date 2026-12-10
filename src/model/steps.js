@@ -13,11 +13,14 @@ import { placeTensors } from "./places.js";
  */
 export function startStep(name, batch, { built, sharing, stores, counters, training }) {
     let running;
+    let learningRate = null;
     try {
         // Data that does not fit fails here, as the step starts, not later when it runs: on a
         // device, a pass starts the next step without waiting for this one, and must not.
         checkFeeds(built.graph, batchFeeds(batch, built));
-        const learningRate = training ? built.optimizer.learningRateAt(counters.step) : null;
+        if (training) {
+            learningRate = built.optimizer.learningRateAt(counters.step) * counters.rateScale;
+        }
         running = sharing.step(name, batch, stores, { "step": counters.step, learningRate });
     } catch (error) {
         batch.dispose();
@@ -26,6 +29,7 @@ export function startStep(name, batch, { built, sharing, stores, counters, train
     if (training) {
         counters.step++;
         counters.lastBatch = batch.size;
+        counters.learningRate = learningRate;
     }
     const started = { "size": batch.size, "failed": false };
     started.losses = running.catch((error) => {

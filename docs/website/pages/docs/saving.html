@@ -44,7 +44,8 @@ const model = await gw.model.load((await fetch("models/model.gw")).body);</code>
 <p>
     A checkpoint lets you resume training exactly where it stopped.
     <code>{ "optimizer": true }</code> also saves the optimizer's state and the training
-    counters. When you load it, you may give a new optimizer.
+    counters. When you load it, you may give a new optimizer, which trains with its own learning
+    rate.
 </p>
 <pre><code class="language-js">await model.export(write, { "optimizer": true });   // write: a callback as above
 

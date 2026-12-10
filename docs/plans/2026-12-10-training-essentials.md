@@ -1,6 +1,6 @@
 # Plan: Training essentials (metrics, weights, regularizers, fit helpers, importing weights, text generation)
 
-**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 4 are done (2026-12-10). Next: step 5.
+**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 5 are done (2026-12-10). Next: step 6.
 **Date:** 2026-12-10
 **Related:** the core plan's [Losses and metrics](2026-11-27-core-architecture.md#losses-and-metrics) and its open question 10 (weights per sample); [the optimizers, losses and initializers plan](done/2026-12-08-optimizers-losses-initializers.md), whose "Not in this plan" list and open questions 1 and 4 this takes up; [the distributed training plan](2026-12-10-distributed-training.md), whose steps 14 (the key-value cache in sections) and 15 (microbatches) build on steps 6 and 8 here.
 
@@ -168,6 +168,17 @@ await model.fit(dataset, {
 - `Logs` gets `learningRate`, the rate of the epoch's last step.
 - The helpers' own counters (epochs waited, best value) start afresh with each `fit()` and are not in a checkpoint.
 
+**As built (2026-12-10):**
+
+- **The weights are restored bit for bit** on one resource, on two, in sections, on another instance, on WebGPU and on WebGL, masters of narrow and scaled weights included (`tests/unit/model/monitor.test.js`, and a case in both GPU `training.js` files).
+- **`patience`, `minDelta`, `factor` and `minLearningRate` count as Keras's:** 400 random series of values stopped at the same epoch and gave the same rates as `EarlyStopping` and `ReduceLROnPlateau`.
+- **Defaults:** `earlyStopping` needs a `patience` (Keras's 0 stops at the first epoch that is not better); `reduceOnPlateau` has Keras's `patience` 10 and `factor` 0.1. `minDelta` is 0 for both, where Keras's plateau has 0.0001. There is no `cooldown`.
+- **The weights kept are of the best value**, also where it is less than `minDelta` better. Keras keeps those of the last value that counted.
+- **Both act before `onEpochEnd`**, so that the weights kept are those that were measured, and a checkpoint saved in the callback has the next epoch's rate.
+- **Where `fit()` rejects**, the weights stay those of its last step.
+- **An optimizer given to `load()`** in place of the file's trains with its own rate, not the lowered one. One given because the file could not hold it (a rate that is a function) goes on with the lowered rate.
+- **Checkpoints of other trainings** are unchanged: `rateScale` is only in a file where it is not 1.
+
 ### 6. Gradient accumulation
 
 An option of the optimizer, so that a model file and a checkpoint keep it:
@@ -259,7 +270,7 @@ Each step lands on its own, with its tests, declarations, `docs/architecture/api
 | 2 | **Class and sample weights** (done) | M | | With `"weights"`, a weight of 2 trains as the same sample twice, and values agree with PyTorch's; with `"samples"`, with Keras's; weights of 1 agree with the unweighted loss; replicas and sections agree with one resource as they do today |
 | 3 | **`getWeights()`, `setWeights()`, `summary()`** (done) | S | | Weights read and set back change no result, on every backend, for master and scaled weights and in sections |
 | 4 | **Regularizers** (done) | S | | Gradients agree with Keras's; a model without them has the graph hash it had |
-| 5 | **Early stopping, `reduceOnPlateau`** | S | 3 | The restored weights are the best epoch's, bit for bit; a resumed checkpoint keeps the reduced rate |
+| 5 | **Early stopping, `reduceOnPlateau`** (done) | S | 3 | The restored weights are the best epoch's, bit for bit; a resumed checkpoint keeps the reduced rate |
 | 6 | **Gradient accumulation** | M | | n batches agree with one n times as large within rounding; a checkpoint inside a group resumes bit for bit |
 | 7 | **Safetensors and PyTorch's layouts** | L | 3 | For every row of the table, a PyTorch module's weights give its outputs within float32 precision; our own PyTorch export loads back unchanged; damaged files are refused before anything is allocated |
 | 8 | **Generation** | L | | Scores of the decoding pass agree with `predict()`'s at every position within float32 precision; at a context of 256 on `"wasm"`, a token takes at most a fifth of the time it takes today |

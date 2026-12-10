@@ -41,7 +41,7 @@ const model = await gw.model.create({
     Without an <code>onBatchEnd</code> callback, the next step's work reaches the GPU while the
     losses of the step before are read back. With one, every step waits for its losses before the
     next starts, which is slower. <code>onEpochEnd</code> costs nothing: use it for progress, and
-    a <code>signal</code> to stop early
+    <code>earlyStopping</code> or a <code>signal</code> to stop early
     (<a class="link" href="#/docs/models/stopping">Stopping</a>).
 </p>
 
