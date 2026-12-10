@@ -9,7 +9,7 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { Glsl, inputsOf } from "../glsl/index.js";
-import { geometryOf } from "./conv.js";
+import { convolutionGeometry } from "../../gpu/geometry.js";
 import { productSum } from "./products.js";
 
 // The channels a sum must run over for packing to pay: two texels or more.
@@ -90,7 +90,7 @@ export function conv2dPackedPasses(node, target) {
     const [, outHeight, outWidth] = node.output.shape;
     const groups = Math.ceil(channels / 4);
     const image = batch * height * width * groups;
-    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
     const pack = packPass(new Glsl(target), node, {
         "rows": batch * height * width,
         "kernelRows": kernelHeight * kernelWidth * outChannels,
@@ -134,7 +134,7 @@ export function conv2dTransposePackedPasses(node, target) {
     const [, height, width] = node.output.shape;
     const groups = Math.ceil(outChannels / 4);
     const image = batch * inHeight * inWidth * groups;
-    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
     const pack = packPass(new Glsl(target), node, {
         "rows": batch * inHeight * inWidth,
         "kernelRows": kernelHeight * kernelWidth * channels,

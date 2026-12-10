@@ -23,8 +23,8 @@ These combine elements into one, such as a sum, over <code>axes</code> (all by d
 <table class="stripes ops">
 <thead><tr><th>Op</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>argMax(x, axis, keepDims)</code></td><td>The index of the largest element along <code>axis</code> (the last by default), as int32: which class a model picked. Of elements that tie, the first; NaN counts as the largest<div class="backends"><span class="backend host">webgl · host, unless its result is only compared or used as indices</span></div></td></tr>
-<tr><td><code>argMin(x, axis, keepDims)</code> <span class="op-kind">composite</span></td><td>The index of the smallest element along <code>axis</code>, as int32<div class="backends"><span class="backend host">webgl · host, unless its result is only compared or used as indices</span></div></td></tr>
+<tr><td><code>argMax(x, axis, keepDims)</code></td><td>The index of the largest element along <code>axis</code> (the last by default), as int32: which class a model picked. Of elements that tie, the first; NaN counts as the largest</td></tr>
+<tr><td><code>argMin(x, axis, keepDims)</code> <span class="op-kind">composite</span></td><td>The index of the smallest element along <code>axis</code>, as int32</td></tr>
 <tr><td><code>cumulativeSum(x, axis, exclusive, reverse)</code></td><td>Running sums: each element becomes the sum of the elements before it along <code>axis</code>, itself included. <code>exclusive</code> leaves itself out, so the first is 0; <code>reverse</code> adds from the end</td></tr>
 </tbody>
 </table>

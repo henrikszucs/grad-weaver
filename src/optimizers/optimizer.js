@@ -5,8 +5,8 @@
 // that a built-in optimizer writes only its rule.
 
 import { getDType } from "../core/dtype/index.js";
-import { sizeOf } from "../core/graph/shape.js";
 import { requireClassOptions } from "../core/options.js";
+import { Constant } from "../initializers/index.js";
 import { requireNumber } from "./numbers.js";
 import { LearningRateSchedule, scheduleSettings } from "./schedules/index.js";
 
@@ -15,21 +15,6 @@ import { LearningRateSchedule, scheduleSettings } from "./schedules/index.js";
 // float32. 1 for a base of 0.
 export function oneMinusPower(ops, base, t) {
     return base > 0 ? ops.sub(1, ops.exp(ops.mul(t, Math.log(base)))) : ops.constant(1, [], "float64");
-}
-
-// The starting values of state that does not start at 0 (Adagrad's accumulator, Nadam's product of
-// momenta): an initializer, so that the graph holds one number and not an array the size of the
-// variable.
-export class Filled {
-    seed = 0;
-
-    constructor(value) {
-        this.value = value;
-    }
-
-    initialize(shape) {
-        return new Float64Array(sizeOf(shape)).fill(this.value);
-    }
 }
 
 export class Optimizer {
@@ -152,14 +137,15 @@ export class Optimizer {
      * (weight) => the new weight, both in `dtype`:
      * - gradient:     the gradient in `dtype`
      * - slot(name, start = 0): a variable of the state, "optimizer/<variable>/<name>", of the
-     *                 variable's shape, in `dtype`, starting at `start`
+     *                 variable's shape, in `dtype`, starting at `start` (from the initializer
+     *                 Constant, so that the graph holds one number and not an array of its size)
      * - scalar(value): a float64 scalar of the graph (the learning rate, a coefficient of the
      *                 step) cast to `dtype`
      */
     updateEach(graph, ops, updates, learningRate, rule) {
         for (const { variable, gradient } of updates) {
             const dtype = getDType(gradient.dtype).bits < 32 ? "float32" : gradient.dtype;
-            const slot = (name, start = 0) => graph.addVariable(`optimizer/${variable.name}/${name}`, variable.shape, { dtype, "trainable": false, "initializer": start === 0 ? null : new Filled(start) });
+            const slot = (name, start = 0) => graph.addVariable(`optimizer/${variable.name}/${name}`, variable.shape, { dtype, "trainable": false, "initializer": start === 0 ? null : new Constant({ "value": start }) });
             const scalar = (value) => ops.cast(value, dtype);
             const g = gradient.dtype === dtype ? gradient : ops.cast(gradient, dtype);
             const change = rule({ variable, "gradient": g, dtype, slot, scalar });

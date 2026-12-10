@@ -13,8 +13,8 @@ import { DTypeLike, Shape } from "./shared.js";
 export namespace layers {
     /**
      * The options every layer takes. A built-in layer refuses an option it does not have with a
-     * TypeError (a misspelt one, say); a class of one's own takes any, and passes them on to
-     * `super`.
+     * TypeError (a misspelt one, say), and a true-or-false option that is given anything else
+     * ("false", 0); a class of one's own takes any, and passes them on to `super`.
      */
     export interface LayerOptions {
         /**
@@ -842,7 +842,11 @@ export namespace layers {
         constructor(options?: LayerOptions);
     }
 
-    /** The mean of two or more inputs, element by element; the mean of integers is a float32. */
+    /**
+     * The mean of two or more inputs, element by element; the mean of integers is a float32,
+     * each integer cast before the sum (Keras on TensorFlow adds them first, in their own dtype,
+     * where the sum of two uint8 values wraps).
+     */
     export class Average extends Layer {
         constructor(options?: LayerOptions);
     }
@@ -860,7 +864,7 @@ export namespace layers {
     export interface DotOptions extends LayerOptions {
         /** The axis of the product, or one for each input, counting the batch dimension as axis 0. */
         axes: number | [number, number];
-        /** Divide each input by its length along its axis first: the result is then a cosine. Default false. */
+        /** Divide each input by its length along its axis first (at least 1e-7, as in Keras): the result is then a cosine. Default false. */
         normalize?: boolean;
     }
 
@@ -1149,8 +1153,9 @@ export namespace layers {
         layer: SimpleRNN | LSTM | GRU;
         /**
          * The one that reads backwards, with `goBackwards: true` and the same `returnSequences`,
-         * `returnState` and `mask`. Default: a copy of `layer` that reads backwards, with weights
-         * of its own, named "<this layer>/backward_<layer>/...".
+         * `returnState` and `mask`, and the same `units` where `mergeMode` is "sum", "mul" or
+         * "ave". Default: a copy of `layer` that reads backwards, with weights of its own, named
+         * "<this layer>/backward_<layer>/...".
          */
         backwardLayer?: SimpleRNN | LSTM | GRU;
         /**

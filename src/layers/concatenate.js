@@ -2,6 +2,7 @@
 
 import { promote } from "../core/dtype/index.js";
 import { Layer } from "./layer.js";
+import { requireInteger } from "./options.js";
 
 /**
  * Joins its inputs along an axis (by default the last), counting the batch dimension as axis
@@ -20,10 +21,7 @@ export class Concatenate extends Layer {
     constructor(options = {}) {
         super(options);
         const { axis = -1 } = options;
-        if (!Number.isInteger(axis)) {
-            throw new TypeError(`Layer "${this.name}": "axis" must be an integer.`);
-        }
-        this.axis = axis;
+        this.axis = requireInteger(this, "axis", axis);
     }
 
     call(inputs, ops) {

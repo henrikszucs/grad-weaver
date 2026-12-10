@@ -676,7 +676,11 @@ export namespace ops {
         version?: number;
         /** Names of the tensor inputs, in order. */
         inputs?: string[];
-        /** Names of the outputs (default one, "output"); with several, the builder returns an array. */
+        /**
+         * Names of the outputs (default one, "output"); with several, the builder returns an array.
+         * Several are not implemented yet: `ops.define` throws for them, so what is said of
+         * several outputs below is for when they are.
+         */
         outputs?: string[];
         attrs?: Record<string, AttributeSpec>;
         /** Attributes the builder takes as positional arguments after the inputs, in order. */

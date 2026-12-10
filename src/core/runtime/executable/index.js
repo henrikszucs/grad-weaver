@@ -7,13 +7,13 @@ import { rewriteProgram } from "../../compiler/rewrite.js";
 // The built-in rewrite rules, which register themselves as they load.
 import "../../../ops/rewrites.js";
 import { hasBatch } from "../../graph/batch.js";
-import { SymbolicTensor } from "../../graph/graph.js";
-import { assignNodes, batchSize } from "../step.js";
+import { assignNodes, batchSize, requireFetches, requireInputs } from "../step.js";
 import { inTurn } from "../turns.js";
 import { checkCoverage } from "./coverage.js";
 import { buildDevicePlan } from "./device-plan.js";
 import { deviceFeeds, runDevicePlan } from "./device-run.js";
-import { buildHostPlan, outsideValues, runHostPlan } from "./host-plan.js";
+import { buildHostPlan } from "./host-plan.js";
+import { outsideValues, runHostPlan } from "./host-run.js";
 import { findNotes } from "./notes.js";
 import { PreparedPlans } from "./prepared-plans.js";
 import { Sides } from "./sides.js";
@@ -36,7 +36,7 @@ import { Sides } from "./sides.js";
  *   returns its results at once; where the device's threads are waited for asynchronously (a
  *   browser page's main thread, see backend/js/threads/pool.js), run() returns a Promise, and
  *   runs take turns. They are the interpreter's results, value for value (see the note on NaN in
- *   compiler/program/index.js). See host-plan.js.
+ *   compiler/program/index.js). See host-plan.js and host-run.js.
  * - Devices with memory of their own (a GPU). Each instruction runs on the device or on the
  *   host (compiler/placement.js). Kernels on the device only queue work, so run() returns a
  *   Promise. The step is cut into *phases*: a phase runs its host work, writes the values the
@@ -83,11 +83,7 @@ export class Executable {
      * Throws a CompileError, which lists every problem, if the step cannot run on the device.
      */
     constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true, rewrites = true, fallback = null, resource = null, smallOnHost = true } = {}) {
-        for (const fetch of fetches) {
-            if (!(fetch instanceof SymbolicTensor) || fetch.graph !== graph) {
-                throw new TypeError("A fetch must be a value of the graph that is run.");
-            }
-        }
+        requireFetches(graph, fetches);
         this.#graph = graph;
         this.#device = device;
         this.#overrides = kernels;
@@ -170,7 +166,7 @@ export class Executable {
     // On a device whose memory is host memory: the results, or a Promise of them (see run()).
     #runOnHost(feeds, variables) {
         this.#requireLive();
-        this.#requireInputs(feeds);
+        requireInputs(this.#graph, feeds);
         const outside = outsideValues(this.#program, feeds, variables);
         const plan = this.#plans.prepare(batchSize(this.#graph, feeds));
         return runHostPlan(plan, this.#program, outside, variables, this.#device);
@@ -180,7 +176,7 @@ export class Executable {
     // batch }, the data of each input (deviceFeeds()) and the batch size.
     #checkDeviceFeeds(feeds, variables) {
         this.#requireLive();
-        this.#requireInputs(feeds);
+        requireInputs(this.#graph, feeds);
         return { "fed": deviceFeeds(this.#program, feeds, variables, this.#device), "batch": batchSize(this.#graph, feeds) };
     }
 
@@ -195,14 +191,6 @@ export class Executable {
     #requireLive() {
         if (this.#disposed) {
             throw new Error("This executable has been disposed.");
-        }
-    }
-
-    #requireInputs(feeds) {
-        for (const name of Object.keys(feeds)) {
-            if (!this.#graph.inputs.has(name)) {
-                throw new Error(`The graph has no input named "${name}".`);
-            }
         }
     }
 

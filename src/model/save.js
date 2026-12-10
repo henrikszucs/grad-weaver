@@ -59,13 +59,19 @@ export function savedModel(built, store, checkpoint, quantize) {
         const variable = built.graph.getVariable(name);
         const dtype = quantized.get(name);
         if (dtype !== undefined) {
-            // Computed when the codes are written, and kept for the scale that follows.
+            // Computed when the codes are written, and kept for the scale that follows; then let
+            // go, so that a model's codes are not all in memory until its last one is written.
             let both = null;
             const parts = () => (both ??= (async () => quantizeValues(await current(name), variable.shape, variable.masterDType, dtype))());
+            const scales = async () => {
+                const made = await parts();
+                both = null;
+                return made.scale;
+            };
             const { codes, scale } = quantizedNames(name);
             entries.push(
                 { "name": codes, "role": "weight", dtype, "shape": variable.shape, "values": async () => (await parts()).codes },
-                { "name": scale, "role": "weight", "dtype": variable.masterDType, "shape": [variable.shape.at(-1)], "values": async () => (await parts()).scale }
+                { "name": scale, "role": "weight", "dtype": variable.masterDType, "shape": [variable.shape.at(-1)], "values": scales }
             );
         } else if (isScaledWeight(variable)) {
             // In a checkpoint: saved by its master alone (below), from which its codes follow.

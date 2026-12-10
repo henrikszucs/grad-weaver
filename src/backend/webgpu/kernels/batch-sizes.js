@@ -30,8 +30,11 @@ const NUMBERS = /(?<![\w.])(0x[0-9a-fA-F]+[iu]?|\d+\.\d*(?:e[+-]?\d+)?f?|\d+e[+-
 // Lines whose numbers WGSL needs as constants: attributes, types and constant declarations.
 const CONSTANT_LINE = /@|\b(const|override)\b|var<workgroup>|array</;
 
-// Device -> structure of source -> the positions of its numbers that have differed.
+// Device -> structure of source -> the positions of its numbers that have differed: of the
+// structures met most recently, as many as the device keeps pipelines (its pipelineLimit), the one
+// met longest ago first. A structure let go of is learnt again, at the cost of a compile or two.
 const differing = new WeakMap();
+const STRUCTURE_LIMIT = 512;
 
 // The batch size of shapes, from their symbolic forms (value shapes, with BATCH), or undefined.
 export function batchOf(pairs) {
@@ -45,7 +48,7 @@ export function batchOf(pairs) {
 }
 
 // A kernel's node at another batch size: the shapes of its inputs and output from their
-// symbolic forms, which the plan gives them (steps.js unitNode()).
+// symbolic forms, which the plan gives them (unitNode() in core/runtime/executable/units.js).
 export function nodeAt(node, batch) {
     const at = (value) => (value.symbolic ? { ...value, "shape": resolveShape(value.symbolic, batch) } : value);
     return { ...node, "inputs": node.inputs.map(at), "output": at(node.output) };
@@ -80,7 +83,11 @@ export function generalPasses(device, batch, build) {
         differing.set(device, new Map());
     }
     const seen = differing.get(device);
-    return built.passes.map((pass, k) => ({ ...pass, "general": generalize(pass.source, probes.map((probe) => probe.passes[k].source), seen) }));
+    const passes = built.passes.map((pass, k) => ({ ...pass, "general": generalize(pass.source, probes.map((probe) => probe.passes[k].source), seen) }));
+    while (seen.size > (device.pipelineLimit ?? STRUCTURE_LIMIT)) {
+        seen.delete(seen.keys().next().value);
+    }
+    return passes;
 }
 
 const sameBindings = (a, b) => String(a.inputs) === String(b.inputs) && (a.result ?? true) === (b.result ?? true);
@@ -116,6 +123,8 @@ function generalize(source, others, seen) {
         pieces[k] = parameter.read(`parameters[\u0000${values.length}\u0000]`);
         values.push(parameter.bits);
     }
+    // Met last: at the end of the Map's order.
+    seen.delete(structure);
     seen.set(structure, positions);
     const text = pieces.join("");
     return {

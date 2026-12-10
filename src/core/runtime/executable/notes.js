@@ -3,7 +3,7 @@
 // calculated in a wider one, and work that runs on the host because the device cannot hold
 // its dtypes or has no kernel for it, or on the fallback resource (fallback.js).
 
-import { kernelTakes, kernelUsable, listKernels } from "../../../backend/kernels.js";
+import { generalKernels, kernelTakes } from "../../../backend/kernels.js";
 import { HOST } from "../../compiler/placement.js";
 
 /**
@@ -51,8 +51,6 @@ export function findNotes(program, sides, overrides) {
 
 // The dtype that a side's general kernels calculate an op in, for a result of `dtype`.
 function computeDTypeOf(side, op, dtype) {
-    const [kernel] = listKernels(side.backend, op)
-        .filter((candidate) => candidate.supports === null && kernelUsable(candidate, dtype, side.device))
-        .sort((a, b) => (a.name < b.name ? -1 : 1));
+    const [kernel] = generalKernels(side.backend, op, dtype, side.device).sort((a, b) => (a.name < b.name ? -1 : 1));
     return kernel ? kernelTakes(kernel, dtype, side.device).compute : dtype;
 }

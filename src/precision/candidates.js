@@ -20,7 +20,7 @@ import { ancestorsOf, rootsOf } from "./tensors.js";
  * its values, or an int8 or int4 weight's codes and its scales, one per channel of the last axis
  * in the dtype its master is kept in.
  */
-export function weightBytes({ "dtype": own, masterDType, shape }, dtype = own) {
+function weightBytes({ "dtype": own, masterDType, shape }, dtype = own) {
     const values = byteLengthOf(dtype, sizeOf(shape));
     return getDType(dtype).kind === "int" ? values + byteLengthOf(masterFor(dtype, masterDType), shape.at(-1)) : values;
 }

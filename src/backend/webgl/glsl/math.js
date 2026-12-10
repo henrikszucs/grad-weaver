@@ -7,11 +7,11 @@
 
 import { ERF } from "../../../ops/reference/functions.js";
 import { horner, literal, MOD_STEPS, SERIES } from "../../gpu/math.js";
+import { LARGEST_F32 } from "./numbers.js";
 import { POW_F32 } from "./pow.js";
 import { TRIG_F32 } from "./trig.js";
 
-// The largest float32: only an infinity is above it.
-const LARGEST = literal(3.4028234663852886e38);
+const LARGEST = literal(LARGEST_F32);
 
 // exp, which keeps NaN and gives the limits at the infinities (GLSL ES 3.00; 1.00 keeps what the
 // GPU's exp gives).

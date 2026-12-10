@@ -5,6 +5,7 @@ import { getDType } from "../core/dtype/index.js";
 import { formatShape } from "../core/graph/shape.js";
 import { RandomUniform } from "../initializers/index.js";
 import { Layer, requireInitializer } from "./layer.js";
+import { requireCount } from "./options.js";
 
 /**
  * Turns integer indices into trained vectors: index i gives row i of a table of `inputDim` rows
@@ -26,14 +27,9 @@ export class Embedding extends Layer {
     constructor(options = {}) {
         super(options);
         const { inputDim, outputDim, embeddingsInitializer = new RandomUniform() } = options;
-        for (const [option, value] of [["inputDim", inputDim], ["outputDim", outputDim]]) {
-            if (!Number.isInteger(value) || value < 1) {
-                throw new TypeError(`Layer "${this.name}": "${option}" must be a positive integer.`);
-            }
-        }
+        this.inputDim = requireCount(this, "inputDim", inputDim);
+        this.outputDim = requireCount(this, "outputDim", outputDim);
         requireInitializer(this, "embeddingsInitializer", embeddingsInitializer, "RandomUniform");
-        this.inputDim = inputDim;
-        this.outputDim = outputDim;
         this.embeddingsInitializer = embeddingsInitializer;
     }
 

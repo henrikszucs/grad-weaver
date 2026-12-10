@@ -21,7 +21,7 @@
 import { finiteRows, termsOf } from "../../js/kernels/attention-bounds.js";
 import { Dropout } from "../../js/kernels/attention-dropout.js";
 import { allowedPairs, SOFTMAX } from "../../js/kernels/attention-softmax.js";
-import { roundingOf } from "../../js/threads/jobs.js";
+import { roundingOf } from "../../js/kernels/dtypes.js";
 import { bufferOf, exportsOf } from "../threads.js";
 import { multiply } from "./products.js";
 

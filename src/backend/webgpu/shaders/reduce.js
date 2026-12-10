@@ -2,8 +2,8 @@
 // workgroup per result. Reductions with few, long results are split instead (reduce-split.js).
 
 import { getDType } from "../../../core/dtype/index.js";
-import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
-import { stridesOf } from "../../../ops/reference/util.js";
+import { sizeOf } from "../../../core/graph/shape.js";
+import { reductionAxes } from "../../gpu/geometry.js";
 import { gridFor, offsetExpression, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
 
 // The smallest value of a dtype, as a WGSL expression of its compute type: where reduceMax
@@ -25,17 +25,12 @@ export function smallestOf(dtype, type) {
 // WGSL variable `result`), `offset` that of its element `element` from there. The kept axes
 // number the results, the reduced axes the elements.
 export function reductionGeometry(shape, axes, [result, element] = ["o", "r"]) {
-    const reduced = new Set(normalizeAxes(axes, shape.length));
-    const strides = stridesOf(shape);
-    const keptAxes = shape.map((_, axis) => axis).filter((axis) => !reduced.has(axis));
-    const reducedAxes = [...reduced];
-    const keptShape = keptAxes.map((axis) => shape[axis]);
-    const reducedShape = reducedAxes.map((axis) => shape[axis]);
+    const { keptShape, keptStrides, reducedShape, reducedStrides } = reductionAxes(shape, axes);
     return {
         "results": sizeOf(keptShape),
         "count": sizeOf(reducedShape),
-        "base": offsetExpression(result, keptShape, keptAxes.map((axis) => strides[axis])),
-        "offset": offsetExpression(element, reducedShape, reducedAxes.map((axis) => strides[axis]))
+        "base": offsetExpression(result, keptShape, keptStrides),
+        "offset": offsetExpression(element, reducedShape, reducedStrides)
     };
 }
 

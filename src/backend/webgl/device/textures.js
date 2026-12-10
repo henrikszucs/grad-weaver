@@ -12,6 +12,9 @@
 //             { packed: true }): RGBA32UI, four words. ("webgl"'s floats hold four already.)
 // A buffer of the device is { texture, width, height, count }.
 
+// The exponent of a texture's width, a power of two (which Math.log2 alone need not give whole).
+export const log2 = (value) => Math.round(Math.log2(value));
+
 /**
  * The size of the texture that holds `count` values: as square as the width, a power of two of
  * at most `maxTextureSize` (itself a power of two), allows.
@@ -47,7 +50,7 @@ function formatsOf(gl, texels) {
 }
 
 // A texture of `width` x `height` texels of a kind, its contents undefined.
-export function createTexture(gl, texels, width, height) {
+function createTexture(gl, texels, width, height) {
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     // Read texel by texel: no filtering, and no mipmaps, which a texture needs to be complete.
@@ -97,10 +100,11 @@ export function texelData(values, texels) {
     if (texels === "bytes") {
         return new Uint8Array(values.buffer, values.byteOffset, values.length * 4);
     }
+    // A plain loop: a third of the time of forEach() and its callback, on every write.
     const data = new array(values.length * components);
-    values.forEach((value, index) => {
-        data[index * components] = value;
-    });
+    for (let index = 0, at = 0; index < values.length; index++, at += components) {
+        data[at] = values[index];
+    }
     return data;
 }
 

@@ -1,0 +1,73 @@
+// The conformance cases of the reductions, scans, softmax and normalization: over one axis, several
+// and all, kept or not, with edge values (NaN, infinities and -0 in sums and maxima, ties in
+// argMax) and with numbers from a seed. Free of Node.
+
+import { BATCH } from "../../../src/core/graph/batch.js";
+
+const x = (shape, extra = {}) => ({ shape, "dtype": "x", ...extra });
+const edges = (shape, extra = {}) => x(shape, { "values": "edges", ...extra });
+
+// The usual cases of a reduction with `axes` and `keepDims`.
+const reduction = [
+    { "name": "one axis, edges", "inputs": [edges([3, 9, 2])], "attrs": { "axes": [1] } },
+    { "name": "all", "inputs": [x([4, 5])], "attrs": {} },
+    { "name": "two axes kept, batch", "inputs": [x([BATCH, 3, 4], { "feed": [2, 3, 4] })], "attrs": { "axes": [0, 2], "keepDims": true } },
+    { "name": "long", "inputs": [x([2, 300])], "attrs": { "axes": [1] } },
+    { "name": "empty", "inputs": [x([0, 4])], "attrs": { "axes": [0] } }
+];
+
+// The cases of argMax and argMin: ties (small whole numbers) and edge values.
+const pick = [
+    { "name": "edges", "inputs": [edges([3, 9])], "attrs": { "axis": -1 } },
+    { "name": "ties", "inputs": [x([4, 6], { "values": [1, -1, 0, 1, 2, 2, -0] })], "attrs": { "axis": 0, "keepDims": true } }
+];
+
+// The cases of softmax and logSoftmax.
+const softmax = [
+    { "name": "edges", "inputs": [edges([3, 9])], "attrs": {} },
+    { "name": "first axis", "inputs": [x([5, 3], { "range": [-60, 60] })], "attrs": { "axis": 0 } }
+];
+
+// Normalization's statistics, made from x as a layer makes them.
+const statistics = (axes) => (ops, [input, scale, gradient]) => [input, scale, gradient, ops.reduceMean(input, axes, true), ops.variance(input, axes, true)];
+
+export const REDUCTION_CASES = [
+    ["reduceSum", reduction],
+    ["reduceMean", reduction],
+    ["reduceMax", reduction],
+    ["reduceMin", reduction],
+    ["reduceAny", reduction],
+    ["reduceAll", reduction],
+    ["variance", reduction],
+    ["logSumExp", reduction],
+    ["argMax", pick],
+    ["argMin", pick],
+    ["softmax", softmax],
+    ["logSoftmax", softmax],
+    ["cumulativeSum", [
+        { "name": "edges", "inputs": [edges([3, 9])], "attrs": { "axis": 1 } },
+        { "name": "exclusive, reversed", "inputs": [x([4, 5])], "attrs": { "axis": 0, "exclusive": true, "reverse": true } }
+    ]],
+    ["reduceMaxGrad", [
+        {
+            "name": "ties",
+            "inputs": [x([3, 4, 5], { "values": [1, 2, 2, 0, -1, 2] }), x([3, 1, 5])],
+            "prepare": (ops, [input, gradient]) => [input, ops.reduceMax(input, [1], true), gradient],
+            "attrs": { "axes": [1], "keepDims": true }
+        },
+        {
+            "name": "dropped axes",
+            "inputs": [x([2, 3, 4]), x([2])],
+            "prepare": (ops, [input, gradient]) => [input, ops.reduceMax(input, [1, 2]), gradient],
+            "attrs": { "axes": [1, 2] }
+        }
+    ]],
+    ["normalize", [
+        { "name": "per channel", "inputs": [x([2, 3, 4, 5]), x([5]), x([5])], "attrs": { "axes": [0, 1, 2] } },
+        { "name": "per sample", "inputs": [x([3, 4, 6]), x([6]), x([6])], "attrs": { "axes": [2], "epsilon": 1e-5 } }
+    ]],
+    ["normalizeGrad", [
+        { "name": "per channel", "inputs": [x([2, 3, 4, 5]), x([5]), x([2, 3, 4, 5])], "prepare": statistics([0, 1, 2]), "attrs": { "axes": [0, 1, 2] } },
+        { "name": "per sample", "inputs": [x([3, 4, 6]), x([6]), x([3, 4, 6])], "prepare": statistics([2]), "attrs": { "axes": [2], "epsilon": 1e-2 } }
+    ]]
+];

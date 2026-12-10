@@ -4,7 +4,7 @@
 // of the next phase needs a value that the device computed, and at its end, for its results.
 
 import { DEVICE, HOST } from "../../compiler/placement.js";
-import { outputsOf } from "./steps.js";
+import { outputsOf } from "./units.js";
 
 /**
  * When each unit runs. A unit runs in the first phase in which its inputs are ready on its
@@ -21,6 +21,7 @@ import { outputsOf } from "./steps.js";
 export function planPhases(units, origin, sides) {
     const ready = new Array(origin.length).fill(0);
     const phaseOf = new Map();
+    let last = 0;
     for (const unit of units) {
         const side = sides.locationOf(unit);
         let phase = 0;
@@ -30,12 +31,12 @@ export function planPhases(units, origin, sides) {
             }
         }
         phaseOf.set(unit, phase);
+        last = Math.max(last, phase);
         outputsOf(unit).forEach((output) => {
             ready[output] = phase;
         });
     }
-    const phases = Array.from({ "length": Math.max(1, ...[...phaseOf.values()].map((phase) => phase + 1)) },
-        () => ({ "host": [], "uploads": [], "device": [], "downloads": [], "sends": false }));
+    const phases = Array.from({ "length": last + 1 }, () => ({ "host": [], "uploads": [], "device": [], "downloads": [], "sends": false }));
     // Within a phase, host work runs first; otherwise the program's order is kept.
     const order = units
         .map((unit, position) => ({ unit, position, "phase": phaseOf.get(unit), "side": sides.locationOf(unit) === HOST ? 0 : 1 }))

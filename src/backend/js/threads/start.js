@@ -54,13 +54,14 @@ export function whyNoThreads() {
 
 /**
  * The module the workers of a pool start on, from the `workerUrl` option of a "js" or "wasm"
- * resource: a URL or the text of one, of the library's own file (dist/gradweaver.mjs); `fallback`
- * (the module that holds the pool) where it is not given. In a browser it may be relative to the
- * page; in Node.js it is a file: URL. Throws a TypeError for anything else.
+ * resource: a URL or the text of one, of the library's own file (dist/gradweaver.mjs); undefined
+ * where it is not given (the workers then start on the module that holds the pool). In a browser
+ * it may be relative to the page; in Node.js it is a file: URL. Throws a TypeError for anything
+ * else.
  */
-export function workerUrlOf(given, backend, fallback) {
+export function workerUrlOf(given, backend) {
     if (given === undefined) {
-        return fallback;
+        return undefined;
     }
     const invalid = (why) => new TypeError(`The "workerUrl" option of the "${backend}" backend must be the URL of the library's own file (a URL, or its text; dist/gradweaver.mjs), ${why}.`);
     if (!(given instanceof URL) && (typeof given !== "string" || given === "")) {

@@ -155,10 +155,15 @@ const byteOf = (value) => (value >= 0 ? (value <= 255 ? Math.floor(value + 0.5) 
  */
 export function drawOnHost(values, [height, width, channels], target) {
     const rgba = target.kind === "data" ? target.data : new Uint8ClampedArray(width * height * 4);
-    for (let p = 0; p < width * height; p++) {
-        const v = (c) => byteOf(values[p * channels + c]);
-        const [r, g, b, a] = [[v(0), v(0), v(0), 255], [v(0), v(0), v(0), v(1)], [v(0), v(1), v(2), 255], [v(0), v(1), v(2), v(3)]][channels - 1];
-        rgba.set([r, g, b, a], p * 4);
+    // Written a byte at a time: a megapixel a frame, and arrays made per pixel took 15 times as long.
+    const color = channels >= 3;
+    const alpha = channels === 2 || channels === 4;
+    for (let p = 0, at = 0; p < width * height; p++, at += channels) {
+        const first = byteOf(values[at]);
+        rgba[p * 4] = first;
+        rgba[p * 4 + 1] = color ? byteOf(values[at + 1]) : first;
+        rgba[p * 4 + 2] = color ? byteOf(values[at + 2]) : first;
+        rgba[p * 4 + 3] = alpha ? byteOf(values[at + channels - 1]) : 255;
     }
     if (target.kind === "canvas") {
         const context = target.canvas.getContext("2d");

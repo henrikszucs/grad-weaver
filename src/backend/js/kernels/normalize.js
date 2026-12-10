@@ -6,9 +6,10 @@
 
 import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
-import { defineJob, roundingOf } from "../threads/jobs.js";
+import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
 import { compositeKernel } from "./composite.js";
+import { roundingOf } from "./dtypes.js";
 import { broadcastSteps } from "../../../ops/reference/util.js";
 import { forEachRow, groupsOf, indexer, splitOf } from "./groups.js";
 

@@ -2,8 +2,9 @@
 // Its state (the count of updates, the product of the momenta so far, and two running averages
 // per variable) is kept in variables of the graph, so that a checkpoint saves it.
 
+import { Constant } from "../initializers/index.js";
 import { requireNumber } from "./numbers.js";
-import { Filled, oneMinusPower, Optimizer } from "./optimizer.js";
+import { oneMinusPower, Optimizer } from "./optimizer.js";
 
 // How fast the momentum warms up: μt = beta1 * (1 - 0.5 * 0.96^t), as Keras's (Dozat 2016 has
 // 0.96^(t / 250), which PyTorch's momentum_decay of 0.004 gives).
@@ -50,7 +51,7 @@ export class Nadam extends Optimizer {
         const momentumAt = (step) => ops.mul(ops.sub(1, ops.mul(ops.exp(ops.mul(step, Math.log(WARMUP))), 0.5)), beta1);
         const momentum = momentumAt(t);
         const next = momentumAt(ops.add(t, 1));
-        const variable = graph.addVariable("optimizer/momentumProduct", [], { "dtype": "float64", "trainable": false, "initializer": new Filled(1) });
+        const variable = graph.addVariable("optimizer/momentumProduct", [], { "dtype": "float64", "trainable": false, "initializer": new Constant({ "value": 1 }) });
         const product = ops.mul(ops.read(variable), momentum);
         ops.assign(variable, product);
         const ofAverage = ops.div(next, ops.sub(1, ops.mul(product, next)));

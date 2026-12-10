@@ -11,12 +11,10 @@
 // the other.
 
 import { sizeOf } from "../../../core/graph/shape.js";
-import { gradientSizes, MASKED } from "../../../ops/definitions/composite/attention.js";
+import { gradientSizes } from "../../../ops/definitions/composite/attention.js";
+import { attentionGeometry, HIDDEN } from "../../gpu/geometry.js";
 import { Glsl } from "../glsl/index.js";
-import { chunkOf, dotLines, geometryOf, layoutLines, maskOf, onlineSoftmax, packPass, positionsWalk, texelsOf } from "./attention.js";
-
-// MASKED as a GLSL literal (exact in float32).
-const HIDDEN = `${MASKED}.0`;
+import { chunkOf, dotLines, layoutLines, maskOf, onlineSoftmax, packPass, positionsWalk, texelsOf } from "./attention.js";
 
 // Lines that set registers `${name}0`, ... to the `count` texels of scratch0 from `at`.
 const registers = (glsl, name, at, count) => Array.from({ "length": count }, (_, g) => `vec4 ${name}${g} = input0_at4(${at} + ${glsl.literal(g)});`);
@@ -31,7 +29,7 @@ const rowLines = (glsl, along, length, heads) => [
 // The second draw: each step's statistics, from the packed query and key (input0), the mask
 // (input1), the result and its gradient (input2, input3).
 function statsPass(node, target, pack) {
-    const geometry = geometryOf(node);
+    const geometry = attentionGeometry(node);
     const { batch, steps, heads, keyDim, positions, valueDim } = geometry;
     const [queries, keys] = pack.starts;
     const keyTexels = texelsOf(keyDim);
@@ -106,7 +104,7 @@ function stepsWalk(glsl, geometry, mask, pair, hidden = null) {
  * and the mask (input2). Returns the pass and where each gradient's pixels start.
  */
 function gradientsPass(node, target, pack, outputs) {
-    const geometry = geometryOf(node);
+    const geometry = attentionGeometry(node);
     const { batch, steps, heads, keyDim, positions, valueDim } = geometry;
     const [queries, keys, values, gradients] = pack.starts;
     const [keyTexels, valueTexels] = [texelsOf(keyDim), texelsOf(valueDim)];
@@ -195,7 +193,7 @@ function gradientsPass(node, target, pack, outputs) {
 // The fourth draw: each sample's gradients of the query, the key and the value, one after the
 // other, from the textures the third wrote (inputs 0, ...).
 function layoutPass(node, target, outputs, starts, count) {
-    const { batch, steps, heads, keyDim, positions, valueDim } = geometryOf(node);
+    const { batch, steps, heads, keyDim, positions, valueDim } = attentionGeometry(node);
     const [queryPart, keyPart, valuePart] = gradientSizes(...node.inputs.slice(0, 3).map((input) => input.shape));
     const sample = queryPart + keyPart + valuePart;
     const [keyChunks, valueChunks] = [texelsOf(keyDim) / outputs, texelsOf(valueDim) / outputs];
@@ -234,7 +232,7 @@ function layoutPass(node, target, outputs, starts, count) {
 
 // attentionGrad: the four draws (passesKernel()).
 export function attentionGradPasses(node, target) {
-    const { batch, steps, heads, keyDim, positions, valueDim } = geometryOf(node);
+    const { batch, steps, heads, keyDim, positions, valueDim } = attentionGeometry(node);
     const stepRows = batch * steps * heads;
     const positionRows = batch * positions * heads;
     const pack = packPass(target, [[0, stepRows, keyDim], [1, positionRows, keyDim], [2, positionRows, valueDim], [5, stepRows, valueDim]]);

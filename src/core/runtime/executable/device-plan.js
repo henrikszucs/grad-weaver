@@ -11,7 +11,7 @@ import { finishPhases, planPhases, planTransfers, turnEndOf } from "./device-pha
 import { aliasesOf, inPlaceAssigns } from "./in-place.js";
 import { BufferPool, lastUses } from "./memory.js";
 import { fallbackStep } from "./fallback.js";
-import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostStep, outputsOf, passthroughStep, unitKernel, valueRecords } from "./steps.js";
+import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostStep, outputsOf, passthroughStep, unitKernel, valueRecords } from "./units.js";
 
 /**
  * Prepares a step for one batch size (undefined for a step without a batch dimension).
@@ -85,14 +85,15 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
     const { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept } = planTransfers(program, units, origin, schedule, sides, keepResults);
 
     let bytes = 0;
-    // Memory that only this value uses, for the whole step.
-    const dedicated = (index) => {
-        const size = device.byteLength(values[index].dtype, sizeOf(shapeOf(index)));
-        const buffer = device.allocate(size);
+    // Memory of the plan on the device, which keeps and counts it.
+    const allocate = (byteLength) => {
+        const buffer = device.allocate(byteLength);
         buffers.push(buffer);
-        bytes += size;
+        bytes += byteLength;
         return buffer;
     };
+    // Memory that only this value uses, for the whole step.
+    const dedicated = (index) => allocate(device.byteLength(values[index].dtype, sizeOf(shapeOf(index))));
     // A value written to the device has its own buffer: a write lands before all the work of
     // its phase, so a buffer that earlier work of that phase still used would be overwritten too
     // soon. Constants are written now, once.
@@ -144,10 +145,7 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
     // A kernel's constants on the device: written now, once, each to a buffer of its own, which no
     // other kernel writes.
     const keepConstants = (constants) => constants.map(({ values: data, dtype }) => {
-        const byteLength = device.byteLength(dtype, data.length);
-        const buffer = device.allocate(byteLength);
-        buffers.push(buffer);
-        bytes += byteLength;
+        const buffer = allocate(device.byteLength(dtype, data.length));
         device.write(buffer, data, dtype);
         return { "data": buffer, "shape": [data.length], dtype };
     });
@@ -195,12 +193,7 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
                 }
                 const kept = keepConstants(constants);
                 // A kernel cast around writes memory of its own, rounded into the result.
-                const widened = as === values[output].dtype ? null : castAround(records[output], as, { backend, device, "allocate": (byteLength) => {
-                    const buffer = device.allocate(byteLength);
-                    buffers.push(buffer);
-                    bytes += byteLength;
-                    return buffer;
-                } });
+                const widened = as === values[output].dtype ? null : castAround(records[output], as, { backend, device, allocate });
                 steps.push(widened === null ? () => run(inputs, records[output], own.buffer, kept) : () => {
                     run(inputs, widened.record, own.buffer, kept);
                     widened.round();

@@ -2,6 +2,7 @@
 // depth tap of a kernel reads and writes, picking those depths and putting them into the batch for
 // a 2-D op, and putting a 2-D op's results back at their depths.
 
+import { batchFactor, batchTimes, isBatch } from "../../../core/graph/batch.js";
 import { spatialAxes } from "../conv-shapes.js";
 import { indexConstant } from "../pick.js";
 
@@ -36,6 +37,11 @@ export const planar = ({ strides, padding, dilations, groups, pads }) => [stride
 // Tap t of a kernel [depth, height, width, in / groups, out]: [height, width, in / groups, out].
 export const tapOf = (ops, kernel, t) => ops.reshape(kernel.shape[0] === 1 ? kernel : ops.slice(kernel, 0, t, 1), kernel.shape.slice(1));
 
+// A number of samples (a number, or the batch dimension or a multiple of it) times `factor`, which
+// may be a fraction that divides it. A reshape gets it written out: next to an axis of size 0 (an
+// empty image that the padding makes a result of), a -1 would stay open.
+const samplesTimes = (samples, factor) => (isBatch(samples) ? batchTimes(batchFactor(samples) * factor) : samples * factor);
+
 /**
  * `count` depths of a volume [batch, depth, ...] from depth `start`, `stride` apart, as images:
  * [batch * count, ...], the depths of a sample one after another.
@@ -47,7 +53,7 @@ export function imagesOf(ops, x, start, count, stride) {
     } else if (start > 0 || count < x.shape[1]) {
         depths = ops.slice(x, 1, start, count);
     }
-    return ops.reshape(depths, [-1, ...x.shape.slice(2)]);
+    return ops.reshape(depths, [samplesTimes(x.shape[0], count), ...x.shape.slice(2)]);
 }
 
 /**
@@ -55,7 +61,7 @@ export function imagesOf(ops, x, start, count, stride) {
  * and on of a volume [batch, size, ...], zeros at the others.
  */
 export function placed(ops, images, count, start, stride, size) {
-    const depths = ops.reshape(images, [-1, count, ...images.shape.slice(1)]);
+    const depths = ops.reshape(images, [samplesTimes(images.shape[0], 1 / count), count, ...images.shape.slice(1)]);
     if (stride > 1 && count > 1) {
         const indices = Array.from({ "length": size }, (_, depth) => {
             const k = (depth - start) / stride;

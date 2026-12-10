@@ -52,7 +52,6 @@ export function sameShape(a, b) {
     return true;
 }
 
-// NumPy broadcasting: shapes are aligned at the end; a dimension of 1 stretches to the other.
 /** True if `shape` broadcasts to `target`, as NumPy broadcasts, without making it larger. */
 export function broadcastsTo(shape, target) {
     if (shape.length > target.length) {
@@ -65,6 +64,7 @@ export function broadcastsTo(shape, target) {
     }
 }
 
+// NumPy broadcasting: shapes are aligned at the end; a dimension of 1 stretches to the other.
 export function broadcastShapes(a, b) {
     const rank = Math.max(a.length, b.length);
     const result = new Array(rank);

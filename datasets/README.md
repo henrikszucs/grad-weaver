@@ -52,8 +52,8 @@ A loader downloads its dataset if it is missing; `{ download: false }` makes it 
 ## Adding a dataset
 
 1. Add it to [sources.mjs](sources.mjs): its files, their addresses, sizes and SHA-256 hashes, its license and citation. Where the publisher gives a hash, check the download against it first.
-2. Add a loader to [index.mjs](index.mjs) and to `LOADERS`. A new file format gets a reader in [readers.mjs](readers.mjs), with a test of its own in `tests/datasets.test.js`.
-3. Add a test that loads it and checks its size in `tests/datasets.test.js`, and a row to the table above.
+2. Add a loader to [index.mjs](index.mjs) and to `LOADERS`. A new file format gets a reader in [readers.mjs](readers.mjs), with a test of its own in `tests/unit/tools/dataset-readers.test.js`.
+3. Add a test that loads it and checks its size in `tests/datasets/datasets.test.js`, and a row to the table above.
 
 CI caches `datasets/downloads/` under a key made from [sources.mjs](sources.mjs), so a change there downloads again.
 

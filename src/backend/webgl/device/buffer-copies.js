@@ -6,6 +6,8 @@
 // WebGL 2 GPU (reading a texture into a pixel pack buffer one value a texel needs RED_INTEGER
 // reads, which a driver may not allow): a vertex shader reads each value, the rasterizer is off.
 
+import { log2 } from "./textures.js";
+
 // The vertex shader that gives word `gl_VertexID` of a texture `width` texels wide (a power of
 // two) to transform feedback, and the fragment shader that a program needs beside it.
 const vertexOf = (width) => [
@@ -13,7 +15,7 @@ const vertexOf = (width) => [
     "uniform highp usampler2D input0;",
     "flat out highp uint word;",
     "void main() {",
-    `    word = texelFetch(input0, ivec2(gl_VertexID & ${width - 1}, gl_VertexID >> ${Math.round(Math.log2(width))}), 0).r;`,
+    `    word = texelFetch(input0, ivec2(gl_VertexID & ${width - 1}, gl_VertexID >> ${log2(width)}), 0).r;`,
     "    gl_Position = vec4(0.0, 0.0, 0.0, 1.0);",
     "    gl_PointSize = 1.0;",
     "}"
@@ -31,17 +33,20 @@ function isBufferOf(gl, buffer) {
 
 export class BufferCopies {
     #gl;
-    #state;
-    // () -> throws ResourceLostError where the device is lost or removed.
+    // The device's work (WebGlDevice): uploads() and draws(units) set the state of the context
+    // that uploads and draws rely on (state.js); requireAlive() throws ResourceLostError where
+    // the device is lost or removed.
+    #uploads;
+    #draws;
     #requireAlive;
     #feedback = null;
     // A texture's width -> the program that reads its words for transform feedback.
     #programs = new Map();
 
-    // `state`: the context's state that the device's work relies on (state.js).
-    constructor(gl, state, requireAlive) {
+    constructor(gl, { uploads, draws, requireAlive }) {
         this.#gl = gl;
-        this.#state = state;
+        this.#uploads = uploads;
+        this.#draws = draws;
         this.#requireAlive = requireAlive;
     }
 
@@ -66,7 +71,7 @@ export class BufferCopies {
     from(buffer, target, count, offset) {
         this.#requireAlive();
         const gl = this.#gl;
-        this.#state.uploads();
+        this.#uploads();
         gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, buffer);
         gl.bindTexture(gl.TEXTURE_2D, target.texture);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
@@ -86,7 +91,7 @@ export class BufferCopies {
     to(source, buffer, count, offset) {
         this.#requireAlive();
         const gl = this.#gl;
-        this.#state.draws(1);
+        this.#draws(1);
         // A draw needs a complete framebuffer, even with the rasterizer off: the canvas's is.
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.useProgram(this.#programOf(source.width));

@@ -32,7 +32,7 @@ export const newsAddress = (kind, number) => `#/news${kind === null ? "" : `/${k
  * What the parts of an address after "news" show of the list: { kind, number }, a kind of KINDS
  * or null for every kind, and the page; { redirect } for a page that is not there (past the last,
  * as after posts were removed) or page 1 by its number; null where they are not the list's (a
- * post's, which never has a kind's slug or "page": tests/website.test.js).
+ * post's, which never has a kind's slug or "page": tests/website/website.test.js).
  */
 export function newsListOf(parts) {
     const kind = parts.length > 0 && Object.hasOwn(KINDS, parts[0]) ? parts[0] : null;

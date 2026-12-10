@@ -18,7 +18,7 @@ export async function poolFromOptions(options, backend) {
     if (!Number.isInteger(threads) || threads < 1) {
         throw new TypeError(`The "threads" option of the "${backend}" backend must be a whole number of at least 1, not ${JSON.stringify(threads)}.`);
     }
-    const url = workerUrlOf(options?.workerUrl, backend, undefined);
+    const url = workerUrlOf(options?.workerUrl, backend);
     if (threads === 1) {
         return null;
     }

@@ -111,6 +111,10 @@ function backward(graph, ops, nodes, relevant, arrived) {
         const parts = [];
         let end = 0;
         for (const { start, gradient } of pieces.sort((a, b) => a.start - b.start)) {
+            // An empty slice gives nothing, and may start where the slice before it has not ended.
+            if (gradient.shape[axis] === 0) {
+                continue;
+            }
             if (start > end) {
                 parts.push(zeros(start - end));
             }

@@ -11,8 +11,8 @@
 //                            (split-product.js), its chunks added up in a second pass
 
 import { sizeOf } from "../../../core/graph/shape.js";
+import { convolutionGeometry } from "../../gpu/geometry.js";
 import { Shader, ZERO } from "../wgsl/index.js";
-import { convolutionGeometry } from "./conv.js";
 import { productShaders } from "./products.js";
 import { splitProduct, splitting } from "./split-product.js";
 import { stored } from "./stored.js";

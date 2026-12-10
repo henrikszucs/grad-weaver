@@ -74,6 +74,10 @@ export class Connection {
      * protocols differ.
      */
     handshake() {
+        // An answer given before the connection ended says nothing of it now.
+        if (this.#ended !== null) {
+            return Promise.reject(this.#unusable());
+        }
         this.#welcome ??= this.request({ "type": "hello", "protocol": PROTOCOL, "library": VERSION }).then(({ header, tensors }) => {
             tensors.forEach((tensor) => tensor.dispose());
             if (header.protocol !== PROTOCOL) {
@@ -90,7 +94,7 @@ export class Connection {
      */
     request(header, tensors = []) {
         if (this.#ended !== null) {
-            return Promise.reject(new Error(`The connection to the other instance cannot be used: ${this.#ended}.`));
+            return Promise.reject(this.#unusable());
         }
         const id = ++this.#next;
         const answer = new Promise((resolve, reject) => this.#pending.set(id, { resolve, reject }));
@@ -154,13 +158,18 @@ export class Connection {
         }
     }
 
+    // The error of a request on a connection that has ended.
+    #unusable() {
+        return new Error(`The connection to the other instance cannot be used: ${this.#ended}.`);
+    }
+
     // Ends the connection: every request still waiting fails, and later ones do.
     #end(reason) {
         if (this.#ended !== null) {
             return;
         }
         this.#ended = reason;
-        const error = new Error(`The connection to the other instance cannot be used: ${reason}.`);
+        const error = this.#unusable();
         this.#pending.forEach(({ reject }) => reject(error));
         this.#pending.clear();
         this.#channel[END](reason);

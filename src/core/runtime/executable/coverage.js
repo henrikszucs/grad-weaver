@@ -3,7 +3,7 @@
 // whatever the batch size turns out to be. A step that fails it cannot be created: it throws one
 // CompileError that lists every problem.
 
-import { kernelUsable, listKernels } from "../../../backend/kernels.js";
+import { generalKernels, kernelUsable, listKernels } from "../../../backend/kernels.js";
 import { CompileError } from "../../../errors.js";
 import { getOp } from "../../../ops/registry.js";
 import { compileError } from "../../compiler/diagnostics.js";
@@ -27,7 +27,7 @@ import { fallbackProblems } from "./fallback.js";
  */
 export function checkCoverage(program, sides, { overrides, fallback, resource }) {
     const { values, instructions } = program;
-    const { backend, device } = sides.onDevice;
+    const { backend } = sides.onDevice;
     const errors = [];
     const error = (code, message, details) => errors.push(compileError(code, message, { resource, ...details }));
     // On a device with memory of its own, a unit on the device must also have every value
@@ -67,7 +67,7 @@ export function checkCoverage(program, sides, { overrides, fallback, resource })
         }
         const dtype = values[unit.output].dtype;
         const side = sides.of(sides.locationOf(unit));
-        if (!listKernels(side.backend, unit.op).some((kernel) => kernel.supports === null && kernelUsable(kernel, dtype, side.device))) {
+        if (generalKernels(side.backend, unit.op, dtype, side.device).length === 0) {
             missing.set(side.backend, (missing.get(side.backend) ?? new Map()).set(`${unit.op} (${dtype})`, unit.op));
         }
     }
@@ -81,15 +81,13 @@ export function checkCoverage(program, sides, { overrides, fallback, resource })
     // whatever kernels the backend had.)
     if (!sides.hostMemory && fallback === null) {
         const lacking = new Set();
-        const held = (member) => [member.output, ...member.inputs].every((index) => device.canStore(values[index].dtype));
         for (const unit of instructions) {
             if (sides.locationOf(unit) !== HOST) {
                 continue;
             }
             for (const member of unit.fused ? unit.members : [unit]) {
-                const { op } = member;
-                if (!getOp(op).passthrough && op !== "dim" && !Object.hasOwn(overrides, op) && held(member) && listKernels(backend, op).length === 0) {
-                    lacking.add(op);
+                if (sides.lacksKernel(member, values)) {
+                    lacking.add(member.op);
                 }
             }
         }

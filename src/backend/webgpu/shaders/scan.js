@@ -3,8 +3,8 @@
 // scan.js. A value is seen as [outer, along, inner] around the axis, as the reference kernels see it.
 
 import { sizeOf } from "../../../core/graph/shape.js";
+import { around } from "../../../ops/reference/util.js";
 import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
-import { around } from "./pick.js";
 
 // Whether an f32 is NaN, from its bits: WGSL may assume that arithmetic sees no NaN.
 const isNaN = (value) => `((bitcast<u32>(${value}) & 0x7fffffffu) > 0x7f800000u)`;
@@ -30,7 +30,7 @@ function head(shader, inputs, outputs, count) {
 export function argMaxShader(node, target) {
     const shader = new Shader(target);
     const [x] = node.inputs;
-    const [length, inner] = around(x.shape, node.attrs.axis);
+    const [, length, inner] = around(x.shape, node.attrs.axis);
     const results = sizeOf(node.output.shape);
     const { grid, lines } = head(shader, [x.dtype], [node.output.dtype], results);
     const float = shader.computeOf(x.dtype) === "f32";
@@ -64,7 +64,7 @@ export function cumulativeSumShader(node, target) {
     const [x] = node.inputs;
     const { dtype } = node.output;
     const { exclusive, reverse } = node.attrs;
-    const [length, inner] = around(x.shape, node.attrs.axis);
+    const [, length, inner] = around(x.shape, node.attrs.axis);
     const rows = length === 0 ? 0 : sizeOf(x.shape) / length;
     const type = shader.computeOf(dtype);
     const { grid, lines } = head(shader, [x.dtype], [dtype], rows);

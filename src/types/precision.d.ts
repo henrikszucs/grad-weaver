@@ -135,7 +135,7 @@ export namespace precision {
         planned: DType;
         /** Its bytes in a file (an "int8" or "int4" weight's codes and scales). */
         bytes: { before: number; planned: number };
-        /** The largest magnitude it had on the data. */
+        /** The largest magnitude among its values, as the model keeps them (a master's, unrounded). */
         largest: number;
         /** How much worse the goal's measure became with only this one narrowed, per dtype tried. */
         cost: Record<string, number>;

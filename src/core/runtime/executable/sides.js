@@ -3,7 +3,7 @@
 // which composite ops a step keeps, where each instruction runs (compiler/placement.js), and which
 // element-wise work each side fuses (compiler/fusion.js).
 
-import { getGenerator, kernelUsable, listKernels } from "../../../backend/kernels.js";
+import { generalKernels, getGenerator, listKernels } from "../../../backend/kernels.js";
 import { getOp } from "../../../ops/registry.js";
 import { fuse } from "../../compiler/fusion.js";
 import { DEVICE, HOST, place } from "../../compiler/placement.js";
@@ -48,12 +48,19 @@ export class Sides {
         this.fallback = this.hostMemory ? null : fallback;
     }
 
-    // True if an instruction runs on the fallback resource: its op is one the device's backend has
-    // no kernel for at all, on values the device holds (work on others is the host's on purpose).
-    onFallback(instruction, values) {
-        return this.fallback !== null && !instruction.fused && !getOp(instruction.op).passthrough && instruction.op !== "dim"
-            && !Object.hasOwn(this.#overrides, instruction.op) && listKernels(this.onDevice.backend, instruction.op).length === 0
+    // True if an instruction (not a fused group) is one the device's backend lacks a kernel for:
+    // an op it has no kernel for at all, on values the device holds (work on others is the host's
+    // on purpose, as `dim` is, and a passthrough needs none), without a kernel forced by name.
+    lacksKernel(instruction, values) {
+        const { op } = instruction;
+        return !getOp(op).passthrough && op !== "dim" && !Object.hasOwn(this.#overrides, op) && listKernels(this.onDevice.backend, op).length === 0
             && [instruction.output, ...instruction.inputs].every((index) => this.onDevice.device.canStore(values[index].dtype));
+    }
+
+    // True if an instruction runs on the fallback resource: one the device's backend lacks a
+    // kernel for (lacksKernel()), where there is such a resource.
+    onFallback(instruction, values) {
+        return this.fallback !== null && !instruction.fused && this.lacksKernel(instruction, values);
     }
 
     // The side that runs the work at a location, HOST or DEVICE.
@@ -95,8 +102,8 @@ export class Sides {
         const values = [...inputs, output];
         const instruction = { op, "attrs": description.attrs, "inputs": inputs.map((_, index) => index), "output": inputs.length };
         return sides.every(({ backend, device, generator }) => {
-            const kernel = listKernels(backend, op).some((each) => kernelUsable(each, output.dtype, device) && each.supports === null);
-            return kernel || (getOp(op).elementwise && generator !== null && generator.canEmit(instruction, { values }));
+            return generalKernels(backend, op, output.dtype, device).length > 0
+                || (getOp(op).elementwise && generator !== null && generator.canEmit(instruction, { values }));
         });
     }
 
@@ -110,10 +117,8 @@ export class Sides {
 
     // True if the device can run an instruction: it holds every value, and has a general kernel.
     canRunOnDevice(instruction, program) {
-        const { backend } = this.onDevice;
-        return this.holdsOnDevice(instruction, program)
-            && listKernels(backend, instruction.op)
-                .some((kernel) => kernel.supports === null && kernelUsable(kernel, program.values[instruction.output].dtype, this.onDevice.device));
+        const { backend, device } = this.onDevice;
+        return this.holdsOnDevice(instruction, program) && generalKernels(backend, instruction.op, program.values[instruction.output].dtype, device).length > 0;
     }
 
     // Decides where each instruction of a program runs, on a device with memory of its own
@@ -132,8 +137,7 @@ export class Sides {
             return listKernels(HOST_BACKEND, instruction.op).some((kernel) => kernel.name === name) ? HOST : undefined;
         };
         const host = this.onHost;
-        const hostCanRun = (instruction) => listKernels(host.backend, instruction.op)
-            .some((kernel) => kernel.supports === null && kernelUsable(kernel, program.values[instruction.output].dtype, host.device));
+        const hostCanRun = (instruction) => generalKernels(host.backend, instruction.op, program.values[instruction.output].dtype, host.device).length > 0;
         const location = place(program, { canRun, hostCanRun, "canStore": (dtype) => device.canStore(dtype), forced, "smallOnHost": this.#smallOnHost });
         this.#where = new Map(program.instructions.map((instruction, position) => [instruction, location[position]]));
     }

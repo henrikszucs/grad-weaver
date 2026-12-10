@@ -10,6 +10,7 @@ import { GlorotUniform, Ones } from "../../initializers/index.js";
 import { allowedPairs, MASKED } from "../../ops/definitions/composite/attention.js";
 import { dropValues } from "../dropout.js";
 import { Layer } from "../layer.js";
+import { requireBoolean } from "../options.js";
 import { attend, headsMask } from "./heads.js";
 import { attentionOptions, sequenceInputs, sequenceShapes } from "./inputs.js";
 
@@ -21,7 +22,7 @@ class ScoredAttention extends Layer {
     constructor(options, { useScale }) {
         super(options);
         attentionOptions(this, options);
-        this.useScale = Boolean(options.useScale ?? useScale);
+        this.useScale = requireBoolean(this, "useScale", options.useScale ?? useScale);
     }
 
     build(shapes) {

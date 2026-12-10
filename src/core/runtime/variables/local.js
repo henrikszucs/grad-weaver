@@ -12,6 +12,11 @@ export class LocalVariables {
         this.#names = new Set(names);
     }
 
+    // Whether set() copies what it is given (MemoryVariableStore): as the store it was made from.
+    get copiesOnSet() {
+        return this.#shared.copiesOnSet === true;
+    }
+
     #storeOf(name) {
         return this.#names.has(name) ? this.#own : this.#shared;
     }
@@ -22,14 +27,6 @@ export class LocalVariables {
 
     set(name, data) {
         this.#storeOf(name).set(name, data);
-    }
-
-    reset(name) {
-        this.#storeOf(name).reset(name);
-    }
-
-    tensor(name) {
-        return this.#storeOf(name).tensor(name);
     }
 
     hostData(name) {

@@ -12,8 +12,9 @@
 // dropout keeps of each weight.
 
 import { gradientSizes } from "../../../ops/definitions/composite/attention.js";
+import { attentionGeometry, HIDDEN } from "../../gpu/geometry.js";
 import { Shader } from "../wgsl/index.js";
-import { accumulators, addLines, declarations, dotLines, geometryOf, HIDDEN, indent, maskAllows, onlineSoftmax, positionsWalk, prologue, registers, rowAt, storeLines, tileLoad, tileRows, vec4s } from "./attention.js";
+import { accumulators, addLines, declarations, dotLines, indent, maskAllows, onlineSoftmax, positionsWalk, prologue, registers, rowAt, storeLines, tileLoad, tileRows, vec4s } from "./attention.js";
 import { bitAt, BITS, droppedBit, dropoutConstants, dropoutFunctions, drawLines, kept } from "./attention-dropout.js";
 
 // The inputs of attentionGrad, and of attentionDropoutGrad, which takes the step before the result.
@@ -27,7 +28,7 @@ function dropoutOf(node) {
     if (node.op !== "attentionDropoutGrad") {
         return null;
     }
-    const { batch, steps, heads, positions } = geometryOf(node);
+    const { batch, steps, heads, positions } = attentionGeometry(node);
     return { "bitsAt": batch * steps * heads, "chunks": Math.ceil(positions / BITS) };
 }
 
@@ -38,14 +39,14 @@ const setStat = (dropout, at, value) => `stats[${at}] = ${dropout ? `bitcast<vec
 // Where row `index` of head h of sample b of a gradient starts in the result, the gradients of a
 // sample starting at `offset` within its part.
 function resultAt(node, index, offset, size) {
-    const { heads } = geometryOf(node);
+    const { heads } = attentionGeometry(node);
     const sample = gradientSizes(...node.inputs.slice(0, 3).map((input) => input.shape)).reduce((a, b) => a + b);
     return `b * ${sample}u + ${offset}u + (${index} * ${heads}u + h) * ${size}u`;
 }
 
 // The first pass: each step's statistics, as the vec4 (largest, sum, g . o, 0).
 function statsPass(node, target) {
-    const geometry = geometryOf(node);
+    const geometry = attentionGeometry(node);
     const { batch, steps, heads, keyDim, positions, valueDim } = geometry;
     const dropout = dropoutOf(node);
     const [OUT, GRAD] = [OUTPUT(dropout), GRADIENT(dropout)];
@@ -88,7 +89,7 @@ function statsPass(node, target) {
 // The query's gradient: for each step, the sum over its positions of the score's gradient times
 // the key.
 function queryPass(node, target) {
-    const geometry = geometryOf(node);
+    const geometry = attentionGeometry(node);
     const { batch, steps, heads, keyDim, valueDim } = geometry;
     const dropout = dropoutOf(node);
     const GRAD = GRADIENT(dropout);
@@ -137,7 +138,7 @@ function queryPass(node, target) {
  * position, all its scores are MASKED, the largest too, and its weights are alike.
  */
 function positionPass(node, target, ofKey) {
-    const geometry = geometryOf(node);
+    const geometry = attentionGeometry(node);
     const { batch, steps, heads, keyDim, positions, valueDim, causal } = geometry;
     const dropout = dropoutOf(node);
     const GRAD = GRADIENT(dropout);
@@ -222,7 +223,7 @@ function positionPass(node, target, ofKey) {
 // attentionGrad's passes, and the scratch memory of the statistics (a vec4 per step and head),
 // with dropout followed by the bits of each step.
 export function attentionGradShader(node, target) {
-    const { batch, steps, heads } = geometryOf(node);
+    const { batch, steps, heads } = attentionGeometry(node);
     const dropout = dropoutOf(node);
     return {
         "passes": [statsPass(node, target), queryPass(node, target), positionPass(node, target, true), positionPass(node, target, false)],

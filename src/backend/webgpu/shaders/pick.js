@@ -2,15 +2,10 @@
 // added up into place along it), each the gradient of the other. See ops/definitions/pick.js. A
 // value is seen as [outer, along, inner] around the axis, as the reference kernels see it.
 
-import { normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
+import { sizeOf } from "../../../core/graph/shape.js";
+import { around } from "../../../ops/reference/util.js";
 import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
 import { rowOf } from "./gather.js";
-
-// The sizes of [along, inner] of a shape around an axis.
-export function around(shape, axis) {
-    const along = normalizeAxis(axis, shape.length);
-    return [shape[along], sizeOf(shape.slice(along + 1))];
-}
 
 // One invocation per result element, which copies its element of the slice its index names, as
 // stored. A bad index gives zeros: the value of the dtype nearest to 0, as on the host.
@@ -18,7 +13,7 @@ export function indexSelectShader(node, target) {
     const shader = new Shader(target);
     const [x, indices] = node.inputs;
     const { dtype } = node.output;
-    const [length, inner] = around(x.shape, node.attrs.axis);
+    const [, length, inner] = around(x.shape, node.attrs.axis);
     const count = indices.shape[0];
     const total = sizeOf(node.output.shape);
     const grid = gridFor(total, WORKGROUP, shader.maxWorkgroups);
@@ -51,7 +46,7 @@ export function indexAddShader(node, target) {
     const shader = new Shader(target);
     const [values, indices] = node.inputs;
     const { dtype } = node.output;
-    const [count, inner] = around(values.shape, node.attrs.axis);
+    const [, count, inner] = around(values.shape, node.attrs.axis);
     const { size } = node.attrs;
     const total = sizeOf(node.output.shape);
     const grid = gridFor(total, WORKGROUP, shader.maxWorkgroups);

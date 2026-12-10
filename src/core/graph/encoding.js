@@ -25,8 +25,15 @@ export function bytesToText(bytes) {
     return btoa(binary);
 }
 
-export function textToBytes(text) {
-    const binary = atob(text);
+// `what` names the bytes where the text is not base64 (data from a file or a peer), which atob()
+// would refuse as a DOMException that says "Invalid character".
+export function textToBytes(text, what = "The bytes") {
+    let binary;
+    try {
+        binary = atob(text);
+    } catch {
+        throw new TypeError(`${what} are damaged: they are stored as base64 text, which this is not.`);
+    }
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i);
@@ -76,7 +83,7 @@ export function decodeAttribute(value, spec, attrs) {
         if (typeof value?.bytes !== "string") {
             throw new TypeError("An attribute's values (a typed array, as a constant's) must be stored as { bytes }.");
         }
-        const bytes = textToBytes(value.bytes);
+        const bytes = textToBytes(value.bytes, "An attribute's values");
         if (value.array !== undefined) {
             const array = ARRAYS.get(value.array);
             if (!array || bytes.length % array.BYTES_PER_ELEMENT !== 0) {

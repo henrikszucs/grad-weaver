@@ -13,7 +13,7 @@
 // channels (packedGradientPays()).
 
 import { Glsl, inputsOf } from "../glsl/index.js";
-import { geometryOf } from "./conv.js";
+import { convolutionGeometry } from "../../gpu/geometry.js";
 import { lanes } from "./packed.js";
 
 // Pixels the second draw aims at: at mnist-cnn's shapes, 524,288 took as long in all, with four
@@ -34,7 +34,7 @@ export function conv2dKernelGradientPackedPasses(node, target, pixels = PIXELS) 
     const [batch, height, width, inChannels] = x.shape;
     const [, outHeight, outWidth, outChannels] = gradient.shape;
     const [kernelHeight, kernelWidth] = node.attrs.size;
-    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, node.attrs.size);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, node.attrs.size);
     const groups = Math.ceil(outChannels / 4);
     // Kernel elements per output channel (taps of the kernel times input channels), the
     // gradient's rows, and the chunks of rows.

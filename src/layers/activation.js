@@ -8,20 +8,13 @@ import { getDType } from "../core/dtype/index.js";
 import { normalizeAxis } from "../core/graph/shape.js";
 import { Zeros } from "../initializers/index.js";
 import { Layer, requireInitializer } from "./layer.js";
+import { requireInteger, requireNotNegative } from "./options.js";
 
 // `calculate(input)` on x in a float, the result in x's dtype if x is a float.
 function onFloats(ops, x, calculate) {
     const input = getDType(x.dtype).kind === "float" ? x : ops.cast(x, "float32");
     const result = calculate(input);
     return result.dtype === input.dtype ? result : ops.cast(result, input.dtype);
-}
-
-// Checks an option that must be a number from 0 up (`finite`: and not Infinity).
-function requireNotNegative(layer, option, value) {
-    if (typeof value !== "number" || !(value >= 0) || !Number.isFinite(value)) {
-        throw new TypeError(`Layer "${layer.name}": "${option}" must be a number from 0 up.`);
-    }
-    return value;
 }
 
 /** Applies an activation: a registered name, such as "tanh", or a function (x, ops) => value. */
@@ -37,7 +30,7 @@ export class Activation extends Layer {
      */
     constructor(options = {}) {
         super(options);
-        if (options.activation === undefined) {
+        if (options.activation === undefined || options.activation === null) {
             throw new TypeError(`Layer "${this.name}" needs an "activation": a name, such as "relu", or a function (x, ops) => value.`);
         }
         this.activation = resolveActivation(options.activation);
@@ -193,10 +186,7 @@ export class Softmax extends Layer {
     constructor(options = {}) {
         super(options);
         const { axis = -1 } = options;
-        if (!Number.isInteger(axis)) {
-            throw new TypeError(`Layer "${this.name}": "axis" must be an integer.`);
-        }
-        this.axis = axis;
+        this.axis = requireInteger(this, "axis", axis);
     }
 
     call([x], ops) {

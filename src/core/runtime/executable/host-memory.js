@@ -3,7 +3,7 @@
 // read must be in that memory. The plan's own buffers are; constants are copied in when the plan
 // is prepared, inputs and variables kept elsewhere (a store in plain host memory) when it runs,
 // into regions of the plan ("staging"). Also: making a plan's typed arrays again after the
-// device's memory has grown (see host-plan.js).
+// device's memory has grown (see host-run.js).
 
 import { getDType } from "../../dtype/index.js";
 import { sizeOf } from "../../graph/shape.js";
@@ -52,17 +52,19 @@ function staged(plan, index, value, device) {
 }
 
 /**
- * Gives the values from outside the step (see outsideValues() in host-plan.js) to the plan's
+ * Gives the values from outside the step (see outsideValues() in host-run.js) to the plan's
  * records, copied into the device's memory where its kernels need them there, and makes the plan's
  * arrays again if the memory has grown. A variable store that allocates a variable when it is
  * first read, or a first copy, may grow the memory, which makes the arrays taken before stale:
- * then they are all taken again.
+ * then they are all taken again. `reserve()`, if given, runs first: it has the store give the
+ * variables that the run assigns their memory now, for the same reason.
  */
-export function takeExternal(plan, outside, device) {
+export function takeExternal(plan, outside, device, reserve = null) {
     const copies = plan.staging !== null;
     let generation;
     do {
         generation = device.generation;
+        reserve?.();
         for (const index of plan.external) {
             const value = outside.get(index)();
             plan.data[index].data = copies && !device.contains(value) ? staged(plan, index, value, device) : value;

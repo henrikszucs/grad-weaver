@@ -9,7 +9,6 @@
 import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { OutOfMemoryError } from "../../errors.js";
 import { CpuDevice } from "../js/cpu-device.js";
-import { IMPORTS } from "./elementwise-text.js";
 import { WasmMemory } from "./memory.js";
 import { addInstance, removeInstances } from "./threads.js";
 
@@ -20,10 +19,8 @@ export class WasmDevice extends CpuDevice {
     // Variables live in the device's memory too (see core/runtime/variables/memory-store.js).
     holdsVariables = true;
     #memory;
-    // The instances of the WebAssembly modules that its kernels run, over its memory: module ->
-    // the instance's exports.
-    #instances = new Map();
-    // The keys of its modules' instances on every thread (threads.js): module -> key.
+    // The keys of the instances, on every thread, of the WebAssembly modules that its kernels run
+    // over its memory (threads.js): module -> key.
     #keys = new Map();
     #serial = ++devices;
 
@@ -53,32 +50,21 @@ export class WasmDevice extends CpuDevice {
         return array.buffer === this.#requireMemory().memory.buffer;
     }
 
-    // The exports of a module's instance over the device's memory, made once per module. The
-    // module imports the memory as "env" "memory", shared where the device's is, and may import
-    // functions of Math (elementwise-text.js IMPORTS).
-    instantiate(module) {
-        const memory = this.#requireMemory().memory;
-        let exports = this.#instances.get(module);
-        if (exports === undefined) {
-            exports = new WebAssembly.Instance(module, { ...IMPORTS, "env": { memory } }).exports;
-            this.#instances.set(module, exports);
-        }
-        return exports;
-    }
-
     /**
      * The key under which every thread that computes the device's jobs finds its instance of a
-     * module (threads.js exportsOf()): the calling thread the device's own, the workers of its pool
-     * theirs, with which the first call for a module shares it, and the device's memory.
+     * module over the device's memory (threads.js exportsOf()), made once per module: the calling
+     * thread's is made here, the workers of its pool make theirs from the module and the memory,
+     * which the first call for a module shares with them. A module imports the memory as "env"
+     * "memory", shared where the device's is, and may import functions of Math (threads.js).
      */
     instanceKey(module) {
+        const { memory } = this.#requireMemory();
         let key = this.#keys.get(module);
         if (key === undefined) {
-            const exports = this.instantiate(module);
             key = `wasm${this.#serial}/${this.#keys.size}`;
+            addInstance(key, module, memory);
             this.#keys.set(module, key);
-            addInstance(key, exports, this.memory);
-            this.pool?.share(key, { module, "memory": this.memory });
+            this.pool?.share(key, { module, memory });
         }
         return key;
     }
@@ -121,7 +107,6 @@ export class WasmDevice extends CpuDevice {
             untrackBytes(this.resource, this.#memory.allocatedBytes);
         }
         this.#memory = null;
-        this.#instances.clear();
         removeInstances(this.#keys.values());
         this.#keys.clear();
         super.destroy();

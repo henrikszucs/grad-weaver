@@ -4,6 +4,7 @@
 
 import { requireSpatial } from "../image.js";
 import { Layer } from "../layer.js";
+import { requireBoolean } from "../options.js";
 
 class GlobalPooling extends Layer {
     static inputCount = 1;
@@ -19,7 +20,7 @@ class GlobalPooling extends Layer {
      */
     constructor(options = {}) {
         super(options);
-        this.keepDims = Boolean(options.keepDims ?? false);
+        this.keepDims = requireBoolean(this, "keepDims", options.keepDims ?? false);
     }
 
     call([x], ops) {

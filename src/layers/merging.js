@@ -7,6 +7,11 @@ import { isBatch } from "../core/graph/batch.js";
 import { formatShape, normalizeAxis, sizeOf } from "../core/graph/shape.js";
 import { Layer } from "./layer.js";
 import { toUnitLength } from "./norms.js";
+import { requireBoolean } from "./options.js";
+
+// The smallest length that Dot's `normalize` divides by: Keras's epsilon, as its Dot has it (and
+// as the loss CosineSimilarity has it).
+const EPSILON = 1e-7;
 
 // The inputs of a layer that merges two or more.
 function twoOrMore(layer, inputs, verb) {
@@ -41,7 +46,9 @@ export class Multiply extends Layer {
 
 /**
  * The mean of two or more inputs, element by element: their sum, in order, divided by their
- * number. The mean of integers is a float32.
+ * number. The mean of integers is a float32: each integer or bool input is cast before the sum,
+ * which in a narrow integer would wrap (two uint8 values 200 and 100 would give 22, as they do in
+ * Keras on TensorFlow, where the sum is taken first).
  */
 export class Average extends Layer {
     static typeName = "average";
@@ -49,8 +56,8 @@ export class Average extends Layer {
     static options = [];
 
     call(inputs, ops) {
-        const sum = twoOrMore(this, inputs, "averages").reduce((total, input) => ops.add(total, input));
-        return ops.div(getDType(sum.dtype).kind === "float" ? sum : ops.cast(sum, "float32"), inputs.length);
+        const floats = twoOrMore(this, inputs, "averages").map((input) => (getDType(input.dtype).kind === "float" ? input : ops.cast(input, "float32")));
+        return ops.div(floats.reduce((total, input) => ops.add(total, input)), inputs.length);
     }
 }
 
@@ -82,7 +89,8 @@ export class Minimum extends Layer {
  * The result has the other axes of the first input, then those of the second: two inputs
  * [batch, n] give [batch, 1], and [batch, m, n] and [batch, n, k] with axes [2, 1] give
  * [batch, m, k], as Keras's Dot. With `normalize`, each input is first divided by its length
- * along its axis, which makes the result the cosine of the angle between them.
+ * along its axis (at least 1e-7, as in Keras), which makes the result the cosine of the angle
+ * between them.
  */
 export class Dot extends Layer {
     static typeName = "dot";
@@ -103,7 +111,7 @@ export class Dot extends Layer {
             throw new TypeError(`Layer "${this.name}": "axes" must be an integer, or an array of two.`);
         }
         this.axes = Array.isArray(axes) ? [...axes] : axes;
-        this.normalize = Boolean(normalize);
+        this.normalize = requireBoolean(this, "normalize", normalize);
     }
 
     call([a, b], ops) {
@@ -121,7 +129,7 @@ export class Dot extends Layer {
         if (a.shape[alongA] !== b.shape[alongB]) {
             throw new RangeError(`Layer "${this.name}" multiplies axis ${alongA} of ${formatShape(a.shape)} by axis ${alongB} of ${formatShape(b.shape)}, which differ in size.`);
         }
-        const [x, y] = this.normalize ? [toUnitLength(ops, a, [alongA]), toUnitLength(ops, b, [alongB])] : [a, b];
+        const [x, y] = this.normalize ? [toUnitLength(ops, a, [alongA], EPSILON), toUnitLength(ops, b, [alongB], EPSILON)] : [a, b];
         const batch = a.shape[0];
         const restA = a.shape.slice(1).filter((_, index) => index + 1 !== alongA);
         const restB = b.shape.slice(1).filter((_, index) => index + 1 !== alongB);

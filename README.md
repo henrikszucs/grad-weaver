@@ -2,7 +2,7 @@
 
 Platform-independent neural network library for training and inference.
 
-> **Status:** early development; every milestone of the [core plan](docs/plans/2026-11-27-core-architecture.md) is in. Models train, evaluate and predict on the CPU (`"js"`, `"wasm"`) and, through WebGPU, on a GPU; on one device or several, also another GradWeaver instance's; they save and load, export to PyTorch, and take narrower dtypes for smaller files (`gw.precision`). The other GPU backends are planned (see [Backends and platforms](#backends-and-platforms)). The built library is committed (`dist/`), so `node examples/getting-started/01-first-model.mjs` runs right after cloning; for WebGPU in Node, install the `webgpu` package (`npm install webgpu`).
+> **Status:** early development; every milestone of the [core plan](docs/plans/2026-11-27-core-architecture.md) is in. Models train, evaluate and predict on the CPU (`"js"`, `"wasm"`) and on a GPU, through WebGPU or, in browsers without it, WebGL 2 or WebGL 1; on one device or several, also another GradWeaver instance's; they save and load, export to PyTorch, and take narrower dtypes for smaller files (`gw.precision`). The native GPU backends are planned (see [Backends and platforms](#backends-and-platforms)). The built library is committed (`dist/`), so `node examples/getting-started/01-first-model.mjs` runs right after cloning; for WebGPU in Node, install the `webgpu` package (`npm install webgpu`).
 
 ## Features
 - 🚀 Hardware independent: the CPU (JavaScript and WebAssembly), WebGPU, and WebGL 1 and 2 today; CUDA, ROCm, oneAPI, DirectX, Vulkan and Metal planned
@@ -134,13 +134,15 @@ await myModel.dispose();
 
 ## Backends and platforms
 
-A model trains and runs on a *resource*: a device of one backend, added by name with `gw.backend.addResource({ "backend": "webgpu" })`, or with `"backend": "auto"`, which picks the fastest one available (today `"webgpu"` where WebGPU is, `"webgl2"` or `"webgl"` where a browser has only WebGL on a GPU, and `"wasm"` otherwise). Before a GPU resource is added, a probe shader checks that the device calculates as its backend needs (float32 arithmetic, whole numbers up to 2^24, NaN and the infinities where the backend promises them): one that falls short, as WebKit's WebGL 1 does (tested on Linux: it reports float32 and calculates at half precision), is refused with a `gw.errors.DeviceRefusedError` that says what it got wrong, and `"auto"` passes over it. The model code is the same on every backend; the backend only decides where it runs, and how fast. On a machine with several GPUs, `gw.backend.listDevices("webgpu")` lists them, and `"device"` chooses one by its index or name: `gw.backend.addResource({ "backend": "webgpu", "device": "amd" })`. An application that already has a GPU device can hand it over, and the resource computes on it rather than opening one of its own: a `GPUDevice` (`"device": gpuDevice` with `"backend": "webgpu"`), or a WebGL context or its canvas (`gw.backend.addResource({ "backend": "webgl2", "device": gl })`). Removing the resource leaves the device open. GradWeaver sets the WebGL state it needs before its own draws and leaves it changed, so the application sets its state again before it draws (three.js: `renderer.resetState()`). A tensor can live on a GPU resource too: `await tensor.to(resource)` copies it there, `predict()` on inputs there gives its outputs there without a trip through the host, so models chain on the GPU, a dataset whose loader returns tensors there has its batches stacked there, and `data()` reads a tensor back. `gw.data.Tensor.fromPixels(video, { resource, "size": [224, 224], "fit": "cover" })` makes a tensor of a video frame, an image, a canvas or the application's texture (WebGL or a `GPUTexture`) on the GPU, resized to the size a model takes, without the host, and `tensor.toPixels(target)` draws one into the application's texture, a WebGPU canvas's current texture or a WebGL canvas (on the host, both work with an `ImageData`); `fromBuffer()` and `toBuffer()` copy values from and to the application's `GPUBuffer`, or on WebGL 2 its `WebGLBuffer`.
+A model trains and runs on a *resource*: a device of one backend, added by name with `gw.backend.addResource({ "backend": "webgpu" })`, or with `"backend": "auto"`, which picks the fastest one available (today `"webgpu"` where WebGPU is, `"webgl2"` or `"webgl"` where a browser has only WebGL on a GPU, `"wasm"` otherwise, and `"js"` where there is no WebAssembly SIMD either). Before a GPU resource is added, a probe shader checks that the device calculates as its backend needs (float32 arithmetic, whole numbers up to 2^24, NaN and the infinities where the backend promises them): one that falls short, as WebKit's WebGL 1 does (tested on Linux: it reports float32 and calculates at half precision), is refused with a `gw.errors.DeviceRefusedError` that says what it got wrong, and `"auto"` passes over it. The model code is the same on every backend; the backend only decides where it runs, and how fast. On a machine with several GPUs, `gw.backend.listDevices("webgpu")` lists them, and `"device"` chooses one by its index or name: `gw.backend.addResource({ "backend": "webgpu", "device": "amd" })`. An application that already has a GPU device can hand it over, and the resource computes on it rather than opening one of its own: a `GPUDevice` (`"device": gpuDevice` with `"backend": "webgpu"`), or a WebGL context or its canvas (`gw.backend.addResource({ "backend": "webgl2", "device": gl })`). Removing the resource leaves the device open. GradWeaver sets the WebGL state it needs before its own draws and leaves it changed, so the application sets its state again before it draws (three.js: `renderer.resetState()`). A tensor can live on a GPU resource too: `await tensor.to(resource)` copies it there, `predict()` on inputs there gives its outputs there without a trip through the host, so models chain on the GPU, a dataset whose loader returns tensors there has its batches stacked there, and `data()` reads a tensor back. `gw.data.Tensor.fromPixels(video, { resource, "size": [224, 224], "fit": "cover" })` makes a tensor of a video frame, an image, a canvas or the application's texture (WebGL or a `GPUTexture`) on the GPU, resized to the size a model takes, without the host, and `tensor.toPixels(target)` draws one into the application's texture, a WebGPU canvas's current texture or a WebGL canvas (on the host, both work with an `ImageData`); `fromBuffer()` and `toBuffer()` copy values from and to the application's `GPUBuffer`, or on WebGL 2 its `WebGLBuffer`.
+
+What each backend does with every dtype and op, and what each still lacks, is listed in [docs/architecture/backend-features.md](docs/architecture/backend-features.md); its tables are generated from the code.
 
 | Backend | Speed | Hardware | Technology | Runs in | State |
 | --- | --- | --- | --- | --- | --- |
 | `"js"` | ★ (1 thread), ★★ (8 threads) | CPU | JavaScript, on one thread or several (`"options": { "threads": n }`) | Everywhere (several threads: Node.js, Deno, Bun, and cross-origin isolated pages) | **Implemented.** The default, and the reference: its results are bit for bit those of the interpreter, for any number of threads |
 | `"wasm"` | ★–★★ | CPU | WebAssembly SIMD, on one thread or several (`"options": { "threads": n }`) | Everywhere with WebAssembly SIMD | **Implemented** ([plan](docs/plans/done/2026-11-30-webassembly-backend.md)): the matrix products, convolutions, attention, normalization, pooling, the reductions and fused element-wise work in WebAssembly SIMD, so networks train about twice as fast as on `"js"` on one thread, and 1.2 to 2.8 times as fast on eight; every other op on the `"js"` kernels. Its results are those of `"js"`, bit for bit. `"auto"` picks it where there is no GPU |
-| `"webgl"` | ★★ | GPU | WebGL 1, GLSL ES 1.00 fragment shaders | Browsers without WebGPU or WebGL 2 (older devices) | **Implemented** ([plan](docs/plans/done/2026-12-01-webgl-backends.md)): as `"webgl2"`, in a dialect without integers, 2 to 3.5 times slower, on any WebGL 1 with float32 in shaders: where it cannot render to float textures, values are packed into the four bytes of ordinary ones, which is slower. Every dtype whose values float32 holds runs on the GPU as float32 values; int32 runs there only as indices (`gather`, `scatterAdd`, `indexSelect` and `indexAdd` by them, `argMax`'s results, comparisons with them), so that `Embedding` and the sparse losses stay on the GPU, and int32 and uint32 otherwise run on the host, and with them random numbers, and so do `isNaN` and `isFinite` |
+| `"webgl"` | ★★ | GPU | WebGL 1, GLSL ES 1.00 fragment shaders | Browsers without WebGPU or WebGL 2 (older devices) | **Implemented** ([plan](docs/plans/done/2026-12-01-webgl-backends.md)): as `"webgl2"`, in a dialect without integers, 2 to 3.5 times slower, on any WebGL 1 with float32 in shaders: where it cannot render to float textures, values are packed into the four bytes of ordinary ones, which is slower. Every dtype whose values float32 holds runs on the GPU as float32 values; int32 runs there only as indices (`gather`, `scatterAdd`, `indexSelect` and `indexAdd` by them, `argMax`'s results, comparisons with them), so that `Embedding` and the sparse losses stay on the GPU, and int32 and uint32 otherwise run on the host, and with them random numbers, and so do `isNaN` and `isFinite`; attention runs as its decomposition there |
 | `"webgl2"` | ★★★ | GPU | WebGL 2, GLSL ES 3.00 fragment shaders | Browsers without WebGPU | **Implemented** ([plan](docs/plans/done/2026-12-01-webgl-backends.md)): every dtype `"webgpu"` holds runs on the GPU (narrow ones widened to 32 bits): products, reductions, convolutions, the shape ops, `gather`, `scatterAdd`, `indexSelect`, `indexAdd`, `argMax`, `cumulativeSum`, `resample`, random numbers and fused element-wise work; softmax, normalization, attention and a layer's product, bias and activation as kernels of their own, other composite ops (attention with dropout) as their decompositions. Training and inference, 1.1 to 2.4 times slower than `"webgpu"` and 4 to 20 times faster than `"wasm"` on one thread (all but the smallest model; [speed work](docs/plans/done/2026-12-02-webgl-speed.md)). Tested in Edge (on an AMD GPU and on SwiftShader), Firefox and WebKit (on the AMD GPU); other GPUs not yet. `"auto"` passes over it on a software renderer |
 | `"webgpu"` | ★★★★ | GPU | WebGPU, WGSL shaders | Browsers with WebGPU; Node.js with the `webgpu` package (Dawn, on Direct3D 12, Vulkan or Metal); Deno | **Implemented.** Training and inference. A step compiles shaders for its first batch size; other batch sizes share shaders that read their sizes as parameters, so a new one (an epoch's last batch, `predict()` of another number of samples) compiles little. Tested in Node.js on Windows (Direct3D 12, NVIDIA and AMD GPUs) and on Linux (Vulkan, on Mesa's lavapipe: a driver that runs on the CPU), in Chromium-based browsers, and in Firefox on Linux (WebGPU turned on by its `dom.webgpu.enabled` preference; on lavapipe); a GPU on Linux, macOS, and Safari not yet |
 | `"directx"` | ★★★★★ (expected) | GPUs | DirectX 12 compute shaders | Windows | Planned, not designed yet |
@@ -186,42 +188,56 @@ In this repository, `npm run dependency` downloads twelve well-known datasets in
 
 ## Building from source
 
-GradWeaver needs Node.js 24 or later. The built library in `dist/` is committed, so a fresh clone works without a build; rebuild it after changing `src/`.
+The built library in `dist/` is committed, so a fresh clone works without a build; rebuild it after changing `src/`. Install by hand first what a script should not install for you: Node.js 24 or later and git, and optionally Python 3.10 or later (for the comparisons with PyTorch and Keras):
+
+| Platform | By hand first |
+|---|---|
+| Windows | `winget install --exact --id OpenJS.NodeJS.LTS`, `winget install --exact --id Git.Git`; optionally `winget install --exact --id Python.Python.3.13`; then a new terminal |
+| macOS | [Homebrew](https://brew.sh), then `brew install node git`; optionally `brew install python` (macOS's own `python3` is too old) |
+| Linux | git, and optionally Python, from the distribution: `sudo apt-get install -y git python3 python3-venv` on Debian and Ubuntu (`dnf`, `pacman`, `zypper` or `apk` elsewhere; `npm run dependency -- --check` names the packages); Node 24 through [nvm](https://github.com/nvm-sh/nvm), since distributions mostly have an older one: `nvm install 24` |
+| WSL | As on Linux, inside WSL, with WSL's own Node (not Windows'). WSL has no hardware Vulkan, so WebGPU in Node runs on Mesa's software driver, lavapipe, which `npm run dependency -- --gpu --system` installs |
+
+Then, on every platform:
 
 ```sh
 git clone https://github.com/henrikszucs/grad-weaver.git
 cd grad-weaver
-npm install            # the dev tools only
-npm run build          # bundles and minifies src/ into dist/gradweaver.mjs and dist/gradweaver.cjs, and the website into dist/website/
+npm install                     # the dev tools only: rollup, uglify-js, eslint, playwright, webgpu
+npm run dependency -- --check   # what this machine has, the command that gets what it lacks, and which tests it can run
+npm run build                   # bundles and minifies src/ into dist/gradweaver.mjs and dist/gradweaver.cjs, and the website into dist/website/
 ```
 
-Optional, for the tests, benchmarks and examples that use them (each is skipped without them):
+`npm run dependency` checks and gets everything else the tests, benchmarks and examples use, all of it optional (what needs a missing part skips itself), on Windows, macOS, Linux and WSL. It gets what needs no administrator itself, and only what is missing, so running it again is cheap; for the rest (system libraries, a Vulkan driver, Python, Bun, Deno) it prints the command for this platform, and runs those a script may run with `--system` (`sudo apt-get`, `brew`, `winget`, each shown first):
 
 ```sh
-npm run dependency                              # both of the following
+npm run dependency                              # every part: npm packages, Playwright's browsers, Python environments, datasets
+npm run dependency -- --check                   # only says what is there and what each test category would skip (--strict: fail on anything missing)
+npm run dependency -- --for browser             # only what a test category needs (npm test -- --list names them)
+npm run dependency -- --system                  # also runs the commands that need root or an installer, each shown first
+npm run dependency -- --browsers                # one part: --tools, --packages, --browsers, --gpu, --python, --datasets, --runtimes
 npm run dependency -- --datasets                # the datasets, into datasets/downloads/ (about 370 MB the first time)
 npm run dependency -- --python                  # the Python environments with PyTorch and TensorFlow, in .venvs/
 npm run dependency -- mnist iris                # only these datasets
 npm run dependency -- pytorch                   # only this framework's environment (pytorch, tensorflow)
 npm run dependency -- --python --cpu            # the CPU builds, also where there is an NVIDIA GPU (about 900 MB, not 6.5 GB)
 npm run dependency -- --python-path python3.12  # makes the environments with this Python
-npm run dependency -- --check                   # only says what is there, and what a run would get
 ```
-
-Each gets only what is missing, so running it again is cheap.
 
 Tests:
 
 ```sh
-npm test                               # builds, then runs every test in tests/
-npm run test:wasm                      # every test again, with "wasm" as the CPU backend
-node --test tests/kernels.test.js      # one test file (nothing is built)
-node --test --test-name-pattern="matmul" tests/kernels.test.js   # the tests whose names match
-npx playwright install chromium firefox webkit   # once: the browsers that tests/browser*.test.js drive
+npm test                               # the development set: tests/unit/ and tests/conformance/ (needs only Node; nothing is built)
+npm test -- --list                     # the categories of tests/: what each holds and needs
+npm test unit/layers                   # categories, or folders or files below tests/
+npm run test:changed                   # what the changes since the last commit can have touched
+npm run test:all                       # every category, after a build: what CI runs
+npm run test:wasm                      # every category again, with "wasm" as the CPU backend
+node --test tests/unit/ops/kernels.test.js   # one test file (nothing is built)
+npm test -- --test-name-pattern="matmul"     # the tests whose names match
 npm run lint                           # the code style; add -- --fix to fix what it can
 ```
 
-Tests that need what a machine lacks skip themselves: the GPU tests without a WebGPU adapter, the browser tests without Chromium, the PyTorch tests without a Python that has PyTorch, the dataset tests without the downloaded datasets. CI sets `GRADWEAVER_STRICT=1`, under which a missing browser or PyTorch fails its tests instead.
+The tests are sorted by what they need, a folder of `tests/` each (`tests/categories.js`), and `npm test` runs those that need only Node. Tests that need what a machine lacks skip themselves: the GPU tests without a WebGPU adapter, the browser tests without Chromium, the PyTorch tests without a Python that has PyTorch, the dataset tests without the downloaded datasets; `npm run dependency -- --check` says which this machine would skip, and why. CI sets `GRADWEAVER_STRICT=1`, under which a missing browser or PyTorch fails its tests instead.
 
 Other commands:
 

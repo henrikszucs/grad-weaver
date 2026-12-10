@@ -1,8 +1,9 @@
 // The shaders of gather (rows of a table picked by integer indices) and scatterAdd (rows added up
 // into a table), each the gradient of the other (ops/definitions/gather.js), and of randomUniform
 // (Philox4x32-10, as on the host: core/random.js), on WebGL. Indices are ints or uints in GLSL ES
-// 3.00 and whole floats in 1.00, which holds int32 nowhere: there only narrower indices are read
-// on the GPU. randomUniform needs 32-bit integers, which only "webgl2" has.
+// 3.00 and whole floats in 1.00, where the device holds an int32 index as the float nearest to
+// it, exact for every row of a table it can hold (indices.js). randomUniform needs 32-bit
+// integers, which only "webgl2" has.
 
 import { castValues } from "../../../core/dtype/index.js";
 import { sizeOf } from "../../../core/graph/shape.js";

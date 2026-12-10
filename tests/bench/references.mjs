@@ -7,7 +7,7 @@
 import { spawn } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { findPython } from "../python.js";
+import { findPython } from "../helpers/python.js";
 
 const HERE = import.meta.dirname;
 const NAMES = { "pytorch": "PyTorch", "tensorflow": "TensorFlow", "tfjs": "TensorFlow.js" };

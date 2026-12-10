@@ -6,9 +6,9 @@
 // the smallest normal one's (llvmpipe does), and a GPU that takes it for 0 makes |x| 2^32 0.
 
 import { literal } from "../../gpu/math.js";
+import { LARGEST_F32 } from "./numbers.js";
 
-// The largest float32: only an infinity is above it.
-const LARGEST = literal(3.4028234663852886e38);
+const LARGEST = literal(LARGEST_F32);
 
 // pow's lines, `odd` and `negative` (whether x is below 0) in each dialect's terms.
 function pow(version) {

@@ -8,7 +8,7 @@
 // with zeros. This file has attention, the walk over the positions (which attention-grad.js uses
 // too) and the parts all passes share. A kernel is a list of passes (passesKernel() in kernels/helpers.js).
 
-import { MASKED } from "../../../ops/definitions/composite/attention.js";
+import { attentionGeometry } from "../../gpu/geometry.js";
 import { broadcastSteps, gridFor, Shader } from "../wgsl/index.js";
 import { dropoutConstants, dropoutFunctions, kept, numbersLine } from "./attention-dropout.js";
 
@@ -16,18 +16,6 @@ import { dropoutConstants, dropoutFunctions, kept, numbersLine } from "./attenti
 const ROWS = 64;
 // The vec4s of workgroup memory that a kernel's tiles take at most: 16 KB, WebGPU's least limit.
 const TILE_VEC4S = 1024;
-// MASKED as a WGSL literal (exact in f32).
-export const HIDDEN = `${MASKED}.0`;
-
-// The sizes of an attention or attentionGrad node: query [batch, steps, heads, keyDim], key
-// [batch, positions, heads, keyDim], value [batch, positions, heads, valueDim]; the mask's shape,
-// and the causal mask.
-export function geometryOf(node) {
-    const [query, key, value, mask] = node.inputs;
-    const [batch, steps, heads, keyDim] = query.shape;
-    return { batch, steps, heads, keyDim, "positions": key.shape[1], "valueDim": value.shape[3], "maskShape": mask.shape, "causal": node.attrs.causal };
-}
-
 /**
  * The declarations of a pass's buffers: the op's inputs `inputs` (by index, bound in this order as
  * input0, ...; bools and the step as u32), with dropout its constant (attention-dropout.js), then
@@ -184,7 +172,7 @@ export function onlineSoftmax(rescale) {
 // attentionDropout, whose sum counts every weight, but whose values each weigh what dropout
 // keeps of their weight.
 export function attentionShader(node, target) {
-    const geometry = geometryOf(node);
+    const geometry = attentionGeometry(node);
     const { batch, steps, heads, keyDim, positions, valueDim } = geometry;
     const dropout = node.op === "attentionDropout";
     const inputs = dropout ? [0, 1, 2, 3, 4] : [0, 1, 2, 3];

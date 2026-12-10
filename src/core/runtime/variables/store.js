@@ -44,11 +44,6 @@ export class VariableStore {
         this.#values.set(name, data);
     }
 
-    // Puts a variable back to its initial value.
-    reset(name) {
-        this.#values.set(name, initialValues(this.#graph.getVariable(name)));
-    }
-
     // The current values on the host, as every kind of store gives them (a device's reads them
     // back, and resolves to them): not a copy, they must not be changed.
     hostData(name) {

@@ -10,15 +10,27 @@ import { IMPORTS } from "./elementwise-text.js";
 // key -> { exports, memory } of this thread's instance
 const instances = new Map();
 
-// This thread's instance of the module shared under `key`.
-function instanceOf(key) {
-    let instance = instances.get(key);
-    if (instance === undefined) {
-        const { module, memory } = SHARED.get(key);
-        instance = { "exports": new WebAssembly.Instance(module, { ...IMPORTS, "env": { memory } }).exports, memory };
-        instances.set(key, instance);
-    }
+/**
+ * Makes this thread's instance of `module` over `memory` (which it imports as "env" "memory",
+ * with the functions of Math that generated code calls, elementwise-text.js IMPORTS), and records
+ * it under `key`: the calling thread's, when a device first needs a module (device.js
+ * instanceKey()), and a worker's (instanceOf()).
+ */
+export function addInstance(key, module, memory) {
+    const instance = { "exports": new WebAssembly.Instance(module, { ...IMPORTS, "env": { memory } }).exports, memory };
+    instances.set(key, instance);
     return instance;
+}
+
+// This thread's instance of the module shared under `key`: a worker makes its own on first use,
+// from what the pool shared.
+function instanceOf(key) {
+    const instance = instances.get(key);
+    if (instance !== undefined) {
+        return instance;
+    }
+    const { module, memory } = SHARED.get(key);
+    return addInstance(key, module, memory);
 }
 
 /** The exports of this thread's instance of the module shared under `key`. */
@@ -41,11 +53,6 @@ export function bufferOf(key, bytes) {
         throw new Error(`A thread sees ${memory.buffer.byteLength} bytes of a memory of ${bytes}.`);
     }
     return memory.buffer;
-}
-
-/** Records the calling thread's instance of a module, over `memory`, under its key. */
-export function addInstance(key, exports, memory) {
-    instances.set(key, { exports, memory });
 }
 
 /** Forgets the instances under these keys (their device is gone, and its pool with it). */

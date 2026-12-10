@@ -2,7 +2,7 @@
 // kinds of devices), and the pools of free buffers that the results of later units take. A
 // plan's memory is allocated once, when it is prepared; runs allocate nothing.
 
-import { outputsOf } from "./steps.js";
+import { outputsOf } from "./units.js";
 
 /**
  * When the memory of each value can be used again: `lastUse` maps a value to the position, in
@@ -33,25 +33,33 @@ export function lastUses(order, kept) {
  * when its unit is planned, and gives it back after its last use, for the results of later
  * units. Buffers of one key are interchangeable; the last one given back is the first taken.
  * - records:         one per value, { data, owned, ... }: take() sets `data`, and `owned` to true
- * - lastUse:         value -> the position of its last use (see lastUses())
+ * - lastUse:         value -> the position of its last use (see lastUses()), as it is when the pool
+ *                    is made: keep() changes nothing for it afterwards
  * - keyOf(index):    the key of the buffers that fit a value
  * - allocate(index): a new buffer for a value, when no free one fits
  */
 export class BufferPool {
     #records;
-    #lastUse;
     #keyOf;
     #allocate;
     // key -> [buffer]
     #free = new Map();
-    // The values that hold a buffer of the pool, in the order in which they took it.
-    #holders = new Set();
+    // The values that hold a buffer of the pool -> their place in the order in which they took it.
+    #holders = new Map();
+    #taken = 0;
+    // Position -> the values whose last use is the unit there: what release() looks through,
+    // where a walk over every holder at every unit took time with the square of a plan's length.
+    #endsAt = new Map();
 
     constructor(records, lastUse, { keyOf, allocate }) {
         this.#records = records;
-        this.#lastUse = lastUse;
         this.#keyOf = keyOf;
         this.#allocate = allocate;
+        for (const [index, position] of lastUse) {
+            const ending = this.#endsAt.get(position) ?? [];
+            ending.push(index);
+            this.#endsAt.set(position, ending);
+        }
     }
 
     // Gives a value a buffer of the plan.
@@ -59,19 +67,20 @@ export class BufferPool {
         const record = this.#records[index];
         record.owned = true;
         record.data = this.#free.get(this.#keyOf(index))?.pop() ?? this.#allocate(index);
-        this.#holders.add(index);
+        this.#holders.set(index, this.#taken++);
     }
 
-    // Takes back the buffers of the values whose last use is the unit at `position`.
+    // Takes back the buffers of the values whose last use is the unit at `position`, in the
+    // order in which they took them.
     release(position) {
-        for (const index of this.#holders) {
-            if (this.#lastUse.get(index) === position) {
-                const key = this.#keyOf(index);
-                const free = this.#free.get(key) ?? [];
-                free.push(this.#records[index].data);
-                this.#free.set(key, free);
-                this.#holders.delete(index);
-            }
+        const ending = (this.#endsAt.get(position) ?? []).filter((index) => this.#holders.has(index));
+        ending.sort((a, b) => this.#holders.get(a) - this.#holders.get(b));
+        for (const index of ending) {
+            const key = this.#keyOf(index);
+            const free = this.#free.get(key) ?? [];
+            free.push(this.#records[index].data);
+            this.#free.set(key, free);
+            this.#holders.delete(index);
         }
     }
 }

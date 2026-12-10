@@ -5,7 +5,7 @@
 // the value in red. "bytes" (GLSL ES 1.00): an RGBA8 texel, the four bytes of a float32, which
 // decodeFloat() and encodeFloat() of numbers.js turn into the float and back.
 
-const log2 = (value) => Math.round(Math.log2(value));
+import { log2 } from "../device/textures.js";
 
 // The sampler type of the textures, and the type of an output, as GLSL ES 3.00 declares them.
 export const samplerOf = (texels) => (texels === "words" ? "usampler2D" : "sampler2D");

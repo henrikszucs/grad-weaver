@@ -6,6 +6,7 @@
 import { requireSeed } from "../core/random.js";
 import { requireFloats, requireRate } from "./dropout.js";
 import { Layer } from "./layer.js";
+import { requireNotNegative } from "./options.js";
 
 // A result in x's dtype: a packed float is calculated in float32.
 const inDType = (ops, x, value) => (value.dtype === x.dtype ? value : ops.cast(value, x.dtype));
@@ -25,10 +26,7 @@ export class GaussianNoise extends Layer {
     constructor(options = {}) {
         super(options);
         const { stddev, seed = 0 } = options;
-        if (typeof stddev !== "number" || !(stddev >= 0) || !Number.isFinite(stddev)) {
-            throw new TypeError(`Layer "${this.name}": "stddev" must be a number from 0 up.`);
-        }
-        this.stddev = stddev;
+        this.stddev = requireNotNegative(this, "stddev", stddev);
         this.seed = requireSeed(seed, `Layer "${this.name}": "seed"`);
     }
 

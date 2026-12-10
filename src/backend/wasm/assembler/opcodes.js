@@ -1,7 +1,7 @@
 // The instruction table: every instruction the kernels use, with its opcode (from the
 // WebAssembly 2.0 specification, and for SIMD the 0xfd prefix and the LEB128 of its number) and
 // the immediates it takes. Only these assemble; a kernel needing another instruction adds it here,
-// with a test of its encoding in tests/wasm-assembler.test.js.
+// with a test of its encoding in tests/unit/backends/wasm-assembler.test.js.
 //
 // Kinds of immediates: "none"; "block" (an optional label and result, see instructions.js);
 // "local", "label" and "function" (a $name or an index); "i32", "f32", "f64" (a literal);

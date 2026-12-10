@@ -24,10 +24,7 @@ export function codebooksOf(graph) {
 // before the graph is read (a saved model's variables, say). A name that already exists must
 // mean the same levels.
 export function defineGraphDTypes(data) {
-    defineCodebooks(data?.dtypes ?? []);
-}
-
-export function defineCodebooks(dtypes) {
+    const dtypes = data?.dtypes ?? [];
     if (!Array.isArray(dtypes)) {
         throw new TypeError("The dtypes of a graph must be stored as an array.");
     }
@@ -35,7 +32,7 @@ export function defineCodebooks(dtypes) {
         if (typeof stored?.bytes !== "string") {
             throw new TypeError(`The levels of dtype "${String(name)}" must be stored as { bytes }.`);
         }
-        const bytes = textToBytes(stored.bytes);
+        const bytes = textToBytes(stored.bytes, `The levels of dtype "${String(name)}"`);
         if (bytes.length % 4 !== 0) {
             throw new RangeError(`The levels of dtype "${String(name)}" have ${bytes.length} bytes, which is not a whole number of float32 values.`);
         }

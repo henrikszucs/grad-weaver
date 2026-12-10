@@ -2,9 +2,10 @@
 // sets `send`, hands the channel every message that arrives, and closes it when the connection
 // ends: a WebSocket (a browser's, Node's, or one of the "ws" package, in binary mode), or a Worker
 // or MessagePort (in a browser or in Node). A WebSocket that is still opening holds the messages
-// until it is open. An "error" of the connection ends the channel, with what it says.
+// until it is open. An "error" of the connection ends the channel, with what it says. A Worker or
+// a port outlives its channel, so the channel stops listening to it as it ends.
 
-import { Channel } from "./channel.js";
+import { Channel, ENDED } from "./channel.js";
 
 // WebSocket readyState values.
 const CONNECTING = 0;
@@ -12,14 +13,18 @@ const OPEN = 1;
 
 // Listens to an event of a source with addEventListener() (browsers, Node's EventTargets) or on()
 // (Node's EventEmitters: the "ws" package, worker_threads); `handle` gets the event's data.
+// Returns the function that stops listening.
 function listen(source, type, handle) {
     if (typeof source.addEventListener === "function") {
-        source.addEventListener(type, (event) => handle(type === "message" ? event.data : event));
-    } else if (typeof source.on === "function") {
-        source.on(type, handle);
-    } else {
-        throw new TypeError("createChannel() needs a WebSocket, a Worker or a MessagePort.");
+        const listener = (event) => handle(type === "message" ? event.data : event);
+        source.addEventListener(type, listener);
+        return () => source.removeEventListener?.(type, listener);
     }
+    if (typeof source.on === "function") {
+        source.on(type, handle);
+        return () => source.off?.(type, handle);
+    }
+    throw new TypeError("createChannel() needs a WebSocket, a Worker or a MessagePort.");
 }
 
 // What an "error" event says, for a channel's reason: an Error's message (Node's emitters give
@@ -82,13 +87,19 @@ function portChannel(port) {
         // The message is a new Uint8Array of the library's: its memory moves to the other side.
         "send": (bytes) => port.postMessage(bytes, [bytes.buffer])
     });
-    listen(port, "message", (data) => channel.receive(data));
-    // The other side ended: a port whose other end closed, a Node worker that exited.
-    listen(port, "close", () => channel.close("the other side closed"));
-    listen(port, "exit", () => channel.close("the worker exited"));
-    // An error the worker did not catch (in Node the worker ends; unheard, it would end the
-    // application too), or a port's.
-    listen(port, "error", (error) => channel.close(`the other side failed${saidBy(error)}`));
+    const heard = [
+        listen(port, "message", (data) => channel.receive(data)),
+        // The other side ended: a port whose other end closed, a Node worker that exited.
+        listen(port, "close", () => channel.close("the other side closed")),
+        listen(port, "exit", () => channel.close("the worker exited")),
+        // An error the worker did not catch (in Node the worker ends; unheard, it would end the
+        // application too), or a port's.
+        listen(port, "error", (error) => channel.close(`the other side failed${saidBy(error)}`))
+    ];
+    // The port is the application's again once the channel has ended: a channel that went on
+    // listening would keep a Node port (and so its process) alive, and take the errors of a
+    // worker that the application uses on.
+    channel[ENDED] = () => heard.forEach((stop) => stop());
     // A MessagePort listened to with addEventListener() delivers only once started.
     port.start?.();
     return channel;

@@ -1,12 +1,9 @@
 // WGSL functions that round a float32 to a narrow dtype exactly as the host does: to a float
 // format (floatRounding) or to the levels of a codebook (tableRounding). Shader.round() adds
-// them to a shader, built from the parameters that dtypes/ finds for each dtype. Also bitsOf()
-// and exactF32(), which exact float32 constants in WGSL are written with.
+// them to a shader, built from the parameters that dtypes/ finds for each dtype. Also exactF32(),
+// which exact float32 constants in WGSL are written with (from their bits: gpu/formats.js).
 
-// The bits of a float32, for exact constants in WGSL.
-export function bitsOf(value) {
-    return new Uint32Array(Float32Array.of(value).buffer)[0];
-}
+import { bitsOf } from "../../gpu/formats.js";
 
 // An exact float32 constant, as WGSL source.
 export function exactF32(value) {

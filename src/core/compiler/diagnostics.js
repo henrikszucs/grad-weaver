@@ -89,7 +89,7 @@ function masterWeights(variables, resource) {
 
 // A layer of more ops than this in one pass gets a "many-ops" warning: an LSTM over about 550
 // steps, a GRU over about 430.
-export const MANY_OPS = 10000;
+const MANY_OPS = 10000;
 
 /**
  * The layers of more than MANY_OPS ops in the pass that gives `values` (a model's inference

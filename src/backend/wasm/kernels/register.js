@@ -3,7 +3,7 @@
 
 import { registerKernel } from "../../kernels.js";
 
-export const DTYPES = ["float32", "float64"];
+const DTYPES = ["float32", "float64"];
 // The bytes of a value of each of DTYPES.
 export const SIZES = { "float32": 4, "float64": 8 };
 // What they declare of them (backend/kernel-dtypes.js): sums in doubles, as the "js" kernels'.

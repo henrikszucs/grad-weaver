@@ -11,7 +11,7 @@ import { isBuiltInScope } from "../core/naming.js";
 import { PASSES } from "../model/build/saved.js";
 
 // A value of the saved graph, [node, output], as a key.
-export function keyOf([node, output]) {
+function keyOf([node, output]) {
     return `${node}:${output}`;
 }
 

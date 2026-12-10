@@ -9,10 +9,9 @@ import { getReferenceKernel, hasReferenceKernel } from "../../ops/reference/inde
 import { getOp, requireCurrentVersion } from "../../ops/registry.js";
 import { getDType } from "../dtype/index.js";
 import { buildDecomposition } from "../graph/decomposition.js";
-import { SymbolicTensor } from "../graph/graph.js";
 import { resolveShape } from "../graph/shape.js";
 import { Tensor } from "../tensor/index.js";
-import { assignNodes, batchSize, feedValue, neededNodes, requireVariables } from "./step.js";
+import { assignNodes, batchSize, feedValue, neededNodes, requireFetches, requireInputs, requireVariables } from "./step.js";
 
 
 /**
@@ -30,16 +29,8 @@ import { assignNodes, batchSize, feedValue, neededNodes, requireVariables } from
  * A variable may be assigned once per step.
  */
 export function run(graph, { feeds = {}, fetches = [], variables = null, assign = true } = {}) {
-    for (const name of Object.keys(feeds)) {
-        if (!graph.inputs.has(name)) {
-            throw new Error(`The graph has no input named "${name}".`);
-        }
-    }
-    for (const fetch of fetches) {
-        if (!(fetch instanceof SymbolicTensor) || fetch.graph !== graph) {
-            throw new TypeError("A fetch must be a value of the graph that is run.");
-        }
-    }
+    requireInputs(graph, feeds);
+    requireFetches(graph, fetches);
 
     const batch = batchSize(graph, feeds);
     const assigned = assignNodes(graph, assign);
@@ -75,6 +66,16 @@ export function run(graph, { feeds = {}, fetches = [], variables = null, assign 
         }
     }
 
+    // Copied: the caller owns the results, and a value may share its data with a fed tensor,
+    // a constant of the graph or a variable. (A packed dtype is copied by being encoded.) Before
+    // any variable changes: a read that is fetched is the variable's value at the start of the
+    // step, also on a store that keeps values in place.
+    const results = fetches.map((fetch) => {
+        const value = values.get(fetch);
+        const data = getDType(value.dtype).packed ? value.data : value.data.slice();
+        return new Tensor(data, [...value.shape], { "dtype": value.dtype });
+    });
+
     // Copied, because the value may share its data with a fed tensor or another variable; and
     // every copy is made before any variable changes, since a store may keep a variable's values
     // in place (MemoryVariableStore), where a swap would otherwise read what it just wrote.
@@ -82,14 +83,7 @@ export function run(graph, { feeds = {}, fetches = [], variables = null, assign 
     for (const [name, data] of updates) {
         variables.set(name, data);
     }
-
-    // Copied: the caller owns the results, and a value may share its data with a fed tensor,
-    // a constant of the graph or a variable. (A packed dtype is copied by being encoded.)
-    return fetches.map((fetch) => {
-        const value = values.get(fetch);
-        const data = getDType(value.dtype).packed ? value.data : value.data.slice();
-        return new Tensor(data, [...value.shape], { "dtype": value.dtype });
-    });
+    return results;
 }
 
 /**

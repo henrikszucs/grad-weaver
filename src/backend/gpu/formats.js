@@ -1,7 +1,11 @@
 // How narrow floats and codebooks round, as the parameters that a GPU's rounding functions are
 // built from (the "webgpu" backend's in webgpu/wgsl/rounding.js): the limits and rules of a float
 // format, and the levels and thresholds of a codebook, derived from the host's own quantizer.
-// Nothing here depends on a shading language, so that every GPU backend rounds alike.
+// Nothing here depends on a shading language, so that every GPU backend rounds alike. Also
+// bitsOf(), the bits of a float32, which both write exact constants from.
+
+// The bits of a float32.
+export const bitsOf = (value) => new Uint32Array(Float32Array.of(value).buffer)[0];
 
 // The parameters of a packed float dtype's format (its `format`: core/dtype/build.js).
 export function floatFormat(dtype) {

@@ -5,13 +5,15 @@
 // ascending, so the results are bit for bit the reference's. Not for dtypes that wrap at 32 bits,
 // whose products need Math.imul.
 
+import { roundingOf } from "./dtypes.js";
+
 // What dense and conv2dBias do after the sum (see put()), from a job's `epilogue`: { bias,
 // dtype, relu }, with the rounding of the result's dtype; or null.
 export function epilogueOf({ epilogue }) {
     if (epilogue === null) {
         return null;
     }
-    return { "bias": epilogue.bias, "round": epilogue.dtype === "float32" ? Math.fround : (value) => value, "relu": epilogue.relu };
+    return { "bias": epilogue.bias, "round": roundingOf(epilogue.dtype), "relu": epilogue.relu };
 }
 
 // Stores a result element: the sum as it is, or (dense, conv2dBias) the sum rounded, plus the

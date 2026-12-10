@@ -5,7 +5,8 @@
 import { formatShape } from "../../core/graph/shape.js";
 import { HeNormal } from "../../initializers/index.js";
 import { requireInitializer } from "../layer.js";
-import { Convolution, requireCount } from "./convolution.js";
+import { requireCount } from "../options.js";
+import { Convolution } from "./convolution.js";
 
 /**
  * A convolution: `filters` kernels, each looking at every channel of its group in the positions

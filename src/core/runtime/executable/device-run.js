@@ -8,7 +8,7 @@ import { sizeOf } from "../../graph/shape.js";
 import { allocateFor } from "../../tensor/device.js";
 import { onResource, Tensor } from "../../tensor/index.js";
 import { feedValue } from "../step.js";
-import { requireDeviceVariables } from "./steps.js";
+import { requireDeviceVariables } from "./units.js";
 import { assignedBy, startTail } from "./tails.js";
 
 // The data fed to the step's inputs, by value: { data, place }, the values on the host, or where

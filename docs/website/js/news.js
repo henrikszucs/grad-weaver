@@ -2,7 +2,7 @@
 // why) and announcements (the project and its website). Newest first; the News page (#/news)
 // lists them from this list, and the home page shows the first few. A post's page is
 // #/news/<slug>, its file pages/news/<slug>.html, which sw.js lists for offline use
-// (tests/website.test.js checks both, and the order). The library is not released yet, and the
+// (tests/website/website.test.js checks both, and the order). The library is not released yet, and the
 // news starts with its first release: until then there are no posts.
 
 export const KINDS = {

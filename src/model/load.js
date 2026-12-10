@@ -2,12 +2,23 @@
 // variables (for model.load() in index.js), and loadWeights() copies the weights of a file into
 // a model that exists (Model.loadWeights()). The file format is in file/.
 
-import { isScaledWeight, valuesFrom } from "../core/dtype/index.js";
+import { getDType, isScaledWeight, valuesFrom } from "../core/dtype/index.js";
 import { formatShape, sameShape } from "../core/graph/shape.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
 import { checkLoadOptions, rebuildModel, saveParts } from "./build/index.js";
 import { requireOptions } from "../core/options.js";
 import { damaged, openModelFile } from "./file/index.js";
+
+/**
+ * A file's values (as file.read() gives them, in the typed array of the entry's `dtype`) as a
+ * variable keeps them, in `masterDType`: as they are where the file holds them in that dtype, a
+ * native one (the reader gave them a buffer of their own, so nothing else changes them); else
+ * converted.
+ */
+function keptValues(values, dtype, masterDType) {
+    const { array, packed, kind } = getDType(masterDType);
+    return dtype === masterDType && !packed && kind !== "bool" && values.constructor === array ? values : valuesFrom(values, masterDType);
+}
 
 /**
  * Reads a model file for model.load(): checks it, rebuilds its model with the training options
@@ -29,11 +40,11 @@ export async function readModel(source, options, { parallel = false } = {}) {
         const kept = checkSavedVariables(header.variables, built);
         const values = await file.read();
         built.initial = new Map();
-        for (const { name, role } of header.variables) {
+        for (const { name, role, dtype } of header.variables) {
             const variable = kept.get(`${role}:${name}`);
-            if (variable) {
-                // A master replaces the weight it was saved with; it comes later in the file.
-                built.initial.set(name, valuesFrom(values.get(`${role}:${name}`), variable.masterDType));
+            // A master replaces the weight it was saved with, wherever the file lists the two.
+            if (variable && !(role === "weight" && kept.has(`master:${name}`))) {
+                built.initial.set(name, keptValues(values.get(`${role}:${name}`), dtype, variable.masterDType));
             }
         }
         built.training = header.training ?? null;
@@ -122,7 +133,8 @@ export async function loadWeights(built, store, source, options) {
         }
         const values = await file.read();
         for (const variable of matched) {
-            store.set(variable.name, valuesFrom(values.get(`${roleOf(variable)}:${variable.name}`), variable.masterDType));
+            const key = `${roleOf(variable)}:${variable.name}`;
+            store.set(variable.name, keptValues(values.get(key), entries.get(key).dtype, variable.masterDType));
         }
     } catch (error) {
         file.close();

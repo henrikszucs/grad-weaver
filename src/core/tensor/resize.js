@@ -78,7 +78,7 @@ export function insideRange(target, source, [a, b]) {
 }
 
 // True where target pixel (x, y) is outside the image of a resize (resizing()): 0 for "contain".
-export function outsideImage({ padded, inside }, x, y) {
+function outsideImage({ padded, inside }, x, y) {
     return padded && (x < inside[0][0] || x > inside[0][1] || y < inside[1][0] || y > inside[1][1]);
 }
 

@@ -7,12 +7,13 @@ How GradWeaver is built, one document per part: Moved from AGENTS.md on 2026-12-
 - [cpu-backends.md](cpu-backends.md): the `"js"` and `"wasm"` backends, their kernels and threads
 - [webgpu.md](webgpu.md): the `"webgpu"` backend
 - [webgl.md](webgl.md): the `"webgl2"` and `"webgl"` backends
+- [backend-features.md](backend-features.md): what each backend does and what it lacks: its capabilities, and every dtype and op by backend (those tables generated from the registries, `src/features/`)
 - [model.md](model.md): the model's graph, several resources, remote peers, precision plans, saving and loading, export to PyTorch, layers and default names
 - [api.md](api.md): the public namespaces, as implemented
 
 ## Source layout
 
-Files are small and hold one concern each: mostly 50 to 200 lines, none above 250 (but the declarations in `src/types/`, one namespace per file), each starting with a comment that says what it holds. A module that grew into several became a folder of the same name, whose `index.js` is its surface: code outside the folder imports that `index.js`, files inside import their siblings. Some `index.js` files register things as they load (ops, reference kernels, backend kernels, dtypes); their import order is deliberate, not alphabetical, so keep it. Every module must also load on its own, which `tests/package.test.js` checks: a module that registers against ops (kernels, rewrite rules) imports the op definitions itself. Keep new code in this shape: a new family of ops, kernels, shaders, layers or metrics gets a file of its own next to its siblings, and a file that passes about 250 lines is split by its sections.
+Files are small and hold one concern each: mostly 50 to 200 lines, none above 250 (but the declarations in `src/types/`, one namespace per file), each starting with a comment that says what it holds. A module that grew into several became a folder of the same name, whose `index.js` is its surface: code outside the folder imports that `index.js`, files inside import their siblings. Some `index.js` files register things as they load (ops, reference kernels, backend kernels, dtypes); their import order is deliberate, not alphabetical, so keep it. Every module must also load on its own, which `tests/unit/api/package.test.js` checks: a module that registers against ops (kernels, rewrite rules) imports the op definitions itself. Keep new code in this shape: a new family of ops, kernels, shaders, layers or metrics gets a file of its own next to its siblings, and a file that passes about 250 lines is split by its sections.
 
 ```
 src/
@@ -21,8 +22,18 @@ src/
     errors.js, version.js
     build/                 npm run build: index.js (runs it, writes dist/), library.js (the bundles and their maps),
                            website.js (dist/website/: the site bundled and minified), minify.js (HTML and CSS)
-    dependency.js,
-    uninstall.js, serve.js tools: npm run dependency, npm run uninstall, npm run website
+    dependency/            npm run dependency: what the tests and tools need, checked and got per platform;
+                           index.js (runs it), args.js (the command line), platform.js (the platform from facts:
+                           Windows, macOS, Linux with its distribution and package manager, WSL), facts.js (reads
+                           them; quiet commands), plans.js (the commands that get each dependency on a platform),
+                           checks.js (what is there), probes.js (the checks that need a package, in a process of
+                           their own), report.js (what it prints: dependencies, test categories, exit code),
+                           get.js (runs the planned commands); python/: find.js (the Python of a framework, also
+                           the tests'), environments.js (.venvs/: what each holds, pip's commands), setup.js
+    features/              npm run features: the generated tables of backend-features.md; index.js (runs it),
+                           collect.js (what each backend does with each dtype and op, from the registries),
+                           tables.js (as Markdown)
+    uninstall.js, serve.js tools: npm run uninstall, npm run website
     website/               the website's test server, which serve.js runs: server.js (static files of a folder,
                            over HTTPS or HTTP), certificate.js (a self-signed certificate, in node:crypto alone),
                            trust.js (trusting it in Windows' store, or the commands for macOS and Linux);
@@ -47,8 +58,9 @@ src/
         runtime/           interpreter.js (the reference), step.js (what a step needs and is fed), turns.js
                            (the turns of a device's work)
             executable/    index.js (Executable: compile, run, plan), sides.js (where work runs: device or host),
-                           coverage.js, notes.js, prepared-plans.js (per batch size), memory.js, steps.js,
-                           host-plan.js with host-memory.js (operands in a "wasm" memory, arrays after
+                           coverage.js, notes.js, prepared-plans.js (per batch size), memory.js, units.js
+                           (what the plans share about a unit), host-plan.js (the plan on a host-memory
+                           device) and host-run.js (its run), with host-memory.js (operands in a "wasm" memory, arrays after
                            growth), device-plan.js, device-phases.js, device-run.js with tails.js (what a
                            step does after its turn), in-place.js (an assignment made in the variable's
                            buffer), fallback.js (units on the fallback resource, each a step of its own)
@@ -85,8 +97,9 @@ src/
                            share), emit.js (the generated loops) with expressions.js (each element-wise
                            op's JavaScript: EXPRESSION); kernels/:
                            reference.js, reduce.js, matmul.js with blocks.js (the products' register
-                           blocks), conv.js with conv-blocks.js, kernel-gradient.js and conv-groups.js
-                           (the loops of several groups: depthwise), softmax.js,
+                           blocks), conv.js with conv-blocks.js, kernel-gradient.js, conv-groups.js
+                           (the loops of several groups: depthwise) and kernel-gradient-groups.js (their
+                           kernel gradient), softmax.js,
                            normalize.js and max-grad.js with groups.js (walking a reduction's groups),
                            attention.js with attention-heads.js (a head's loops),
                            attention-bounds.js (the terms of ±0 its products leave out),
@@ -125,7 +138,7 @@ src/
                            probe.js (the probe's shader in either dialect),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions),
                            indices.js (int32 as indices on "webgl": where an instruction takes them on the GPU);
-                           device/ (WebGlDevice, with textures.js, programs.js, draws.js, copies.js, pixels.js,
+                           device/ (WebGlDevice, with allocations.js, textures.js, programs.js (the most recently used kept), draws.js, copies.js, pixels.js,
                            buffer-copies.js,
                            reads.js, waiting.js, scratch.js: kernels' shared textures, state.js: the context's state
                            its work needs);
@@ -140,7 +153,9 @@ src/
                            registers every kernel, helpers.js: kernels of one draw or several)
         gpu/               what every GPU backend can share: probe.js (the probe a device passes when its
                            resource is added: its checks and inputs, the verdict, DeviceRefusedError's lines),
-                           formats.js (how narrow floats and codebooks round),
+                           formats.js (how narrow floats and codebooks round; bitsOf()),
+                           geometry.js (what both write shaders from: a convolution's strides, padding and
+                           dilations, attention's sizes, a reduction's kept and reduced axes),
                            math.js (float32 literals, polynomials, the constants of sin, cos, log1p, expm1),
                            trig.js (the exact reduction of large arguments of sin and cos, for both dialects)
         remote/            index.js (the "remote" backend: a device that stands for another instance's
@@ -163,7 +178,8 @@ src/
         pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
                            spatial.js (convolutions, pooling and resampling), helpers.js (Python), names.js,
                            dtypes.js, safetensors.js
-    layers/                layer.js (Layer, buildInner); core.js, reshaping.js (Reshape, Permute,
+    layers/                layer.js (Layer, buildInner), options.js (the option checks the layers share:
+                           requireBoolean, requireCount, requirePositive, requireNotNegative, requireInteger); core.js, reshaping.js (Reshape, Permute,
                            RepeatVector), image.js (sizes; sequence, image and volume checks),
                            activation.js (Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax),
                            dropout.js (with SpatialDropout1D/2D/3D),
@@ -174,7 +190,7 @@ src/
                            embedding.js (with PositionEmbedding), concatenate.js, add.js, merging.js
                            (Subtract, Multiply, Average, Maximum, Minimum, Dot), mask.js (PaddingMask),
                            wrappers.js (TimeDistributed)
-        conv/              convolution.js (Convolution: options, 1-D as a row, the bias; requireCount),
+        conv/              convolution.js (Convolution: options, 1-D as a row, the bias),
                            conv.js (Conv1D, Conv2D, Conv3D), transpose.js (Conv1DTranspose,
                            Conv2DTranspose, Conv3DTranspose; transposedAxis: Keras's sizes), depthwise.js (DepthwiseConv1D/2D,
                            SeparableConv1D/2D), index.js
@@ -205,4 +221,23 @@ src/
                            model.js (a model's parts and values; models made of edited forms), suggest.js with
                            goal.js, candidates.js and search.js; uniform.js (the compile option precision)
     initializers/, activations/, dtypes/
+```
+
+The tests, sorted by what they need ([testing-and-tools.md](testing-and-tools.md#the-categories-and-the-runner)):
+
+```
+tests/
+    run.js                 npm test: picks categories, builds where they test dist/, runs node --test on them
+    categories.js          the categories (plain data), and COVERS: what --changed runs for a changed path
+    runner/                plan.js (arguments into a plan), changed.js (changed paths into tests), repository.js
+    unit/                  the library's parts on the CPU, from src/: core/, ops/, compiler/, backends/, layers/,
+                           training/, model/, api/, tools/
+    conformance/           the conformance sweep on the CPU
+    gpu/                   the WebGPU cases in Node, a group of cases/webgpu/ a file (webgpu-node.js runs them)
+    browser/               what Playwright opens: browser-pages.js (the server, the engines), pages/ (the pages)
+    reference/             comparisons with Keras and PyTorch
+    datasets/, package/, website/   the downloaded datasets; the bundles in dist/; the website
+    helpers/               what tests of several categories share
+    cases/                 cases that run in several places: conformance/, webgpu/, webgl/
+    bench/                 the benchmarks (not tests)
 ```

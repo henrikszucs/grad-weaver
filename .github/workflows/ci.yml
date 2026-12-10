@@ -12,7 +12,7 @@ jobs:
         # The WebGPU cases in Node run on a software Vulkan driver, in both test runs.
         timeout-minutes: 90
         env:
-            # Strict tests (tests/strict.js): what skips itself on a developer's machine for a missing
+            # Strict tests (tests/helpers/strict.js): what skips itself on a developer's machine for a missing
             # browser, WebGPU on SwiftShader, WebGL, built dist/ or PyTorch fails here, where all of
             # them are installed below. What this runner lacks too still skips: a GPU.
             GRADWEAVER_STRICT: "1"
@@ -33,13 +33,13 @@ jobs:
             # Downloads the datasets that the cache did not have, and fails if one cannot be
             # downloaded, rather than letting its tests be skipped.
             - run: npm run dependency -- --datasets
-            # The browsers of tests/browser*.test.js. The runner has no GPU, but Chromium's software
+            # The browsers of tests/browser/. The runner has no GPU, but Chromium's software
             # GPU (SwiftShader) runs the WebGPU cases there; Firefox and WebKit run the CPU pages
             # and the WebGL cases, drawn in software too.
             - run: npx playwright install --with-deps chromium firefox webkit
             # Mesa's software Vulkan driver (lavapipe), the adapter of WebGPU in Node (the "webgpu"
             # package, Dawn) on this runner without a GPU: the WebGPU cases in Node
-            # (tests/webgpu-*.test.js) run on it, and fail without it (GRADWEAVER_STRICT). Firefox's
+            # (tests/gpu/) run on it, and fail without it (GRADWEAVER_STRICT). Firefox's
             # WebGPU and Deno's may find it too.
             - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
             # The other runtimes of the platform examples (examples/getting-started/06-platforms/).
@@ -48,17 +48,23 @@ jobs:
                   deno-version: v2.x
             - uses: oven-sh/setup-bun@v2
             - run: npm run lint
-            # PyTorch (CPU; the runner has no GPU) and safetensors for tests/pytorch.test.js, which
+            # PyTorch (CPU; the runner has no GPU) and safetensors for tests/reference/pytorch.test.js, which
             # runs exported models in PyTorch: npm run dependency installs them into .venvs/pytorch/,
             # where the tests find them. TensorFlow is left out: only the speed comparison needs
             # it. It fails the run where they could not be installed, as their tests would (GRADWEAVER_STRICT).
             - run: npm run dependency -- pytorch --cpu
-            # Builds first ("pretest"): tests/dist.test.js runs against the bundles.
-            - run: npm test
-            # Every test again with "wasm" as the CPU backend (tests/on-wasm.js), which must give
-            # the "js" results bit for bit.
+            # What the runner has after the steps above, as the tests will find it: each dependency
+            # with its version (the WebGPU adapter's name), and what each test category would skip,
+            # for the log. Only a report: GRADWEAVER_STRICT fails the tests for what is missing.
+            - run: npm run dependency -- --check
+            # Every category of tests/ (tests/categories.js), after a build, since tests/package/,
+            # tests/website/ and tests/browser/ test the bundles and the built website.
+            - run: npm run test:all
+            # Every category again with "wasm" as the CPU backend (tests/helpers/on-wasm.js), which must
+            # give the "js" results bit for bit; but those where the CPU backend changes nothing
+            # (tests/browser/, tests/package/, most of tests/website/), which the runner leaves out.
             - run: npm run test:wasm
-            # dist/ is committed, and must be what the sources build to: "npm test" has just rebuilt
+            # dist/ is committed, and must be what the sources build to: "npm run test:all" has just rebuilt
             # it, and the build is the same on every platform (src/build/ reads the sources with
             # LF line ends), so any difference, in a bundle, a map or the built website
             # (dist/website/), fails the run. So must the website's copy of the ES module

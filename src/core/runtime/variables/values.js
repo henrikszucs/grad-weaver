@@ -16,6 +16,14 @@ export function initialValues(variable) {
     } else if (variable.initialValue !== null) {
         values = variable.initialValue;
     } else {
+        const { array, packed } = getDType(variable.masterDType);
+        if (!packed) {
+            // Zeros are zeros in every native dtype: its own array, with no float64 copy to
+            // convert (three times a large variable's memory, for values that a loaded model
+            // replaces at once).
+            return new array(size);
+        }
+        // A packed dtype says what 0 becomes (a codebook may not hold it).
         values = new Float64Array(size);
     }
     if (values.length !== size) {

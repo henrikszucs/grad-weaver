@@ -5,13 +5,14 @@
 // for since the last one (reads.js). A draw cannot read the texture it writes, so the device
 // makes no assignment in place (`inPlace`). The context is the device's own, or the application's
 // (the `device` option), whose state it sets before its work (state.js) and which it leaves open.
+// Its textures are kept by allocations.js.
 
 import { getDType } from "../../../core/dtype/index.js";
-import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
 import { closeContext, onContextLost } from "../context.js";
 import { computeDTypeOf, fromTexels, layoutOf, toTexels } from "../dtypes.js";
 import { holdsIndicesFor } from "../indices.js";
+import { Allocations } from "./allocations.js";
 import { BufferCopies } from "./buffer-copies.js";
 import { Copies } from "./copies.js";
 import { Draws } from "./draws.js";
@@ -20,32 +21,28 @@ import { Programs } from "./programs.js";
 import { Reads } from "./reads.js";
 import { shareScratch } from "./scratch.js";
 import { ContextState } from "./state.js";
-import { allocateTexture, bytesPerValue, texelData, uploadTexels } from "./textures.js";
+import { bytesPerValue, texelData, uploadTexels } from "./textures.js";
 
 export class WebGlDevice {
     // Buffers are textures, not ArrayBuffers: the executable moves values in and out.
     hostMemory = false;
     inPlace = false;
-    // The dtypes the device calculates in itself (dtypes.js): it holds others widened, and the
-    // rest run on the host.
+    // The dtypes the device calculates in itself (dtypes.js): others it holds widened, or not.
     dtypes;
     features;
     // The GPU's name, as its renderer gives it (gw.backend.listResources()).
     name;
-    // Images into tensors and tensors into textures and the canvas (pixels.js); on WebGL 2,
-    // tensors from and to the application's buffers (buffer-copies.js), else null.
+    // Images into tensors and tensors into textures and the canvas (pixels.js).
     pixels;
+    // On WebGL 2, tensors from and to the application's buffers (buffer-copies.js), else null.
     bufferCopies;
-    // What shaders are written for: { version, texels, maxTextureSize, maxDrawBuffers }, `texels`
-    // what a texel holds (textures.js).
+    // What shaders are written for: { version, texels (textures.js), maxTextureSize, maxDrawBuffers }.
     target;
     #resource;
     #context;
     #gl;
-    // buffer -> the bytes it takes, for gw.memory() and allocatedBytes()
-    #buffers = new Map();
-    // Bytes allocated since the last submit, which an error there says could not be.
-    #allocated = 0;
+    // The textures allocated, with their bytes (allocations.js).
+    #buffers;
     #destroyed = false;
     #lost = null;
     #programs;
@@ -53,28 +50,37 @@ export class WebGlDevice {
     #reads;
     #state;
     #copies;
-    // Stops listening for the context's loss.
     #unlisten;
 
     // `drawBuffers`: the most outputs a draw writes, at most what the context can; `texels`: what
-    // a texel holds, "words" on WebGL 2, "floats" or "bytes" on WebGL 1 (textures.js).
-    constructor(resource, context, { drawBuffers = Infinity, texels = context.version === 2 ? "words" : "floats" } = {}) {
+    // a texel holds (textures.js); `programLimit`: the most programs kept (programs.js; for tests).
+    constructor(resource, context, { drawBuffers = Infinity, texels = context.version === 2 ? "words" : "floats", programLimit } = {}) {
         this.#resource = resource;
         this.#context = context;
-        const gl = context.gl;
+        const { gl, version, limits, extensions } = context;
         this.#gl = gl;
-        const { version, limits, extensions } = context;
         this.dtypes = Object.freeze(version === 2 ? ["float32", "int32", "uint32", "bool"] : ["float32"]);
         this.features = new Set(Object.keys(extensions));
         this.name = context.renderer;
         this.target = Object.freeze({ version, texels, "maxTextureSize": limits.maxTextureSize, "maxDrawBuffers": Math.min(limits.maxDrawBuffers, drawBuffers) });
-        this.#programs = new Programs(gl, version, extensions.KHR_parallel_shader_compile ?? null);
+        this.#programs = new Programs(gl, version, extensions.KHR_parallel_shader_compile ?? null, programLimit);
         this.#reads = new Reads(gl, version, texels);
         this.#draws = new Draws(gl, version, extensions.WEBGL_draw_buffers ?? null);
         this.#state = new ContextState(gl, version, extensions, !context.own);
-        this.#copies = new Copies(this.target, (source, inputs, label) => this.program(source, inputs, label), (...draw) => this.draw(...draw));
-        this.pixels = new Pixels(gl, this.target, context.canvas ?? null, { "program": (...made) => this.program(...made), "draw": (...draw) => this.draw(...draw), "uploads": () => this.#state.uploads(), "requireAlive": () => this.#requireAlive() });
-        this.bufferCopies = version === 2 ? new BufferCopies(gl, this.#state, () => this.#requireAlive()) : null;
+        const detach = (texture) => this.#draws.release(texture);
+        this.#buffers = new Allocations(gl, this.target, resource, detach);
+        // What the copies, the pixels and the buffer copies do through the device.
+        const work = {
+            "program": (source, inputs, label) => this.program(source, inputs, label),
+            "draw": (handle, inputs, outputs, options) => this.draw(handle, inputs, outputs, options),
+            "uploads": () => this.#state.uploads(),
+            "draws": (units) => this.#state.draws(units),
+            detach,
+            "requireAlive": () => this.#requireAlive()
+        };
+        this.#copies = new Copies(this.target, work);
+        this.pixels = new Pixels(gl, this.target, context.canvas ?? null, work);
+        this.bufferCopies = version === 2 ? new BufferCopies(gl, work) : null;
         this.#unlisten = onContextLost(context, () => (this.#lost = "the WebGL context was lost"));
     }
 
@@ -95,9 +101,8 @@ export class WebGlDevice {
         return found !== null && !found.indices;
     }
 
-    // True if the device holds every value of an instruction of a program for it: those of the
-    // dtypes it stores, and on "webgl" int32 values where the result is exact from them as it
-    // holds them (indices.js).
+    // True if the device holds every value of an instruction of a program for it: of the dtypes
+    // it stores, and on "webgl" int32 where the result is exact from them as held (indices.js).
     holdsFor(instruction, program) {
         return this.target.version === 1 && holdsIndicesFor(instruction, program, (dtype) => this.canStore(dtype));
     }
@@ -112,18 +117,10 @@ export class WebGlDevice {
         return count * bytesPerValue(this.target.texels);
     }
 
-    // A texture of byteLength / byteLength(dtype, 1) values, or of a kernel's scratch memory in
-    // `layout` (allocateTexture() in textures.js).
+    // A texture of byteLength / byteLength(dtype, 1) values, or of scratch memory in `layout`.
     allocate(byteLength, layout = {}) {
         this.#requireAlive();
-        const made = allocateTexture(this.#gl, this.target, byteLength, layout);
-        if (made === null) {
-            throw new OutOfMemoryError(this.#resource, byteLength);
-        }
-        this.#buffers.set(made.buffer, made.bytes);
-        this.#allocated += made.bytes;
-        trackBytes(this.#resource, made.bytes);
-        return made.buffer;
+        return this.#buffers.allocate(byteLength, layout);
     }
 
     // The scratch memory of a plan's kernels, shared among them (scratch.js): `requests`
@@ -134,20 +131,14 @@ export class WebGlDevice {
 
     // The bytes a buffer of this device takes, as allocate() made it (a tensor's, for a cache).
     allocatedBytes(buffer) {
-        return this.#buffers.get(buffer) ?? 0;
+        return this.#buffers.bytesOf(buffer);
     }
 
     free(buffer) {
-        const bytes = this.#buffers.get(buffer);
-        if (bytes !== undefined) {
-            this.#buffers.delete(buffer);
-            untrackBytes(this.#resource, bytes);
-            this.#gl.deleteTexture(buffer.texture);
-        }
+        this.#buffers.free(buffer);
     }
 
-    // Writes host values of a dtype (its typed array) into a buffer, before the draws made after
-    // this.
+    // Writes host values of a dtype (its typed array) into a buffer, before the draws made later.
     write(buffer, values, dtype) {
         this.#requireAlive();
         if (values.length > 0) {
@@ -177,9 +168,8 @@ export class WebGlDevice {
         this.#copies.copy(source, target, Math.ceil(byteLength / bytes), sourceOffset / bytes, targetOffset / bytes);
     }
 
-    // The program of a fragment shader that reads `inputs` textures, compiled once per device, in
-    // the background where the context can: usable once compiled() has resolved. `label` says
-    // what it draws, for an error (programs.js).
+    // The program of a fragment shader that reads `inputs` textures (programs.js): a handle,
+    // usable once compiled() has resolved. `label` says what it draws, for an error.
     program(source, inputs, label) {
         this.#requireAlive();
         return this.#programs.get(source, inputs, label);
@@ -217,8 +207,7 @@ export class WebGlDevice {
         const gl = this.#gl;
         gl.flush();
         const status = gl.getError();
-        const allocated = this.#allocated;
-        this.#allocated = 0;
+        const allocated = this.#buffers.takeAllocated();
         if (status !== gl.NO_ERROR) {
             const failure = status === gl.OUT_OF_MEMORY
                 ? new OutOfMemoryError(this.#resource, allocated)
@@ -235,11 +224,10 @@ export class WebGlDevice {
         }
         this.#destroyed = true;
         this.#unlisten();
-        [...this.#buffers.keys()].forEach((buffer) => this.free(buffer));
+        this.#buffers.freeAll();
         this.#reads.clear(this.#lostError());
         this.#programs.clear();
         this.#draws.clear();
-        this.#copies.clear();
         this.bufferCopies?.clear();
         this.#state.clear();
         if (this.#context.own) {
@@ -253,7 +241,6 @@ export class WebGlDevice {
         }
     }
 
-    // The error of a device that was removed, or whose context was lost.
     #lostError() {
         return new ResourceLostError(this.#resource, this.#destroyed ? "it was removed" : (this.#lost ?? "the WebGL context was lost"));
     }

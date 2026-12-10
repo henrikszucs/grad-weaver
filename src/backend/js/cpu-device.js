@@ -39,9 +39,6 @@ export class CpuDevice {
         return this.pool?.asynchronous ?? false;
     }
 
-    // Kernels run at once on the CPU, so there is nothing to send.
-    async submit() {}
-
     // The error of a device that was removed.
     removed() {
         return new ResourceLostError(this.#resource, "it was removed");

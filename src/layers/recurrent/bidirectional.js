@@ -36,8 +36,9 @@ export class Bidirectional extends Layer {
      * @param options the layer options, and
      * - layer:         the recurrent layer that reads forwards
      * - backwardLayer: the one that reads backwards (goBackwards: true), with the same
-     *                  returnSequences, returnState and mask. Default: a copy of `layer` that
-     *                  reads backwards.
+     *                  returnSequences, returnState and mask, and with a mergeMode of "sum",
+     *                  "mul" or "ave" the same units. Default: a copy of `layer` that reads
+     *                  backwards.
      * - mergeMode:     how the two outputs are joined: "concat" (on the last axis), "sum", "mul",
      *                  "ave", or null for both as outputs of their own. Default "concat".
      */
@@ -62,6 +63,11 @@ export class Bidirectional extends Layer {
         }
         if (!MERGE_MODES.includes(mergeMode)) {
             throw new TypeError(`Layer "${this.name}": "mergeMode" must be "concat", "sum", "mul", "ave" or null.`);
+        }
+        // Outputs joined element by element need one size: other sizes would not add, or an
+        // output of one unit would broadcast over the other's.
+        if (["sum", "mul", "ave"].includes(mergeMode) && backward.units !== forward.units) {
+            throw new TypeError(`Layer "${this.name}": with "mergeMode" "${mergeMode}" its two layers need the same "units", but they have ${forward.units} and ${backward.units}.`);
         }
         this.forwardLayer = forward;
         this.backwardLayer = backward;

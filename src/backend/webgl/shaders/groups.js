@@ -5,8 +5,9 @@
 // own texture first ("scratch"), a pixel per group, then draws the result from it. float32 only;
 // it calculates in its own order, within the precision promised on a GPU of the decomposition.
 
-import { normalizeAxes, normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
-import { keptSteps, stridesOf } from "../../../ops/reference/util.js";
+import { normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
+import { keptSteps } from "../../../ops/reference/util.js";
+import { reductionAxes } from "../../gpu/geometry.js";
 import { Glsl, inputsOf, offset } from "../glsl/index.js";
 
 /**
@@ -15,17 +16,12 @@ import { Glsl, inputsOf, offset } from "../glsl/index.js";
  * e from there; groupOf(i), the group of element i.
  */
 export function groupLayout(glsl, shape, axes) {
-    const reduced = new Set(normalizeAxes(axes, shape.length));
-    const strides = stridesOf(shape);
-    const keptAxes = shape.map((_, axis) => axis).filter((axis) => !reduced.has(axis));
-    const reducedAxes = [...reduced];
-    const keptShape = keptAxes.map((axis) => shape[axis]);
-    const reducedShape = reducedAxes.map((axis) => shape[axis]);
+    const { reduced, keptShape, keptStrides, reducedShape, reducedStrides } = reductionAxes(shape, axes);
     return {
         "groups": sizeOf(keptShape),
         "size": sizeOf(reducedShape),
-        "base": (group) => offset(glsl, group, keptShape, keptAxes.map((axis) => strides[axis])),
-        "element": (element) => offset(glsl, element, reducedShape, reducedAxes.map((axis) => strides[axis])),
+        "base": (group) => offset(glsl, group, keptShape, keptStrides),
+        "element": (element) => offset(glsl, element, reducedShape, reducedStrides),
         "groupOf": (index) => offset(glsl, index, shape, keptSteps(shape, reduced))
     };
 }

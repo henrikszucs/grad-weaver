@@ -7,6 +7,7 @@ import { formatShape } from "../core/graph/shape.js";
 import { Ones, Zeros } from "../initializers/index.js";
 import { Layer } from "./layer.js";
 import { featureAxis, normalizable, parameterOf } from "./normalization.js";
+import { requireBoolean, requireCount, requireInteger, requirePositive } from "./options.js";
 
 /**
  * Splits the channels (an axis, by default the last) into `groups` and normalizes each group of
@@ -32,20 +33,11 @@ export class GroupNormalization extends Layer {
     constructor(options = {}) {
         super(options);
         const { groups = 32, axis = -1, epsilon = 1e-3, center = true, scale = true } = options;
-        if (!Number.isInteger(groups) || groups < 1) {
-            throw new TypeError(`Layer "${this.name}": "groups" must be a positive integer.`);
-        }
-        if (!Number.isInteger(axis)) {
-            throw new TypeError(`Layer "${this.name}": "axis" must be an integer.`);
-        }
-        if (typeof epsilon !== "number" || !(epsilon > 0) || !Number.isFinite(epsilon)) {
-            throw new TypeError(`Layer "${this.name}": "epsilon" must be a positive number.`);
-        }
-        this.groups = groups;
-        this.axis = axis;
-        this.epsilon = epsilon;
-        this.center = Boolean(center);
-        this.scale = Boolean(scale);
+        this.groups = requireCount(this, "groups", groups);
+        this.axis = requireInteger(this, "axis", axis);
+        this.epsilon = requirePositive(this, "epsilon", epsilon);
+        this.center = requireBoolean(this, "center", center);
+        this.scale = requireBoolean(this, "scale", scale);
     }
 
     // The axis of the channels in an input of `rank` dimensions, and their number, which the

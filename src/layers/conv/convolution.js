@@ -10,6 +10,7 @@ import { resolve as resolveActivation } from "../../activations/index.js";
 import { Zeros } from "../../initializers/index.js";
 import { requireSpatial, sizesOf } from "../image.js";
 import { Layer, requireInitializer } from "../layer.js";
+import { requireBoolean } from "../options.js";
 
 // "a", "b" or "c".
 const choices = (names) => names.map((name) => `"${name}"`).join(", ").replace(/, ([^,]*)$/, " or $1");
@@ -48,7 +49,7 @@ export class Convolution extends Layer {
         this.dilationRate = sizesOf(dilationRate, "dilationRate", this.name, rank);
         this.activation = resolveActivation(activation);
         this.biasInitializer = requireInitializer(this, "biasInitializer", biasInitializer);
-        this.useBias = Boolean(useBias);
+        this.useBias = requireBoolean(this, "useBias", useBias);
     }
 
     // The channels of an input, after checking that it has this layer's spatial axes.
@@ -92,12 +93,4 @@ export class Convolution extends Layer {
         const activated = this.activation(this.bias ? ops.add(output, ops.read(this.bias)) : output, ops);
         return this.constructor.rank === 1 ? ops.reshape(activated, [activated.shape[0], ...activated.shape.slice(2)]) : activated;
     }
-}
-
-// Checks a number of filters (or of channels a layer makes from each): a whole number from 1 up.
-export function requireCount(layer, name, value) {
-    if (!Number.isInteger(value) || value < 1) {
-        throw new TypeError(`Layer "${layer.name}": "${name}" must be a positive integer.`);
-    }
-    return value;
 }

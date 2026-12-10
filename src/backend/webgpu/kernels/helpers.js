@@ -14,7 +14,7 @@ import { batchOf, batchOfNode, generalPasses, nodeAt } from "./batch-sizes.js";
  * variable's buffer differs from one pass of a dataset to the next). Returns
  * bind(buffers) -> the bind group.
  */
-export function bindingOf(device, pipeline) {
+function bindingOf(device, pipeline) {
     let bound = [];
     let group = null;
     return (buffers) => {

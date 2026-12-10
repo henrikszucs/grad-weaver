@@ -36,8 +36,9 @@
 <p>
     Some dtypes move work to the CPU, whatever the op. GPUs lack float64, so float64 math runs
     on the CPU, and so do long sums of integer dtypes of unusual widths, such as int4, to stay
-    exact. <code>"webgl"</code> calculates only in float32, so int32 and uint32 values and long
-    sums of integers stay on the CPU there. <code>model.diagnostics()</code> tells you what
+    exact. <code>"webgl"</code> calculates only in float32: it holds int32 values as indices
+    (what <code>gather</code> reads and <code>argMax</code> gives), and other int32 work,
+    uint32 values and long sums of integers stay on the CPU there. <code>model.diagnostics()</code> tells you what
     runs on the CPU, and <code>model.plan()</code> how each op runs.
 </p>
 

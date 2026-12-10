@@ -5,6 +5,7 @@
 import { isBatch } from "../core/graph/batch.js";
 import { formatShape, sizeOf } from "../core/graph/shape.js";
 import { Layer } from "./layer.js";
+import { requireCount } from "./options.js";
 
 // The input's batch dimension, which these layers keep first.
 function batchOf(layer, x) {
@@ -102,11 +103,7 @@ export class RepeatVector extends Layer {
      */
     constructor(options = {}) {
         super(options);
-        const { n } = options;
-        if (!Number.isInteger(n) || n < 1) {
-            throw new TypeError(`Layer "${this.name}": "n" must be a positive integer.`);
-        }
-        this.n = n;
+        this.n = requireCount(this, "n", options.n);
     }
 
     call([x], ops) {

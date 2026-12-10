@@ -4,13 +4,14 @@
 // three axes: strides and dilations [depth, down, across], pads [front, back, top, bottom, left,
 // right]. Tap (d, i, j) reads the volume at (od * depth + d * dilationDepth - front, ...).
 //
-// Each is made of the 2-D op of the same kind (decision 3 of docs/plans/2026-12-07-ops-and-
-// layers.md): for each depth tap of the kernel, in order, the depths it reads become images in the
-// batch (a reshape), the 2-D op computes them with the tap's slice of the kernel, and its results
-// go back to their depths (conv3d-taps.js). The taps' results are added in order, each rounded to
-// the dtype before the next is added: that is what these ops compute. A tap skips the depths
-// outside the volume, as conv2d skips the rows outside an image. As with conv2d, the gradients
-// of each are the other two, so the backward pass keeps no copies of the depths.
+// Each is made of the 2-D op of the same kind (decision 3 of
+// docs/plans/done/2026-12-07-ops-and-layers.md): for each depth tap of the kernel, in order, the
+// depths it reads become images in the batch (a reshape), the 2-D op computes them with the
+// tap's slice of the kernel, and its results go back to their depths (conv3d-taps.js). The taps'
+// results are added in order, each rounded to the dtype before the next is added: that is what
+// these ops compute. A tap skips the depths outside the volume, as conv2d skips the rows outside
+// an image. As with conv2d, the gradients of each are the other two, so the backward pass keeps
+// no copies of the depths.
 
 import { formatShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";

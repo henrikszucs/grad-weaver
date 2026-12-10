@@ -6,7 +6,7 @@
 // they are stored separately.
 
 import { getOp, hasOp } from "../../ops/registry.js";
-import { codebooksOf, defineCodebooks } from "./codebooks.js";
+import { codebooksOf, defineGraphDTypes } from "./codebooks.js";
 import { decodeAttribute, encodeAttribute } from "./encoding.js";
 import { Graph } from "./graph.js";
 
@@ -22,6 +22,9 @@ const READABLE_FORMATS = [3, 4, 5];
 
 // Anything below U+0020, and U+007F.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
+// True for an input as a node stores it: [node index, output index].
+const isReference = (input) => Array.isArray(input) && input.length === 2 && input.every((part) => Number.isInteger(part));
 
 /**
  * The graph as plain data:
@@ -68,14 +71,13 @@ export function pruneGraphData(data, roots) {
         if (node === undefined || node === null) {
             throw new RangeError(`Node ${String(index)} does not exist.`);
         }
-        if (!Array.isArray(node.inputs)) {
-            throw new TypeError(`Node ${index}: its inputs must be stored as an array.`);
+        if (!Array.isArray(node.inputs) || !node.inputs.every(isReference)) {
+            throw new TypeError(`Node ${index}: its inputs must be stored as an array of pairs, [node, output], of whole numbers.`);
         }
         needed.add(index);
-        for (const input of node.inputs) {
-            const source = Array.isArray(input) ? input[0] : undefined;
-            if (!Number.isInteger(source) || source < 0 || source >= index) {
-                throw new RangeError(`Node ${index} refers to node ${String(source)}, which does not exist before it.`);
+        for (const [source] of node.inputs) {
+            if (source < 0 || source >= index) {
+                throw new RangeError(`Node ${index} refers to node ${source}, which does not exist before it.`);
             }
             pending.push(source);
         }
@@ -96,7 +98,7 @@ export function deserializeGraph(data) {
     if (data === null || typeof data !== "object" || !READABLE_FORMATS.includes(data.format)) {
         throw new Error(`Unknown graph format ${String(data?.format)}; this version reads formats ${READABLE_FORMATS.slice(0, -1).join(", ")} and ${READABLE_FORMATS.at(-1)}.`);
     }
-    defineCodebooks(data.dtypes ?? []);
+    defineGraphDTypes(data);
     if (!Array.isArray(data.nodes) || !Array.isArray(data.variables)) {
         throw new TypeError("A graph must be stored with an array of nodes and an array of variables.");
     }
@@ -111,8 +113,8 @@ export function deserializeGraph(data) {
         // Data from a file or a peer: what is not a node is damage, said so, not a TypeError of
         // the code below.
         const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-        if (!isObject(node) || !Array.isArray(node.inputs) || !node.inputs.every(Array.isArray) || !isObject(node.attrs)) {
-            throw new TypeError(`Node ${index} ("${String(node?.op)}") is damaged: a node is stored as an object, with its inputs as an array of pairs and its attributes as an object.`);
+        if (!isObject(node) || !Array.isArray(node.inputs) || !node.inputs.every(isReference) || !isObject(node.attrs)) {
+            throw new TypeError(`Node ${index} ("${String(node?.op)}") is damaged: a node is stored as an object, with its inputs as an array of pairs of whole numbers and its attributes as an object.`);
         }
         // Older versions of an op stay registered, so that graphs saved with them still load.
         if (!Number.isInteger(node.version)) {

@@ -10,7 +10,8 @@
 
 import { HeNormal } from "../../initializers/index.js";
 import { requireInitializer } from "../layer.js";
-import { Convolution, requireCount } from "./convolution.js";
+import { requireCount } from "../options.js";
+import { Convolution } from "./convolution.js";
 
 // The depthwise part both kinds share: its option, its kernel, and its conv2d.
 class Depthwise extends Convolution {

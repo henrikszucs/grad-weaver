@@ -74,7 +74,7 @@ function tapTerms(rows, C, n) {
  * with the epilogue null, "bias" or "relu" (conv2dBias), of conv2d or (`transpose`) of
  * conv2dTranspose.
  */
-export function convFunction(R, C, n, epilogue, transpose) {
+function convFunction(R, C, n, epilogue, transpose) {
     const pixels = range(R);
     // Where all R pixels see the tap, they share its weights; otherwise each that does sums it alone.
     const partial = R === 1 ? "" : `(else

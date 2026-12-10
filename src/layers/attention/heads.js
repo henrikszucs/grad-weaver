@@ -8,6 +8,7 @@
 
 import { GlorotUniform, Zeros } from "../../initializers/index.js";
 import { Layer, RANDOM_STREAM, requireInitializer } from "../layer.js";
+import { requireBoolean } from "../options.js";
 import { attentionOptions, sequenceInputs, sequenceShapes } from "./inputs.js";
 
 /**
@@ -46,7 +47,7 @@ export class AttentionHeads extends Layer {
         super(options);
         const { useBias = true, kernelInitializer = new GlorotUniform(), biasInitializer = new Zeros() } = options;
         attentionOptions(this, options);
-        this.useBias = Boolean(useBias);
+        this.useBias = requireBoolean(this, "useBias", useBias);
         this.kernelInitializer = requireInitializer(this, "kernelInitializer", kernelInitializer, "GlorotUniform");
         this.biasInitializer = requireInitializer(this, "biasInitializer", biasInitializer, "Zeros");
     }

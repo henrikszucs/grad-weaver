@@ -12,7 +12,7 @@
 // four textures.
 
 import { Glsl } from "../glsl/index.js";
-import { geometryOf } from "./conv.js";
+import { convolutionGeometry } from "../../gpu/geometry.js";
 import { conv2dPackedPasses, conv2dTransposePackedPasses, packedPays } from "./packed.js";
 import { productSum } from "./products.js";
 
@@ -111,7 +111,7 @@ export function conv2dBlockedPasses(node, target) {
     const [kernelHeight, kernelWidth, , outChannels] = kernel.shape;
     const groups = Math.ceil(channels / 4);
     const image = batch * height * width * groups;
-    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
     const { passes, scratch } = conv2dPackedPasses(node, target);
     return blockPasses(node, target, {
         "texels": scratch,
@@ -147,7 +147,7 @@ export function conv2dTransposeBlockedPasses(node, target) {
     const [, height, width] = node.output.shape;
     const groups = Math.ceil(outChannels / 4);
     const image = batch * inHeight * inWidth * groups;
-    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
     const { passes, scratch } = conv2dTransposePackedPasses(node, target);
     return blockPasses(node, target, {
         "texels": scratch,

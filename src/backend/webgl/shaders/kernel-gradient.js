@@ -10,7 +10,7 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { Glsl, inputsOf } from "../glsl/index.js";
-import { geometryOf } from "./conv.js";
+import { convolutionGeometry } from "../../gpu/geometry.js";
 import { pass, scratchInput } from "./groups.js";
 import { productSum } from "./products.js";
 
@@ -26,7 +26,7 @@ function parts(glsl, node) {
     const [, height, width, inChannels] = x.shape;
     const [, outHeight, outWidth, outChannels] = gradient.shape;
     const [, kernelWidth, groupChannels] = node.output.shape;
-    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, node.attrs.size);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, node.attrs.size);
     const groupOutputs = outChannels / node.attrs.groups;
     const index = glsl.index;
     return {

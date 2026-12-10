@@ -55,8 +55,12 @@ async function* autoBackends() {
 }
 
 // Creates the device of a resource of `backend`, under `id` or one made from the backend's name,
-// taken before the device exists, so that two calls made at the same time cannot both get it.
+// taken before the device exists, so that two calls made at the same time cannot both get it:
+// the second of them finds the id taken here.
 async function createResource(backend, id, device, options) {
+    if (id !== undefined && resources.has(id)) {
+        throw new Error(`Resource "${id}" already exists.`);
+    }
     let resolved = id;
     while (resolved === undefined || resources.has(resolved)) {
         generated++;
@@ -101,6 +105,7 @@ export async function addResource(options = {}) {
     if (id !== undefined && (typeof id !== "string" || id === "")) {
         throw new TypeError("A resource id must be a non-empty string.");
     }
+    // Before any backend is asked, which may load a runtime (and again where the id is taken).
     if (id !== undefined && resources.has(id)) {
         throw new Error(`Resource "${id}" already exists.`);
     }
@@ -171,7 +176,7 @@ export async function defaultResource() {
 
 /**
  * Not public: makes another CPU backend the default one, that of the resource a model gets when
- * it names none. The tests use it to run every test on "wasm" (tests/on-wasm.js).
+ * it names none. The tests use it to run every test on "wasm" (tests/helpers/on-wasm.js).
  */
 export function setDefaultBackend(name) {
     if (!BACKENDS.has(name)) {

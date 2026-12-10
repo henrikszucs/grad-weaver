@@ -3,8 +3,8 @@
 // and keep for a long sequence. Its parts are AttentionHeads' (heads.js), which repeats the key and
 // value heads for the attention op.
 
+import { requireCount } from "../options.js";
 import { AttentionHeads } from "./heads.js";
-import { positiveInteger } from "./inputs.js";
 
 /**
  * Grouped-query attention, as Keras's GroupQueryAttention. Connected as MultiHeadAttention is: a
@@ -31,12 +31,12 @@ export class GroupQueryAttention extends AttentionHeads {
     constructor(options = {}) {
         super(options);
         const { headDim, queryHeads, keyValueHeads } = options;
-        this.heads = positiveInteger(this, "queryHeads", queryHeads);
-        this.keyValueHeads = positiveInteger(this, "keyValueHeads", keyValueHeads);
+        this.heads = requireCount(this, "queryHeads", queryHeads);
+        this.keyValueHeads = requireCount(this, "keyValueHeads", keyValueHeads);
         if (this.heads % this.keyValueHeads !== 0) {
             throw new RangeError(`Layer "${this.name}": "keyValueHeads" must divide "queryHeads", so that each key and value head serves as many query heads, but they are ${this.keyValueHeads} and ${this.heads}.`);
         }
-        this.keyDim = positiveInteger(this, "headDim", headDim);
+        this.keyDim = requireCount(this, "headDim", headDim);
         this.valueDim = this.keyDim;
         this.outputDim = null;
     }

@@ -9,7 +9,7 @@
 // in PRECACHE, which every visitor downloads: they are saved when a demo first fetches them,
 // demos/ to be read from the saved copy first, lib/ from the network first, as the site's own.
 //
-// Every file the site needs offline is in PRECACHE; tests/website.test.js checks that each one
+// Every file the site needs offline is in PRECACHE; tests/website/website.test.js checks that each one
 // exists and that none of pages/, js/, css/ and icons/ is missing. Keep the list plain strings in
 // double quotes: the test reads it.
 

@@ -6,6 +6,7 @@ import { isBatch } from "../core/graph/batch.js";
 import { formatShape, sizeOf } from "../core/graph/shape.js";
 import { HeNormal, Zeros } from "../initializers/index.js";
 import { Layer, requireInitializer } from "./layer.js";
+import { requireBoolean, requireCount } from "./options.js";
 
 // A model input. Passes its value through unchanged.
 export class Input extends Layer {
@@ -61,17 +62,14 @@ export class Dense extends Layer {
     constructor(options = {}) {
         super(options);
         const { units, activation, kernelInitializer = new HeNormal(), biasInitializer = new Zeros(), useBias = true } = options;
-        if (!Number.isInteger(units) || units < 1) {
-            throw new TypeError(`Layer "${this.name}": "units" must be a positive integer.`);
-        }
+        this.units = requireCount(this, "units", units);
         requireInitializer(this, "kernelInitializer", kernelInitializer);
         requireInitializer(this, "biasInitializer", biasInitializer);
-        this.units = units;
         // Resolved here, so that an unknown name fails where the layer is created.
         this.activation = resolveActivation(activation);
         this.kernelInitializer = kernelInitializer;
         this.biasInitializer = biasInitializer;
-        this.useBias = Boolean(useBias);
+        this.useBias = requireBoolean(this, "useBias", useBias);
     }
 
     build([inputShape]) {

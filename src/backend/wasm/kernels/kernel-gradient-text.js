@@ -19,7 +19,7 @@ const PARAMS = ["x", "g", "out", "batch", "rows", "columns", "xStep", "xRow", "x
 const get = (name) => `(local.get $${name})`;
 
 /** The function of blocks of R input channels by C output channels for `n`'s dtype. */
-export function kernelGradientFunction(R, C, n) {
+function kernelGradientFunction(R, C, n) {
     const channels = range(R);
     const stores = channels.flatMap((r) => [
         `(local.set $cp (i32.add (i32.add ${get("out")} (i32.mul (i32.add ${get("c")} (i32.const ${r})) ${get("gStep")})) (i32.mul ${get("o")} (i32.const ${n.size}))))`,

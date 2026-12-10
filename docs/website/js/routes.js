@@ -3,7 +3,7 @@
 // next links are made. A group with `open` is unfolded at first; the others are folded unless the
 // page shown is in them. A page may have subpages (`pages`), which the navigation shows in a
 // submenu under it. A page's file is pages/<book>/<slug>.html, a subpage's
-// pages/<book>/<page>/<slug>.html; sw.js lists each for offline use (tests/website.test.js checks
+// pages/<book>/<page>/<slug>.html; sw.js lists each for offline use (tests/website/website.test.js checks
 // both). A subpage's slug is never one of its page's section ids, which share its addresses
 // (#/docs/<page>/<subpage> and #/docs/<page>/<section>).
 

@@ -20,7 +20,8 @@ export const WEB_NAME = "gradweaver-js-thread";
 
 // The slots of a pool's control block, an Int32Array on shared memory: the next chunk to take;
 // the serial number of the job the threads may work on (0: none); the workers that are at work
-// on it; its chunks that have ended; whether a thread failed; the chunks the workers computed.
+// on it; its chunks that have ended (and one more for each worker that failed, see takePart());
+// whether a thread failed; the chunks the workers computed.
 export const NEXT = 0;
 export const JOB = 1;
 export const INSIDE = 2;
@@ -96,6 +97,10 @@ function takePart(control, message, thread) {
         }
     } catch (error) {
         writeFailure(control, error);
+        // FINISHED changes once more, after FAILED is set: a thread that looked at both in between
+        // (the failed chunk counted, the failure not yet written) and then waits on FINISHED alone
+        // would otherwise miss this wake-up, and wait for a chunk that no thread takes any more.
+        Atomics.add(control, FINISHED, 1);
         Atomics.notify(control, FINISHED);
     } finally {
         Atomics.sub(control, INSIDE, 1);

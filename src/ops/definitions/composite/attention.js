@@ -78,7 +78,7 @@ export function allowedPairs(ops, mask, causal, steps, positions) {
  * The scores of every head, step and position, [batch, heads, steps, positions]: query . key,
  * and MASKED where `allowed` (see allowedPairs(), or null) is false. In scoresDType().
  */
-export function maskedScores(ops, query, key, allowed) {
+function maskedScores(ops, query, key, allowed) {
     const scores = ops.matmul(ops.transpose(query, [0, 2, 1, 3]), ops.transpose(key, [0, 2, 3, 1]));
     return allowed ? ops.select(allowed, scores, ops.constant(MASKED, [], scoresDType(scores.dtype))) : scores;
 }

@@ -32,7 +32,7 @@ export function precisionOf(given) {
  * The uniform plan of `dtype` for a model's tensors (tensorsOf()): every trained weight and every
  * layer whose float outputs are in float32 gets `dtype`; checked, as checkPlan() returns a plan.
  */
-export function uniformPlan(tensors, dtype) {
+function uniformPlan(tensors, dtype) {
     const weights = [...tensors.weights.values()].filter((weight) => weight.dtype === DEFAULT).map(({ name }) => [name, dtype]);
     const layers = [...tensors.layers].filter(([, values]) => values[0].dtype === DEFAULT).map(([name]) => [name, dtype]);
     return checkPlan({ "weights": Object.fromEntries(weights), "activations": Object.fromEntries(layers) }, tensors);

@@ -10,13 +10,14 @@ import { Glsl } from "../glsl/dialect.js";
 export class Copies {
     // What shaders are written for (WebGlDevice.target).
     #target;
-    // (source, inputs, label) -> a program's handle; (handle, inputs, outputs, options) -> draws.
+    // The device's work (WebGlDevice): program(source, inputs, label) -> a program's handle;
+    // draw(handle, inputs, outputs, options).
     #program;
     #draw;
     // A key of the kind of copy and the textures' sizes -> its program's handle.
     #handles = new Map();
 
-    constructor(target, program, draw) {
+    constructor(target, { program, draw }) {
         this.#target = target;
         this.#program = program;
         this.#draw = draw;
@@ -40,10 +41,6 @@ export class Copies {
             "uniforms": { "copyStart": to, "copyEnd": to + count, "copyShift": to - from },
             "rows": [first, last - first + 1]
         });
-    }
-
-    clear() {
-        this.#handles.clear();
     }
 
     #handleOf(key, source, label) {

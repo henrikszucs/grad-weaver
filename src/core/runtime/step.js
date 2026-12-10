@@ -1,11 +1,30 @@
 // What the interpreter (interpreter.js), the compiler (compiler/program/) and the executable
 // (executable/) share about a step: the "assign" nodes that take effect, the nodes it needs,
-// its batch size, and the checks of a fed tensor and of the variable store.
+// its batch size, and the checks of its fetches, of what is fed and of the variable store.
 
 import { sameDType } from "../dtype/index.js";
 import { BATCH, isBatch } from "../graph/batch.js";
+import { SymbolicTensor } from "../graph/graph.js";
 import { formatShape } from "../graph/shape.js";
 import { PLACE, Tensor, VALUES } from "../tensor/index.js";
+
+// Throws unless every fetch of a step is a value of its graph.
+export function requireFetches(graph, fetches) {
+    for (const fetch of fetches) {
+        if (!(fetch instanceof SymbolicTensor) || fetch.graph !== graph) {
+            throw new TypeError("A fetch must be a value of the graph that is run.");
+        }
+    }
+}
+
+// Throws if something is fed under a name that is no input of the graph.
+export function requireInputs(graph, feeds) {
+    for (const name of Object.keys(feeds)) {
+        if (!graph.inputs.has(name)) {
+            throw new Error(`The graph has no input named "${name}".`);
+        }
+    }
+}
 
 // The "assign" nodes that take effect in this run. No variable may be assigned twice:
 // assignments are applied together at the end of the step, so the result would be ambiguous.
@@ -71,7 +90,7 @@ function feedError(ErrorType, message, feed) {
 }
 
 // For feedValue(): a tensor fed may be on any resource (a check that does not run).
-export const ANYWHERE = Symbol("gradweaver.step.anywhere");
+const ANYWHERE = Symbol("gradweaver.step.anywhere");
 
 /**
  * The value of an "input" node from the tensor fed to it: { data, shape, dtype, place }, `data`

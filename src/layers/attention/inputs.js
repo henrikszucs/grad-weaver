@@ -8,21 +8,15 @@ import { isBatch } from "../../core/graph/batch.js";
 import { formatShape } from "../../core/graph/shape.js";
 import { requireSeed } from "../../core/random.js";
 import { differsFrom } from "../mask.js";
-
-export function positiveInteger(layer, option, value) {
-    if (!Number.isInteger(value) || value < 1) {
-        throw new TypeError(`Layer "${layer.name}": "${option}" must be a positive integer.`);
-    }
-    return value;
-}
+import { requireBoolean } from "../options.js";
 
 /** Reads the options of every attention layer onto it: causal, mask, dropout and seed. */
 export function attentionOptions(layer, { causal = false, mask = false, dropout = 0, seed = 0 }) {
     if (typeof dropout !== "number" || !(dropout >= 0 && dropout < 1)) {
         throw new TypeError(`Layer "${layer.name}": "dropout" must be a number from 0 up to, but not including, 1.`);
     }
-    layer.causal = Boolean(causal);
-    layer.mask = Boolean(mask);
+    layer.causal = requireBoolean(layer, "causal", causal);
+    layer.mask = requireBoolean(layer, "mask", mask);
     layer.dropout = dropout;
     layer.seed = requireSeed(seed, `Layer "${layer.name}": "seed"`);
 }

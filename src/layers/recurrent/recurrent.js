@@ -10,6 +10,7 @@ import { formatShape } from "../../core/graph/shape.js";
 import { GlorotUniform, Orthogonal, Zeros } from "../../initializers/index.js";
 import { Layer, requireInitializer } from "../layer.js";
 import { differsFrom } from "../mask.js";
+import { requireBoolean, requireCount } from "../options.js";
 
 // Checks the shape of a mask, without the batch dimension: one value per step.
 function checkMask(layer, shape, steps) {
@@ -52,20 +53,17 @@ export class Recurrent extends Layer {
         super(options);
         const { units, activation = "tanh", useBias = true, kernelInitializer = new GlorotUniform(), recurrentInitializer = new Orthogonal(),
             biasInitializer = new Zeros(), returnSequences = false, returnState = false, goBackwards = false, mask = false } = options;
-        if (!Number.isInteger(units) || units < 1) {
-            throw new TypeError(`Layer "${this.name}": "units" must be a positive integer.`);
-        }
-        this.units = units;
+        this.units = requireCount(this, "units", units);
         // Resolved here, so that an unknown name fails where the layer is created.
         this.activation = resolveActivation(activation);
-        this.useBias = Boolean(useBias);
+        this.useBias = requireBoolean(this, "useBias", useBias);
         this.kernelInitializer = requireInitializer(this, "kernelInitializer", kernelInitializer, "GlorotUniform");
         this.recurrentInitializer = requireInitializer(this, "recurrentInitializer", recurrentInitializer, "Orthogonal");
         this.biasInitializer = requireInitializer(this, "biasInitializer", biasInitializer, "Zeros");
-        this.returnSequences = Boolean(returnSequences);
-        this.returnState = Boolean(returnState);
-        this.goBackwards = Boolean(goBackwards);
-        this.mask = Boolean(mask);
+        this.returnSequences = requireBoolean(this, "returnSequences", returnSequences);
+        this.returnState = requireBoolean(this, "returnState", returnState);
+        this.goBackwards = requireBoolean(this, "goBackwards", goBackwards);
+        this.mask = requireBoolean(this, "mask", mask);
         // What the layer was made with, but its name: Bidirectional makes its backward layer so.
         this.settings = { ...options };
         delete this.settings.name;

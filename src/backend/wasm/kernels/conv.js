@@ -1,7 +1,8 @@
 // "wasm" kernels of the convolutions: conv2d, conv2dBias, conv2dTranspose and conv2dKernelGradient,
 // in WebAssembly SIMD (conv-text.js, kernel-gradient-text.js), for float32 and float64 operands of
-// the result's dtype, of one group; other dtypes run on the "js" kernels, more groups on the
-// reference kernels. Their results are bit for bit those of the "js" kernels and the reference.
+// the result's dtype, of one group; other dtypes and more groups run on the "js" kernels
+// (backend/js/kernels/conv.js, conv-groups.js). Their results are bit for bit those of the "js"
+// kernels and the reference.
 //
 // Every operand is in the device's memory (core/runtime/executable/host-memory.js), so a kernel
 // passes byte addresses. conv2dTranspose copies its kernel into scratch memory with each tap's two

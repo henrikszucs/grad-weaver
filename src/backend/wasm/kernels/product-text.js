@@ -15,8 +15,6 @@
 
 import { BLOCKS, blockLocals, columnOffsets, loadB, multiplyAdd, numbers, range, store, zeroSums } from "./block-text.js";
 
-export { BLOCKS };
-
 const PARAMS = ["a", "ais", "aks", "b", "bks", "bjs", "c", "cs", "bias", "inner", "rowStart", "rowEnd", "colStart", "colEnd", "count", "aStep", "bStep", "cStep"];
 
 // The function of blocks of R rows by C columns.

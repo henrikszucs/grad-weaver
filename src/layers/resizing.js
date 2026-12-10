@@ -6,14 +6,26 @@ import { formatShape } from "../core/graph/shape.js";
 import { METHODS } from "../ops/definitions/resample-taps.js";
 import { requireImage, sizesOf } from "./image.js";
 import { Layer } from "./layer.js";
+import { requireBoolean } from "./options.js";
+
+const isSize = (size) => Number.isInteger(size) && size >= 1;
+const isScale = (scale) => typeof scale === "number" && Number.isFinite(scale) && scale > 0;
+
+// Whether an option is one value for every spatial axis or a list of one per axis, each passing
+// `fits`: of `rank` axes, or of one to three while the input is not known (the constructor).
+function perAxis(value, fits, rank = null) {
+    if (!Array.isArray(value)) {
+        return fits(value);
+    }
+    return (rank === null ? value.length >= 1 && value.length <= 3 : value.length === rank) && value.every(fits);
+}
 
 // A factor along `rank` axes, given as one number for all of them or as a list of one per axis.
 function scalesOf(value, layer, rank) {
-    const scales = typeof value === "number" ? new Array(rank).fill(value) : value;
-    if (!Array.isArray(scales) || scales.length !== rank || !scales.every((scale) => typeof scale === "number" && Number.isFinite(scale) && scale > 0)) {
+    if (!perAxis(value, isScale, rank)) {
         throw new TypeError(`Layer "${layer}": "scale" must be a number above 0, or one per spatial axis.`);
     }
-    return [...scales];
+    return Array.isArray(value) ? [...value] : new Array(rank).fill(value);
 }
 
 /**
@@ -43,16 +55,21 @@ export class Resize extends Layer {
         if ((size === null) === (scale === null)) {
             throw new TypeError(`Layer "${this.name}" takes either "size" or "scale".`);
         }
+        // What they are is checked here, where the layer is created; that there is one per axis of
+        // the input, when it is known (call()).
+        if (size !== null && !perAxis(size, isSize)) {
+            throw new TypeError(`Layer "${this.name}": "size" must be a whole number of at least 1, or one per spatial axis.`);
+        }
+        if (scale !== null) {
+            scalesOf(scale, this.name, null);
+        }
         if (!METHODS.includes(method)) {
             throw new TypeError(`Layer "${this.name}": "method" must be one of ${METHODS.map((name) => `"${name}"`).join(", ")}.`);
-        }
-        if (typeof antialias !== "boolean") {
-            throw new TypeError(`Layer "${this.name}": "antialias" must be true or false.`);
         }
         this.size = Array.isArray(size) ? [...size] : size;
         this.scale = Array.isArray(scale) ? [...scale] : scale;
         this.method = method;
-        this.antialias = antialias;
+        this.antialias = requireBoolean(this, "antialias", antialias);
     }
 
     call([x], ops) {

@@ -8,9 +8,10 @@
 
 import "../../../ops/definitions/index.js";
 import { normalizeAxes } from "../../../core/graph/shape.js";
-import { defineJob, roundingOf } from "../threads/jobs.js";
+import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
 import { compositeKernel } from "./composite.js";
+import { roundingOf } from "./dtypes.js";
 import { forEachRow, groupsOf, splitOf } from "./groups.js";
 
 // The gradient of x's elements [from, to), whose groups are [first, first + count).

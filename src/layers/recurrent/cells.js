@@ -5,6 +5,7 @@
 
 import { resolve as resolveActivation } from "../../activations/index.js";
 import { Initializer } from "../../initializers/index.js";
+import { requireBoolean } from "../options.js";
 import { Recurrent } from "./recurrent.js";
 
 // a + b, where null stands for zeros.
@@ -67,7 +68,7 @@ export class LSTM extends Recurrent {
         super(options);
         const { recurrentActivation = "sigmoid", unitForgetBias = true } = options;
         this.recurrentActivation = resolveActivation(recurrentActivation);
-        this.unitForgetBias = Boolean(unitForgetBias);
+        this.unitForgetBias = requireBoolean(this, "unitForgetBias", unitForgetBias);
     }
 
     biasStart() {
@@ -108,7 +109,7 @@ export class GRU extends Recurrent {
         super(options);
         const { recurrentActivation = "sigmoid", resetAfter = true } = options;
         this.recurrentActivation = resolveActivation(recurrentActivation);
-        this.resetAfter = Boolean(resetAfter);
+        this.resetAfter = requireBoolean(this, "resetAfter", resetAfter);
     }
 
     buildCell(features) {

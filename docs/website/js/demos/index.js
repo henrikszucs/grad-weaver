@@ -8,7 +8,7 @@
 // first, then kinds of answer, as the examples' categories are. A demo is in every group its
 // `groups` name, so one may show in several (the digits are an image task and a classification).
 // A group's slug is also the address of its section on the Demos page (#/demos/<group>), so no
-// demo's slug may be one (tests/website.test.js checks).
+// demo's slug may be one (tests/website/website.test.js checks).
 
 export const DEMO_GROUPS = [
     {

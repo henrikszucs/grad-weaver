@@ -1,6 +1,8 @@
 // Drawing on a WebGL device: a program (programs.js) drawn into output textures, a pixel per value,
 // with its input textures bound to texture units 0, 1, ... (its samplers input0, input1, ...). The
-// outputs are attached to one framebuffer, several through draw buffers.
+// outputs are attached to one framebuffer, several through draw buffers, and stay attached until
+// the next draw: a texture that is deleted meanwhile is detached first (release()), since a
+// context keeps a deleted texture's memory while a framebuffer that is not bound has it attached.
 
 export class Draws {
     #gl;
@@ -8,8 +10,8 @@ export class Draws {
     // WebGL 1's WEBGL_draw_buffers, or null.
     #drawBuffers;
     #framebuffer;
-    // The outputs attached to the framebuffer now, as draw buffers.
-    #attached = 0;
+    // The textures attached to the framebuffer now, as draw buffers (null: released since).
+    #attached = [];
 
     constructor(gl, version, drawBuffers) {
         this.#gl = gl;
@@ -38,17 +40,17 @@ export class Draws {
         outputs.forEach((buffer, k) => gl.framebufferTexture2D(gl.FRAMEBUFFER, attachments[k], gl.TEXTURE_2D, buffer.texture, 0));
         // An output of an earlier draw that stays attached could be an input of this one, and a
         // draw cannot read a texture that is attached (a feedback loop).
-        for (let k = outputs.length; k < this.#attached; k++) {
+        for (let k = outputs.length; k < this.#attached.length; k++) {
             gl.framebufferTexture2D(gl.FRAMEBUFFER, this.#attachment(k), gl.TEXTURE_2D, null, 0);
         }
-        if (outputs.length !== this.#attached) {
+        if (outputs.length !== this.#attached.length) {
             if (this.#version === 2) {
                 gl.drawBuffers(attachments);
             } else {
                 this.#drawBuffers?.drawBuffersWEBGL(attachments);
             }
-            this.#attached = outputs.length;
         }
+        this.#attached = outputs.map((buffer) => buffer.texture);
         if (rows === null) {
             gl.viewport(0, 0, outputs[0].width, outputs[0].height);
         } else {
@@ -57,8 +59,24 @@ export class Draws {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
+    // Detaches a texture that the last draw left attached, before it is deleted or given back
+    // to the application; the framebuffers bound stay the ones they were.
+    release(texture) {
+        const k = this.#attached.indexOf(texture);
+        if (k === -1) {
+            return;
+        }
+        const gl = this.#gl;
+        const bound = (this.#version === 2 ? [gl.DRAW_FRAMEBUFFER, gl.READ_FRAMEBUFFER] : [gl.FRAMEBUFFER]).map((target) => [target, gl.getParameter(target === gl.READ_FRAMEBUFFER ? gl.READ_FRAMEBUFFER_BINDING : gl.FRAMEBUFFER_BINDING)]);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, this.#attachment(k), gl.TEXTURE_2D, null, 0);
+        bound.forEach(([target, framebuffer]) => gl.bindFramebuffer(target, framebuffer));
+        this.#attached[k] = null;
+    }
+
     clear() {
         this.#gl.deleteFramebuffer(this.#framebuffer);
+        this.#attached = [];
     }
 
     // The attachment point of output k.

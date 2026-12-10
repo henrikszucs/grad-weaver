@@ -20,11 +20,6 @@ export function sizesOf(value, name, layer, rank, least = 1) {
     return [...sizes];
 }
 
-// A size given as one number for both axes, or as [height, width].
-export function pairOf(value, name, layer) {
-    return sizesOf(value, name, layer, 2);
-}
-
 // An image input: [batch, height, width, channels].
 export function requireImage(layer, shape) {
     if (shape.length !== 3) {
@@ -33,14 +28,14 @@ export function requireImage(layer, shape) {
 }
 
 // A sequence input: [batch, steps, channels].
-export function requireSequence(layer, shape) {
+function requireSequence(layer, shape) {
     if (shape.length !== 2) {
         throw new RangeError(`Layer "${layer.name}" needs sequences of shape [steps, channels] (channels last), but got ${formatShape(shape)}.`);
     }
 }
 
 // A volume input: [batch, depth, height, width, channels] (a clip of frames, a scan).
-export function requireVolume(layer, shape) {
+function requireVolume(layer, shape) {
     if (shape.length !== 4) {
         throw new RangeError(`Layer "${layer.name}" needs volumes of shape [depth, height, width, channels] (channels last), but got ${formatShape(shape)}.`);
     }

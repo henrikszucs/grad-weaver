@@ -4,10 +4,11 @@
 // device's threads share when it has several.
 
 import "../../../ops/definitions/index.js";
-import { defineJob, roundingOf } from "../threads/jobs.js";
+import { defineJob } from "../threads/jobs.js";
 import { runJob } from "../threads/run.js";
 import { attend, attendGrad, headsOf } from "./attention-heads.js";
 import { compositeKernel } from "./composite.js";
+import { roundingOf } from "./dtypes.js";
 
 // The products of a head: steps x positions scores of keyDim terms, and as many weights times
 // values of valueDim terms; the gradient has about three times as many.
@@ -17,7 +18,7 @@ const operand = ({ data, shape }) => ({ data, shape });
 defineJob("attention", {
     "units": headsOf,
     "work": workOf,
-    "run": (job, start, end) => attend(job, roundingOf(job.dtype), start, end)
+    "run": (job, start, end) => attend(job, start, end)
 });
 defineJob("attentionGrad", {
     "units": headsOf,

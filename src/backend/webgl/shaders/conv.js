@@ -7,18 +7,9 @@
 // with its bias and activation.
 
 import { sizeOf } from "../../../core/graph/shape.js";
-import { convolutionPadding } from "../../../ops/definitions/conv.js";
+import { convolutionGeometry } from "../../gpu/geometry.js";
 import { Glsl, inputsOf } from "../glsl/index.js";
 import { productSum } from "./products.js";
-
-// The strides of a convolution, the padding before the first row and column of its image, and
-// the dilations: the rows and columns from one tap to the next.
-export function geometryOf(node, height, width, kernelSize) {
-    const [down, across] = node.attrs.strides;
-    const [top, left] = convolutionPadding(height, width, kernelSize, node.attrs);
-    const [tapDown, tapAcross] = node.attrs.dilations;
-    return { down, across, top, left, tapDown, tapAcross };
-}
 
 // Each result element: its kernel rows, kernel columns, then the input channels of its group.
 export function conv2dShader(node, target) {
@@ -27,7 +18,7 @@ export function conv2dShader(node, target) {
     const [, height, width, inChannels] = x.shape;
     const [kernelHeight, kernelWidth, groupChannels, outChannels] = kernel.shape;
     const [, outHeight, outWidth] = node.output.shape;
-    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
     const groupOutputs = outChannels / node.attrs.groups;
     const index = glsl.index;
     const sum = productSum(glsl, node, "o");
@@ -67,7 +58,7 @@ export function conv2dTransposeShader(node, target) {
     const [, inHeight, inWidth, outChannels] = x.shape;
     const [kernelHeight, kernelWidth, groupChannels] = kernel.shape;
     const [, height, width, channels] = node.output.shape;
-    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, kernel.shape);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
     const groupOutputs = outChannels / node.attrs.groups;
     const index = glsl.index;
     const sum = productSum(glsl, node, null);

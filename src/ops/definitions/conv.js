@@ -33,16 +33,11 @@ export const CONVOLUTION_ATTRS = {
 };
 const SETTINGS = ["strides", "padding", "dilations", "groups", "pads"];
 
-// convolved() along the height and the width of an image [height, width] that a kernel of
-// [kernelHeight, kernelWidth] convolves with these attributes.
-export function convolutionAxes(height, width, kernel, attrs) {
-    return spatialAxes([height, width], kernel, attrs);
-}
-
-// The padding before the first row and column of the image: where the kernel starts for the
+// The padding before the first row and column of an image [height, width] that a kernel of
+// [kernelHeight, kernelWidth] convolves with these attributes: where the kernel starts for the
 // first result position. Every backend's kernels use it.
 export function convolutionPadding(height, width, kernelSize, attrs) {
-    const [down, across] = convolutionAxes(height, width, kernelSize, attrs);
+    const [down, across] = spatialAxes([height, width], kernelSize, attrs);
     return [down.before, across.before];
 }
 

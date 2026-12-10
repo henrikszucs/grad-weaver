@@ -1,0 +1,137 @@
+// The conformance cases of the products, convolutions, pooling, resampling and attention: the
+// shapes their kernels treat differently (batches, broadcast batches, an empty sum, strides,
+// padding, dilations, groups), with numbers from a seed and with edge values. Free of Node.
+
+import { BATCH } from "../../../src/core/graph/batch.js";
+
+const x = (shape, extra = {}) => ({ shape, "dtype": "x", ...extra });
+const edges = (shape) => x(shape, { "values": "edges" });
+// An input of the second swept dtype: the cases with it (`pairs`) meet every pair of dtypes,
+// which these ops promote.
+const y = (shape) => ({ shape, "dtype": "y" });
+
+// An image [batch, height, width, channels] and a kernel [height, width, in, out].
+const IMAGE = [2, 5, 6, 3];
+
+// attention's output, made from its inputs as the layer makes it, for its gradient.
+const attended = (causal) => (ops, [query, key, value, mask, gradient]) => [query, key, value, mask, ops.attention(query, key, value, mask, causal), gradient];
+// The same of attentionDropout, whose dropout is DROPOUT.
+const DROPOUT = { "rate": 0.4, "seed": 3, "stream": "conformance" };
+const dropped = (causal) => (ops, [query, key, value, mask, step, gradient]) => [
+    query, key, value, mask, step, ops.attentionDropout(query, key, value, mask, step, causal, DROPOUT.rate, DROPOUT.seed, DROPOUT.stream), gradient
+];
+// The step of a training pass, as the model feeds it.
+const step = (value) => ({ "shape": [], "dtype": "uint32", "values": [value] });
+// A mask of each position of 2 samples, which hides from the second all of them.
+const seesNothing = (positions) => ({ "shape": [2, 1, 1, positions], "dtype": "bool", "values": Array.from({ "length": 2 * positions }, (_, index) => (index < positions && index % 3 !== 1 ? 1 : 0)) });
+
+export const PRODUCT_CASES = [
+    ["matmul", [
+        { "name": "plain", "inputs": [x([3, 4]), x([4, 2])] },
+        { "name": "two dtypes", "pairs": true, "inputs": [x([3, 4]), y([4, 2])] },
+        { "name": "edges", "inputs": [edges([5, 27]), edges([27, 3])] },
+        { "name": "batched", "inputs": [x([2, 3, 4]), x([2, 4, 5])] },
+        { "name": "batches by a matrix", "inputs": [x([2, 3, 4]), x([4, 5])] },
+        { "name": "batch", "inputs": [x([BATCH, 4], { "feed": [3, 4] }), x([4, 3])] },
+        { "name": "empty sum", "inputs": [x([3, 0]), x([0, 2])] },
+        { "name": "long sum", "inputs": [x([2, 600]), x([600, 3])] }
+    ]],
+    ["matmulTransposed", [
+        { "name": "both", "inputs": [x([4, 3]), x([2, 4])], "attrs": { "axesA": [1, 0], "axesB": [1, 0] } },
+        { "name": "heads", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4])], "attrs": { "axesA": [0, 2, 1, 3], "axesB": [0, 2, 3, 1] } }
+    ]],
+    ["dense", [
+        { "name": "linear", "inputs": [x([3, 4]), x([4, 5]), x([5])], "attrs": {} },
+        { "name": "two dtypes", "pairs": true, "inputs": [x([3, 4]), y([4, 5]), y([5])], "attrs": {} },
+        { "name": "relu, edges", "inputs": [edges([3, 27]), edges([27, 4]), edges([4])], "attrs": { "activation": "relu" } }
+    ]],
+    ["conv2d", [
+        { "name": "valid", "inputs": [x(IMAGE), x([3, 3, 3, 4])] },
+        { "name": "two dtypes", "pairs": true, "inputs": [x(IMAGE), y([3, 3, 3, 4])] },
+        { "name": "same, strides", "inputs": [x(IMAGE), x([3, 2, 3, 4])], "attrs": { "strides": [2, 1], "padding": "same" } },
+        { "name": "dilated", "inputs": [x(IMAGE), x([2, 2, 3, 2])], "attrs": { "dilations": [2, 3] } },
+        { "name": "groups", "inputs": [x(IMAGE), x([3, 3, 1, 6])], "attrs": { "groups": 3, "padding": "same" } },
+        { "name": "pads", "inputs": [x(IMAGE), x([2, 2, 3, 2])], "attrs": { "pads": [1, 0, 2, 1] } },
+        { "name": "edges", "inputs": [edges([1, 3, 9, 3]), edges([2, 2, 3, 3])] }
+    ]],
+    ["conv2dBias", [
+        { "name": "relu, same", "inputs": [x(IMAGE), x([3, 3, 3, 4]), x([4])], "attrs": { "activation": "relu", "padding": "same" } }
+    ]],
+    ["conv2dTranspose", [
+        { "name": "valid", "inputs": [x([2, 3, 4, 4]), x([3, 3, 3, 4])], "attrs": { "size": [5, 6] } },
+        { "name": "strides", "inputs": [x([2, 3, 3, 4]), x([3, 2, 3, 4])], "attrs": { "size": [5, 6], "strides": [2, 2], "padding": "same" } },
+        { "name": "groups", "inputs": [x([2, 3, 4, 6]), x([3, 3, 1, 6])], "attrs": { "size": [5, 6], "groups": 3 } }
+    ]],
+    ["conv2dKernelGradient", [
+        { "name": "valid", "inputs": [x(IMAGE), x([2, 3, 4, 4])], "attrs": { "size": [3, 3] } },
+        { "name": "strides, same", "inputs": [x(IMAGE), x([2, 3, 6, 4])], "attrs": { "size": [3, 2], "strides": [2, 1], "padding": "same" } }
+    ]],
+    ["conv3d", [
+        { "name": "valid", "inputs": [x([1, 4, 4, 5, 2]), x([2, 2, 3, 2, 3])] },
+        { "name": "same, strides", "inputs": [x([1, 4, 4, 5, 2]), x([2, 2, 2, 2, 3])], "attrs": { "strides": [2, 1, 2], "padding": "same" } }
+    ]],
+    ["conv3dTranspose", [
+        { "name": "valid", "inputs": [x([1, 3, 3, 3, 3]), x([2, 2, 3, 2, 3])], "attrs": { "size": [4, 4, 5] } }
+    ]],
+    ["conv3dKernelGradient", [
+        { "name": "valid", "inputs": [x([1, 4, 4, 5, 2]), x([1, 3, 3, 3, 3])], "attrs": { "size": [2, 2, 3] } }
+    ]],
+    ["maxPool", [
+        { "name": "2-D", "inputs": [x(IMAGE)], "attrs": { "window": [2, 2] } },
+        { "name": "same, edges", "inputs": [edges([1, 3, 9, 3])], "attrs": { "window": [2, 3], "strides": [1, 2], "padding": "same" } },
+        { "name": "1-D", "inputs": [x([2, 7, 3])], "attrs": { "window": [3], "strides": [2] } }
+    ]],
+    ["avgPool", [
+        { "name": "2-D", "inputs": [x(IMAGE)], "attrs": { "window": [2, 2] } },
+        { "name": "same", "inputs": [x(IMAGE)], "attrs": { "window": [3, 2], "strides": [2, 1], "padding": "same" } },
+        { "name": "3-D", "inputs": [x([1, 4, 4, 4, 2])], "attrs": { "window": [2, 2, 2] } }
+    ]],
+    ["resample", ["nearest", "linear", "cubic", "lanczos3", "lanczos5", "area"].flatMap((method) => [
+        { "name": `${method}, up`, "inputs": [x(IMAGE)], "attrs": { "axis": 1, "size": 8, method } },
+        { "name": `${method}, down`, "inputs": [x(IMAGE)], "attrs": { "axis": 2, "size": 4, method } },
+        { "name": `${method}, transposed`, "inputs": [x(IMAGE)], "attrs": { "axis": 2, "size": 3, method, "transposed": true } }
+    ])],
+    ["resize", [
+        { "name": "linear", "inputs": [x(IMAGE)], "attrs": { "size": [7, 4] } },
+        { "name": "area, not antialiased", "inputs": [x(IMAGE)], "attrs": { "size": [3, 9], "method": "area", "antialias": false } }
+    ]],
+    ["attention", [
+        { "name": "unmasked", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4]), x([2, 5, 2, 3]), { "shape": [], "dtype": "bool", "values": [1] }] },
+        { "name": "padding mask", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4]), x([2, 5, 2, 3]), { "shape": [2, 1, 1, 5], "dtype": "bool", "values": [1, 1, 0, 1, 0] }] },
+        { "name": "causal", "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [], "dtype": "bool", "values": [1] }], "attrs": { "causal": true } }
+    ]],
+    ["attentionGrad", [false, true].map((causal) => ({
+        "name": causal ? "causal" : "masked",
+        "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [2, 1, 1, 4], "dtype": "bool", "values": [1, 0, 1, 1] }, x([2, 4, 2, 3])],
+        "prepare": attended(causal),
+        "attrs": { causal }
+    }))],
+    ["attentionDropout", [
+        { "name": "padding mask", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4]), x([2, 5, 2, 3]), { "shape": [2, 1, 1, 5], "dtype": "bool", "values": [1, 1, 0, 1, 0] }, step(7)], "attrs": DROPOUT },
+        { "name": "causal, the last step", "inputs": [x([2, 6, 2, 4]), x([2, 6, 2, 4]), x([2, 6, 2, 3]), { "shape": [], "dtype": "bool", "values": [1] }, step(2 ** 32 - 1)], "attrs": { ...DROPOUT, "causal": true } },
+        { "name": "edges", "inputs": [edges([1, 5, 1, 3]), edges([1, 5, 1, 3]), edges([1, 5, 1, 2]), { "shape": [], "dtype": "bool", "values": [1] }, step(1)], "attrs": DROPOUT },
+        { "name": "a sample that sees nothing", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4]), x([2, 5, 2, 3]), seesNothing(5), step(9)], "attrs": DROPOUT },
+        // More positions than a GPU kernel keeps the bits of in one vec4u (128).
+        { "name": "long rows", "inputs": [x([1, 3, 1, 4]), x([1, 150, 1, 4]), x([1, 150, 1, 3]), { "shape": [], "dtype": "bool", "values": [1] }, step(4)], "attrs": DROPOUT }
+    ]],
+    ["attentionDropoutGrad", [
+        ...[false, true].map((causal) => ({
+            "name": causal ? "causal" : "masked",
+            "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [2, 1, 1, 4], "dtype": "bool", "values": [1, 0, 1, 1] }, step(5), x([2, 4, 2, 3])],
+            "prepare": dropped(causal),
+            "attrs": { ...DROPOUT, causal }
+        })),
+        {
+            "name": "long rows, a sample that sees nothing",
+            "inputs": [x([2, 3, 1, 4]), x([2, 150, 1, 4]), x([2, 150, 1, 3]), seesNothing(150), step(6), x([2, 3, 1, 3])],
+            "prepare": dropped(false),
+            "attrs": DROPOUT
+        },
+        {
+            "name": "long rows, causal",
+            "inputs": [x([1, 130, 1, 2]), x([1, 130, 1, 2]), x([1, 130, 1, 2]), { "shape": [], "dtype": "bool", "values": [1] }, step(8), x([1, 130, 1, 2])],
+            "prepare": dropped(true),
+            "attrs": { ...DROPOUT, "causal": true }
+        }
+    ]]
+];

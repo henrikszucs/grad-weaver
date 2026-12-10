@@ -11,27 +11,34 @@ import { Glsl } from "../glsl/dialect.js";
 import { fromPixelsSource, toPixelsSource } from "../glsl/pixels.js";
 import { tablesOf } from "../glsl/sampling.js";
 
+const HANDLES = 64;
+
 export class Pixels {
     #gl;
     #target;
     #canvas;
-    // (source, inputs, label) -> a program's handle; (handle, inputs, outputs, options) -> draws;
-    // () -> sets the state of the context that uploads rely on; () -> throws ResourceLostError
-    // where the device is lost or removed.
+    // The device's work (WebGlDevice): program(source, inputs, label) -> a program's handle;
+    // draw(handle, inputs, outputs, options); uploads() sets the state of the context that
+    // uploads rely on; detach(texture) takes a texture off the framebuffer a draw left it on;
+    // requireAlive() throws ResourceLostError where the device is lost or removed.
     #program;
     #draw;
     #uploads;
+    #detach;
     #requireAlive;
-    // A key of the shader's parameters -> its program's handle.
+    // A key of the shader's parameters -> its program's handle: what saves writing a shader
+    // again, emptied at HANDLES keys (images of ever new sizes), since the device keeps the
+    // programs by their sources anyway.
     #handles = new Map();
 
-    constructor(gl, target, canvas, { program, draw, uploads, requireAlive }) {
+    constructor(gl, target, canvas, { program, draw, uploads, detach, requireAlive }) {
         this.#gl = gl;
         this.#target = target;
         this.#canvas = canvas;
         this.#program = program;
         this.#draw = draw;
         this.#uploads = uploads;
+        this.#detach = detach;
         this.#requireAlive = requireAlive;
     }
 
@@ -64,7 +71,7 @@ export class Pixels {
 
     // read(), with nearest's tables uploaded.
     async #readInto(images, { channels, dtype, resize, round }, tables, buffer) {
-        const [{ width, height, normalized }] = images;
+        const [{ width, height }] = images;
         const size = resize.width * resize.height * channels;
         const { sx, sy, bx, by, padded } = resize;
         for (const [k, image] of images.entries()) {
@@ -72,7 +79,7 @@ export class Pixels {
                 throw new TypeError("A texture is read on the resource of its context or device: this is not a texture of the resource's context.");
             }
             const key = `from ${buffer.count} ${width} ${height} ${channels} ${image.normalized} ${dtype} ${round} ${[resize.width, resize.height, sx, sy, bx, by, padded, resize.interpolation, resize.scales.flat()]}`;
-            const handle = this.#handleOf(key, (glsl) => fromPixelsSource(glsl, { "count": buffer.count, width, height, channels, "normalized": image.normalized ?? normalized, dtype, resize, round }), "pixels into values", 1 + tables.length);
+            const handle = this.#handleOf(key, (glsl) => fromPixelsSource(glsl, { "count": buffer.count, width, height, channels, "normalized": image.normalized, dtype, resize, round }), "pixels into values", 1 + tables.length);
             const { texture, done } = image.kind === "texture" ? this.#borrow(image.texture) : await this.#upload(image);
             const start = k * size;
             const first = Math.floor(start / buffer.width);
@@ -105,17 +112,19 @@ export class Pixels {
         try {
             this.#draw(handle, [buffer], [output]);
         } finally {
+            // The application's texture does not stay attached to the device's framebuffer, which
+            // would keep its memory after the application deletes it.
+            this.#detach(target.texture);
             done();
         }
-    }
-
-    clear() {
-        this.#handles.clear();
     }
 
     #handleOf(key, source, label, inputs = 1) {
         let handle = this.#handles.get(key);
         if (handle === undefined) {
+            if (this.#handles.size >= HANDLES) {
+                this.#handles.clear();
+            }
             handle = this.#program(source(new Glsl(this.#target)), inputs, label);
             this.#handles.set(key, handle);
         }

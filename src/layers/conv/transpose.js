@@ -6,7 +6,8 @@
 import { HeNormal } from "../../initializers/index.js";
 import { sizesOf } from "../image.js";
 import { requireInitializer } from "../layer.js";
-import { Convolution, requireCount } from "./convolution.js";
+import { requireCount } from "../options.js";
+import { Convolution } from "./convolution.js";
 
 /**
  * Along one axis of `size` inputs: the size of the result, and the padding [before, after] of the
@@ -16,7 +17,7 @@ import { Convolution, requireCount } from "./convolution.js";
  * before and `right` after; its first tap lands `span - 1 - left` before the result's first
  * element. `after` is what the convolution of the result needs to give `size` positions again.
  */
-export function transposedAxis(size, kernel, stride, dilation, padding, outputPadding) {
+function transposedAxis(size, kernel, stride, dilation, padding, outputPadding) {
     const span = (kernel - 1) * dilation + 1;
     let left, right;
     if (padding === "valid") {

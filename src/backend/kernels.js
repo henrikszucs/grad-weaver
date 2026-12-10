@@ -142,6 +142,13 @@ export function kernelUsable(kernel, dtype, device) {
     return kernelTakes(kernel, dtype, device) !== null && kernel.requires.every((feature) => device.features.has(feature));
 }
 
+// The general kernels of a backend for an op with results of `dtype` on a device: those usable
+// there (kernelUsable()) that take every shape (no `supports`). They are what a compiler counts on
+// before shapes are known: which composite ops it keeps, where work runs, what a step lacks.
+export function generalKernels(backend, op, dtype, device) {
+    return listKernels(backend, op).filter((kernel) => kernel.supports === null && kernelUsable(kernel, dtype, device));
+}
+
 // The node as a kernel sees it on a device: cast around (kernelTakes()) or as it is.
 export function kernelNode(kernel, node, device) {
     return nodeAs(node, kernelTakes(kernel, node.output.dtype, device).as);

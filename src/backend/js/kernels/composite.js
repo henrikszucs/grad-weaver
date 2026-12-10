@@ -6,17 +6,14 @@
 // equal to the interpreter, while a kernel needs no buffer of the size of its input on the way.
 
 import { registerKernel } from "../../kernels.js";
-import { roundingOf } from "../threads/jobs.js";
-import { FLOAT_DTYPES } from "./dtypes.js";
-
-// They take float32 (summed in float64) and float64, with inputs of the dtypes that the op's
-// `kernelInputs` accepts (by default, every input has the result's dtype). Elsewhere the compiler
-// lowers the op to its decomposition (see core/runtime/executable/sides.js).
-
-// What storing a value of the dtype does to a number.
+import { FLOAT_DTYPES, roundingOf } from "./dtypes.js";
 
 // Registers the kernel `name` of the composite op `op`: run(inputs, output, attrs, round, device)
-// writes the result into output.data and returns it, with `round` doing what storing a value does.
+// writes the result into output.data and returns it, with `round` doing what storing a value does
+// (roundingOf() in dtypes.js). Such kernels take float32 (summed in float64) and float64, with
+// inputs of the dtypes that the op's `kernelInputs` accepts (by default, every input has the
+// result's dtype). Elsewhere the compiler lowers the op to its decomposition (see
+// core/runtime/executable/sides.js).
 export function compositeKernel(op, name, run) {
     registerKernel({
         op,

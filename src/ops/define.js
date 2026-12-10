@@ -10,6 +10,7 @@
 // Built-in ops go through the same registry (registry.js), with options that stay internal.
 
 import { registerReferenceKernel } from "../backend/js/kernels/reference.js";
+import { notImplemented } from "../errors.js";
 import { defineOp, hasOp } from "./registry.js";
 import { defineReferenceKernel } from "./reference/index.js";
 
@@ -17,8 +18,10 @@ import { defineReferenceKernel } from "./reference/index.js";
 // pass-through ops, scalars, kernel inputs) stays internal.
 const FIELDS = ["name", "version", "inputs", "outputs", "attrs", "args", "shape", "dtype", "grad", "decompose", "reference"];
 
-// The op builder's own methods, which no op can be named after.
-const BUILDER = new Set(["input", "constant", "read", "assign"]);
+// The op builder's own methods (core/graph/builder.js), which no op can be named after: those of
+// the ops it builds itself, and `split`, which is no op, so that only this list keeps an op of
+// that name from being hidden by it.
+const BUILDER = new Set(["input", "constant", "read", "assign", "split"]);
 
 // An op's name is its method of the op builder: an identifier.
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
@@ -55,6 +58,11 @@ export function define(definition) {
     }
     requireNames(name, "inputs", inputs);
     requireNames(name, "outputs", outputs);
+    // Declared (ops.OpDefinition), and the graph holds them, but a kernel has one result and a
+    // decomposition one value: the interpreter and the compiled steps run the first output only.
+    if (outputs.length > 1) {
+        throw notImplemented("An op with several outputs");
+    }
     if ((decompose === null) === (reference === null)) {
         throw new TypeError(`Op "${name}" needs "decompose" (a composite op, made of other ops) or "reference" (a primitive op, computed by a kernel in JavaScript), and not both.`);
     }

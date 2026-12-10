@@ -20,7 +20,7 @@ const DIST = path.join(ROOT, "dist");
 // Inlining one with variables into a loop declares them with `var` in the loop and resets them
 // first (`x = void 0`), and WebKit's optimizing compiler (FTL) gets such a variable wrong where
 // its mangled name is also a top-level `let` of the bundle: the "js" products, whose 4 by 4 block
-// was inlined, gave NaN in WebKit after a few steps (tests/dist.test.js checks for the pattern).
+// was inlined, gave NaN in WebKit after a few steps (tests/package/dist.test.js checks for the pattern).
 // The website's scripts are minified with the same options (website.js).
 export const COMPRESS = { "inline": 2 };
 
@@ -32,7 +32,7 @@ const TARGETS = [
 ];
 
 // Reads every module with LF line ends: what Rollup bundles, and what the maps embed as the
-// sources' contents, is then the same for a checkout with CRLF (tests/dist.test.js checks the maps).
+// sources' contents, is then the same for a checkout with CRLF (tests/package/dist.test.js checks the maps).
 export const lineEnds = {
     "name": "lf-line-ends",
     "load": async (id) => (await fs.readFile(id, "utf8")).replace(/\r\n?/g, "\n")

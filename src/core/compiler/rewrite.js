@@ -116,11 +116,11 @@ export function rewriteProgram(program, { canRun, keep = () => false }) {
             });
         }
     }
+    // A replacement may read what an instruction outside its pattern reads (matmulTransposed reads
+    // the input of a transpose): an instruction whose result nothing uses any more then goes.
     return { ...program, "instructions": usedInstructions(program, instructions) };
 }
 
-// A replacement may read what an instruction outside its pattern reads (matmulTransposed reads
-// the input of a transpose): an instruction whose result nothing uses any more then goes.
 // The instruction that replaces a match, or null if the match cannot be taken.
 function replacementOf(rule, { nodes, inputs, attrs = {} }, instruction, view, { canRun, keep }) {
     if (!Array.isArray(nodes) || nodes.at(-1) !== instruction || !Array.isArray(inputs)) {

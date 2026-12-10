@@ -6,11 +6,13 @@
 // trains, peer.js on the side that offers resources), through symbols that are not public.
 
 // What the library uses a channel with: its messages out, who listens to those that come in,
-// ending it, and ending it over something the other side sent that cannot be used.
+// ending it, ending it over something the other side sent that cannot be used, and what
+// createChannel() has to undo once it has ended (a function, called once).
 export const TRANSMIT = Symbol("transmit");
 export const LISTEN = Symbol("listen");
 export const END = Symbol("end");
 export const FAIL = Symbol("fail");
+export const ENDED = Symbol("ended");
 
 // Bytes from what a transport delivers: a Uint8Array (a Node Buffer is one), an ArrayBuffer, a
 // view of another type, or the fragments of a message (the "ws" package's).
@@ -50,6 +52,7 @@ export class Channel {
     // { message(bytes), closed(reason) } of the library's side, and what arrived before it listened.
     #listener = null;
     #early = [];
+    [ENDED] = null;
 
     /**
      * @param options
@@ -104,6 +107,7 @@ export class Channel {
         this.#closed = true;
         this.#early = [];
         try {
+            this[ENDED]?.();
             this.#listener?.closed(reason);
         } finally {
             this.onClose?.(reason);

@@ -44,7 +44,7 @@ function filled(ops, v, axis, before, after, value) {
  * the first columns of `out` rows from row q, a slice, and the slices are joined in order. Where
  * the windows tile the axis this is one reshape, after a slice that drops a rest.
  */
-export function windowsAlong(ops, v, axis, { out, before }, window, stride, fill) {
+function windowsAlong(ops, v, axis, { out, before }, window, stride, fill) {
     const n = v.shape[axis];
     const rows = out + Math.floor((window - 1) / stride);
     const kept = Math.min(n, rows * stride - before);

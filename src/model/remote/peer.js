@@ -9,7 +9,7 @@
 // connect is the application's decision.
 
 import { getResource, listResources } from "../../backend/registry.js";
-import { Channel, FAIL, LISTEN, TRANSMIT } from "../../backend/remote/channel.js";
+import { Channel, END, FAIL, LISTEN, TRANSMIT } from "../../backend/remote/channel.js";
 import { decodeMessage, encodeMessage, PROTOCOL } from "../../backend/remote/messages.js";
 import { listOpVersions } from "../../ops/registry.js";
 import { VERSION } from "../../version.js";
@@ -53,7 +53,10 @@ class Peer {
         this.#offered = new Set(offered);
         channel[LISTEN]({
             "message": (bytes) => {
-                this.#queue = this.#queue.then(() => this.#handle(bytes));
+                // A message whose handling rejects (the application's onError throwing on bytes
+                // that are no message, say) ends the channel, not the queue: else no message
+                // after it would be answered, and the replicas never freed.
+                this.#queue = this.#queue.then(() => this.#handle(bytes)).catch((error) => this.#end(error));
             },
             "closed": () => {
                 this.#queue = this.#queue.then(() => this.#closeAll());
@@ -82,6 +85,15 @@ class Peer {
             await this.#send({ "type": "error", "re": header.id ?? null, "error": errorData(error) });
         } finally {
             tensors.forEach((tensor) => tensor.dispose());
+        }
+    }
+
+    // Ends the channel after a message that could not be handled; its replicas go as it closes.
+    #end(error) {
+        try {
+            this.#channel[END](`a message could not be handled: ${error?.message ?? error}`);
+        } catch {
+            // The application's own callbacks threw again: the channel has ended all the same.
         }
     }
 

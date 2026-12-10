@@ -9,7 +9,7 @@
 import { Graph } from "../../graph/graph.js";
 import { Tensor, VALUES } from "../../tensor/index.js";
 import { CompileError } from "../../../errors.js";
-import { describe } from "./steps.js";
+import { describe } from "./units.js";
 
 // A graph of a unit's op alone, on graph inputs of the shapes `shapeOf(index)` gives (the
 // program's, with the batch dimension, or a plan's): { graph, fetch, names }, the names of the

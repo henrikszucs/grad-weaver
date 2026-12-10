@@ -3,6 +3,6 @@
 // from a stream, checking it before anything is allocated for it. Model.export() (save.js),
 // model.load() and Model.loadWeights() (load.js) use it.
 
-export { damaged, MODEL_FILE, MODEL_FORMAT } from "./format.js";
+export { damaged, MODEL_FILE } from "./format.js";
 export { openModelFile } from "./reader.js";
 export { writeModelFile } from "./writer.js";

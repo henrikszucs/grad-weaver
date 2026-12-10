@@ -11,17 +11,9 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { broadcastSteps } from "../../../ops/reference/util.js";
+import { attentionGeometry } from "../../gpu/geometry.js";
 import { Glsl, isTrue } from "../glsl/index.js";
 import { lanes } from "./packed.js";
-
-// The sizes of an attention or attentionGrad node: query [batch, steps, heads, keyDim], key
-// [batch, positions, heads, keyDim], value [batch, positions, heads, valueDim]; the mask's shape,
-// and the causal mask.
-export function geometryOf(node) {
-    const [query, key, value, mask] = node.inputs;
-    const [batch, steps, heads, keyDim] = query.shape;
-    return { batch, steps, heads, keyDim, "positions": key.shape[1], "valueDim": value.shape[3], "maskShape": mask.shape, "causal": node.attrs.causal };
-}
 
 // The texels a row of `size` numbers takes.
 export const texelsOf = (size) => Math.ceil(size / 4);
@@ -151,7 +143,7 @@ export function layoutLines(glsl, outputs, texel) {
 
 // attention: the three draws (passesKernel()).
 export function attentionPasses(node, target) {
-    const geometry = geometryOf(node);
+    const geometry = attentionGeometry(node);
     const { batch, steps, heads, keyDim, positions, valueDim } = geometry;
     const keyTexels = texelsOf(keyDim);
     const valueTexels = texelsOf(valueDim);

@@ -13,7 +13,7 @@ import { bytesToWrite, paddedSize } from "./buffers.js";
 import { Commands } from "./commands.js";
 import { ErrorScopes } from "./error-scopes.js";
 import { Nudges } from "./nudges.js";
-import { Pipelines } from "./pipelines.js";
+import { PIPELINE_LIMIT, Pipelines } from "./pipelines.js";
 import { Pixels } from "./pixels.js";
 import { Reads } from "./reads.js";
 
@@ -35,6 +35,9 @@ export class WebGpuDevice {
     bufferCopies;
     // What shaders are built for: { f16, maxWorkgroups, parallelWorkgroups }.
     target;
+    // The most pipelines kept by their source (pipelines.js), and the most structures of source
+    // whose numbers kernels remember (kernels/batch-sizes.js); a test makes it small.
+    pipelineLimit;
     #resource;
     #gpu;
     // True where the GPUDevice is the device's own, to destroy with it.
@@ -53,10 +56,11 @@ export class WebGpuDevice {
     // The compute pipelines, by their source (pipelines.js).
     #pipelines;
 
-    constructor(resource, gpu, features, name = "GPU", { own = true } = {}) {
+    constructor(resource, gpu, features, name = "GPU", { own = true, pipelineLimit = PIPELINE_LIMIT } = {}) {
         this.#resource = resource;
         this.#gpu = gpu;
         this.#own = own;
+        this.pipelineLimit = pipelineLimit;
         this.name = name;
         this.features = new Set(features);
         this.target = Object.freeze({
@@ -72,7 +76,7 @@ export class WebGpuDevice {
         this.#commands = new Commands(gpu);
         this.#scopes = new ErrorScopes(gpu, resource, !own);
         this.#buffers = new Allocations(gpu, resource, { "scopes": this.#scopes, "commands": this.#commands });
-        this.#pipelines = new Pipelines(gpu, this.#scopes, resource);
+        this.#pipelines = new Pipelines(gpu, this.#scopes, resource, pipelineLimit);
         this.#reads = new Reads(gpu, this.#commands, this.#scopes, this.target);
         this.#nudges = new Nudges(gpu.queue, this.#commands);
         this.pixels = new Pixels(gpu, { "commands": this.#commands, "scopes": this.#scopes, "pipelines": this.#pipelines, "target": this.target });
@@ -154,8 +158,8 @@ export class WebGpuDevice {
         this.#commands.encoder().copyBufferToBuffer(source, sourceOffset, target, targetOffset, sourceOffset + targetOffset === 0 ? paddedSize(byteLength) : byteLength);
     }
 
-    // The compute pipeline of a WGSL source, compiled once per device, in the background: a
-    // handle, usable once compiled() has resolved (see pipelines.js).
+    // The compute pipeline of a WGSL source, compiled in the background, once while the device
+    // keeps it by its source: a handle, usable once compiled() has resolved (see pipelines.js).
     pipeline(source) {
         this.#requireAlive();
         return this.#pipelines.get(source);

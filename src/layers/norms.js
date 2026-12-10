@@ -5,9 +5,10 @@
 import { Ones } from "../initializers/index.js";
 import { Layer } from "./layer.js";
 import { featureAxis, normalizable, parameterOf } from "./normalization.js";
+import { requirePositive } from "./options.js";
 
-// The smallest squared length that UnitNormalization and Dot divide by, as Keras's: a vector of
-// zeros stays zeros, rather than becoming NaN.
+// The smallest length that UnitNormalization divides by, as Keras's (its epsilon of 1e-12): a
+// vector of zeros stays zeros, rather than becoming NaN.
 const EPSILON = 1e-12;
 
 // Checks a normalization's `axis` option: an axis, or a non-empty array of axes.
@@ -30,11 +31,13 @@ function axesOf(layer, axis, rank) {
 
 /**
  * x divided by its length (the square root of the sum of its squares) over `axes`, as Keras's
- * normalize: x times the smaller of 1 / length and 1e12, so that zeros stay zeros.
+ * normalize: x times the smaller of 1 / length and 1 / epsilon, so that zeros stay zeros.
+ * `epsilon` is the smallest length divided by: 1e-12 in Keras's UnitNormalization, and 1e-7
+ * (Keras's own epsilon) in its Dot.
  */
-export function toUnitLength(ops, x, axes) {
+export function toUnitLength(ops, x, axes, epsilon = EPSILON) {
     const inverse = ops.rsqrt(ops.reduceSum(ops.square(x), axes, true));
-    return ops.mul(x, ops.minimum(inverse, 1 / EPSILON));
+    return ops.mul(x, ops.minimum(inverse, 1 / epsilon));
 }
 
 /**
@@ -57,11 +60,8 @@ export class RMSNormalization extends Layer {
     constructor(options = {}) {
         super(options);
         const { axis = -1, epsilon = 1e-6 } = options;
-        if (typeof epsilon !== "number" || !(epsilon > 0) || !Number.isFinite(epsilon)) {
-            throw new TypeError(`Layer "${this.name}": "epsilon" must be a positive number.`);
-        }
+        this.epsilon = requirePositive(this, "epsilon", epsilon);
         this.axis = requireAxis(this, axis);
-        this.epsilon = epsilon;
     }
 
     build([inputShape]) {

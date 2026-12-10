@@ -1,6 +1,6 @@
 # Plan: GPU backends and remote resources
 
-**Status:** Phase 0 done; Phase 1 met in Chromium (Firefox and Safari not tested: headless, neither gives a WebGPU adapter on Windows); Phase 1b done; Phase 2 works in Node on Windows with NVIDIA and AMD GPUs, and the `device` option chooses among them (Linux is open); Phase 4 is implemented, and tested between instances on one machine; Phase 3 is proposed, with oneAPI for Intel GPUs added to it as a third native backend (2026-12-08). Each phase below has its own status.
+**Status:** Phase 0 done; Phase 1 met in Chromium, and in Firefox on Linux on Mesa's lavapipe, a software Vulkan driver (2026-12-08; Safari not tested, and headless Firefox gives no WebGPU adapter on Windows); Phase 1b done; Phase 2 works in Node on Windows with NVIDIA and AMD GPUs, and the `device` option chooses among them (on Linux it is tested on lavapipe only, since 2026-12-08: a GPU through Vulkan is open); Phase 4 is implemented, and tested between instances on one machine; Phase 3 is proposed, with oneAPI for Intel GPUs added to it as a third native backend (2026-12-08). Each phase below has its own status.
 **Date:** 2026-11-27
 
 ## Goal
@@ -114,7 +114,7 @@ One operation-level test suite, using `node:test`, runs against every available 
 
 **Done when:** the README "Getting started" example trains with `"backend": "webgpu"` in Chrome, and the conformance suite passes in a browser (for example, driven by Puppeteer).
 
-**Status (2026-11-28):** the condition is met in Chromium. The backend, its WGSL emitter and the hand-written kernels exist (see milestone 3 in [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#milestones)). The README example trains with `"backend": "webgpu"`, and the conformance cases (`tests/webgpu-cases/`) pass in Chromium, driven by Playwright rather than Puppeteer, on the GPU and on SwiftShader. They also pass in Node through Dawn. `shader-f16` is used to store float16 and FP8 in 16 bits, but not yet to calculate in float16; subgroups are not used. Firefox and Safari are not tested.
+**Status (2026-11-28):** the condition is met in Chromium. The backend, its WGSL emitter and the hand-written kernels exist (see milestone 3 in [2026-11-27-core-architecture.md](2026-11-27-core-architecture.md#milestones)). The README example trains with `"backend": "webgpu"`, and the conformance cases (`tests/cases/webgpu/`) pass in Chromium, driven by Playwright rather than Puppeteer, on the GPU and on SwiftShader. They also pass in Node through Dawn. `shader-f16` is used to store float16 and FP8 in 16 bits, but not yet to calculate in float16; subgroups are not used. Firefox and Safari are not tested.
 
 ## Phase 1b: WebGL fallback backends
 
@@ -148,7 +148,7 @@ WebGL is two backends of their own: the fast fallbacks for browsers and devices 
 
 **Done when:** the same example trains in Node on an NVIDIA and an AMD GPU on both Windows and Linux, the conformance suite passes in Node, and the process exits cleanly after `removeResource`.
 
-**Status (2026-11-28, 2026-12-02):** works in Node on Windows with an NVIDIA GPU (D3D12), and the process exits cleanly after `removeResource`. Since 2026-12-02, `ResourceOptions.device` chooses the GPU ([2026-12-02-choosing-a-gpu.md](done/2026-12-02-choosing-a-gpu.md)): an index or a name from `gw.backend.listDevices()`, through `powerPreference` and Dawn's `adapter=`; on a laptop with an NVIDIA GTX 1660 Ti and an AMD Radeon Vega 10, a training case runs on each, so AMD on Windows is tested too. `webgpu` is an optional peer dependency of the package, and a dev dependency of this repository (for the tests). The backend constants come from the WebGPU specification, so no globals are needed. Linux is open.
+**Status (2026-11-28, 2026-12-02):** works in Node on Windows with an NVIDIA GPU (D3D12), and the process exits cleanly after `removeResource`. Since 2026-12-02, `ResourceOptions.device` chooses the GPU ([2026-12-02-choosing-a-gpu.md](done/2026-12-02-choosing-a-gpu.md)): an index or a name from `gw.backend.listDevices()`, through `powerPreference` and Dawn's `adapter=`; on a laptop with an NVIDIA GTX 1660 Ti and an AMD Radeon Vega 10, a training case runs on each, so AMD on Windows is tested too. `webgpu` is an optional peer dependency of the package, and a dev dependency of this repository (for the tests). The backend constants come from the WebGPU specification, so no globals are needed. On Linux it runs on Mesa's lavapipe, which CI installs (2026-12-08); a GPU through Vulkan there is open.
 
 ## Phase 3: Native CUDA / ROCm with our own kernels
 
@@ -278,7 +278,7 @@ await gw.backend.addResource({
 
 ## Testing and CI
 
-- Standard GitHub-hosted runners have no GPU. CI runs the WebGPU conformance cases in Chromium on SwiftShader, Chromium's software GPU (`tests/browser-webgpu.test.js`, through Playwright). This checks correctness only, not speed. The Node path through Dawn could run on a software Vulkan driver (lavapipe), which the `webgpu` README points to; it is skipped on CI for now.
+- Standard GitHub-hosted runners have no GPU. CI runs the WebGPU conformance cases in Chromium on SwiftShader, Chromium's software GPU (`tests/browser/browser-webgpu.test.js`, through Playwright). This checks correctness only, not speed. The Node path through Dawn could run on a software Vulkan driver (lavapipe), which the `webgpu` README points to; it is skipped on CI for now.
 - Real GPU tests (CUDA, ROCm, hardware WebGPU) need GPU runners, either paid GitHub GPU runners or self-hosted machines. Run them nightly or on demand.
 - Keep a Maxwell GPU (e.g. a GeForce GTX 970) in the self-hosted test machines: it is the oldest supported NVIDIA target, has no tensor cores, and runs the R580 driver.
 - Benchmarks: a fixed set of models per backend, such as the Dense network from the README and a small convolutional network. Track step time and peak memory.

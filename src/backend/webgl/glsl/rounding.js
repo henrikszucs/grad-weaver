@@ -5,8 +5,7 @@
 // of two (pow2() in numbers.js), and keeps NaN only where the GPU's arithmetic does. Also
 // exactFloat(), the exact float32 constants they are written with.
 
-// The bits of a float32.
-export const bitsOf = (value) => new Uint32Array(Float32Array.of(value).buffer)[0];
+import { bitsOf } from "../../gpu/formats.js";
 
 // The largest float32, beyond which a magnitude is infinite.
 const LARGEST = 3.4028234663852886e38;

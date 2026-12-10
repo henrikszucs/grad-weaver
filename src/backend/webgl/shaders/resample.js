@@ -8,8 +8,8 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { gpuTable, methodOf, tapsOfNode } from "../../../ops/definitions/resample-taps.js";
+import { around } from "../../../ops/reference/util.js";
 import { Glsl, round, widen, ZERO } from "../glsl/index.js";
-import { around } from "./pick.js";
 
 export function resampleShader(node, target) {
     const glsl = new Glsl(target);
@@ -17,7 +17,7 @@ export function resampleShader(node, target) {
     const { dtype } = node.output;
     const table = tapsOfNode(x.shape, node.attrs, dtype);
     const { count, taps } = table;
-    const [length, inner] = around(x.shape, node.attrs.axis);
+    const [, length, inner] = around(x.shape, node.attrs.axis);
     const nearest = methodOf(node.attrs.method) === "nearest";
     const copy = nearest && !node.attrs.transposed;
     // A position of the table (a float) as an index.

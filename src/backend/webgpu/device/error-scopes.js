@@ -62,9 +62,10 @@ export class ErrorScopes {
     }
 
     // Closes the scopes. Rejects with what the device reported: running out of memory as an
-    // OutOfMemoryError, before invalid work, before an error outside the scopes.
+    // OutOfMemoryError, before invalid work, before an error outside the scopes (the first of
+    // them: every one is taken, so that none is left for the next check, which is of other work).
     async close() {
-        const found = this.#uncaptured.shift() ?? null;
+        const [found = null] = this.#uncaptured.splice(0);
         const popped = this.#popped;
         this.#popped = [];
         if (this.#scoped) {

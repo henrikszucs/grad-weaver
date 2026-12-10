@@ -4,18 +4,9 @@
 // into the type the result is calculated in, multiplied and added there, and rounded once at the
 // end, as in matmul. Padding adds nothing.
 
-import { convolutionPadding } from "../../../ops/definitions/conv.js";
+import { convolutionGeometry } from "../../gpu/geometry.js";
 import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
 import { stored } from "./stored.js";
-
-// The strides of a convolution, the padding before the first row and column of its image
-// [height, width], and the dilations: the rows and columns from one tap to the next.
-export function convolutionGeometry(node, height, width, kernelSize) {
-    const [down, across] = node.attrs.strides;
-    const [top, left] = convolutionPadding(height, width, kernelSize, node.attrs);
-    const [tapDown, tapAcross] = node.attrs.dilations;
-    return { down, across, top, left, tapDown, tapAcross };
-}
 
 // One invocation per result element: its kernel row, kernel column, then input channel of its
 // group.

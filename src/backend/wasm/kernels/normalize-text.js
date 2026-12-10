@@ -27,7 +27,7 @@ export const OPERANDS = {
 };
 
 // Each group's state: its sums and the values made of them.
-export const STATE = {
+const STATE = {
     "variance": { "sums": ["s"], "values": ["average"] },
     "normalize": { "sums": ["s"], "values": ["average", "deviation"] },
     "normalizeGrad": { "sums": ["sH", "sHY"], "values": ["average", "reciprocal", "meanH", "meanHY"] }

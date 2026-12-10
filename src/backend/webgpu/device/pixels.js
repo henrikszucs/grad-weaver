@@ -26,7 +26,8 @@ export class Pixels {
     #scopes;
     #pipelines;
     #target;
-    // A key of the draw's parameters -> its render pipeline.
+    // A key of what the draw's shader and pipeline are made of (the target's format, the tensor's
+    // width, channels and dtype: not its height) -> its render pipeline.
     #renders = new Map();
 
     constructor(gpu, { commands, scopes, pipelines, target }) {
@@ -89,13 +90,13 @@ export class Pixels {
      * Draws `buffer`, a tensor's values [height, width, channels] of `dtype`, into `target`
      * (targetOf(): a GPUTexture of this device that it can render into), by a render pass.
      */
-    write(buffer, { dtype, width, height, channels }, target) {
+    write(buffer, { dtype, width, channels }, target) {
         const texture = target.texture;
         if (!Object.hasOwn(FORMATS, texture.format) || (texture.usage & RENDER_ATTACHMENT) === 0) {
             throw new TypeError(`A tensor draws into a GPUTexture of format ${Object.keys(FORMATS).join(", ")}, with the usage RENDER_ATTACHMENT; this one is ${texture.format}.`);
         }
         const normalized = FORMATS[texture.format];
-        const key = `${texture.format} ${width} ${height} ${channels} ${dtype}`;
+        const key = `${texture.format} ${width} ${channels} ${dtype}`;
         let pipeline = this.#renders.get(key);
         if (pipeline === undefined) {
             const module = this.#scopes.run(() => this.#gpu.createShaderModule({ "code": toPixelsShader(this.#target, { width, channels, normalized, dtype }) }));

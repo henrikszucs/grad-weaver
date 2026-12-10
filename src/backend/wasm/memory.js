@@ -16,7 +16,7 @@ const ALIGN = 16;
 const roundUp = (value, multiple) => Math.ceil(value / multiple) * multiple;
 
 /** A region of the memory: `offset` and `byteLength` in bytes. */
-export class Region {
+class Region {
     constructor(offset, byteLength) {
         this.offset = offset;
         this.byteLength = byteLength;
@@ -90,19 +90,28 @@ export class WasmMemory {
     }
 
     // Grows the memory so that its last free part holds `size` bytes. Grows by at least a quarter
-    // of its size, so that a plan that allocates its buffers one by one grows it a few times only.
+    // of its size, so that a plan that allocates its buffers one by one grows it a few times only;
+    // where the engine cannot provide that much, by what is needed.
     #grow(size) {
         const last = this.#free.at(-1);
         const end = this.byteLength;
         const tail = last !== undefined && last.offset + last.size === end ? last.size : 0;
         const needed = Math.ceil((size - tail) / PAGE);
         const current = end / PAGE;
-        const pages = Math.min(Math.max(needed, Math.ceil(current / 4)), MAX_PAGES - current);
+        let pages = Math.min(Math.max(needed, Math.ceil(current / 4)), MAX_PAGES - current);
         if (pages < needed) {
             throw new RangeError(`WebAssembly memory cannot grow beyond ${MAX_PAGES * PAGE} bytes.`);
         }
         // Throws a RangeError where the engine cannot provide the memory.
-        this.memory.grow(pages);
+        try {
+            this.memory.grow(pages);
+        } catch (error) {
+            if (pages === needed) {
+                throw error;
+            }
+            pages = needed;
+            this.memory.grow(pages);
+        }
         this.generation++;
         this.#release(end, pages * PAGE);
     }

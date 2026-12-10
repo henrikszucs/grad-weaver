@@ -52,7 +52,7 @@ const holdsAsFloat16 = (values) => typeof Math.f16round === "function" && values
  * - rounding: null for native dtypes; otherwise how a result is rounded to the dtype's values:
  *             { kind: "wrap", bits, signed }, { kind: "clamp", min, max },
  *             { kind: "float", ...format } or { kind: "table", levels, thresholds, ... }
- * - f16:      true if the device has "shader-f16" (and the runtime has Float16Array)
+ * `f16` (of the device's target): true if it has "shader-f16" (and the runtime Float16Array).
  */
 export function layoutOf(dtype, { f16 = false } = {}) {
     const resolved = getDType(dtype);

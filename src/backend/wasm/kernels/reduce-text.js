@@ -158,7 +158,7 @@ function sumBody(b, mean) {
 // The i32 parameters of every function: the range, the operands' addresses, the outer index's
 // second block's size, the strides in bytes, and the channels; then an f64, the elements' count
 // (reduceMean's n).
-export const PARAMS = ["oFirst", "oLast", "cFirst", "cLast", "x", "out", "y", "g", "K2", "SK1", "SK2", "R1", "SR1", "R2", "SR2", "lanes"];
+const PARAMS = ["oFirst", "oLast", "cFirst", "cLast", "x", "out", "y", "g", "K2", "SK1", "SK2", "R1", "SR1", "R2", "SR2", "lanes"];
 
 // The function "block<width>" of an op.
 function blockFunction(op, dtype, width) {

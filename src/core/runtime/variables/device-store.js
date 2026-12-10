@@ -114,10 +114,6 @@ export class DeviceVariableStore {
         this.setHost(name, data);
     }
 
-    reset(name) {
-        this.setHost(name, initialValues(this.#entry(name).variable));
-    }
-
     // Frees the device's copies. The store cannot be used afterwards.
     dispose() {
         for (const entry of this.#entries.values()) {

@@ -4,6 +4,12 @@
 // in core/dtype/values.js), and quantize's codes. GLSL ES 1.00 has no integers: there they are
 // whole floats.
 
+import { literal } from "../../gpu/math.js";
+
+// The largest float32: only an infinity is above it.
+export const LARGEST_F32 = 3.4028234663852886e38;
+const LARGEST = literal(LARGEST_F32);
+
 export const NUMBERS = {
     // 2^e, exact, for whole e from -126 to 127: from the bits in GLSL ES 3.00; by squaring in
     // 1.00, since exp2() need not be exact.
@@ -99,7 +105,7 @@ export const NUMBERS = {
     "truncToWhole": {
         "1": [
             "float truncToWhole(float x) {",
-            "    if (!(abs(x) <= 3.4028234663852886e38)) {",
+            `    if (!(abs(x) <= ${LARGEST})) {`,
             "        return 0.0;",
             "    }",
             "    return x < 0.0 ? ceil(x) : floor(x);",
@@ -178,7 +184,7 @@ export const NUMBERS = {
             "    }",
             "    float sign = (x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)) ? 128.0 : 0.0;",
             "    float a = abs(x);",
-            "    if (a > 3.4028234663852886e38) {",
+            `    if (a > ${LARGEST}) {`,
             "        return vec4(0.25, 0.25, 128.25, sign + 127.25) / 255.0;",
             "    }",
             "    float biased = 0.0;",

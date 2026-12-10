@@ -9,12 +9,12 @@
 // - On a device whose memory is host memory: a packed float that the host holds in a wider array
 //   of its own (bfloat16, the FP8 and FP4 formats and codebooks in float32; wider packed floats in
 //   float64), rounded as the host rounds the result of every kernel of a packed dtype (hostStep()
-//   in core/runtime/executable/steps.js). That is what the reference does too, so the result is
+//   in core/runtime/executable/units.js). That is what the reference does too, so the result is
 //   the same, bit for bit.
 // - On a device with memory of its own (a GPU): a float that the device stores in float32
 //   (`device.storageDType()`: bfloat16, and float16 and FP8 where it has no 16-bit storage), for a
 //   kernel of float32; the kernel writes memory of its own, which the backend's kernel of `cast`
-//   rounds into the result (castAround() in core/runtime/executable/steps.js).
+//   rounds into the result (castAround() in core/runtime/executable/units.js).
 // A composite op, whose reference rounds every value its decomposition stores, is never cast
 // around.
 

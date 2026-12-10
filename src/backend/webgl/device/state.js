@@ -1,18 +1,22 @@
 // The state of a WebGL context that a device's work relies on, and its vertex array
 // (docs/plans/done/2026-12-02-applications-own-devices.md). Draws need no blending, depth, stencil or
-// scissor test, face culling or rasterizer discard, every color channel written, no sampler
+// scissor test, face culling, rasterizer discard or dithering (on by default in WebGL, and free
+// to change the bytes a draw writes, which texels of bytes and 8-bit pixels must keep), every
+// color channel written, no sampler
 // object on the units they read (WebGL 2: its filtering would leave an integer texture incomplete),
 // and a vertex array of the device's own: none of the application's attributes, which may point
 // into short buffers (WebGL 2 draws with no attribute, WebGL 1 with attribute 0, the corners).
 // Uploads and reads need no buffer bound for pixel transfers, where a typed array would be an
 // offset, and the pixel store's defaults. In a context of its own nothing else changes them: the
-// device sets them once. In an application's context, which the application changes between the
+// device sets them once (dithering off: the rest are a new context's defaults). In an application's context, which the application changes between the
 // device's calls, it sets them before each draw, upload and read, and leaves its own objects
 // bound: the application sets its state again before it draws (three.js: renderer.resetState()).
 
-import { CORNERS } from "./programs.js";
+// The corners of the one triangle that covers a draw's output, (-1, -1), (3, -1) and (-1, 3), for
+// GLSL ES 1.00, whose vertex shader reads them from attribute 0 (programs.js).
+const CORNERS = new Float32Array([-1, -1, 3, -1, -1, 3]);
 
-const CAPABILITIES = ["BLEND", "CULL_FACE", "DEPTH_TEST", "STENCIL_TEST", "SCISSOR_TEST"];
+const CAPABILITIES = ["BLEND", "CULL_FACE", "DEPTH_TEST", "STENCIL_TEST", "SCISSOR_TEST", "DITHER"];
 
 export class ContextState {
     #gl;
@@ -34,6 +38,7 @@ export class ContextState {
         this.#shared = shared;
         this.#capabilities = [...CAPABILITIES, ...(version === 2 ? ["RASTERIZER_DISCARD"] : [])].map((name) => gl[name]);
         this.#attributes = gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
+        gl.disable(gl.DITHER);
         if (version === 2) {
             this.#array = gl.createVertexArray();
             gl.bindVertexArray(this.#array);

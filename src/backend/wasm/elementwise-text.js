@@ -18,7 +18,7 @@ import { erf } from "../../ops/reference/functions.js";
 import { loadText, operandOf, singleText, storeText, ZERO } from "./elementwise-operands.js";
 
 // The functions a module may import, as "Math" "<name>" (erf as "F" "erf"), with their arities.
-export const FUNCTIONS = { "exp": 1, "log": 1, "tanh": 1, "sin": 1, "cos": 1, "log1p": 1, "expm1": 1, "pow": 2 };
+const FUNCTIONS = { "exp": 1, "log": 1, "tanh": 1, "sin": 1, "cos": 1, "log1p": 1, "expm1": 1, "pow": 2 };
 export const IMPORTS = {
     "Math": Object.fromEntries(Object.keys(FUNCTIONS).map((name) => [name, Math[name]])),
     "F": { erf }

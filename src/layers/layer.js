@@ -8,7 +8,8 @@ import { getDType } from "../core/dtype/index.js";
 import { validateShape } from "../core/graph/shape.js";
 import { isBuiltInScope, nextName, typeNameOf } from "../core/naming.js";
 import { Initializer } from "../initializers/index.js";
-import { requireClassOptions } from "../core/options.js";
+import { requireClassOptions, requireOptions } from "../core/options.js";
+import { requireBoolean } from "./options.js";
 
 // The wiring of a layer node. Kept under a symbol, not in private fields, because share()
 // creates a node whose prototype is the original layer, and private fields do not follow
@@ -30,13 +31,6 @@ export function layerState(layer) {
 
 function setState(layer, state) {
     Object.defineProperty(layer, STATE, { "value": state });
-}
-
-function requireOptions(options, what) {
-    if (options === null || typeof options !== "object") {
-        throw new TypeError(`${what} must be an object.`);
-    }
-    return options;
 }
 
 // A layer's name is a scope of the graph, so it may not be one of the model's own (naming.js);
@@ -127,7 +121,7 @@ export class Layer {
             // True if the name was given. A generated name depends on how many layers were
             // created before, so nothing that must be repeatable may be derived from it.
             "named": name !== undefined,
-            "trainable": Boolean(trainable),
+            trainable,
             // Set if this node is a model input.
             "input": shape === undefined ? null : { "shape": validateShape(shape), "dtype": getDType(dtype).name },
             // What feeds this node: [{ layer, index }].
@@ -144,6 +138,7 @@ export class Layer {
             // model holds both: freezing it freezes this one too.
             "wrapper": null
         });
+        requireBoolean(this, "trainable", trainable);
     }
 
     get name() {
@@ -192,7 +187,7 @@ export class Layer {
      * that is shared should keep its state in ordinary properties, not private fields.
      */
     share(options = {}) {
-        const { name } = requireOptions(options, "share() options");
+        const { name } = requireOptions(options, ["name"], "share() options");
         requireLayerName(name);
         const original = this[STATE].original;
         const twin = Object.create(original);

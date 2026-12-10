@@ -26,7 +26,7 @@ const ARRAYS = { "float32": Float32Array, "float64": Float64Array };
  * positions]) or the causal mask hides its pair (`allowed` 0), and the weights are softmax's of
  * each step's scores.
  */
-export class Heads {
+class Heads {
     constructor(query, key, mask, causal, dtype) {
         [this.batch, this.steps, this.heads, this.keyDim] = query.shape;
         this.positions = key.shape[1];
@@ -105,7 +105,7 @@ function dropoutOf(dropout, all, dtype) {
  * attention, or with `dropout` ({ rate, seed, stream, counter }) attentionDropout, for the units
  * [start, end): { query, key, value, mask: { data, shape }, causal, output }.
  */
-export function attend({ query, key, value, mask, causal, dtype, output, dropout = null }, round, start, end) {
+export function attend({ query, key, value, mask, causal, dtype, output, dropout = null }, start, end) {
     const all = new Heads(query, key, mask, causal, dtype);
     const { steps, heads, positions, weights } = all;
     const [drops, kept] = dropoutOf(dropout, all, dtype);

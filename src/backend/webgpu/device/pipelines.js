@@ -1,20 +1,30 @@
 // The compute pipelines of a device, one per WGSL source. Each compiles in the background
 // (createComputePipelineAsync), so that the pipelines of a new plan compile side by side; a run
-// waits for them with compiled() before it dispatches.
+// waits for them with compiled() before it dispatches. Shapes are constants of a source, so each
+// model and each first batch size has pipelines of its own: a device keeps those asked for most
+// recently, up to a limit, and compiles one it let go of again where it is asked for again. What
+// holds a handle (a kernel of a plan) keeps its pipeline for as long as it holds it.
+
+// The most pipelines a device keeps by their source (as WebGL's programs: webgl/device/
+// programs.js): a prepared plan of the benchmarks' models has 15 to 60.
+export const PIPELINE_LIMIT = 512;
 
 export class Pipelines {
     #gpu;
     #scopes;
     #resource;
-    // source -> { pipeline, error }: the pipeline once compiled, or why it did not compile.
+    #limit;
+    // source -> { pipeline, error }: the pipeline once compiled, or why it did not compile; the
+    // source asked for longest ago first.
     #handles = new Map();
     // The compilations that have not finished.
     #compiling = new Set();
 
-    constructor(gpu, scopes, resource) {
+    constructor(gpu, scopes, resource, limit = PIPELINE_LIMIT) {
         this.#gpu = gpu;
         this.#scopes = scopes;
         this.#resource = resource;
+        this.#limit = limit;
     }
 
     // The handle of a source's pipeline, whose `pipeline` is there once compiled() has resolved.
@@ -22,7 +32,10 @@ export class Pipelines {
     // device's error scopes); a pipeline that does not compile, when it is used (of()).
     get(source) {
         let handle = this.#handles.get(source);
-        if (!handle) {
+        if (handle) {
+            // Asked for last: at the end of the Map's order.
+            this.#handles.delete(source);
+        } else {
             const module = this.#scopes.run(() => this.#gpu.createShaderModule({ "code": source }));
             handle = { "pipeline": null, "error": null };
             const compiling = this.#gpu.createComputePipelineAsync({ "layout": "auto", "compute": { module, "entryPoint": "main" } }).then((pipeline) => {
@@ -31,7 +44,10 @@ export class Pipelines {
                 handle.error = error;
             }).finally(() => this.#compiling.delete(compiling));
             this.#compiling.add(compiling);
-            this.#handles.set(source, handle);
+        }
+        this.#handles.set(source, handle);
+        while (this.#handles.size > this.#limit) {
+            this.#handles.delete(this.#handles.keys().next().value);
         }
         return handle;
     }

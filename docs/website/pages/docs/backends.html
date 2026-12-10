@@ -23,6 +23,7 @@ await gw.backend.removeResource(id);</code></pre>
     <li><code>"webgpu"</code>, where WebGPU is.</li>
     <li><code>"webgl2"</code> or <code>"webgl"</code>, in a browser with only WebGL on a GPU.</li>
     <li><code>"wasm"</code>, on the CPU, otherwise.</li>
+    <li><code>"js"</code>, where there is no WebAssembly SIMD either.</li>
 </ol>
 <p><code>await gw.backend.isAvailable("webgpu")</code> checks one backend.</p>
 <p>

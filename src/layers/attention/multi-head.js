@@ -2,8 +2,8 @@
 // of its own), with several heads, as in the Transformer (Vaswani et al. 2017). Its parts are
 // AttentionHeads' (heads.js).
 
+import { requireCount } from "../options.js";
 import { AttentionHeads } from "./heads.js";
-import { positiveInteger } from "./inputs.js";
 
 /**
  * Multi-head attention, as Keras's MultiHeadAttention. Connected to a query sequence
@@ -41,10 +41,10 @@ export class MultiHeadAttention extends AttentionHeads {
     constructor(options = {}) {
         super(options);
         const { heads, keyDim, valueDim = keyDim, outputDim = null } = options;
-        this.heads = positiveInteger(this, "heads", heads);
+        this.heads = requireCount(this, "heads", heads);
         this.keyValueHeads = this.heads;
-        this.keyDim = positiveInteger(this, "keyDim", keyDim);
-        this.valueDim = positiveInteger(this, "valueDim", valueDim);
-        this.outputDim = outputDim === null ? null : positiveInteger(this, "outputDim", outputDim);
+        this.keyDim = requireCount(this, "keyDim", keyDim);
+        this.valueDim = requireCount(this, "valueDim", valueDim);
+        this.outputDim = outputDim === null ? null : requireCount(this, "outputDim", outputDim);
     }
 }

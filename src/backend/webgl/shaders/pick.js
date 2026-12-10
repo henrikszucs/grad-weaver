@@ -1,25 +1,20 @@
 // The shaders of indexSelect (slices along an axis picked by integer indices) and indexAdd (slices
 // added up into place along it), each the gradient of the other (ops/definitions/pick.js), on
 // WebGL. A value is seen as [outer, along, inner] around the axis, as the reference kernels see
-// it. Indices are read as gather's are (gather.js): "webgl" holds no int32, so there int32
-// indices leave the op to the host.
+// it. Indices are read as gather's are (gather.js): on "webgl", int32 indices as the whole floats
+// the device holds them as (indices.js).
 
-import { normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
+import { sizeOf } from "../../../core/graph/shape.js";
+import { around } from "../../../ops/reference/util.js";
 import { Glsl, round, widen, ZERO } from "../glsl/index.js";
 import { movedLiteral, rowOf } from "./gather.js";
-
-// The sizes of [along, inner] of a shape around an axis.
-export function around(shape, axis) {
-    const along = normalizeAxis(axis, shape.length);
-    return [shape[along], sizeOf(shape.slice(along + 1))];
-}
 
 // Each result element copies its element of the slice its index names, as stored. A bad index
 // gives zeros: the value of the dtype nearest to 0, as on the host.
 export function indexSelectShader(node, target) {
     const glsl = new Glsl(target);
     const [x, indices] = node.inputs;
-    const [length, inner] = around(x.shape, node.attrs.axis);
+    const [, length, inner] = around(x.shape, node.attrs.axis);
     const count = indices.shape[0];
     const index = rowOf(glsl, indices.dtype, length);
     const outer = glsl.div("i", count * inner);
@@ -44,7 +39,7 @@ export function indexAddShader(node, target) {
     const glsl = new Glsl(target);
     const [values, indices] = node.inputs;
     const { dtype } = node.output;
-    const [count, inner] = around(values.shape, node.attrs.axis);
+    const [, count, inner] = around(values.shape, node.attrs.axis);
     const { size } = node.attrs;
     const type = glsl.computeOf(dtype);
     const index = rowOf(glsl, indices.dtype, size);

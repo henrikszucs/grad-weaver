@@ -1,0 +1,867 @@
+// GPU cases: the kernels that are not element-wise. Products (tiled, split, of transposes),
+// reductions, attention, convolutions, gathering and joining, random numbers, composite ops,
+// rewrite rules and quantization.
+
+import gw from "../../../src/index.js";
+import webgpu from "../../../src/backend/webgpu/index.js";
+import { blockingOf } from "../../../src/backend/webgpu/shaders/tiled.js";
+import { BATCH } from "../../../src/core/graph/batch.js";
+import { Random } from "../../../src/core/random.js";
+import { Executable } from "../../../src/core/runtime/executable/index.js";
+import { run } from "../../../src/core/runtime/interpreter.js";
+import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
+import { attentionGraph, caseList, check, same, throws, stepOf, newGraph, compare, kernelsOf } from "./checks.js";
+
+export const { cases, add } = caseList();
+
+add("matmul: shapes that are not multiples of the tile, the batch dimension, and integers", async ({ device }) => {
+    const random = new Random(3, "matmul");
+    for (const [rows, inner, columns] of [[1, 1, 1], [3, 5, 2], [17, 33, 5], [64, 128, 64], [2, 300, 40], [40, 7, 1]]) {
+        const { graph, ops } = newGraph();
+        const a = ops.input("a", [rows, inner]);
+        const b = ops.input("b", [inner, columns]);
+        await compare(device, graph, { "fetches": [ops.matmul(a, b)] }, {
+            "a": [Array.from({ "length": rows * inner }, () => random.normal()), [rows, inner]],
+            "b": [Array.from({ "length": inner * columns }, () => random.normal()), [inner, columns]]
+        }, { "tolerance": 1e-4 });
+    }
+
+    // Products and sums of 32-bit integers wrap, in any order, so the result is exact.
+    const { graph, ops } = newGraph();
+    const a = ops.input("a", [BATCH, 20], "int32");
+    const b = ops.input("b", [20, 3], "int32");
+    const weights = ops.input("weights", [BATCH, 2]);
+    const product = ops.matmul(a, b);
+    // The gradient form: the batch is the inner dimension.
+    const gradient = ops.matmul(ops.transpose(weights), ops.cast(product, "float32"));
+    await compare(device, graph, { "fetches": [product, gradient] }, {
+        "a": [Array.from({ "length": 5 * 20 }, () => random.below(2 ** 30) - 2 ** 29), [5, 20], "int32"],
+        "b": [Array.from({ "length": 20 * 3 }, () => random.below(2 ** 20)), [20, 3], "int32"],
+        "weights": [Array.from({ "length": 5 * 2 }, () => random.normal() * 1e-9), [5, 2]]
+    }, { "tolerance": 1e-4 });
+});
+
+add("matmul: a matrix applied to the last axis, batches of products, and a Dense layer on a sequence", async ({ device }) => {
+    const random = new Random(31, "batched matmul");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const count = (shape) => shape.reduce((product, size) => product * size, 1);
+    // More products than a grid dimension allows (65535) makes the grid loop over them.
+    for (const [aShape, bShape] of [[[2, 17, 33], [33, 5]], [[3, 2, 17, 9], [3, 2, 9, 20]], [[70000, 1, 2], [70000, 2, 1]]]) {
+        const { graph, ops } = newGraph();
+        await compare(device, graph, { "fetches": [ops.matmul(ops.input("a", aShape), ops.input("b", bShape))] }, {
+            "a": [numbers(count(aShape)), aShape],
+            "b": [numbers(count(bShape)), bShape]
+        }, { "tolerance": 1e-4 });
+    }
+    // With the batch dimension, and int32 products, which wrap exactly in every product.
+    {
+        const { graph, ops } = newGraph();
+        const steps = ops.input("steps", [BATCH, 5, 7]);
+        const queries = ops.input("queries", [BATCH, 4, 5, 7]);
+        const keys = ops.input("keys", [BATCH, 4, 7, 6]);
+        const ints = ops.input("ints", [BATCH, 3, 20], "int32");
+        const fetches = [
+            ops.matmul(steps, ops.input("matrix", [7, 3])),
+            ops.matmul(queries, keys),
+            ops.matmul(ints, ops.input("own", [BATCH, 20, 2], "int32"))
+        ];
+        await compare(device, graph, { fetches }, {
+            "steps": [numbers(70), [2, 5, 7]],
+            "matrix": [numbers(21), [7, 3]],
+            "queries": [numbers(280), [2, 4, 5, 7]],
+            "keys": [numbers(336), [2, 4, 7, 6]],
+            "ints": [Array.from({ "length": 120 }, () => random.below(2 ** 30) - 2 ** 29), [2, 3, 20], "int32"],
+            "own": [Array.from({ "length": 80 }, () => random.below(2 ** 20)), [2, 20, 2], "int32"]
+        }, { "tolerance": 1e-4 });
+    }
+    // A Dense layer on a sequence: one kernel that adds the bias and applies relu.
+    const { graph, ops } = newGraph();
+    const x = ops.mul(ops.input("x", [BATCH, 3, 20]), 1.5);
+    const fetches = [ops.relu(ops.add(ops.matmul(x, ops.input("kernel", [20, 5])), ops.input("bias", [5])))];
+    await compare(device, graph, { fetches }, { "x": [numbers(120), [2, 3, 20]], "kernel": [numbers(100), [20, 5]], "bias": [numbers(5), [5]] }, { "tolerance": 1e-5 });
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+    check(kernels.includes("webgpu.dense.tiled"), `a Dense layer on a sequence is one kernel: ${kernels.join(", ")}`);
+});
+
+add("products with long sums split into chunks: matmul, dense and quantizedMatmul, as the interpreter", async ({ device }) => {
+    const random = new Random(35, "split");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const integers = (count, bits) => Array.from({ "length": count }, () => random.below(2 ** bits) - 2 ** (bits - 1));
+    const count = (shape) => shape.reduce((product, size) => product * size, 1);
+    const split = { "matmul": "webgpu.matmul.split", "dense": "webgpu.dense.split", "quantizedMatmul": "webgpu.quantizedMatmul.split" };
+    // Chunks of 80 terms and a shorter last one, with partial tiles on both sides; a batch of
+    // products; one chunk, which stores its results itself; an empty sum.
+    for (const [aShape, bShape] of [[[17, 300], [300, 5]], [[70, 1000], [1000, 40]], [[3, 33, 200], [3, 200, 40]], [[3, 5], [5, 2]], [[4, 0], [0, 3]]]) {
+        const { graph, ops } = newGraph();
+        await compare(device, graph, { "fetches": [ops.matmul(ops.input("a", aShape), ops.input("b", bShape))] }, {
+            "a": [numbers(count(aShape)), aShape],
+            "b": [numbers(count(bShape)), bShape]
+        }, { "tolerance": 1e-4, "kernels": split });
+    }
+    // int32 products, which wrap exactly in any order, and float16, summed in float32 and rounded once.
+    {
+        const { graph, ops } = newGraph();
+        const x = ops.mul(ops.input("x", [BATCH, 300]), 1.5);
+        const fetches = [
+            ops.matmul(ops.input("ints", [BATCH, 300], "int32"), ops.input("intKernel", [300, 3], "int32")),
+            ops.matmul(ops.cast(x, "float16"), ops.cast(ops.input("half", [300, 6]), "float16"))
+        ];
+        await compare(device, graph, { fetches }, {
+            "x": [numbers(5 * 300), [5, 300]],
+            "ints": [integers(5 * 300, 32), [5, 300], "int32"],
+            "intKernel": [integers(300 * 3, 32), [300, 3], "int32"],
+            "half": [numbers(300 * 6), [300, 6]]
+        }, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4), "kernels": split });
+    }
+    // A Dense layer (matmul is not forced, which would keep it out of the rewrite to dense), and
+    // products of codes.
+    {
+        const { graph, ops } = newGraph();
+        const x = ops.mul(ops.input("x", [BATCH, 300]), 1.5);
+        const fetches = [
+            ops.relu(ops.add(ops.matmul(x, ops.input("kernel", [300, 40])), ops.input("bias", [40]))),
+            ops.quantizedMatmul(ops.input("codes", [BATCH, 300], "int8"), ops.input("rows", [BATCH, 1]), ops.input("kernelCodes", [300, 19], "int4"), ops.input("columns", [19]))
+        ];
+        const kernels = { "dense": split.dense, "quantizedMatmul": split.quantizedMatmul };
+        await compare(device, graph, { fetches }, {
+            "x": [numbers(5 * 300), [5, 300]],
+            "kernel": [numbers(300 * 40), [300, 40]],
+            "bias": [numbers(40), [40]],
+            "codes": [integers(5 * 300, 8), [5, 300], "int8"],
+            "rows": [numbers(5), [5, 1]],
+            "kernelCodes": [integers(300 * 19, 4), [300, 19], "int4"],
+            "columns": [numbers(19), [19]]
+        }, { "tolerance": 1e-4, kernels });
+        const chosen = kernelsOf(device, graph, { fetches }, 5, kernels).nodes.map((node) => node.kernel);
+        check(Object.values(kernels).every((name) => chosen.includes(name)), `the split kernels: ${chosen.join(", ")}`);
+    }
+
+    // Kernel selection splits a long sum of few tiles, and keeps a short one in one pass.
+    for (const [inner, expected] of [[1024, "webgpu.matmul.split"], [128, "webgpu.matmul.tiled"]]) {
+        const { graph: product, ops: build } = newGraph();
+        const result = build.matmul(build.input("a", [64, inner]), build.input("b", [inner, 64]));
+        const kernels = kernelsOf(device, product, { "fetches": [result] }).nodes.map((node) => node.kernel);
+        check(kernels.includes(expected), `a sum of ${inner}: ${kernels.join(", ")}`);
+    }
+
+    // The partial sums of a split product take 8 MB at most, however wide the layer: here the
+    // kernel gradient of 128 channels to 128, on images of 16 x 16 at batch 128 (once 36 MB).
+    {
+        const { graph: wide, ops: build } = newGraph();
+        const images = [BATCH, 16, 16, 128];
+        const fetches = [build.conv2dKernelGradient(build.mul(build.input("x", images), 1), build.mul(build.input("g", images), 1), [3, 3], [1, 1], "same")];
+        const { peakMemory } = kernelsOf(device, wide, { fetches }, 128);
+        const values = 4 * (2 * 128 * 16 * 16 * 128 + 3 * 3 * 128 * 128);
+        check(peakMemory - values <= 2 ** 23, `${(peakMemory - values) / 2 ** 20} MB of partial sums`);
+    }
+});
+
+add("a matmul of transposes reads them as they are on the GPU, with either kernel, as the interpreter", async ({ device }) => {
+    const random = new Random(36, "transposed");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const { graph, ops } = newGraph();
+    // Computed on the GPU, as in a model.
+    const x = ops.mul(ops.input("x", [BATCH, 300]), 1);
+    const g = ops.mul(ops.input("g", [BATCH, 33]), 1);
+    const w = ops.mul(ops.input("w", [40, 300]), 1);
+    const sequence = ops.mul(ops.input("sequence", [BATCH, 5, 300]), 1);
+    const q = ops.mul(ops.input("q", [BATCH, 9, 2, 16]), 1);
+    const k = ops.mul(ops.input("k", [BATCH, 11, 2, 16]), 1);
+    const ints = ops.add(ops.input("ints", [BATCH, 300], "int32"), 0);
+    const fetches = [
+        ops.matmul(ops.transpose(x), g),                                            // a weight's gradient
+        ops.matmul(x, ops.transpose(w)),                                            // an input's gradient
+        ops.matmul(sequence, ops.transpose(w)),                                     // the same on a sequence
+        ops.matmul(ops.transpose(q, [0, 2, 1, 3]), ops.transpose(k, [0, 2, 3, 1])),  // attention's scores
+        ops.matmul(ops.transpose(ints), ints),                                      // int32 products wrap
+        ops.matmul(ops.transpose(ops.cast(x, "float16")), ops.cast(g, "float16"))
+    ];
+    const feeds = {
+        "x": [numbers(900), [3, 300]],
+        "g": [numbers(99), [3, 33]],
+        "w": [numbers(12000), [40, 300]],
+        "sequence": [numbers(4500), [3, 5, 300]],
+        "q": [numbers(864), [3, 9, 2, 16]],
+        "k": [numbers(1056), [3, 11, 2, 16]],
+        "ints": [Array.from({ "length": 900 }, () => random.below(2 ** 32) - 2 ** 31), [3, 300], "int32"]
+    };
+    // The kernel that kernel selection prefers, and each one forced; the split one in several
+    // chunks where the sum has 300 terms.
+    for (const kernels of [{}, { "matmulTransposed": "webgpu.matmulTransposed.tiled" }, { "matmulTransposed": "webgpu.matmulTransposed.split" }]) {
+        await compare(device, graph, { fetches }, feeds, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4), kernels });
+        const nodes = kernelsOf(device, graph, { fetches }, 3, kernels).nodes;
+        check(!nodes.some((node) => node.op === "transpose"), `no transposes: ${nodes.map((node) => node.op).join(", ")}`);
+        check(nodes.filter((node) => node.op === "matmulTransposed" && node.kernel.startsWith("webgpu.")).length === fetches.length, `the products: ${nodes.map((node) => node.kernel).join(", ")}`);
+    }
+});
+
+add("reduceMaxGrad on the GPU: ties share, NaN and signed zeros count, small and large groups", async ({ device }) => {
+    const random = new Random(37, "max gradient");
+    const { graph, ops } = newGraph();
+    const x = ops.mul(ops.input("x", [BATCH, 8, 6]), 1);
+    const long = ops.mul(ops.input("long", [BATCH, 1000]), 1);
+    const cases = [[ops.reshape(x, [BATCH, 4, 2, 3, 2]), [2, 4], false], [x, [2], true], [x, [1, 2], false], [long, [1], false]];
+    const feeds = {};
+    const fetches = cases.map(([value, axes, keepDims], index) => {
+        const y = ops.reduceMax(value, axes, keepDims);
+        const shape = y.shape.map((size) => (size === BATCH ? 2 : size));
+        feeds[`g${index}`] = [Array.from({ "length": shape.reduce((a, b) => a * b, 1) }, () => random.normal()), shape];
+        return ops.reduceMaxGrad(value, y, ops.input(`g${index}`, y.shape), axes, keepDims);
+    });
+    // Values from a few, so that many tie, with NaN and both zeros among them.
+    const few = [0, -0, 1, 2, 2, NaN, -1, 3];
+    feeds.x = [Array.from({ "length": 96 }, () => few[random.below(few.length)]), [2, 8, 6]];
+    feeds.long = [Array.from({ "length": 2000 }, () => (random.below(50) === 0 ? 9 : random.normal())), [2, 1000]];
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-6 });
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op === "reduceMaxGrad").map((node) => node.kernel);
+    same(kernels, new Array(4).fill("webgpu.reduceMaxGrad.groups"), "the kernels");
+});
+
+const ATTENTION_KERNELS = { "attention": "webgpu.attention.rows", "attentionGrad": "webgpu.attentionGrad.rows" };
+
+add("attention and its gradient on the GPU: masks, the causal mask, steps that see nothing, long sequences and wide heads", async ({ device }) => {
+    const random = new Random(43, "attention");
+    // More steps and positions than a workgroup's rows; sizes that are not multiples of 4; a mask
+    // per position that hides everything from the second sample; a mask per step and position
+    // with the causal mask, which leaves some steps nothing; a mask per head; fewer and more
+    // positions than steps under the causal mask.
+    const { graph, fetches, feeds } = attentionGraph(random, [
+        [[70, 70, 2, 16, 16], null, true],
+        [[5, 7, 3, 6, 5], [BATCH, 1, 1, 7], false],
+        [[9, 9, 2, 3, 2], [BATCH, 1, 9, 9], true],
+        [[4, 6, 3, 4, 4], [BATCH, 3, 4, 6], false],
+        [[4, 70, 1, 8, 8], null, true],
+        [[70, 5, 1, 8, 8], [BATCH, 1, 1, 5], true]
+    ]);
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4 });
+    const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel));
+    same([...kernels].sort(), Object.values(ATTENTION_KERNELS).sort(), "the kernels");
+    // Heads of 64, whose tiles hold fewer rows than a workgroup has, and a mask per position;
+    // attention fuses them only on long sequences (fusesWell()), so their kernels are forced.
+    const wide = attentionGraph(random, [[[80, 75, 1, 64, 60], [BATCH, 1, 1, 75], true]]);
+    await compare(device, wide.graph, { "fetches": wide.fetches }, wide.feeds, { "tolerance": 1e-4, "kernels": ATTENTION_KERNELS });
+});
+
+const DROPOUT_KERNELS = { "attentionDropout": "webgpu.attentionDropout.rows", "attentionDropoutGrad": "webgpu.attentionDropoutGrad.rows" };
+
+add("attention with dropout and its gradient on the GPU: the pairs the interpreter drops, in rows of any length, also of steps that see nothing", async ({ device }) => {
+    const random = new Random(47, "attentionDropout");
+    // Attention's cases above, and more positions than a vec4u of bits holds (128): a step whose
+    // pairs take two, with a mask that hides everything from the second sample, and under the
+    // causal mask, workgroups of positions in both. Numbers from a step near 2^32.
+    const { graph, fetches, feeds } = attentionGraph(random, [
+        [[70, 70, 2, 16, 16], null, true],
+        [[5, 7, 3, 6, 5], [BATCH, 1, 1, 7], false],
+        [[9, 9, 2, 3, 2], [BATCH, 1, 9, 9], true],
+        [[4, 6, 3, 4, 4], [BATCH, 3, 4, 6], false],
+        [[3, 150, 1, 4, 4], [BATCH, 1, 1, 150], false],
+        [[140, 140, 1, 4, 4], null, true]
+    ], { "rate": 0.3, "seed": 11, "step": 2 ** 32 - 3 });
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4 });
+    const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel));
+    same([...kernels].sort(), Object.values(DROPOUT_KERNELS).sort(), "the kernels");
+    // Heads of 64, forced (see above), and every weight dropped or none.
+    for (const rate of [0, 0.999]) {
+        const wide = attentionGraph(random, [[[80, 75, 1, 64, 60], [BATCH, 1, 1, 75], true]], { rate, "seed": 2, "step": 0 });
+        await compare(device, wide.graph, { "fetches": wide.fetches }, wide.feeds, { "tolerance": 1e-4, "kernels": DROPOUT_KERNELS });
+    }
+});
+
+add("reductions: any axes, kept dimensions, short and long sums", async ({ device }) => {
+    const random = new Random(4, "reduce");
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [4, 5, 6]);
+    const long = ops.input("long", [3, 1000]);
+    const ints = ops.input("ints", [1000], "int32");
+    const flags = ops.input("flags", [7], "bool");
+    const empty = ops.input("empty", [3, 0]);
+    const fetches = [
+        ops.reduceSum(x), ops.reduceSum(x, [0]), ops.reduceSum(x, [1]), ops.reduceSum(x, [2]), ops.reduceSum(x, [0, 2]),
+        ops.reduceSum(x, [1], true), ops.reduceMean(x, [-1]), ops.reduceMean(x),
+        ops.reduceSum(long, [1]), ops.reduceSum(long), ops.reduceMean(long, [1]), ops.reduceSum(long, [0]),
+        ops.reduceSum(ints), ops.reduceMean(ints), ops.reduceSum(flags),
+        // A mean of nothing is NaN.
+        ops.reduceMean(empty, [1]), ops.reduceSum(empty, [1])
+    ];
+    await compare(device, graph, { fetches }, {
+        "x": [Array.from({ "length": 120 }, () => random.normal()), [4, 5, 6]],
+        "long": [Array.from({ "length": 3000 }, () => random.normal()), [3, 1000]],
+        "ints": [Array.from({ "length": 1000 }, () => random.below(2 ** 31)), [1000], "int32"],
+        "flags": [[1, 0, 1, 1, 0, 0, 1], [7], "bool"],
+        "empty": [[], [3, 0]]
+    }, { "tolerance": 1e-4 });
+});
+
+add("largest values: NaN, signed zeros, integers, narrow dtypes, long rows and empty axes, bit for bit", async ({ device, plain }) => {
+    const random = new Random(9, "reduceMax");
+    const xValues = Array.from({ "length": 120 }, () => random.normal());
+    // NaN wins in every row it is in; of two zeros, +0 is the larger.
+    xValues[7] = NaN;
+    xValues.splice(30, 6, -0, -0, -0, -0, -0, -0);
+    xValues.splice(36, 6, -0, 0, -0, -1, -2, -3);
+    const longValues = Array.from({ "length": 3000 }, () => random.normal());
+    longValues[1500] = NaN;
+    for (let i = 2000; i < 3000; i++) {
+        longValues[i] = -1 - random.uniform();
+    }
+    longValues[2400] = -0;
+    longValues[2700] = 0;
+    // On a device that stores in 16 bits and on one that stores everything in 32.
+    for (const target of [device, plain]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [4, 5, 6]);
+        const long = ops.input("long", [3, 1000]);
+        const ints = ops.input("ints", [1000], "int32");
+        const bytes = ops.input("bytes", [2, 50], "uint8");
+        const small = ops.input("small", [2, 50], "int8");
+        const flags = ops.input("flags", [2, 4], "bool");
+        const empty = ops.input("empty", [3, 0]);
+        const emptyInts = ops.input("emptyInts", [3, 0], "int8");
+        const fetches = [
+            ops.reduceMax(x), ops.reduceMax(x, [0]), ops.reduceMax(x, [1]), ops.reduceMax(x, [2]), ops.reduceMax(x, [0, 2], true),
+            ops.reduceMax(long, [1]), ops.reduceMax(long), ops.reduceMax(long, [0]),
+            ops.reduceMax(ints), ops.reduceMax(bytes, [1]), ops.reduceMax(small, [1]), ops.reduceMax(flags, [1]),
+            ops.reduceMax(ops.cast(x, "float16"), [2]), ops.reduceMax(ops.cast(x, "fp8_e4m3"), [1]), ops.reduceMax(ops.cast(small, "int4"), [1]),
+            // The largest of nothing: -Infinity, and the smallest int8.
+            ops.reduceMax(empty, [1]), ops.reduceMax(emptyInts, [1])
+        ];
+        await compare(target, graph, { fetches }, {
+            "x": [xValues, [4, 5, 6]],
+            "long": [longValues, [3, 1000]],
+            "ints": [Array.from({ "length": 1000 }, () => random.below(2 ** 32) - 2 ** 31), [1000], "int32"],
+            "bytes": [Array.from({ "length": 100 }, () => random.below(256)), [2, 50], "uint8"],
+            "small": [Array.from({ "length": 100 }, () => random.below(256) - 128), [2, 50], "int8"],
+            "flags": [[0, 0, 1, 0, 0, 0, 0, 0], [2, 4], "bool"],
+            "empty": [[], [3, 0]],
+            "emptyInts": [[], [3, 0], "int8"]
+        }, { "exact": true });
+    }
+});
+
+add("convolutions: conv2d, its transpose and its kernel gradient, over strides, padding and dtypes", async ({ device, plain }) => {
+    const random = new Random(12, "conv");
+    const geometries = [
+        // height, width, kernel height and width, channels in and out, strides, padding
+        [7, 7, 3, 3, 2, 4, [1, 1], "valid"], [7, 7, 3, 3, 2, 4, [1, 1], "same"], [8, 9, 3, 2, 3, 2, [2, 2], "same"],
+        [9, 8, 5, 5, 1, 3, [2, 3], "valid"], [6, 6, 2, 2, 4, 4, [2, 2], "valid"], [5, 6, 4, 4, 2, 1, [1, 2], "same"],
+        // The kernel gradient's sum over 3 x 24 x 20 positions: two chunks of the tiled kernel.
+        [24, 20, 3, 3, 3, 5, [1, 1], "same"],
+        // Sums of 288 and of 360 terms: chunks of the split kernels, forward and transposed.
+        [6, 6, 3, 3, 32, 8, [1, 1], "same"], [5, 5, 3, 3, 8, 40, [2, 2], "same"]
+    ];
+    // Every kernel, forced, and those that kernel selection prefers (with 32-bit storage).
+    const tiled = { "conv2d": "webgpu.conv2d.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
+    const direct = { "conv2d": "webgpu.conv2d.direct", "conv2dTranspose": "webgpu.conv2dTranspose.direct", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.direct" };
+    const split = { "conv2d": "webgpu.conv2d.split", "conv2dTranspose": "webgpu.conv2dTranspose.split" };
+    for (const [target, kernels] of [[device, tiled], [device, direct], [device, split], [plain, {}]]) {
+        for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of geometries) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, height, width, inChannels]);
+            const kernel = ops.input("kernel", [kernelHeight, kernelWidth, inChannels, outChannels]);
+            const result = ops.conv2d(x, kernel, strides, padding);
+            const gradient = ops.input("gradient", result.shape);
+            const ints = ops.input("ints", [BATCH, height, width, inChannels], "int32");
+            const intKernel = ops.input("intKernel", [kernelHeight, kernelWidth, inChannels, outChannels], "int32");
+            const fetches = [
+                result,
+                ops.conv2dTranspose(gradient, kernel, [height, width], strides, padding),
+                ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], strides, padding),
+                // Narrow and integer dtypes: float16 is widened to f32, int32 wraps as on the host.
+                ops.conv2d(ops.cast(x, "float16"), ops.cast(kernel, "float16"), strides, padding),
+                ops.conv2d(ints, intKernel, strides, padding)
+            ];
+            const batch = 3;
+            const resultSize = batch * result.shape.slice(1).reduce((a, b) => a * b, 1);
+            await compare(target, graph, { fetches }, {
+                "x": [Array.from({ "length": batch * height * width * inChannels }, () => random.normal()), [batch, height, width, inChannels]],
+                "kernel": [Array.from({ "length": kernelHeight * kernelWidth * inChannels * outChannels }, () => random.normal()), [kernelHeight, kernelWidth, inChannels, outChannels]],
+                "gradient": [Array.from({ "length": resultSize }, () => random.normal()), [batch, ...result.shape.slice(1)]],
+                "ints": [Array.from({ "length": batch * height * width * inChannels }, () => random.below(2 ** 32) - 2 ** 31), [batch, height, width, inChannels], "int32"],
+                "intKernel": [Array.from({ "length": kernelHeight * kernelWidth * inChannels * outChannels }, () => random.below(2001) - 1000), [kernelHeight, kernelWidth, inChannels, outChannels], "int32"]
+            }, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4), kernels });
+        }
+    }
+});
+
+add("convolutions with dilations, groups and pads: the direct kernels take all three, the products one group", async ({ device, plain }) => {
+    const random = new Random(19, "conv settings");
+    const values = (count) => Array.from({ "length": count }, () => random.normal());
+    const geometries = [
+        // height, width, kernel height and width, channels in and out, then strides, padding,
+        // dilations, groups and pads
+        [9, 8, 3, 3, 4, 6, [1, 1], "same", [2, 2], 1, null],
+        [10, 9, 3, 2, 3, 5, [2, 1], "valid", [1, 3], 1, [2, 1, 0, 3]],
+        [6, 13, 1, 3, 4, 4, [1, 1], "valid", [1, 2], 1, [0, 0, 4, 0]],
+        // Sums of 288 terms: chunks of the split kernels.
+        [6, 6, 3, 3, 32, 8, [1, 1], "same", [2, 1], 1, null],
+        [8, 8, 3, 3, 4, 8, [1, 1], "same", [2, 2], 2, null],
+        [7, 9, 3, 3, 6, 6, [2, 1], "valid", [1, 2], 6, [1, 1, 2, 2]]
+    ];
+    const tiled = { "conv2d": "webgpu.conv2d.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
+    const direct = { "conv2d": "webgpu.conv2d.direct", "conv2dTranspose": "webgpu.conv2dTranspose.direct", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.direct" };
+    const split = { "conv2d": "webgpu.conv2d.split", "conv2dTranspose": "webgpu.conv2dTranspose.split" };
+    for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, ...settings] of geometries) {
+        const groups = settings[3];
+        const kernelShape = [kernelHeight, kernelWidth, inChannels / groups, outChannels];
+        for (const [target, kernels] of groups === 1 ? [[device, tiled], [device, direct], [device, split], [plain, {}]] : [[device, direct], [plain, {}]]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, height, width, inChannels]);
+            const kernel = ops.input("kernel", kernelShape);
+            const result = ops.conv2d(x, kernel, ...settings);
+            const gradient = ops.input("gradient", result.shape);
+            const fetches = [
+                result,
+                // conv2dBias, where no kernel is forced.
+                ops.relu(ops.add(ops.conv2d(ops.mul(x, 0.5), kernel, ...settings), ops.input("bias", [outChannels]))),
+                ops.conv2dTranspose(gradient, kernel, [height, width], ...settings),
+                ops.conv2dKernelGradient(x, gradient, [kernelHeight, kernelWidth], ...settings)
+            ];
+            const batch = 2;
+            const resultShape = [batch, ...result.shape.slice(1)];
+            const feeds = {
+                "x": [values(batch * height * width * inChannels), [batch, height, width, inChannels]],
+                "kernel": [values(kernelShape.reduce((a, b) => a * b, 1)), kernelShape],
+                "bias": [values(outChannels), [outChannels]],
+                "gradient": [values(resultShape.reduce((a, b) => a * b, 1)), resultShape]
+            };
+            await compare(target, graph, { fetches }, feeds, { "tolerance": 1e-4, kernels });
+            if (groups > 1) {
+                // A grouped convolution runs directly, conv2dBias too.
+                const plan = kernelsOf(target, graph, { fetches }, batch, kernels).nodes.map((node) => node.kernel).filter((name) => name.includes(".conv2d"));
+                check(plan.length === 4 && plan.every((name) => name.endsWith(".direct")), `grouped: ${plan.join(", ")}`);
+            }
+        }
+    }
+});
+
+add("tiled products with blocks of several results per invocation: matmul, dense, quantizedMatmul, the convolutions", async ({ device }) => {
+    // These products are too small for blocks on a real device, which keeps a small product in
+    // single results, so that it makes enough workgroups. A device that asks for one workgroup
+    // gives each product the largest blocks its sizes allow: 4 from 64 on, 2 from 32 on.
+    same(blockingOf(100, 70, 1, device.target.parallelWorkgroups), { "rows": 1, "columns": 1 }, "blocks of 100 x 70 on the device");
+    same(blockingOf(100, 70, 1, 1), { "rows": 4, "columns": 4 }, "blocks of 100 x 70");
+    same(blockingOf(33, 40, 1, 1), { "rows": 2, "columns": 2 }, "blocks of 33 x 40");
+    const blocky = await webgpu.createDevice({ "resource": "test-gpu-blocks" });
+    blocky.target = Object.freeze({ ...blocky.target, "parallelWorkgroups": 1 });
+    const random = new Random(34, "blocks");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const integers = (count, bits) => Array.from({ "length": count }, () => random.below(2 ** bits) - 2 ** (bits - 1));
+    const count = (shape) => shape.reduce((product, size) => product * size, 1);
+    try {
+        // Partial tiles along both dimensions and the sum, and a batch of products.
+        for (const [aShape, bShape] of [[[100, 50], [50, 70]], [[33, 17], [17, 40]], [[2, 300], [300, 40]], [[130, 20], [20, 3]], [[3, 70, 9], [3, 9, 40]]]) {
+            const { graph, ops } = newGraph();
+            await compare(blocky, graph, { "fetches": [ops.matmul(ops.input("a", aShape), ops.input("b", bShape))] }, {
+                "a": [numbers(count(aShape)), aShape],
+                "b": [numbers(count(bShape)), bShape]
+            }, { "tolerance": 1e-4 });
+        }
+        // A Dense layer (the bias and relu applied as each result is stored), int32 products,
+        // which wrap exactly, and products of codes, rescaled by row and column.
+        {
+            const { graph, ops } = newGraph();
+            const x = ops.mul(ops.input("x", [BATCH, 20]), 1.5);
+            const fetches = [
+                ops.relu(ops.add(ops.matmul(x, ops.input("kernel", [20, 70])), ops.input("bias", [70]))),
+                ops.matmul(ops.input("ints", [BATCH, 20], "int32"), ops.input("intKernel", [20, 33], "int32")),
+                ops.quantizedMatmul(ops.input("codes", [BATCH, 20], "int8"), ops.input("rows", [BATCH, 1]), ops.input("kernelCodes", [20, 40], "int4"), ops.input("columns", [40]))
+            ];
+            await compare(blocky, graph, { fetches }, {
+                "x": [numbers(70 * 20), [70, 20]],
+                "kernel": [numbers(20 * 70), [20, 70]],
+                "bias": [numbers(70), [70]],
+                "ints": [integers(70 * 20, 32), [70, 20], "int32"],
+                "intKernel": [integers(20 * 33, 32), [20, 33], "int32"],
+                "codes": [integers(70 * 20, 8), [70, 20], "int8"],
+                "rows": [numbers(70), [70, 1]],
+                "kernelCodes": [integers(20 * 40, 4), [20, 40], "int4"],
+                "columns": [numbers(40), [40]]
+            }, { "tolerance": 1e-5 });
+            const kernels = kernelsOf(blocky, graph, { fetches }, 70).nodes.map((node) => node.kernel);
+            for (const name of ["webgpu.dense.tiled", "webgpu.matmul.tiled", "webgpu.quantizedMatmul.tiled"]) {
+                check(kernels.includes(name), `${name}: ${kernels.join(", ")}`);
+            }
+        }
+        // The convolutions, each with blocks of rows and of columns somewhere: the image read
+        // along k (conv2d, its transpose) and along m (the kernel gradient), the kernel along n
+        // (conv2d) and along k (the transpose). conv2d is tiled by preference: forced, it would stay
+        // out of the rewrite to conv2dBias.
+        const tiled = { "conv2dBias": "webgpu.conv2dBias.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
+        for (const [height, width, size, inChannels, outChannels, strides, padding] of [[7, 7, 3, 4, 40, [1, 1], "same"], [6, 6, 3, 33, 5, [2, 2], "same"], [5, 5, 3, 8, 64, [1, 1], "valid"]]) {
+            const { graph, ops } = newGraph();
+            const x = ops.mul(ops.input("x", [BATCH, height, width, inChannels]), 1);
+            const kernel = ops.input("kernel", [size, size, inChannels, outChannels]);
+            const result = ops.conv2d(x, kernel, strides, padding);
+            const gradient = ops.input("gradient", result.shape);
+            const fetches = [
+                result,
+                ops.relu(ops.add(ops.conv2d(ops.mul(x, 0.5), kernel, strides, padding), ops.input("bias", [outChannels]))),
+                ops.conv2dTranspose(gradient, kernel, [height, width], strides, padding),
+                ops.conv2dKernelGradient(x, gradient, [size, size], strides, padding)
+            ];
+            await compare(blocky, graph, { fetches }, {
+                "x": [numbers(3 * height * width * inChannels), [3, height, width, inChannels]],
+                "kernel": [numbers(size * size * inChannels * outChannels), [size, size, inChannels, outChannels]],
+                "bias": [numbers(outChannels), [outChannels]],
+                "gradient": [numbers(3 * count(result.shape.slice(1))), [3, ...result.shape.slice(1)]]
+            }, { "tolerance": 1e-4, "kernels": tiled });
+            const kernels = kernelsOf(blocky, graph, { fetches }, 3, tiled).nodes.map((node) => node.kernel);
+            check(["webgpu.conv2d.tiled", ...Object.values(tiled)].every((name) => kernels.includes(name)), `the tiled convolutions: ${kernels.join(", ")}`);
+        }
+    } finally {
+        blocky.destroy();
+    }
+});
+
+add("gathering and joining: gather, scatterAdd, concat and slice, over dtypes and bad indices", async ({ device, plain }) => {
+    const random = new Random(10, "gathering");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 4);
+    for (const target of [device, plain]) {
+        for (const dtype of ["float32", "int32", "uint8", "int8", "float16", "fp8_e4m3", "bool", "int4"]) {
+            const { graph, ops } = newGraph();
+            const table = ops.input("table", [6, 3], dtype);
+            // Indices that name no row: negative, and not below the number of rows.
+            const indices = ops.input("indices", [BATCH, 4], "int32");
+            const small = ops.input("small", [BATCH, 4], "uint16");
+            const values = ops.input("values", [BATCH, 4, 3], dtype);
+            const x = ops.input("x", [BATCH, 5], dtype);
+            const fetches = [
+                ops.gather(table, indices),
+                ops.gather(table, small),
+                ops.scatterAdd(indices, values, 6),
+                ops.scatterAdd(small, values, 6),
+                ops.concat([x, ops.slice(x, 1, 1, 3), x], -1),
+                ops.slice(x, 1, 2, 3)
+            ];
+            await compare(target, graph, { fetches }, {
+                "table": [numbers(18), [6, 3], dtype],
+                "indices": [[5, -1, 0, 6, 2, 2, 7, -3], [2, 4], "int32"],
+                "small": [[0, 1, 5, 9, 3, 3, 3, 4], [2, 4], "uint16"],
+                "values": [numbers(24), [2, 4, 3], dtype],
+                "x": [numbers(10), [2, 5], dtype]
+            }, { "tolerance": stepOf });
+        }
+    }
+    // A concat of more inputs than a kernel can bind copies one input at a time.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 2]);
+    const many = Array.from({ "length": device.maxBindings + 3 }, (_, index) => ops.add(x, index));
+    const results = await compare(device, graph, { "fetches": [ops.concat(many, 1)] }, { "x": [[1, 2, 3, 4], [2, 2]] }, { "exact": true });
+    check(results[0].length === 4 * many.length, "every input is in the result");
+    check(kernelsOf(device, graph, { "fetches": [ops.concat(many, 1)] }).nodes.some((node) => node.kernel === "webgpu.concat.copy"), "the concat runs on the GPU");
+});
+
+add("picking along an axis and the ops made of it: indexSelect, indexAdd, flip, roll, pad, tile, repeat, stack, oneHot, over dtypes and bad indices", async ({ device, plain }) => {
+    const random = new Random(11, "picking");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 4);
+    for (const target of [device, plain]) {
+        for (const dtype of ["float32", "int32", "uint8", "int8", "float16", "fp8_e4m3", "bool", "int4"]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, 3, 4], dtype);
+            // Indices that name no slice: negative, and not below the axis's size.
+            const indices = ops.input("indices", [6], "int32");
+            const small = ops.input("small", [5], "uint16");
+            const fetches = [
+                ops.indexSelect(x, indices, 1),
+                ops.indexSelect(x, small, -1),
+                ops.indexAdd(ops.indexSelect(x, indices, 2), indices, 2, 5),
+                ops.indexAdd(ops.indexSelect(x, small, 1), small, 1, 4),
+                ops.flip(x, [1, 2]),
+                ops.roll(x, 5, 2),
+                ...["constant", "reflect", "replicate", "circular"].map((mode) => ops.pad(x, [0, 0, 2, 1, 5, 0], mode, 1)),
+                ops.tile(x, [1, 2, 3]),
+                ops.repeat(x, 2, 1),
+                ops.stack([x, ops.flip(x, [1])], 2),
+                ops.oneHot(indices, 4, dtype)
+            ];
+            await compare(target, graph, { fetches }, {
+                "x": [numbers(24), [2, 3, 4], dtype],
+                "indices": [[2, -1, 0, 3, 2, 9], [6], "int32"],
+                "small": [[3, 0, 7, 1, 1], [5], "uint16"]
+            }, { "tolerance": stepOf });
+        }
+    }
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3, 4]);
+    const fetches = [ops.pad(x, [0, 0, 1, 1, 1, 1], "reflect"), ops.indexAdd(x, ops.input("indices", [4], "int32"), 2, 6)];
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+    check(["webgpu.indexSelect.direct", "webgpu.indexAdd.direct"].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
+});
+
+add("argMax, cumulativeSum, the reductions made of reduceMax and normal random numbers, over dtypes, with NaN, -0, infinities and ties", async ({ device, plain }) => {
+    const random = new Random(12, "scans");
+    const special = [NaN, -0, 0, Infinity, -Infinity];
+    const numbers = (count) => Array.from({ "length": count }, () => (random.below(6) === 0 ? special[random.below(5)] : Math.round(random.normal() * 3)));
+    for (const target of [device, plain]) {
+        for (const dtype of ["float32", "int32", "uint32", "uint8", "int8", "float16", "fp8_e4m3", "bool", "int4"]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, 3, 4], dtype);
+            // A GPU need not keep NaN and infinities through arithmetic (WGSL may assume there are none),
+            // as for reduceSum: sums and exp see finite values, the ops that test bits all of them.
+            const finite = ops.select(ops.isFinite(x), x, ops.constant(0, [], dtype));
+            const fetches = [
+                ops.argMax(x), ops.argMax(x, 1, true), ops.argMin(x, 2), ops.argMin(x, 0),
+                ops.reduceMin(x, [2]), ops.reduceAny(x, [2]), ops.reduceAll(x, [1]), ops.logSumExp(finite, [2]),
+                ...[[false, false], [true, false], [false, true], [true, true]].map(([exclusive, reverse]) => ops.cumulativeSum(finite, 2, exclusive, reverse)),
+                ops.cumulativeSum(finite, 1)
+            ];
+            await compare(target, graph, { fetches }, { "x": [numbers(24), [2, 3, 4], dtype] }, { "tolerance": stepOf });
+        }
+    }
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3, 400]);
+    const step = ops.input("step", [], "uint32");
+    const fetches = [ops.argMax(x), ops.cumulativeSum(ops.select(ops.isNaN(x), ops.constant(0, []), x), 2, true), ops.randomNormal(step, [BATCH, 1000], 7, "gpu")];
+    // Long rows of whole numbers, whose sums float32 holds exactly, and one NaN, which argMax finds
+    // and the sums do not see.
+    const whole = Array.from({ "length": 2400 }, (_, i) => (i === 1500 ? NaN : Math.round(random.normal() * 3)));
+    const feeds = { "x": [whole, [2, 3, 400]], "step": [[5], [], "uint32"] };
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5 });
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+    check(["webgpu.argMax.rows", "webgpu.cumulativeSum.rows", "webgpu.randomUniform.philox"].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
+});
+
+add("resample with every filter, its transpose and resize, over dtypes, up and down; its table goes to the GPU once", async ({ device, plain }) => {
+    const random = new Random(14, "resample");
+    const numbers = (count) => Array.from({ "length": count }, (_, i) => (i % 13 === 0 ? -0 : Math.round(random.normal() * 12) / 4));
+    const methods = ["nearest", "linear", "cubic", "lanczos3", "lanczos5", "area"];
+    for (const target of [device, plain]) {
+        for (const dtype of ["float32", "float16", "fp8_e4m3", "int32", "uint8", "bool", "int4"]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, 5, 6, 2], dtype);
+            const fetches = methods.flatMap((method) => [ops.resample(x, 1, 9, method), ops.resample(x, 2, 4, method, false), ops.resample(x, 1, 3, method, true, true), ops.resize(x, [3, 13], method)]);
+            await compare(target, graph, { fetches }, { "x": [numbers(120), [2, 5, 6, 2], dtype] }, { "tolerance": stepOf });
+        }
+    }
+    // Images of more elements than a workgroup has invocations; nearest copies NaN, infinities and -0.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 40, 48, 3]);
+    const fetches = [ops.resize(x, [17, 100], "lanczos3"), ops.resample(x, 2, 7, "area"), ops.resample(x, 1, 64, "cubic", true, true), ops.resize(x, [80, 30], "nearest")];
+    const image = Array.from({ "length": 11520 }, (_, i) => [NaN, Infinity, -Infinity, -0][i % 997] ?? random.normal());
+    const finite = image.map((value) => (Number.isFinite(value) ? value : 0));
+    await compare(device, graph, { "fetches": fetches.slice(0, 3) }, { "x": [finite, [2, 40, 48, 3]] }, { "tolerance": 1e-5 });
+    await compare(device, graph, { "fetches": fetches.slice(3) }, { "x": [image, [2, 40, 48, 3]] }, { "tolerance": 0 });
+    const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+    // Two for each resize, and one each for the two resamples.
+    check(kernels.filter((name) => name === "webgpu.resample.taps").length === 6, `they run on the GPU: ${kernels.join(", ")}`);
+});
+
+add("random numbers on the GPU are bit for bit the host's, for any step, seed and stream", async ({ device }) => {
+    for (const [step, seed, stream] of [[0, 0, ""], [1, 7, "drop"], [2 ** 32 - 1, 2 ** 32 - 1, "/layer#12:random3"]]) {
+        const { graph, ops } = newGraph();
+        ops.input("x", [BATCH, 3]);
+        const counter = ops.input("step", [], "uint32");
+        const fetches = [ops.randomUniform(counter, [BATCH, 1001], seed, stream), ops.randomUniform(counter, [3, 7], seed, `${stream}!`)];
+        await compare(device, graph, { fetches }, { "x": [new Array(15).fill(0), [5, 3]], "step": [[step], [], "uint32"] }, { "exact": true });
+        check(kernelsOf(device, graph, { fetches }, 5).nodes.some((node) => node.kernel === "webgpu.randomUniform.philox"), "the numbers are drawn on the GPU");
+    }
+});
+
+add("composite ops agree with their decompositions on the GPU, and are lowered for dtypes their kernels do not take", async ({ device, plain }) => {
+    const random = new Random(15, "composite");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 3);
+    const { graph, ops } = newGraph();
+    // Channels of 8192 elements each (the chunked sums), and rows of 4 (one invocation each).
+    const x = ops.input("x", [BATCH, 32, 32, 4]);
+    const scale = ops.input("scale", [4]);
+    const offset = ops.input("offset", [32, 4]);
+    const g = ops.input("g", [BATCH, 32, 32, 4]);
+    const statistics = (axes) => [ops.reduceMean(x, axes, true), ops.variance(x, axes, true)];
+    const fetches = [
+        ops.softmax(x), ops.logSoftmax(x, 1), ops.sigmoid(x),
+        ops.variance(x, [0, 1, 2]), ops.variance(x, [3], true),
+        ops.normalize(x, scale, offset, [0, 1, 2]),
+        ops.normalize(x, scale, offset, [3], 1e-5),
+        ops.normalize(x, offset, scale, [1, 2]),
+        ops.normalizeGrad(x, scale, g, ...statistics([0, 1, 2]), [0, 1, 2]),
+        ops.normalizeGrad(x, offset, g, ...statistics([2, 3]), [2, 3], 1e-2)
+    ];
+    const feeds = {
+        "x": [numbers(8192), [2, 32, 32, 4]],
+        "scale": [numbers(4), [4]],
+        "offset": [numbers(128), [32, 4]],
+        "g": [numbers(8192), [2, 32, 32, 4]]
+    };
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 2e-4 });
+    const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel));
+    for (const name of ["webgpu.softmax.rows", "webgpu.logSoftmax.rows", "webgpu.variance.groups", "webgpu.normalize.groups", "webgpu.normalizeGrad.groups"]) {
+        check(kernels.has(name), `${name} runs on the GPU`);
+    }
+    // float16 has no kernels of its own here: the ops are lowered, and still run on the GPU.
+    const half = newGraph();
+    const h = half.ops.input("h", [BATCH, 8]);
+    const narrowFetches = [half.ops.softmax(half.ops.cast(h, "float16")), half.ops.variance(half.ops.cast(h, "float16"), [0])];
+    await compare(plain, half.graph, { "fetches": narrowFetches }, { "h": [numbers(16), [2, 8]] }, { "tolerance": stepOf("float16") * 4 });
+    const lowered = kernelsOf(plain, half.graph, { "fetches": narrowFetches }).nodes;
+    check(!lowered.some((node) => node.op === "softmax" || node.op === "variance"), "the float16 ops are lowered");
+    check(lowered.some((node) => node.kernel === "webgpu.reduceMax.generated"), "their parts run on the GPU");
+});
+
+add("reductions of few long sums are split into chunks, with the same results", async ({ device }) => {
+    const random = new Random(16, "split");
+    const { graph, ops } = newGraph();
+    // Values computed on the GPU, as in a model: reductions of fed inputs, which the host has
+    // already, with small results, would run on the host.
+    const x = ops.mul(ops.input("x", [BATCH, 64, 32, 3]), 2);
+    const ints = ops.mul(ops.input("ints", [BATCH, 64, 32, 3], "int32"), 3);
+    const bytes = ops.add(ops.input("bytes", [BATCH, 64, 32, 3], "uint8"), 1);
+    const fetches = [
+        ops.reduceSum(x, [0, 1, 2]), ops.reduceMean(x, [0, 1, 2], true), ops.reduceMax(x, [0, 1, 2]), ops.reduceSum(x),
+        ops.reduceSum(ints, [0, 1, 2]), ops.reduceMax(ints, [0, 1, 2]), ops.reduceSum(bytes, [0, 1, 2]), ops.reduceMax(bytes)
+    ];
+    const count = 3 * 64 * 32 * 3;
+    const values = Array.from({ "length": count }, () => random.normal());
+    // One NaN in the second channel: the largest there is NaN, as Math.max finds it.
+    values[1] = NaN;
+    const intValues = Array.from({ "length": count }, () => random.below(2 ** 31) * (random.below(2) === 0 ? 1 : -1));
+    await compare(device, graph, { fetches }, {
+        "x": [values, [3, 64, 32, 3]],
+        "ints": [intValues, [3, 64, 32, 3], "int32"],
+        "bytes": [intValues.map((value) => Math.abs(value) % 256), [3, 64, 32, 3], "uint8"]
+    }, { "tolerance": 1e-4 });
+    const kernels = kernelsOf(device, graph, { fetches }, 3).nodes.map((node) => node.kernel);
+    check(kernels.filter((name) => name.endsWith(".split")).length === fetches.length, `every reduction is split: ${kernels.join(", ")}`);
+});
+
+add("a split reduction of nothing gives what the other kernels give: 0, NaN and the smallest value", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    // Computed on the GPU, as in a model; the reduced axis has no elements.
+    const x = ops.mul(ops.input("x", [BATCH, 0, 3]), 2);
+    const fetches = [ops.reduceSum(x, [1]), ops.reduceMean(x, [1]), ops.reduceMax(x, [1])];
+    const kernels = { "reduceSum": "webgpu.reduceSum.split", "reduceMean": "webgpu.reduceMean.split", "reduceMax": "webgpu.reduceMax.split" };
+    const results = await compare(device, graph, { fetches }, { "x": [[], [2, 0, 3]] }, { "exact": true, kernels });
+    same(results, [new Array(6).fill(0), new Array(6).fill(NaN), new Array(6).fill(-Infinity)], "the results");
+    const executable = new Executable(graph, { fetches }, { "backend": "webgpu", device, kernels });
+    try {
+        const chosen = executable.plan(2).nodes.map((node) => node.kernel).filter((name) => name.endsWith(".split"));
+        same(chosen.sort(), Object.values(kernels).sort(), "the kernels");
+    } finally {
+        executable.dispose();
+    }
+});
+
+add("forcing a kernel that does not exist names the kernels of the GPU and of its host", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const product = ops.matmul(ops.input("a", [BATCH, 3]), ops.input("b", [3, 2]));
+    throws(() => new Executable(graph, { "fetches": [product] }, { "backend": "webgpu", device, "kernels": { "matmul": "nope" } }),
+        (error) => error instanceof gw.errors.CompileError
+            && /Kernel "nope" cannot run op "matmul" on backend "webgpu", nor on the host \("js"\)\. Kernels that can: /.test(error.message)
+            && error.message.includes("webgpu.matmul.tiled") && error.message.includes("js.matmul.reference"),
+        "the message");
+});
+
+add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they replace", async ({ device }) => {
+    const random = new Random(18, "layers");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    // A Conv2D layer's op runs with the kernel that kernel selection prefers, and with the other.
+    for (const [conv, forced] of [[false, null], [true, null], [true, "webgpu.conv2dBias.direct"], [true, "webgpu.conv2dBias.split"]]) {
+        for (const relu of [false, true]) {
+            const kernels = forced ? { "conv2dBias": forced } : {};
+            const { graph, ops } = newGraph();
+            // Computed on the GPU, as in a model.
+            const x = ops.mul(ops.input("x", conv ? [BATCH, 6, 6, 3] : [BATCH, 20]), 1.5);
+            const kernel = ops.input("kernel", conv ? [3, 3, 3, 5] : [20, 5]);
+            const bias = ops.input("bias", [5]);
+            const sum = ops.add(conv ? ops.conv2d(x, kernel, [2, 2], "same") : ops.matmul(x, kernel), bias);
+            const fetches = [relu ? ops.relu(sum) : sum];
+            await compare(device, graph, { fetches }, {
+                "x": conv ? [numbers(216), [2, 6, 6, 3]] : [numbers(40), [2, 20]],
+                "kernel": conv ? [numbers(135), [3, 3, 3, 5]] : [numbers(100), [20, 5]],
+                "bias": [numbers(5), [5]]
+            }, { "tolerance": 1e-5, kernels });
+            const chosen = kernelsOf(device, graph, { fetches }, 2, kernels).nodes.map((node) => node.kernel);
+            const fused = forced ?? (conv ? "webgpu.conv2dBias.tiled" : "webgpu.dense.tiled");
+            check(chosen.includes(fused) && !chosen.some((name) => name.startsWith("webgpu.add")), `${fused}: ${chosen.join(", ")}`);
+        }
+    }
+});
+
+add("quantization: codes, values and products of codes on the GPU, as on the host", async ({ device, plain }) => {
+    const random = new Random(19, "quantize");
+    const count = 2 * 64;
+    // Ties of every scale below (multiples of 1/16), their neighbours, values that saturate, NaN,
+    // infinities and random numbers.
+    const values = [0, -0, NaN, Infinity, -Infinity, 1e6, -1e6, 0.0625, -0.0625, 0.1875, 2.5, -3.5, 1.25];
+    while (values.length < count) {
+        const tie = (random.below(400) - 200 + 0.5) / 8;
+        values.push(tie, Math.fround(tie * (1 + 2 ** -22)), random.normal() * 20);
+    }
+    values.length = count;
+    // With powers of two as scales, the GPU divides exactly, so its codes are the host's.
+    const powers = Array.from({ "length": 64 }, (_, index) => 2 ** ((index % 7) - 3));
+    for (const [target, label] of [[device, "device"], [plain, "32-bit"]]) {
+        const { graph, ops } = newGraph();
+        // Computed on the GPU, as in a model.
+        const x = ops.mul(ops.input("x", [BATCH, 64]), 1);
+        const x16 = ops.cast(x, "float16");
+        const channels = ops.reshape(x, [BATCH, 16, 4]);
+        const fetches = [
+            ops.quantize(x, ops.constant(0.25, []), "int8"),
+            ops.quantize(x, ops.constant(powers, [64]), "int8"),
+            ops.quantize(channels, ops.constant([0.125, 0.5, 2, 4], [4]), "int4"),
+            ops.quantize(channels, ops.constant([0.125, 0.5, 2, 4], [4]), "uint8"),
+            ops.quantize(x, ops.constant(0.5, [], "float16"), "int16"),
+            // float16 operands: the quotient is rounded to float16 first, as on the host.
+            ops.quantize(x16, ops.constant(0.25, [], "float16"), "int8"),
+            ops.quantize(x16, ops.constant(0.25, []), "int32"),
+            ops.dequantize(ops.quantize(x, ops.constant(0.25, []), "int8"), ops.constant(-0.375, [])),
+            ops.dequantize(ops.quantize(channels, ops.constant([0.125, 0.5, 2, 4], [4]), "int4"), ops.constant([1, 0.5, 2, 3], [4]))
+        ];
+        const feeds = { "x": [values, [2, 64]] };
+        await compare(target, graph, { fetches }, feeds, { "exact": true });
+        await compare(target, graph, { fetches }, feeds, { "exact": true, "fusion": false });
+        const kernels = kernelsOf(target, graph, { fetches }).nodes;
+        check(!kernels.some((node) => node.op.includes("quantize") && !node.kernel.startsWith("webgpu.")), `${label}: quantize runs on the GPU`);
+    }
+
+    // Any other scale: WGSL divides to within 2.5 units in the last place, so a quotient next to a
+    // halfway point may round to the next code.
+    {
+        const { graph, ops } = newGraph();
+        const scales = Array.from({ "length": 64 }, () => 0.01 + random.below(1000) / 997);
+        const codes = ops.quantize(ops.mul(ops.input("x", [BATCH, 64]), 1), ops.constant(scales, [64]), "int8");
+        const feeds = { "x": new Tensor(values, [2, 64]) };
+        const executable = new Executable(graph, { "fetches": [codes] }, { "backend": "webgpu", device });
+        try {
+            const [expected] = run(graph, { feeds, "fetches": [codes] });
+            const [actual] = await executable.run({ feeds });
+            let different = 0;
+            expected[VALUES].forEach((code, index) => {
+                check(Math.abs(actual[VALUES][index] - code) <= 1, `code ${index}: ${actual[VALUES][index]} is not within 1 of ${code}`);
+                different += actual[VALUES][index] === code ? 0 : 1;
+            });
+            check(different <= count / 16, `${different} codes differ`);
+            [expected, actual].forEach((tensor) => tensor.dispose());
+        } finally {
+            executable.dispose();
+            feeds.x.dispose();
+        }
+    }
+
+    // Products of codes: summed in int32, exactly (and wrapping as int32 does), then rescaled.
+    {
+        const { graph, ops } = newGraph();
+        const a = ops.input("a", [BATCH, 37], "int8");
+        const b = ops.input("b", [37, 19], "int4");
+        const wideA = ops.input("wideA", [BATCH, 37], "int32");
+        const wideB = ops.input("wideB", [37, 19], "int32");
+        const rows = ops.input("rows", [BATCH, 1]);
+        const columns = ops.input("columns", [19]);
+        const fetches = [
+            ops.quantizedMatmul(a, rows, b, columns),
+            ops.quantizedMatmul(a, ops.constant(0.5, []), b, ops.constant(-0.125, [])),
+            ops.quantizedMatmul(wideA, ops.constant(1, []), wideB, columns)
+        ];
+        const codes = (length, bits) => Array.from({ "length": length }, () => random.below(2 ** bits) - 2 ** (bits - 1));
+        await compare(device, graph, { fetches }, {
+            "a": [codes(2 * 37, 8), [2, 37], "int8"],
+            "b": [codes(37 * 19, 4), [37, 19], "int4"],
+            "wideA": [codes(2 * 37, 32), [2, 37], "int32"],
+            "wideB": [codes(37 * 19, 32), [37, 19], "int32"],
+            "rows": [[0.01, 3.5], [2, 1]],
+            "columns": [Array.from({ "length": 19 }, () => random.normal()), [19]]
+        }, { "exact": true });
+        const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
+        check(kernels.filter((name) => name === "webgpu.quantizedMatmul.tiled").length === fetches.length, `quantizedMatmul runs on the GPU: ${kernels.join(", ")}`);
+    }
+});

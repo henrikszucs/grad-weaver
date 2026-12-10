@@ -5,7 +5,6 @@
 
 import { getDType } from "../../dtype/index.js";
 import { sizeOf } from "../../graph/shape.js";
-import { Tensor } from "../../tensor/index.js";
 import { LocalVariables } from "./local.js";
 import { initialValues, requireFit } from "./values.js";
 
@@ -15,6 +14,10 @@ export class MemoryVariableStore {
     // name -> { region, type, length, data, generation }: the typed array `data` of `length`
     // elements of `type` over the region, made in the device generation `generation`.
     #entries = new Map();
+    // set() copies what it is given into the variable's memory: a run gives it a value in memory
+    // of the plan's own as it is, without a copy of its own first (finishHostPlan() in
+    // ../executable/host-run.js).
+    copiesOnSet = true;
 
     // Every variable (or every one named in `names`) starts from its initial value.
     constructor(graph, device, names = graph.variables.keys()) {
@@ -51,17 +54,6 @@ export class MemoryVariableStore {
     set(name, data) {
         requireFit(this.#graph.getVariable(name), data);
         this.#arrayOf(name).set(data);
-    }
-
-    // Puts a variable back to its initial value.
-    reset(name) {
-        this.#arrayOf(name).set(initialValues(this.#graph.getVariable(name)));
-    }
-
-    // A copy of a variable's current values as a tensor.
-    tensor(name) {
-        const { data, shape, dtype } = this.get(name);
-        return new Tensor(data.slice(), [...shape], { dtype });
     }
 
     // A copy of a variable's current values, which training does not change (for saving).

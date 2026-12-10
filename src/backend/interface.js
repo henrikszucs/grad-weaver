@@ -33,7 +33,7 @@ export const INTERFACE_VERSION = 1;
 // array is in it; `generation`, raised each time it grows (arrays over it are made again); and
 // holdsVariables, which keeps a model's variables in it.
 //
-// A device with memory of its own also has `reason`, why it is not alive; byteLength(dtype,
+// A device with memory of its own also has byteLength(dtype,
 // count), the bytes `count` values of `dtype` take there; allocatedBytes(buffer), what a buffer
 // really takes (a dataset's cache counts it); canStore(dtype), false for a dtype it cannot hold
 // exactly, whose work placement puts on the host (core/compiler/placement.js); and

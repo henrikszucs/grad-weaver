@@ -1,5 +1,5 @@
 // Downloads the datasets into datasets/downloads/. It runs as part of `npm run dependency`
-// (src/dependency.js), which passes on its options:
+// (src/dependency/), which passes on its options:
 //
 //   npm run dependency -- --datasets           every dataset that is missing
 //   npm run dependency -- mnist iris           only these

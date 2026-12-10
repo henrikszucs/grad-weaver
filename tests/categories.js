@@ -1,0 +1,147 @@
+// The test categories, declared once: a folder of tests/ each, named for what its tests need, which
+// tests/run.js (npm test) picks from, and which a tool may read to say what a machine can run; and
+// COVERS, the table from changed paths to the tests that cover them (npm test -- --changed). Plain
+// data: it imports nothing and does nothing as it loads.
+//
+// A category is { name, summary, needs, requires, default, build, wasm }:
+//     name      its folder below tests/ (its tests are the *.test.js files under it, at any depth)
+//     summary   what it holds, in a line
+//     needs     what its tests need beyond Node and `npm install`, as keys: "webgpu" (an adapter of
+//               the webgpu package), "browsers" (Playwright's Chromium, Firefox and WebKit),
+//               "python:pytorch" and "python:tensorflow" (the environments of .venvs/, which
+//               `npm run dependency` makes, or GRADWEAVER_PYTHON), "datasets" (datasets/downloads/),
+//               "dist" (the built library and website); a test whose need is missing skips (fails
+//               under GRADWEAVER_STRICT, for what CI has: helpers/strict.js)
+//     requires  the same in words
+//     default   whether it is in the development set, which `npm test` runs
+//     build     whether `npm test` builds dist/ before it runs it (unless --no-build or --wasm)
+//     wasm      whether "wasm" as the CPU backend changes what it tests: true, false, or the files
+//               (paths from its folder) for which it does
+export const CATEGORIES = [
+    {
+        "name": "unit",
+        "summary": "the library's parts on the CPU, from src/, by part: core, ops, compiler, backends, layers, training, model, api, tools",
+        "needs": [],
+        "requires": "Node only",
+        "default": true,
+        "build": false,
+        "wasm": true
+    },
+    {
+        "name": "conformance",
+        "summary": "the conformance sweep on the CPU: every op, every dtype, compiled as the interpreter computes it",
+        "needs": [],
+        "requires": "Node only",
+        "default": true,
+        "build": false,
+        "wasm": true
+    },
+    {
+        "name": "gpu",
+        "summary": "the WebGPU cases (cases/webgpu/) in Node, through the webgpu package",
+        "needs": ["webgpu"],
+        "requires": "a WebGPU adapter for the webgpu package (a GPU, or Mesa's lavapipe)",
+        "default": false,
+        "build": false,
+        "wasm": true
+    },
+    {
+        "name": "browser",
+        "summary": "the pages Playwright opens (browser/pages/): the CPU backends, the WebGPU and WebGL cases, the GPU conformance sweep, the built website",
+        "needs": ["browsers", "dist"],
+        "requires": "Playwright's Chromium (or Edge), Firefox and WebKit, and a build",
+        "default": false,
+        "build": true,
+        "wasm": false
+    },
+    {
+        "name": "reference",
+        "summary": "comparisons with Keras (keras-*.test.js) and PyTorch (pytorch*.test.js)",
+        "needs": ["python:pytorch", "python:tensorflow"],
+        "requires": "a Python with PyTorch and safetensors, and one with TensorFlow and Keras (npm run dependency -- --python)",
+        "default": false,
+        "build": false,
+        "wasm": true
+    },
+    {
+        "name": "datasets",
+        "summary": "the downloaded datasets: what each holds, and short trainings on real data",
+        "needs": ["datasets"],
+        "requires": "the datasets in datasets/downloads/ (npm run dependency -- --datasets)",
+        "default": false,
+        "build": false,
+        "wasm": true
+    },
+    {
+        "name": "package",
+        "summary": "the package as it ships: the bundles in dist/",
+        "needs": ["dist"],
+        "requires": "a build",
+        "default": false,
+        "build": true,
+        "wasm": false
+    },
+    {
+        "name": "website",
+        "summary": "the website: its server, pages, programs, demos and build",
+        "needs": ["dist"],
+        "requires": "a build, for the demos' copy of the library and the built site",
+        "default": false,
+        "build": true,
+        "wasm": ["website-demos.test.js"]
+    }
+];
+
+// What a changed path can have touched, for `npm test -- --changed`: the entry of the longest prefix
+// that matches it says what to run: categories, folders or files below tests/. A changed file of
+// tests/ is not looked up here unless it is listed (the runner runs it, or what imports it); a path
+// of src/ that no entry matches runs the development set, and any other path nothing. A document
+// (*.md) runs nothing wherever it is.
+export const COVERS = [
+    { "prefix": "src/core/", "run": ["unit", "conformance"] },
+    { "prefix": "src/ops/", "run": ["unit", "conformance"] },
+    { "prefix": "src/dtypes/", "run": ["unit", "conformance"] },
+    { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu"] },
+    { "prefix": "src/backend/js/", "run": ["unit", "conformance"] },
+    { "prefix": "src/backend/wasm/", "run": ["unit", "conformance"] },
+    { "prefix": "src/backend/gpu/", "run": ["gpu", "unit/backends", "unit/api", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
+    { "prefix": "src/backend/webgpu/", "run": ["gpu", "unit/backends", "unit/api", "browser/browser-webgpu.test.js"] },
+    { "prefix": "src/backend/webgl/", "run": ["unit/backends", "unit/api", "browser/browser-webgl.test.js"] },
+    { "prefix": "src/backend/remote/", "run": ["unit/backends", "unit/model", "unit/api", "browser/browser.test.js"] },
+    { "prefix": "src/layers/", "run": ["unit/layers", "unit/compiler", "unit/model", "reference"] },
+    { "prefix": "src/activations/", "run": ["unit/layers", "unit/compiler", "unit/model"] },
+    { "prefix": "src/initializers/", "run": ["unit/layers", "unit/model", "reference/keras-initializers.test.js"] },
+    { "prefix": "src/losses/", "run": ["unit/training", "unit/compiler", "unit/model", "reference/keras-losses.test.js"] },
+    { "prefix": "src/metrics/", "run": ["unit/training", "unit/layers", "unit/model"] },
+    { "prefix": "src/optimizers/", "run": ["unit/training", "unit/model", "reference/keras-optimizers.test.js"] },
+    { "prefix": "src/model/", "run": ["unit"] },
+    { "prefix": "src/model/pytorch/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-recurrent.test.js"] },
+    { "prefix": "src/precision/", "run": ["unit/model", "unit/compiler", "gpu/webgpu-precision.test.js"] },
+    { "prefix": "src/data/", "run": ["unit/model", "unit/core", "gpu/webgpu-tensor-datasets.test.js"] },
+    { "prefix": "src/compiler/", "run": ["unit/compiler", "unit/api"] },
+    { "prefix": "src/index.js", "run": ["unit"] },
+    { "prefix": "src/errors.js", "run": ["unit"] },
+    { "prefix": "src/version.js", "run": ["unit/api", "package"] },
+    { "prefix": "src/index.d.ts", "run": [], "note": "the declarations: npx -p typescript tsc --noEmit src/index.d.ts" },
+    { "prefix": "src/types/", "run": [], "note": "the declarations: npx -p typescript tsc --noEmit src/index.d.ts" },
+    { "prefix": "src/build/", "run": ["package", "website", "browser/browser-website.test.js"] },
+    { "prefix": "src/website/", "run": ["website", "browser/browser-website.test.js"] },
+    { "prefix": "src/serve.js", "run": ["website"] },
+    { "prefix": "src/icons/", "run": ["website"] },
+    { "prefix": "src/uninstall.js", "run": ["unit/tools"] },
+    { "prefix": "src/features/", "run": ["unit/backends/features.test.js", "unit/api"], "note": "and its document: npm run features" },
+    { "prefix": "docs/architecture/backend-features.md", "run": ["unit/backends/features.test.js"] },
+    { "prefix": "docs/website/pages/docs/ops/", "run": ["unit/backends/features.test.js", "website", "browser/browser-website.test.js"] },
+    { "prefix": "src/dependency/", "run": ["unit/tools/dependency.test.js", "unit/tools/dependency-report.test.js"], "note": "and try it: npm run dependency -- --check" },
+    { "prefix": "src/dependency/python/", "run": ["unit/tools/dependency.test.js", "reference"], "note": "and try it: npm run dependency -- --python --check" },
+    { "prefix": "docs/website/", "run": ["website", "browser/browser-website.test.js"] },
+    { "prefix": "docs/", "run": [], "note": "documents" },
+    { "prefix": "examples/", "run": [], "note": "examples: CI runs those that train in seconds" },
+    { "prefix": "datasets/", "run": ["datasets", "unit/tools/dataset-readers.test.js"] },
+    { "prefix": "dist/", "run": ["package", "website", "browser"] },
+    { "prefix": "package.json", "run": ["unit", "package"] },
+    { "prefix": "eslint.config.mjs", "run": [], "note": "npm run lint" },
+    { "prefix": ".github/", "run": [], "note": "CI's workflow" },
+    { "prefix": "tests/run.js", "run": ["unit/tools/runner.test.js"], "note": "and try it: npm test -- --list" },
+    { "prefix": "tests/bench/", "run": [], "note": "benchmarks, not tests" }
+];

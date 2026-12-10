@@ -8,12 +8,10 @@
 // output.
 
 import { sizeOf } from "../../../core/graph/shape.js";
-import { textureLayout } from "../device/textures.js";
+import { log2, textureLayout } from "../device/textures.js";
 import { layoutOf } from "../dtypes.js";
 import { FUNCTIONS } from "./functions.js";
 import { decodeTexel, decodeTexel4, encodeTexel, encodeTexel4, fetchTexel, outputTypeOf, samplerOf, zeroTexel } from "./texels.js";
-
-const log2 = (value) => Math.round(Math.log2(value));
 
 // The inputs of a node as source() takes them: the number of values and the dtype of each.
 export const inputsOf = (node) => node.inputs.map((input) => ({ "count": sizeOf(input.shape), "dtype": input.dtype }));
@@ -155,45 +153,45 @@ export class Glsl {
         ];
     }
 
-    // The head of a fragment shader of `outputs` outputs that computes `count` result elements,
-    // each in a pixel, up to `{`: the index `i` of the pixel's element, then `early` (lines that
-    // set each output) where the pixel holds none.
-    #head(count, outputs, declarations, early) {
-        const { width } = textureLayout(count, this.target.maxTextureSize);
-        const helpers = [...this.#functions.values()];
-        const main = [
-            "void main() {",
-            this.version === 2
-                ? `    int i = int(gl_FragCoord.y) * ${width} + int(gl_FragCoord.x);`
-                : `    float i = floor(gl_FragCoord.y) * ${this.literal(width)} + floor(gl_FragCoord.x);`,
-            `    if (i >= ${this.literal(count)}) {`,
-            ...early.map((line) => `        ${line}`),
-            "        return;",
-            "    }"
-        ];
+    /**
+     * The lines of a fragment shader before main(): the version and the precisions (on GLSL ES
+     * 1.00, the extension that several outputs need), the helper functions used so far, the
+     * `declarations`, and on GLSL ES 3.00 the outputs, each as `outputs` declares it ("highp uvec4
+     * result0"); GLSL ES 1.00 has gl_FragColor and gl_FragData. Called once the body is made,
+     * which adds helpers.
+     */
+    prologue(declarations, outputs) {
         if (this.version === 2) {
             return [
                 "#version 300 es",
                 "precision highp float;",
                 "precision highp int;",
-                ...helpers,
+                ...this.helpers,
                 ...declarations,
-                ...Array.from({ "length": outputs }, (_, k) => `layout(location = ${k}) out highp ${outputTypeOf(this.target.texels)} result${k};`),
-                ...main
+                ...outputs.map((output, k) => `layout(location = ${k}) out ${output};`)
             ];
         }
         // WebGL 1 writes several outputs through WEBGL_draw_buffers.
-        return [
-            ...(outputs > 1 ? ["#extension GL_EXT_draw_buffers : require"] : []),
-            "precision highp float;",
-            ...helpers,
-            ...declarations,
-            ...main
-        ];
+        return [...(outputs.length > 1 ? ["#extension GL_EXT_draw_buffers : require"] : []), "precision highp float;", ...this.helpers, ...declarations];
     }
 
-    // What output k of `outputs` is written to.
-    #output(k, outputs) {
+    // The line of main() that gives `i`, the index of the pixel's value, in a texture `width`
+    // texels wide.
+    pixelIndex(width) {
+        return this.version === 2
+            ? `    int i = int(gl_FragCoord.y) * ${width} + int(gl_FragCoord.x);`
+            : `    float i = floor(gl_FragCoord.y) * ${this.literal(width)} + floor(gl_FragCoord.x);`;
+    }
+
+    // The first lines of main() in a texture laid out for `count` values: the index `i` of the
+    // pixel's value, and the `early` statements, then the end, where the pixel holds none.
+    valueIndex(count, early) {
+        const { width } = textureLayout(count, this.target.maxTextureSize);
+        return [this.pixelIndex(width), `    if (i >= ${this.literal(count)}) {`, ...early.map((line) => `        ${line}`), "        return;", "    }"];
+    }
+
+    // What output k of `outputs` is written to: result0, ... on GLSL ES 3.00.
+    output(k = 0, outputs = 1) {
         if (this.version === 2) {
             return `result${k}`;
         }
@@ -213,9 +211,11 @@ export class Glsl {
     source({ inputs, count, body, results }) {
         // Written first: decoding and encoding texels can add helper functions.
         const declarations = inputs.flatMap((input, j) => this.input(j, input));
-        const writes = results.map(({ value, dtype, packed }, k) => `    ${this.#output(k, results.length)} = ${packed ? encodeTexel4(this, value) : encodeTexel(this, value, this.computeOf(dtype))};`);
+        const writes = results.map(({ value, dtype, packed }, k) => `    ${this.output(k, results.length)} = ${packed ? encodeTexel4(this, value) : encodeTexel(this, value, this.computeOf(dtype))};`);
         return [
-            ...this.#head(count, results.length, declarations, results.map((_, k) => `${this.#output(k, results.length)} = ${zeroTexel(this.target.texels)};`)),
+            ...this.prologue(declarations, results.map((_, k) => `highp ${outputTypeOf(this.target.texels)} result${k}`)),
+            "void main() {",
+            ...this.valueIndex(count, results.map((_, k) => `${this.output(k, results.length)} = ${zeroTexel(this.target.texels)};`)),
             ...body.map((line) => `    ${line}`),
             ...writes,
             "}"

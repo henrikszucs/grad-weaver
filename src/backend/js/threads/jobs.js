@@ -29,6 +29,3 @@ export function defineJob(kind, { units, work, run, grain = 1 }) {
  * key: on a worker, the values the calling thread sent (the "wasm" device's memory and modules).
  */
 export const SHARED = new Map();
-
-// What storing a value of a float dtype does, for kernels that round as their decompositions store.
-export const roundingOf = (dtype) => (dtype === "float32" ? Math.fround : (value) => value);

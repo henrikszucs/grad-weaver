@@ -11,7 +11,7 @@
 // of words or floats, where blocks pay (blockedGradientPays()) and a draw writes four textures.
 
 import { Glsl, inputsOf } from "../glsl/index.js";
-import { geometryOf } from "./conv.js";
+import { convolutionGeometry } from "../../gpu/geometry.js";
 import { lanes } from "./packed.js";
 
 // Pixels the second draw aims at. At mnist-cnn's second layer, 32,768 (chunks of 63 rows) and
@@ -33,7 +33,7 @@ export function conv2dKernelGradientBlockedPasses(node, target, pixels = PIXELS)
     const [batch, height, width, inChannels] = x.shape;
     const [, outHeight, outWidth, outChannels] = gradient.shape;
     const [kernelHeight, kernelWidth] = node.attrs.size;
-    const { down, across, top, left, tapDown, tapAcross } = geometryOf(node, height, width, node.attrs.size);
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, node.attrs.size);
     const inGroups = Math.ceil(inChannels / 4);
     const outGroups = Math.ceil(outChannels / 4);
     const taps = kernelHeight * kernelWidth;

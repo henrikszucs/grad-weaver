@@ -7,6 +7,7 @@ import { getDType } from "../core/dtype/index.js";
 import { normalizeAxis } from "../core/graph/shape.js";
 import { Ones, Zeros } from "../initializers/index.js";
 import { Layer, layerState } from "./layer.js";
+import { requireBoolean, requireInteger, requirePositive } from "./options.js";
 
 // The axis of a normalization layer, given over the whole input with the batch dimension first
 // (as in Keras: -1 is the last axis), as an axis of an input of `rank` dimensions.
@@ -65,20 +66,15 @@ export class BatchNormalization extends Layer {
     constructor(options = {}) {
         super(options);
         const { axis = -1, momentum = 0.99, epsilon = 1e-3, center = true, scale = true } = options;
-        if (!Number.isInteger(axis)) {
-            throw new TypeError(`Layer "${this.name}": "axis" must be an integer.`);
-        }
+        requireInteger(this, "axis", axis);
         if (typeof momentum !== "number" || !(momentum >= 0 && momentum <= 1)) {
             throw new TypeError(`Layer "${this.name}": "momentum" must be a number from 0 to 1.`);
         }
-        if (typeof epsilon !== "number" || !(epsilon > 0) || !Number.isFinite(epsilon)) {
-            throw new TypeError(`Layer "${this.name}": "epsilon" must be a positive number.`);
-        }
         this.axis = axis;
         this.momentum = momentum;
-        this.epsilon = epsilon;
-        this.center = Boolean(center);
-        this.scale = Boolean(scale);
+        this.epsilon = requirePositive(this, "epsilon", epsilon);
+        this.center = requireBoolean(this, "center", center);
+        this.scale = requireBoolean(this, "scale", scale);
     }
 
     build([inputShape]) {
@@ -144,13 +140,10 @@ export class LayerNormalization extends Layer {
         if (axes.length === 0 || !axes.every(Number.isInteger)) {
             throw new TypeError(`Layer "${this.name}": "axis" must be an integer or a non-empty array of integers.`);
         }
-        if (typeof epsilon !== "number" || !(epsilon > 0) || !Number.isFinite(epsilon)) {
-            throw new TypeError(`Layer "${this.name}": "epsilon" must be a positive number.`);
-        }
         this.axis = Array.isArray(axis) ? [...axis] : axis;
-        this.epsilon = epsilon;
-        this.center = Boolean(center);
-        this.scale = Boolean(scale);
+        this.epsilon = requirePositive(this, "epsilon", epsilon);
+        this.center = requireBoolean(this, "center", center);
+        this.scale = requireBoolean(this, "scale", scale);
     }
 
     // The normalized axes of an input of `rank` dimensions, in order.

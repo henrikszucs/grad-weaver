@@ -1,0 +1,82 @@
+// The checks that need a package of node_modules/: whether Playwright's browsers start, and whether
+// the webgpu package (Dawn) finds an adapter that the library's "webgpu" backend accepts. Each runs
+// in a Node process of its own, from the source text below, so that this tool imports nothing
+// from node_modules/ and runs before `npm install`. "There" means what it means to the tests: a
+// browser starts as tests/browser/browser-pages.js starts it (Chromium: Playwright's, or else
+// Microsoft Edge), and WebGPU opens a device as tests/cases/webgpu/checks.js opens one.
+
+import { spawnSync } from "node:child_process";
+import { ROOT } from "./facts.js";
+
+// Prints { playwright, engines: { chromium, firefox, webkit } }, each engine { there, version,
+// channel, downloaded (whether Playwright's browser is on disk), error }.
+const BROWSERS = `
+import { existsSync, readFileSync } from "node:fs";
+const playwright = await import("playwright");
+const engines = {};
+for (const engine of ["chromium", "firefox", "webkit"]) {
+    const downloaded = existsSync(playwright[engine].executablePath());
+    const failures = [];
+    for (const channel of engine === "chromium" ? ["chromium", "msedge"] : [undefined]) {
+        try {
+            const browser = await playwright[engine].launch({ "headless": true, channel, "timeout": 60000 });
+            engines[engine] = { "there": true, "version": browser.version(), "channel": channel ?? engine, downloaded, "error": null };
+            await browser.close();
+            break;
+        } catch (error) {
+            failures.push((channel && channel !== "chromium" ? channel + ": " : "") + error.message.split("\\n")[0]);
+        }
+    }
+    engines[engine] ??= { "there": false, "version": null, "channel": null, downloaded, "error": failures.join("; ") };
+}
+const { version } = JSON.parse(readFileSync("node_modules/playwright/package.json", "utf8"));
+console.log(JSON.stringify({ "playwright": version, engines }));
+process.exit(0);
+`;
+
+// Prints { adapter, description, software, device, refused, error }: the adapter Dawn gives for
+// high performance, whether it runs on the CPU, and whether the library's backend opens a device
+// on it (its probe may refuse one: DeviceRefusedError).
+const WEBGPU = `
+const result = { "adapter": null, "description": null, "software": false, "device": null, "refused": null, "error": null };
+try {
+    const { create } = await import("webgpu");
+    const adapter = await create([]).requestAdapter({ "powerPreference": "high-performance" });
+    if (adapter) {
+        const { info } = adapter;
+        result.adapter = info.device || info.description || info.vendor || "an adapter";
+        result.description = info.description || null;
+        const text = [info.device, info.description, info.architecture].join(" ");
+        result.software = Boolean(info.isFallbackAdapter || adapter.isFallbackAdapter) || /llvmpipe|lavapipe|swiftshader|warp|basic render|software/i.test(text);
+        const { "default": webgpu } = await import("./src/backend/webgpu/index.js");
+        try {
+            const device = await webgpu.createDevice({ "resource": "dependency-check" });
+            result.device = device.name ?? result.adapter;
+            device.destroy();
+        } catch (error) {
+            result[error.name === "DeviceRefusedError" ? "refused" : "error"] = error.message.split("\\n")[0];
+        }
+    }
+} catch (error) {
+    result.error = error.message.split("\\n")[0];
+}
+console.log(JSON.stringify(result));
+process.exit(0);
+`;
+
+// Runs a probe's source in a Node process of its own, in the repository: its result, or { error }.
+function runProbe(source, timeout) {
+    const result = spawnSync(process.execPath, ["--input-type=module", "--eval", source], { "cwd": ROOT, "encoding": "utf8", timeout, "windowsHide": true });
+    const line = (result.stdout ?? "").trim().split(/\r?\n/).reverse().find((text) => text.startsWith("{"));
+    if (line) {
+        return JSON.parse(line);
+    }
+    const why = result.error?.code === "ETIMEDOUT" ? `no answer in ${timeout / 1000} s` : ((result.stderr ?? "").trim().split(/\r?\n/).find((text) => /Error/.test(text)) ?? `exit code ${result.status}`);
+    return { "error": why };
+}
+
+/** Whether Playwright's browsers start (see BROWSERS), or { error }. */
+export const probeBrowsers = () => runProbe(BROWSERS, 240000);
+
+/** Whether WebGPU in Node finds an adapter the library opens (see WEBGPU). */
+export const probeWebGpu = () => runProbe(WEBGPU, 120000);
