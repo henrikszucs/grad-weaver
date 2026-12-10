@@ -24,6 +24,7 @@ and <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/s
 <tr><td><code>gw.losses</code>, <code>gw.metrics</code></td><td>The built-in ones, and the <code>Loss</code> and <code>Metric</code> base classes for your own</td></tr>
 <tr><td><code>gw.optimizers</code></td><td><code>SGD</code>, <code>RMSprop</code>, <code>Adagrad</code>, <code>Adadelta</code>, <code>Adam</code>, <code>AdamW</code>, <code>Adamax</code>, <code>Nadam</code> and <code>Lion</code>, the <code>Optimizer</code> base class, and the learning-rate schedules (<code>gw.optimizers.schedules</code>)</td></tr>
 <tr><td><code>gw.initializers</code></td><td>Starting values for weights, and the <code>Initializer</code> base class</td></tr>
+<tr><td><code>gw.regularizers</code></td><td><code>L1</code>, <code>L2</code> and <code>L1L2</code>, which keep weights small, and the <code>Regularizer</code> base class</td></tr>
 <tr><td><code>gw.activations</code></td><td><code>define(name, fn)</code> for your own; the built-in ones go by name</td></tr>
 <tr><td><code>gw.data</code></td><td><code>Tensor</code>, and <code>Dataset</code>: your samples, in batches</td></tr>
 <tr><td><code>gw.backend</code></td><td>Where the math runs: resources (<code>addResource</code>, <code>removeResource</code>, <code>listResources</code>, <code>listDevices</code>, <code>isAvailable</code>), <code>registerKernel</code>, and another instance's devices (<code>Channel</code>, <code>createChannel</code>, <code>offerResources</code>)</td></tr>
@@ -73,7 +74,7 @@ and <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/s
 </tbody>
 </table>
 </div>
-<h2 class="h6" id="training-parts">Losses, metrics, optimizers, initializers, activations</h2>
+<h2 class="h6" id="training-parts">Losses, metrics, optimizers, initializers, regularizers, activations</h2>
 <p>
 Each in full, with its options and backends:
 <a class="link" href="#/docs/losses">Losses</a>, <a class="link" href="#/docs/metrics">Metrics</a>,
@@ -88,6 +89,7 @@ Each in full, with its options and backends:
 <tr><td>Metrics: what you watch</td><td><code>CategoricalAccuracy</code>, <code>SparseCategoricalAccuracy</code>, <code>BinaryAccuracy</code>, <code>TopKCategoricalAccuracy</code> and <code>SparseTopKCategoricalAccuracy</code> (<code>k</code>), <code>Precision</code>, <code>Recall</code> and <code>F1</code> (<code>kind</code>, <code>average</code>), <code>MeanIoU</code> (<code>kind</code>), <code>AUC</code> (<code>curve</code>), <code>MeanAbsoluteError</code>, <code>PSNR</code></td></tr>
 <tr><td>Optimizers: how weights change</td><td><code>SGD</code> (<code>momentum</code>, <code>nesterov</code>), <code>RMSprop</code> (<code>rho</code>, <code>momentum</code>, <code>epsilon</code>, <code>centered</code>), <code>Adagrad</code> (<code>initialAccumulatorValue</code>, <code>epsilon</code>), <code>Adadelta</code> (<code>rho</code>, <code>epsilon</code>), <code>Adam</code> (<code>beta1</code>, <code>beta2</code>, <code>epsilon</code>, <code>amsgrad</code>), <code>AdamW</code>, <code>Adamax</code> and <code>Nadam</code> (<code>beta1</code>, <code>beta2</code>, <code>epsilon</code>), <code>Lion</code> (<code>beta1</code>, <code>beta2</code>); every optimizer takes <code>learningRate</code> (a number, a schedule or a function of the step), <code>clipNorm</code>, <code>clipValue</code>, <code>weightDecay</code> and <code>excludeFromWeightDecay</code>. Schedules: <code>ExponentialDecay</code>, <code>PiecewiseConstantDecay</code>, <code>PolynomialDecay</code>, <code>InverseTimeDecay</code>, <code>CosineDecay</code>, <code>CosineDecayRestarts</code></td></tr>
 <tr><td>Initializers: how weights start (<a class="link" href="#/docs/initializers">Initializers</a>)</td><td><code>Zeros</code>, <code>Ones</code>, <code>Constant</code>, <code>RandomUniform</code>, <code>RandomNormal</code>, <code>TruncatedNormal</code>, <code>VarianceScaling</code>, <code>HeNormal</code>, <code>HeUniform</code>, <code>GlorotUniform</code>, <code>GlorotNormal</code>, <code>LecunNormal</code>, <code>LecunUniform</code>, <code>Orthogonal</code>, <code>Identity</code></td></tr>
+<tr><td>Regularizers: how weights stay small (<a class="link" href="#/docs/regularizers">Regularizers</a>)</td><td><code>L1</code>, <code>L2</code>, <code>L1L2</code></td></tr>
 <tr><td>Activations</td><td><code>"linear"</code>, <code>"relu"</code>, <code>"sigmoid"</code>, <code>"softmax"</code>, <code>"tanh"</code>, <code>"gelu"</code>, <code>"geluExact"</code>, <code>"silu"</code>, <code>"leakyRelu"</code>, <code>"elu"</code>, <code>"selu"</code>, <code>"softplus"</code>, <code>"softsign"</code>, <code>"hardSigmoid"</code>, <code>"hardSilu"</code>, <code>"mish"</code>, <code>"exp"</code>, and those you define</td></tr>
 </tbody>
 </table>

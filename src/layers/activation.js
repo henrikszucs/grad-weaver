@@ -7,7 +7,7 @@ import { resolve as resolveActivation } from "../activations/index.js";
 import { inDType, leakyRelu, onFloats } from "../activations/shared.js";
 import { normalizeAxis } from "../core/graph/shape.js";
 import { Zeros } from "../initializers/index.js";
-import { Layer, requireInitializer } from "./layer.js";
+import { Layer, requireInitializer, requireRegularizer } from "./layer.js";
 import { requireInteger, requireNotNegative } from "./options.js";
 
 /** Applies an activation: a registered name, such as "tanh", or a function (x, ops) => value. */
@@ -102,13 +102,14 @@ export class LeakyReLU extends Layer {
 export class PReLU extends Layer {
     static typeName = "prelu";
     static className = "PReLU";
-    static options = ["alphaInitializer", "sharedAxes"];
+    static options = ["alphaInitializer", "sharedAxes", "alphaRegularizer"];
     static inputCount = 1;
 
     /**
      * @param options the layer options, and
      * - alphaInitializer: default Zeros (it starts as ReLU)
      * - sharedAxes:       the axes that share a slope. Default: none.
+     * - alphaRegularizer: a term of the slopes that training minimises. Default: none.
      */
     constructor(options = {}) {
         super(options);
@@ -119,6 +120,7 @@ export class PReLU extends Layer {
             throw new TypeError(`Layer "${this.name}": "sharedAxes" must be an axis or an array of axes, from 1 (the batch dimension is axis 0).`);
         }
         this.alphaInitializer = alphaInitializer;
+        this.alphaRegularizer = requireRegularizer(this, "alphaRegularizer", options.alphaRegularizer);
         this.sharedAxes = [...axes];
     }
 
@@ -128,7 +130,7 @@ export class PReLU extends Layer {
             throw new RangeError(`Layer "${this.name}": "sharedAxes" names axis ${outside}, but its input has ${inputShape.length} besides the batch.`);
         }
         const shape = inputShape.map((size, index) => (this.sharedAxes.includes(index + 1) ? 1 : size));
-        this.alpha = this.addVariable("alpha", shape, { "initializer": this.alphaInitializer });
+        this.alpha = this.addVariable("alpha", shape, { "initializer": this.alphaInitializer, "regularizer": this.alphaRegularizer });
     }
 
     call([x], ops) {

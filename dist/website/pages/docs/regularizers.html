@@ -1,0 +1,64 @@
+<h1 class="h4">Regularizers</h1>
+<p class="lead">
+A regularizer keeps a layer's weights small while the model trains, which helps against
+<a class="link" href="#/learn/generalization">overfitting</a>. A layer takes one for each of its
+weights, as an option. By default it has none.
+</p>
+<pre><code class="language-js">const layer = new gw.layers.Dense({
+    "units": 64,
+    "activation": "relu",
+    "kernelRegularizer": new gw.regularizers.L2({ "l2": 0.0001 })
+});</code></pre>
+<h2 class="h6" id="built-in">The regularizers</h2>
+<p>
+Each makes one number, a term, from a weight's values w. Training minimises the loss and the
+terms together. The formulas and the defaults are Keras's, and they run on every backend.
+</p>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Regularizer</th><th>Its term</th></tr></thead>
+<tbody>
+<tr><td><code>L1</code></td><td><code>l1</code> · Σ|w|. It pulls every value towards 0 by the same amount, so many end near 0. Options: <code>l1</code> (0.01 by default).</td></tr>
+<tr><td><code>L2</code></td><td><code>l2</code> · Σw². It pulls large values harder than small ones, so none grows large. Options: <code>l2</code> (0.01 by default).</td></tr>
+<tr><td><code>L1L2</code></td><td>Both, added up. Options: <code>l1</code> and <code>l2</code> (0 by default).</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="options">Which layers take them</h2>
+<p>Wherever a layer has an option for an <a class="link" href="#/docs/initializers">initializer</a>, it has one for a regularizer:</p>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layers</th><th>Options</th></tr></thead>
+<tbody>
+<tr><td>Dense, the convolutions and their transposes, MultiHeadAttention, GroupQueryAttention</td><td><code>kernelRegularizer</code>, <code>biasRegularizer</code></td></tr>
+<tr><td>DepthwiseConv1D and 2D</td><td><code>depthwiseRegularizer</code>, <code>biasRegularizer</code></td></tr>
+<tr><td>SeparableConv1D and 2D</td><td><code>depthwiseRegularizer</code>, <code>pointwiseRegularizer</code>, <code>biasRegularizer</code></td></tr>
+<tr><td>SimpleRNN, LSTM, GRU</td><td><code>kernelRegularizer</code>, <code>recurrentRegularizer</code>, <code>biasRegularizer</code></td></tr>
+<tr><td>Embedding, PositionEmbedding</td><td><code>embeddingsRegularizer</code></td></tr>
+<tr><td>PReLU</td><td><code>alphaRegularizer</code></td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="good-to-know">Good to know</h2>
+<ul>
+<li><strong>The losses you see leave the terms out.</strong> <code>fit()</code> and <code>evaluate()</code> report the model's losses alone, so you can compare models with and without regularizers. Keras adds the terms to the loss it reports.</li>
+<li><strong>A weight counts once</strong>, also when its layer is shared. A layer with <code>"trainable": false</code> has no terms.</li>
+<li><strong>A saved model keeps its terms</strong> and trains on with them.</li>
+<li><strong>L2 is not weight decay.</strong> The pull of <code>L2</code> goes through the optimizer, so Adam scales it like any gradient. An optimizer's <code>weightDecay</code> shrinks the weights directly, and applies to the whole model. With Adam, weight decay is the usual choice (<a class="link" href="#/learn/regularization">Regularization</a>).</li>
+</ul>
+<h2 class="h6" id="your-own">Your own</h2>
+<p>
+Extend <code>Regularizer</code> and return the term from <code>call()</code>, made with
+<a class="link" href="#/docs/ops">ops</a>. In a layer of your own, give
+<code>addVariable()</code> the regularizer of a weight.
+</p>
+<pre><code class="language-js">// Leaves values between -1 and 1 alone, and pulls the others back.
+class Above extends gw.regularizers.Regularizer {
+    call(weight, ops) {
+        const over = ops.relu(ops.sub(ops.abs(weight), 1));
+        return ops.mul(ops.reduceSum(ops.mul(over, over)), 0.01);
+    }
+}
+
+// In a layer's build():
+this.factor = this.addVariable("factor", [8], { "regularizer": new Above() });</code></pre>

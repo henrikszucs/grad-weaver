@@ -7,7 +7,7 @@
 // op.
 
 import { GlorotUniform, Zeros } from "../../initializers/index.js";
-import { Layer, RANDOM_STREAM, requireInitializer } from "../layer.js";
+import { Layer, RANDOM_STREAM, requireInitializer, requireRegularizer } from "../layer.js";
 import { requireBoolean } from "../options.js";
 import { attentionOptions, sequenceInputs, sequenceShapes } from "./inputs.js";
 
@@ -41,7 +41,7 @@ export function headsMask(ops, mask, steps, positions) {
  * keyValueHeads * valueDim] and output [heads * valueDim, outputDim], each with a bias.
  */
 export class AttentionHeads extends Layer {
-    static options = ["causal", "mask", "dropout", "seed", "useBias", "kernelInitializer", "biasInitializer"];
+    static options = ["causal", "mask", "dropout", "seed", "useBias", "kernelInitializer", "biasInitializer", "kernelRegularizer", "biasRegularizer"];
 
     constructor(options = {}) {
         super(options);
@@ -50,13 +50,15 @@ export class AttentionHeads extends Layer {
         this.useBias = requireBoolean(this, "useBias", useBias);
         this.kernelInitializer = requireInitializer(this, "kernelInitializer", kernelInitializer, "GlorotUniform");
         this.biasInitializer = requireInitializer(this, "biasInitializer", biasInitializer, "Zeros");
+        this.kernelRegularizer = requireRegularizer(this, "kernelRegularizer", options.kernelRegularizer);
+        this.biasRegularizer = requireRegularizer(this, "biasRegularizer", options.biasRegularizer);
     }
 
     build(shapes) {
         const { query, value, key } = sequenceShapes(this, shapes);
         const projection = (name, inputs, units) => ({
-            "kernel": this.addVariable(`${name}/kernel`, [inputs, units], { "initializer": this.kernelInitializer }),
-            "bias": this.useBias ? this.addVariable(`${name}/bias`, [units], { "initializer": this.biasInitializer }) : null
+            "kernel": this.addVariable(`${name}/kernel`, [inputs, units], { "initializer": this.kernelInitializer, "regularizer": this.kernelRegularizer }),
+            "bias": this.useBias ? this.addVariable(`${name}/bias`, [units], { "initializer": this.biasInitializer, "regularizer": this.biasRegularizer }) : null
         });
         this.projections = {
             "query": projection("query", query[1], this.heads * this.keyDim),

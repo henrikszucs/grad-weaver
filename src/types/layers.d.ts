@@ -8,6 +8,7 @@
 import { activations } from "./activations.js";
 import { initializers } from "./initializers.js";
 import { ops } from "./ops.js";
+import { regularizers } from "./regularizers.js";
 import { DTypeLike, Shape } from "./shared.js";
 
 export namespace layers {
@@ -46,9 +47,9 @@ export namespace layers {
         /** True while the training graph is built, false for the inference graph. */
         readonly training: boolean;
         /**
-         * Adds a term to the training loss, e.g. a weight regularizer. The term is minimised,
-         * but it is not part of the losses that `fit` and `evaluate` report: those are the
-         * model's `losses`, one per output.
+         * Adds a term to the training loss, e.g. of the layer's output (for one of a weight, see
+         * `regularizers`). The term is minimised, but it is not part of the losses that `fit` and
+         * `evaluate` report: those are the model's `losses`, one per output.
          */
         addLoss(value: ops.SymbolicTensor): void;
         /**
@@ -67,6 +68,11 @@ export namespace layers {
          * their own (the op randomNormal), the same on every backend for a seed (default 0).
          */
         randomNormal(shape: ops.Dimension[], options?: { seed?: number }): ops.SymbolicTensor;
+    }
+
+    export interface LayerVariableOptions extends ops.VariableOptions {
+        /** A term of the variable that training minimises, if it trains. Default: none. */
+        regularizer?: regularizers.Regularizer | null;
     }
 
     /**
@@ -96,7 +102,8 @@ export namespace layers {
             ops: ops.OpBuilder,
             context: CallContext
         ): ops.SymbolicTensor | ops.SymbolicTensor[];
-        protected addVariable(name: string, shape: Shape, options?: ops.VariableOptions): ops.Variable;
+        /** Custom layers: declares a variable, inside `build`. */
+        protected addVariable(name: string, shape: Shape, options?: LayerVariableOptions): ops.Variable;
     }
 
     export interface InputOptions extends LayerOptions {
@@ -149,8 +156,12 @@ export namespace layers {
         activation?: activations.Activation;
         /** Default: HeNormal. */
         kernelInitializer?: initializers.Initializer;
+        /** A term of the kernel that training minimises. Default: none. */
+        kernelRegularizer?: regularizers.Regularizer | null;
         /** Default: Zeros. */
         biasInitializer?: initializers.Initializer;
+        /** A term of the bias that training minimises. Default: none. */
+        biasRegularizer?: regularizers.Regularizer | null;
         /** Default: true. */
         useBias?: boolean;
     }
@@ -186,6 +197,8 @@ export namespace layers {
         activation?: activations.Activation;
         /** Default: Zeros. */
         biasInitializer?: initializers.Initializer;
+        /** A term of the bias that training minimises. Default: none. */
+        biasRegularizer?: regularizers.Regularizer | null;
         /** Default: true. */
         useBias?: boolean;
     }
@@ -202,6 +215,8 @@ export namespace layers {
         groups?: number;
         /** Default: HeNormal. */
         kernelInitializer?: initializers.Initializer;
+        /** A term of the kernel that training minimises. Default: none. */
+        kernelRegularizer?: regularizers.Regularizer | null;
     }
 
     export interface Conv1DOptions extends ConvOptions<[number]> {
@@ -278,6 +293,8 @@ export namespace layers {
         outputPadding?: number | Size | null;
         /** Default: HeNormal. */
         kernelInitializer?: initializers.Initializer;
+        /** A term of the kernel that training minimises. Default: none. */
+        kernelRegularizer?: regularizers.Regularizer | null;
     }
 
     /**
@@ -315,6 +332,8 @@ export namespace layers {
         depthMultiplier?: number;
         /** Default: HeNormal. */
         depthwiseInitializer?: initializers.Initializer;
+        /** A term of the depthwise kernel that training minimises. Default: none. */
+        depthwiseRegularizer?: regularizers.Regularizer | null;
     }
 
     /**
@@ -343,6 +362,8 @@ export namespace layers {
         filters: number;
         /** Default: HeNormal. */
         pointwiseInitializer?: initializers.Initializer;
+        /** A term of the pointwise kernel that training minimises. Default: none. */
+        pointwiseRegularizer?: regularizers.Regularizer | null;
     }
 
     /**
@@ -595,6 +616,8 @@ export namespace layers {
     export interface PReLUOptions extends LayerOptions {
         /** Default: Zeros, so that it starts as ReLU. */
         alphaInitializer?: initializers.Initializer;
+        /** A term of the slopes that training minimises. Default: none. */
+        alphaRegularizer?: regularizers.Regularizer | null;
         /**
          * The axes that share one slope, counting the batch dimension as axis 0: [1, 2] gives an
          * image one slope per channel. Default: none, a slope per element of a sample.
@@ -799,6 +822,8 @@ export namespace layers {
         outputDim: number;
         /** Default: RandomUniform (from -0.05 to 0.05). */
         embeddingsInitializer?: initializers.Initializer;
+        /** A term of the table that training minimises. Default: none. */
+        embeddingsRegularizer?: regularizers.Regularizer | null;
     }
 
     /**
@@ -881,6 +906,8 @@ export namespace layers {
     export interface PositionEmbeddingOptions extends LayerOptions {
         /** Default: RandomUniform (from -0.05 to 0.05). */
         embeddingsInitializer?: initializers.Initializer;
+        /** A term of the table that training minimises. Default: none. */
+        embeddingsRegularizer?: regularizers.Regularizer | null;
     }
 
     /**
@@ -926,8 +953,12 @@ export namespace layers {
         useBias?: boolean;
         /** Default: GlorotUniform. */
         kernelInitializer?: initializers.Initializer;
+        /** A term of the kernel that training minimises. Default: none. */
+        kernelRegularizer?: regularizers.Regularizer | null;
         /** Default: Zeros. */
         biasInitializer?: initializers.Initializer;
+        /** A term of the bias that training minimises. Default: none. */
+        biasRegularizer?: regularizers.Regularizer | null;
     }
 
     /**
@@ -967,8 +998,12 @@ export namespace layers {
         useBias?: boolean;
         /** Default: GlorotUniform. */
         kernelInitializer?: initializers.Initializer;
+        /** A term of the kernel that training minimises. Default: none. */
+        kernelRegularizer?: regularizers.Regularizer | null;
         /** Default: Zeros. */
         biasInitializer?: initializers.Initializer;
+        /** A term of the bias that training minimises. Default: none. */
+        biasRegularizer?: regularizers.Regularizer | null;
     }
 
     /**
@@ -1071,10 +1106,16 @@ export namespace layers {
         useBias?: boolean;
         /** Of the input's weights, the kernel [features, gates * units]. Default GlorotUniform. */
         kernelInitializer?: initializers.Initializer;
+        /** A term of the kernel that training minimises. Default: none. */
+        kernelRegularizer?: regularizers.Regularizer | null;
         /** Of the state's weights, the recurrent kernel [units, gates * units]. Default Orthogonal. */
         recurrentInitializer?: initializers.Initializer;
+        /** A term of the recurrent kernel that training minimises. Default: none. */
+        recurrentRegularizer?: regularizers.Regularizer | null;
         /** Default Zeros. */
         biasInitializer?: initializers.Initializer;
+        /** A term of the bias that training minimises. Default: none. */
+        biasRegularizer?: regularizers.Regularizer | null;
         /** true: the output of every step, [batch, steps, units]; false: of the last, [batch, units]. Default false. */
         returnSequences?: boolean;
         /**

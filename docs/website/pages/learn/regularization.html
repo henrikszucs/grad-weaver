@@ -94,7 +94,7 @@ const dropped = new gw.layers.Dropout({ "rate": 0.2 }).connect(hidden);</code></
     "weightDecay": 0.01,
     "excludeFromWeightDecay": ["bias"]       // weights whose name holds "bias" do not decay
 });</code></pre>
-<p class="note"><i>info</i><span>Some libraries also have L2 regularization, which adds the sum of the squared weights to the loss. With plain <code>SGD</code>, without momentum, the two give the same steps; with momentum or Adam they do not, since the added gradient passes through the optimizer's velocity or averages. GradWeaver's <code>weightDecay</code> is the decoupled kind, as in AdamW: it never goes through the gradient.</span></p>
+<p class="note"><i>info</i><span>A relative of weight decay is L2 regularization, which adds the sum of the squared weights to the loss: the option <code>kernelRegularizer</code> of a layer (<a class="link" href="#/docs/regularizers">Regularizers</a>). With plain <code>SGD</code>, without momentum, the two give the same steps; with momentum or Adam they do not, since the added gradient passes through the optimizer's velocity or averages. The optimizers' <code>weightDecay</code> is the decoupled kind, as in AdamW: it never goes through the gradient.</span></p>
 
 <h2 class="h6" id="noise">Noise</h2>
 <p>

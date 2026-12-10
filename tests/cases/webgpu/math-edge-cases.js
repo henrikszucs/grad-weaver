@@ -100,9 +100,10 @@ add("pow of a subnormal number is the host's, or the host's of 0", async (device
     const executable = new Executable(graph, { fetches }, { "backend": backendOf(devices), "device": devices.device, "smallOnHost": false });
     const variables = new DeviceVariableStore(graph, devices.device);
     try {
-        const [result] = await executable.run({ "feeds": { "x": new Tensor(x, [x.length, 1]), "y": new Tensor(y, [y.length]) }, variables });
+        const feeds = { "x": new Tensor(x, [x.length, 1]), "y": new Tensor(y, [y.length]) };
+        const [result] = await executable.run({ feeds, variables });
         const values = Array.from(result[VALUES]);
-        result.dispose();
+        [result, feeds.x, feeds.y].forEach((tensor) => tensor.dispose());
         values.forEach((value, i) => {
             const [a, b] = [x[Math.floor(i / y.length)], y[i % y.length]];
             const near = (expected) => value === expected || (Number.isFinite(expected) && Math.abs(value - expected) <= 1e-4 * Math.abs(expected));

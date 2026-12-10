@@ -114,10 +114,10 @@ export class GRU extends Recurrent {
 
     buildCell(features) {
         const width = 3 * this.units;
-        this.kernel = this.addVariable("kernel", [features, width], { "initializer": this.kernelInitializer });
-        this.recurrentKernel = this.addVariable("recurrentKernel", [this.units, width], { "initializer": this.recurrentInitializer });
+        this.kernel = this.addVariable("kernel", [features, width], { "initializer": this.kernelInitializer, "regularizer": this.kernelRegularizer });
+        this.recurrentKernel = this.addVariable("recurrentKernel", [this.units, width], { "initializer": this.recurrentInitializer, "regularizer": this.recurrentRegularizer });
         const biasShape = this.resetAfter ? [2, width] : [width];
-        this.bias = this.useBias ? this.addVariable("bias", biasShape, { "initializer": this.biasInitializer }) : null;
+        this.bias = this.useBias ? this.addVariable("bias", biasShape, { "initializer": this.biasInitializer, "regularizer": this.biasRegularizer }) : null;
     }
 
     weightsOf(ops) {

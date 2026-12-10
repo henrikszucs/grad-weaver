@@ -311,11 +311,12 @@ add("a tensor on the GPU draws into the application's texture and the canvas as 
         }
         if (configuration.backend === "webgl2" && gl.getExtension("EXT_color_buffer_float")) {
             const values = [-1.5, 1000.25, 0.125, 3, 2, -7, 65504.5, 0.1];
-            const onGpu = await new gw.data.Tensor(values, [1, 2, 4]).to(resource);
+            const host = new gw.data.Tensor(values, [1, 2, 4]);
+            const onGpu = await host.to(resource);
             const texture = appTexture(gl, 2, 1, null, true);
             await onGpu.toPixels({ texture, "width": 2, "height": 1, "format": "rgba32float" });
             same(readPixels(gl, texture, 2, 1, true), values.map(Math.fround), "rgba32float: the values");
-            onGpu.dispose();
+            [host, onGpu].forEach((tensor) => tensor.dispose());
         }
         const host = new gw.data.Tensor(new Float32Array(12), [3, 4, 1]);
         await rejects(host.toPixels(canvas), (error) => error instanceof TypeError && /has a WebGL or WebGPU context/.test(error.message), "a host tensor into the WebGL canvas");

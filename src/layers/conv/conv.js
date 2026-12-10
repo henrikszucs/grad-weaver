@@ -4,7 +4,7 @@
 
 import { formatShape } from "../../core/graph/shape.js";
 import { HeNormal } from "../../initializers/index.js";
-import { requireInitializer } from "../layer.js";
+import { requireInitializer, requireRegularizer } from "../layer.js";
 import { requireCount } from "../options.js";
 import { Convolution } from "./convolution.js";
 
@@ -13,7 +13,7 @@ import { Convolution } from "./convolution.js";
  * it covers, give the channels of the result: activation(conv2d(x, kernel) + bias), or conv3d's.
  */
 class Conv extends Convolution {
-    static options = ["filters", "groups", "kernelInitializer"];
+    static options = ["filters", "groups", "kernelInitializer", "kernelRegularizer"];
 
     /**
      * @param options the options of Convolution (convolution.js), and
@@ -21,6 +21,7 @@ class Conv extends Convolution {
      * - groups:            default 1: the input channels and the filters are split into this
      *                      many groups, and each filter looks at its group's channels only
      * - kernelInitializer: default HeNormal
+     * - kernelRegularizer: a term of the kernel that training minimises. Default: none.
      */
     constructor(options = {}) {
         super(options);
@@ -31,6 +32,7 @@ class Conv extends Convolution {
         }
         this.groups = groups;
         this.kernelInitializer = requireInitializer(this, "kernelInitializer", kernelInitializer);
+        this.kernelRegularizer = requireRegularizer(this, "kernelRegularizer", options.kernelRegularizer);
     }
 
     build([inputShape]) {
@@ -38,7 +40,7 @@ class Conv extends Convolution {
         if (channels % this.groups !== 0) {
             throw new RangeError(`Layer "${this.name}": the ${channels} channels of its input ${formatShape(inputShape)} do not split into ${this.groups} groups.`);
         }
-        this.kernel = this.addVariable("kernel", [...this.kernelSize, channels / this.groups, this.filters], { "initializer": this.kernelInitializer });
+        this.kernel = this.addVariable("kernel", [...this.kernelSize, channels / this.groups, this.filters], { "initializer": this.kernelInitializer, "regularizer": this.kernelRegularizer });
         this.addBias(this.filters);
     }
 

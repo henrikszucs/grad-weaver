@@ -3,9 +3,9 @@
 // convolution layers of one, two and three axes, the recurrent layers, Transformers and the
 // attention variants, the README model, also with each optimizer, a model with each regression
 // loss, layers of narrow dtypes and the diagnostics of what of them runs widened or on the host),
-// saving and loading them; the metrics of classes; losses with weights; weights read and set back;
-// and how training uses the GPU: loading the next batch while a step runs, steps that follow each
-// other, and removing the resource during fit().
+// saving and loading them; the metrics of classes; losses with weights; regularizers; weights read
+// and set back; and how training uses the GPU: loading the next batch while a step runs, steps that
+// follow each other, and removing the resource during fit().
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/registry.js";
@@ -17,6 +17,7 @@ import { Tensor } from "../../../src/core/tensor/index.js";
 import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { arrayDataset, classSamples, classTarget, CLASSIFICATION_LOSSES, exportBytes, waveSamples } from "../../helpers/models.js";
+import { regularizedTrainingAgrees } from "../../helpers/regularized-models.js";
 import { weightsSetBack } from "../../helpers/weight-models.js";
 import { weightedTrainingAgrees } from "../../helpers/weighted-models.js";
 
@@ -1277,5 +1278,16 @@ add("weights read from the GPU and set back, from the host or from the GPU, chan
         }
     } finally {
         await gw.backend.removeResource(resource);
+    }
+});
+
+add("weights with regularizers train on the GPU as on the CPU, the terms there", async () => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        await regularizedTrainingAgrees(cpu, gpu);
+    } finally {
+        await gw.backend.removeResource(gpu);
+        await gw.backend.removeResource(cpu);
     }
 });

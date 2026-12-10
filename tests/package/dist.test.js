@@ -220,7 +220,7 @@ test("the package name resolves to the bundles", { skip }, async () => {
 });
 
 test("every namespace is a named export too, as the declarations say", { skip }, async () => {
-    const names = ["version", "memory", "backend", "data", "dtypes", "ops", "activations", "initializers", "layers", "losses", "metrics", "optimizers", "model", "compiler", "precision", "errors"];
+    const names = ["version", "memory", "backend", "data", "dtypes", "ops", "activations", "initializers", "regularizers", "layers", "losses", "metrics", "optimizers", "model", "compiler", "precision", "errors"];
     const esm = await import("gradweaver");
     const cjs = createRequire(import.meta.url)("gradweaver");
     assert.deepEqual(Object.keys(esm).sort(), [...names, "default"].sort());

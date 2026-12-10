@@ -8,7 +8,7 @@ import { getDType } from "../../core/dtype/index.js";
 import { isBatch } from "../../core/graph/batch.js";
 import { formatShape } from "../../core/graph/shape.js";
 import { GlorotUniform, Orthogonal, Zeros } from "../../initializers/index.js";
-import { Layer, requireInitializer } from "../layer.js";
+import { Layer, requireInitializer, requireRegularizer } from "../layer.js";
 import { differsFrom } from "../mask.js";
 import { requireBoolean, requireCount } from "../options.js";
 
@@ -32,7 +32,7 @@ function checkMask(layer, shape, steps) {
  */
 export class Recurrent extends Layer {
     static options = ["units", "activation", "useBias", "kernelInitializer", "recurrentInitializer", "biasInitializer", "returnSequences", "returnState",
-        "goBackwards", "mask"];
+        "goBackwards", "mask", "kernelRegularizer", "recurrentRegularizer", "biasRegularizer"];
 
     /**
      * @param options the layer options, and
@@ -48,6 +48,8 @@ export class Recurrent extends Layer {
      *                         false.
      * - mask:                 true: the last input says which steps hold real values. Default
      *                         false.
+     * - kernelRegularizer, recurrentRegularizer, biasRegularizer: a term of the weight that
+     *                         training minimises. Default: none.
      */
     constructor(options = {}) {
         super(options);
@@ -64,6 +66,9 @@ export class Recurrent extends Layer {
         this.returnState = requireBoolean(this, "returnState", returnState);
         this.goBackwards = requireBoolean(this, "goBackwards", goBackwards);
         this.mask = requireBoolean(this, "mask", mask);
+        this.kernelRegularizer = requireRegularizer(this, "kernelRegularizer", options.kernelRegularizer);
+        this.recurrentRegularizer = requireRegularizer(this, "recurrentRegularizer", options.recurrentRegularizer);
+        this.biasRegularizer = requireRegularizer(this, "biasRegularizer", options.biasRegularizer);
         // What the layer was made with, but its name: Bidirectional makes its backward layer so.
         this.settings = { ...options };
         delete this.settings.name;
@@ -97,9 +102,9 @@ export class Recurrent extends Layer {
     // state's (recurrent) kernel, and a bias, with one part per gate.
     buildCell(features) {
         const width = this.constructor.gates * this.units;
-        this.kernel = this.addVariable("kernel", [features, width], { "initializer": this.kernelInitializer });
-        this.recurrentKernel = this.addVariable("recurrentKernel", [this.units, width], { "initializer": this.recurrentInitializer });
-        this.bias = this.useBias ? this.addVariable("bias", [width], { "initializer": this.biasStart() }) : null;
+        this.kernel = this.addVariable("kernel", [features, width], { "initializer": this.kernelInitializer, "regularizer": this.kernelRegularizer });
+        this.recurrentKernel = this.addVariable("recurrentKernel", [this.units, width], { "initializer": this.recurrentInitializer, "regularizer": this.recurrentRegularizer });
+        this.bias = this.useBias ? this.addVariable("bias", [width], { "initializer": this.biasStart(), "regularizer": this.biasRegularizer }) : null;
     }
 
     // The initializer of the bias.

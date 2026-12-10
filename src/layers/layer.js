@@ -9,6 +9,7 @@ import { validateShape } from "../core/graph/shape.js";
 import { isBuiltInScope, nextName, typeNameOf } from "../core/naming.js";
 import { Initializer } from "../initializers/index.js";
 import { requireClassOptions, requireOptions } from "../core/options.js";
+import { Regularizer } from "../regularizers/index.js";
 import { requireBoolean } from "./options.js";
 
 // The wiring of a layer node. Kept under a symbol, not in private fields, because share()
@@ -63,6 +64,15 @@ export function requireInitializer(layer, option, value, example = "HeNormal") {
     return value;
 }
 
+// For built-in layers: checks an option that must be a regularizer, or none (undefined or null), and
+// returns it, or null.
+export function requireRegularizer(layer, option, value) {
+    if (value !== undefined && value !== null && !(value instanceof Regularizer)) {
+        throw new TypeError(`Layer "${layer.name}": "${option}" must be a regularizer, e.g. new gw.regularizers.L2({ "l2": 0.0001 }).`);
+    }
+    return value ?? null;
+}
+
 export class Layer {
     static className = "Layer";
     static options = ["name", "trainable", "shape", "dtype"];
@@ -90,9 +100,9 @@ export class Layer {
             "sources": [],
             // The layer whose variables this node uses: itself, unless made by share().
             "original": this,
-            // Set by the model while build() runs: where addVariable() puts variables, and
-            // the name of the random streams its initializers draw from (see buildInner() in
-            // inner.js).
+            // Set by the model while build() runs: where addVariable() puts variables and their
+            // regularizers, and the name of the random streams its initializers draw from (see
+            // buildInner() in inner.js).
             "building": null,
             // True while a model holds this layer's variables: a layer belongs to one model at
             // a time.
@@ -175,7 +185,8 @@ export class Layer {
         throw new Error(`Layer "${this.name}" does not implement call(inputs, ops, context).`);
     }
 
-    // Declares a variable of this layer. Only inside build().
+    // Declares a variable of this layer. Only inside build(). A trained one with a `regularizer`
+    // adds its term to what training minimises.
     addVariable(name, shape, options = {}) {
         const original = this[STATE].original;
         const building = original[STATE].building;
@@ -194,12 +205,17 @@ export class Layer {
         if (trainable && dtype.name !== "float32" && dtype.name !== "float64") {
             masterDType = dtype.packed ? dtype.widen : "float32";
         }
-        return building.graph.addVariable(`${building.prefix ?? original.name}/${name}`, shape, {
+        const regularizer = requireRegularizer(original, `regularizer" of "${name}`, options.regularizer);
+        const variable = building.graph.addVariable(`${building.prefix ?? original.name}/${name}`, shape, {
             "dtype": dtype.name,
             masterDType,
             "initializer": options.initializer ?? null,
             trainable,
             "seedName": `${building.seedName}/${name}`
         });
+        if (regularizer !== null && trainable) {
+            building.regularized.push({ variable, regularizer });
+        }
+        return variable;
     }
 }

@@ -80,6 +80,7 @@ export const DOCS = [
             { "slug": "metrics", "title": "Metrics", "icon": "monitoring" },
             { "slug": "optimizers", "title": "Optimizers", "icon": "tune" },
             { "slug": "initializers", "title": "Initializers", "icon": "start" },
+            { "slug": "regularizers", "title": "Regularizers", "icon": "compress" },
             {
                 "slug": "ops",
                 "title": "Ops",

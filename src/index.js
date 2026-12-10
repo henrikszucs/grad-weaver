@@ -48,6 +48,7 @@ import {
     Optimizer, PiecewiseConstantDecay, PolynomialDecay, RMSprop, SGD
 } from "./optimizers/index.js";
 import { apply, planOf, suggest } from "./precision/index.js";
+import { L1, L1L2, L2, Regularizer } from "./regularizers/index.js";
 import { VERSION } from "./version.js";
 
 export const version = VERSION;
@@ -61,6 +62,7 @@ export const initializers = {
     Initializer, Zeros, Ones, Constant, RandomUniform, RandomNormal, TruncatedNormal, VarianceScaling,
     GlorotUniform, GlorotNormal, HeNormal, HeUniform, LecunNormal, LecunUniform, Orthogonal, Identity
 };
+export const regularizers = { Regularizer, L1, L2, L1L2 };
 export const layers = {
     Layer, Input, Flatten, Reshape, Permute, RepeatVector, Dense, Conv1D, Conv2D, Conv3D, Conv1DTranspose, Conv2DTranspose, Conv3DTranspose, DepthwiseConv1D,
     DepthwiseConv2D, SeparableConv1D, SeparableConv2D, MaxPooling1D, MaxPooling2D, MaxPooling3D, AveragePooling1D, AveragePooling2D, AveragePooling3D,
@@ -89,6 +91,6 @@ export const errors = { GradWeaverError, CompileError, OutOfMemoryError, Resourc
 export const compiler = { registerRewrite };
 export const precision = { planOf, apply, suggest };
 
-const gw = { version, memory, backend, data, dtypes, ops, activations, initializers, layers, losses, metrics, optimizers, model, compiler, precision, errors };
+const gw = { version, memory, backend, data, dtypes, ops, activations, initializers, regularizers, layers, losses, metrics, optimizers, model, compiler, precision, errors };
 
 export default gw;

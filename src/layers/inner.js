@@ -43,7 +43,8 @@ export function buildInner(outer, inner, inputShapes, { path = inner.name, strea
         "graph": building.graph,
         "seedName": `${building.seedName}/${stream}`,
         "prefix": `${building.prefix ?? outerState.name}/${path}`,
-        "taken": building.taken
+        "taken": building.taken,
+        "regularized": building.regularized
     };
     state.built = true;
     state.wrapper = original;

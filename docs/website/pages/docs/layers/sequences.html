@@ -75,6 +75,7 @@ const context = new gw.layers.Attention().connect(decoded, encoded);</code></pre
     <li><code>goBackwards</code>: reads the sequence from its last step to its first.</li>
     <li><code>mask</code>: the last connected input says which steps hold real values, such as a <code>PaddingMask</code> of the tokens. A masked step keeps the state as it was.</li>
     <li><code>kernelInitializer</code> (<code>GlorotUniform</code> by default), <code>recurrentInitializer</code> (<code>Orthogonal</code>), <code>biasInitializer</code> (<code>Zeros</code>).</li>
+    <li><code>kernelRegularizer</code>, <code>recurrentRegularizer</code>, <code>biasRegularizer</code>: <a class="link" href="#/docs/regularizers">regularizers</a>, none by default.</li>
 </ul>
 <pre><code class="language-js">// Tokens padded with 0, read both ways by an LSTM, then a class for the whole sequence.
 const tokens = new gw.layers.Input({ "shape": [40], "dtype": "int32" });

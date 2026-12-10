@@ -25,7 +25,8 @@ export class GroupQueryAttention extends AttentionHeads {
      * - headDim:           the size of each head's queries, keys and values
      * - queryHeads:        the number of query heads
      * - keyValueHeads:     the number of key and value heads, which divides queryHeads
-     * - causal, mask, dropout, seed, useBias, kernelInitializer, biasInitializer: as
+     * - causal, mask, dropout, seed, useBias, kernelInitializer, biasInitializer,
+     *   kernelRegularizer, biasRegularizer: as
      *   MultiHeadAttention's
      */
     constructor(options = {}) {

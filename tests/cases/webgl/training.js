@@ -3,8 +3,8 @@
 // network with dropout and normalization, whose random numbers and integer work run on the host,
 // sequences through TimeDistributed, the normalizations and noise, the recurrent layers, the
 // attention variants, a model of tokens and the convolution layers of one, two and three axes);
-// the metrics of classes; losses with weights; weights read and set back; what "auto" takes; and
-// removing the resource.
+// the metrics of classes; losses with weights; regularizers; weights read and set back; what
+// "auto" takes; and removing the resource.
 
 import gw from "../../../src/index.js";
 import { probeContext } from "../../../src/backend/webgl/context.js";
@@ -13,6 +13,7 @@ import { Random } from "../../../src/core/random.js";
 import { agree, caseList, check } from "../webgpu/checks.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { classSamples, classTarget, CLASSIFICATION_LOSSES } from "../../helpers/models.js";
+import { regularizedTrainingAgrees } from "../../helpers/regularized-models.js";
 import { weightsSetBack } from "../../helpers/weight-models.js";
 import { weightedTrainingAgrees } from "../../helpers/weighted-models.js";
 
@@ -434,5 +435,16 @@ add("weights read from the GPU and set back, from the host or from the GPU, chan
         }
     } finally {
         await gw.backend.removeResource(resource);
+    }
+});
+
+add("weights with regularizers train on the GPU as on the CPU, the terms there", async ({ backend }) => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ backend });
+    try {
+        await regularizedTrainingAgrees(cpu, gpu);
+    } finally {
+        await gw.backend.removeResource(gpu);
+        await gw.backend.removeResource(cpu);
     }
 });

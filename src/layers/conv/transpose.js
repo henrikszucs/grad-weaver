@@ -5,7 +5,7 @@
 
 import { HeNormal } from "../../initializers/index.js";
 import { sizesOf } from "../spatial.js";
-import { requireInitializer } from "../layer.js";
+import { requireInitializer, requireRegularizer } from "../layer.js";
 import { requireCount } from "../options.js";
 import { Convolution } from "./convolution.js";
 
@@ -38,7 +38,7 @@ function transposedAxis(size, kernel, stride, dilation, padding, outputPadding) 
  * input, and the result is as large as that convolution's input was.
  */
 class ConvTranspose extends Convolution {
-    static options = ["filters", "outputPadding", "kernelInitializer"];
+    static options = ["filters", "outputPadding", "kernelInitializer", "kernelRegularizer"];
 
     /**
      * @param options the options of Convolution (convolution.js), but for "causal", and
@@ -49,6 +49,7 @@ class ConvTranspose extends Convolution {
      *                      size differ in it. Null: what the padding gives (the input's size
      *                      times the stride for "same").
      * - kernelInitializer: default HeNormal
+     * - kernelRegularizer: a term of the kernel that training minimises. Default: none.
      */
     constructor(options = {}) {
         super(options);
@@ -59,11 +60,12 @@ class ConvTranspose extends Convolution {
             throw new TypeError(`Layer "${this.name}": "outputPadding" [${this.outputPadding.join(", ")}] must be less than "strides" [${this.strides.join(", ")}] on every axis.`);
         }
         this.kernelInitializer = requireInitializer(this, "kernelInitializer", kernelInitializer);
+        this.kernelRegularizer = requireRegularizer(this, "kernelRegularizer", options.kernelRegularizer);
     }
 
     build([inputShape]) {
         const channels = this.channelsOf(inputShape);
-        this.kernel = this.addVariable("kernel", [...this.kernelSize, this.filters, channels], { "initializer": this.kernelInitializer });
+        this.kernel = this.addVariable("kernel", [...this.kernelSize, this.filters, channels], { "initializer": this.kernelInitializer, "regularizer": this.kernelRegularizer });
         this.addBias(this.filters);
     }
 

@@ -253,6 +253,7 @@ src/
                            goal.js, candidates.js and search.js; uniform.js (the compile option precision)
     activations/           index.js (gw.activations), shared.js (inDType, onFloats, leakyRelu: what the
                            layers, losses and optimizers use too)
+    regularizers/          index.js (gw.regularizers: the base class, L1, L2, L1L2)
     initializers/, dtypes/
 ```
 

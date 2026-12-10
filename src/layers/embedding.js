@@ -4,7 +4,7 @@
 import { getDType } from "../core/dtype/index.js";
 import { formatShape } from "../core/graph/shape.js";
 import { RandomUniform } from "../initializers/index.js";
-import { Layer, requireInitializer } from "./layer.js";
+import { Layer, requireInitializer, requireRegularizer } from "./layer.js";
 import { requireCount } from "./options.js";
 
 /**
@@ -15,7 +15,7 @@ import { requireCount } from "./options.js";
 export class Embedding extends Layer {
     static typeName = "embedding";
     static className = "Embedding";
-    static options = ["inputDim", "outputDim", "embeddingsInitializer"];
+    static options = ["inputDim", "outputDim", "embeddingsInitializer", "embeddingsRegularizer"];
     static inputCount = 1;
 
     /**
@@ -23,6 +23,7 @@ export class Embedding extends Layer {
      * - inputDim:              the number of rows: indices go from 0 to inputDim - 1
      * - outputDim:             the length of each vector
      * - embeddingsInitializer: default RandomUniform (from -0.05 to 0.05)
+     * - embeddingsRegularizer: a term of the table that training minimises. Default: none.
      */
     constructor(options = {}) {
         super(options);
@@ -31,10 +32,11 @@ export class Embedding extends Layer {
         this.outputDim = requireCount(this, "outputDim", outputDim);
         requireInitializer(this, "embeddingsInitializer", embeddingsInitializer, "RandomUniform");
         this.embeddingsInitializer = embeddingsInitializer;
+        this.embeddingsRegularizer = requireRegularizer(this, "embeddingsRegularizer", options.embeddingsRegularizer);
     }
 
     build() {
-        this.embeddings = this.addVariable("embeddings", [this.inputDim, this.outputDim], { "initializer": this.embeddingsInitializer });
+        this.embeddings = this.addVariable("embeddings", [this.inputDim, this.outputDim], { "initializer": this.embeddingsInitializer, "regularizer": this.embeddingsRegularizer });
     }
 
     call([x], ops) {
@@ -52,24 +54,26 @@ export class Embedding extends Layer {
 export class PositionEmbedding extends Layer {
     static typeName = "positionEmbedding";
     static className = "PositionEmbedding";
-    static options = ["embeddingsInitializer"];
+    static options = ["embeddingsInitializer", "embeddingsRegularizer"];
     static inputCount = 1;
 
     /**
      * @param options the layer options, and
      * - embeddingsInitializer: default RandomUniform (from -0.05 to 0.05)
+     * - embeddingsRegularizer: a term of the table that training minimises. Default: none.
      */
     constructor(options = {}) {
         super(options);
         const { embeddingsInitializer = new RandomUniform() } = options;
         this.embeddingsInitializer = requireInitializer(this, "embeddingsInitializer", embeddingsInitializer, "RandomUniform");
+        this.embeddingsRegularizer = requireRegularizer(this, "embeddingsRegularizer", options.embeddingsRegularizer);
     }
 
     build([shape]) {
         if (shape.length < 2) {
             throw new RangeError(`Layer "${this.name}" takes sequences [batch, steps, features], but got an input of ${formatShape(shape)} besides the batch dimension.`);
         }
-        this.positions = this.addVariable("positions", shape, { "initializer": this.embeddingsInitializer });
+        this.positions = this.addVariable("positions", shape, { "initializer": this.embeddingsInitializer, "regularizer": this.embeddingsRegularizer });
     }
 
     call([x], ops) {

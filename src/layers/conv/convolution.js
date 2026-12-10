@@ -9,7 +9,7 @@
 import { resolve as resolveActivation } from "../../activations/index.js";
 import { Zeros } from "../../initializers/index.js";
 import { requireSpatial, sizesOf } from "../spatial.js";
-import { Layer, requireInitializer } from "../layer.js";
+import { Layer, requireInitializer, requireRegularizer } from "../layer.js";
 import { requireBoolean } from "../options.js";
 
 // "a", "b" or "c".
@@ -17,7 +17,7 @@ const choices = (names) => names.map((name) => `"${name}"`).join(", ").replace(/
 
 export class Convolution extends Layer {
     static inputCount = 1;
-    static options = ["kernelSize", "strides", "padding", "dilationRate", "activation", "biasInitializer", "useBias"];
+    static options = ["kernelSize", "strides", "padding", "dilationRate", "activation", "biasInitializer", "useBias", "biasRegularizer"];
     // Each layer's spatial axes (1, 2 or 3), and the paddings it takes.
     static rank = 2;
     static paddings = ["valid", "same"];
@@ -35,6 +35,7 @@ export class Convolution extends Layer {
      * - activation:      a registered name or a function. Default: none (linear).
      * - biasInitializer: default Zeros
      * - useBias:         default true
+     * - biasRegularizer: a term of the bias that training minimises. Default: none.
      */
     constructor(options = {}) {
         super(options);
@@ -50,6 +51,7 @@ export class Convolution extends Layer {
         this.activation = resolveActivation(activation);
         this.biasInitializer = requireInitializer(this, "biasInitializer", biasInitializer);
         this.useBias = requireBoolean(this, "useBias", useBias);
+        this.biasRegularizer = requireRegularizer(this, "biasRegularizer", options.biasRegularizer);
     }
 
     // The channels of an input, after checking that it has this layer's spatial axes.
@@ -60,7 +62,7 @@ export class Convolution extends Layer {
 
     // The bias, `units` values, where the layer has one.
     addBias(units) {
-        this.bias = this.useBias ? this.addVariable("bias", [units], { "initializer": this.biasInitializer }) : null;
+        this.bias = this.useBias ? this.addVariable("bias", [units], { "initializer": this.biasInitializer, "regularizer": this.biasRegularizer }) : null;
     }
 
     // The op's strides, padding, dilations and pads for this layer: of an image of height 1 for a

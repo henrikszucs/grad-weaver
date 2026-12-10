@@ -6,8 +6,8 @@
  * - Anything that touches a device returns a Promise.
  * - Options have defaults wherever a sensible one exists; only what defines the object is required.
  * - Tensors and models hold device memory: free them with `dispose()` or a `using` declaration.
- * - Layers, losses, metrics and activations are all written with the same op builder (`ops.OpBuilder`),
- *   so custom ones run on every backend.
+ * - Layers, losses, metrics, activations and regularizers are all written with the same op builder
+ *   (`ops.OpBuilder`), so custom ones run on every backend.
  *
  * The API is one object, the default export: `import gw from "gradweaver"`. Every namespace is
  * a named export as well: `import { layers } from "gradweaver"`. With `require("gradweaver")`,
@@ -35,10 +35,11 @@ import { model } from "./types/model.js";
 import { ops } from "./types/ops.js";
 import { optimizers } from "./types/optimizers.js";
 import { precision } from "./types/precision.js";
+import { regularizers } from "./types/regularizers.js";
 
 export type { ChunkCallback, DType, DTypeLike, ModelSource, Shape, TypedArray } from "./types/shared.js";
 
-export { activations, backend, compiler, data, dtypes, errors, initializers, layers, losses, metrics, model, ops, optimizers, precision };
+export { activations, backend, compiler, data, dtypes, errors, initializers, layers, losses, metrics, model, ops, optimizers, precision, regularizers };
 
 export interface MemoryInfo {
     /** Live tensors owned by user code. */
@@ -62,6 +63,7 @@ declare const gw: {
     ops: typeof ops;
     activations: typeof activations;
     initializers: typeof initializers;
+    regularizers: typeof regularizers;
     layers: typeof layers;
     losses: typeof losses;
     metrics: typeof metrics;

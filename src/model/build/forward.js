@@ -52,6 +52,19 @@ function contextOf(graph, ops, streamName, training, addLoss) {
 }
 
 /**
+ * The term of a trained variable with a regularizer: of the weight as the layers use it, a narrow
+ * one rounded, but calculated in the dtype it is kept in, whose sums do not overflow or round away.
+ */
+function regularizerTerm(ops, { variable, regularizer }) {
+    const weight = ops.read(variable);
+    const term = regularizer.call(weight.dtype === variable.masterDType ? weight : ops.cast(weight, variable.masterDType), ops);
+    if (!(term instanceof SymbolicTensor) || term.shape.length !== 0 || getDType(term.dtype).kind !== "float") {
+        throw new TypeError(`The regularizer of "${variable.name}" must return a scalar float value, made with the op builder.`);
+    }
+    return term;
+}
+
+/**
  * Emits the ops of every layer, in order: one pass through the layers, for training or not.
  * Returns the model outputs, the extra loss terms that layers added, and each layer's output
  * shapes. The layers are what
@@ -71,6 +84,9 @@ export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, 
         extraLosses.push(value);
     };
     const results = new Map();
+    // The regularized variables of the layer being built. The first pass, which trains, builds the
+    // layers, so each variable gets its term once, also where its layer is shared.
+    const regularized = [];
     for (const layer of order) {
         const state = layerState(layer);
         const layerInputs = state.input
@@ -95,7 +111,7 @@ export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, 
         const originalState = layerState(state.original);
         if (!originalState.built) {
             // `taken`: a layer that holds another builds it into the model too (buildInner()).
-            originalState.building = { graph, "seedName": seedNames.get(state.original), taken };
+            originalState.building = { graph, "seedName": seedNames.get(state.original), taken, regularized };
             // Taken before build() runs: if it fails, the layer is given back.
             originalState.built = true;
             taken.push(originalState);
@@ -112,6 +128,7 @@ export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, 
             throw new TypeError(`Layer "${layer.name}": call() must return a value made with the op builder, or an array of them.`);
         }
         results.set(layer, list);
+        withScope(graph, layer.name, () => regularized.splice(0).forEach((each) => addLoss(regularizerTerm(ops, each))));
     }
     const values = outputs.map(({ layer, index }) => {
         const produced = results.get(layer);

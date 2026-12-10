@@ -37,6 +37,8 @@ export class MultiHeadAttention extends AttentionHeads {
      * - useBias:           default true
      * - kernelInitializer: default GlorotUniform
      * - biasInitializer:   default Zeros
+     * - kernelRegularizer, biasRegularizer: a term of each projection's weight that training
+     *                      minimises. Default: none.
      */
     constructor(options = {}) {
         super(options);

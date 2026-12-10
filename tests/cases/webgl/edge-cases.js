@@ -113,7 +113,9 @@ add("a lost context is a ResourceLostError for pixels and buffers, not a texture
         const buffer = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(8), gl.STATIC_DRAW);
-        const tensor = await new gw.data.Tensor(new Float32Array(8), [1, 2, 4]).to(resource);
+        const host = new gw.data.Tensor(new Float32Array(8), [1, 2, 4]);
+        const tensor = await host.to(resource);
+        host.dispose();
         gl.getExtension("WEBGL_lose_context").loseContext();
         await rejects(gw.data.Tensor.fromPixels({ texture, "width": 2, "height": 1 }, { resource, "channels": 4 }), isLost, "fromPixels() of a texture");
         await rejects(gw.data.Tensor.fromPixels({ "data": new Uint8Array(8), "width": 2, "height": 1 }, { resource, "channels": 4 }), isLost, "fromPixels() of an ImageData");
@@ -261,7 +263,9 @@ add("a texture freed after the last draw into it, and the application's after to
             const texture = gl.createTexture();
             gl.bindTexture(gl.TEXTURE_2D, texture);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-            const tensor = await new gw.data.Tensor(new Float32Array([10, 20, 30, 255, 40, 50, 60, 255]), [1, 2, 4]).to(resource);
+            const host = new gw.data.Tensor(new Float32Array([10, 20, 30, 255, 40, 50, 60, 255]), [1, 2, 4]);
+            const tensor = await host.to(resource);
+            host.dispose();
             await tensor.toPixels({ texture, "width": 2, "height": 1 });
             same(attached(), framebuffers.map(() => "nothing"), "attached after toPixels() into the application's texture");
             tensor.dispose();

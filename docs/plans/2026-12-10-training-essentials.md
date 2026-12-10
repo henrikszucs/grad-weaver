@@ -1,6 +1,6 @@
 # Plan: Training essentials (metrics, weights, regularizers, fit helpers, importing weights, text generation)
 
-**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 3 are done (2026-12-10). Next: step 4.
+**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 4 are done (2026-12-10). Next: step 5.
 **Date:** 2026-12-10
 **Related:** the core plan's [Losses and metrics](2026-11-27-core-architecture.md#losses-and-metrics) and its open question 10 (weights per sample); [the optimizers, losses and initializers plan](done/2026-12-08-optimizers-losses-initializers.md), whose "Not in this plan" list and open questions 1 and 4 this takes up; [the distributed training plan](2026-12-10-distributed-training.md), whose steps 14 (the key-value cache in sections) and 15 (microbatches) build on steps 6 and 8 here.
 
@@ -141,6 +141,14 @@ new gw.layers.Dense({ "units": 64, "kernelRegularizer": new gw.regularizers.L2({
 - **One place emits them.** `addVariable()` takes a `regularizer`, so a layer of one's own can use it too, and `emitPass()` adds the term in the training pass, once per variable, also for shared layers. Frozen variables get none.
 - The terms are `extraLosses`, which files, sections and replicas handle today. As with `addLoss()`, they are minimised but not part of the reported losses. Keras does report them, and the documentation says so.
 
+**As built (2026-12-10):**
+
+- **A step of SGD agrees with Keras's** within 1e-5 for Dense, Conv2D, Embedding and LSTM layers with each regularizer (`tests/reference/keras-regularizers.test.js`).
+- **Every initializer option has a regularizer beside it**, so PReLU has an `alphaRegularizer` too, as in Keras. A test holds new layers to it.
+- **A narrow weight's term** is of the rounded values that the layer uses, calculated in the dtype of its master, whose sums do not overflow. So it is the same whether the layer, the compile option `precision` or a plan made the weight narrow.
+- **Models without regularizers** are unchanged: graphs, logs and checkpoints were compared before and after.
+- **The factors** must be 0 or more. Keras also takes negative ones.
+
 ### 5. Helpers of `fit()`
 
 Options, not callback classes: both need what a callback does not have (the weights, the learning rate), and `fit()` already checks its options by name.
@@ -250,7 +258,7 @@ Each step lands on its own, with its tests, declarations, `docs/architecture/api
 | 1 | **Metrics** (done) | M | | Each agrees with Keras's, or with a float64 loop where definitions differ, and gives the same on one and on three resources |
 | 2 | **Class and sample weights** (done) | M | | With `"weights"`, a weight of 2 trains as the same sample twice, and values agree with PyTorch's; with `"samples"`, with Keras's; weights of 1 agree with the unweighted loss; replicas and sections agree with one resource as they do today |
 | 3 | **`getWeights()`, `setWeights()`, `summary()`** (done) | S | | Weights read and set back change no result, on every backend, for master and scaled weights and in sections |
-| 4 | **Regularizers** | S | | Gradients agree with Keras's; a model without them has the graph hash it had |
+| 4 | **Regularizers** (done) | S | | Gradients agree with Keras's; a model without them has the graph hash it had |
 | 5 | **Early stopping, `reduceOnPlateau`** | S | 3 | The restored weights are the best epoch's, bit for bit; a resumed checkpoint keeps the reduced rate |
 | 6 | **Gradient accumulation** | M | | n batches agree with one n times as large within rounding; a checkpoint inside a group resumes bit for bit |
 | 7 | **Safetensors and PyTorch's layouts** | L | 3 | For every row of the table, a PyTorch module's weights give its outputs within float32 precision; our own PyTorch export loads back unchanged; damaged files are refused before anything is allocated |
@@ -259,7 +267,7 @@ Each step lands on its own, with its tests, declarations, `docs/architecture/api
 
 **Order.** Steps 1 to 5 are small or medium, and each helps most users, so they come first. Step 7 opens the library to existing models, and is a good point for the first release (`0.1.0`). Step 8 is the largest and touches the model build, saving and precision plans; nothing else waits for it.
 
-**Step 9:** a tutorial on unbalanced data (`classWeights`, `F1`, `AUC`, early stopping); a tutorial that loads PyTorch weights and fine-tunes them; `examples/nlp/shakespeare/` writing with `generate()`; a website page for regularizers (the metrics have theirs); the README's features; this plan moved to `done/`.
+**Step 9:** a tutorial on unbalanced data (`classWeights`, `F1`, `AUC`, early stopping); a tutorial that loads PyTorch weights and fine-tunes them; `examples/nlp/shakespeare/` writing with `generate()`; the README's features; this plan moved to `done/`.
 
 ## Where the code goes
 
