@@ -11,6 +11,7 @@ import { probeContext } from "../../../src/backend/webgl/context.js";
 import { webgl, webgl2 } from "../../../src/backend/webgl/index.js";
 import { Random } from "../../../src/core/random.js";
 import { agree, caseList, check } from "../webgpu/checks.js";
+import { accumulatedTrainingAgrees } from "../../helpers/accumulated-models.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { classSamples, classTarget, CLASSIFICATION_LOSSES } from "../../helpers/models.js";
 import { regularizedTrainingAgrees } from "../../helpers/regularized-models.js";
@@ -450,6 +451,16 @@ add("early stopping on the GPU ends with the best epoch's weights, bit for bit",
         }
     } finally {
         await gw.backend.removeResource(resource);
+    }
+});
+
+add("gradients accumulated over batches train on the GPU as on the CPU, and as one large batch", async ({ backend }) => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ backend });
+    try {
+        await accumulatedTrainingAgrees(cpu, gpu, check);
+    } finally {
+        await Promise.all([cpu, gpu].map((id) => gw.backend.removeResource(id)));
     }
 });
 

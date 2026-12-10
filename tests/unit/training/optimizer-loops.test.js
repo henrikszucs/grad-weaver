@@ -168,7 +168,7 @@ test("the optimizers keep their state in float32 at least, and check and save th
     refused(() => new Nadam({ "epsilon": -1 }), /"epsilon" must be a positive number/);
     refused(() => new Lion({ "beta1": 1.5 }), /"beta1" must be from 0 to 1/);
     refused(() => new Lion({ "epsilon": 1e-7 }), /gw\.optimizers\.Lion has no option "epsilon"/);
-    refused(() => new SGD({ "lr": 0.1 }), /gw\.optimizers\.SGD has no option "lr"\. Its options: momentum, nesterov, learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay\./);
+    refused(() => new SGD({ "lr": 0.1 }), /gw\.optimizers\.SGD has no option "lr"\. Its options: momentum, nesterov, learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay, accumulationSteps\./);
 
     // Keras's defaults: SGD's learning rate is 0.01, the others' 0.001.
     assert.deepEqual(optimizerSettings(new SGD()), { "type": "sgd", "learningRate": 0.01, "momentum": 0, "nesterov": false });

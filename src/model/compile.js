@@ -90,7 +90,8 @@ export async function resourcesOf(given, what) {
 /**
  * Compiles the steps of a model (`built`, what model/build makes) with the checked compile
  * options: those of `names` that the model has, of train (only with an optimizer), gradients
- * update and divisors (its split training step, on several resources), evaluate, predict and metrics,
+ * update and divisors (its split training step, on several resources), apply (with gradient
+ * accumulation), evaluate, predict and metrics,
  * and with master weights evaluateMaster and predictMaster. `target` is where they run:
  * { resource (its id), backend, device }. Returns step name -> Executable.
  */
@@ -120,6 +121,9 @@ export function stepsOf(built, names) {
     const all = { "evaluate": built.evaluate, "predict": built.predict, "metrics": { "fetches": built.metricResults } };
     if (built.train) {
         all.train = built.train;
+    }
+    if (built.apply) {
+        all.apply = built.apply;
     }
     if (built.split) {
         all.gradients = built.split.gradients;

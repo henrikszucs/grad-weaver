@@ -3,7 +3,7 @@
 // (parallel.js), so that the runner (runner.js) runs a model on one resource and on several alike.
 
 import { Tensor } from "../core/tensor/index.js";
-import { LEARNING_RATE } from "./build/index.js";
+import { BATCH_WEIGHT, LEARNING_RATE } from "./build/index.js";
 import { batchFeeds, valuesOf } from "./feeds.js";
 
 export class Single {
@@ -29,17 +29,25 @@ export class Single {
     /**
      * A step on a batch: the step `name` with the store of the pass (`stores`, one, for its
      * metrics' accumulators). `step` is the training step count, which the graph's random numbers
-     * (Dropout) are drawn for; `learningRate` that of a training step, null for an evaluation.
-     * Resolves to the step's loss sums. The learning rate's tensor is made before this returns.
+     * (Dropout) are drawn for; `learningRate` that of a training step, null for an evaluation;
+     * with `apply`, the step "apply" runs after it (gradient accumulation). Resolves to the step's
+     * loss sums. Both steps are started, and the learning rate's tensor made, before this returns.
      */
-    step(name, batch, stores, { step, learningRate }) {
+    step(name, batch, stores, { step, learningRate, apply = false }) {
         const [replica] = this.#replicas;
+        const variables = stores[0];
         const feeds = batchFeeds(batch, this.#built);
-        const rate = learningRate === null ? null : new Tensor([learningRate], [], { "dtype": "float64" });
-        if (rate !== null) {
-            feeds[LEARNING_RATE] = rate;
+        const made = [];
+        const feed = (input, value) => made.push(feeds[input] = new Tensor([value], [], { "dtype": "float64" }));
+        if (learningRate !== null) {
+            feed(LEARNING_RATE, learningRate);
+            if (this.#built.graph.inputs.has(BATCH_WEIGHT)) {
+                feed(BATCH_WEIGHT, batch.size);
+            }
         }
-        return replica.run(name, { feeds, "variables": stores[0] }, step).then(valuesOf).finally(() => rate?.dispose());
+        const losses = replica.run(name, { feeds, variables }, step).then(valuesOf);
+        const applied = apply ? replica.run("apply", { "feeds": { [LEARNING_RATE]: feeds[LEARNING_RATE] }, variables }, step) : null;
+        return Promise.all([losses, applied]).then(([sums]) => sums).finally(() => made.forEach((tensor) => tensor.dispose()));
     }
 
     // The current value of every metric from the accumulators of a pass (`stores`, one): its

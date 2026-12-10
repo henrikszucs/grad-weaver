@@ -36,12 +36,13 @@ export function replicatedVariables(steps, metricNames) {
  * The split training step. `losses` are the loss sums a step fetches, `byVariable` each trained
  * variable's gradient (summed over its reads), `divisors` the weighted losses' ({ divisor, input }:
  * the value, and the graph input the gradient step takes it from), and `learningRateInput()` makes
- * the learning rate's input. Returns { gradients, update, divisors, divisorInputs, losses, trained,
+ * the learning rate's input; with `accumulated` ({ add, apply }, see finishModel()) the update step
+ * adds the gradients up and `apply` runs the optimizer. Returns { gradients, update, apply, divisors, divisorInputs, losses, trained,
  * assigned }: the steps (`divisors` null without weights); the names of the divisors' inputs; how
  * many loss sums come first in the gradient step's fetches; and the trained variables and the
  * assigned ones, in the order of the fetches after those ({ variable, input }).
  */
-export function splitTraining(graph, ops, { parts, optimizer, losses, divisors, byVariable, learningRateInput }) {
+export function splitTraining(graph, ops, { parts, optimizer, losses, divisors, byVariable, learningRateInput, accumulated = null }) {
     const trained = [...byVariable.keys()].map((name) => ({ "variable": name, "input": `${GRADIENT}${name}` }));
     const assigned = parts.trainingAssigns.map((node) => ({ "variable": node.attrs.variable, "input": `${ASSIGNED}${node.attrs.variable}` }));
     const gradients = {
@@ -54,14 +55,16 @@ export function splitTraining(graph, ops, { parts, optimizer, losses, divisors, 
         const gradient = byVariable.get(variable);
         return ops.input(input, gradient.shape, gradient.dtype);
     });
-    const optimizerAssigns = optimizerUpdate(graph, ops, optimizer, trained.map(({ variable }) => variable), gradientInputs, learningRateInput);
+    const names = trained.map(({ variable }) => variable);
+    const optimizerAssigns = accumulated ? [] : optimizerUpdate(graph, ops, optimizer, names, gradientInputs, learningRateInput);
     const layerAssigns = assignsOf(graph, () => parts.trainingAssigns.forEach((node, index) => {
         const value = node.inputs[0];
         ops.assign(graph.getVariable(node.attrs.variable), ops.input(assigned[index].input, value.shape, value.dtype));
     })).assigns;
     return {
         gradients,
-        "update": { "fetches": [], "assigns": [...layerAssigns, ...optimizerAssigns] },
+        "update": { "fetches": [], "assigns": [...layerAssigns, ...optimizerAssigns, ...(accumulated ? accumulated.add(names, gradientInputs) : [])] },
+        "apply": accumulated ? accumulated.apply(names) : null,
         "divisors": divisors.length === 0 ? null : { "fetches": divisors.map(({ divisor }) => divisor), "assigns": [] },
         "divisorInputs": divisors.map(({ input }) => input),
         "losses": losses.length,

@@ -48,6 +48,7 @@
             <tr><td><code>clipValue</code></td><td>A limit on each value of each gradient: one beyond ±<code>clipValue</code> becomes ±<code>clipValue</code>, in the gradient's dtype. Off by default. With <code>clipNorm</code> too, the values are clipped first.</td></tr>
             <tr><td><code>weightDecay</code></td><td>Each step first shrinks every trained weight by <code>learningRate × weightDecay</code> of its value, separately from the gradient (decoupled, as Keras's <code>weight_decay</code>), then updates it. A weight kept in a narrower dtype decays its float32 master. 0 by default (<code>AdamW</code>: 0.004).</td></tr>
             <tr><td><code>excludeFromWeightDecay</code></td><td>Parts of weight names: a weight whose name holds one is not decayed, as <code>["bias", "gamma", "beta"]</code> leaves out biases and normalizations. None by default.</td></tr>
+            <tr><td><code>accumulationSteps</code></td><td>How many batches make one update (gradient accumulation): their gradients are added up, and the optimizer runs on their mean after the last of them. 8 batches of 32 then train as one of 256, with the memory of a batch of 32. The learning rate goes by updates. 1 by default. Not in a model in <a class="link" href="#/docs/backends/sections">sections</a> yet.</td></tr>
         </tbody>
     </table>
 </div>

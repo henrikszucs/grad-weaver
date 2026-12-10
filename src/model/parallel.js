@@ -13,7 +13,7 @@
 
 import { Tensor, VALUES } from "../core/tensor/index.js";
 import { splitBatch, weightedMean } from "./batch-shares.js";
-import { LEARNING_RATE } from "./build/index.js";
+import { BATCH_WEIGHT, LEARNING_RATE } from "./build/index.js";
 import { runStage } from "./distribution/sections/stage.js";
 import { FixedShares } from "./distribution/shares.js";
 import { batchFeeds, targetFeeds } from "./feeds.js";
@@ -93,7 +93,7 @@ export class Parallel {
      * training step, null for an evaluation: a training step then runs the update on the primary
      * and gives the others the variables that changed. Resolves to the step's loss sums.
      */
-    async step(name, batch, stores, { step, learningRate }) {
+    async step(name, batch, stores, { step, learningRate, apply = false }) {
         const begun = performance.now();
         if (this.#goesOn) {
             this.#only(this.#live.filter((index) => index === 0 || this.#replicas[index].device.alive !== false));
@@ -143,7 +143,7 @@ export class Parallel {
             }
             const sums = new Array(count ?? results[0].length).fill(0).map((_, position) => results.reduce((sum, fetched) => sum + fetched[position].host[VALUES][0], 0));
             if (learningRate !== null) {
-                await this.#update(shares, results, { step, learningRate });
+                await this.#update(shares, results, { step, learningRate, apply, "weight": this.#weightOf(batch, sums) });
                 this.#shares.record(batch.size, given, alone ? seconds : seconds.map(() => null), (performance.now() - begun) / 1000);
             }
             return sums;
@@ -194,27 +194,40 @@ export class Parallel {
         }
     }
 
-    // The update on the primary, with the shares' gradients and assigned values averaged, then
-    // the others that take part given the variables that changed.
-    async #update(shares, results, { step, learningRate }) {
+    // What a batch weighs in a group of gradient accumulation (build/accumulate.js), from its sums.
+    #weightOf(batch, sums) {
+        const { lossDivisors } = this.#built;
+        return lossDivisors.length === 1 && lossDivisors[0] !== null ? sums[lossDivisors[0]] : batch.size;
+    }
+
+    // The update on the primary, with the shares' gradients and assigned values averaged, then the
+    // others that take part given what changed. With accumulation, `apply` ends a group's.
+    async #update(shares, results, { step, learningRate, apply, weight }) {
         const { trained, assigned, losses } = this.#built.split;
         const changed = [...trained, ...assigned];
         const sizes = shares.map((share) => share.size);
         const alone = shares.length === 1 ? results[0] : null;
         const means = alone === null ? changed.map((_, position) => weightedMean(results.map((fetched) => fetched[losses + position].host), sizes)) : [];
         const rate = new Tensor([learningRate], [], { "dtype": "float64" });
+        const accumulating = this.#built.apply !== null;
+        const weighs = accumulating ? new Tensor([weight], [], { "dtype": "float64" }) : null;
         const feeds = Object.fromEntries(changed.map(({ input }, position) => [input, means[position] ?? alone[losses + position].kept]));
         const [primary] = this.#replicas;
         try {
-            await primary.run("update", { "feeds": { ...feeds, [LEARNING_RATE]: rate }, "variables": primary.variables }, step);
+            await primary.run("update", { "feeds": { ...feeds, [LEARNING_RATE]: rate, ...(accumulating ? { [BATCH_WEIGHT]: weighs } : {}) }, "variables": primary.variables }, step);
+            if (apply) {
+                await primary.run("apply", { "feeds": { [LEARNING_RATE]: rate }, "variables": primary.variables }, step);
+            }
         } finally {
-            [...means, rate].forEach((tensor) => tensor.dispose());
+            [...means, rate, weighs].forEach((tensor) => tensor?.dispose());
         }
         const active = new Set(shares.map((share) => this.#replicas[share.index]));
         const others = this.#replicas.slice(1);
         others.filter((replica) => !active.has(replica)).forEach((replica) => this.#stale.add(replica));
         const replicated = new Set(this.#built.replicated);
-        await this.#broadcast(changed.map(({ variable }) => variable).filter((name) => replicated.has(name)), others.filter((replica) => active.has(replica)));
+        // Until a group's update, only what the layers assign changes.
+        const moved = accumulating && !apply ? assigned : changed;
+        await this.#broadcast(moved.map(({ variable }) => variable).filter((name) => replicated.has(name)), others.filter((replica) => active.has(replica)));
     }
 
     /** Gives those of `replicas` that do not hold the primary's current weights all of them. */

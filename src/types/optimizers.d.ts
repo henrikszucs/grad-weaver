@@ -38,6 +38,17 @@ export namespace optimizers {
          * (`["bias", "gamma", "beta"]` for biases and normalizations, say). Default: none.
          */
         excludeFromWeightDecay?: string[];
+        /**
+         * How many batches make one update: their gradients are added up, each times its number
+         * of samples (where its one loss divides by the samples' weights, times their sum), and
+         * the optimizer runs on the mean once the last of them has run. So 8 batches of 32 train
+         * as one of 256, apart from the order of additions and from layers that look at a batch
+         * (BatchNormalization, Dropout), with the memory of a batch of 32 and one more copy of
+         * the trained weights. The learning rate and the optimizer's own count go by updates, a
+         * group goes on over epochs and calls of `fit`, and a checkpoint keeps its sums. Not in
+         * a model in sections. Default: 1.
+         */
+        accumulationSteps?: number;
     }
 
     /** One trained variable and the gradient of the loss with respect to it. */
@@ -76,7 +87,8 @@ export namespace optimizers {
         readonly clipValue?: number;
         readonly weightDecay: number;
         readonly excludeFromWeightDecay: readonly string[];
-        /** The learning rate for a step (0 for the first one). */
+        readonly accumulationSteps: number;
+        /** The learning rate for an update (0 for the first one). */
         learningRateAt(step: number): number;
         /**
          * Clips each value of the gradients to `clipValue`, then scales them down together if

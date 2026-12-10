@@ -7,6 +7,7 @@
 import { gradients } from "../../core/compiler/autodiff.js";
 import { layersOfManyOps } from "../../core/compiler/diagnostics.js";
 import { getDType } from "../../core/dtype/index.js";
+import { accumulate, applyAccumulated, batchWeight } from "./accumulate.js";
 import { optimizerUpdate, withScope } from "./scope.js";
 import { replicatedVariables, splitTraining } from "./split.js";
 
@@ -26,10 +27,12 @@ function divisorOf(graph, ops, { name, weight }) {
 /**
  * Emits the part of a model that follows from `parts` and an optimizer (see the parts of a
  * model in index.js), and returns what the model runs: { graph, parts, optimizer, inputNames,
- * targetNames, sampleWeight, lossDivisors, train, split, evaluate, predict, master, masterVariables, manyOps, metricResults,
+ * targetNames, sampleWeight, lossDivisors, train, split, apply, accumulation, evaluate, predict, master, masterVariables, manyOps, metricResults,
  * metricVariables }. Without an optimizer the model has no training step: `train` and `split`
  * are null. With `parallel` (a model on several resources), its training step is `split` (see
- * split.js), and `train` is null; otherwise `split` is. A step's loss sums are one per loss, then
+ * split.js), and `train` is null; otherwise `split` is. With `accumulation`, the optimizer's
+ * accumulationSteps, above 1, `train` or the update step only add the gradients up, and `apply`
+ * runs the optimizer on them (accumulate.js); else `apply` is null. A step's loss sums are one per loss, then
  * the sum of the weights of each loss that has them: `lossDivisors` gives its position, per loss,
  * or null (meanLosses() in feeds.js).
  */
@@ -42,6 +45,9 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
 
     let train = null;
     let split = null;
+    let apply = null;
+    // How many batches make one update of the optimizer (accumulate.js).
+    const accumulation = optimizer?.accumulationSteps ?? 1;
     if (optimizer) {
         // On several resources, a share divides by the mean weight of the whole batch, which it is
         // fed: averaged by the shares' sizes, the gradients are then the whole batch's.
@@ -79,8 +85,20 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         // The learning rate is fed in float64, so that an optimizer can use it at the precision
         // of its variables.
         const learningRateInput = () => ops.input(LEARNING_RATE, [], "float64");
+        const accumulated = accumulation === 1 ? null : {
+            "add": (names, values) => accumulate(graph, ops, names, values, batchWeight(graph, ops, losses, parallel)),
+            "apply": (names) => applyAccumulated(graph, ops, optimizer, names, learningRateInput)
+        };
         if (parallel) {
-            split = splitTraining(graph, ops, { parts, optimizer, "losses": sumsOf("training"), "divisors": [...divisors.values()], byVariable, learningRateInput });
+            split = splitTraining(graph, ops, { parts, optimizer, "losses": sumsOf("training"), "divisors": [...divisors.values()], byVariable, learningRateInput, accumulated });
+            apply = split.apply;
+        } else if (accumulated) {
+            const trained = [...byVariable.keys()];
+            train = {
+                "fetches": sumsOf("training"),
+                "assigns": [...parts.trainingAssigns, ...metrics.updates.training, ...accumulated.add(trained, trained.map((name) => byVariable.get(name)))]
+            };
+            apply = accumulated.apply(trained);
         } else {
             const trained = [...byVariable.keys()];
             const optimizerAssigns = optimizerUpdate(graph, ops, optimizer, trained, trained.map((name) => byVariable.get(name)), learningRateInput);
@@ -111,6 +129,8 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         "lossDivisors": losses.map((loss) => (loss.weight === null ? null : losses.length + weighted.indexOf(loss))),
         train,
         split,
+        apply,
+        accumulation,
         replicated,
         evaluate,
         "predict": { "fetches": outputs.inference },

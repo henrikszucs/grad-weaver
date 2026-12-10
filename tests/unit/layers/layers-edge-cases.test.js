@@ -154,8 +154,8 @@ test("a built-in class refuses an option it does not have, and a class of the us
     refused(() => new layers.Input({ "shape": [2], "units": 2 }), /gw\.layers\.Input has no option "units"/);
     refused(() => new layers.Layer({ "units": 2 }), /gw\.layers\.Layer has no option "units"/);
     refused(() => new layers.BatchNormalization({ "momentun": 0.9 }), /gw\.layers\.BatchNormalization has no option "momentun"/);
-    refused(() => new optimizers.Adam({ "lr": 0.1 }), /gw\.optimizers\.Adam has no option "lr"\. Its options: beta1, beta2, epsilon, amsgrad, learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay\./);
-    refused(() => new optimizers.AdamW({ "decay": 0.1 }), /gw\.optimizers\.AdamW has no option "decay"\. Its options: beta1, beta2, epsilon, amsgrad, learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay\./);
+    refused(() => new optimizers.Adam({ "lr": 0.1 }), /gw\.optimizers\.Adam has no option "lr"\. Its options: beta1, beta2, epsilon, amsgrad, learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay, accumulationSteps\./);
+    refused(() => new optimizers.AdamW({ "decay": 0.1 }), /gw\.optimizers\.AdamW has no option "decay"\. Its options: beta1, beta2, epsilon, amsgrad, learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay, accumulationSteps\./);
     refused(() => new optimizers.schedules.CosineDecay({ "initialLearningRate": 0.1, "decaySteps": 10, "warmup": 2 }), /gw\.optimizers\.schedules\.CosineDecay has no option "warmup"\. Its options: initialLearningRate, decaySteps, alpha, warmupTarget, warmupSteps\./);
     refused(() => optimizerFromSettings({ "type": "adam", "learningRate": 0.1, "momentum": 0.9 }), /gw\.optimizers\.Adam has no option "momentum"/);
     refused(() => new losses.MeanSquaredError({ "reduction": "sum" }), /gw\.losses\.MeanSquaredError has no option "reduction"\. Its options: name, divideBy\./);

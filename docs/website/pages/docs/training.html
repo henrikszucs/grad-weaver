@@ -34,6 +34,12 @@ const model = await gw.model.create({
     The first step with each batch size prepares the step for that size, and later steps reuse
     it. Keep the size the same: <code>"dropRemainder": true</code> skips a smaller last batch.
 </p>
+<p>
+    A batch too large for the device's memory can be trained in parts: with
+    <code>"accumulationSteps": 8</code>, an optimizer adds up the gradients of 8 batches and
+    updates the weights once, as for one batch 8 times as large
+    (<a class="link" href="#/docs/optimizers">Optimizers</a>). It saves memory, not time.
+</p>
 <pre><code class="language-js">const train = new gw.data.Dataset(loadSample, { "batch": 128, "shuffle": true, "dropRemainder": true });</code></pre>
 
 <h2 class="h6" id="callbacks">Leave out onBatchEnd</h2>

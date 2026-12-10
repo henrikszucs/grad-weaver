@@ -17,6 +17,9 @@ import { Single } from "./single.js";
  */
 export function shareAmong(built, resources, compile, distribution) {
     if (distribution?.mode === "sections") {
+        if (built.accumulation > 1) {
+            throw new TypeError("A model in sections (distribution \"sections\") cannot accumulate gradients yet: give its optimizer no \"accumulationSteps\".");
+        }
         const replicas = [];
         return { replicas, "sharing": new Sections(built, replicas, resources, compile, distribution) };
     }

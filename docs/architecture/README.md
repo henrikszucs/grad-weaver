@@ -192,7 +192,8 @@ src/
                            sections.js (running them), store.js (the variables of all sections)
         build/             the model's graph: index.js (buildModel), layers.js, forward.js (the passes through
                            the layers), losses-metrics.js, finish.js (objective, gradients, optimizer update),
-                           split.js (the training step of several resources), saved.js (saveParts,
+                           split.js (the training step of several resources), accumulate.js (gradient
+                           accumulation), saved.js (saveParts,
                            rebuildModel), upgrade.js (nodes of older op versions upgraded), options.js,
                            scope.js
         file/              the model.gw format: format.js, writer.js, byte-reader.js, reader.js

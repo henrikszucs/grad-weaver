@@ -18,10 +18,13 @@ export function startStep(name, batch, { built, sharing, stores, counters, train
         // Data that does not fit fails here, as the step starts, not later when it runs: on a
         // device, a pass starts the next step without waiting for this one, and must not.
         checkFeeds(built.graph, batchFeeds(batch, built));
+        // With gradient accumulation, the batches of a group share an update, and its rate; the
+        // last of them runs it.
+        const every = training ? built.accumulation : 1;
         if (training) {
-            learningRate = built.optimizer.learningRateAt(counters.step) * counters.rateScale;
+            learningRate = built.optimizer.learningRateAt(Math.floor(counters.step / every)) * counters.rateScale;
         }
-        running = sharing.step(name, batch, stores, { "step": counters.step, learningRate });
+        running = sharing.step(name, batch, stores, { "step": counters.step, learningRate, "apply": every > 1 && (counters.step + 1) % every === 0 });
     } catch (error) {
         batch.dispose();
         throw describeFeedError(error);

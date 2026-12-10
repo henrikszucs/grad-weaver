@@ -17,6 +17,7 @@ import { emitLosses, emitMetrics, SAMPLE_WEIGHT, targetFormats } from "./losses-
 import { checkOptions } from "./options.js";
 import { assignsOf, withMasterReads } from "./scope.js";
 
+export { BATCH_WEIGHT } from "./accumulate.js";
 export { LEARNING_RATE } from "./finish.js";
 export { RANDOM_STEP } from "./forward.js";
 export { checkLoadOptions, requireOptimizer } from "./options.js";

@@ -1,7 +1,7 @@
 // Optimizer: the base class of all optimizers. An optimizer's update rule is written in ops, so
 // a whole training step (forward, loss, backward, update) is one graph. The base holds what every
 // update shares: the learning rate (a number, a function or a schedule), clipping, decoupled
-// weight decay, the count of updates, and the shape of each variable's update (updateEach()), so
+// weight decay, how many batches make an update (model/build/accumulate.js), the count of updates, and the shape of each variable's update (updateEach()), so
 // that a built-in optimizer writes only its rule.
 
 import { inDType } from "../activations/shared.js";
@@ -27,7 +27,7 @@ export const runningAverageOfSquares = (ops, average, value, beta) => ops.add(op
 
 export class Optimizer {
     static className = "Optimizer";
-    static options = ["learningRate", "clipNorm", "clipValue", "weightDecay", "excludeFromWeightDecay"];
+    static options = ["learningRate", "clipNorm", "clipValue", "weightDecay", "excludeFromWeightDecay", "accumulationSteps"];
     // The learning rate and the weight decay of an optimizer of this class when none is given
     // (SGD's learning rate is 0.01, AdamW's weight decay 0.004).
     static defaultLearningRate = 0.001;
@@ -45,10 +45,12 @@ export class Optimizer {
      *                 weightDecay * w. Default 0 (AdamW: 0.004).
      * - excludeFromWeightDecay: parts of variable names; a variable whose name holds one is not
      *                 decayed. Default: none.
+     * - accumulationSteps: the number of batches whose gradients are added up for one update, as
+     *                 one batch that many times as large. Default 1.
      */
     constructor(options = {}) {
         requireClassOptions(options, new.target, "Optimizer options", "optimizers");
-        const { learningRate = new.target.defaultLearningRate, clipNorm, clipValue, weightDecay = new.target.defaultWeightDecay, excludeFromWeightDecay = [] } = options;
+        const { learningRate = new.target.defaultLearningRate, clipNorm, clipValue, weightDecay = new.target.defaultWeightDecay, excludeFromWeightDecay = [], accumulationSteps = 1 } = options;
         if (typeof learningRate !== "function" && !(learningRate instanceof LearningRateSchedule)) {
             requireNumber("learningRate", learningRate, (rate) => rate >= 0, "a non-negative number, a schedule or a function of the step");
         }
@@ -61,7 +63,9 @@ export class Optimizer {
         if (!Array.isArray(excludeFromWeightDecay) || !excludeFromWeightDecay.every((part) => typeof part === "string" && part !== "")) {
             throw new TypeError("\"excludeFromWeightDecay\" must be an array of non-empty strings, parts of variable names.");
         }
+        requireNumber("accumulationSteps", accumulationSteps, (count) => Number.isInteger(count) && count >= 1, "a positive integer");
         this.learningRate = learningRate;
+        this.accumulationSteps = accumulationSteps;
         this.clipNorm = clipNorm;
         this.clipValue = clipValue;
         this.weightDecay = weightDecay;
@@ -72,17 +76,19 @@ export class Optimizer {
     // left at their defaults are left out, but the weight decay of a class whose default is not 0.
     // Subclasses add their own.
     settings() {
-        const { learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay } = this;
+        const { learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay, accumulationSteps } = this;
         return {
             "learningRate": learningRate instanceof LearningRateSchedule ? scheduleSettings(learningRate) : learningRate,
             ...(clipNorm === undefined ? {} : { clipNorm }),
             ...(clipValue === undefined ? {} : { clipValue }),
             ...(weightDecay === 0 && this.constructor.defaultWeightDecay === 0 ? {} : { weightDecay }),
-            ...(excludeFromWeightDecay.length === 0 ? {} : { "excludeFromWeightDecay": [...excludeFromWeightDecay] })
+            ...(excludeFromWeightDecay.length === 0 ? {} : { "excludeFromWeightDecay": [...excludeFromWeightDecay] }),
+            ...(accumulationSteps === 1 ? {} : { accumulationSteps })
         };
     }
 
-    // The learning rate for a step (0 for the first one).
+    // The learning rate for a step (0 for the first one): an update of the weights, which takes
+    // `accumulationSteps` batches.
     learningRateAt(step) {
         const { learningRate } = this;
         const rate = learningRate instanceof LearningRateSchedule ? learningRate.rateAt(step) : (typeof learningRate === "function" ? learningRate(step) : learningRate);

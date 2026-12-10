@@ -1,6 +1,6 @@
 # Plan: Training essentials (metrics, weights, regularizers, fit helpers, importing weights, text generation)
 
-**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 5 are done (2026-12-10). Next: step 6.
+**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 6 are done (2026-12-10). Next: step 7.
 **Date:** 2026-12-10
 **Related:** the core plan's [Losses and metrics](2026-11-27-core-architecture.md#losses-and-metrics) and its open question 10 (weights per sample); [the optimizers, losses and initializers plan](done/2026-12-08-optimizers-losses-initializers.md), whose "Not in this plan" list and open questions 1 and 4 this takes up; [the distributed training plan](2026-12-10-distributed-training.md), whose steps 14 (the key-value cache in sections) and 15 (microbatches) build on steps 6 and 8 here.
 
@@ -195,6 +195,14 @@ new gw.optimizers.AdamW({ "learningRate": 3e-4, "accumulationSteps": 8 });
 - **Cost:** one more copy of the trained weights.
 - **Several resources:** with replicas, the primary accumulates the averaged gradients. Sections are refused with a clear error at first. Step 15 of the distributed plan then uses the same sums for its microbatches.
 
+**As built (2026-12-10):**
+
+- **Four batches of 8 train as one of 32** within 1e-5, with SGD and momentum, Adam with `clipNorm`, and AdamW with a schedule, also with a smaller last batch; on two resources (also balanced), on another instance, on WebGPU and on WebGL (`tests/unit/model/accumulation.test.js`, and a case in both GPU `training.js` files).
+- **The step that runs the optimizer is a step of its own, `apply`,** started right after the group's last batch. On several resources the update step adds up, and the primary runs `apply`.
+- **What a batch weighs** is fed by the host (`optimizer:batchWeight`), its number of samples; where the one loss divides by the samples' weights, their sum, made in the graph on one resource and added up from the shares' sums on several. A test checks a group with a batch whose weights are all 0.
+- **A checkpoint in the middle of a group resumes bit for bit**, and a group goes on over epochs.
+- **Nothing changes unasked:** with `accumulationSteps` 1, graphs, logs, weights and checkpoint bytes were compared before and after, for six optimizers on one resource and on two.
+
 ### 7. Importing weights
 
 Two layers, so that a file nobody planned for can still be read.
@@ -271,7 +279,7 @@ Each step lands on its own, with its tests, declarations, `docs/architecture/api
 | 3 | **`getWeights()`, `setWeights()`, `summary()`** (done) | S | | Weights read and set back change no result, on every backend, for master and scaled weights and in sections |
 | 4 | **Regularizers** (done) | S | | Gradients agree with Keras's; a model without them has the graph hash it had |
 | 5 | **Early stopping, `reduceOnPlateau`** (done) | S | 3 | The restored weights are the best epoch's, bit for bit; a resumed checkpoint keeps the reduced rate |
-| 6 | **Gradient accumulation** | M | | n batches agree with one n times as large within rounding; a checkpoint inside a group resumes bit for bit |
+| 6 | **Gradient accumulation** (done) | M | | n batches agree with one n times as large within rounding; a checkpoint inside a group resumes bit for bit |
 | 7 | **Safetensors and PyTorch's layouts** | L | 3 | For every row of the table, a PyTorch module's weights give its outputs within float32 precision; our own PyTorch export loads back unchanged; damaged files are refused before anything is allocated |
 | 8 | **Generation** | L | | Scores of the decoding pass agree with `predict()`'s at every position within float32 precision; at a context of 256 on `"wasm"`, a token takes at most a fifth of the time it takes today |
 | 9 | **Examples and documents** | S | all | See below |
