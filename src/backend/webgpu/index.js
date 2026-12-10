@@ -1,15 +1,15 @@
-// The "webgpu" backend: runs on a GPU through WebGPU, which gpu.js finds. This is the backend
+// The "webgpu" backend: runs on a GPU through WebGPU, which adapters.js finds. This is the backend
 // module (see "Backend interface" in docs/plans/2026-11-27-core-architecture.md, and Phases 1 and 2
 // of docs/plans/2026-11-27-desktop-gpu-acceleration.md): it creates devices (device/) and loads the
-// kernels (kernels/). How the GPU holds each dtype is in dtypes/; what runs on the GPU and what on
+// kernels (kernels/). How the GPU holds each dtype is in dtypes.js; what runs on the GPU and what on
 // the host is decided by core/compiler/placement.js.
 
 // The ops must exist before kernels can be registered for them, and the host work of a step
 // on this device runs on the "js" backend's kernels.
 import "../../ops/definitions/index.js";
 import "../js/index.js";
+import { adapterFor, findGPU, listAdapters, nameOf } from "./adapters.js";
 import { WebGpuDevice } from "./device/index.js";
-import { adapterFor, findGPU, listAdapters, nameOf } from "./gpu.js";
 import "./kernels/index.js";
 import { requireCapable } from "./probe.js";
 
@@ -31,12 +31,12 @@ export default {
             return false;
         }
     },
-    // The GPUs it offers here (gw.backend.listDevices(), see gpu.js).
+    // The GPUs it offers here (gw.backend.listDevices(), see adapters.js).
     listDevices() {
         return listAdapters();
     },
     /**
-     * - device:  the GPU: an index into listDevices(), or a name (gpu.js); default: the
+     * - device:  the GPU: an index into listDevices(), or a name (adapters.js); default: the
      *            high-performance one. Or the application's own GPUDevice, with the features and
      *            limits it was made with, which the device computes on and leaves open
      * - options: { features }: the optional WebGPU features to use, of those the backend knows

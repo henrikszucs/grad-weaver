@@ -11,7 +11,8 @@
 // words or floats, where blocks pay (blockedProductPays()) and a draw writes four textures.
 
 import { Glsl } from "../glsl/index.js";
-import { matmulPackedPasses, matmulPackedPays } from "./products-packed.js";
+import { chunksOf, laneOf, textureOf4 } from "./packing.js";
+import { matmulPackedPays, productsPack } from "./products-packed.js";
 import { productOperands, productSum } from "./products.js";
 
 // Pixels the second draw aims at, and the fewest texel pairs a chunk sums.
@@ -33,11 +34,9 @@ export function matmulBlockedPasses(node, target, { pixels = PIXELS, least = LEA
     const rowBlocks = Math.ceil(M / 4);
     const columnBlocks = Math.ceil(N / 4);
     const blocks = products * rowBlocks * columnBlocks;
-    const chunkGroups = Math.ceil(groups / Math.max(1, Math.min(Math.ceil(groups / least), Math.floor(pixels / blocks))));
-    const chunks = Math.max(1, Math.ceil(groups / Math.max(1, chunkGroups)));
+    const { chunkGroups, chunks } = chunksOf(groups, blocks, { pixels, least });
     const aTexels = products * groups * M;
-    const { passes, scratch } = matmulPackedPasses(node, target);
-    const texels = scratch[0].count;
+    const { "pass": pack, texels } = productsPack(node, target);
 
     const glsl = new Glsl(target);
     const index = glsl.index;
@@ -88,9 +87,9 @@ export function matmulBlockedPasses(node, target, { pixels = PIXELS, least = LEA
                 "vec4 sums = vec4(0.0);",
                 `${adding.loop("k", chunks)} {`,
                 adding.code`    ${at} t = k * ${blocks} + block;`,
-                adding.code`    sums += j == ${0} ? input0_at4(t) : j == ${1} ? input1_at4(t) : j == ${2} ? input2_at4(t) : input3_at4(t);`,
+                `    sums += ${textureOf4(adding, "j", "t")};`,
                 "}",
-                adding.code`float sum = q == ${0} ? sums.x : q == ${1} ? sums.y : q == ${2} ? sums.z : sums.w;`,
+                `float sum = ${laneOf(adding, "q", "sums")};`,
                 ...total.end
             ],
             "results": [total.result]
@@ -99,5 +98,5 @@ export function matmulBlockedPasses(node, target, { pixels = PIXELS, least = LEA
         "output": "result"
     };
     const partial = { "count": chunks * blocks, "packed": true };
-    return { "passes": [passes[0], sums, add], "scratch": [{ "count": texels, "packed": true }, partial, partial, partial, partial] };
+    return { "passes": [pack, sums, add], "scratch": [{ "count": texels, "packed": true }, partial, partial, partial, partial] };
 }

@@ -13,50 +13,12 @@ import { sizeOf } from "../../../core/graph/shape.js";
 import { broadcastSteps } from "../../../ops/reference/util.js";
 import { attentionGeometry } from "../../gpu/geometry.js";
 import { Glsl, isTrue } from "../glsl/index.js";
-import { lanes } from "./packed.js";
-
-// The texels a row of `size` numbers takes.
-export const texelsOf = (size) => Math.ceil(size / 4);
+import { laneOf, packPass, textureOf4, texelsOf } from "./packing.js";
 
 // How many texels of a row a pixel writes (one to each output), for rows of each of `texels`:
 // the most that divide them all evenly, up to four and up to `most` (the draw buffers).
 export function chunkOf(texels, most) {
     return [4, 3, 2, 1].find((n) => n <= most && texels.every((count) => count % n === 0));
-}
-
-/**
- * The draw that packs sequences into scratch0, one after the other, a row's texels together:
- * `parts` are [input, rows, size], the node's input `input` as `rows` rows of `size` numbers.
- * Returns { pass, starts, texels }: where each part starts, in texels, and how many all take.
- */
-export function packPass(target, parts) {
-    const glsl = new Glsl(target);
-    const index = glsl.index;
-    const starts = [];
-    let texels = 0;
-    for (const [, rows, size] of parts) {
-        starts.push(texels);
-        texels += rows * texelsOf(size);
-    }
-    const body = ["vec4 result = vec4(0.0);"];
-    parts.forEach(([, rows, size], k) => {
-        const width = texelsOf(size);
-        body.push(
-            `${k === 0 ? "" : "} else "}if (i < ${glsl.literal(starts[k] + rows * width)}) {`,
-            `    ${index} u = i - ${glsl.literal(starts[k])};`,
-            `    ${index} row = ${glsl.div("u", width)};`,
-            glsl.code`    ${index} g = u - row * ${width};`,
-            `    result = ${lanes(glsl, size, "g", (column) => glsl.code`input${k}_at(row * ${size} + ${column})`)};`
-        );
-    });
-    body.push("}");
-    const source = glsl.source({
-        "inputs": parts.map(([, rows, size]) => ({ "count": rows * size, "dtype": "float32" })),
-        "count": texels,
-        body,
-        "results": [{ "value": "result", "packed": true }]
-    });
-    return { "pass": { source, "inputs": parts.map(([input]) => input), "output": "scratch0" }, starts, texels };
 }
 
 /**
@@ -129,15 +91,13 @@ export function positionsWalk(glsl, geometry, mask, pair) {
  */
 export function layoutLines(glsl, outputs, texel) {
     const index = glsl.index;
-    const fetch = (j) => `input${j}_at4(${texel("c")})`;
-    const pick = Array.from({ "length": outputs - 1 }, (_, j) => `j == ${glsl.literal(j)} ? ${fetch(j)} : `).join("") + fetch(outputs - 1);
     return [
         `${index} g = ${glsl.div("d", 4)};`,
         glsl.code`${index} lane = d - g * ${4};`,
         `${index} c = ${glsl.div("g", outputs)};`,
         glsl.code`${index} j = g - c * ${outputs};`,
-        `vec4 four = ${pick};`,
-        glsl.code`float value = lane == ${0} ? four.x : lane == ${1} ? four.y : lane == ${2} ? four.z : four.w;`
+        `vec4 four = ${textureOf4(glsl, "j", texel("c"), outputs)};`,
+        `float value = ${laneOf(glsl, "lane", "four")};`
     ];
 }
 
@@ -150,7 +110,7 @@ export function attentionPasses(node, target) {
     const outputs = chunkOf([valueTexels], target.maxDrawBuffers);
     const chunks = valueTexels / outputs;
     const rows = batch * steps * heads;
-    const pack = packPass(target, [[0, rows, keyDim], [1, batch * positions * heads, keyDim], [2, batch * positions * heads, valueDim]]);
+    const pack = packPass(node, target, [[0, rows, keyDim], [1, batch * positions * heads, keyDim], [2, batch * positions * heads, valueDim]]);
     const [queries, keys, values] = pack.starts;
 
     const glsl = new Glsl(target);

@@ -4,9 +4,10 @@
 // needs an entry here, as in the WGSL emitter's table, to run on WebGL. Up to maxDrawBuffers
 // outputs are drawn at once; a group with more is drawn again for the rest.
 
-import { getDType, integerRange, promote } from "../../../core/dtype/index.js";
+import { integerRange } from "../../../core/dtype/index.js";
 import { sameShape, sizeOf } from "../../../core/graph/shape.js";
 import { broadcastSteps } from "../../../ops/reference/util.js";
+import { canEmitWith, quotientDType, ROUNDED } from "../../gpu/elementwise.js";
 import { layoutOf, supports } from "../dtypes.js";
 import { Glsl } from "./dialect.js";
 import { offset } from "./indexing.js";
@@ -136,12 +137,10 @@ const EXPRESSION = {
     // A composite op: calculated in float and rounded once, which is within the precision
     // promised on a GPU of its decomposition, which rounds each step.
     "sigmoid": ([a], dtype, glsl) => `${glsl.use("sigmoidF32")}(${operand(glsl, a, dtype)})`,
-    // The quotient in float, rounded as the host's kernel calculates it: in the array of the
-    // dtype the operands promote to (float16 for two float16 operands, float32 for packed floats).
+    // The quotient in float, rounded as the host's kernel calculates it (quotientDType()).
     "quantize": ([x, scale], dtype, glsl) => {
         const { smallest, largest } = integerRange(dtype);
-        const calculated = getDType(promote(x.dtype, scale.dtype)).array === Float16Array ? "float16" : "float32";
-        const quotient = round(glsl, `(${widen(glsl, x.name, x.dtype, "float")} / ${widen(glsl, scale.name, scale.dtype, "float")})`, calculated);
+        const quotient = round(glsl, `(${widen(glsl, x.name, x.dtype, "float")} / ${widen(glsl, scale.name, scale.dtype, "float")})`, quotientDType(x.dtype, scale.dtype));
         const code = `${glsl.use("quantizeF32")}(${quotient}, ${exactFloat(smallest, glsl.version)}, ${exactFloat(largest, glsl.version)})`;
         const type = glsl.computeOf(dtype);
         if (type === "float") {
@@ -154,26 +153,18 @@ const EXPRESSION = {
     }
 };
 
-// Composite ops whose expression holds only where every operand has the result's dtype.
-const SAME_DTYPE = new Set(["sigmoid"]);
-
-// Ops whose expression is already a value of the result's dtype.
-const ROUNDED = new Set(["greater", "equal", "logicalAnd", "logicalOr", "logicalNot", "isNaN", "isFinite", "cast"]);
-
 /** The element-wise ops the emitter has code for: each also gets a kernel of its own (kernels/). */
 export function elementwiseOps() {
     return Object.keys(EXPRESSION);
 }
 
+// The emitter's canEmit() on each WebGL version.
+const EMITS = Object.fromEntries([2, 1].map((version) => [version, canEmitWith(EXPRESSION, (op, dtype) => supports(op, dtype, version), (dtype) => layoutOf(dtype, version))]));
+
 // True if the emitter has code for an instruction on a WebGL version: a known op, on dtypes the
 // device holds, whose result the GPU can calculate exactly (see supports() in dtypes.js).
 export function canEmit(instruction, program, version) {
-    const { values } = program;
-    const dtype = values[instruction.output].dtype;
-    return Object.hasOwn(EXPRESSION, instruction.op)
-        && supports(instruction.op, dtype, version) !== null
-        && instruction.inputs.every((input) => layoutOf(values[input].dtype, version) !== null)
-        && (!SAME_DTYPE.has(instruction.op) || (getDType(dtype).kind === "float" && instruction.inputs.every((input) => values[input].dtype === dtype)));
+    return EMITS[version](instruction, program);
 }
 
 /**

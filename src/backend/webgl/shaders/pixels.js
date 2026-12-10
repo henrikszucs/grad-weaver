@@ -5,10 +5,8 @@
 // 8-bit format's 0 to 255 (a sampled value times 255, rounded), a float format's values as they
 // are.
 
-import { outputOf, prologue, valueIndex } from "./heads.js";
-import { real, sampleLines } from "./sampling.js";
-import { encodeTexel, outputTypeOf, zeroTexel } from "./texels.js";
-import { convert, widen } from "./values.js";
+import { convert, encodeTexel, outputTypeOf, widen, zeroTexel } from "../glsl/index.js";
+import { sampleLines } from "./sampling.js";
 
 const CHANNELS = ["r", "g", "b", "a"];
 
@@ -16,9 +14,8 @@ const CHANNELS = ["r", "g", "b", "a"];
 // declaration of input0, which it reads.
 function tapFunction(glsl, { width, height, channels, normalized }) {
     const channel = (k) => (k === channels - 1 ? `texel.${CHANNELS[k]}` : `(c == ${glsl.literal(k)} ? texel.${CHANNELS[k]} : ${channel(k + 1)})`);
-    const [type, fetch] = glsl.version === 2
-        ? ["int", "texelFetch(input0, ivec2(x, y), 0)"]
-        : ["float", `texture2D(input0, vec2((x + 0.5) / ${real(width)}, (y + 0.5) / ${real(height)}))`];
+    const fetch = glsl.version === 2 ? "texelFetch(input0, ivec2(x, y), 0)" : glsl.code`texture2D(input0, vec2((x + 0.5) / ${width}, (y + 0.5) / ${height}))`;
+    const type = glsl.index;
     return [
         `float tap(${type} x, ${type} y, ${type} c) {`,
         `    vec4 texel = ${fetch};`,
@@ -39,7 +36,7 @@ function tapFunction(glsl, { width, height, channels, normalized }) {
  */
 export function fromPixelsSource(glsl, { count, width, height, channels, normalized, dtype, resize, round }) {
     const { index } = glsl;
-    const output = outputOf(glsl);
+    const output = glsl.output();
     const body = [
         "    if (i < pixelsStart || i >= pixelsEnd) {",
         "        discard;",
@@ -60,9 +57,9 @@ export function fromPixelsSource(glsl, { count, width, height, channels, normali
         ...tapFunction(glsl, { width, height, channels, normalized })
     ];
     return [
-        ...prologue(glsl, declarations, `highp ${outputTypeOf(glsl.target.texels)} result0`),
+        ...glsl.prologue(declarations, [`highp ${outputTypeOf(glsl.target.texels)} result0`]),
         "void main() {",
-        ...valueIndex(glsl, count, `${output} = ${zeroTexel(glsl.target.texels)};`),
+        ...glsl.valueIndex(count, [`${output} = ${zeroTexel(glsl.target.texels)};`]),
         ...body,
         "}"
     ].join("\n");
@@ -88,12 +85,12 @@ export function toPixelsSource(glsl, { count, width, height, channels, normalize
         ];
     }).flat();
     const pixel = ["vec4(v0, v0, v0, 1.0)", "vec4(v0, v0, v0, v1)", "vec4(v0, v1, v2, 1.0)", "vec4(v0, v1, v2, v3)"][channels - 1];
-    const [row, column] = glsl.version === 2 ? ["int(gl_FragCoord.y)", "int(gl_FragCoord.x)"] : ["floor(gl_FragCoord.y)", "floor(gl_FragCoord.x)"];
+    const row = glsl.coordinate("y");
     const body = [
         `    ${index} y = ${flip ? `${glsl.literal(height - 1)} - ${row}` : row};`,
-        `    ${index} p = y * ${glsl.literal(width)} + ${column};`,
+        `    ${index} p = y * ${glsl.literal(width)} + ${glsl.coordinate("x")};`,
         ...reads,
         `    ${glsl.version === 2 ? "pixel" : "gl_FragColor"} = ${pixel};`
     ];
-    return [...prologue(glsl, declarations, "highp vec4 pixel"), "void main() {", ...body, "}"].join("\n");
+    return [...glsl.prologue(declarations, ["highp vec4 pixel"]), "void main() {", ...body, "}"].join("\n");
 }

@@ -5,27 +5,22 @@
 import { normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { stridesOf } from "../../../ops/reference/util.js";
-import { broadcastSteps, gridFor, offsetExpression, Shader, WORKGROUP } from "../wgsl/index.js";
+import { broadcastSteps, offsetExpression, perElement, Shader } from "../wgsl/index.js";
 
 // out[i] = in[offset(i)]: one invocation per result element. Input and result have the same
 // dtype, so elements are copied as they are stored.
 function gatherShader(input, output, steps, target) {
     const shader = new Shader(target);
     const count = sizeOf(output.shape);
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(count, shader.maxWorkgroups);
     const lines = [
         ...shader.buffers([input.dtype], [output.dtype]),
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let i = id.x + id.y * ${grid.stride}u;`,
-        `    if (i >= ${count}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    output0[i] = input0[${offsetExpression("i", output.shape, steps)}];`,
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }
 
 export function transposeShader(node, target) {
@@ -51,43 +46,45 @@ export function sliceShader(node, target) {
     const whole = x.shape[along] * inner;
     const part = size * inner;
     const count = sizeOf(node.output.shape);
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(count, shader.maxWorkgroups);
     const lines = [
         ...shader.buffers([x.dtype], [node.output.dtype]),
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let i = id.x + id.y * ${grid.stride}u;`,
-        `    if (i >= ${count}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    output0[i] = input0[(i / ${part}u) * ${whole}u + ${start * inner}u + i % ${part}u];`,
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }
 
 // Copies one input of a concat into its place in the result. A concat runs one of these per
 // input, so that it binds two buffers at a time however many inputs it has. `offset` is where
 // the input starts along the axis.
-export function concatPartShader(input, output, along, offset, target) {
+function concatPartShader(input, output, along, offset, target) {
     const shader = new Shader(target);
     const inner = sizeOf(output.shape.slice(along + 1));
     const part = input.shape[along] * inner;
     const total = output.shape[along] * inner;
     const count = sizeOf(input.shape);
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(count, shader.maxWorkgroups);
     const lines = [
         ...shader.buffers([input.dtype], [output.dtype]),
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let i = id.x + id.y * ${grid.stride}u;`,
-        `    if (i >= ${count}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    output0[(i / ${part}u) * ${total}u + ${offset * inner}u + i % ${part}u] = input0[i];`,
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count };
+}
+
+// concat: a dispatch per input (concatPartShader()), each binding that input and the result.
+export function concatPasses(node, target) {
+    const along = normalizeAxis(node.attrs.axis, node.output.shape.length);
+    let offset = 0;
+    const passes = node.inputs.map((input, index) => {
+        const part = concatPartShader(input, node.output, along, offset, target);
+        offset += input.shape[along];
+        return { ...part, "inputs": [index] };
+    });
+    return { passes, "scratch": 0 };
 }

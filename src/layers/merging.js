@@ -1,13 +1,15 @@
-// The merging layers besides Add and Concatenate: Subtract, Multiply, Average, Maximum and
-// Minimum, element by element, and Dot, the dot product of two inputs along an axis. Inputs
-// broadcast against each other as the ops do (NumPy's rules), and their dtypes promote.
+// The merging layers: Add, Subtract, Multiply, Average, Maximum and Minimum, element by element,
+// Concatenate, which joins its inputs along an axis, and Dot, the dot product of two inputs along
+// an axis. Inputs broadcast against each other as the ops do (NumPy's rules), and their dtypes
+// promote.
 
-import { getDType } from "../core/dtype/index.js";
+import { inDType } from "../activations/shared.js";
+import { getDType, promote } from "../core/dtype/index.js";
 import { isBatch } from "../core/graph/batch.js";
 import { formatShape, normalizeAxis, sizeOf } from "../core/graph/shape.js";
 import { Layer } from "./layer.js";
-import { toUnitLength } from "./norms.js";
-import { requireBoolean } from "./options.js";
+import { toUnitLength } from "./normalization/index.js";
+import { requireBoolean, requireInteger } from "./options.js";
 
 // The smallest length that Dot's `normalize` divides by: Keras's epsilon, as its Dot has it (and
 // as the loss CosineSimilarity has it).
@@ -19,6 +21,47 @@ function twoOrMore(layer, inputs, verb) {
         throw new RangeError(`Layer "${layer.name}" ${verb} two or more inputs, but ${inputs.length} is connected to it.`);
     }
     return inputs;
+}
+
+/**
+ * Adds up its inputs (two or more), element by element: x + layer(x) for a residual connection,
+ * as a Transformer block has around its attention and its feed-forward layers. The inputs
+ * broadcast against each other as add does (NumPy's rules), and their dtypes promote.
+ */
+export class Add extends Layer {
+    static typeName = "add";
+    static className = "Add";
+    static options = [];
+
+    call(inputs, ops) {
+        return twoOrMore(this, inputs, "adds up").reduce((sum, input) => ops.add(sum, input));
+    }
+}
+
+/**
+ * Joins its inputs along an axis (by default the last), counting the batch dimension as axis
+ * 0, which cannot be joined. The inputs must agree on every other dimension. Inputs of
+ * different dtypes are converted to one that holds them all.
+ */
+export class Concatenate extends Layer {
+    static typeName = "concatenate";
+    static className = "Concatenate";
+    static options = ["axis"];
+
+    /**
+     * @param options the layer options, and
+     * - axis: default -1
+     */
+    constructor(options = {}) {
+        super(options);
+        const { axis = -1 } = options;
+        this.axis = requireInteger(this, "axis", axis);
+    }
+
+    call(inputs, ops) {
+        const dtype = twoOrMore(this, inputs, "joins").map((input) => input.dtype).reduce((a, b) => promote(a, b));
+        return ops.concat(inputs.map((input) => inDType(ops, input, dtype)), this.axis);
+    }
 }
 
 /** The first input minus the second, element by element. */

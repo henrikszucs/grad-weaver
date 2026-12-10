@@ -1,7 +1,8 @@
 // The groups of a reduction, for the "js" kernels that walk a tensor in row-major order a row of
 // its last dimension at a time: where an element's group (or the element of a broadcast operand)
 // is, is found once per row, and then moves by a fixed step from one element of the row to the
-// next. No map from every element to its group is built.
+// next. No map from every element to its group is built. And the parts of such a kernel's work
+// that threads share.
 
 import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
 import { keptSteps, stridesOf } from "../../../ops/reference/util.js";
@@ -46,6 +47,20 @@ export function groupsOf(shape, axes) {
         "index": indexer(shape, steps)
     };
 }
+
+/**
+ * A part of the work on a tensor of `shape` reduced into `groups` (groupsOf()): the slices
+ * [start, end) along its first axis, which hold whole groups where that axis is kept (splitOf()
+ * "slices"), as { first, count, from, to }: the groups [first, first + count) and the elements
+ * [from, to) that hold them.
+ */
+export function slicesOf(shape, groups, start, end) {
+    const [perSlice, slice] = [groups.count / shape[0], sizeOf(shape) / shape[0]];
+    return { "first": start * perSlice, "count": (end - start) * perSlice, "from": start * slice, "to": end * slice };
+}
+
+// The whole of the work on a tensor of `shape` as a part (see slicesOf()): every group and element.
+export const wholeOf = (shape, groups) => ({ "first": 0, "count": groups.count, "from": 0, "to": sizeOf(shape) });
 
 /**
  * How threads can share a reduction over `axes` without changing the order in which any group's

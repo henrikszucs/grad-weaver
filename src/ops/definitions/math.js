@@ -2,14 +2,8 @@
 // trigonometric functions, rounding, the floored remainder, erf, log1p and expm1. Their reference
 // kernels are in ops/reference/math.js, the functions JavaScript lacks in ops/reference/functions.js.
 
-import { broadcastShapes } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic, real, unbroadcast } from "./rules.js";
-
-const inputShape = ([x]) => x;
-const broadcast = ([a, b]) => broadcastShapes(a, b);
-const arithmeticOf = ([x]) => arithmetic(x, x);
-const realOf = ([x]) => real(x);
+import { arithmetic, arithmeticOf, broadcast, inputShape, real, realOf, unbroadcast } from "./rules.js";
 
 // x to the power y, as Math.pow: NaN for a negative x and a y that is not whole; 1 where y is 0,
 // even for NaN; NaN for 1 to an infinite or NaN power (where C's pow gives 1). The result is a

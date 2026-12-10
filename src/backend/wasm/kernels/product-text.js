@@ -13,54 +13,43 @@
 // j * bjs, c[p][i][j] at c + p * cStep + i * cs + j * size: byte addresses and strides, so that an
 // operand is read as it is, or transposed where it is.
 
-import { BLOCKS, blockLocals, columnOffsets, loadB, multiplyAdd, numbers, range, store, zeroSums } from "./block-text.js";
+import { BLOCKS, blockLocals, columnOffsets, loadB, multiplyAdd, numbers, store, zeroSums } from "./block-text.js";
+import { countDown, countUp, get, moduleText, range } from "./text.js";
 
 const PARAMS = ["a", "ais", "aks", "b", "bks", "bjs", "c", "cs", "bias", "inner", "rowStart", "rowEnd", "colStart", "colEnd", "count", "aStep", "bStep", "cStep"];
 
 // The function of blocks of R rows by C columns.
 function blockFunction(R, C, contiguous, n, epilogue) {
-    const offsets = contiguous ? [] : columnOffsets(C, "(local.get $bjs)");
-    const get = (name) => `(local.get $${name})`;
+    const offsets = contiguous ? [] : columnOffsets(C, get("bjs"));
     // Each row's address in the result, then its stores.
     const stores = range(R).flatMap((r) => [
         `(local.set $cp (i32.add ${get("cBase")} (i32.add (i32.mul (i32.add ${get("i")} (i32.const ${r})) ${get("cs")}) (i32.mul ${get("j")} (i32.const ${n.size})))))`,
         ...store(r, C, n, epilogue)
     ]);
+    // A block's terms, k ascending: b's C values of row k times each row's a value.
+    const terms = countDown("ks", "k", get("inner"), [
+        ...loadB(C, contiguous, n),
+        ...range(R).flatMap((r) => multiplyAdd(r, C, n)),
+        ...range(R).map((r) => `(local.set $ap${r} (i32.add ${get(`ap${r}`)} ${get("aks")}))`),
+        `(local.set $bp (i32.add ${get("bp")} ${get("bks")}))`
+    ]);
+    const columns = countUp("columns", "j", get("colStart"), get("colEnd"), C, [
+        ...zeroSums(R, C),
+        ...range(R).map((r) => `(local.set $ap${r} (i32.add ${get("aBase")} (i32.mul (i32.add ${get("i")} (i32.const ${r})) ${get("ais")})))`),
+        `(local.set $bp (i32.add ${get("bBase")} (i32.mul ${get("j")} ${get("bjs")})))`,
+        ...terms,
+        `(local.set $bq (i32.add ${get("bias")} (i32.mul ${get("j")} (i32.const ${n.size}))))`,
+        ...stores
+    ]);
+    const products = countUp("products", "p", "(i32.const 0)", get("count"), 1, [
+        `(local.set $aBase (i32.add ${get("a")} (i32.mul ${get("p")} ${get("aStep")})))`,
+        `(local.set $bBase (i32.add ${get("b")} (i32.mul ${get("p")} ${get("bStep")})))`,
+        `(local.set $cBase (i32.add ${get("c")} (i32.mul ${get("p")} ${get("cStep")})))`,
+        ...countUp("rows", "i", get("rowStart"), get("rowEnd"), R, columns)
+    ]);
     return `(func (export "block${R}x${C}") ${PARAMS.map((name) => `(param $${name} i32)`).join(" ")}
     ${blockLocals(R, C, n, ["p", "i", "j", "k", "aBase", "bBase", "cBase"])}
-    ${offsets.join("\n    ")}
-    (local.set $p (i32.const 0))
-    (block $productsDone (loop $products
-      (br_if $productsDone (i32.ge_u ${get("p")} ${get("count")}))
-      (local.set $aBase (i32.add ${get("a")} (i32.mul ${get("p")} ${get("aStep")})))
-      (local.set $bBase (i32.add ${get("b")} (i32.mul ${get("p")} ${get("bStep")})))
-      (local.set $cBase (i32.add ${get("c")} (i32.mul ${get("p")} ${get("cStep")})))
-      (local.set $i ${get("rowStart")})
-      (block $rowsDone (loop $rows
-        (br_if $rowsDone (i32.ge_u ${get("i")} ${get("rowEnd")}))
-        (local.set $j ${get("colStart")})
-        (block $columnsDone (loop $columns
-          (br_if $columnsDone (i32.ge_u ${get("j")} ${get("colEnd")}))
-          ${zeroSums(R, C).join("\n          ")}
-          ${range(R).map((r) => `(local.set $ap${r} (i32.add ${get("aBase")} (i32.mul (i32.add ${get("i")} (i32.const ${r})) ${get("ais")})))`).join("\n          ")}
-          (local.set $bp (i32.add ${get("bBase")} (i32.mul ${get("j")} ${get("bjs")})))
-          (local.set $k ${get("inner")})
-          (block $kDone (loop $ks
-            (br_if $kDone (i32.eqz ${get("k")}))
-            ${loadB(C, contiguous, n).join("\n            ")}
-            ${range(R).flatMap((r) => multiplyAdd(r, C, n)).join("\n            ")}
-            ${range(R).map((r) => `(local.set $ap${r} (i32.add ${get(`ap${r}`)} ${get("aks")}))`).join("\n            ")}
-            (local.set $bp (i32.add ${get("bp")} ${get("bks")}))
-            (local.set $k (i32.sub ${get("k")} (i32.const 1)))
-            (br $ks)))
-          (local.set $bq (i32.add ${get("bias")} (i32.mul ${get("j")} (i32.const ${n.size}))))
-          ${stores.join("\n          ")}
-          (local.set $j (i32.add ${get("j")} (i32.const ${C})))
-          (br $columns)))
-        (local.set $i (i32.add ${get("i")} (i32.const ${R})))
-        (br $rows)))
-      (local.set $p (i32.add ${get("p")} (i32.const 1)))
-      (br $products)))
+    ${[...offsets, ...products].join("\n    ")}
   )`;
 }
 
@@ -73,7 +62,5 @@ function blockFunction(R, C, contiguous, n, epilogue) {
  */
 export function productModuleText({ dtype, contiguous, epilogue, shared }) {
     const n = numbers(dtype);
-    return `(module
-  (import "env" "memory" (memory 1 65536${shared ? " shared" : ""}))
-  ${BLOCKS.map(([R, C]) => blockFunction(R, C, contiguous, n, epilogue)).join("\n  ")})`;
+    return moduleText(BLOCKS.map(([R, C]) => blockFunction(R, C, contiguous, n, epilogue)), shared);
 }

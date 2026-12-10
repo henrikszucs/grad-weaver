@@ -4,7 +4,7 @@
 // divergence, the cross-entropy less the targets' own entropy. Each takes scores, with no
 // activation, so that it cannot overflow or take the log of 0.
 
-import { classNumbersOf, differs, ignoreClassOf, otherClasses, requireClassAxis } from "./classes.js";
+import { classNumbersOf, ignoreClassOf, ofNamedClass, requireClassAxis, withoutIgnored } from "./classes.js";
 import { inFloats, Loss, perSample, requireFraction } from "./loss.js";
 
 // The labelSmoothing option: from 0 to 1, default 0.
@@ -87,16 +87,14 @@ export class SparseSoftmaxCrossEntropy extends Loss {
     call(yTrue, yPred, ops) {
         // -log p of the named class: its log-probability, with every other class's set to 0, added up.
         const logProbabilities = ops.logSoftmax(yPred, -1);
-        const named = ops.reduceSum(ops.select(otherClasses(ops, yTrue, yPred.shape.at(-1)), 0, logProbabilities), [-1]);
+        const named = ofNamedClass(ops, yTrue, logProbabilities);
         // Smoothed one-hot targets, without making them: 1 - α of the named class's term and α of
         // the mean of every class's.
         const { labelSmoothing } = this;
         const likelihood = labelSmoothing === 0
             ? named
             : ops.add(ops.mul(named, 1 - labelSmoothing), ops.mul(ops.reduceMean(logProbabilities, [-1]), labelSmoothing));
-        const losses = ops.neg(likelihood);
-        const counted = this.ignoreClass === null ? losses : ops.select(differs(ops, yTrue, this.ignoreClass), losses, 0);
-        return perSample(counted, ops);
+        return perSample(withoutIgnored(ops, ops.neg(likelihood), yTrue, this.ignoreClass), ops);
     }
 }
 

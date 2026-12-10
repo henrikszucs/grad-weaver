@@ -14,7 +14,8 @@ import { sizeOf } from "../../../core/graph/shape.js";
 import { gradientSizes } from "../../../ops/definitions/composite/attention.js";
 import { attentionGeometry, HIDDEN } from "../../gpu/geometry.js";
 import { Glsl } from "../glsl/index.js";
-import { chunkOf, dotLines, layoutLines, maskOf, onlineSoftmax, packPass, positionsWalk, texelsOf } from "./attention.js";
+import { chunkOf, dotLines, layoutLines, maskOf, onlineSoftmax, positionsWalk } from "./attention.js";
+import { packPass, texelsOf } from "./packing.js";
 
 // Lines that set registers `${name}0`, ... to the `count` texels of scratch0 from `at`.
 const registers = (glsl, name, at, count) => Array.from({ "length": count }, (_, g) => `vec4 ${name}${g} = input0_at4(${at} + ${glsl.literal(g)});`);
@@ -235,7 +236,7 @@ export function attentionGradPasses(node, target) {
     const { batch, steps, heads, keyDim, positions, valueDim } = attentionGeometry(node);
     const stepRows = batch * steps * heads;
     const positionRows = batch * positions * heads;
-    const pack = packPass(target, [[0, stepRows, keyDim], [1, positionRows, keyDim], [2, positionRows, valueDim], [5, stepRows, valueDim]]);
+    const pack = packPass(node, target, [[0, stepRows, keyDim], [1, positionRows, keyDim], [2, positionRows, valueDim], [5, stepRows, valueDim]]);
     const outputs = chunkOf([texelsOf(keyDim), texelsOf(valueDim)], target.maxDrawBuffers);
     const gradients = gradientsPass(node, target, pack, outputs);
     const written = { "count": gradients.count, "packed": true };

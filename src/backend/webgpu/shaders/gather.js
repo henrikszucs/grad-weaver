@@ -2,7 +2,7 @@
 // up into a table), each the gradient of the other. See ops/definitions/gather.js.
 
 import { sizeOf } from "../../../core/graph/shape.js";
-import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { perElement, Shader, ZERO } from "../wgsl/index.js";
 
 // The row an index names, and whether it names one, for an index held as i32 or u32 (narrower
 // integers are held in those). An index that names no row picks zeros and adds nothing (see
@@ -22,18 +22,13 @@ export function gatherRowsShader(node, target) {
     const rows = x.shape[0];
     const width = sizeOf(x.shape.slice(1));
     const count = sizeOf(node.output.shape);
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(count, shader.maxWorkgroups);
     const index = rowOf(shader, indices.dtype, rows);
     const zero = shader.store(shader.round(ZERO[shader.computeOf(dtype)], dtype), dtype);
     const lines = [
         ...shader.buffers([x.dtype, indices.dtype], [dtype]),
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let i = id.x + id.y * ${grid.stride}u;`,
-        `    if (i >= ${count}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    let index = input1[i / ${width}u];`,
         `    if (${index.valid("index")}) {`,
         `        output0[i] = input0[${index.row("index")} * ${width}u + i % ${width}u];`,
@@ -42,7 +37,7 @@ export function gatherRowsShader(node, target) {
         "    }",
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }
 
 // One invocation per result element, which looks at every index in order and adds the values of
@@ -56,18 +51,13 @@ export function scatterAddShader(node, target) {
     const positions = sizeOf(indices.shape);
     const width = sizeOf(values.shape.slice(indices.shape.length));
     const count = sizeOf(node.output.shape);
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(count, shader.maxWorkgroups);
     const type = shader.computeOf(dtype);
     const index = rowOf(shader, indices.dtype, node.attrs.rows);
     const lines = [
         ...shader.buffers([indices.dtype, values.dtype], [dtype]),
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let i = id.x + id.y * ${grid.stride}u;`,
-        `    if (i >= ${count}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    let row = i / ${width}u;`,
         `    let column = i % ${width}u;`,
         `    var sum = ${ZERO[type]};`,
@@ -80,5 +70,5 @@ export function scatterAddShader(node, target) {
         `    output0[i] = ${shader.store(shader.round("sum", dtype), dtype)};`,
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }

@@ -1,10 +1,9 @@
 // Ops that rearrange or measure a tensor without calculating on its values.
 
 import { promote, sameDType } from "../../core/dtype/index.js";
-import { isBatch } from "../../core/graph/batch.js";
 import { broadcastsTo, formatShape, normalizeAxis, reshapeProblem } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { unbroadcast } from "./rules.js";
+import { filled, ownAxis, unbroadcast } from "./rules.js";
 
 // Same elements in the same order, with new dimensions. Each sample keeps its elements together:
 // the dimensions in front of the batch dimension keep their number of elements, and the batch
@@ -106,9 +105,7 @@ defineOp({
             if (!fits) {
                 throw new RangeError(`concat needs shapes that agree except along axis ${axis}, but got ${shapes.map(formatShape).join(", ")}.`);
             }
-            if (isBatch(shape[along])) {
-                throw new RangeError(`concat cannot join along the batch dimension (axis ${axis} of ${formatShape(shape)}).`);
-            }
+            ownAxis(shape, axis, "concat", "join along");
             total += shape[along];
         }
         const result = [...first];
@@ -140,10 +137,7 @@ defineOp({
     "attrs": { "axis": { "type": "int" }, "start": { "type": "int" }, "size": { "type": "int" } },
     "args": ["axis", "start", "size"],
     "shape": ([x], { axis, start, size }) => {
-        const along = normalizeAxis(axis, x.length);
-        if (isBatch(x[along])) {
-            throw new RangeError(`slice cannot cut the batch dimension (axis ${axis} of ${formatShape(x)}).`);
-        }
+        const along = ownAxis(x, axis, "slice", "cut");
         if (start < 0 || size < 0 || start + size > x[along]) {
             throw new RangeError(`slice: ${size} element(s) from ${start} do not fit in axis ${axis} of ${formatShape(x)}, which has ${x[along]}.`);
         }
@@ -155,13 +149,6 @@ defineOp({
     // The gradient goes back where the part came from; the rest of x gets zeros.
     "grad": (ops, [x], outputs, [g], { axis, start, size }) => {
         const along = normalizeAxis(axis, x.shape.length);
-        const zeros = (count) => {
-            const shape = [...x.shape];
-            shape[along] = count;
-            return ops.broadcastTo(ops.constant(0, [], g.dtype), shape);
-        };
-        const after = x.shape[along] - start - size;
-        const parts = [...(start > 0 ? [zeros(start)] : []), g, ...(after > 0 ? [zeros(after)] : [])];
-        return [parts.length === 1 ? g : ops.concat(parts, axis)];
+        return [filled(ops, g, axis, start, x.shape[along] - start - size, 0)];
     }
 });

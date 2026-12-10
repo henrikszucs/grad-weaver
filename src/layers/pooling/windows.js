@@ -2,7 +2,7 @@
 // (AveragePooling1D, 2D and 3D) of each window of a sequence, an image or a volume, for each
 // channel. Each is one op, maxPool or avgPool (ops/definitions/composite/pool.js).
 
-import { requireSpatial, sizesOf } from "../image.js";
+import { requireSpatial, sizesOf } from "../spatial.js";
 import { Layer } from "../layer.js";
 
 class Pooling extends Layer {

@@ -10,31 +10,13 @@
 // The primary then gives the others the variables that changed, so that every resource holds
 // the same weights although their arithmetic differs.
 
+import { neededNodes } from "../../core/runtime/step.js";
 import { assignsOf, optimizerUpdate } from "./scope.js";
 
 // The graph inputs of the update step: a trained variable's averaged gradient, and the averaged
 // value of a variable that the training pass assigns.
 const GRADIENT = "gradient:";
 const ASSIGNED = "assigned:";
-
-// The names of the variables that the nodes of `values` depend on read.
-function variablesRead(values) {
-    const seen = new Set();
-    const names = new Set();
-    const stack = [...values];
-    while (stack.length > 0) {
-        const { node } = stack.pop();
-        if (seen.has(node)) {
-            continue;
-        }
-        seen.add(node);
-        if (node.op === "read") {
-            names.add(node.attrs.variable);
-        }
-        stack.push(...node.inputs);
-    }
-    return names;
-}
 
 /**
  * The names of the variables that the steps ({ fetches, assigns }) read, but the metrics'
@@ -43,7 +25,8 @@ function variablesRead(values) {
  */
 export function replicatedVariables(steps, metricNames) {
     const metrics = new Set(metricNames);
-    const read = variablesRead(steps.flatMap((step) => [...step.fetches, ...step.assigns.map((node) => node.inputs[0])]));
+    const needed = neededNodes(steps.flatMap((step) => step.fetches), steps.flatMap((step) => step.assigns));
+    const read = new Set([...needed].filter((node) => node.op === "read").map((node) => node.attrs.variable));
     return [...read].filter((name) => !metrics.has(name));
 }
 

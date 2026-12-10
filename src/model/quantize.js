@@ -19,39 +19,35 @@ export function quantizedNames(name) {
 }
 
 /**
- * The weights of a saved graph (see saveParts() in model/build/saved.js) that quantizing replaces:
- * trainable variables of a native float dtype without masters, with two dimensions or more,
- * which nothing in the graph assigns, and whose replacements' names are free. Biases,
- * normalization parameters, narrow weights and scaled weights (codes already) stay as they are.
+ * The weights of a saved graph (see saveParts() in model/build/saved.js) that a file holds as
+ * codes and scales: name -> the dtype of their codes.
+ * - quantize: null, or the dtype that quantizing gives the weights it replaces: trainable
+ *   variables of a native float dtype without masters, with two dimensions or more, which
+ *   nothing in the graph assigns, and whose replacements' names are free. Biases, normalization
+ *   parameters, narrow weights and scaled weights (codes already) stay as they are.
+ * - checkpoint: false for a model file, which holds the scaled weights so too, in their own
+ *   dtype. Throws for one that cannot be held so: one the graph assigns, or whose replacements'
+ *   names are taken. A checkpoint holds them by their masters.
  */
-export function quantizableWeights(data) {
+export function quantizedWeights(data, quantize, checkpoint) {
     const taken = new Set(data.variables.map(({ name }) => name));
     const assigned = new Set(data.nodes.filter((node) => node.op === "assign").map((node) => node.attrs.variable));
-    return new Set(data.variables
-        .filter(({ name, shape, dtype, masterDType, trainable }) => trainable && shape.length >= 2 && dtype === masterDType
-            && getDType(dtype).kind === "float" && !getDType(dtype).packed && !assigned.has(name)
-            && !Object.values(quantizedNames(name)).some((replacement) => taken.has(replacement)))
-        .map(({ name }) => name));
-}
-
-/**
- * The scaled weights of a saved graph, which a model file holds as codes and scales: name -> the
- * dtype of their codes, their own. Throws for one that cannot be held so: one the graph assigns,
- * or whose replacements' names are taken.
- */
-export function scaledWeights(data) {
-    const taken = new Set(data.variables.map(({ name }) => name));
-    const assigned = new Set(data.nodes.filter((node) => node.op === "assign").map((node) => node.attrs.variable));
-    const scaled = new Map();
-    for (const variable of data.variables.filter(isScaledWeight)) {
-        const clash = Object.values(quantizedNames(variable.name)).find((replacement) => taken.has(replacement));
-        if (assigned.has(variable.name) || clash !== undefined) {
-            const why = clash === undefined ? "the model assigns it" : `the model has a variable "${clash}" already`;
-            throw new Error(`export(): the scaled weight "${variable.name}" cannot be saved as codes and scales, since ${why}. A checkpoint ({ optimizer: true }) saves it.`);
+    const weights = new Map();
+    for (const variable of data.variables) {
+        const { name, shape, dtype, masterDType, trainable } = variable;
+        const clash = Object.values(quantizedNames(name)).find((replacement) => taken.has(replacement));
+        if (isScaledWeight(variable) && !checkpoint) {
+            if (assigned.has(name) || clash !== undefined) {
+                const why = clash === undefined ? "the model assigns it" : `the model has a variable "${clash}" already`;
+                throw new Error(`export(): the scaled weight "${name}" cannot be saved as codes and scales, since ${why}. A checkpoint ({ optimizer: true }) saves it.`);
+            }
+            weights.set(name, dtype);
+        } else if (quantize !== null && trainable && shape.length >= 2 && dtype === masterDType && getDType(dtype).kind === "float"
+            && !getDType(dtype).packed && !assigned.has(name) && clash === undefined) {
+            weights.set(name, quantize);
         }
-        scaled.set(variable.name, variable.dtype);
     }
-    return scaled;
+    return weights;
 }
 
 /**
@@ -136,12 +132,21 @@ export function quantizeValues(values, shape, weightDType, dtype) {
 }
 
 /**
- * The values that a weight's codes and scales (quantizeValues()) stand for, in the typed array of
- * `weightDType`, a native float: each code times its channel's scale, rounded once to that dtype,
- * as the dequantize op calculates. So they are fakeQuantize's result of the values, bit for bit.
+ * The values that a weight's codes and scales (quantizeValues()) stand for (dequantizeValues()),
+ * in the typed array of `weightDType`, a native float. So they are fakeQuantize's result of the
+ * values, bit for bit.
  */
 export function scaledValues(values, shape, weightDType, dtype) {
     const { codes, scale } = quantizeValues(values, shape, weightDType, dtype);
-    const channels = shape.at(-1);
-    return getDType(weightDType).array.from(codes, (code, index) => code * scale[index % channels]);
+    return dequantizeValues(codes, scale, weightDType);
+}
+
+/**
+ * The values that codes and their scales (one per channel of the last axis, as quantizeValues()
+ * makes them) stand for, in the typed array of `dtype`, a native float: each code times its
+ * channel's scale, rounded once to that dtype, as the dequantize op calculates.
+ */
+export function dequantizeValues(codes, scale, dtype) {
+    const channels = scale.length;
+    return getDType(dtype).array.from(codes, (code, index) => code * scale[index % channels]);
 }

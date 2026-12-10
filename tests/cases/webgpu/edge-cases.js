@@ -2,10 +2,10 @@
 
 import gw from "../../../src/index.js";
 import webgpu from "../../../src/backend/webgpu/index.js";
+import { findGPU } from "../../../src/backend/webgpu/adapters.js";
 import { USAGE_MAP_READ } from "../../../src/backend/webgpu/device/buffers.js";
 import { WebGpuDevice } from "../../../src/backend/webgpu/device/index.js";
-import { layoutOf } from "../../../src/backend/webgpu/dtypes/index.js";
-import { findGPU } from "../../../src/backend/webgpu/gpu.js";
+import { layoutOf } from "../../../src/backend/webgpu/dtypes.js";
 import { tableRounding } from "../../../src/backend/webgpu/wgsl/rounding.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";

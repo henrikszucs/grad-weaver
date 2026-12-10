@@ -7,9 +7,7 @@
 // An operand's element for element j of group g is at <name> + g * <name>A + j * <name>B (bytes);
 // the instructions read it at $p<name>, the address of the block's first group.
 
-import { range } from "./block-text.js";
-
-const get = (name) => `(local.get $${name})`;
+import { fromDoubles, get, range, toDoubles, ZERO } from "./text.js";
 
 // The groups of a block in the SIMD functions: 4 float32 values to a v128, 2 float64 ones.
 export const lanesOfDType = (dtype) => (dtype === "float32" ? 4 : 2);
@@ -95,33 +93,16 @@ export function lanesOf(dtype, lanes, modes, state) {
         // A value of the group's state, and an instruction that sets it.
         "value": (name) => read(name, scalar),
         "setValue": (name, value) => write(name, scalar, value),
-        "zero": (sum) => range(parts).map((part) => setSumPart(sum, part, vector ? "(v128.const i32x4 0 0 0 0)" : "(f64.const 0)")),
-        // Adds a value of the lanes to a sum, each lane in double precision (through $w).
+        "zero": (sum) => range(parts).map((part) => setSumPart(sum, part, vector ? ZERO : "(f64.const 0)")),
+        // Adds a value of the lanes to a sum, each lane in double precision (through $w where the
+        // value is read twice).
         "accumulate": (sum, value) => {
-            const add = (part, term) => setSumPart(sum, part, `(${sumPrefix}.add ${sumPart(sum, part)} ${term})`);
-            if (!f32) {
-                return [add(0, value)];
-            }
-            if (!vector) {
-                return [add(0, `(f64.promote_f32 ${value})`)];
-            }
-            return [
-                `(local.set $w ${value})`,
-                add(0, `(f64x2.promote_low_f32x4 ${get("w")})`),
-                add(1, `(f64x2.promote_low_f32x4 (i8x16.shuffle 8 9 10 11 12 13 14 15 0 1 2 3 4 5 6 7 ${get("w")} ${get("w")}))`)
-            ];
+            const add = (term, part) => setSumPart(sum, part, `(${sumPrefix}.add ${sumPart(sum, part)} ${term})`);
+            const twice = parts > 1;
+            return [...(twice ? [`(local.set $w ${value})`] : []), ...toDoubles(twice ? get("w") : value, f32, vector).map(add)];
         },
         // A sum divided by the group's size ($n), rounded to the dtype.
-        "average": (sum) => {
-            const quotient = (part) => `(${sumPrefix}.div ${sumPart(sum, part)} ${get("n")})`;
-            if (!f32) {
-                return quotient(0);
-            }
-            if (!vector) {
-                return `(f32.demote_f64 ${quotient(0)})`;
-            }
-            return `(i8x16.shuffle 0 1 2 3 4 5 6 7 16 17 18 19 20 21 22 23 (f32x4.demote_f64x2_zero ${quotient(0)}) (f32x4.demote_f64x2_zero ${quotient(1)}))`;
-        },
+        "average": (sum) => fromDoubles(range(parts).map((part) => `(${sumPrefix}.div ${sumPart(sum, part)} ${get("n")})`), f32, vector),
         // The group's size as a double, in every lane.
         "count": () => (vector ? `(f64x2.splat (f64.convert_i32_u ${get("size")}))` : `(f64.convert_i32_u ${get("size")})`),
         // epsilon (an f64 parameter) rounded to the dtype, in every lane.

@@ -4,10 +4,11 @@
 // weight decay, the count of updates, and the shape of each variable's update (updateEach()), so
 // that a built-in optimizer writes only its rule.
 
+import { inDType } from "../activations/shared.js";
 import { getDType } from "../core/dtype/index.js";
 import { requireClassOptions } from "../core/options.js";
 import { Constant } from "../initializers/index.js";
-import { requireNumber } from "./numbers.js";
+import { requireNumber, requirePositive } from "./numbers.js";
 import { LearningRateSchedule, scheduleSettings } from "./schedules/index.js";
 
 // 1 − base^t for a float64 scalar t of the graph (a count of updates, at least 1), in float64,
@@ -16,6 +17,13 @@ import { LearningRateSchedule, scheduleSettings } from "./schedules/index.js";
 export function oneMinusPower(ops, base, t) {
     return base > 0 ? ops.sub(1, ops.exp(ops.mul(t, Math.log(base)))) : ops.constant(1, [], "float64");
 }
+
+// A running average one step on, beta · average + (1 − beta) · value, from `average`, the value
+// of its state; the rule assigns it.
+export const runningAverage = (ops, average, value, beta) => ops.add(ops.mul(average, beta), ops.mul(value, 1 - beta));
+
+// The same of value², whose square comes after the average is scaled, as in every rule's graph.
+export const runningAverageOfSquares = (ops, average, value, beta) => ops.add(ops.mul(average, beta), ops.mul(ops.mul(value, value), 1 - beta));
 
 export class Optimizer {
     static className = "Optimizer";
@@ -46,7 +54,7 @@ export class Optimizer {
         }
         for (const [name, value] of [["clipNorm", clipNorm], ["clipValue", clipValue]]) {
             if (value !== undefined) {
-                requireNumber(name, value, (bound) => bound > 0, "a positive number");
+                requirePositive(name, value);
             }
         }
         requireNumber("weightDecay", weightDecay, (decay) => decay >= 0, "a non-negative finite number");
@@ -88,10 +96,7 @@ export class Optimizer {
     // scales the gradients down together if their combined (global) norm exceeds clipNorm.
     clip(ops, gradients) {
         const { clipValue, clipNorm } = this;
-        const clipped = clipValue === undefined ? gradients : gradients.map((gradient) => {
-            const within = ops.clip(gradient, -clipValue, clipValue);
-            return within.dtype === gradient.dtype ? within : ops.cast(within, gradient.dtype);
-        });
+        const clipped = clipValue === undefined ? gradients : gradients.map((gradient) => inDType(ops, ops.clip(gradient, -clipValue, clipValue), gradient.dtype));
         if (clipNorm === undefined || clipped.length === 0) {
             return clipped;
         }
@@ -147,12 +152,10 @@ export class Optimizer {
             const dtype = getDType(gradient.dtype).bits < 32 ? "float32" : gradient.dtype;
             const slot = (name, start = 0) => graph.addVariable(`optimizer/${variable.name}/${name}`, variable.shape, { dtype, "trainable": false, "initializer": start === 0 ? null : new Constant({ "value": start }) });
             const scalar = (value) => ops.cast(value, dtype);
-            const g = gradient.dtype === dtype ? gradient : ops.cast(gradient, dtype);
-            const change = rule({ variable, "gradient": g, dtype, slot, scalar });
+            const change = rule({ variable, "gradient": inDType(ops, gradient, dtype), dtype, slot, scalar });
             const current = ops.read(variable);
-            const weight = current.dtype === dtype ? current : ops.cast(current, dtype);
-            const updated = change(this.decayed(ops, variable, weight, learningRate));
-            ops.assign(variable, updated.dtype === current.dtype ? updated : ops.cast(updated, current.dtype));
+            const updated = change(this.decayed(ops, variable, inDType(ops, current, dtype), learningRate));
+            ops.assign(variable, inDType(ops, updated, current.dtype));
         }
     }
 
@@ -164,8 +167,7 @@ export class Optimizer {
         if (this.weightDecay === 0 || this.excludeFromWeightDecay.some((part) => variable.name.includes(part))) {
             return weight;
         }
-        const share = ops.mul(learningRate, this.weightDecay);
-        const factor = share.dtype === weight.dtype ? share : ops.cast(share, weight.dtype);
+        const factor = inDType(ops, ops.mul(learningRate, this.weightDecay), weight.dtype);
         return ops.sub(weight, ops.mul(weight, factor));
     }
 }

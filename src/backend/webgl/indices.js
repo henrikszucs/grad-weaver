@@ -32,7 +32,7 @@ function argMaxGivesIndices(instruction, values) {
 }
 
 /** The values of a program known to be int32 below 2^24 in magnitude, a Set of their indices. */
-export function smallIndices(program) {
+function smallIndices(program) {
     let small = known.get(program);
     if (small === undefined) {
         const { values, instructions } = program;

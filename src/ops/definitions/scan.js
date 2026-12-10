@@ -3,7 +3,7 @@
 
 import { normalizeAxis } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic } from "./rules.js";
+import { arithmeticOf } from "./rules.js";
 
 /**
  * Element j of a row along `axis` is the sum of the row's elements up to j, added as reduceSum
@@ -24,6 +24,6 @@ defineOp({
         normalizeAxis(axis, x.length);
         return [...x];
     },
-    "dtype": ([x]) => arithmetic(x, x),
+    "dtype": arithmeticOf,
     "grad": (ops, inputs, outputs, [g], { axis, exclusive, reverse }) => [ops.cumulativeSum(g, axis, exclusive, !reverse)]
 });

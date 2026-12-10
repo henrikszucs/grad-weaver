@@ -5,6 +5,7 @@
 
 import { getDType, integerRange } from "../../../core/dtype/index.js";
 import { convolved } from "../conv-shapes.js";
+import { filled } from "../rules.js";
 
 // The value of a dtype that no other is above: -Infinity (a float without infinities rounds it to
 // its lowest number), an integer dtype's smallest, or false (0). Max pooling pads with it, as
@@ -21,19 +22,6 @@ export function lowestOf(dtype) {
 // after } for each, as a convolution's ("same" puts an odd padding's extra position after).
 export function windowAxes(x, window, strides, padding) {
     return window.map((size, axis) => convolved(x[axis + 1], size, strides[axis], padding));
-}
-
-// v with `before` and `after` elements of `value` around `axis`.
-function filled(ops, v, axis, before, after, value) {
-    if (before === 0 && after === 0) {
-        return v;
-    }
-    const block = (count) => {
-        const shape = [...v.shape];
-        shape[axis] = count;
-        return ops.broadcastTo(ops.constant(value, [], v.dtype), shape);
-    };
-    return ops.concat([...(before > 0 ? [block(before)] : []), v, ...(after > 0 ? [block(after)] : [])], axis);
 }
 
 /**

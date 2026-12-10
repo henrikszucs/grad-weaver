@@ -48,7 +48,7 @@ test("cacheMemory takes a size, or { host, gpu }, as numbers or strings; and ref
     for (const cacheMemory of [0, 1024, "1MB", { "host": "1MB" }, { "gpu": 2048 }, { "host": 0, "gpu": "1GB" }, {}]) {
         new Dataset(loader, { cacheMemory }).dispose();
     }
-    for (const [cacheMemory, message] of [["5 apples", /"cacheMemory" is a number of bytes/], [-1, /"cacheMemory" is a number of bytes/], [{ "cpu": 5 }, /not one with "cpu"/], [{ "gpu": "lots" }, /"cacheMemory"'s "gpu" is a number of bytes/]]) {
+    for (const [cacheMemory, message] of [["5 apples", /"cacheMemory" is a number of bytes/], [-1, /"cacheMemory" is a number of bytes/], [{ "cpu": 5 }, /"cacheMemory": there is no option "cpu"\. The options: host, gpu\./], [[5], /"cacheMemory" is a number of bytes/], [{ "gpu": "lots" }, /"cacheMemory"'s "gpu" is a number of bytes/]]) {
         assert.throws(() => new Dataset(loader, { cacheMemory }), message, JSON.stringify(cacheMemory));
     }
 });

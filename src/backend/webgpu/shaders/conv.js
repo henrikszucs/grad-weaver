@@ -5,7 +5,7 @@
 // end, as in matmul. Padding adds nothing.
 
 import { convolutionGeometry } from "../../gpu/geometry.js";
-import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { perElement, Shader, treeCombine, WORKGROUP, ZERO } from "../wgsl/index.js";
 import { stored } from "./stored.js";
 
 // One invocation per result element: its kernel row, kernel column, then input channel of its
@@ -20,17 +20,12 @@ export function conv2dShader(node, target) {
     const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
     const groupOutputs = outChannels / node.attrs.groups;
     const count = batch * outHeight * outWidth * outChannels;
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(count, shader.maxWorkgroups, "index");
     const type = shader.computeOf(dtype);
     const lines = [
         ...shader.buffers(node.inputs.map((input) => input.dtype), [dtype]),
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let index = id.x + id.y * ${grid.stride}u;`,
-        `    if (index >= ${count}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    let o = index % ${outChannels}u;`,
         `    let ow = (index / ${outChannels}u) % ${outWidth}u;`,
         `    let oh = (index / ${outChannels * outWidth}u) % ${outHeight}u;`,
@@ -59,7 +54,7 @@ export function conv2dShader(node, target) {
         `    output0[index] = ${stored(shader, node, "sum", "o")};`,
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }
 
 // One invocation per result element (the convolution's input side): kernel row, kernel column,
@@ -74,17 +69,12 @@ export function conv2dTransposeShader(node, target) {
     const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
     const groupOutputs = outChannels / node.attrs.groups;
     const count = batch * height * width * channels;
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(count, shader.maxWorkgroups, "index");
     const type = shader.computeOf(dtype);
     const lines = [
         ...shader.buffers([x.dtype, kernel.dtype], [dtype]),
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let index = id.x + id.y * ${grid.stride}u;`,
-        `    if (index >= ${count}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    let c = index % ${channels}u;`,
         `    let w = (index / ${channels}u) % ${width}u;`,
         `    let h = (index / ${channels * width}u) % ${height}u;`,
@@ -115,7 +105,7 @@ export function conv2dTransposeShader(node, target) {
         `    output0[index] = ${shader.store(shader.round("sum", dtype), dtype)};`,
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }
 
 // One workgroup per kernel element. Its sum runs over the batch and every result position,
@@ -162,14 +152,7 @@ export function conv2dKernelGradientShader(node, target) {
         "            }",
         "        }",
         "    }",
-        "    partial[local.x] = sum;",
-        "    workgroupBarrier();",
-        `    for (var span = ${WORKGROUP / 2}u; span > 0u; span = span / 2u) {`,
-        "        if (local.x < span) {",
-        "            partial[local.x] = partial[local.x] + partial[local.x + span];",
-        "        }",
-        "        workgroupBarrier();",
-        "    }",
+        ...treeCombine((a, b) => `${a} + ${b}`, "span"),
         "    if (valid && local.x == 0u) {",
         `        output0[element] = ${shader.store(shader.round("partial[0]", dtype), dtype)};`,
         "    }",

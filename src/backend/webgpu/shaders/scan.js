@@ -4,25 +4,15 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { around } from "../../../ops/reference/util.js";
-import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { perElement, Shader, ZERO } from "../wgsl/index.js";
 
 // Whether an f32 is NaN, from its bits: WGSL may assume that arithmetic sees no NaN.
 const isNaN = (value) => `((bitcast<u32>(${value}) & 0x7fffffffu) > 0x7f800000u)`;
 
 // The head of a shader with one invocation for each of `count` rows or results, numbered `o`.
 function head(shader, inputs, outputs, count) {
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
-    const lines = [
-        ...shader.buffers(inputs, outputs),
-        "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let o = id.x + id.y * ${grid.stride}u;`,
-        `    if (o >= ${count}u) {`,
-        "        return;",
-        "    }"
-    ];
-    return { grid, lines };
+    const { lines, workgroups } = perElement(count, shader.maxWorkgroups, "o");
+    return { workgroups, "lines": [...shader.buffers(inputs, outputs), "", ...lines] };
 }
 
 // One invocation per result, which walks its row: a later element takes the place of the largest
@@ -32,7 +22,7 @@ export function argMaxShader(node, target) {
     const [x] = node.inputs;
     const [, length, inner] = around(x.shape, node.attrs.axis);
     const results = sizeOf(node.output.shape);
-    const { grid, lines } = head(shader, [x.dtype], [node.output.dtype], results);
+    const { workgroups, lines } = head(shader, [x.dtype], [node.output.dtype], results);
     const float = shader.computeOf(x.dtype) === "f32";
     const read = (offset) => shader.load(`input0[first + ${offset}]`, x.dtype);
     if (length === 0) {
@@ -54,7 +44,7 @@ export function argMaxShader(node, target) {
         );
     }
     lines.push("}");
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, "count": results };
+    return { "source": shader.source(lines), workgroups, "count": results };
 }
 
 // One invocation per row, which keeps the running sum in the type the result is calculated in
@@ -67,7 +57,7 @@ export function cumulativeSumShader(node, target) {
     const [, length, inner] = around(x.shape, node.attrs.axis);
     const rows = length === 0 ? 0 : sizeOf(x.shape) / length;
     const type = shader.computeOf(dtype);
-    const { grid, lines } = head(shader, [x.dtype], [dtype], rows);
+    const { workgroups, lines } = head(shader, [x.dtype], [dtype], rows);
     const store = `output0[at] = ${shader.store(shader.round("sum", dtype), dtype)};`;
     lines.push(
         `    let first = (o / ${inner}u) * ${length * inner}u + o % ${inner}u;`,
@@ -81,5 +71,5 @@ export function cumulativeSumShader(node, target) {
         "    }",
         "}"
     );
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, "count": rows };
+    return { "source": shader.source(lines), workgroups, "count": rows };
 }

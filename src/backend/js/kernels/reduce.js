@@ -12,9 +12,9 @@ import "../../../ops/definitions/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
 import { generalDTypes } from "./dtypes.js";
-import { defineJob } from "../threads/jobs.js";
-import { runJob } from "../threads/run.js";
-import { forEachRow, groupsOf, splitOf } from "./groups.js";
+import { defineJob, plain } from "../../cpu/threads/jobs.js";
+import { runJob } from "../../cpu/threads/run.js";
+import { forEachRow, groupsOf, slicesOf, splitOf } from "./groups.js";
 
 /**
  * What a reduction of a dtype does: { op ("sum", "mean", "max"), smallest, the dtype's smallest
@@ -117,11 +117,10 @@ defineJob("reduce", {
             job.output.set(totals, start);
             return;
         }
-        const perSlice = groups.count / x.shape[0];
-        const slice = x.data.length / x.shape[0];
-        const totals = new Float64Array((end - start) * perSlice);
-        reduceGroups(x.data, x.shape, groups, reduction, totals, start * perSlice, start * slice, end * slice);
-        job.output.set(totals, start * perSlice);
+        const { first, count, from, to } = slicesOf(x.shape, groups, start, end);
+        const totals = new Float64Array(count);
+        reduceGroups(x.data, x.shape, groups, reduction, totals, first, from, to);
+        job.output.set(totals, first);
     }
 });
 
@@ -145,7 +144,7 @@ function reductionKernel(name, op) {
                     output.data.set(totals);
                     return output.data;
                 }
-                const job = { reduction, "x": { "data": x.data, "shape": x.shape }, axes, split, "count": groups.count, "output": output.data };
+                const job = { reduction, "x": plain(x), axes, split, "count": groups.count, "output": output.data };
                 return runJob(device, "reduce", job, output.data);
             }
         })

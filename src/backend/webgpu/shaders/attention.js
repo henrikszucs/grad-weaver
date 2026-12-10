@@ -171,7 +171,7 @@ export function onlineSoftmax(rescale) {
 // attention: each step's softmax-weighted sum of the values, its weights found as it goes; and
 // attentionDropout, whose sum counts every weight, but whose values each weigh what dropout
 // keeps of their weight.
-export function attentionShader(node, target) {
+export function attentionPasses(node, target) {
     const geometry = attentionGeometry(node);
     const { batch, steps, heads, keyDim, positions, valueDim } = geometry;
     const dropout = node.op === "attentionDropout";

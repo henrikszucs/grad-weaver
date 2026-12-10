@@ -4,18 +4,11 @@
 // does, and a float keeps its dtype.
 
 import { resolve as resolveActivation } from "../activations/index.js";
-import { getDType } from "../core/dtype/index.js";
+import { inDType, leakyRelu, onFloats } from "../activations/shared.js";
 import { normalizeAxis } from "../core/graph/shape.js";
 import { Zeros } from "../initializers/index.js";
 import { Layer, requireInitializer } from "./layer.js";
 import { requireInteger, requireNotNegative } from "./options.js";
-
-// `calculate(input)` on x in a float, the result in x's dtype if x is a float.
-function onFloats(ops, x, calculate) {
-    const input = getDType(x.dtype).kind === "float" ? x : ops.cast(x, "float32");
-    const result = calculate(input);
-    return result.dtype === input.dtype ? result : ops.cast(result, input.dtype);
-}
 
 /** Applies an activation: a registered name, such as "tanh", or a function (x, ops) => value. */
 export class Activation extends Layer {
@@ -69,14 +62,14 @@ export class ReLU extends Layer {
     }
 
     call([x], ops) {
-        return onFloats(ops, x, (input) => {
+        return onFloats((input) => {
             const plain = this.negativeSlope === 0 && this.threshold === 0;
             // As the relu op, x < threshold ? below : x, so that NaN stays NaN; below the
             // threshold, the slope times the distance to it, or 0 (not -0) without a slope.
             const below = this.negativeSlope === 0 ? 0 : ops.mul(ops.sub(input, this.threshold), this.negativeSlope);
             const bent = plain ? ops.relu(input) : ops.select(ops.less(input, this.threshold), below, input);
             return this.maxValue === null ? bent : ops.minimum(bent, this.maxValue);
-        });
+        })(x, ops);
     }
 }
 
@@ -97,7 +90,7 @@ export class LeakyReLU extends Layer {
     }
 
     call([x], ops) {
-        return onFloats(ops, x, (input) => ops.select(ops.greater(input, 0), input, ops.mul(input, this.negativeSlope)));
+        return leakyRelu(this.negativeSlope)(x, ops);
     }
 }
 
@@ -139,11 +132,10 @@ export class PReLU extends Layer {
     }
 
     call([x], ops) {
-        return onFloats(ops, x, (input) => {
-            const alpha = ops.read(this.alpha);
-            const slopes = alpha.dtype === input.dtype ? alpha : ops.cast(alpha, input.dtype);
+        return onFloats((input) => {
+            const slopes = inDType(ops, ops.read(this.alpha), input.dtype);
             return ops.add(ops.relu(input), ops.mul(ops.neg(slopes), ops.relu(ops.neg(input))));
-        });
+        })(x, ops);
     }
 }
 
@@ -168,7 +160,7 @@ export class ELU extends Layer {
     }
 
     call([x], ops) {
-        return onFloats(ops, x, (input) => ops.elu(input, this.alpha));
+        return onFloats((input) => ops.elu(input, this.alpha))(x, ops);
     }
 }
 
@@ -194,6 +186,6 @@ export class Softmax extends Layer {
         if (along === 0) {
             throw new RangeError(`Layer "${this.name}": "axis" cannot be the batch dimension.`);
         }
-        return onFloats(ops, x, (input) => ops.softmax(input, along));
+        return onFloats((input) => ops.softmax(input, along))(x, ops);
     }
 }

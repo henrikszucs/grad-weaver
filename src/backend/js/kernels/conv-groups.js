@@ -12,10 +12,10 @@
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import "../../../ops/definitions/index.js";
 import { getReferenceKernel } from "../../../ops/reference/index.js";
-import { sizeOf } from "../../../core/graph/shape.js";
-import { defineJob } from "../threads/jobs.js";
-import { runJob } from "../threads/run.js";
-import { epilogueOf, put } from "./blocks.js";
+import { defineJob, plain } from "../../cpu/threads/jobs.js";
+import { runJob } from "../../cpu/threads/run.js";
+import { epilogueFor, epilogueOf, put } from "./blocks.js";
+import { convolutionWork } from "../../cpu/conv-work.js";
 // Defines the job "kernelGradientGroups", which runGroups() runs.
 import "./kernel-gradient-groups.js";
 
@@ -155,22 +155,19 @@ function transposeGroups(x, kernel, output, attrs, start, end) {
 
 defineJob("convolveGroups", {
     "units": (job) => job.output.shape[0] * job.output.shape[1],
-    "work": (job) => sizeOf(job.output.shape) * sizeOf(job.kernel.shape.slice(0, 3)),
+    "work": (job) => convolutionWork("conv2d", [job.x.shape, job.kernel.shape], job.output.shape, job.attrs),
     "run": (job, start, end) => convolveGroups(job.x, job.kernel, job.output, job.attrs, epilogueOf(job), start, end)
 });
 defineJob("transposeGroups", {
     "units": (job) => job.output.shape[0] * job.output.shape[1],
-    "work": (job) => sizeOf(job.output.shape) * job.kernel.shape[0] * job.kernel.shape[1] * (job.kernel.shape[3] / job.attrs.groups),
+    "work": (job) => convolutionWork("conv2dTranspose", [job.x.shape, job.kernel.shape], job.output.shape, job.attrs),
     "run": (job, start, end) => transposeGroups(job.x, job.kernel, job.output, job.attrs, start, end)
 });
-
-// An operand of a job (threads/jobs.js): its data and shape.
-const plain = ({ data, shape }) => ({ data, shape });
 
 /**
  * A convolution of several groups (`op` conv2d, conv2dBias, conv2dTranspose or
  * conv2dKernelGradient) on the device's threads; for dtypes that wrap at 32 bits (`wrapped`), the
- * reference kernel's loop. Returns the result's data, or a Promise of it (threads/run.js).
+ * reference kernel's loop. Returns the result's data, or a Promise of it (cpu/threads/run.js).
  */
 export function runGroups(op, inputs, output, attrs, wrapped, device) {
     if (wrapped) {
@@ -184,7 +181,7 @@ export function runGroups(op, inputs, output, attrs, wrapped, device) {
         case "conv2dKernelGradient":
             return runJob(device, "kernelGradientGroups", { "x": a, "gradient": b, "output": out, attrs }, output.data);
         default: {
-            const epilogue = op === "conv2dBias" ? { "bias": inputs[2].data, "dtype": output.dtype, "relu": attrs.activation === "relu" } : null;
+            const epilogue = op === "conv2dBias" ? epilogueFor(inputs[2], output, attrs.activation) : null;
             return runJob(device, "convolveGroups", { "x": a, "kernel": b, "output": out, attrs, epilogue }, output.data);
         }
     }

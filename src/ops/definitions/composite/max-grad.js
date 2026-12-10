@@ -7,13 +7,13 @@
 
 import { formatShape, sameShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
-import { reducedShape } from "../reduce.js";
-import { keepReduced, real } from "../rules.js";
+import { REDUCTION_ATTRS, reducedShape } from "../reduce.js";
+import { inDType, keepReduced, real } from "../rules.js";
 
 defineOp({
     "name": "reduceMaxGrad",
     "inputs": ["x", "y", "g"],
-    "attrs": { "axes": { "type": "ints", "default": null }, "keepDims": { "type": "bool", "default": false } },
+    "attrs": REDUCTION_ATTRS,
     "args": ["axes", "keepDims"],
     "shape": ([x, y, g], attrs) => {
         const reduced = reducedShape([x], attrs);
@@ -35,6 +35,6 @@ defineOp({
         const shares = ops.div(ops.mul(keep(g), largest), ties);
         // Next to a packed float the 1 is float32 (see the op builder), and so are the shares,
         // which are then rounded to the op's dtype once.
-        return shares.dtype === dtype ? shares : ops.cast(shares, dtype);
+        return inDType(ops, shares, dtype);
     }
 });

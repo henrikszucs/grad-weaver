@@ -97,6 +97,11 @@ export class Parallel {
         this.#replicas = replicas;
     }
 
+    // The replica whose GPU a pass's batches stay on: none, since they are split on the host.
+    get batchesOn() {
+        return null;
+    }
+
     // The primary's variables changed outside a step (loadWeights()): the others get them before
     // the next step.
     weightsChanged() {
@@ -106,11 +111,11 @@ export class Parallel {
     /**
      * A step on a batch, split into shares: the step `name` (the gradient step, or an
      * evaluation) on every replica, with its store of the pass (`stores`, one per replica, for
-     * its metrics' accumulators). A training step (`update`: { step, learningRate }) then runs the
-     * update on the primary and gives the others the variables that changed. Resolves to the
-     * step's loss sums.
+     * its metrics' accumulators). `step` is the training step count and `learningRate` that of a
+     * training step, null for an evaluation: a training step then runs the update on the primary
+     * and gives the others the variables that changed. Resolves to the step's loss sums.
      */
-    async step(name, batch, stores, update = null) {
+    async step(name, batch, stores, { step, learningRate }) {
         if (!this.#synced) {
             await this.#broadcast(this.#built.replicated);
             this.#synced = true;
@@ -125,7 +130,7 @@ export class Parallel {
             await settle(order.map((position) => {
                 const share = shares[position];
                 const feeds = batchFeeds(share, this.#built.inputNames, this.#built.targetNames);
-                const randomStep = update ? update.step * count + share.index : 0;
+                const randomStep = learningRate === null ? 0 : step * count + share.index;
                 return this.#replicaOf(share).run(name, { feeds, "variables": stores[share.index] }, randomStep).then((fetched) => {
                     results[position] = fetched;
                 });
@@ -137,8 +142,8 @@ export class Parallel {
                     sums[position] += fetched[position][VALUES][0];
                 }
             }
-            if (update) {
-                await this.#update(shares.map((share) => share.size), results, update);
+            if (learningRate !== null) {
+                await this.#update(shares.map((share) => share.size), results, { step, learningRate });
             }
             return sums;
         } finally {

@@ -222,7 +222,7 @@ function positionPass(node, target, ofKey) {
 
 // attentionGrad's passes, and the scratch memory of the statistics (a vec4 per step and head),
 // with dropout followed by the bits of each step.
-export function attentionGradShader(node, target) {
+export function attentionGradPasses(node, target) {
     const { batch, steps, heads } = attentionGeometry(node);
     const dropout = dropoutOf(node);
     return {

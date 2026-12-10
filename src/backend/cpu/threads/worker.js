@@ -9,8 +9,8 @@ import { VERSION } from "../../../version.js";
 import { JOBS, SHARED } from "./jobs.js";
 // The kernels, which define the kinds of job they share (defineJob()): those of "js", its emitter
 // (generated element-wise code), and those of "wasm" and its emitter, which run on the same pool.
-import "../kernels/index.js";
-import "../emit.js";
+import "../../js/kernels/index.js";
+import "../../js/emit.js";
 import "../../wasm/kernels/index.js";
 import "../../wasm/emit.js";
 

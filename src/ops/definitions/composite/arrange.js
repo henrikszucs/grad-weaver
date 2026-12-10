@@ -8,15 +8,7 @@ import { isBatch } from "../../../core/graph/batch.js";
 import { formatShape, normalizeAxis, sameShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
 import { indexConstant } from "../pick.js";
-
-// An axis of a shape, normalized, which must not be the batch dimension.
-function ownAxis(shape, axis, op) {
-    const along = normalizeAxis(axis, shape.length);
-    if (isBatch(shape[along])) {
-        throw new RangeError(`${op} cannot work along the batch dimension (axis ${axis} of ${formatShape(shape)}).`);
-    }
-    return along;
-}
+import { ownAxis } from "../rules.js";
 
 // x as it is, as a value of its own: a reshape to its own shape, which shares its memory.
 const unchanged = (ops, x) => ops.reshape(x, [...x.shape]);
@@ -26,7 +18,7 @@ const picked = (ops, x, indices, axis) => ops.indexSelect(x, indexConstant(ops, 
 
 // Each axis of `axes` once.
 function flipAxes(shape, axes) {
-    const normalized = axes.map((axis) => ownAxis(shape, axis, "flip"));
+    const normalized = axes.map((axis) => ownAxis(shape, axis, "flip", "work along"));
     if (new Set(normalized).size !== normalized.length) {
         throw new RangeError(`flip needs each axis once, but got [${axes.join(", ")}].`);
     }
@@ -62,12 +54,12 @@ defineOp({
     "attrs": { "shift": { "type": "int" }, "axis": { "type": "int" } },
     "args": ["shift", "axis"],
     "shape": ([x], { axis }) => {
-        ownAxis(x, axis, "roll");
+        ownAxis(x, axis, "roll", "work along");
         return x;
     },
     "dtype": ([x]) => x,
     "decompose": (ops, [x], { shift, axis }) => {
-        const along = ownAxis(x.shape, axis, "roll");
+        const along = ownAxis(x.shape, axis, "roll", "work along");
         const size = x.shape[along];
         const moved = size === 0 ? 0 : ((shift % size) + size) % size;
         return moved === 0 ? unchanged(ops, x) : picked(ops, x, Array.from({ "length": size }, (_, index) => (index - moved + size) % size), along);
@@ -127,14 +119,14 @@ defineOp({
     "attrs": { "repeats": { "type": "int" }, "axis": { "type": "int" } },
     "args": ["repeats", "axis"],
     "shape": ([x], { repeats, axis }) => {
-        const along = ownAxis(x, axis, "repeat");
+        const along = ownAxis(x, axis, "repeat", "work along");
         requireCopies(repeats, "repeat");
         const result = [...x];
         result[along] = x[along] * repeats;
         return result;
     },
     "dtype": ([x]) => x,
-    "decompose": (ops, [x], { repeats, axis }) => (repeats === 1 ? unchanged(ops, x) : copied(ops, x, ownAxis(x.shape, axis, "repeat"), repeats, false))
+    "decompose": (ops, [x], { repeats, axis }) => (repeats === 1 ? unchanged(ops, x) : copied(ops, x, ownAxis(x.shape, axis, "repeat", "work along"), repeats, false))
 });
 
 // The shape of one value with a new axis of `size` at `axis`, which counts the new axis.

@@ -4,7 +4,7 @@
 // and stores it. The convolutions' kernel gradient (conv-tiled.js) and the split matmul, with
 // dense and quantizedMatmul (matmul.js), are made of it.
 
-import { gridFor, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { perElement, usesOf, ZERO } from "../wgsl/index.js";
 import { blockSizes, TILE, tileCount, tiledProduct } from "./tiled.js";
 
 // The partial sums a split product keeps in scratch memory at most: 8 MB of 32-bit values, which
@@ -49,7 +49,7 @@ export function splitProduct(shader, inputs, dtype, product, store) {
         `@group(0) @binding(${inputs.length + 1}) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`
     ];
     // Every buffer is named in both passes, so that both have the same bindings.
-    const uses = [...inputs.map((_, index) => `input${index}`), "scratch", "output0"].map((name) => `    _ = arrayLength(&${name});`);
+    const uses = usesOf([...inputs.map((_, index) => `input${index}`), "scratch", "output0"]);
     const pass = (stores) => {
         const { lines, workgroups } = tiledProduct({ ...product, "store": stores, "maxWorkgroups": shader.maxWorkgroups });
         const source = [...declarations, "", ...lines];
@@ -61,19 +61,13 @@ export function splitProduct(shader, inputs, dtype, product, store) {
         return { "passes": [{ "source": shader.source(source), workgroups, count }], "scratch": 4 };
     }
     const partial = pass([`scratch[part * ${count}u + (p * ${M}u + m) * ${N}u + n] = sum;`]);
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(count, shader.maxWorkgroups, "index", uses);
     // Divisors of 1 where the result is empty, when this pass never runs.
     const [rows, columns] = [Math.max(M, 1), Math.max(N, 1)];
     const combined = [
         ...declarations,
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        ...uses,
-        `    let index = id.x + id.y * ${grid.stride}u;`,
-        `    if (index >= ${count}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    let p = index / ${rows * columns}u;`,
         `    let m = (index / ${columns}u) % ${rows}u;`,
         `    let n = index % ${columns}u;`,
@@ -87,7 +81,7 @@ export function splitProduct(shader, inputs, dtype, product, store) {
     return {
         "passes": [
             { "source": shader.source(partial.source), "workgroups": partial.workgroups, "count": count * chunks },
-            { "source": shader.source(combined), "workgroups": grid.workgroups, count }
+            { "source": shader.source(combined), "workgroups": main.workgroups, count }
         ],
         "scratch": 4 * Math.max(count * chunks, 1)
     };

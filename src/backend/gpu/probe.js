@@ -4,9 +4,10 @@
 // checks it. A device that calculates below it (WebKit's WebGL 1 reports float32 and calculates
 // like half floats) is refused with a DeviceRefusedError that says what it got wrong, rather than
 // trained on with wrong results. Each backend writes the shader in its language (webgl/probe.js,
-// webgpu/probe.js); the checks, their inputs and the verdict are here.
+// webgpu/probe.js); the checks, their inputs, the run through the device and the verdict are here.
 
 import { Random } from "../../core/random.js";
+import { DeviceRefusedError } from "../../errors.js";
 
 // The elements of each check; the probe has a check per segment of its elements, each of which
 // calculates `r` from its inputs `a` and `b` (and its index `i`) as its check's `op` says.
@@ -152,4 +153,42 @@ export async function probeDevice(backend, key, specials, run) {
         }
     }
     return shortfallsOf(altered === null ? results : altered(backend, Float32Array.from(results)), specials);
+}
+
+// Runs the probe's shader on a device: its results, COUNT float32 values, from `inputs` (a and b).
+// `compute(device, buffers)` compiles the shader and queues its one dispatch or draw, from the
+// inputs (buffers[0] and buffers[1]) into buffers[2].
+async function runProbe(device, { a, b }, compute) {
+    const bytes = device.byteLength("float32", COUNT);
+    const buffers = [device.allocate(bytes), device.allocate(bytes), device.allocate(bytes)];
+    try {
+        device.write(buffers[0], a, "float32");
+        device.write(buffers[1], b, "float32");
+        await compute(device, buffers);
+        const read = device.read(buffers[2], "float32", COUNT);
+        await device.submit();
+        return await read;
+    } finally {
+        buffers.forEach((buffer) => device.free(buffer));
+    }
+}
+
+/**
+ * Probes a new device of `backend` for `resource` (probeDevice(), with its `key` and `specials`),
+ * through its own buffers or textures: `compute(device, buffers)` (runProbe()) runs the shader in
+ * the backend's language. Destroys the device and throws a DeviceRefusedError where it calculates
+ * below what the backend needs; destroys it and rethrows where the probe fails.
+ */
+export async function probeOrRefuse(device, { backend, resource, key, specials }, compute) {
+    let shortfalls;
+    try {
+        shortfalls = await probeDevice(backend, key, specials, (inputs) => runProbe(device, inputs, compute));
+    } catch (error) {
+        device.destroy();
+        throw error;
+    }
+    if (shortfalls.length > 0) {
+        device.destroy();
+        throw new DeviceRefusedError(resource, backend, device.name, shortfalls);
+    }
 }

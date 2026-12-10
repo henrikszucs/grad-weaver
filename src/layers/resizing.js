@@ -4,7 +4,7 @@
 
 import { formatShape } from "../core/graph/shape.js";
 import { METHODS } from "../ops/definitions/resample-taps.js";
-import { requireImage, sizesOf } from "./image.js";
+import { requireImage, sizesOf } from "./spatial.js";
 import { Layer } from "./layer.js";
 import { requireBoolean } from "./options.js";
 

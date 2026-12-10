@@ -6,19 +6,19 @@
 // dtypes are read into the type they are calculated in, summed there, and rounded once at the
 // end, as on the host.
 
-export { conv2dKernelGradientTiledShader, convSplitPays, convSplitShader, convTiledShader } from "./conv-tiled.js";
-export { attentionShader } from "./attention.js";
-export { attentionGradShader } from "./attention-grad.js";
+export { conv2dKernelGradientTiledPasses, convSplitPasses, convSplitPays, convTiledShader } from "./conv-tiled.js";
+export { attentionPasses } from "./attention.js";
+export { attentionGradPasses } from "./attention-grad.js";
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";
 export { gatherRowsShader, scatterAddShader } from "./gather.js";
-export { matmulShader, matmulSplitPays, matmulSplitShader } from "./matmul.js";
+export { matmulShader, matmulSplitPasses, matmulSplitPays } from "./matmul.js";
 export { reduceMaxGradShader } from "./max-grad.js";
-export { normalizeGradShader, normalizeShader, varianceShader } from "./normalize.js";
+export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
 export { indexAddShader, indexSelectShader } from "./pick.js";
 export { randomUniformShader } from "./random.js";
-export { reduceSplitShader, splitPays } from "./reduce-split.js";
+export { reduceSplitPasses, splitPays } from "./reduce-split.js";
 export { reduceShader } from "./reduce.js";
 export { resampleShader } from "./resample.js";
 export { argMaxShader, cumulativeSumShader } from "./scan.js";
-export { broadcastShader, concatPartShader, sliceShader, transposeShader } from "./shape.js";
+export { broadcastShader, concatPasses, sliceShader, transposeShader } from "./shape.js";
 export { softmaxShader } from "./softmax.js";

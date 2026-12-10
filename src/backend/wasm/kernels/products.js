@@ -6,19 +6,18 @@
 //
 // Every operand is in the device's memory (core/runtime/executable/host-memory.js copies in what
 // is not), so a kernel passes the byte addresses of its operands to the module's functions. A
-// product is a job (backend/js/threads/jobs.js) whose units are the rows of its products, which
+// product is a job (backend/cpu/threads/jobs.js) whose units are the rows of its products, which
 // the device's threads share where it has several: each computes whole rows, on its own instance
 // of the module over the shared memory (../threads.js).
 
 import "../../../ops/definitions/index.js";
-import { productLayout } from "../../../ops/definitions/linalg.js";
-import { defineJob } from "../../js/threads/jobs.js";
-import { runJob } from "../../js/threads/run.js";
-import { compileModule } from "../assembler/index.js";
+import { productLayout, swapsMatrix } from "../../../ops/definitions/linalg.js";
+import { defineJob } from "../../cpu/threads/jobs.js";
+import { runJob } from "../../cpu/threads/run.js";
 import { exportsOf } from "../threads.js";
 import { COLUMNS, rangesOf } from "./block-text.js";
 import { productModuleText } from "./product-text.js";
-import { registerWasmKernel, sameDType, SIZES } from "./register.js";
+import { moduleKey, registerWasmKernel, sameDType, SIZES } from "./register.js";
 
 // True if these kernels read a matmulTransposed's operands where they are: each one as it is, or a
 // matrix whose two axes swap, with b a matrix. (Its other forms make their transposes first.)
@@ -27,8 +26,7 @@ function inPlace({ op, attrs, inputs }) {
         return true;
     }
     const [a, b] = inputs.map((input) => input.shape);
-    const swapped = (axes, shape) => axes !== null && shape.length === 2 && axes[0] === 1 && axes[1] === 0;
-    return (attrs.axesA === null || swapped(attrs.axesA, a)) && (attrs.axesB === null || swapped(attrs.axesB, b)) && b.length === 2;
+    return (attrs.axesA === null || swapsMatrix(attrs.axesA, a)) && (attrs.axesB === null || swapsMatrix(attrs.axesB, b)) && b.length === 2;
 }
 
 /**
@@ -124,7 +122,7 @@ function create(node, device) {
     const reading = readingOf(node);
     const { count, rows, inner, columns } = reading;
     const epilogue = node.op !== "dense" ? null : (node.attrs.activation === "relu" ? "relu" : "bias");
-    const key = device.instanceKey(compileModule(productModuleText({ dtype, "contiguous": reading.bjs === 1, epilogue, "shared": device.shared })));
+    const key = moduleKey(device, productModuleText, { dtype, "contiguous": reading.bjs === 1, epilogue });
     const [ais, aks, bks, bjs] = [reading.ais, reading.aks, reading.bks, reading.bjs].map((stride) => stride * size);
     const [aStep, bStep, cs, cStep] = [reading.aStep, reading.bStep, columns, rows * columns].map((stride) => stride * size);
     const job = {

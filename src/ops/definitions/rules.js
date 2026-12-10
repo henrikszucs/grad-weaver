@@ -1,8 +1,15 @@
-// Dtype rules and gradient helpers shared by op definitions.
+// What op definitions share: shape and dtype rules, checks of axes and indices, and helpers of
+// gradients and decompositions.
 
 import { getDType, promote } from "../../core/dtype/index.js";
 import { isBatch } from "../../core/graph/batch.js";
-import { normalizeAxes, sameShape } from "../../core/graph/shape.js";
+import { broadcastShapes, formatShape, normalizeAxes, normalizeAxis, sameShape } from "../../core/graph/shape.js";
+
+// The shape rule of an op whose result has the shape of its input.
+export const inputShape = ([x]) => x;
+
+// The shape rule of an op of two inputs that broadcast together (NumPy's rules).
+export const broadcast = ([a, b]) => broadcastShapes(a, b);
 
 // Result of arithmetic on two dtypes. Arithmetic on booleans counts them, so it gives int32.
 export function arithmetic(a, b) {
@@ -10,9 +17,57 @@ export function arithmetic(a, b) {
     return promoted === "bool" ? "int32" : promoted;
 }
 
+// The dtype rule of arithmetic on one input: its dtype, but int32 for bools, which it counts.
+export const arithmeticOf = ([x]) => arithmetic(x, x);
+
 // Result of an op that only makes sense on real numbers (sqrt, exp, log, division, mean).
 export function real(dtype) {
     return getDType(dtype).kind === "float" ? dtype : "float32";
+}
+
+// The dtype rule of such an op of one input: its dtype if a float, else float32.
+export const realOf = ([x]) => real(x);
+
+// `value` in `dtype`, cast only where its dtype differs: a decomposition's result in the op's
+// dtype (next to a packed float the constants are float32, and so is the result, rounded to the
+// op's dtype once).
+export function inDType(ops, value, dtype) {
+    return value.dtype === dtype ? value : ops.cast(value, dtype);
+}
+
+// x in the dtype an op on real numbers calculates in: its own if it is a float, float32 for
+// integers and bools.
+export const asReal = (ops, x) => inDType(ops, x, real(x.dtype));
+
+// Zeros of `shape` (which may hold the batch dimension) and `dtype`: a scalar, broadcast.
+export const zerosOf = (ops, shape, dtype) => ops.broadcastTo(ops.constant(0, [], dtype), shape);
+
+// v with `before` and `after` elements of `value` (in v's dtype) around `axis`, joined along it:
+// the block before, v, the block after.
+export function filled(ops, v, axis, before, after, value) {
+    if (before === 0 && after === 0) {
+        return v;
+    }
+    const along = normalizeAxis(axis, v.shape.length);
+    const block = (count) => ops.broadcastTo(ops.constant(value, [], v.dtype), v.shape.map((size, at) => (at === along ? count : size)));
+    return ops.concat([...(before > 0 ? [block(before)] : []), v, ...(after > 0 ? [block(after)] : [])], axis);
+}
+
+// Checks that `op` takes integer indices: the dtype of its indices.
+export function requireIndices(dtype, op) {
+    if (getDType(dtype).kind !== "int") {
+        throw new TypeError(`${op} needs integer indices, not ${dtype}.`);
+    }
+}
+
+// An axis of a shape, normalized, which must not be the batch dimension: `op` cannot `verb` it
+// ("pick along", "cut", ...).
+export function ownAxis(shape, axis, op, verb) {
+    const along = normalizeAxis(axis, shape.length);
+    if (isBatch(shape[along])) {
+        throw new RangeError(`${op} cannot ${verb} the batch dimension (axis ${axis} of ${formatShape(shape)}).`);
+    }
+    return along;
 }
 
 // The dtype rule of a logical op (logicalAnd, ...), whose inputs must be bools: "bool".

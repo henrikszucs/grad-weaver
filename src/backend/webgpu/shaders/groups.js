@@ -4,7 +4,7 @@
 
 import { normalizeAxes } from "../../../core/graph/shape.js";
 import { keptSteps } from "../../../ops/reference/util.js";
-import { gridFor, offsetExpression, WORKGROUP } from "../wgsl/index.js";
+import { offsetExpression, perElement, usesOf, WORKGROUP } from "../wgsl/index.js";
 import { reductionGeometry } from "./reduce.js";
 
 // Groups of a reduction over some axes of x: the elements that share their index along the
@@ -33,22 +33,23 @@ export function groupLayout(x, axes) {
     };
 }
 
+// The buffers of a group kernel's `inputCount` inputs, its scratch memory and its result.
+const namesOf = (inputCount) => [...Array.from({ "length": inputCount }, (_, index) => `input${index}`), "scratch", "output0"];
+
 /**
  * One dispatch of a group kernel. Every dispatch of a kernel binds the same buffers: its float32
- * inputs, the kernel's scratch memory, then its result. Each is named once in every shader, so
- * that the layout WebGPU derives from the shader has them all.
+ * inputs, the kernel's scratch memory, then its result. Each is named once in every shader
+ * (usesOf()), so that the layout WebGPU derives from the shader has them all: `head` holds the
+ * lines that open main(), with those names, and `body` the rest of it.
  */
-function groupPass(inputCount, declarations, signature, body, workgroups, count) {
-    const names = [...Array.from({ "length": inputCount }, (_, index) => `input${index}`), "scratch", "output0"];
+function groupPass(inputCount, declarations, head, body, workgroups, count) {
     const lines = [
         ...Array.from({ "length": inputCount }, (_, index) => `@group(0) @binding(${index}) var<storage, read> input${index}: array<f32>;`),
         `@group(0) @binding(${inputCount}) var<storage, read_write> scratch: array<f32>;`,
         `@group(0) @binding(${inputCount + 1}) var<storage, read_write> output0: array<f32>;`,
         ...declarations,
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        `${signature} {`,
-        ...names.map((name) => `    _ = arrayLength(&${name});`),
+        ...head,
         ...body.map((line) => `    ${line}`),
         "}"
     ];
@@ -57,14 +58,8 @@ function groupPass(inputCount, declarations, signature, body, workgroups, count)
 
 // One invocation per item (a group, or an element), on a grid that fits the device.
 export function perItem(inputCount, items, body, maxWorkgroups) {
-    const grid = gridFor(items, WORKGROUP, maxWorkgroups);
-    return groupPass(inputCount, [], "fn main(@builtin(global_invocation_id) id: vec3u)", [
-        `let item = id.x + id.y * ${grid.stride}u;`,
-        `if (item >= ${items}u) {`,
-        "    return;",
-        "}",
-        ...body
-    ], grid.workgroups, items);
+    const { lines, workgroups } = perElement(items, maxWorkgroups, "item", usesOf(namesOf(inputCount)));
+    return groupPass(inputCount, [], lines, body, workgroups, items);
 }
 
 /**
@@ -91,7 +86,8 @@ export function groupSums(layout, inputCount, { terms, setup = [], stats, partia
     }
     const items = groups * chunks;
     const gridX = Math.max(1, Math.min(items, maxWorkgroups));
-    const partial = groupPass(inputCount, [`var<workgroup> partial: array<f32, ${WORKGROUP * count}>;`], "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u)", [
+    const head = [`@compute @workgroup_size(${WORKGROUP})`, "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {", ...usesOf(namesOf(inputCount))];
+    const partial = groupPass(inputCount, [`var<workgroup> partial: array<f32, ${WORKGROUP * count}>;`], head, [
         `let w = group.x + group.y * ${gridX}u;`,
         `let valid = w < ${items}u;`,
         `let g = w % ${groups}u;`,

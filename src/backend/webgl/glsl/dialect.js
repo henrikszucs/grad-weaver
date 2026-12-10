@@ -53,6 +53,21 @@ export class Glsl {
         return strings.reduce((text, part, position) => text + this.literal(values[position - 1]) + part);
     }
 
+    // An index (an expression) as a float: float(x) in GLSL ES 3.00; in 1.00 it is one.
+    real(index) {
+        return this.version === 2 ? `float(${index})` : index;
+    }
+
+    // A float that holds a whole number (an expression) as an index: int(x) in GLSL ES 3.00.
+    whole(float) {
+        return this.version === 2 ? `int(${float})` : float;
+    }
+
+    // The pixel's column ("x") or row ("y") of the texture drawn, as an index.
+    coordinate(axis) {
+        return this.version === 2 ? `int(gl_FragCoord.${axis})` : `floor(gl_FragCoord.${axis})`;
+    }
+
     // The quotient of two non-negative indices, rounded down; `divisor` is a positive number.
     div(dividend, divisor) {
         if (divisor === 1) {
@@ -178,9 +193,7 @@ export class Glsl {
     // The line of main() that gives `i`, the index of the pixel's value, in a texture `width`
     // texels wide.
     pixelIndex(width) {
-        return this.version === 2
-            ? `    int i = int(gl_FragCoord.y) * ${width} + int(gl_FragCoord.x);`
-            : `    float i = floor(gl_FragCoord.y) * ${this.literal(width)} + floor(gl_FragCoord.x);`;
+        return `    ${this.index} i = ${this.coordinate("y")} * ${this.literal(width)} + ${this.coordinate("x")};`;
     }
 
     // The first lines of main() in a texture laid out for `count` values: the index `i` of the

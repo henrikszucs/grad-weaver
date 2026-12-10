@@ -6,9 +6,9 @@
 // computes the weights and the draws again: with dropout, a score's gradient is still
 // w (d - g . o) (see gradientParts() in attention-grad.js), without a sum over the positions.
 
-import { formatShape } from "../../../core/graph/shape.js";
 import { requireSeed } from "../../../core/random.js";
 import { defineOp } from "../../registry.js";
+import { requireStep, requireStepDType } from "../random.js";
 import { allowedOf, attentionDType, attentionSizes, attentionWeights, cutGradients, droppedPairs, fusesWell, keptPairs, mixedValues, takesSequences } from "./attention.js";
 import { gradDType, gradientParts, gradShape } from "./attention-grad.js";
 
@@ -24,20 +24,11 @@ const ARGS = ["causal", "rate", "seed", "stream"];
 
 // Checks the step (a scalar), the rate (from 0 up to, but not including, 1) and the seed of `op`.
 function checkDropout(op, step, { rate, seed }) {
-    if (step.length !== 0) {
-        throw new RangeError(`${op} takes the step as a scalar, but got shape ${formatShape(step)}.`);
-    }
+    requireStep(op, step);
     if (!(rate >= 0 && rate < 1)) {
         throw new RangeError(`${op}: the rate must be from 0 up to, but not including, 1, but it is ${rate}.`);
     }
     requireSeed(seed, `The seed of ${op}`);
-}
-
-// Checks that `op` takes the step as uint32, as randomUniform does.
-function checkStep(op, step) {
-    if (step !== "uint32") {
-        throw new TypeError(`${op} takes the step as uint32, not ${step}.`);
-    }
 }
 
 defineOp({
@@ -51,7 +42,7 @@ defineOp({
         return [batch, steps, heads, valueDim];
     },
     "dtype": ([query, key, value, mask, step]) => {
-        checkStep("attentionDropout", step);
+        requireStepDType("attentionDropout", step);
         return attentionDType("attentionDropout", query, key, value, mask);
     },
     "kernelInputs": ([query, key, value, mask], output, shapes) => takesSequences([query, key, value], mask, output, shapes),
@@ -77,7 +68,7 @@ defineOp({
         return gradShape("attentionDropoutGrad", [query, key, value, mask, output, gradient]);
     },
     "dtype": ([query, key, value, mask, step, output, gradient]) => {
-        checkStep("attentionDropoutGrad", step);
+        requireStepDType("attentionDropoutGrad", step);
         return gradDType("attentionDropoutGrad", [query, key, value, mask, output, gradient]);
     },
     "kernelInputs": ([query, key, value, mask, , output, gradient], result, shapes) => takesSequences([query, key, value, output, gradient], mask, result, shapes),

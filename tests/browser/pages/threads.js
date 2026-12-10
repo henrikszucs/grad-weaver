@@ -38,7 +38,7 @@ async function train(gw, backend, threads) {
 // From the sources: a page's main thread waits for its threads asynchronously, and while a step
 // computes, other work of the page runs; the step's results are the interpreter's.
 async function checkFreeThread() {
-    const { waitsAsynchronously } = await import("/src/backend/js/threads/start.js");
+    const { waitsAsynchronously } = await import("/src/backend/cpu/threads/start.js");
     if (!waitsAsynchronously()) {
         throw new Error("A page's main thread does not wait for its threads asynchronously.");
     }

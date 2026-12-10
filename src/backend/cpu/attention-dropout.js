@@ -1,4 +1,4 @@
-// The dropout of the CPU kernels of attentionDropout and attentionDropoutGrad (attention-heads.js,
+// The dropout of the CPU kernels of attentionDropout and attentionDropoutGrad (js/kernels/attention-heads.js,
 // and "wasm"'s), as their decompositions draw it (ops/definitions/composite/attention-dropout.js):
 // the weight of step i and position j of head h of sample b is dropped where number
 // ((b * heads + h) * steps + i) * positions + j of a draw of randomUniform of the step, the seed
@@ -10,7 +10,7 @@
 // gradient a pair that is allowed (whose score's gradient depends on the draw). A weight of 0 is
 // +0 kept or dropped. With a causal mask, that halves the numbers drawn.
 
-import { hashString, philoxInto } from "../../../core/random.js";
+import { hashString, philoxInto } from "../../core/random.js";
 
 export class Dropout {
     /**

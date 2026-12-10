@@ -5,18 +5,18 @@
 import { getDType } from "../../../core/dtype/index.js";
 import { broadcastsTo, formatShape, normalizeAxes, sameShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
-import { reducedShape } from "../reduce.js";
-import { keepReduced, real, reducedCount, unbroadcast } from "../rules.js";
+import { REDUCTION_ATTRS, reducedShape } from "../reduce.js";
+import { keepReduced, realOf, reducedCount, unbroadcast } from "../rules.js";
 
 // The mean of the squared distances from the mean, over some axes: calculated in two passes,
 // which stays accurate where the mean of the squares minus the square of the mean would cancel.
 defineOp({
     "name": "variance",
     "inputs": ["x"],
-    "attrs": { "axes": { "type": "ints", "default": null }, "keepDims": { "type": "bool", "default": false } },
+    "attrs": REDUCTION_ATTRS,
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
-    "dtype": ([x]) => real(x),
+    "dtype": realOf,
     "decompose": (ops, [x], { axes, keepDims }) => {
         const deviations = ops.sub(x, ops.reduceMean(x, axes, true));
         return ops.reduceMean(ops.mul(deviations, deviations), axes, keepDims);

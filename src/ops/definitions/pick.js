@@ -7,11 +7,10 @@
 // An index that names no slice (negative, or not below the axis's size) picks zeros and adds
 // nothing, as with gather: a GPU cannot report it.
 
-import { getDType } from "../../core/dtype/index.js";
-import { hasBatch, isBatch } from "../../core/graph/batch.js";
+import { hasBatch } from "../../core/graph/batch.js";
 import { formatShape, normalizeAxis } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic } from "./rules.js";
+import { arithmetic, ownAxis, requireIndices } from "./rules.js";
 
 // The list of indices, 1-D of a known length; returns its length.
 function requireIndexList(shape, op) {
@@ -19,21 +18,6 @@ function requireIndexList(shape, op) {
         throw new RangeError(`${op} needs a 1-D list of indices of a known length, but got ${formatShape(shape)}.`);
     }
     return shape[0];
-}
-
-function requireIndexDType(dtype, op) {
-    if (getDType(dtype).kind !== "int") {
-        throw new TypeError(`${op} needs integer indices, not ${dtype}.`);
-    }
-}
-
-// The axis, normalized, which must not be the batch dimension.
-function requireAxis(shape, axis, op) {
-    const along = normalizeAxis(axis, shape.length);
-    if (isBatch(shape[along])) {
-        throw new RangeError(`${op} cannot pick along the batch dimension (axis ${axis} of ${formatShape(shape)}).`);
-    }
-    return along;
 }
 
 /**
@@ -46,13 +30,13 @@ defineOp({
     "attrs": { "axis": { "type": "int" } },
     "args": ["axis"],
     "shape": ([x, indices], { axis }) => {
-        const along = requireAxis(x, axis, "indexSelect");
+        const along = ownAxis(x, axis, "indexSelect", "pick along");
         const result = [...x];
         result[along] = requireIndexList(indices, "indexSelect");
         return result;
     },
     "dtype": ([x, indices]) => {
-        requireIndexDType(indices, "indexSelect");
+        requireIndices(indices, "indexSelect");
         return x;
     },
     // Each slice gets the sum of the gradients of the places it was picked for.
@@ -70,7 +54,7 @@ defineOp({
     "attrs": { "axis": { "type": "int" }, "size": { "type": "int" } },
     "args": ["axis", "size"],
     "shape": ([values, indices], { axis, size }) => {
-        const along = requireAxis(values, axis, "indexAdd");
+        const along = ownAxis(values, axis, "indexAdd", "pick along");
         const count = requireIndexList(indices, "indexAdd");
         if (values[along] !== count) {
             throw new RangeError(`indexAdd needs a slice of values per index: ${count} along axis ${axis}, but ${formatShape(values)} has ${values[along]}.`);
@@ -83,7 +67,7 @@ defineOp({
         return result;
     },
     "dtype": ([values, indices]) => {
-        requireIndexDType(indices, "indexAdd");
+        requireIndices(indices, "indexAdd");
         return arithmetic(values, values);
     },
     "grad": (ops, [values, indices], outputs, [g], { axis }) => [ops.indexSelect(g, indices, axis), null]

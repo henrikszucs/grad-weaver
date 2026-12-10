@@ -4,18 +4,14 @@
 // builds with one function (resample-taps.js), and the transpose, the gradient, is the same op
 // with the table inverted, so that gradients of any order stay within it.
 
-import { isBatch } from "../../core/graph/batch.js";
 import { formatShape, normalizeAxis } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { methodOf } from "./resample-taps.js";
-import { arithmetic, real } from "./rules.js";
+import { arithmetic, ownAxis, real } from "./rules.js";
 
 // The axis, normalized: not the batch dimension, and of at least one position.
 function requireAxis(shape, axis) {
-    const along = normalizeAxis(axis, shape.length);
-    if (isBatch(shape[along])) {
-        throw new RangeError(`resample cannot scale the batch dimension (axis ${axis} of ${formatShape(shape)}).`);
-    }
+    const along = ownAxis(shape, axis, "resample", "scale");
     if (shape[along] < 1) {
         throw new RangeError(`resample needs at least one position to scale, but axis ${axis} of ${formatShape(shape)} has none.`);
     }

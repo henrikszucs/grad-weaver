@@ -2,9 +2,9 @@
 // each module it instantiates with its pool's workers once, with its memory, under a key
 // (device.js instanceKey()); a job names the key, and every thread finds its own instance of the
 // module over the same shared memory: the calling thread the device's, a worker one it makes the
-// first time a job needs it (from SHARED in backend/js/threads/jobs.js).
+// first time a job needs it (from SHARED in backend/cpu/threads/jobs.js).
 
-import { SHARED } from "../js/threads/jobs.js";
+import { SHARED } from "../cpu/threads/jobs.js";
 import { IMPORTS } from "./elementwise-text.js";
 
 // key -> { exports, memory } of this thread's instance

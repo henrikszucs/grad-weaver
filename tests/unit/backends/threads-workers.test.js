@@ -1,4 +1,4 @@
-// The worker threads of a CPU device's pool (src/backend/js/threads/), where they start and how
+// The worker threads of a CPU device's pool (src/backend/cpu/threads/), where they start and how
 // they end: the `workerUrl` option; an application bundled with the library into one file, whose
 // workers run the application again (they start no pools of their own, and with `workerUrl` they
 // do not run it at all); and a worker that ends by itself, which fails its pool rather than leave
@@ -14,10 +14,10 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { rollup } from "rollup";
 import { listKernels } from "../../../src/backend/kernels.js";
-import { defineJob } from "../../../src/backend/js/threads/jobs.js";
-import { ThreadPool } from "../../../src/backend/js/threads/pool.js";
-import { spawn } from "../../../src/backend/js/threads/start.js";
-import { CONTROL_SLOTS, FAILED, failureOf, FINISHED, INSIDE, JOB, MESSAGE_BYTES } from "../../../src/backend/js/threads/worker.js";
+import { defineJob } from "../../../src/backend/cpu/threads/jobs.js";
+import { ThreadPool } from "../../../src/backend/cpu/threads/pool.js";
+import { spawn } from "../../../src/backend/cpu/threads/start.js";
+import { CONTROL_SLOTS, FAILED, failureOf, FINISHED, INSIDE, JOB, MESSAGE_BYTES } from "../../../src/backend/cpu/threads/worker.js";
 import { CPU } from "../../helpers/helpers.js";
 
 const execFile = promisify(execFileCallback);

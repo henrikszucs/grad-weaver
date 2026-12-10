@@ -5,7 +5,7 @@
 // host's. Like the cases, it imports only from src/ and uses nothing of Node.
 
 import webgpu from "../../../src/backend/webgpu/index.js";
-import { layoutOf } from "../../../src/backend/webgpu/dtypes/index.js";
+import { layoutOf } from "../../../src/backend/webgpu/dtypes.js";
 import { getDType } from "../../../src/core/dtype/index.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { createBuilder } from "../../../src/core/graph/builder.js";

@@ -6,14 +6,12 @@
 // them, hence the import of their definitions.
 
 import "../../../ops/definitions/index.js";
+import { groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
 import { argMaxShader, attentionGradPasses, attentionPasses, blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatShader, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, resampleShader, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
-
-// The backends whose kernels these are.
-export const WEBGL_BACKENDS = Object.keys(VERSIONS);
 
 // Where a kernel's texels hold four values (the packed kernels': not bytes, which hold one), and
 // where its draws write four textures at once too (the blocked kernels').
@@ -48,8 +46,8 @@ const SHADERS = {
     "resample": resampleShader
 };
 
-// Composite ops with kernels of their own (drawn in passes, shaders/groups.js and normalize.js),
-// for float32: other dtypes are lowered to their decompositions.
+// Composite ops with kernels of their own (drawn in passes, shaders/softmax.js, normalize.js and
+// max-grad.js), for float32: other dtypes are lowered to their decompositions.
 const COMPOSITE = {
     "softmax": ["rows", softmaxPasses],
     "logSoftmax": ["rows", softmaxPasses],
@@ -73,10 +71,8 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
         registerKernel({
             "name": `${backend}.${op}.generated`,
             ...shaderKernel(backend, op, (node, target) => {
-                // The node as a program of one instruction, so that the emitter can read it.
-                const values = [...node.inputs, node.output];
-                const group = { "members": [{ op, "inputs": node.inputs.map((_, index) => index), "output": node.inputs.length, "attrs": node.attrs }], "inputs": node.inputs.map((_, index) => index), "outputs": [node.inputs.length] };
-                return elementwiseShaders(group, values, values.map((value) => value.shape), target).shaders[0].source;
+                const { group, values, shapes } = groupOfOne(op, node);
+                return elementwiseShaders(group, values, shapes, target).shaders[0].source;
             })
         });
     }
@@ -92,7 +88,7 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
         "name": `${backend}.conv2dKernelGradient.split`,
         ...passesKernel(backend, "conv2dKernelGradient", conv2dKernelGradientSplitPasses, { "dtypes": ["float32"], "cost": (node) => (splitPays(node) ? 0.5 : 2) })
     });
-    // The convolutions with four values per texel (shaders/packed.js), where their sums run over
+    // The convolutions with four values per texel (shaders/conv-packed.js), where their sums run over
     // enough channels: chosen over the direct kernels by cost.
     const packedCost = (node, device) => (packedPays(node, device) ? 0.5 : 2);
     for (const [op, build] of [["conv2d", conv2dPackedPasses], ["conv2dBias", conv2dPackedPasses], ["conv2dTranspose", conv2dTransposePackedPasses]]) {

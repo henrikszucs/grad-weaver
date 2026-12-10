@@ -2,7 +2,8 @@
 // ratio (PSNR) of images and other signals, and the mean absolute error. Both calculate in
 // floats: in an integer dtype (an output of uint8 pixels) a difference would wrap.
 
-import { real } from "../ops/definitions/rules.js";
+import { inFloats } from "../losses/loss.js";
+import { requirePositive } from "../optimizers/numbers.js";
 import { Metric, valuesIn } from "./metric.js";
 
 /**
@@ -20,10 +21,7 @@ export class PSNR extends Metric {
      */
     constructor(options = {}) {
         super(options);
-        this.maxValue = options.maxValue ?? 1;
-        if (typeof this.maxValue !== "number" || !(this.maxValue > 0) || !Number.isFinite(this.maxValue)) {
-            throw new TypeError(`Metric "${this.name}": "maxValue" must be a positive number.`);
-        }
+        this.maxValue = requirePositive("maxValue", options.maxValue ?? 1, `Metric "${this.name}"`);
     }
 
     build() {
@@ -61,8 +59,7 @@ export class MeanAbsoluteError extends Metric {
 
     update(yTrue, yPred, ops) {
         // In the output's dtype if it is a float, so that a GPU sums the batch; float32 otherwise.
-        const inFloats = (value) => (value.dtype === real(value.dtype) ? value : ops.cast(value, real(value.dtype)));
-        const errors = ops.reduceSum(ops.abs(ops.sub(inFloats(yPred), inFloats(yTrue))));
+        const errors = ops.reduceSum(ops.abs(ops.sub(inFloats(yPred, ops), inFloats(yTrue, ops))));
         ops.assign(this.total, ops.add(ops.read(this.total), ops.cast(errors, "float64")));
         ops.assign(this.count, ops.add(ops.read(this.count), valuesIn(ops, yPred)));
     }

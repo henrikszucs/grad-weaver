@@ -1,5 +1,6 @@
-// Index helpers for the reference kernels, and the loops of the element-wise ones. Written for
-// clarity, not speed.
+// Index helpers for the reference kernels, the loops of the element-wise ones, and those of
+// picking slices by indices and adding them up into place (indexSelect and gather, indexAdd and
+// scatterAdd). Written for clarity, not speed.
 
 import { normalizeAxis, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { allocate } from "./registry.js";
@@ -105,4 +106,55 @@ export function binary(compute) {
         }
         return result;
     };
+}
+
+/**
+ * Fills `result` with the slices of x ([outer, length, inner] as `around` gives its sizes) that
+ * the indices name, in their order: slice j of each outer block is slice indices[j] of x's, or
+ * zeros. Returns `result`.
+ */
+export function pickSlices(x, indices, [outer, length, inner], result) {
+    const count = indices.data.length;
+    for (let o = 0; o < outer; o++) {
+        for (let j = 0; j < count; j++) {
+            const index = indices.data[j];
+            const to = (o * count + j) * inner;
+            if (index >= 0 && index < length) {
+                const from = (o * length + index) * inner;
+                for (let k = 0; k < inner; k++) {
+                    result[to + k] = x.data[from + k];
+                }
+            } else {
+                result.fill(0, to, to + inner);
+            }
+        }
+    }
+    return result;
+}
+
+/**
+ * The slices of `values` ([outer, count, inner] as `around` gives its sizes) added up into a
+ * result of `size` slices along the axis, each at the slice its index names: summed in double
+ * precision in the order of the indices, then rounded once when stored in `output`'s dtype.
+ */
+export function addSlices(values, indices, [outer, count, inner], size, output) {
+    const sums = new Float64Array(outer * size * inner);
+    const wrapped = wrapsAt32Bits(output.dtype);
+    for (let o = 0; o < outer; o++) {
+        for (let j = 0; j < count; j++) {
+            const index = indices.data[j];
+            if (!(index >= 0 && index < size)) {
+                continue;
+            }
+            const from = (o * count + j) * inner;
+            const to = (o * size + index) * inner;
+            for (let k = 0; k < inner; k++) {
+                const sum = sums[to + k] + values.data[from + k];
+                sums[to + k] = wrapped ? sum | 0 : sum;
+            }
+        }
+    }
+    const result = allocate(output);
+    result.set(sums);
+    return result;
 }

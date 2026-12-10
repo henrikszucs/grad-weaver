@@ -6,19 +6,18 @@
 // Dense or convolution layer, global pooling), or a reduction of the last axes (a row of x for
 // each group, one channel). Other forms and dtypes run on the "js" kernels.
 //
-// Each kernel is a job (backend/js/threads/jobs.js) whose units are an outer index's chunks of
+// Each kernel is a job (backend/cpu/threads/jobs.js) whose units are an outer index's chunks of
 // channels (as many as a block of the widest width holds), which the device's threads share: a
 // group's elements are combined by one thread, in order.
 
 import { normalizeAxes } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
-import { defineJob } from "../../js/threads/jobs.js";
-import { runJob } from "../../js/threads/run.js";
-import { compileModule } from "../assembler/index.js";
+import { defineJob } from "../../cpu/threads/jobs.js";
+import { runJob } from "../../cpu/threads/run.js";
 import { exportsOf } from "../threads.js";
 import { rangesOf } from "./block-text.js";
 import { reduceModuleText, widthsOf } from "./reduce-text.js";
-import { knownShapes, registerWasmKernel, sameDType, SIZES } from "./register.js";
+import { knownShapes, moduleKey, registerWasmKernel, sameDType, SIZES } from "./register.js";
 
 // The work of each element of x, in what a multiply-add of the products costs, for the choice
 // between one thread and several.
@@ -112,7 +111,7 @@ function create(node, device) {
     const x = node.inputs[0].shape;
     const { lanes, k1, k2, r1, r2, outer, count } = windowsOf(x, node.attrs.axes);
     const widths = widthsOf(op, dtype);
-    const key = device.instanceKey(compileModule(reduceModuleText({ op, dtype, "shared": device.shared })));
+    const key = moduleKey(device, reduceModuleText, { op, dtype });
     const job = {
         key, widths, lanes, outer, "chunks": Math.ceil(lanes / widths[0]),
         // x, out, y, g (filled in when it runs), then the sizes and strides.

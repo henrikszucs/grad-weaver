@@ -5,19 +5,13 @@
 
 import { normalizeAxis } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
-import { real } from "../rules.js";
+import { asReal, inDType, inputShape, realOf } from "../rules.js";
 
 const axisAttrs = { "axis": { "type": "int", "default": -1 } };
 
 function alongAxis([x], { axis }) {
     normalizeAxis(axis, x.length);
     return x;
-}
-
-// x in the dtype the op calculates in: its own if it is a float, float32 for integers and bools.
-function asReal(ops, x) {
-    const dtype = real(x.dtype);
-    return x.dtype === dtype ? x : ops.cast(x, dtype);
 }
 
 // The largest value along the axis, which softmax subtracts first: that changes nothing in the
@@ -34,7 +28,7 @@ defineOp({
     "attrs": axisAttrs,
     "args": ["axis"],
     "shape": alongAxis,
-    "dtype": ([x]) => real(x),
+    "dtype": realOf,
     "decompose": (ops, [x], { axis }) => {
         const exps = ops.exp(centred(ops, x, axis));
         return ops.div(exps, ops.reduceSum(exps, [axis], true));
@@ -50,7 +44,7 @@ defineOp({
     "attrs": axisAttrs,
     "args": ["axis"],
     "shape": alongAxis,
-    "dtype": ([x]) => real(x),
+    "dtype": realOf,
     "decompose": (ops, [x], { axis }) => {
         const shifted = centred(ops, x, axis);
         return ops.sub(shifted, ops.log(ops.reduceSum(ops.exp(shifted), [axis], true)));
@@ -65,8 +59,8 @@ defineOp({
     "name": "sigmoid",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": ([x]) => x,
-    "dtype": ([x]) => real(x),
+    "shape": inputShape,
+    "dtype": realOf,
     "decompose": (ops, [x]) => {
         const values = asReal(ops, x);
         const small = ops.exp(ops.neg(ops.abs(values)));
@@ -74,7 +68,7 @@ defineOp({
         const result = ops.select(ops.greater(values, 0), ops.div(1, sum), ops.div(small, sum));
         // Next to a packed float the 1s are float32 (see the op builder), and so is the result,
         // which is then rounded to the op's dtype once.
-        return result.dtype === values.dtype ? result : ops.cast(result, values.dtype);
+        return inDType(ops, result, values.dtype);
     },
     // y (1 - y)
     "grad": (ops, [x], [y], [g]) => [ops.mul(g, ops.mul(y, ops.sub(1, y)))]

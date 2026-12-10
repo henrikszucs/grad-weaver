@@ -1,7 +1,7 @@
 // SGD: gradient descent, with momentum and Nesterov's momentum as options, as Keras's. With
 // momentum, its velocity is kept in a variable of the graph, so that a checkpoint saves it.
 
-import { requireBoolean, requireNumber } from "./numbers.js";
+import { requireBoolean, requireShare } from "./numbers.js";
 import { Optimizer } from "./optimizer.js";
 
 /**
@@ -26,7 +26,7 @@ export class SGD extends Optimizer {
     constructor(options = {}) {
         super(options);
         const { momentum = 0, nesterov = false } = options;
-        this.momentum = requireNumber("momentum", momentum, (share) => share >= 0 && share <= 1, "from 0 to 1");
+        this.momentum = requireShare("momentum", momentum);
         this.nesterov = requireBoolean("nesterov", nesterov);
     }
 

@@ -7,17 +7,11 @@
 // several: a unit is such a block.
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
-import { sizeOf } from "../../../core/graph/shape.js";
-import { defineJob } from "../threads/jobs.js";
+import { defineJob } from "../../cpu/threads/jobs.js";
+import { convolutionWork, tapWindow } from "../../cpu/conv-work.js";
 
 // The output channels of a unit of a kernel gradient.
 const BLOCK = 16;
-
-// The positions [start, end) of a result axis of `count` whose input, position * stride +
-// offset, is inside [0, size).
-function inside(count, stride, offset, size) {
-    return [Math.max(0, Math.ceil(-offset / stride)), Math.min(count, Math.floor((size - 1 - offset) / stride) + 1)];
-}
 
 // The units of a kernel gradient: for each tap and channel of the group, its blocks of output
 // channels.
@@ -31,7 +25,7 @@ function kernelGradientGroups(x, gradient, output, attrs, start, end) {
     const [batch, height, width, inChannels] = x.shape;
     const [, outHeight, outWidth, outChannels] = gradient.shape;
     const [, kernelWidth, groupChannels] = output.shape;
-    const [top, left] = convolutionPadding(height, width, attrs.size, attrs);
+    const padding = convolutionPadding(height, width, attrs.size, attrs);
     const [down, across] = attrs.strides;
     const groupOutputs = outChannels / attrs.groups;
     const blocks = Math.ceil(outChannels / BLOCK);
@@ -46,14 +40,13 @@ function kernelGradientGroups(x, gradient, output, attrs, start, end) {
         const cl = rest % groupChannels, tap = (rest - cl) / groupChannels;
         const j = tap % kernelWidth, i = (tap - j) / kernelWidth;
         const first = block * BLOCK, count = Math.min(BLOCK, outChannels - first);
-        const [ohStart, ohEnd] = inside(outHeight, down, i * attrs.dilations[0] - top, height);
-        const [owStart, owEnd] = inside(outWidth, across, j * attrs.dilations[1] - left, width);
+        const { rowOffset, columnOffset, ohStart, ohEnd, owStart, owEnd } = tapWindow(i, j, x.shape, gradient.shape, padding, attrs);
         sums.fill(0);
         for (let b = 0; b < batch; b++) {
             for (let oh = ohStart; oh < ohEnd; oh++) {
-                const ih = oh * down + i * attrs.dilations[0] - top;
+                const ih = oh * down + rowOffset;
                 for (let ow = owStart; ow < owEnd; ow++) {
-                    const iw = ow * across + j * attrs.dilations[1] - left;
+                    const iw = ow * across + columnOffset;
                     const xi = ((b * height + ih) * width + iw) * inChannels + cl;
                     const gi = ((b * outHeight + oh) * outWidth + ow) * outChannels + first;
                     if (channelwise) {
@@ -77,6 +70,6 @@ function kernelGradientGroups(x, gradient, output, attrs, start, end) {
 
 defineJob("kernelGradientGroups", {
     "units": kernelGradientUnits,
-    "work": (job) => sizeOf(job.gradient.shape) * job.attrs.size[0] * job.attrs.size[1] * (job.x.shape[3] / job.attrs.groups),
+    "work": (job) => convolutionWork("conv2dKernelGradient", [job.x.shape, job.gradient.shape], job.output.shape, job.attrs),
     "run": (job, start, end) => kernelGradientGroups(job.x, job.gradient, job.output, job.attrs, start, end)
 });

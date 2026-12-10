@@ -1,11 +1,12 @@
 // The probe of GPU devices (src/backend/gpu/probe.js) on the host: its inputs, the verdict on
-// what a device reads back, the cache of devices already measured, and the error that refuses
-// a device. The probe on devices runs in cases/webgpu/probe.js and cases/webgl/probe.js.
+// what a device reads back, the cache of devices already measured, its run through a device that
+// stands in for one, and the error that refuses a device. The probe on devices runs in
+// cases/webgpu/probe.js and cases/webgl/probe.js.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
-import { CHECKS, COUNT, SEGMENT, alterProbes, probeDevice, probeInputs, shortfallsOf } from "../../../src/backend/gpu/probe.js";
+import { CHECKS, COUNT, SEGMENT, alterProbes, probeDevice, probeInputs, probeOrRefuse, shortfallsOf } from "../../../src/backend/gpu/probe.js";
 import { toHalf } from "../../cases/webgpu/checks.js";
 
 const OPS = { "mul": (a, b) => a * b, "add": (a, b) => a + b, "div": (a, b) => a / b, "sub": (a, b) => a - b, "index": (a, b, i) => a + i };
@@ -98,4 +99,55 @@ test("DeviceRefusedError names the resource, the backend, the device and what it
     assert.equal(error.device, "Apple GPU");
     assert.deepEqual(error.shortfalls, ["float32 addition: 1 + 2 gave 4, not 3"]);
     assert.match(error.message, /^Resource "gpu0" was refused: Apple GPU calculates below what the "webgl" backend needs:\n- float32 addition: 1 \+ 2 gave 4, not 3\nThe backend "auto" passes over such a device\.$/);
+});
+
+// A device that records what the probe asks of it, and reads back `results(a, b)` from what was
+// written; `compiled()` rejects where `fails`.
+function standIn(results, fails = false) {
+    const calls = [];
+    const written = [];
+    let made = 0;
+    const device = {
+        "name": "a stand-in",
+        "byteLength": (dtype, count) => 4 * count,
+        "allocate": () => made++,
+        "write": (buffer, values) => {
+            written[buffer] = values;
+        },
+        "compiled": async () => {
+            calls.push("compiled");
+            if (fails) {
+                throw new Error("the shader did not compile");
+            }
+        },
+        "read": async (buffer) => {
+            calls.push(`read ${buffer}`);
+            return results(written[0], written[1]);
+        },
+        "submit": async () => calls.push("submit"),
+        "free": (buffer) => calls.push(`free ${buffer}`),
+        "destroy": () => calls.push("destroy")
+    };
+    // The backend's part: compiles and queues one dispatch.
+    const compute = async (on, buffers) => {
+        await on.compiled();
+        calls.push(`dispatch ${buffers.join(" ")}`);
+    };
+    return { device, calls, compute };
+}
+
+test("probeOrRefuse() runs the shader through the device's buffers, frees them, and destroys a device it refuses or that fails", async () => {
+    const options = { "backend": "webgpu", "resource": "gpu0", "key": null, "specials": true };
+    const passes = standIn(() => exact(true));
+    await probeOrRefuse(passes.device, options, passes.compute);
+    assert.deepEqual(passes.calls, ["compiled", "dispatch 0 1 2", "read 2", "submit", "free 0", "free 1", "free 2"]);
+
+    const halved = standIn(() => exact(true).map(toHalf));
+    await assert.rejects(probeOrRefuse(halved.device, options, halved.compute), (error) => error instanceof gw.errors.DeviceRefusedError
+        && error.resource === "gpu0" && error.backend === "webgpu" && error.device === "a stand-in" && error.shortfalls.length === 5);
+    assert.deepEqual(halved.calls.slice(-1), ["destroy"]);
+
+    const failing = standIn(() => exact(true), true);
+    await assert.rejects(probeOrRefuse(failing.device, options, failing.compute), /the shader did not compile/);
+    assert.deepEqual(failing.calls, ["compiled", "free 0", "free 1", "free 2", "destroy"]);
 });

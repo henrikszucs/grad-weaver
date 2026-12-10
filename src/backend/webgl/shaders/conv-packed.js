@@ -10,6 +10,7 @@
 import { sizeOf } from "../../../core/graph/shape.js";
 import { Glsl, inputsOf } from "../glsl/index.js";
 import { convolutionGeometry } from "../../gpu/geometry.js";
+import { packPass } from "./packing.js";
 import { productSum } from "./products.js";
 
 // The channels a sum must run over for packing to pay: two texels or more.
@@ -19,45 +20,6 @@ const CHANNELS = 8;
 // conv2d, the result's gradient of conv2dTranspose), on a device whose texels can be packed.
 export function packedPays(node, device) {
     return device.target?.texels !== "bytes" && node.inputs[0].shape[3] >= CHANNELS;
-}
-
-// A vec4 of four values of a row of `n` from group `group` on, read by `read(column)`: zeros past
-// the row's end, which only its last group passes.
-export function lanes(glsl, n, group, read) {
-    return `vec4(${[0, 1, 2, 3].map((q) => {
-        const value = read(glsl.code`${group} * ${4} + ${q}`);
-        return n % 4 === 0 || q < n % 4 ? value : `(${group} < ${glsl.literal(Math.floor(n / 4))} ? ${value} : 0.0)`;
-    }).join(", ")})`;
-}
-
-/**
- * The first draw: the image's `rows` rows of `n` channels (input0, element `row * n + column`),
- * then the kernel's `kernelRows` rows of them, whose element `column` of row `row` is input1 at
- * `kernelAt(glsl, row, column)`; `groups` texels a row.
- */
-function packPass(glsl, node, { rows, kernelRows, n, kernelAt }) {
-    const groups = Math.ceil(n / 4);
-    const index = glsl.index;
-    const image = rows * groups;
-    const body = [
-        "vec4 result;",
-        `if (i < ${glsl.literal(image)}) {`,
-        `    ${index} g = ${glsl.mod("i", groups)};`,
-        `    ${index} row = ${glsl.div("i", groups)};`,
-        `    result = ${lanes(glsl, n, "g", (column) => glsl.code`input0_at(row * ${n} + ${column})`)};`,
-        "} else {",
-        `    ${index} u = i - ${glsl.literal(image)};`,
-        `    ${index} g = ${glsl.mod("u", groups)};`,
-        `    ${index} row = ${glsl.div("u", groups)};`,
-        `    result = ${lanes(glsl, n, "g", (column) => `input1_at(${kernelAt(glsl, "row", column)})`)};`,
-        "}"
-    ];
-    const inputs = inputsOf(node);
-    return {
-        "source": glsl.source({ "inputs": [inputs[0], inputs[1]], "count": image + kernelRows * groups, body, "results": [{ "value": "result", "packed": true }] }),
-        "inputs": [0, 1],
-        "output": "scratch"
-    };
 }
 
 // The second draw: `body` (the result element's indices and loops, around `sum(xBase, kBase)`,
@@ -70,7 +32,7 @@ function sumPass(glsl, node, { texels, lines }) {
     const inputs = [{ "count": texels, "packed": true }, ...(bias ? [inputsOf(node)[2]] : [])];
     return {
         "source": glsl.source({ inputs, "count": sizeOf(node.output.shape), body, "results": [sum.result] }),
-        "inputs": ["scratch", ...(bias ? [2] : [])],
+        "inputs": ["scratch0", ...(bias ? [2] : [])],
         "output": "result"
     };
 }
@@ -82,6 +44,27 @@ const dots = (glsl, groups, xBase, kBase, indent) => [
     `${indent}}`
 ];
 
+// The first draw of conv2d and conv2dBias (packPass()), which the blocked kernels share: the
+// image's rows of channels, then the kernel's by output channel, { pass, texels }.
+export function conv2dPack(node, target) {
+    const [x, kernel] = node.inputs;
+    const [batch, height, width, channels] = x.shape;
+    const [kernelHeight, kernelWidth, , outChannels] = kernel.shape;
+    // Row (ki * kernelWidth + kj) * outChannels + o of the kernel's, column c.
+    const kernelAt = (glsl, row, column) => glsl.code`(${glsl.div(row, outChannels)} * ${channels} + ${column}) * ${outChannels} + ${glsl.mod(row, outChannels)}`;
+    return packPass(node, target, [[0, batch * height * width, channels], [1, kernelHeight * kernelWidth * outChannels, channels, kernelAt]]);
+}
+
+// The first draw of conv2dTranspose (packPass()), which the blocked kernel shares: the image's
+// rows of channels (the convolution's output channels), then the kernel's rows, already in that
+// order, { pass, texels }.
+export function conv2dTransposePack(node, target) {
+    const [x, kernel] = node.inputs;
+    const [batch, inHeight, inWidth, outChannels] = x.shape;
+    const [kernelHeight, kernelWidth, channels] = kernel.shape;
+    return packPass(node, target, [[0, batch * inHeight * inWidth, outChannels], [1, kernelHeight * kernelWidth * channels, outChannels]]);
+}
+
 // conv2d and conv2dBias: sums over the image's channels, the kernel's packed by output channel.
 export function conv2dPackedPasses(node, target) {
     const [x, kernel] = node.inputs;
@@ -91,13 +74,7 @@ export function conv2dPackedPasses(node, target) {
     const groups = Math.ceil(channels / 4);
     const image = batch * height * width * groups;
     const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
-    const pack = packPass(new Glsl(target), node, {
-        "rows": batch * height * width,
-        "kernelRows": kernelHeight * kernelWidth * outChannels,
-        "n": channels,
-        // Row (ki * kernelWidth + kj) * outChannels + o of the kernel's, column c.
-        "kernelAt": (glsl, row, column) => glsl.code`(${glsl.div(row, outChannels)} * ${channels} + ${column}) * ${outChannels} + ${glsl.mod(row, outChannels)}`
-    });
+    const pack = conv2dPack(node, target);
     const glsl = new Glsl(target);
     const index = glsl.index;
     const lines = [
@@ -121,8 +98,8 @@ export function conv2dPackedPasses(node, target) {
         "    }",
         "}"
     ];
-    const texels = image + kernelHeight * kernelWidth * outChannels * groups;
-    return { "passes": [pack, sumPass(glsl, node, { texels, lines })], "scratch": texels, "packed": true };
+    const { texels } = pack;
+    return { "passes": [pack.pass, sumPass(glsl, node, { texels, lines })], "scratch": [{ "count": texels, "packed": true }] };
 }
 
 // conv2dTranspose: sums over the result's channels (the convolution's output channels), the
@@ -135,12 +112,7 @@ export function conv2dTransposePackedPasses(node, target) {
     const groups = Math.ceil(outChannels / 4);
     const image = batch * inHeight * inWidth * groups;
     const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
-    const pack = packPass(new Glsl(target), node, {
-        "rows": batch * inHeight * inWidth,
-        "kernelRows": kernelHeight * kernelWidth * channels,
-        "n": outChannels,
-        "kernelAt": (glsl, row, column) => glsl.code`${row} * ${outChannels} + ${column}`
-    });
+    const pack = conv2dTransposePack(node, target);
     const glsl = new Glsl(target);
     const index = glsl.index;
     const lines = [
@@ -166,6 +138,6 @@ export function conv2dTransposePackedPasses(node, target) {
         "    }",
         "}"
     ];
-    const texels = image + kernelHeight * kernelWidth * channels * groups;
-    return { "passes": [pack, sumPass(glsl, node, { texels, lines })], "scratch": texels, "packed": true };
+    const { texels } = pack;
+    return { "passes": [pack.pass, sumPass(glsl, node, { texels, lines })], "scratch": [{ "count": texels, "packed": true }] };
 }

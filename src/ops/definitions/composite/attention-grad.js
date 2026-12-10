@@ -8,6 +8,7 @@
 
 import { formatShape, sameShape, sizeOf } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
+import { inDType } from "../rules.js";
 import { allowedOf, attentionDType, attentionSizes, attentionWeights, droppedPairs, gradientSizes, keptPairs, takesSequences } from "./attention.js";
 
 /** The shape of the result of `op` (attentionGrad, attentionDropoutGrad) from those of its sequences and mask. */
@@ -54,7 +55,7 @@ export function gradientParts(ops, [query, key, value, mask, output, gradient], 
     ].map((each) => {
         // The size is written out rather than left to a -1, which a batch of 0 leaves open.
         const flat = ops.reshape(perHead(each), [each.shape[0], sizeOf(each.shape.slice(1))]);
-        return flat.dtype === query.dtype ? flat : ops.cast(flat, query.dtype);
+        return inDType(ops, flat, query.dtype);
     });
     return ops.concat(gradients, 1);
 }

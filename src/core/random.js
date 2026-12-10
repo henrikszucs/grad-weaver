@@ -57,9 +57,10 @@ export function philox([c0, c1, c2, c3], [k0, k1]) {
  */
 export const uniformOf = (words, i) => (words[3 - (i % 4)] >>> 8) * 2 ** -24;
 
-// A 32-bit hash of a string (FNV-1a). Gives each named use of a seed its own stream.
-export function hashString(text) {
-    let hash = 0x811c9dc5;
+// A 32-bit hash of a string (FNV-1a), from FNV's offset basis or another `start`. Gives each
+// named use of a seed its own stream, and graphs their fingerprints (graph/serialize.js).
+export function hashString(text, start = 0x811c9dc5) {
+    let hash = start;
     for (let i = 0; i < text.length; i++) {
         hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
     }

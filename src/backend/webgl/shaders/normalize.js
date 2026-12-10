@@ -40,8 +40,7 @@ export function variancePasses(node, target) {
             "body": [`${glsl.index} base = ${groups.base("i")};`, ...statistics(glsl, groups)],
             "value": "variance",
             "output": "result"
-        })],
-        "scratch": 0
+        })]
     };
 }
 
@@ -64,7 +63,7 @@ export function normalizePasses(node, target) {
             first.code`float result = ${first.mod("i", 2)} == ${0} ? mean : variance;`
         ],
         "value": "result",
-        "output": "scratch"
+        "output": "scratch0"
     });
     const glsl = new Glsl(target);
     const layout = groupLayout(glsl, x.shape, node.attrs.axes);
@@ -79,7 +78,7 @@ export function normalizePasses(node, target) {
         "value": `(input0_at(i) - mean) / sqrt(variance + ${exactFloat(node.attrs.epsilon, glsl.version)}) * input1_at(${broadcastAt(glsl, "i", scale, x)}) + input2_at(${broadcastAt(glsl, "i", shift, x)})`,
         "output": "result"
     });
-    return { "passes": [stats, elements], "scratch": 2 * groups.groups };
+    return { "passes": [stats, elements], "scratch": [{ "count": 2 * groups.groups }] };
 }
 
 /**
@@ -114,7 +113,7 @@ export function normalizeGradPasses(node, target) {
             "}"
         ],
         "value": "sum",
-        "output": "scratch"
+        "output": "scratch0"
     });
     const glsl = new Glsl(target);
     const layout = groupLayout(glsl, x.shape, node.attrs.axes);
@@ -125,5 +124,5 @@ export function normalizeGradPasses(node, target) {
         "value": `reciprocal * (h - input5_at(${glsl.code`g * ${2}`}) / ${groups.size}.0 - normalized * input5_at(${glsl.code`g * ${2} + ${1}`}) / ${groups.size}.0)`,
         "output": "result"
     });
-    return { "passes": [sums, elements], "scratch": 2 * groups.groups };
+    return { "passes": [sums, elements], "scratch": [{ "count": 2 * groups.groups }] };
 }

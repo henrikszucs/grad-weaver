@@ -1,7 +1,7 @@
 // Adagrad, as Keras's: steps divided by the root of the sum of all squared gradients so far, which
 // is kept in a variable of the graph, so that a checkpoint saves it.
 
-import { requireNumber } from "./numbers.js";
+import { requireNumber, requirePositive } from "./numbers.js";
 import { Optimizer } from "./optimizer.js";
 
 /**
@@ -24,7 +24,7 @@ export class Adagrad extends Optimizer {
         super(options);
         const { initialAccumulatorValue = 0.1, epsilon = 1e-7 } = options;
         this.initialAccumulatorValue = requireNumber("initialAccumulatorValue", initialAccumulatorValue, (start) => start >= 0, "a non-negative number");
-        this.epsilon = requireNumber("epsilon", epsilon, (positive) => positive > 0, "a positive number");
+        this.epsilon = requirePositive("epsilon", epsilon);
     }
 
     settings() {

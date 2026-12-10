@@ -2,11 +2,12 @@
 // core/compiler/fusion.js) into one compute shader. EXPRESSION holds the WGSL of each op: a new
 // element-wise op needs an entry there to run on the GPU.
 
-import { getDType, integerRange, promote } from "../../../core/dtype/index.js";
+import { integerRange } from "../../../core/dtype/index.js";
 import { sameShape, sizeOf } from "../../../core/graph/shape.js";
-import { layoutOf, supports } from "../dtypes/index.js";
-import { broadcastSteps, gridFor, offsetExpression } from "./indexing.js";
-import { Shader, WORKGROUP, ZERO } from "./shader.js";
+import { canEmitWith, quotientDType, ROUNDED } from "../../gpu/elementwise.js";
+import { layoutOf, supports } from "../dtypes.js";
+import { broadcastSteps, offsetExpression, perElement } from "./indexing.js";
+import { Shader, ZERO } from "./shader.js";
 
 // a > b for operands of any dtypes, exact where the host's comparison is.
 function compare(shader, a, b) {
@@ -104,14 +105,12 @@ const EXPRESSION = {
     // A composite op: calculated in f32 and rounded once, which is within the precision promised
     // on a GPU of its decomposition, which rounds each step.
     "sigmoid": ([a], dtype, shader) => shader.sigmoid(operand(shader, a, dtype)),
-    // The quotient in f32, rounded as the host's kernel calculates it: in the array of the dtype
-    // the operands promote to (float16 for two float16 operands, float32 for packed floats).
-    // WGSL divides to within 2.5 units in the last place, so a quotient that close to a halfway
-    // point can give the next code; with a power of two as the scale, the codes are the host's.
+    // The quotient in f32, rounded as the host's kernel calculates it (quotientDType()). WGSL
+    // divides to within 2.5 units in the last place, so a quotient that close to a halfway point
+    // can give the next code; with a power of two as the scale, the codes are the host's.
     "quantize": ([x, scale], dtype, shader) => {
         const { smallest, largest } = integerRange(dtype);
-        const calculated = getDType(promote(x.dtype, scale.dtype)).array === Float16Array ? "float16" : "float32";
-        const quotient = shader.round(`(${shader.widen(x.name, x.dtype, "f32")} / ${shader.widen(scale.name, scale.dtype, "f32")})`, calculated);
+        const quotient = shader.round(`(${shader.widen(x.name, x.dtype, "f32")} / ${shader.widen(scale.name, scale.dtype, "f32")})`, quotientDType(x.dtype, scale.dtype));
         const type = shader.computeOf(dtype);
         const code = `${type}(${shader.quantize(quotient, smallest, largest)})`;
         // Where f32 cannot hold the largest code (int32, uint32), the bound is the next power of
@@ -122,31 +121,18 @@ const EXPRESSION = {
     }
 };
 
-// Composite ops whose expression holds only where every operand has the result's dtype.
-const SAME_DTYPE = new Set(["sigmoid"]);
-
-// Ops whose expression is already a value of the result's dtype.
-const ROUNDED = new Set(["greater", "equal", "logicalAnd", "logicalOr", "logicalNot", "isNaN", "isFinite", "cast"]);
-
 function operand(shader, { name, dtype }, resultDType) {
     return shader.widen(name, dtype, shader.computeOf(resultDType));
 }
 
-// True if the emitter has code for an instruction: a known op, on dtypes the device holds,
-// whose result the GPU can calculate exactly (see supports() in dtypes/index.js).
 /** The element-wise ops the emitter has code for: each also gets a kernel of its own (kernels/). */
 export function elementwiseOps() {
     return Object.keys(EXPRESSION);
 }
 
-export function canEmit(instruction, program) {
-    const { values } = program;
-    const dtype = values[instruction.output].dtype;
-    return Object.hasOwn(EXPRESSION, instruction.op)
-        && supports(instruction.op, dtype) !== null
-        && instruction.inputs.every((input) => layoutOf(values[input].dtype) !== null)
-        && (!SAME_DTYPE.has(instruction.op) || (getDType(dtype).kind === "float" && instruction.inputs.every((input) => values[input].dtype === dtype)));
-}
+// True if the emitter has code for an instruction: a known op, on dtypes the device holds,
+// whose result the GPU can calculate exactly (see supports() in dtypes.js).
+export const canEmit = canEmitWith(EXPRESSION, supports, layoutOf);
 
 /**
  * The compute shader of a fused group for concrete shapes.
@@ -160,7 +146,7 @@ export function elementwiseShader(group, values, shapes, target) {
     const shader = new Shader(target);
     const resultShape = shapes[group.members[0].output];
     const count = sizeOf(resultShape);
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(count, shader.maxWorkgroups);
     // An input that is also an output's buffer (an assignment in place, group.aliases) has no
     // binding of its own: it is read from the output's, before anything is written.
     const aliases = group.aliases ?? new Map();
@@ -168,12 +154,7 @@ export function elementwiseShader(group, values, shapes, target) {
     const lines = shader.buffers(bound.map((input) => values[input].dtype), group.outputs.map((output) => values[output].dtype));
     lines.push(
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let i = id.x + id.y * ${grid.stride}u;`,
-        `    if (i >= ${count}u) {`,
-        "        return;",
-        "    }"
+        ...main.lines
     );
     // Value index -> the operand that holds its element i.
     const operands = new Map();
@@ -198,5 +179,5 @@ export function elementwiseShader(group, values, shapes, target) {
     });
     group.outputs.forEach((output, position) => lines.push(`    output${position}[i] = ${shader.store(operands.get(output).name, values[output].dtype)};`));
     lines.push("}");
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }

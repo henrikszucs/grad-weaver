@@ -3,7 +3,8 @@
 // absolute numbers. costOf() turns a goal into how much worse a measurement is than the baseline,
 // and the budget that may not be exceeded.
 
-import { requireDataset, requireObject } from "../model/checks.js";
+import { requireOptions } from "../core/options.js";
+import { requireDataset } from "../model/checks.js";
 import { weightDTypeOf } from "./plan.js";
 
 const DEFAULT_DTYPES = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2"];
@@ -25,11 +26,7 @@ function amount(goal, key) {
  * without one).
  */
 export function checkGoal(goal, metricCount) {
-    requireObject(goal, "gw.precision.suggest(): \"goal\"");
-    const extra = Object.keys(goal).filter((key) => ![...ACCURACY, "metric", "maxBytes"].includes(key));
-    if (extra.length > 0) {
-        throw new TypeError(`gw.precision.suggest(): a goal has "maxLossRise", "maxMetricDrop", "maxMetricRise", "metric" and "maxBytes", not ${extra.map((key) => `"${key}"`).join(", ")}.`);
-    }
+    requireOptions(goal, [...ACCURACY, "metric", "maxBytes"], "gw.precision.suggest(): \"goal\"");
     const keys = ACCURACY.filter((key) => goal[key] !== undefined);
     if (keys.length > 1) {
         throw new TypeError(`gw.precision.suggest(): a goal has one of "maxLossRise", "maxMetricDrop" and "maxMetricRise", not ${keys.map((key) => `"${key}"`).join(" and ")}.`);
@@ -57,12 +54,7 @@ export function checkGoal(goal, metricCount) {
  * { data, goal, dtypes, resource }.
  */
 export function checkSuggestOptions(options) {
-    requireObject(options, "The options of gw.precision.suggest()");
-    const extra = Object.keys(options).filter((key) => !["data", "goal", "dtypes", "resource"].includes(key));
-    if (extra.length > 0) {
-        throw new TypeError(`gw.precision.suggest() takes the options "data", "goal", "dtypes" and "resource", not ${extra.map((key) => `"${key}"`).join(", ")}.`);
-    }
-    const { data, goal, dtypes = DEFAULT_DTYPES, resource } = options;
+    const { data, goal, dtypes = DEFAULT_DTYPES, resource } = requireOptions(options, ["data", "goal", "dtypes", "resource"], "The options of gw.precision.suggest()");
     requireDataset(data, "gw.precision.suggest(): \"data\"");
     if (!Array.isArray(dtypes) || dtypes.length === 0) {
         throw new TypeError("gw.precision.suggest(): \"dtypes\" must be a non-empty array of dtypes: floats, \"int8\" and \"int4\".");

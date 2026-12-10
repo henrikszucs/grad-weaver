@@ -13,25 +13,12 @@
 
 import { formatShape } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { checkGroups, checkInput, checkKernel, checkSettings, checkSize, resultOf, spatialAxes } from "./conv-shapes.js";
+import { checkGroups, checkInput, checkKernel, checkSettings, checkSize, convolutionAttrs, resultOf, SETTINGS, settingsOf, spatialAxes } from "./conv-shapes.js";
 import { arithmetic } from "./rules.js";
 
-// The attributes of the three ops, and of conv2dBias (composite/layer-ops.js).
-export const CONVOLUTION_ATTRS = {
-    // The step between two positions of the kernel: [down, across].
-    "strides": { "type": "ints", "default": [1, 1] },
-    // "valid": the kernel stays inside the image, which shrinks. "same": the image is padded
-    // with zeros so that, with strides of 1, the result has its size.
-    "padding": { "type": "string", "default": "valid" },
-    // The zeros around the image, [top, bottom, left, right], in place of what `padding` gives;
-    // null: `padding` decides.
-    "pads": { "type": "ints", "default": null },
-    // The step between two taps of the kernel, [down, across]: 1 for neighbouring pixels.
-    "dilations": { "type": "ints", "default": [1, 1] },
-    // The runs the channels are split into, each convolved on its own.
-    "groups": { "type": "int", "default": 1 }
-};
-const SETTINGS = ["strides", "padding", "dilations", "groups", "pads"];
+// The attributes of the three ops, and of conv2dBias (composite/layer-ops.js): see
+// convolutionAttrs().
+export const CONVOLUTION_ATTRS = convolutionAttrs(2);
 
 // The padding before the first row and column of an image [height, width] that a kernel of
 // [kernelHeight, kernelWidth] convolves with these attributes: where the kernel starts for the
@@ -40,9 +27,6 @@ export function convolutionPadding(height, width, kernelSize, attrs) {
     const [down, across] = spatialAxes([height, width], kernelSize, attrs);
     return [down.before, across.before];
 }
-
-// The attributes of a node, as the arguments its gradients take after their inputs.
-const settingsOf = (attrs) => SETTINGS.map((name) => attrs[name]);
 
 // The result of convolving [batch, height, width] with this kernel: [batch, outHeight, outWidth].
 defineOp({

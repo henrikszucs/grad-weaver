@@ -4,9 +4,11 @@
 // integers or bools (and its targets) is cast to float32 first, since a difference would wrap in
 // an integer dtype.
 
+import { inDType } from "../activations/shared.js";
 import { nextName, requireName, typeNameOf } from "../core/naming.js";
 import { requireClassOptions } from "../core/options.js";
 import { real } from "../ops/definitions/rules.js";
+import { requireNumber } from "../optimizers/numbers.js";
 
 // Keras's epsilon, which keeps a division or a logarithm away from 0.
 export const EPSILON = 1e-7;
@@ -36,10 +38,7 @@ export class Loss {
 }
 
 // A value in the dtype a loss calculates in: its own if it is a float, float32 otherwise.
-export function inFloats(value, ops) {
-    const dtype = real(value.dtype);
-    return value.dtype === dtype ? value : ops.cast(value, dtype);
-}
+export const inFloats = (value, ops) => inDType(ops, value, real(value.dtype));
 
 // The mean over every axis but the batch: one value per sample.
 export function perSample(values, ops) {
@@ -48,25 +47,10 @@ export function perSample(values, ops) {
 }
 
 // A loss's option that must be a positive finite number.
-export function requirePositive(loss, name, value) {
-    if (typeof value !== "number" || !(value > 0) || !Number.isFinite(value)) {
-        throw new TypeError(`Loss "${loss.name}": "${name}" must be a positive number.`);
-    }
-    return value;
-}
+export const requirePositive = (loss, name, value) => requireNumber(name, value, (positive) => positive > 0, "a positive number", `Loss "${loss.name}"`);
 
 // A loss's option that must be a finite number of 0 or more.
-export function requireNonNegative(loss, name, value) {
-    if (typeof value !== "number" || !(value >= 0) || !Number.isFinite(value)) {
-        throw new TypeError(`Loss "${loss.name}": "${name}" must be a number of 0 or more.`);
-    }
-    return value;
-}
+export const requireNonNegative = (loss, name, value) => requireNumber(name, value, (number) => number >= 0, "a number of 0 or more", `Loss "${loss.name}"`);
 
 // A loss's option that must be a number from 0 to 1.
-export function requireFraction(loss, name, value) {
-    if (typeof value !== "number" || !(value >= 0 && value <= 1)) {
-        throw new TypeError(`Loss "${loss.name}": "${name}" must be a number from 0 to 1.`);
-    }
-    return value;
-}
+export const requireFraction = (loss, name, value) => requireNumber(name, value, (fraction) => fraction >= 0 && fraction <= 1, "a number from 0 to 1", `Loss "${loss.name}"`);

@@ -1,8 +1,8 @@
 // WebGL cases: the kernels of composite ops (softmax, logSoftmax, variance, normalize,
-// normalizeGrad, reduceMaxGrad: shaders/groups.js and normalize.js) and of a layer as one op
-// (dense, conv2dBias), split kernel gradients and reductions, against the interpreter, on every
-// configuration; and the ops lowered to their decompositions where the kernels do not take the
-// dtype (float16). Packed and blocked kernels are in packed.js, attention's in attention.js.
+// normalizeGrad, reduceMaxGrad: shaders/softmax.js, normalize.js and max-grad.js) and of a layer
+// as one op (dense, conv2dBias), split kernel gradients and reductions, against the interpreter,
+// on every configuration; and the ops lowered to their decompositions where the kernels do not
+// take the dtype (float16). Packed and blocked kernels are in packed.js, attention's in attention.js.
 
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Random } from "../../../src/core/random.js";

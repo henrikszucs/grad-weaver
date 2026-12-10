@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { splitEveryJob } from "../../../src/backend/js/threads/run.js";
+import { splitEveryJob } from "../../../src/backend/cpu/threads/run.js";
 import { operandOf } from "../../../src/backend/wasm/elementwise-operands.js";
 import { OPS } from "../../../src/backend/wasm/elementwise-text.js";
 import wasm from "../../../src/backend/wasm/index.js";

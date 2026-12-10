@@ -49,8 +49,9 @@ function opened(socket) {
 }
 
 function webSocketChannel(socket) {
-    // Binary messages as ArrayBuffers (in a browser; the "ws" package gives Buffers, which are
-    // Uint8Arrays, or fragments, which the channel joins).
+    // Binary messages as ArrayBuffers (a browser's socket, and the "ws" package's; an emitter
+    // without addEventListener() gives Buffers, which are Uint8Arrays, or fragments, which the
+    // channel joins).
     if ("binaryType" in socket && typeof socket.addEventListener === "function") {
         socket.binaryType = "arraybuffer";
     }
@@ -60,15 +61,13 @@ function webSocketChannel(socket) {
     const channel = new Channel({
         "send": async (bytes) => {
             await ready;
-            await new Promise((resolve, reject) => {
-                if (typeof socket.addEventListener === "function") {
-                    socket.send(bytes);
-                    resolve();
-                } else {
-                    // The "ws" package tells when the message has been handed over.
-                    socket.send(bytes, (error) => (error ? reject(error) : resolve()));
-                }
-            });
+            if (typeof socket.on === "function") {
+                // The "ws" package's socket, an emitter (with addEventListener() too), tells when
+                // the message has been handed over, or what failed.
+                await new Promise((resolve, reject) => socket.send(bytes, (error) => (error ? reject(error) : resolve())));
+            } else {
+                socket.send(bytes);
+            }
         },
         "close": () => socket.close()
     });

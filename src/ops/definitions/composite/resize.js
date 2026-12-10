@@ -10,7 +10,7 @@ import { isBatch } from "../../../core/graph/batch.js";
 import { formatShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
 import { methodOf } from "../resample-taps.js";
-import { real } from "../rules.js";
+import { inDType, real } from "../rules.js";
 
 // The sizes, checked against x: [batch, ...spatial, channels], one size per spatial axis.
 function requireSizes(shape, size) {
@@ -55,6 +55,6 @@ defineOp({
             }
         });
         const dtype = methodOf(method) === "nearest" ? x.dtype : real(x.dtype);
-        return result.dtype === dtype ? result : ops.cast(result, dtype);
+        return inDType(ops, result, dtype);
     }
 });

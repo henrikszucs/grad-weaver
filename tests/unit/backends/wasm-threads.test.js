@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
-import { THREAD_WORK } from "../../../src/backend/js/threads/run.js";
+import { THREAD_WORK } from "../../../src/backend/cpu/threads/run.js";
 import wasm from "../../../src/backend/wasm/index.js";
 import { Random } from "../../../src/core/random.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";

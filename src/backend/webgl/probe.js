@@ -3,8 +3,7 @@
 // what it checks is what the kernels rely on: float32 arithmetic, whole numbers up to 2^24, the
 // indices of elements past 2048, and NaN, the infinities and -0 on "webgl2", which promises them.
 
-import { DeviceRefusedError } from "../../errors.js";
-import { CHECKS, COUNT, probeDevice, SEGMENT } from "../gpu/probe.js";
+import { CHECKS, COUNT, probeOrRefuse, SEGMENT } from "../gpu/probe.js";
 import { Glsl } from "./glsl/dialect.js";
 
 const OPS = { "mul": "a * b", "add": "a + b", "div": "a / b", "sub": "a - b" };
@@ -13,7 +12,7 @@ const OPS = { "mul": "a * b", "add": "a + b", "div": "a / b", "sub": "a - b" };
 // segment's check (CHECKS) from inputs a and b.
 function probeSource(target) {
     const glsl = new Glsl(target);
-    const index = glsl.version === 2 ? "float(i)" : "i";
+    const index = glsl.real("i");
     const cases = CHECKS.map((check, segment) => `s == ${glsl.literal(segment)} ? ${check.op === "index" ? `a + ${index}` : OPS[check.op]} : `).join("");
     return glsl.source({
         "inputs": [{ "count": COUNT, "dtype": "float32" }, { "count": COUNT, "dtype": "float32" }],
@@ -28,22 +27,11 @@ function probeSource(target) {
     });
 }
 
-// Runs the probe's shader on a device: its results, COUNT float32 values.
-async function runProbe(device, { a, b }) {
-    const bytes = device.byteLength("float32", COUNT);
-    const buffers = [device.allocate(bytes), device.allocate(bytes), device.allocate(bytes)];
-    try {
-        device.write(buffers[0], a, "float32");
-        device.write(buffers[1], b, "float32");
-        const handle = device.program(probeSource(device.target), 2, "the probe of the device");
-        await device.compiled();
-        device.draw(handle, buffers.slice(0, 2), [buffers[2]]);
-        const read = device.read(buffers[2], "float32", COUNT);
-        await device.submit();
-        return await read;
-    } finally {
-        buffers.forEach((buffer) => device.free(buffer));
-    }
+// Compiles the probe's shader on a device and queues its draw (probeOrRefuse()).
+async function compute(device, buffers) {
+    const handle = device.program(probeSource(device.target), 2, "the probe of the device");
+    await device.compiled();
+    device.draw(handle, buffers.slice(0, 2), [buffers[2]]);
 }
 
 /**
@@ -52,18 +40,8 @@ async function runProbe(device, { a, b }) {
  * context is the device's (one per renderer and kind of texels is probed), not the
  * application's (probed each time).
  */
-export async function requireCapable(device, backend, resource, own) {
+export function requireCapable(device, backend, resource, own) {
     const { version, texels } = device.target;
     const key = own ? `${backend} ${texels} ${device.name}` : null;
-    let shortfalls;
-    try {
-        shortfalls = await probeDevice(backend, key, version === 2, (inputs) => runProbe(device, inputs));
-    } catch (error) {
-        device.destroy();
-        throw error;
-    }
-    if (shortfalls.length > 0) {
-        device.destroy();
-        throw new DeviceRefusedError(resource, backend, device.name, shortfalls);
-    }
+    return probeOrRefuse(device, { backend, resource, key, "specials": version === 2 }, compute);
 }

@@ -9,11 +9,9 @@
 // index at any size.
 
 import { nearestIndex } from "../../../core/tensor/resize.js";
+import { literal } from "../../gpu/math.js";
 import { textureLayout } from "../device/textures.js";
-import { fetchTexel } from "./texels.js";
-
-// A number as a GLSL float literal.
-export const real = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
+import { fetchTexel } from "../glsl/index.js";
 
 // a and b weighted: a itself where the weight is 0, whatever b is (core/tensor/resize.js lerp).
 const LERP = "float pixelLerp(float a, float b, float w) {\n    return w > 0.0 ? a + (b - a) * w : a;\n}";
@@ -93,7 +91,7 @@ function padded(glsl, resize, lines) {
 // (tx, ty), its index in whole numbers (nearestIndex()) or from a table (nearestTables(), the
 // samplers after the image's, in order).
 function nearestLines(glsl, image, resize) {
-    const n = (value) => (glsl.version === 2 ? String(value) : real(value));
+    const n = (value) => glsl.literal(value);
     const tables = nearestTables(glsl.target, image, resize);
     let unit = 0;
     const axis = (k, t, target, source, [a, b]) => {
@@ -125,29 +123,26 @@ function nearestLines(glsl, image, resize) {
 // host adds them (core/tensor/resize.js sampleArea()).
 function areaLines(glsl, { width, height }, resize) {
     const { sx, sy, x0, y0 } = resize;
-    const v2 = glsl.version === 2;
-    const toFloat = (name) => (v2 ? `float(${name})` : name);
-    const whole = (name) => (v2 ? `int(${name})` : name);
     const { index } = glsl;
     return padded(glsl, resize, [
-        `float areaLeft = ${toFloat("tx")} * ${real(sx)} + ${real(x0)};`,
-        `float areaTop = ${toFloat("ty")} * ${real(sy)} + ${real(y0)};`,
+        `float areaLeft = ${glsl.real("tx")} * ${literal(sx)} + ${literal(x0)};`,
+        `float areaTop = ${glsl.real("ty")} * ${literal(sy)} + ${literal(y0)};`,
         "float areaLow = max(areaTop, 0.0);",
-        `float areaHigh = min(areaTop + ${real(sy)}, ${real(height)});`,
+        `float areaHigh = min(areaTop + ${literal(sy)}, ${literal(height)});`,
         "float areaFirst = max(areaLeft, 0.0);",
-        `float areaLast = min(areaLeft + ${real(sx)}, ${real(width)});`,
+        `float areaLast = min(areaLeft + ${literal(sx)}, ${literal(width)});`,
         "float areaSum = 0.0;",
         "float areaCovered = 0.0;",
-        `${index} areaRow0 = ${whole("floor(areaLow)")};`,
-        `${index} areaColumn0 = ${whole("floor(areaFirst)")};`,
+        `${index} areaRow0 = ${glsl.whole("floor(areaLow)")};`,
+        `${index} areaColumn0 = ${glsl.whole("floor(areaFirst)")};`,
         `${glsl.loop("areaJ", Math.ceil(sy) + 1)} {`,
-        `    float areaRow = ${toFloat("areaRow0 + areaJ")};`,
+        `    float areaRow = ${glsl.real("areaRow0 + areaJ")};`,
         "    if (areaRow >= areaHigh) {",
         "        break;",
         "    }",
         "    float areaTall = min(areaHigh, areaRow + 1.0) - max(areaLow, areaRow);",
         `    ${glsl.loop("areaK", Math.ceil(sx) + 1)} {`,
-        `        float areaColumn = ${toFloat("areaColumn0 + areaK")};`,
+        `        float areaColumn = ${glsl.real("areaColumn0 + areaK")};`,
         "        if (areaColumn >= areaLast) {",
         "            break;",
         "        }",
@@ -183,13 +178,11 @@ export function sampleLines(glsl, { width, height }, resize) {
         return areaLines(glsl, { width, height }, resize);
     }
     const lerp = glsl.helper("pixelLerp", () => LERP);
-    const v2 = glsl.version === 2;
-    const toFloat = (name) => (v2 ? `float(${name})` : name);
-    const clamped = (name, plus, last) => (v2 ? `clamp(int(${name})${plus ? " + 1" : ""}, 0, ${last})` : `clamp(${name}${plus ? " + 1.0" : ""}, 0.0, ${real(last)})`);
+    const clamped = (name, plus, last) => glsl.code`clamp(${glsl.whole(name)}${plus ? glsl.code` + ${1}` : ""}, ${0}, ${last})`;
     const index = glsl.index;
     return padded(glsl, resize, [
-        `float px = ${toFloat("tx")} * ${real(sx)} + ${real(bx)};`,
-        `float py = ${toFloat("ty")} * ${real(sy)} + ${real(by)};`,
+        `float px = ${glsl.real("tx")} * ${literal(sx)} + ${literal(bx)};`,
+        `float py = ${glsl.real("ty")} * ${literal(sy)} + ${literal(by)};`,
         "float xa = floor(px);",
         "float ya = floor(py);",
         "float fx = px - xa;",

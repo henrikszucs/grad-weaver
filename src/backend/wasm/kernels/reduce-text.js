@@ -16,9 +16,7 @@
 // arithmetic, which for one operation on float32 values is exactly Math.fround of the double
 // result. So the results are those of the "js" kernels, bit for bit.
 
-import { range } from "./block-text.js";
-
-const get = (name) => `(local.get $${name})`;
+import { countDown, countUp, fromDoubles, get, moduleText, range, toDoubles, ZERO } from "./text.js";
 
 // The block widths, in channels, of each op and dtype: the widest first, the last 1.
 export function widthsOf(op, dtype) {
@@ -35,70 +33,39 @@ function blockOf(dtype, width) {
     const lanes = 16 / size;
     const vector = width > 1;
     const shape = f32 ? "f32x4" : "f64x2";
+    // The parts of a sum of value k: float32 lanes 0 and 1, and 2 and 3, are a pair of doubles each.
+    const parts = vector && f32 ? 2 : 1;
+    const sumPrefix = vector ? "f64x2" : "f64";
     return {
         size,
         "count": vector ? width / lanes : 1,
         "type": vector ? "v128" : scalar,
         "sumType": vector ? "v128" : "f64",
-        // The parts of a sum of value k: float32 lanes 0 and 1, and 2 and 3, are a pair of doubles each.
-        "parts": vector && f32 ? 2 : 1,
+        parts,
         "load": (address, k) => (vector ? `(v128.load offset=${16 * k} align=${size} ${address})` : `(${scalar}.load ${address})`),
         "store": (address, k, value) => (vector ? `(v128.store offset=${16 * k} align=${size} ${address} ${value})` : `(${scalar}.store ${address} ${value})`),
         "op": (name, ...args) => `(${vector ? shape : scalar}.${name} ${args.join(" ")})`,
         "splat": (value) => (vector ? `(${shape}.splat ${value})` : value),
         "constant": (value) => `(${scalar}.const ${value})`,
         // Adds a value (in $w) to its sum's parts $<sum><k>_<part>, in double precision.
-        "accumulate": (sum, k) => {
-            const add = (part, term) => `(local.set $${sum}${k}_${part} (${vector ? "f64x2" : "f64"}.add ${get(`${sum}${k}_${part}`)} ${term}))`;
-            if (!f32) {
-                return [add(0, get("w"))];
-            }
-            if (!vector) {
-                return [add(0, `(f64.promote_f32 ${get("w")})`)];
-            }
-            return [
-                add(0, `(f64x2.promote_low_f32x4 ${get("w")})`),
-                add(1, `(f64x2.promote_low_f32x4 (i8x16.shuffle 8 9 10 11 12 13 14 15 0 1 2 3 4 5 6 7 ${get("w")} ${get("w")}))`)
-            ];
-        },
+        "accumulate": (sum, k) => toDoubles(get("w"), f32, vector).map((term, part) => `(local.set $${sum}${k}_${part} (${sumPrefix}.add ${get(`${sum}${k}_${part}`)} ${term}))`),
         // A sum, divided by $n where `mean`, rounded to the dtype.
-        "total": (sum, k, mean) => {
-            const part = (index) => (mean ? `(${vector ? "f64x2" : "f64"}.div ${get(`${sum}${k}_${index}`)} ${get("n")})` : get(`${sum}${k}_${index}`));
-            if (!f32) {
-                return part(0);
-            }
-            if (!vector) {
-                return `(f32.demote_f64 ${part(0)})`;
-            }
-            return `(i8x16.shuffle 0 1 2 3 4 5 6 7 16 17 18 19 20 21 22 23 (f32x4.demote_f64x2_zero ${part(0)}) (f32x4.demote_f64x2_zero ${part(1)}))`;
-        },
+        "total": (sum, k, mean) => fromDoubles(range(parts).map((part) => (mean ? `(${sumPrefix}.div ${get(`${sum}${k}_${part}`)} ${get("n")})` : get(`${sum}${k}_${part}`))), f32, vector),
         // 0 where y > x, 1 elsewhere (also where either is NaN), as `y > x ? 0 : 1`.
         "indicator": (y, x) => (vector
             ? `(v128.bitselect (${shape}.splat (${scalar}.const 0)) (${shape}.splat (${scalar}.const 1)) (${shape}.gt ${y} ${x}))`
             : `(select (${scalar}.const 0) (${scalar}.const 1) (${scalar}.gt ${y} ${x}))`),
-        "zero": () => (vector ? "(v128.const i32x4 0 0 0 0)" : "(f64.const 0)")
+        "zero": () => (vector ? ZERO : "(f64.const 0)")
     };
 }
 
 // A loop over a group's elements, in order: `body` with $p at each, in x.
 function elements(label, body) {
-    return [
-        `(local.set $p1 ${get("xc")})`,
-        `(local.set $i1 ${get("R1")})`,
-        `(block $${label}1Done (loop $${label}1`,
-        `  (br_if $${label}1Done (i32.eqz ${get("i1")}))`,
-        `  (local.set $p ${get("p1")})`,
-        `  (local.set $i2 ${get("R2")})`,
-        `  (block $${label}2Done (loop $${label}2`,
-        `    (br_if $${label}2Done (i32.eqz ${get("i2")}))`,
-        ...body.map((line) => `    ${line}`),
-        `    (local.set $p (i32.add ${get("p")} ${get("SR2")}))`,
-        `    (local.set $i2 (i32.sub ${get("i2")} (i32.const 1)))`,
-        `    (br $${label}2)))`,
-        `  (local.set $p1 (i32.add ${get("p1")} ${get("SR1")}))`,
-        `  (local.set $i1 (i32.sub ${get("i1")} (i32.const 1)))`,
-        `  (br $${label}1)))`
-    ];
+    return [`(local.set $p1 ${get("xc")})`, ...countDown(`${label}1`, "i1", get("R1"), [
+        `(local.set $p ${get("p1")})`,
+        ...countDown(`${label}2`, "i2", get("R2"), [...body, `(local.set $p (i32.add ${get("p")} ${get("SR2")}))`]),
+        `(local.set $p1 (i32.add ${get("p1")} ${get("SR1")}))`
+    ])];
 }
 
 // What each op does with a block of channels at $xc in x and $rc bytes into the reduced tensors
@@ -171,26 +138,21 @@ function blockFunction(op, dtype, width) {
         ...body.values.map((name) => `(local $${name} ${b.type})`),
         ...body.sums.map((name) => `(local $${name} ${b.sumType})`)
     ];
+    const outer = countUp("outer", "o", get("oFirst"), get("oLast"), 1, [
+        `(local.set $k1 (i32.div_u ${get("o")} ${get("K2")}))`,
+        `(local.set $xo (i32.add ${get("x")} (i32.add (i32.mul ${get("k1")} ${get("SK1")}) (i32.mul (i32.sub ${get("o")} (i32.mul ${get("k1")} ${get("K2")})) ${get("SK2")}))))`,
+        `(local.set $ro (i32.mul (i32.mul ${get("o")} ${get("lanes")}) (i32.const ${b.size})))`,
+        ...countUp("channels", "c", get("cFirst"), get("cLast"), width, [
+            `(local.set $xc (i32.add ${get("xo")} (i32.mul ${get("c")} (i32.const ${b.size}))))`,
+            `(local.set $rc (i32.add ${get("ro")} (i32.mul ${get("c")} (i32.const ${b.size}))))`,
+            ...body.lines
+        ])
+    ]);
     return `(func (export "block${width}") ${PARAMS.map((name) => `(param $${name} i32)`).join(" ")} (param $count f64)
     ${locals.join(" ")}
     (local.set $n ${width > 1 ? `(f64x2.splat ${get("count")})` : get("count")})
     (local.set $delta (i32.sub ${get("out")} ${get("x")}))
-    (local.set $o ${get("oFirst")})
-    (block $outerDone (loop $outer
-      (br_if $outerDone (i32.ge_u ${get("o")} ${get("oLast")}))
-      (local.set $k1 (i32.div_u ${get("o")} ${get("K2")}))
-      (local.set $xo (i32.add ${get("x")} (i32.add (i32.mul ${get("k1")} ${get("SK1")}) (i32.mul (i32.sub ${get("o")} (i32.mul ${get("k1")} ${get("K2")})) ${get("SK2")}))))
-      (local.set $ro (i32.mul (i32.mul ${get("o")} ${get("lanes")}) (i32.const ${b.size})))
-      (local.set $c ${get("cFirst")})
-      (block $channelsDone (loop $channels
-        (br_if $channelsDone (i32.ge_u ${get("c")} ${get("cLast")}))
-        (local.set $xc (i32.add ${get("xo")} (i32.mul ${get("c")} (i32.const ${b.size}))))
-        (local.set $rc (i32.add ${get("ro")} (i32.mul ${get("c")} (i32.const ${b.size}))))
-        ${body.lines.join("\n        ")}
-        (local.set $c (i32.add ${get("c")} (i32.const ${width})))
-        (br $channels)))
-      (local.set $o (i32.add ${get("o")} (i32.const 1)))
-      (br $outer)))
+    ${outer.join("\n    ")}
   )`;
 }
 
@@ -201,7 +163,5 @@ function blockFunction(op, dtype, width) {
  * - shared: true if the device's memory is shared with worker threads
  */
 export function reduceModuleText({ op, dtype, shared }) {
-    return `(module
-  (import "env" "memory" (memory 1 65536${shared ? " shared" : ""}))
-  ${widthsOf(op, dtype).map((width) => blockFunction(op, dtype, width)).join("\n  ")})`;
+    return moduleText(widthsOf(op, dtype).map((width) => blockFunction(op, dtype, width)), shared);
 }

@@ -5,11 +5,11 @@
 // dtype, chosen when the layers were made, keep it; a plan applied later overrides it tensor by
 // tensor. withPrecision() makes a model's built parts so, at create() and load().
 
-import { castValues, getDType, hasDType } from "../core/dtype/index.js";
+import { castValues } from "../core/dtype/index.js";
 import { initialValues } from "../core/runtime/variables/values.js";
 import { rebuildModel, saveParts } from "../model/build/index.js";
 import { applyPlan } from "./edit.js";
-import { checkPlan } from "./plan.js";
+import { checkPlan, floatDType } from "./plan.js";
 import { tensorsOf } from "./tensors.js";
 
 // What the option replaces: the float dtype that weights and layers have unless they choose one.
@@ -20,12 +20,7 @@ const DEFAULT = "float32";
  * name. Throws for anything else, int8 and int4 included: those are for weights, in a plan.
  */
 export function precisionOf(given) {
-    const name = (typeof given === "string" || (given !== null && typeof given === "object")) && hasDType(given) ? getDType(given).name : null;
-    if (name === null || getDType(name).kind !== "float") {
-        const shown = typeof given === "string" ? `"${given}"` : String(given?.name ?? given);
-        throw new TypeError(`"compile.precision" must be a float dtype ("float16", "bfloat16", "fp8_e4m3", ..., by name or gw.dtypes object), not ${shown}. Weights in "int8" or "int4" are a precision plan's: gw.precision.apply().`);
-    }
-    return name;
+    return floatDType(given, "\"compile.precision\"", "The option takes float dtypes (\"float16\", \"bfloat16\", \"fp8_e4m3\", ..., by name or gw.dtypes object). Weights in \"int8\" or \"int4\" are a precision plan's: gw.precision.apply().");
 }
 
 /**

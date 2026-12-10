@@ -9,6 +9,7 @@
 // TensorFlow (linear gives what clamping the index gives; cubic does not).
 
 import { castValues } from "../../core/dtype/index.js";
+import { normalizeAxis } from "../../core/graph/shape.js";
 
 // Keras's and TensorFlow's 2-D names for two of the methods.
 const ALIASES = { "bilinear": "linear", "bicubic": "cubic" };
@@ -135,7 +136,7 @@ export function resampleTaps(size, out, method, antialias, dtype, transposed = f
  * along `axis` (normalized), its method, antialiasing and result dtype.
  */
 export function tapsOfNode(inputShape, { axis, size, method, antialias, transposed }, dtype) {
-    const along = axis < 0 ? axis + inputShape.length : axis;
+    const along = normalizeAxis(axis, inputShape.length);
     const [from, to] = transposed ? [size, inputShape[along]] : [inputShape[along], size];
     return resampleTaps(from, to, method, antialias, dtype, transposed);
 }

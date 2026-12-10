@@ -14,7 +14,8 @@
 import { isBatch } from "../../../core/graph/batch.js";
 import { formatShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
-import { real } from "../rules.js";
+import { checkPadding } from "../conv-shapes.js";
+import { inDType, real, realOf } from "../rules.js";
 import { insideCounts, lowestOf, windowAxes, windowsOf } from "./pool-windows.js";
 
 const ATTRS = {
@@ -42,9 +43,7 @@ function settingsOf(op, x, { window, strides, padding }) {
     if (steps.length !== rank || steps.some((stride) => stride < 1)) {
         throw new RangeError(`"${op}" needs a stride of at least 1 for each axis of its window [${window.join(", ")}], but got [${steps.join(", ")}].`);
     }
-    if (padding !== "valid" && padding !== "same") {
-        throw new TypeError(`"${op}" takes the padding "valid" or "same", not "${padding}".`);
-    }
+    checkPadding(op, padding);
     if (x.length !== rank + 2 || x.slice(1).some(isBatch)) {
         throw new RangeError(`"${op}" with a window along ${ALONG[rank]} needs [batch, ${AXES[rank]}, channels], but got ${formatShape(x)}.`);
     }
@@ -84,7 +83,7 @@ defineOp({
     "attrs": ATTRS,
     "args": ARGS,
     "shape": shapeOf("avgPool"),
-    "dtype": ([x]) => real(x),
+    "dtype": realOf,
     "decompose": (ops, [x], attrs) => {
         const { window, strides, axes } = settingsOf("avgPool", x.shape, attrs);
         const counts = insideCounts(x.shape, window, strides, axes);
@@ -93,9 +92,8 @@ defineOp({
             return ops.reduceMean(windows, reduced);
         }
         const compute = x.dtype === "float64" ? "float64" : "float32";
-        const { windows, reduced } = windowsOf(ops, x.dtype === compute ? x : ops.cast(x, compute), window, strides, axes, 0);
+        const { windows, reduced } = windowsOf(ops, inDType(ops, x, compute), window, strides, axes, 0);
         const means = ops.div(ops.reduceSum(windows, reduced), ops.constant(counts, [1, ...axes.map(({ out }) => out), 1], compute));
-        const dtype = real(x.dtype);
-        return dtype === compute ? means : ops.cast(means, dtype);
+        return inDType(ops, means, real(x.dtype));
     }
 });

@@ -1,9 +1,10 @@
 // Bidirectional: a recurrent layer that reads a sequence forwards and a copy of it that reads it
 // backwards, with weights of their own, their outputs joined. Both are built inside it
-// (buildInner() in layer.js), as Keras names them: "<bidirectional>/forward_<layer>/kernel" and
+// (buildInner() in inner.js), as Keras names them: "<bidirectional>/forward_<layer>/kernel" and
 // "<bidirectional>/backward_<layer>/kernel".
 
-import { buildInner, Layer, layerState } from "../layer.js";
+import { buildInner, requireOwnLayer } from "../inner.js";
+import { Layer } from "../layer.js";
 import { Recurrent } from "./recurrent.js";
 
 const MERGE_MODES = ["concat", "sum", "mul", "ave", null];
@@ -13,11 +14,7 @@ function requireOwnRecurrent(owner, layer, option) {
     if (!(layer instanceof Recurrent)) {
         throw new TypeError(`Layer "${owner.name}": "${option}" must be a recurrent layer, such as new gw.layers.LSTM({ units: 32 }).`);
     }
-    const state = layerState(layer);
-    if (state.original !== layer || state.sources.length > 0 || state.input) {
-        throw new TypeError(`Layer "${owner.name}": its "${option}" must be a layer of its own: not connected, not a model input, and not made by share().`);
-    }
-    return layer;
+    return requireOwnLayer(owner, layer, option);
 }
 
 /**

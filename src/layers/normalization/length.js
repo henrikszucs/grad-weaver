@@ -2,32 +2,14 @@
 // root mean square, then scales by trained amounts) and UnitNormalization (divides by the length
 // of the vector); and toUnitLength(), which Dot uses too.
 
-import { Ones } from "../initializers/index.js";
-import { Layer } from "./layer.js";
-import { featureAxis, normalizable, parameterOf } from "./normalization.js";
-import { requirePositive } from "./options.js";
+import { Ones } from "../../initializers/index.js";
+import { Layer } from "../layer.js";
+import { requirePositive } from "../options.js";
+import { axesOf, keptShape, normalizable, parameterOf, requireAxis } from "./shared.js";
 
 // The smallest length that UnitNormalization divides by, as Keras's (its epsilon of 1e-12): a
 // vector of zeros stays zeros, rather than becoming NaN.
 const EPSILON = 1e-12;
-
-// Checks a normalization's `axis` option: an axis, or a non-empty array of axes.
-function requireAxis(layer, axis) {
-    const axes = Array.isArray(axis) ? axis : [axis];
-    if (axes.length === 0 || !axes.every(Number.isInteger)) {
-        throw new TypeError(`Layer "${layer.name}": "axis" must be an integer or a non-empty array of integers.`);
-    }
-    return Array.isArray(axis) ? [...axis] : axis;
-}
-
-// The axes of `axis` in an input of `rank` dimensions, in order, none the batch dimension.
-function axesOf(layer, axis, rank) {
-    const axes = (Array.isArray(axis) ? axis : [axis]).map((each) => featureAxis(layer, each, rank));
-    if (new Set(axes).size !== axes.length) {
-        throw new RangeError(`Layer "${layer.name}": "axis" names the same axis twice.`);
-    }
-    return axes.sort((a, b) => a - b);
-}
 
 /**
  * x divided by its length (the square root of the sum of its squares) over `axes`, as Keras's
@@ -72,7 +54,7 @@ export class RMSNormalization extends Layer {
     call([x], ops) {
         const input = normalizable(ops, x);
         const axes = axesOf(this, this.axis, x.shape.length);
-        const kept = x.shape.slice(1).map((dimension, index) => (axes.includes(index + 1) ? dimension : 1));
+        const kept = keptShape(x, axes);
         const meanSquare = ops.reduceMean(ops.square(input), axes, true);
         const normalized = ops.mul(input, ops.rsqrt(ops.add(meanSquare, this.epsilon)));
         return ops.mul(normalized, parameterOf(ops, this.scale, 1, input.dtype, kept));

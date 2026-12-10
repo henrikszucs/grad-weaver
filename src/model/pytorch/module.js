@@ -6,6 +6,7 @@
 
 import { getDType } from "../../core/dtype/index.js";
 import { formatShape } from "../../core/graph/shape.js";
+import { neededNodes } from "../../core/runtime/step.js";
 import { hasTorchDType, storageDType, torchDType } from "./dtypes.js";
 import { cannotExport, writeStatements } from "./forward.js";
 import { HELPERS } from "./helpers.js";
@@ -13,20 +14,6 @@ import { commentText, Names } from "./names.js";
 
 const indent = (lines, depth) => lines.map((line) => (line === "" ? "" : `${"    ".repeat(depth)}${line}`));
 const sizes = (shape) => (shape.length === 1 ? `(${shape[0]},)` : `(${shape.join(", ")})`);
-
-// The nodes that the outputs depend on, in the graph's order.
-function neededNodes(outputs) {
-    const needed = new Set();
-    const pending = outputs.map((output) => output.node);
-    while (pending.length > 0) {
-        const node = pending.pop();
-        if (!needed.has(node)) {
-            needed.add(node);
-            pending.push(...node.inputs.map((input) => input.node));
-        }
-    }
-    return [...needed].sort((a, b) => a.id - b.id);
-}
 
 /**
  * The module of a model's inference pass, from its graph (deserialized), the names of its graph
@@ -105,7 +92,9 @@ export function pythonModule(graph, inputNames, outputs, version) {
         return { python, tensor };
     });
     const used = { "helpers": new Set(), "batch": false, "device": false };
-    const statements = writeStatements(neededNodes(outputs), values, module, used);
+    // The nodes that the outputs depend on, in the graph's order.
+    const nodes = [...neededNodes(outputs, [])].sort((a, b) => a.id - b.id);
+    const statements = writeStatements(nodes, values, module, used);
     const first = inputs[0].python;
     const forward = [
         ...inputs.map(({ python, tensor }) => `${python} = ${python}.to(${torchDType(tensor.dtype)})`),

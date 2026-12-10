@@ -8,7 +8,7 @@
 // offsets); $ap<r>, of row r's a value; $cp, of row r's results; $bq, of the bias of the block's
 // first column.
 
-export const range = (n) => Array.from({ "length": n }, (_, index) => index);
+import { demoteHalves, promoteHalves, range, ZERO } from "./text.js";
 
 // The block shapes of a module, the exports "block<R>x<C>": whole blocks, then the columns and
 // rows left over.
@@ -63,10 +63,11 @@ export function loadB(C, contiguous, n) {
         return ["(local.set $bv0 (f64x2.promote_low_f32x4 (v128.load64_zero align=4 (local.get $bp))))"];
     }
     // Four float32 columns at a time, widened to two pairs.
+    const [low, high] = promoteHalves("(local.get $bw)");
     return range(C / 4).flatMap((q) => [
         `(local.set $bw (v128.load offset=${16 * q} align=4 (local.get $bp)))`,
-        `(local.set $bv${2 * q} (f64x2.promote_low_f32x4 (local.get $bw)))`,
-        `(local.set $bv${2 * q + 1} (f64x2.promote_low_f32x4 (i8x16.shuffle 8 9 10 11 12 13 14 15 0 1 2 3 4 5 6 7 (local.get $bw) (local.get $bw))))`
+        `(local.set $bv${2 * q} ${low})`,
+        `(local.set $bv${2 * q + 1} ${high})`
     ]);
 }
 
@@ -85,7 +86,7 @@ export function multiplyAdd(r, C, n, address = `(local.get $ap${r})`, offset = 0
 
 // relu of a value in $e (a SIMD value of `shape` lanes, or a scalar of `type`): 0 where it is
 // below 0, the value itself otherwise (also -0 and NaN), as the reference's `x < 0 ? 0 : x`.
-const reluVector = (shape) => `(v128.bitselect (v128.const i32x4 0 0 0 0) (local.get $e) (${shape}.lt (local.get $e) (v128.const i32x4 0 0 0 0)))`;
+const reluVector = (shape) => `(v128.bitselect ${ZERO} (local.get $e) (${shape}.lt (local.get $e) ${ZERO}))`;
 const reluScalar = (type) => `(select (${type}.const 0) (local.get $es) (${type}.lt (local.get $es) (${type}.const 0)))`;
 
 // Row r's stores, at $cp, with the epilogue: null, "bias" or "relu" (bias, then relu).
@@ -111,7 +112,7 @@ export function store(r, C, n, epilogue) {
         values = [{ "value": `(f32x4.demote_f64x2_zero ${sum(0)})`, "offset": 0, "bias": "(v128.load64_zero align=4 (local.get $bq))", "write": "v128.store64_lane", "align": 4 }];
     } else {
         values = range(C / 4).map((q) => ({
-            "value": `(i8x16.shuffle 0 1 2 3 4 5 6 7 16 17 18 19 20 21 22 23 (f32x4.demote_f64x2_zero ${sum(2 * q)}) (f32x4.demote_f64x2_zero ${sum(2 * q + 1)}))`,
+            "value": demoteHalves(sum(2 * q), sum(2 * q + 1)),
             "offset": 16 * q,
             "bias": `(v128.load offset=${16 * q} align=4 (local.get $bq))`,
             "write": "v128.store",
@@ -146,7 +147,7 @@ export function blockLocals(R, C, n, addresses) {
 
 // Sets every sum of a block to +0.
 export function zeroSums(R, C) {
-    const zero = C === 1 ? "(f64.const 0)" : "(v128.const i32x4 0 0 0 0)";
+    const zero = C === 1 ? "(f64.const 0)" : ZERO;
     return range(R).flatMap((r) => range(Math.max(C / 2, 1)).map((g) => `(local.set $s${r}_${g} ${zero})`));
 }
 

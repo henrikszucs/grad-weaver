@@ -2,8 +2,8 @@
 // interpolation between the momentum and the gradient. Its momentum is a variable of the graph,
 // so that a checkpoint saves it.
 
-import { requireNumber } from "./numbers.js";
-import { Optimizer } from "./optimizer.js";
+import { requireShare } from "./numbers.js";
+import { Optimizer, runningAverage } from "./optimizer.js";
 
 /**
  * Lion (Chen et al. 2023, "Symbolic Discovery of Optimization Algorithms"): w <- w - learningRate *
@@ -25,11 +25,8 @@ export class Lion extends Optimizer {
     constructor(options = {}) {
         super(options);
         const { beta1 = 0.9, beta2 = 0.99 } = options;
-        for (const [name, value] of [["beta1", beta1], ["beta2", beta2]]) {
-            requireNumber(name, value, (beta) => beta >= 0 && beta <= 1, "from 0 to 1");
-        }
-        this.beta1 = beta1;
-        this.beta2 = beta2;
+        this.beta1 = requireShare("beta1", beta1);
+        this.beta2 = requireShare("beta2", beta2);
     }
 
     settings() {
@@ -41,8 +38,8 @@ export class Lion extends Optimizer {
         this.updateEach(graph, ops, updates, learningRate, ({ gradient, slot, scalar }) => {
             const m = slot("m");
             const momentum = ops.read(m);
-            const direction = ops.sign(ops.add(ops.mul(momentum, beta1), ops.mul(gradient, 1 - beta1)));
-            ops.assign(m, ops.add(ops.mul(momentum, beta2), ops.mul(gradient, 1 - beta2)));
+            const direction = ops.sign(runningAverage(ops, momentum, gradient, beta1));
+            ops.assign(m, runningAverage(ops, momentum, gradient, beta2));
             const change = ops.mul(direction, scalar(learningRate));
             return (weight) => ops.sub(weight, change);
         });

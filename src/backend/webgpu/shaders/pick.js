@@ -4,7 +4,7 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { around } from "../../../ops/reference/util.js";
-import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { perElement, Shader, ZERO } from "../wgsl/index.js";
 import { rowOf } from "./gather.js";
 
 // One invocation per result element, which copies its element of the slice its index names, as
@@ -16,18 +16,13 @@ export function indexSelectShader(node, target) {
     const [, length, inner] = around(x.shape, node.attrs.axis);
     const count = indices.shape[0];
     const total = sizeOf(node.output.shape);
-    const grid = gridFor(total, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(total, shader.maxWorkgroups);
     const index = rowOf(shader, indices.dtype, length);
     const zero = shader.store(shader.round(ZERO[shader.computeOf(dtype)], dtype), dtype);
     const lines = [
         ...shader.buffers([x.dtype, indices.dtype], [dtype]),
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let i = id.x + id.y * ${grid.stride}u;`,
-        `    if (i >= ${total}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    let index = input1[(i / ${inner}u) % ${count}u];`,
         `    if (${index.valid("index")}) {`,
         `        output0[i] = input0[((i / ${count * inner}u) * ${length}u + ${index.row("index")}) * ${inner}u + i % ${inner}u];`,
@@ -36,7 +31,7 @@ export function indexSelectShader(node, target) {
         "    }",
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, "count": total };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, "count": total };
 }
 
 // One invocation per result element, which looks at every index in order and adds the values of
@@ -49,18 +44,13 @@ export function indexAddShader(node, target) {
     const [, count, inner] = around(values.shape, node.attrs.axis);
     const { size } = node.attrs;
     const total = sizeOf(node.output.shape);
-    const grid = gridFor(total, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(total, shader.maxWorkgroups);
     const type = shader.computeOf(dtype);
     const index = rowOf(shader, indices.dtype, size);
     const lines = [
         ...shader.buffers([values.dtype, indices.dtype], [dtype]),
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let i = id.x + id.y * ${grid.stride}u;`,
-        `    if (i >= ${total}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    let slice = (i / ${inner}u) % ${size}u;`,
         `    let first = (i / ${size * inner}u) * ${count * inner}u + i % ${inner}u;`,
         `    var sum = ${ZERO[type]};`,
@@ -73,5 +63,5 @@ export function indexAddShader(node, target) {
         `    output0[i] = ${shader.store(shader.round("sum", dtype), dtype)};`,
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, "count": total };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, "count": total };
 }

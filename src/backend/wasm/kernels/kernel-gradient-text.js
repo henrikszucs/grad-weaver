@@ -12,11 +12,10 @@
 // r * gRow + q * gStep (byte addresses and strides: the tap's first position, and how its input and
 // gradient move), and out[c] at out + c * gStep, out[c][o] at out[c] + o * size.
 
-import { BLOCKS, blockLocals, loadB, multiplyAdd, numbers, range, store, zeroSums } from "./block-text.js";
+import { BLOCKS, blockLocals, loadB, multiplyAdd, numbers, store, zeroSums } from "./block-text.js";
+import { countUp, get, moduleText, range } from "./text.js";
 
 const PARAMS = ["x", "g", "out", "batch", "rows", "columns", "xStep", "xRow", "xBatch", "gStep", "gRow", "gBatch", "cStart", "cEnd", "oStart", "oEnd"];
-
-const get = (name) => `(local.get $${name})`;
 
 /** The function of blocks of R input channels by C output channels for `n`'s dtype. */
 function kernelGradientFunction(R, C, n) {
@@ -25,54 +24,34 @@ function kernelGradientFunction(R, C, n) {
         `(local.set $cp (i32.add (i32.add ${get("out")} (i32.mul (i32.add ${get("c")} (i32.const ${r})) ${get("gStep")})) (i32.mul ${get("o")} (i32.const ${n.size}))))`,
         ...store(r, C, n, null)
     ]);
-    // The x values of the block's channels are next to each other, at $xi.
-    const multiplyAdds = channels.flatMap((r) => multiplyAdd(r, C, n, get("xi"), r * n.size));
+    // A row of positions: the x values of the block's channels are next to each other, at $xi.
+    const columns = countUp("columns", "q", "(i32.const 0)", get("columns"), 1, [
+        ...loadB(C, true, n),
+        ...channels.flatMap((r) => multiplyAdd(r, C, n, get("xi"), r * n.size)),
+        `(local.set $xi (i32.add ${get("xi")} ${get("xStep")}))`,
+        `(local.set $bp (i32.add ${get("bp")} ${get("gStep")}))`
+    ]);
+    const rows = countUp("rows", "r", "(i32.const 0)", get("rows"), 1, [
+        `(local.set $xi ${get("xb")})`,
+        `(local.set $bp ${get("gb")})`,
+        ...columns,
+        `(local.set $xb (i32.add ${get("xb")} ${get("xRow")}))`,
+        `(local.set $gb (i32.add ${get("gb")} ${get("gRow")}))`
+    ]);
+    const images = countUp("images", "bi", "(i32.const 0)", get("batch"), 1, [
+        `(local.set $xb (i32.add (i32.add ${get("x")} (i32.mul ${get("bi")} ${get("xBatch")})) (i32.mul ${get("c")} (i32.const ${n.size}))))`,
+        `(local.set $gb (i32.add (i32.add ${get("g")} (i32.mul ${get("bi")} ${get("gBatch")})) (i32.mul ${get("o")} (i32.const ${n.size}))))`,
+        ...rows
+    ]);
+    const outputs = countUp("outputs", "o", get("oStart"), get("oEnd"), C, [...zeroSums(R, C), ...images, ...stores]);
     return `(func (export "kgrad${R}x${C}") ${PARAMS.map((name) => `(param $${name} i32)`).join(" ")}
     ${blockLocals(R, C, n, ["c", "o", "bi", "r", "q", "xb", "gb", "xi"])}
-    (local.set $c ${get("cStart")})
-    (block $inputsDone (loop $inputs
-      (br_if $inputsDone (i32.ge_u ${get("c")} ${get("cEnd")}))
-      (local.set $o ${get("oStart")})
-      (block $outputsDone (loop $outputs
-        (br_if $outputsDone (i32.ge_u ${get("o")} ${get("oEnd")}))
-        ${zeroSums(R, C).join("\n        ")}
-        (local.set $bi (i32.const 0))
-        (block $imagesDone (loop $images
-          (br_if $imagesDone (i32.ge_u ${get("bi")} ${get("batch")}))
-          (local.set $xb (i32.add (i32.add ${get("x")} (i32.mul ${get("bi")} ${get("xBatch")})) (i32.mul ${get("c")} (i32.const ${n.size}))))
-          (local.set $gb (i32.add (i32.add ${get("g")} (i32.mul ${get("bi")} ${get("gBatch")})) (i32.mul ${get("o")} (i32.const ${n.size}))))
-          (local.set $r (i32.const 0))
-          (block $rowsDone (loop $rows
-            (br_if $rowsDone (i32.ge_u ${get("r")} ${get("rows")}))
-            (local.set $xi ${get("xb")})
-            (local.set $bp ${get("gb")})
-            (local.set $q (i32.const 0))
-            (block $columnsDone (loop $columns
-              (br_if $columnsDone (i32.ge_u ${get("q")} ${get("columns")}))
-              ${loadB(C, true, n).join("\n              ")}
-              ${multiplyAdds.join("\n              ")}
-              (local.set $xi (i32.add ${get("xi")} ${get("xStep")}))
-              (local.set $bp (i32.add ${get("bp")} ${get("gStep")}))
-              (local.set $q (i32.add ${get("q")} (i32.const 1)))
-              (br $columns)))
-            (local.set $xb (i32.add ${get("xb")} ${get("xRow")}))
-            (local.set $gb (i32.add ${get("gb")} ${get("gRow")}))
-            (local.set $r (i32.add ${get("r")} (i32.const 1)))
-            (br $rows)))
-          (local.set $bi (i32.add ${get("bi")} (i32.const 1)))
-          (br $images)))
-        ${stores.join("\n        ")}
-        (local.set $o (i32.add ${get("o")} (i32.const ${C})))
-        (br $outputs)))
-      (local.set $c (i32.add ${get("c")} (i32.const ${R})))
-      (br $inputs)))
+    ${countUp("inputs", "c", get("cStart"), get("cEnd"), R, outputs).join("\n    ")}
   )`;
 }
 
 /** The text of the kernel gradient's module, with a function per block shape (BLOCKS). */
 export function kernelGradientModuleText({ dtype, shared }) {
     const n = numbers(dtype);
-    return `(module
-  (import "env" "memory" (memory 1 65536${shared ? " shared" : ""}))
-  ${BLOCKS.map(([R, C]) => kernelGradientFunction(R, C, n)).join("\n  ")})`;
+    return moduleText(BLOCKS.map(([R, C]) => kernelGradientFunction(R, C, n)), shared);
 }

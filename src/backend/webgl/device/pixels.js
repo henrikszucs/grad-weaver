@@ -1,15 +1,15 @@
 // Pixels on a WebGL device (core/tensor/pixels.js; the plan:
 // docs/plans/done/2026-12-03-tensors-on-resources.md): images into a tensor's texture, and a tensor's texture into the application's texture or the
-// context's canvas, each by a draw (glsl/pixels.js). An image that is not a texture of the context
+// context's canvas, each by a draw (shaders/pixels.js). An image that is not a texture of the context
 // (a video, a canvas, an ImageBitmap, an ImageData) is uploaded into a texture of its own first,
 // with the context's state for uploads. The application's texture is read with nearest
 // filtering and clamped edges, which the draw sets and then sets back. On WebGL 1, nearest's
-// indices of a large resize come from tables of the host's (glsl/sampling.js), textures of
+// indices of a large resize come from tables of the host's (shaders/sampling.js), textures of
 // their own for the draws of one call.
 
 import { Glsl } from "../glsl/dialect.js";
-import { fromPixelsSource, toPixelsSource } from "../glsl/pixels.js";
-import { tablesOf } from "../glsl/sampling.js";
+import { fromPixelsSource, toPixelsSource } from "../shaders/pixels.js";
+import { tablesOf } from "../shaders/sampling.js";
 
 const HANDLES = 64;
 
@@ -161,7 +161,7 @@ export class Pixels {
         return texture;
     }
 
-    // A texture of `width` by `height` RGBA bytes `data` (a table of glsl/sampling.js).
+    // A texture of `width` by `height` RGBA bytes `data` (a table of shaders/sampling.js).
     #uploadBytes({ data, width, height }) {
         const gl = this.#gl;
         const texture = this.#newTexture();

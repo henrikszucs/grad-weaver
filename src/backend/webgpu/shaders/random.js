@@ -3,7 +3,7 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { hashString } from "../../../core/random.js";
-import { gridFor, Shader, WORKGROUP } from "../wgsl/index.js";
+import { perElement, Shader } from "../wgsl/index.js";
 
 // Philox4x32-10, as philox() in core/random.js computes it. WGSL has no 64-bit integers, so the
 // high half of a product is put together from products of 16-bit halves, which are exact.
@@ -44,23 +44,18 @@ export const PHILOX = [
 export function randomUniformShader(node, target) {
     const shader = new Shader(target);
     const count = sizeOf(node.output.shape);
-    const grid = gridFor(count, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(count, shader.maxWorkgroups);
     const { seed, stream } = node.attrs;
     const lines = [
         ...shader.buffers([node.inputs[0].dtype], [node.output.dtype]),
         "",
         PHILOX,
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let i = id.x + id.y * ${grid.stride}u;`,
-        `    if (i >= ${count}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    let words = philox(vec4u(i / 4u, 0u, input0[0], 0u), vec2u(${seed}u, ${hashString(stream)}u));`,
         // The top 24 bits, times 2^-24.
         "    output0[i] = f32(words[3u - i % 4u] >> 8u) * 5.9604644775390625e-8;",
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, count };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }

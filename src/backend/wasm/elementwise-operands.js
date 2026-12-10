@@ -9,8 +9,8 @@
 // where every D is a multiple of 4, and are read one at a time otherwise.
 
 import { sameShape, sizeOf } from "../../core/graph/shape.js";
+import { ZERO } from "./kernels/text.js";
 
-export const ZERO = "(v128.const i32x4 0 0 0 0)";
 const BIT = "(v128.const i32x4 1 1 1 1)";
 
 /**

@@ -3,7 +3,7 @@
 // apply() makes a new model with a plan's dtypes, from the model's saved form (edit.js) and its
 // values, as model.load() makes one from a file, and suggest() finds a plan (suggest.js).
 
-import { requireObject } from "../model/checks.js";
+import { requireOptions } from "../core/options.js";
 import { checkCompile, keptCompile, resourcesOf } from "../model/compile.js";
 import { requireOptimizer } from "../model/build/index.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
@@ -35,11 +35,7 @@ export function planOf(model) {
  */
 export async function apply(model, plan, options = {}) {
     const internals = internalsOf(model, "apply()");
-    const { resources: givenResources, compile: givenCompile, optimizer } = requireObject(options, "The options of gw.precision.apply()");
-    const extra = Object.keys(options).filter((key) => !["resources", "compile", "optimizer"].includes(key));
-    if (extra.length > 0) {
-        throw new TypeError(`gw.precision.apply() takes the options "resources", "compile" and "optimizer", not ${extra.map((key) => `"${key}"`).join(", ")}.`);
-    }
+    const { resources: givenResources, compile: givenCompile, optimizer } = requireOptions(options, ["resources", "compile", "optimizer"], "The options of gw.precision.apply()");
     if (optimizer !== undefined) {
         requireOptimizer(optimizer, "gw.precision.apply()");
     }

@@ -1,4 +1,4 @@
-// Steps on a CPU device whose threads are waited for asynchronously (src/backend/js/threads/pool.js),
+// Steps on a CPU device whose threads are waited for asynchronously (src/backend/cpu/threads/pool.js),
 // as a browser page's main thread waits for them: the workers compute every job that is shared,
 // the calling thread is free meanwhile, and a step returns a Promise. Node.js may block, so these
 // tests make the pools wait asynchronously with setWaiting(). They run on the tests' CPU backend
@@ -9,7 +9,7 @@ import { execFile as execFileCallback } from "node:child_process";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import gw from "../../../src/index.js";
-import { setWaiting } from "../../../src/backend/js/threads/start.js";
+import { setWaiting } from "../../../src/backend/cpu/threads/start.js";
 import { Random } from "../../../src/core/random.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { run } from "../../../src/core/runtime/interpreter.js";
@@ -156,7 +156,7 @@ test("a Node.js process stays alive while a step waits for its threads", async (
     // before it printed the result.
     const source = new URL("../../../src/", import.meta.url).href;
     const script = `
-        import { setWaiting } from "${source}backend/js/threads/start.js";
+        import { setWaiting } from "${source}backend/cpu/threads/start.js";
         import backend from "${source}backend/${CPU.name}/index.js";
         import { Executable } from "${source}core/runtime/executable/index.js";
         import { createBuilder } from "${source}core/graph/builder.js";

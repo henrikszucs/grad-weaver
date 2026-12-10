@@ -15,21 +15,11 @@
 
 import { formatShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
-import { checkGroups, checkInput, checkKernel, checkSettings, checkSize, resultOf } from "../conv-shapes.js";
-import { arithmetic } from "../rules.js";
-import { depthAxis, depthTaps, imagesOf, placed, planar, summed, tapOf, zerosOf } from "./conv3d-taps.js";
+import { checkGroups, checkInput, checkKernel, checkSettings, checkSize, convolutionAttrs, resultOf, SETTINGS, settingsOf } from "../conv-shapes.js";
+import { arithmetic, zerosOf } from "../rules.js";
+import { depthAxis, depthTaps, imagesOf, placed, planar, summed, tapOf } from "./conv3d-taps.js";
 
-const ATTRS = {
-    "strides": { "type": "ints", "default": [1, 1, 1] },
-    "padding": { "type": "string", "default": "valid" },
-    "pads": { "type": "ints", "default": null },
-    "dilations": { "type": "ints", "default": [1, 1, 1] },
-    "groups": { "type": "int", "default": 1 }
-};
-const SETTINGS = ["strides", "padding", "dilations", "groups", "pads"];
-
-// The attributes of a node, as the arguments its gradients take after their inputs.
-const settingsOf = (attrs) => SETTINGS.map((name) => attrs[name]);
+const ATTRS = convolutionAttrs(3);
 
 // The [depth, height, width] of a volume, a kernel or a size.
 const sizesOf = (shape) => shape.slice(0, 3);

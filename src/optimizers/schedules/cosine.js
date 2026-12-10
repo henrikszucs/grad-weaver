@@ -2,7 +2,7 @@
 // it, after a linear warmup if asked) and CosineDecayRestarts (the same, started again in
 // periods that grow by tMul, each cosine mMul times as high as the one before).
 
-import { requireNumber, requireRate, requireSteps } from "../numbers.js";
+import { requireNumber, requirePositive, requireRate } from "../numbers.js";
 import { LearningRateSchedule } from "./schedule.js";
 
 // From `rate` along half a cosine to alpha · rate, `done` of the way; the cosine (not the floor)
@@ -24,7 +24,7 @@ export class CosineDecay extends LearningRateSchedule {
         super(options);
         const { initialLearningRate, decaySteps, alpha = 0, warmupTarget, warmupSteps = 0 } = options;
         this.initialLearningRate = requireRate("initialLearningRate", initialLearningRate);
-        this.decaySteps = requireSteps("decaySteps", decaySteps);
+        this.decaySteps = requirePositive("decaySteps", decaySteps);
         this.alpha = requireRate("alpha", alpha);
         this.warmupTarget = warmupTarget === undefined ? undefined : requireRate("warmupTarget", warmupTarget);
         this.warmupSteps = requireRate("warmupSteps", warmupSteps);
@@ -62,7 +62,7 @@ export class CosineDecayRestarts extends LearningRateSchedule {
         super(options);
         const { initialLearningRate, firstDecaySteps, tMul = 2, mMul = 1, alpha = 0 } = options;
         this.initialLearningRate = requireRate("initialLearningRate", initialLearningRate);
-        this.firstDecaySteps = requireSteps("firstDecaySteps", firstDecaySteps);
+        this.firstDecaySteps = requirePositive("firstDecaySteps", firstDecaySteps);
         // Shorter periods (below 1) would add up to a finite number of steps, after which there
         // is no rate.
         this.tMul = requireNumber("tMul", tMul, (factor) => factor >= 1, "a number of at least 1");

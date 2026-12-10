@@ -1,4 +1,4 @@
-// How a "js" kernel runs a job (jobs.js): on the device's threads (pool.js) when it has several
+// How a kernel of the CPU backends runs a job (jobs.js): on the device's threads (pool.js) when it has several
 // and the job is large enough to gain from them, otherwise on the calling thread. Both compute
 // the same units with the same code, so the results are the same.
 

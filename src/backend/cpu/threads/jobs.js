@@ -1,6 +1,6 @@
 // The work that the threads of a CPU device share, by kind: each kernel module that shares its
-// work defines its kinds with defineJob() (the products in kernels/matmul.js, the convolutions in
-// kernels/conv.js, the "wasm" kernels, whose jobs call WebAssembly functions, ...). A job is plain
+// work defines its kinds with defineJob() (the products in js/kernels/matmul.js, the convolutions in
+// js/kernels/conv.js, the "wasm" kernels, whose jobs call WebAssembly functions, ...). A job is plain
 // data (typed arrays, shapes, attributes, addresses), so that it can be posted to a thread, and
 // names no dtype that is not built in: a worker does not know those the calling thread defined
 // (codebooks, formats named by class), so a kernel finds what it needs of one first; each
@@ -23,6 +23,9 @@ export function defineJob(kind, { units, work, run, grain = 1 }) {
     }
     JOBS[kind] = { units, work, run, grain };
 }
+
+// An operand of a job: its data and shape, without what else a value of a plan holds.
+export const plain = ({ data, shape }) => ({ data, shape });
 
 /**
  * What a pool has shared with its threads once, rather than with every job (pool.js share()), by

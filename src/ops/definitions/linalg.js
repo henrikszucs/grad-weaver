@@ -3,7 +3,7 @@
 import { batchCount, batchFactor, batchTimes, isBatch } from "../../core/graph/batch.js";
 import { formatDimension, formatShape, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic } from "./rules.js";
+import { arithmetic, zerosOf } from "./rules.js";
 
 /**
  * The shape of a matrix product, in one of three forms:
@@ -85,7 +85,7 @@ function gradientOfB(ops, a, b, g) {
     }
     const [rowsOfA, rowsOfG] = [asRows(ops, a), asRows(ops, g)];
     if (!rowsOfA || !rowsOfG) {
-        return ops.broadcastTo(ops.constant(0, [], g.dtype), [...b.shape]);
+        return zerosOf(ops, b.shape, g.dtype);
     }
     return ops.matmul(ops.transpose(rowsOfA), rowsOfG);
 }
@@ -106,6 +106,10 @@ export function productLayout(a, b) {
         batched
     };
 }
+
+// True if a transpose by `axes` (null: none) of a tensor of `shape` swaps a matrix's two axes,
+// which the CPU kernels of matmulTransposed read where it is, without making the transpose.
+export const swapsMatrix = (axes, shape) => axes !== null && shape.length === 2 && axes[0] === 1 && axes[1] === 0;
 
 defineOp({
     "name": "matmul",

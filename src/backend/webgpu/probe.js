@@ -4,8 +4,7 @@
 // infinities and -0, which WGSL lets a GPU assume away and the backend promises. No GPU has been
 // seen to fail it; it costs one shader.
 
-import { DeviceRefusedError } from "../../errors.js";
-import { CHECKS, COUNT, probeDevice, SEGMENT } from "../gpu/probe.js";
+import { CHECKS, COUNT, probeOrRefuse, SEGMENT } from "../gpu/probe.js";
 
 const OPS = { "mul": "a * b", "add": "a + b", "div": "a / b", "sub": "a - b", "index": "a + f32(i)" };
 const WORKGROUP = 64;
@@ -35,22 +34,11 @@ function probeSource() {
     ].join("\n");
 }
 
-// Runs the probe's shader on a device: its results, COUNT float32 values.
-async function runProbe(device, { a, b }) {
-    const bytes = device.byteLength("float32", COUNT);
-    const buffers = [device.allocate(bytes), device.allocate(bytes), device.allocate(bytes)];
-    try {
-        device.write(buffers[0], a, "float32");
-        device.write(buffers[1], b, "float32");
-        const pipeline = device.pipeline(probeSource());
-        await device.compiled();
-        device.dispatch(pipeline, device.bindGroup(pipeline, buffers), [COUNT / WORKGROUP, 1, 1]);
-        const read = device.read(buffers[2], "float32", COUNT);
-        await device.submit();
-        return await read;
-    } finally {
-        buffers.forEach((buffer) => device.free(buffer));
-    }
+// Compiles the probe's shader on a device and queues its dispatch (probeOrRefuse()).
+async function compute(device, buffers) {
+    const pipeline = device.pipeline(probeSource());
+    await device.compiled();
+    device.dispatch(pipeline, device.bindGroup(pipeline, buffers), [COUNT / WORKGROUP, 1, 1]);
 }
 
 /**
@@ -58,16 +46,6 @@ async function runProbe(device, { a, b }) {
  * calculates below what the backend needs. `own`: the GPUDevice is the device's (one per adapter
  * is probed), not the application's (probed each time).
  */
-export async function requireCapable(device, resource, own) {
-    let shortfalls;
-    try {
-        shortfalls = await probeDevice("webgpu", own ? `webgpu ${device.name}` : null, true, (inputs) => runProbe(device, inputs));
-    } catch (error) {
-        device.destroy();
-        throw error;
-    }
-    if (shortfalls.length > 0) {
-        device.destroy();
-        throw new DeviceRefusedError(resource, "webgpu", device.name, shortfalls);
-    }
+export function requireCapable(device, resource, own) {
+    return probeOrRefuse(device, { "backend": "webgpu", resource, "key": own ? `webgpu ${device.name}` : null, "specials": true }, compute);
 }

@@ -1,8 +1,9 @@
 // Classes, for the losses and metrics of picking one class out of several: the axis of classes
 // that their outputs need, and class numbers as targets (SparseSoftmaxCrossEntropy,
 // SparseSoftmaxFocalCrossEntropy, SparseCategoricalAccuracy): the targets of an output of scores,
-// and which scores they name. Everything is an exact comparison
-// of integers, with no arithmetic: any class number is matched, and nothing is rounded.
+// which scores they name, the value of the class named, and the positions of an ignored class.
+// Everything is an exact comparison of integers, with no arithmetic: any class number is matched,
+// and nothing is rounded.
 
 import { differsFrom } from "../layers/mask.js";
 
@@ -30,12 +31,18 @@ export function ignoreClassOf(options, who) {
     return ignoreClass;
 }
 
-// True where a and b differ, compared exactly (see differsFrom() in layers/mask.js).
-export const differs = differsFrom;
-
 // bool [batch, ..., classes]: false at the class that each target names, true at every other
 // class. A class number outside 0 to classes - 1 names none, so its positions are all true.
+// Compared exactly, as the padding mask compares (differsFrom() in layers/mask.js).
 export function otherClasses(ops, targets, classes) {
     const numbers = ops.constant(Int32Array.from({ "length": classes }, (_, index) => index), [classes], "int32");
-    return differs(ops, numbers, ops.reshape(targets, [...targets.shape, 1]));
+    return differsFrom(ops, numbers, ops.reshape(targets, [...targets.shape, 1]));
 }
+
+// The value of the class each target names, [batch, ...], from `values` [batch, ..., classes]
+// (log-probabilities): every other class's set to 0, and added up; 0 where none is named.
+export const ofNamedClass = (ops, targets, values) => ops.reduceSum(ops.select(otherClasses(ops, targets, values.shape.at(-1)), 0, values), [-1]);
+
+// The losses of positions [batch, ...], with those whose target is `ignoreClass` set to 0 (none
+// with an ignoreClass of null).
+export const withoutIgnored = (ops, losses, targets, ignoreClass) => (ignoreClass === null ? losses : ops.select(differsFrom(ops, targets, ignoreClass), losses, 0));

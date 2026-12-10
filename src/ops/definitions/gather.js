@@ -4,17 +4,10 @@
 // An index that names no row (negative, or not below the number of rows) picks a row of zeros,
 // and adds nothing. A GPU cannot report a bad index, so every backend treats it this way.
 
-import { getDType } from "../../core/dtype/index.js";
 import { hasBatch } from "../../core/graph/batch.js";
 import { formatShape, sameShape } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic } from "./rules.js";
-
-function requireIndices(dtype, op) {
-    if (getDType(dtype).kind !== "int") {
-        throw new TypeError(`${op} needs integer indices, not ${dtype}.`);
-    }
-}
+import { arithmetic, requireIndices } from "./rules.js";
 
 /**
  * For each index, the row of x it names: x is [rows, ...row] and the result

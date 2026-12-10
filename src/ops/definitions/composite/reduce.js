@@ -3,14 +3,8 @@
 
 import { getDType, integerRange } from "../../../core/dtype/index.js";
 import { defineOp } from "../../registry.js";
-import { reducedShape } from "../reduce.js";
-import { real } from "../rules.js";
-
-// The attributes of a reduction: the axes (null: all of them), and whether they stay, of size 1.
-const attrs = {
-    "axes": { "type": "ints", "default": null },
-    "keepDims": { "type": "bool", "default": false }
-};
+import { ARGMAX_ATTRS, REDUCTION_ATTRS, reducedShape } from "../reduce.js";
+import { asReal, inDType, realOf } from "../rules.js";
 
 /**
  * x's values in reverse order, exactly, which reversing again gives back: a float negated (NaN
@@ -30,7 +24,7 @@ function reversed(ops, x) {
 }
 
 // x's values as bools: a number is true where it is not 0, NaN included.
-const truths = (ops, x) => (x.dtype === "bool" ? x : ops.cast(x, "bool"));
+const truths = (ops, x) => inDType(ops, x, "bool");
 
 /**
  * The smallest element, as Math.min finds it: NaN if there is one, and -0 rather than +0. The
@@ -39,13 +33,13 @@ const truths = (ops, x) => (x.dtype === "bool" ? x : ops.cast(x, "bool"));
 defineOp({
     "name": "reduceMin",
     "inputs": ["x"],
-    attrs,
+    "attrs": REDUCTION_ATTRS,
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
     "dtype": ([x]) => x,
     "decompose": (ops, [x], { axes, keepDims }) => {
         const smallest = reversed(ops, ops.reduceMax(reversed(ops, x), axes, keepDims));
-        return smallest.dtype === x.dtype ? smallest : ops.cast(smallest, x.dtype);
+        return inDType(ops, smallest, x.dtype);
     }
 });
 
@@ -54,7 +48,7 @@ defineOp({
 defineOp({
     "name": "argMin",
     "inputs": ["x"],
-    "attrs": { "axis": { "type": "int", "default": -1 }, "keepDims": { "type": "bool", "default": false } },
+    "attrs": ARGMAX_ATTRS,
     "args": ["axis", "keepDims"],
     "shape": ([x], { axis, keepDims }) => reducedShape([x], { "axes": [axis], keepDims }),
     "dtype": () => "int32",
@@ -71,12 +65,12 @@ defineOp({
 defineOp({
     "name": "logSumExp",
     "inputs": ["x"],
-    attrs,
+    "attrs": REDUCTION_ATTRS,
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
-    "dtype": ([x]) => real(x),
+    "dtype": realOf,
     "decompose": (ops, [x], { axes, keepDims }) => {
-        const values = getDType(x.dtype).kind === "float" ? x : ops.cast(x, "float32");
+        const values = asReal(ops, x);
         const largest = ops.reduceMax(values, axes, true);
         const shift = ops.stopGradient(ops.select(ops.isFinite(largest), largest, ops.constant(0, [], values.dtype)));
         const total = ops.add(ops.log(ops.reduceSum(ops.exp(ops.sub(values, shift)), axes, true)), shift);
@@ -88,7 +82,7 @@ defineOp({
 defineOp({
     "name": "reduceAny",
     "inputs": ["x"],
-    attrs,
+    "attrs": REDUCTION_ATTRS,
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
     "dtype": () => "bool",
@@ -99,7 +93,7 @@ defineOp({
 defineOp({
     "name": "reduceAll",
     "inputs": ["x"],
-    attrs,
+    "attrs": REDUCTION_ATTRS,
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
     "dtype": () => "bool",

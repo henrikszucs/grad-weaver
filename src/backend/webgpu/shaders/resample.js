@@ -9,7 +9,7 @@
 import { sizeOf } from "../../../core/graph/shape.js";
 import { gpuTable, methodOf, tapsOfNode } from "../../../ops/definitions/resample-taps.js";
 import { around } from "../../../ops/reference/util.js";
-import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { perElement, Shader, ZERO } from "../wgsl/index.js";
 
 export function resampleShader(node, target) {
     const shader = new Shader(target);
@@ -19,18 +19,13 @@ export function resampleShader(node, target) {
     const { count, taps } = table;
     const [, length, inner] = around(x.shape, node.attrs.axis);
     const total = sizeOf(node.output.shape);
-    const grid = gridFor(total, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(total, shader.maxWorkgroups);
     const type = shader.computeOf(dtype);
     const nearest = methodOf(node.attrs.method) === "nearest";
     const lines = [
         ...shader.buffers([x.dtype, "float32"], [dtype]),
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        `    let i = id.x + id.y * ${grid.stride}u;`,
-        `    if (i >= ${total}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         `    let slots = ((i / ${inner}u) % ${count}u) * ${2 * taps}u;`,
         `    let first = (i / ${count * inner}u) * ${length * inner}u + i % ${inner}u;`
     ];
@@ -51,5 +46,5 @@ export function resampleShader(node, target) {
         );
     }
     lines.push("}");
-    return { "source": shader.source(lines), "workgroups": grid.workgroups, "count": total, "constants": [{ "values": gpuTable(table), "dtype": "float32" }] };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, "count": total, "constants": [{ "values": gpuTable(table), "dtype": "float32" }] };
 }

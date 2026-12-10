@@ -12,9 +12,9 @@ import { webgl, webgl2 } from "../../../src/backend/webgl/index.js";
 import { shareScratch } from "../../../src/backend/webgl/device/scratch.js";
 import { textureLayout } from "../../../src/backend/webgl/device/textures.js";
 import { Glsl, elementwiseShaders } from "../../../src/backend/webgl/glsl/index.js";
-import { fromPixelsSource } from "../../../src/backend/webgl/glsl/pixels.js";
-import { nearestInFloats, nearestTables, tablesOf } from "../../../src/backend/webgl/glsl/sampling.js";
 import { argMaxShader, broadcastShader, concatShader, conv2dBlockedPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../../../src/backend/webgl/shaders/index.js";
+import { fromPixelsSource } from "../../../src/backend/webgl/shaders/pixels.js";
+import { nearestInFloats, nearestTables, tablesOf } from "../../../src/backend/webgl/shaders/sampling.js";
 import { fromPixelsShader } from "../../../src/backend/webgpu/shaders/pixels.js";
 import { Random } from "../../../src/core/random.js";
 import { nearestIndex, resizing } from "../../../src/core/tensor/resize.js";
@@ -117,7 +117,7 @@ test("GLSL ES 1.00's idiv() is the exact quotient below 2^24, in float32 arithme
 
 test("nearest's index on GLSL ES 1.00 is the host's at any size: float arithmetic below 2^24, a table of the host's beyond", () => {
     // pixelFloorDivide((2t + 1 - target) * A + source * B, 2B) as the shader calculates it, every
-    // operation rounded to float32 (glsl/sampling.js).
+    // operation rounded to float32 (shaders/sampling.js).
     const f = Math.fround;
     const inFloats = (t, target, source, [a, b]) => {
         const n = f(f(f(f(2 * t) + (1 - target)) * a) + f(source * b));

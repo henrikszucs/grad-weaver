@@ -101,5 +101,5 @@ function productOf(shader, node) {
 // (products.js).
 const shaders = productShaders(productOf, sizesOf);
 export const matmulShader = shaders.tiled;
-export const matmulSplitShader = shaders.split;
+export const matmulSplitPasses = shaders.split;
 export const matmulSplitPays = shaders.splitPays;

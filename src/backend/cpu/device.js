@@ -1,4 +1,4 @@
-// What the devices of the CPU backends share ("js" here, "wasm" in ../wasm/device.js): host memory,
+// What the devices of the CPU backends share ("js" in ../js/device.js, "wasm" in ../wasm/device.js): host memory,
 // which kernels read as typed arrays, and the pool of worker threads (threads/pool.js) that
 // computes their steps with the calling thread, or none. See the device contract in
 // ../interface.js.

@@ -4,21 +4,14 @@
 // walking x a row at a time (groups.js). Where the first axis is kept (layer normalization), its
 // slices hold whole groups, and the device's threads share them.
 
-import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
+import { normalizeAxes } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
-import { defineJob } from "../threads/jobs.js";
-import { runJob } from "../threads/run.js";
+import { defineJob, plain } from "../../cpu/threads/jobs.js";
+import { runJob } from "../../cpu/threads/run.js";
 import { compositeKernel } from "./composite.js";
 import { roundingOf } from "./dtypes.js";
 import { broadcastSteps } from "../../../ops/reference/util.js";
-import { forEachRow, groupsOf, indexer, splitOf } from "./groups.js";
-
-// A part of the work: the groups [first, first + count) and x's elements [from, to) that hold them.
-const whole = (groups, size) => ({ "first": 0, "count": groups.count, "from": 0, "to": size });
-function slicesOf(shape, groups, start, end) {
-    const [perSlice, slice] = [groups.count / shape[0], sizeOf(shape) / shape[0]];
-    return { "first": start * perSlice, "count": (end - start) * perSlice, "from": start * slice, "to": end * slice };
-}
+import { forEachRow, groupsOf, indexer, slicesOf, splitOf, wholeOf } from "./groups.js";
 
 // The mean of each group of the part, as reduceMean stores it.
 function meansOf(x, shape, groups, round, { first, count, from, to }) {
@@ -131,13 +124,13 @@ for (const [op, name, compute, cost, operands] of KERNELS) {
         }
     });
     compositeKernel(op, name, (inputs, output, { axes, epsilon = 0 }, round, device) => {
-        const named = Object.fromEntries(operands.map((operand, index) => [operand, { "data": inputs[index].data, "shape": inputs[index].shape }]));
+        const named = Object.fromEntries(operands.map((operand, index) => [operand, plain(inputs[index])]));
         const normalized = normalizeAxes(axes, inputs[0].shape.length);
         if (splitOf(inputs[0].shape, normalized) === "slices") {
             return runJob(device, op, { ...named, "output": output.data, "axes": normalized, epsilon, "dtype": output.dtype }, output.data);
         }
         const groups = groupsOf(inputs[0].shape, normalized);
-        compute({ ...named, "output": output.data, epsilon, round, groups, "part": whole(groups, inputs[0].data.length) });
+        compute({ ...named, "output": output.data, epsilon, round, groups, "part": wholeOf(inputs[0].shape, groups) });
         return output.data;
     });
 }

@@ -6,6 +6,7 @@
 // they are stored separately.
 
 import { getOp, hasOp } from "../../ops/registry.js";
+import { hashString } from "../random.js";
 import { codebooksOf, defineGraphDTypes } from "./codebooks.js";
 import { decodeAttribute, encodeAttribute } from "./encoding.js";
 import { Graph } from "./graph.js";
@@ -153,14 +154,8 @@ export function deserializeGraph(data) {
     return graph;
 }
 
-// FNV-1a over a string, from a given starting value.
-function fnv(text, start) {
-    let hash = start;
-    for (let i = 0; i < text.length; i++) {
-        hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
-    }
-    return hash.toString(16).padStart(8, "0");
-}
+// A 32-bit hash as 8 hexadecimal digits.
+const hex = (hash) => hash.toString(16).padStart(8, "0");
 
 /**
  * A fingerprint of the graph: equal for graphs with the same nodes, attributes, variables and
@@ -170,5 +165,5 @@ function fnv(text, start) {
  */
 export function hashGraph(graph) {
     const text = JSON.stringify(serializeGraph(graph));
-    return fnv(text, 0x811c9dc5) + fnv(text, 0x9747b28c);
+    return hex(hashString(text)) + hex(hashString(text, 0x9747b28c));
 }

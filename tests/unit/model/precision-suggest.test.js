@@ -264,12 +264,12 @@ test("options that do not fit are refused", async () => {
     await refused({ data, "goal": { "maxLossRise": -1 } }, /"maxLossRise" must be a non-negative finite number/);
     await refused({ data, "goal": { "maxMetricDrop": 0.1, "metric": 1 } }, /the index of one of the model's 1 metric/);
     await refused({ data, "goal": { "maxLossRise": 0.1, "metric": 0 } }, /"metric" goes with "maxMetricDrop" or "maxMetricRise"/);
-    await refused({ data, "goal": { "maxAccuracyDrop": 0.1 } }, /not "maxAccuracyDrop"/);
+    await refused({ data, "goal": { "maxAccuracyDrop": 0.1 } }, /"goal": there is no option "maxAccuracyDrop"\. The options: maxLossRise, maxMetricDrop, maxMetricRise, metric, maxBytes\./);
     await refused({ data, "goal": { "maxLossRise": 0.1 }, "dtypes": ["uint8"] }, /"dtypes": "uint8" is not a float dtype\. Weights take float dtypes .*, and those of two dimensions or more "int8" and "int4"\./);
     await refused({ data, "goal": { "maxLossRise": 0.1 }, "dtypes": [] }, /"dtypes" must be a non-empty array of dtypes: floats, "int8" and "int4"/);
-    await refused({ data, "goal": { "maxLossRise": 0.1 }, "minimize": "memory" }, /takes the options "data", "goal", "dtypes" and "resource", not "minimize"/);
+    await refused({ data, "goal": { "maxLossRise": 0.1 }, "minimize": "memory" }, /The options of gw\.precision\.suggest\(\): there is no option "minimize"\. The options: data, goal, dtypes, resource\./);
     await refused({ data, "goal": { "maxLossRise": 0.1 }, "resource": "nowhere" }, /Unknown resource "nowhere"/);
-    await refused({ data, "goal": { "maxLossRise": 0.1 }, "finetune": true }, /not "finetune"/);
+    await refused({ data, "goal": { "maxLossRise": 0.1 }, "finetune": true }, /there is no option "finetune"/);
     await model.dispose();
     await refused({ data, "goal": { "maxLossRise": 0.1 } }, /disposed/);
 });

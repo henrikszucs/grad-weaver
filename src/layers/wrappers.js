@@ -1,10 +1,11 @@
 // The layers that hold another layer inside them: TimeDistributed, which applies its layer to
 // every step of a sequence. The inner layer is built inside the outer one (buildInner() in
-// layer.js): its variables are named after the outer layer, and it belongs to the same model.
+// inner.js): its variables are named after the outer layer, and it belongs to the same model.
 
 import { BATCH, isBatch } from "../core/graph/batch.js";
 import { formatShape } from "../core/graph/shape.js";
-import { buildInner, Layer, layerState } from "./layer.js";
+import { buildInner, requireOwnLayer } from "./inner.js";
+import { Layer } from "./layer.js";
 
 /**
  * Applies a layer to every step of a sequence, with the same weights: [batch, steps, ...] gives
@@ -29,11 +30,7 @@ export class TimeDistributed extends Layer {
         if (!(layer instanceof Layer)) {
             throw new TypeError(`Layer "${this.name}": "layer" must be a layer, such as new gw.layers.Dense({ units: 8 }).`);
         }
-        const state = layerState(layer);
-        if (state.original !== layer || state.sources.length > 0 || state.input) {
-            throw new TypeError(`Layer "${this.name}": its "layer" must be a layer of its own: not connected, not a model input, and not made by share().`);
-        }
-        this.layer = layer;
+        this.layer = requireOwnLayer(this, layer, "layer");
     }
 
     // The input's steps, which join the batch for the inner layer.

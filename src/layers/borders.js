@@ -2,7 +2,7 @@
 // Keras's: Cropping1D, 2D and 3D (slices) and ZeroPadding1D, 2D and 3D (pad with zeros).
 
 import { formatShape } from "../core/graph/shape.js";
-import { requireSpatial } from "./image.js";
+import { requireSpatial } from "./spatial.js";
 import { Layer } from "./layer.js";
 
 const AXES = { 1: "[before, after]", 2: "[height, width] or [[top, bottom], [left, right]]", 3: "[depth, height, width] or a pair [before, after] for each" };

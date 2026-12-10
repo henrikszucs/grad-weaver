@@ -4,10 +4,11 @@
 
 import { getDType, isScaledWeight, valuesFrom } from "../core/dtype/index.js";
 import { formatShape, sameShape } from "../core/graph/shape.js";
+import { requireOptions } from "../core/options.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
 import { checkLoadOptions, rebuildModel, saveParts } from "./build/index.js";
-import { requireOptions } from "../core/options.js";
 import { damaged, openModelFile } from "./file/index.js";
+import { dequantizeValues, quantizedNames } from "./quantize.js";
 
 /**
  * A file's values (as file.read() gives them, in the typed array of the entry's `dtype`) as a
@@ -94,9 +95,30 @@ function checkSavedVariables(entries, built) {
 }
 
 /**
+ * Where a model file holds the values of a variable of a model (`entries`: `${role}:${name}` ->
+ * the file's entry): the key of its master where that is kept in the variable's own master
+ * dtype, or is all there is; else of its weight; else, where the file holds the weight as codes
+ * and a scale (a quantized export, or a model file's scaled weight), the keys of the two. Null
+ * where it holds none of these.
+ */
+function sourceOf(entries, { name, masterDType }) {
+    const master = entries.get(`master:${name}`);
+    if (master !== undefined && (master.dtype === masterDType || !entries.has(`weight:${name}`))) {
+        return [`master:${name}`];
+    }
+    if (entries.has(`weight:${name}`)) {
+        return [`weight:${name}`];
+    }
+    const { codes, scale } = quantizedNames(name);
+    const pair = [`weight:${codes}`, `weight:${scale}`];
+    return pair.every((key) => entries.has(key)) ? pair : null;
+}
+
+/**
  * Copies the weights of a model file into a model (see Model.loadWeights()): `built` is what
  * model/build made of the model, `store` the store of its variables, and `options` those of
- * loadWeights().
+ * loadWeights(). A weight the file holds as codes and a scale gets the values they stand for,
+ * each code times its channel's scale, rounded once to the dtype it is kept in.
  */
 export async function loadWeights(built, store, source, options) {
     const { strict = true } = requireOptions(options, ["strict"], "The options of loadWeights()");
@@ -110,31 +132,33 @@ export async function loadWeights(built, store, source, options) {
         const own = saveParts(built).graph.variables
             .filter(({ name }) => !metricVariables.has(name))
             .map(({ name }) => built.graph.getVariable(name));
-        const ownNames = new Set(own.map((variable) => variable.name));
-        // The file's weights: a checkpoint holds a scaled weight by its master alone.
+        const sources = new Map(own.map((variable) => [variable.name, sourceOf(entries, variable)]).filter(([, keys]) => keys !== null));
+        // The file's weights (a checkpoint holds a scaled weight by its master alone), but codes
+        // and scales that stand for one of the model's.
+        const taken = new Set([...own.map((variable) => variable.name), ...[...sources.values()].flat().map((key) => entries.get(key).name)]);
         const fileNames = new Set(file.header.variables.filter((entry) => entry.role === "weight" || entry.role === "master").map((entry) => entry.name));
-        const missing = own.filter((variable) => !fileNames.has(variable.name)).map((variable) => variable.name);
-        const extra = [...fileNames].filter((name) => !ownNames.has(name));
+        const missing = own.filter((variable) => !sources.has(variable.name)).map((variable) => variable.name);
+        const extra = [...fileNames].filter((name) => !taken.has(name));
         if (strict && (missing.length > 0 || extra.length > 0)) {
             const lists = [missing.length > 0 ? ` Not in the file: ${missing.join(", ")}.` : "", extra.length > 0 ? ` Not in this model: ${extra.join(", ")}.` : ""].join("");
             throw new Error(`loadWeights(): the weights of the file and of this model differ.${lists} Pass { strict: false } to copy those that match.`);
         }
-        const matched = own.filter((variable) => fileNames.has(variable.name));
-        // A master where it is kept in the variable's own master dtype, or is all there is.
-        const roleOf = (variable) => {
-            const master = entries.get(`master:${variable.name}`);
-            return master !== undefined && (master.dtype === variable.masterDType || !entries.has(`weight:${variable.name}`)) ? "master" : "weight";
-        };
+        const matched = own.filter((variable) => sources.has(variable.name));
         for (const variable of matched) {
-            const { shape } = entries.get(`${roleOf(variable)}:${variable.name}`);
+            const [{ shape }, scale] = sources.get(variable.name).map((key) => entries.get(key));
             if (!sameShape(shape, variable.shape)) {
                 throw new RangeError(`loadWeights(): variable "${variable.name}" has shape ${formatShape(shape)} in the file, but ${formatShape(variable.shape)} in this model.`);
+            }
+            if (scale !== undefined && !sameShape(scale.shape, [shape.at(-1)])) {
+                throw damaged(`the scale "${scale.name}" has shape ${formatShape(scale.shape)}, not one value per channel of its codes' last axis`);
             }
         }
         const values = await file.read();
         for (const variable of matched) {
-            const key = `${roleOf(variable)}:${variable.name}`;
-            store.set(variable.name, keptValues(values.get(key), entries.get(key).dtype, variable.masterDType));
+            const [key, scale] = sources.get(variable.name);
+            store.set(variable.name, scale === undefined
+                ? keptValues(values.get(key), entries.get(key).dtype, variable.masterDType)
+                : keptValues(dequantizeValues(values.get(key), values.get(scale), "float64"), "float64", variable.masterDType));
         }
     } catch (error) {
         file.close();

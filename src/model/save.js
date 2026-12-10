@@ -1,20 +1,22 @@
 // Saving a model (Model.export()): the options of export(), what a saved model holds (the part
-// of the graph that a file keeps, and the entries of its variables), and the header of the
-// native file, which file/ writes; pytorch/ writes the same as a PyTorch module. Every weight is
-// saved in its own dtype; a checkpoint adds the masters, the optimizer's state and the training
-// counters; quantizing (quantize.js) saves matrices and kernels as integer codes with scales, as
-// a model file saves scaled weights, which a checkpoint saves by their masters.
+// of the graph that a file keeps, and the entries of its variables), and its files: the native
+// file, whose header is made here and which file/ writes, or what pytorch/ writes of the same, a
+// PyTorch module. Every weight is saved in its own dtype; a checkpoint adds the masters, the
+// optimizer's state and the training counters; quantizing (quantize.js) saves matrices and
+// kernels as integer codes with scales, as a model file saves scaled weights, which a checkpoint
+// saves by their masters.
 
 import { castValues, isScaledWeight } from "../core/dtype/index.js";
+import { requireOptions } from "../core/options.js";
 import { optimizerSettings } from "../optimizers/index.js";
 import { VERSION } from "../version.js";
 import { saveParts } from "./build/index.js";
-import { requireOptions } from "../core/options.js";
-import { writeModelFile } from "./file/index.js";
-import { quantizableWeights, QUANTIZED_DTYPES, quantizedNames, quantizeGraph, quantizeValues, scaledWeights } from "./quantize.js";
+import { MODEL_FILE, writeModelFile } from "./file/index.js";
+import { writePyTorch } from "./pytorch/index.js";
+import { QUANTIZED_DTYPES, quantizedNames, quantizedWeights, quantizeGraph, quantizeValues } from "./quantize.js";
 
 // The options of export(), checked: { format, optimizer, quantize }.
-export function checkExportOptions(options) {
+function checkExportOptions(options) {
     const { format = "gradweaver", optimizer = false, quantize = null } = requireOptions(options, ["format", "optimizer", "quantize"], "The options of export()");
     if (format !== "gradweaver" && format !== "pytorch") {
         throw new TypeError("export(): \"format\" must be \"gradweaver\" or \"pytorch\".");
@@ -43,14 +45,11 @@ export function checkExportOptions(options) {
  * - checkpoint: true to save the masters and the optimizer's state too
  * - quantize:   null, or the dtype that matrices and kernels are quantized to
  */
-export function savedModel(built, store, checkpoint, quantize) {
+function savedModel(built, store, checkpoint, quantize) {
     let { graph, model } = saveParts(built);
     // name -> the dtype of its codes: the weights quantize quantizes, and in a model file the
     // scaled weights, in their own dtype.
-    const quantized = new Map([
-        ...(quantize === null ? [] : [...quantizableWeights(graph)].map((name) => [name, quantize])),
-        ...(checkpoint ? [] : scaledWeights(graph))
-    ]);
+    const quantized = quantizedWeights(graph, quantize, checkpoint);
     const current = (name) => store.hostData(name);
     const metricVariables = new Set(built.metricVariables);
     const saved = new Set(graph.variables.map(({ name }) => name));
@@ -102,10 +101,10 @@ export function savedModel(built, store, checkpoint, quantize) {
 }
 
 /**
- * The chunks of a model's native file (see Model.export()), an async generator, from the model
- * (see savedModel()), its training counters { step, epoch } and the options.
+ * The chunks of a model's native file, an async generator, from the model (see savedModel()),
+ * its training counters { step, epoch } and the options.
  */
-export function writeModel(built, store, counters, checkpoint, quantize) {
+function writeModel(built, store, counters, checkpoint, quantize) {
     const { graph, model, entries } = savedModel(built, store, checkpoint, quantize);
     const header = {
         "library": "gradweaver",
@@ -116,4 +115,22 @@ export function writeModel(built, store, counters, checkpoint, quantize) {
         ...(checkpoint ? { "training": { "step": counters.step, "epoch": counters.epoch } } : {})
     };
     return writeModelFile(header, entries);
+}
+
+/**
+ * The files of a model as Model.export() saves them, an async generator of { file, chunk }: the
+ * native file, or with format "pytorch" model.py and model.safetensors. `built` is what
+ * model/build made of the model, `store` the store of its variables, `counters` its training
+ * counters { step, epoch }, and `options` those of export(), checked when the first chunk is
+ * asked for.
+ */
+export async function* exportFiles(built, store, counters, options) {
+    const { format, optimizer, quantize } = checkExportOptions(options);
+    if (format === "pytorch") {
+        yield* writePyTorch(savedModel(built, store, false, quantize));
+        return;
+    }
+    for await (const chunk of writeModel(built, store, counters, optimizer, quantize)) {
+        yield { "file": MODEL_FILE, chunk };
+    }
 }

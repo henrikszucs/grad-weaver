@@ -1,4 +1,4 @@
-// What the attention kernels' products may leave out (attention-heads.js, and "wasm"'s): the terms
+// What the attention kernels' products may leave out (js/kernels/attention-heads.js, and "wasm"'s): the terms
 // whose factor is +0 or -0 where the other factor is finite. A sum that starts at +0 is never -0
 // (in round-to-nearest, x + y is -0 only where both are -0), and adding +0 or -0 to a sum that is
 // not -0 leaves it as it is, NaN and infinities included: so such a term can be left out of the

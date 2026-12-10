@@ -1,10 +1,10 @@
 // How the "webgpu" backend holds each dtype: natively, widened (held exactly in a wider type and
 // rounded back after each op), or only on the host. layoutOf() gives a dtype's layout on a
-// device, supports() whether the GPU calculates an op's result exactly. How narrow floats and
-// codebooks round is in ../../gpu/formats.js.
+// device, supports() whether the GPU calculates an op's result exactly. How a dtype is rounded,
+// and which work overflows, the GPU backends share (../gpu/dtypes.js).
 
-import { getDType } from "../../../core/dtype/index.js";
-import { codebookRounding, FLOAT16, floatFormat } from "../../gpu/formats.js";
+import { getDType } from "../../core/dtype/index.js";
+import { overflows, roundingOf } from "../gpu/dtypes.js";
 
 // Dtypes fall into three groups:
 //
@@ -28,12 +28,12 @@ import { codebookRounding, FLOAT16, floatFormat } from "../../gpu/formats.js";
 // The dtypes the GPU calculates in.
 export const NATIVE = Object.freeze(["float32", "int32", "uint32", "bool"]);
 
-const CODEBOOK_LEVELS = 256;
-
-// Packed integers are calculated in i32. A sum or difference of two cannot overflow with up to
-// 30 bits, a product only with up to 15.
+// Packed integers are calculated in i32: a sum or difference of two cannot overflow with up to
+// 30 bits.
 const PACKED_INT_BITS = 30;
-const PACKED_INT_PRODUCT_BITS = 15;
+
+// The storage and arithmetic of the dtypes calculated natively.
+const NATIVE_TYPES = { "float32": "f32", "int32": "i32", "uint32": "u32", "bool": "u32" };
 
 const ARRAYS = { "f32": Float32Array, "i32": Int32Array, "u32": Uint32Array };
 if (typeof Float16Array === "function") {
@@ -49,9 +49,8 @@ const holdsAsFloat16 = (values) => typeof Math.f16round === "function" && values
  * - compute:  WGSL type it is calculated in ("f32", "i32", "u32")
  * - bytes:    bytes per element in a buffer
  * - array:    the typed array a transfer uses
- * - rounding: null for native dtypes; otherwise how a result is rounded to the dtype's values:
- *             { kind: "wrap", bits, signed }, { kind: "clamp", min, max },
- *             { kind: "float", ...format } or { kind: "table", levels, thresholds, ... }
+ * - rounding: null for native dtypes; otherwise how a result is rounded to the dtype's values
+ *             (roundingOf() in ../gpu/dtypes.js): "wrap", "clamp", "float" or "table"
  * `f16` (of the device's target): true if it has "shader-f16" (and the runtime Float16Array).
  */
 export function layoutOf(dtype, { f16 = false } = {}) {
@@ -71,49 +70,27 @@ function layout(storage, compute, rounding = null) {
 }
 
 function findLayout(dtype, f16) {
-    const floatStorage = (values) => (f16 && ARRAYS.f16 && holdsAsFloat16(values) ? "f16" : "f32");
-    switch (dtype.name) {
-        case "float32":
-            return layout("f32", "f32");
-        case "int32":
-            return layout("i32", "i32");
-        case "uint32":
-        case "bool":
-            return layout("u32", "u32");
-        case "int8":
-        case "int16":
-            return layout("i32", "i32", { "kind": "wrap", "bits": dtype.bits, "signed": true });
-        case "uint8":
-        case "uint16":
-            return layout("u32", "u32", { "kind": "wrap", "bits": dtype.bits, "signed": false });
-        case "float16":
-            return layout(f16 && ARRAYS.f16 ? "f16" : "f32", "f32", { "kind": "float", ...FLOAT16 });
-        default:
+    const rounding = roundingOf(dtype, PACKED_INT_BITS);
+    if (rounding === undefined) {
+        return null;
     }
-    if (!dtype.packed) {
-        return null;   // float64
+    if (rounding === null) {
+        return layout(NATIVE_TYPES[dtype.name], NATIVE_TYPES[dtype.name]);
     }
-    if (dtype.levels) {
-        if (dtype.levels.length > CODEBOOK_LEVELS) {
-            return null;
+    const half = f16 && ARRAYS.f16 !== undefined;
+    switch (rounding.kind) {
+        case "wrap":
+            return rounding.signed ? layout("i32", "i32", rounding) : layout("u32", "u32", rounding);
+        case "clamp":
+            return layout("i32", "i32", rounding);
+        case "table":
+            return layout(half && holdsAsFloat16(dtype.levels) ? "f16" : "f32", "f32", rounding);
+        default: {
+            // f16 holds the format if its largest and smallest values and its precision fit.
+            const fitsFloat16 = rounding.max <= 65504 && rounding.smallest >= 2 ** -24 && rounding.mantissaBits <= 10;
+            return layout(half && fitsFloat16 ? "f16" : "f32", "f32", rounding);
         }
-        return layout(floatStorage(dtype.levels), "f32", { "kind": "table", ...codebookRounding(dtype) });
     }
-    if (dtype.kind === "int") {
-        if (dtype.bits > PACKED_INT_BITS) {
-            return null;
-        }
-        const count = 2 ** dtype.bits;
-        const [min, max] = dtype.signed ? [-count / 2, count / 2 - 1] : [0, count - 1];
-        return layout("i32", "i32", { "kind": "clamp", min, max, "bits": dtype.bits });
-    }
-    if (dtype.widen !== "float32") {
-        return null;   // a float wider than float32
-    }
-    const format = floatFormat(dtype);
-    // f16 holds the format if its largest and smallest values and its precision fit.
-    const fitsFloat16 = format.max <= 65504 && format.smallest >= 2 ** -24 && format.mantissaBits <= 10;
-    return layout(f16 && ARRAYS.f16 && fitsFloat16 ? "f16" : "f32", "f32", { "kind": "float", ...format });
 }
 
 // The dtype that a WGSL type stands for, in model.plan() and diagnostics.
@@ -137,25 +114,15 @@ export function storageDTypeOf(dtype, target) {
     return getDType(dtype).name === "bool" ? "bool" : DTYPE_OF[found.storage];
 }
 
-// The ops whose results are long sums of products or values.
-const LONG_SUMS = new Set(["matmul", "reduceSum", "cumulativeSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd", "indexAdd", "resample"]);
-
 /**
  * The kernel registry's dtype entry for an op whose result has this dtype on the GPU, or null if
- * the GPU cannot calculate it exactly (it then runs on the host).
+ * the GPU cannot calculate it exactly (it then runs on the host): a dtype only the host holds, or
+ * a saturating integer's long sum or wide product, which can wrap in i32 (overflows()).
  */
 export function supports(op, dtype) {
     const found = layoutOf(dtype);
-    if (found === null) {
+    if (found === null || overflows(op, found.rounding)) {
         return null;
-    }
-    if (found.rounding?.kind === "clamp") {
-        // Saturating integers: a sum of many (matmul, reduceSum, cumulativeSum, the convolutions,
-        // scatterAdd, indexAdd, resample's transpose) can wrap in i32, and so can a product of
-        // wide ones.
-        if (LONG_SUMS.has(op) || (op === "mul" && found.rounding.bits > PACKED_INT_PRODUCT_BITS)) {
-            return null;
-        }
     }
     const compute = computeDTypeOf(dtype);
     return { "storage": dtype, compute, "accumulate": compute };

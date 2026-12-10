@@ -3,11 +3,8 @@
 // the others are composite (composite/elementwise.js). None has a gradient: they are flat almost
 // everywhere. Their reference kernels are in ops/reference/logical.js.
 
-import { broadcastShapes } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { logicalOf } from "./rules.js";
-
-const broadcast = ([a, b]) => broadcastShapes(a, b);
+import { broadcast, inputShape, logicalOf } from "./rules.js";
 
 // True where a and b are equal as numbers, of any dtypes: false where either is NaN, and true for
 // -0 and +0.
@@ -36,7 +33,7 @@ defineOp({
     "name": "logicalNot",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": ([x]) => x,
+    "shape": inputShape,
     "dtype": logicalOf("logicalNot"),
     "grad": () => [null]
 });
@@ -48,7 +45,7 @@ for (const name of ["isNaN", "isFinite"]) {
         name,
         "inputs": ["x"],
         "elementwise": true,
-        "shape": ([x]) => x,
+        "shape": inputShape,
         "dtype": () => "bool",
         "grad": () => [null]
     });

@@ -2,7 +2,7 @@
 // type each dtype is stored in, loads and stores, conversions and rounding between dtypes, and
 // the helper functions (rounding.js, functions.js, math.js) that these need.
 
-import { layoutOf } from "../dtypes/index.js";
+import { layoutOf } from "../dtypes.js";
 import { MAX_F32, MIN_F32, QUANTIZE_F32, SIGMOID_F32, TANH_F32, WRAP_TO_U32 } from "./functions.js";
 import { MATH } from "./math.js";
 import { floatRounding, tableRounding } from "./rounding.js";
@@ -15,7 +15,7 @@ export const WORKGROUP = 256;
 
 /**
  * Builds one compute shader for a device. It knows how the device holds each dtype (see
- * dtypes/), declares the buffers, and collects the helper functions that rounding to narrow
+ * dtypes.js), declares the buffers, and collects the helper functions that rounding to narrow
  * dtypes needs. `target` is { f16, maxWorkgroups, parallelWorkgroups } of the device.
  */
 export class Shader {

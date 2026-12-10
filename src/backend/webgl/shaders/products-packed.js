@@ -12,7 +12,7 @@
 // more (matmulPackedPays()).
 
 import { Glsl, inputsOf } from "../glsl/index.js";
-import { lanes } from "./packed.js";
+import { chunksOf, lanes } from "./packing.js";
 import { elementOf, productOperands, productSum, stepOf } from "./products.js";
 
 const PIXELS = 131072;
@@ -25,22 +25,17 @@ export function matmulPackedPays(node, device) {
     return device.target?.texels !== "bytes" && productOperands(node).inner >= INNER;
 }
 
-// The draws (passesKernel()) and the kernel's textures; `pixels` what the second draw aims at,
-// `least` the fewest texel pairs a chunk sums (a test makes both small, to split small products).
-export function matmulPackedPasses(node, target, { pixels = PIXELS, least = LEAST } = {}) {
+// The first draw, which the blocked kernels share: { pass, texels }, the draw and the texels it
+// packs, a's (products * groups * M) and then b's.
+export function productsPack(node, target) {
     const { readA, readB, "count": products, "rows": M, "inner": K, "columns": N, batched } = productOperands(node);
-    const bias = node.inputs.length === 3;
     const groups = Math.ceil(K / 4);
-    const results = products * M * N;
-    const chunkGroups = Math.ceil(groups / Math.max(1, Math.min(Math.ceil(groups / least), Math.floor(pixels / results))));
-    const chunks = Math.max(1, Math.ceil(groups / Math.max(1, chunkGroups)));
     const aTexels = products * groups * M;
     const texels = Math.max(1, aTexels + (batched ? products : 1) * groups * N);
     const inputs = inputsOf(node);
-
     const packing = new Glsl(target);
     const at = packing.index;
-    const pack = {
+    const pass = {
         "source": packing.source({
             "inputs": [inputs[0], inputs[1]],
             "count": texels,
@@ -66,6 +61,20 @@ export function matmulPackedPasses(node, target, { pixels = PIXELS, least = LEAS
         "inputs": [0, 1],
         "output": "scratch0"
     };
+    return { pass, texels };
+}
+
+// The draws (passesKernel()) and the kernel's textures; `pixels` what the second draw aims at,
+// `least` the fewest texel pairs a chunk sums (a test makes both small, to split small products).
+export function matmulPackedPasses(node, target, { pixels = PIXELS, least = LEAST } = {}) {
+    const { "count": products, "rows": M, "inner": K, "columns": N, batched } = productOperands(node);
+    const bias = node.inputs.length === 3;
+    const groups = Math.ceil(K / 4);
+    const results = products * M * N;
+    const { chunkGroups, chunks } = chunksOf(groups, results, { pixels, least });
+    const aTexels = products * groups * M;
+    const { "pass": pack, texels } = productsPack(node, target);
+    const inputs = inputsOf(node);
 
     // The sums: of every group where there is one chunk, which ends with dense's bias.
     const glsl = new Glsl(target);

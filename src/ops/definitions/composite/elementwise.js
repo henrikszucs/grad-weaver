@@ -5,9 +5,7 @@
 import { promote } from "../../../core/dtype/index.js";
 import { broadcastShapes } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
-import { arithmetic, logicalOf, real } from "../rules.js";
-
-const broadcast = ([a, b]) => broadcastShapes(a, b);
+import { arithmeticOf, broadcast, inDType, inputShape, logicalOf, real, realOf } from "../rules.js";
 
 // A comparison of two values of any dtypes, as numbers, made of greater and equal: a bool, false
 // where either is NaN.
@@ -46,8 +44,8 @@ defineOp({
     "name": "trunc",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": ([x]) => x,
-    "dtype": ([x]) => arithmetic(x, x),
+    "shape": inputShape,
+    "dtype": arithmeticOf,
     "decompose": (ops, [x]) => ops.select(ops.greater(0, x), ops.ceil(x), ops.floor(x)),
     "grad": () => [null]
 });
@@ -57,24 +55,18 @@ defineOp({
     "name": "square",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": ([x]) => x,
-    "dtype": ([x]) => arithmetic(x, x),
+    "shape": inputShape,
+    "dtype": arithmeticOf,
     "decompose": (ops, [x]) => ops.mul(x, x)
 });
-
-// A float result in the op's dtype: next to a packed float, a 1 is a float32 constant, and the
-// result float32 (see the op builder), rounded to the op's dtype once.
-function inDType(ops, value, dtype) {
-    return value.dtype === dtype ? value : ops.cast(value, dtype);
-}
 
 // 1 / x and 1 / sqrt(x). A float keeps its dtype; integers and bools give float32.
 defineOp({
     "name": "reciprocal",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": ([x]) => x,
-    "dtype": ([x]) => real(x),
+    "shape": inputShape,
+    "dtype": realOf,
     "decompose": (ops, [x]) => inDType(ops, ops.div(1, x), real(x.dtype))
 });
 
@@ -82,8 +74,8 @@ defineOp({
     "name": "rsqrt",
     "inputs": ["x"],
     "elementwise": true,
-    "shape": ([x]) => x,
-    "dtype": ([x]) => real(x),
+    "shape": inputShape,
+    "dtype": realOf,
     "decompose": (ops, [x]) => inDType(ops, ops.div(1, ops.sqrt(x)), real(x.dtype))
 });
 

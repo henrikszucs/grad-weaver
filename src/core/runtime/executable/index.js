@@ -34,7 +34,7 @@ import { Sides } from "./sides.js";
  * Devices come in two kinds:
  * - Devices whose memory is host memory ("js", "wasm"). Kernels run when they are called, and run()
  *   returns its results at once; where the device's threads are waited for asynchronously (a
- *   browser page's main thread, see backend/js/threads/pool.js), run() returns a Promise, and
+ *   browser page's main thread, see backend/cpu/threads/pool.js), run() returns a Promise, and
  *   runs take turns. They are the interpreter's results, value for value (see the note on NaN in
  *   compiler/program/index.js). See host-plan.js and host-run.js.
  * - Devices with memory of their own (a GPU). Each instruction runs on the device or on the

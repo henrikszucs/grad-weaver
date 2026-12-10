@@ -7,6 +7,7 @@ import { isBatch } from "../../../core/graph/batch.js";
 import { formatShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
 import { indexConstant } from "../pick.js";
+import { filled } from "../rules.js";
 
 const MODES = ["constant", "reflect", "replicate", "circular"];
 
@@ -80,12 +81,7 @@ defineOp({
             }
             const size = result.shape[axis];
             if (mode === "constant") {
-                const block = (count) => {
-                    const shape = [...result.shape];
-                    shape[axis] = count;
-                    return ops.broadcastTo(ops.constant(value, [], x.dtype), shape);
-                };
-                return ops.concat([...(before > 0 ? [block(before)] : []), result, ...(after > 0 ? [block(after)] : [])], axis);
+                return filled(ops, result, axis, before, after, value);
             }
             const indices = Array.from({ "length": before + size + after }, (_, i) => sourceOf(mode, i, before, size));
             return ops.indexSelect(result, indexConstant(ops, indices), axis);

@@ -6,9 +6,7 @@
 // exactFloat(), the exact float32 constants they are written with.
 
 import { bitsOf } from "../../gpu/formats.js";
-
-// The largest float32, beyond which a magnitude is infinite.
-const LARGEST = 3.4028234663852886e38;
+import { LARGEST_F32 } from "./numbers.js";
 
 /**
  * An exact float32 constant: from its bits in GLSL ES 3.00 (version 2); in 1.00 as the shortest
@@ -86,7 +84,7 @@ export function floatRounding(name, format, version) {
         lines.push(`    if (a >= ${f(format.threshold)}) {`, "        return x > 0.0 ? infinity() : -infinity();", "    }");
     } else {
         if (format.infinity === "keep") {
-            lines.push(`    if (a > ${f(LARGEST)}) {`, "        return x;", "    }");
+            lines.push(`    if (a > ${f(LARGEST_F32)}) {`, "        return x;", "    }");
         }
         lines.push(`    a = min(a, ${f(max)});`);
     }

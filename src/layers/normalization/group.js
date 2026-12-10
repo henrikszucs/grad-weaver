@@ -2,12 +2,12 @@
 // its own (Wu and He, 2018). A reshape gives the groups an axis of their own, then the normalize
 // op works over the other axes but the batch.
 
-import { BATCH } from "../core/graph/batch.js";
-import { formatShape } from "../core/graph/shape.js";
-import { Ones, Zeros } from "../initializers/index.js";
-import { Layer } from "./layer.js";
-import { featureAxis, normalizable, parameterOf } from "./normalization.js";
-import { requireBoolean, requireCount, requireInteger, requirePositive } from "./options.js";
+import { BATCH } from "../../core/graph/batch.js";
+import { formatShape } from "../../core/graph/shape.js";
+import { Ones, Zeros } from "../../initializers/index.js";
+import { Layer } from "../layer.js";
+import { requireBoolean, requireCount, requireInteger, requirePositive } from "../options.js";
+import { featureAxis, normalizable, parameterOf } from "./shared.js";
 
 /**
  * Splits the channels (an axis, by default the last) into `groups` and normalizes each group of

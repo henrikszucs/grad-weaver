@@ -6,14 +6,14 @@
 // threads of a device's pool share them as they share the JavaScript's (a job of their own).
 
 import { canEmit, canGenerate, emitElementwise as emitJavaScript } from "../js/emit.js";
-import { defineJob } from "../js/threads/jobs.js";
-import { runJob } from "../js/threads/run.js";
+import { defineJob } from "../cpu/threads/jobs.js";
+import { runJob } from "../cpu/threads/run.js";
 import { registerGenerator } from "../kernels.js";
 import { compileModule } from "./assembler/index.js";
 import { elementwiseText } from "./elementwise-text.js";
 import { exportsOf } from "./threads.js";
 
-// What an element costs, in the multiply-adds that THREAD_WORK (js/threads/run.js) counts: an op
+// What an element costs, in the multiply-adds that THREAD_WORK (cpu/threads/run.js) counts: an op
 // in f32x4 lanes, and a call of a Math function (on one lane: an element's own).
 const OP_WORK = 1;
 const CALL_WORK = 32;

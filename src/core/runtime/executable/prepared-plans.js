@@ -50,8 +50,9 @@ export class PreparedPlans {
                 this.#free(this.#plans.get(oldest));
                 this.#plans.delete(oldest);
             }
-            this.#first ??= batch;
             plan = this.#build(this.#sizeOf(batch), keep, this.#anyBatch(batch));
+            // Only once its plan is prepared: a size whose plan failed is not the step's own.
+            this.#first ??= batch;
         }
         this.#plans.set(key, plan);
         return plan;

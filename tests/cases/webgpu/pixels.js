@@ -6,7 +6,7 @@
 // go from and to the application's GPUBuffers at offsets; and what does not go.
 
 import gw from "../../../src/index.js";
-import { findGPU } from "../../../src/backend/webgpu/gpu.js";
+import { findGPU } from "../../../src/backend/webgpu/adapters.js";
 import { resizing, sampleImage } from "../../../src/core/tensor/resize.js";
 import { caseList, check, closeEnough, rejects, same } from "./checks.js";
 

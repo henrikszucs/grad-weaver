@@ -7,18 +7,17 @@
 // groups by elements (a value per element of a group, per group, or one for all). Other forms run
 // on the "js" kernels.
 //
-// Each kernel is a job (backend/js/threads/jobs.js) whose units are the groups, which the
+// Each kernel is a job (backend/cpu/threads/jobs.js) whose units are the groups, which the
 // device's threads share where it has several: a group's sums are one thread's, in order.
 
 import { normalizeAxes, sizeOf } from "../../../core/graph/shape.js";
 import "../../../ops/definitions/index.js";
 import { broadcastSteps } from "../../../ops/reference/util.js";
-import { defineJob } from "../../js/threads/jobs.js";
-import { runJob } from "../../js/threads/run.js";
-import { compileModule } from "../assembler/index.js";
+import { defineJob } from "../../cpu/threads/jobs.js";
+import { runJob } from "../../cpu/threads/run.js";
 import { exportsOf } from "../threads.js";
 import { OPERANDS, groupStateBytes, lanesOfDType, normalizeModuleText } from "./normalize-text.js";
-import { knownShapes, registerWasmKernel, sameDType, SIZES } from "./register.js";
+import { knownShapes, moduleKey, registerWasmKernel, sameDType, SIZES } from "./register.js";
 
 // The work of each element of x, in what a multiply-add of the products costs (as measured: on one
 // thread, about 0.8, 2.1 and 3.1 ns an element), for the choice between one thread and several.
@@ -161,7 +160,7 @@ function create(node, device) {
     const names = OPERANDS[op];
     const modes = Object.fromEntries(names.map((name) => [name, modeOf(name, reading[name])]));
     const { kind, groups, size } = reading.layout;
-    const key = device.instanceKey(compileModule(normalizeModuleText({ op, dtype, modes, "layout": kind, "shared": device.shared })));
+    const key = moduleKey(device, normalizeModuleText, { op, dtype, modes, "layout": kind });
     const job = {
         key, "lanes": lanesOfDType(dtype), groups, size, "epsilon": node.attrs.epsilon ?? 0, "state": 0,
         "operands": names.flatMap((name) => [0, reading[name].a * bytes, reading[name].b * bytes]),

@@ -1,6 +1,6 @@
 // The run of a step on a device whose memory is host memory ("js", "wasm"), from its prepared plan
 // (host-plan.js). Kernels run when they are called, so a run returns its results at once; on a
-// device whose threads are waited for asynchronously (backend/js/threads/pool.js), a kernel that
+// device whose threads are waited for asynchronously (backend/cpu/threads/pool.js), a kernel that
 // shares its work with them returns a Promise, and so does the run. They are the interpreter's
 // results, value for value (see the note on NaN in compiler/program/index.js).
 

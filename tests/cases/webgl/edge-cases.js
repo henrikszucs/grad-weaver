@@ -299,3 +299,57 @@ add("a device draws without dithering, also where the application turned it on a
         close(gl);
     }
 });
+
+// A copy of a whole texture into one as wide (a variable into its staging or a plan's memory)
+// compiled a program for each size of texture, 4 of the 30 that a small model's training
+// compiled, and a copy of a range one for each size of the target: the sizes are uniforms now,
+// one program serves the first kind, and one the second for each size of the source.
+add("copies of textures of several sizes share their programs", async ({ backend, options }) => {
+    const gl = newCanvas().getContext(backend);
+    let made = 0;
+    const create = gl.createProgram.bind(gl);
+    gl.createProgram = () => {
+        made += 1;
+        return create();
+    };
+    const context = applicationContext(gl, backend === "webgl2" ? 2 : 1);
+    const texels = backend === "webgl2" ? "words" : (options.texels ?? (context.rendersFloats ? "floats" : "bytes"));
+    const device = new WebGlDevice("edge-copies", context, { texels });
+    const values = (count, start) => Float32Array.from({ "length": count }, (_, k) => start + k);
+    const filled = (count, start) => {
+        const buffer = device.allocate(device.byteLength("float32", count));
+        device.write(buffer, values(count, start), "float32");
+        return buffer;
+    };
+    const buffers = [];
+    try {
+        // Whole textures of two sizes (and so two widths) into others of as many.
+        for (const count of [5, 1000]) {
+            const [from, to] = [filled(count, 1), filled(count, -count)];
+            buffers.push(from, to);
+            device.copy(from, to, device.byteLength("float32", count));
+            const read = device.read(to, "float32", count);
+            await device.submit();
+            same(Array.from(await read), Array.from(values(count, 1)), `the copy of ${count} values`);
+        }
+        same(made, 1, "programs of the copies of whole textures of two sizes");
+        // Three values of one source into textures of two sizes, from their third value on.
+        const source = filled(5, 1);
+        buffers.push(source);
+        for (const count of [7, 1000]) {
+            const target = filled(count, -count);
+            buffers.push(target);
+            device.copy(source, target, device.byteLength("float32", 3), device.byteLength("float32", 1), device.byteLength("float32", 2));
+            const read = device.read(target, "float32", count);
+            await device.submit();
+            const expected = Array.from(values(count, -count));
+            expected.splice(2, 3, 2, 3, 4);
+            same(Array.from(await read), expected, `three values copied into a texture of ${count}`);
+        }
+        same(made, 2, "programs of the copies of whole textures, and of ranges into textures of two sizes");
+    } finally {
+        buffers.forEach((buffer) => device.free(buffer));
+        device.destroy();
+        close(gl);
+    }
+});

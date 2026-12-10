@@ -4,7 +4,7 @@
 // the next job arrives.
 
 import { parentPort } from "node:worker_threads";
-import "../../../../src/backend/js/threads/pool.js";
+import "../../../../src/backend/cpu/threads/pool.js";
 
 let armed = false;
 parentPort.on("message", (message) => {

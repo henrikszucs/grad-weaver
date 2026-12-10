@@ -4,6 +4,7 @@
 // of their sum (Bahdanau et al. 2015's additive score, without its projections, as in Keras: Dense
 // layers before it make them), computed in full, [batch, steps, positions, features].
 
+import { inDType } from "../../activations/shared.js";
 import { promote } from "../../core/dtype/index.js";
 import { formatShape } from "../../core/graph/shape.js";
 import { GlorotUniform, Ones } from "../../initializers/index.js";
@@ -38,7 +39,7 @@ class ScoredAttention extends Layer {
         // One float dtype for all three: the widest of theirs, and float32's if a scale (a float32
         // variable) multiplies.
         const dtype = [query, key, value].map((x) => x.dtype).reduce(promote, this.useScale ? "float32" : query.dtype);
-        const as = (x) => (x.dtype === dtype ? x : ops.cast(x, dtype));
+        const as = (x) => inDType(ops, x, dtype);
         return this.attention(ops, context, as(query), as(key), as(value), { mask, steps, positions });
     }
 
@@ -56,7 +57,7 @@ class ScoredAttention extends Layer {
             weights = dropValues(ops, context, weights, this.dropout, this.seed);
         }
         const mixed = ops.matmul(weights, value);
-        return mixed.dtype === value.dtype ? mixed : ops.cast(mixed, value.dtype);
+        return inDType(ops, mixed, value.dtype);
     }
 }
 

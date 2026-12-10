@@ -3,10 +3,10 @@
 // step for the runner (runner.js).
 
 import { defaultResource, getResource } from "../backend/registry.js";
+import { requireOptions } from "../core/options.js";
 import { Executable } from "../core/runtime/executable/index.js";
 import { CompileError } from "../errors.js";
 import { precisionOf } from "../precision/uniform.js";
-import { requireObject } from "./checks.js";
 
 // The compile options (src/types/model.d.ts).
 const COMPILE_OPTIONS = ["kernels", "fusion", "rewrites", "fallback", "precision"];
@@ -14,16 +14,13 @@ const COMPILE_OPTIONS = ["kernels", "fusion", "rewrites", "fallback", "precision
 // The compile options of create() and load(), checked: one that is not one (a misspelt one) is
 // refused, and `precision` is given as a dtype's name.
 export function checkCompile(given) {
-    const compile = { ...requireObject(given ?? {}, "\"compile\"") };
-    for (const name of Object.keys(compile)) {
-        if (!COMPILE_OPTIONS.includes(name)) {
-            throw new TypeError(`"compile": unknown compile option "${name}". The compile options: ${COMPILE_OPTIONS.join(", ")}.`);
-        }
-    }
+    const compile = { ...requireOptions(given ?? {}, COMPILE_OPTIONS, "\"compile\"") };
     if (compile.precision !== undefined) {
         compile.precision = precisionOf(compile.precision);
     }
-    requireObject(compile.kernels ?? {}, "\"compile.kernels\"");
+    if (typeof (compile.kernels ?? {}) !== "object") {
+        throw new TypeError("\"compile.kernels\" must be an object.");
+    }
     for (const name of ["fusion", "rewrites"]) {
         if (compile[name] !== undefined && typeof compile[name] !== "boolean") {
             throw new TypeError(`"compile.${name}" must be true or false.`);

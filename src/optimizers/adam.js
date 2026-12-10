@@ -2,8 +2,8 @@
 // two running averages per variable, and with AMSGrad the largest of the second) is kept in
 // variables of the graph, so that a checkpoint saves it.
 
-import { requireBoolean, requireNumber } from "./numbers.js";
-import { oneMinusPower, Optimizer } from "./optimizer.js";
+import { requireBoolean, requireDecay, requirePositive } from "./numbers.js";
+import { oneMinusPower, Optimizer, runningAverage, runningAverageOfSquares } from "./optimizer.js";
 
 /**
  * Adam (Kingma & Ba 2015): each variable gets its own step size, from running averages of its
@@ -26,13 +26,9 @@ export class Adam extends Optimizer {
     constructor(options = {}) {
         super(options);
         const { beta1 = 0.9, beta2 = 0.999, epsilon = 1e-7, amsgrad = false } = options;
-        for (const [name, value] of [["beta1", beta1], ["beta2", beta2]]) {
-            requireNumber(name, value, (beta) => beta >= 0 && beta < 1, "at least 0 and below 1");
-        }
-        requireNumber("epsilon", epsilon, (positive) => positive > 0, "a positive number");
-        this.beta1 = beta1;
-        this.beta2 = beta2;
-        this.epsilon = epsilon;
+        this.beta1 = requireDecay("beta1", beta1);
+        this.beta2 = requireDecay("beta2", beta2);
+        this.epsilon = requirePositive("epsilon", epsilon);
         this.amsgrad = requireBoolean("amsgrad", amsgrad);
     }
 
@@ -52,8 +48,8 @@ export class Adam extends Optimizer {
         this.updateEach(graph, ops, updates, learningRate, ({ gradient, slot, scalar }) => {
             const m = slot("m");
             const v = slot("v");
-            const average = ops.add(ops.mul(ops.read(m), beta1), ops.mul(gradient, 1 - beta1));
-            const averageOfSquares = ops.add(ops.mul(ops.read(v), beta2), ops.mul(ops.mul(gradient, gradient), 1 - beta2));
+            const average = runningAverage(ops, ops.read(m), gradient, beta1);
+            const averageOfSquares = runningAverageOfSquares(ops, ops.read(v), gradient, beta2);
             ops.assign(m, average);
             ops.assign(v, averageOfSquares);
             let squares = averageOfSquares;

@@ -1,10 +1,11 @@
 // The device of a "js" resource: this process's memory, whose buffers are counted per resource
 // for gw.memory(). With more than one thread, its buffers are shared memory, which its pool of
-// worker threads (threads/pool.js) computes on too. What CPU devices share is in cpu-device.js.
+// worker threads (../cpu/threads/pool.js) computes on too. What CPU devices share is in
+// ../cpu/device.js.
 
 import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { OutOfMemoryError } from "../../errors.js";
-import { CpuDevice } from "./cpu-device.js";
+import { CpuDevice } from "../cpu/device.js";
 
 // A "js" device is this process's memory. Buffers are ArrayBuffers, or SharedArrayBuffers where
 // the device has threads.

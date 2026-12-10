@@ -2,7 +2,8 @@
 // (CategoricalAccuracy, and SparseCategoricalAccuracy for class numbers as targets) and for
 // yes-or-no answers (BinaryAccuracy).
 
-import { classNumbersOf, differs, ignoreClassOf, otherClasses } from "../losses/classes.js";
+import { differsFrom } from "../layers/mask.js";
+import { classNumbersOf, ignoreClassOf, otherClasses, requireClassAxis } from "../losses/classes.js";
 import { Metric, valuesIn } from "./metric.js";
 
 // True where a value is a number, false where it is NaN: a number is above 0 or below 1, and a
@@ -17,33 +18,41 @@ function largest(ops, values) {
     return ops.select(isNumber(ops, top), ops.sub(1, ops.cast(ops.greater(top, values), "float32")), 0);
 }
 
+// What the accuracies of one class out of several share: the right answers and the positions
+// counted, added up over the epoch, and their quotient.
+class ClassAccuracy extends Metric {
+    build() {
+        this.right = this.addVariable("right", []);
+        this.count = this.addVariable("count", []);
+    }
+
+    // Adds a batch: `right`, 1 or 0 per position, summed on the device, and its count, a float64
+    // that countOf() emits (after the total is read).
+    addBatch(ops, right, countOf) {
+        ops.assign(this.right, ops.add(ops.read(this.right), ops.cast(ops.reduceSum(right), "float64")));
+        ops.assign(this.count, ops.add(ops.read(this.count), countOf()));
+    }
+
+    result(ops) {
+        return ops.div(ops.read(this.right), ops.read(this.count));
+    }
+}
+
 /**
  * The share of samples whose highest score is that of the true class, the class with the
  * largest target (one-hot or not). A tie for the highest score counts as right if the true
  * class is among them. For an output with more axes than [batch, classes], every position
  * counts. Each batch is counted on the device; only its count is added in float64.
  */
-export class CategoricalAccuracy extends Metric {
+export class CategoricalAccuracy extends ClassAccuracy {
     static typeName = "categoricalAccuracy";
     static className = "CategoricalAccuracy";
     static options = [];
 
-    build() {
-        this.right = this.addVariable("right", []);
-        this.count = this.addVariable("count", []);
-    }
-
     update(yTrue, yPred, ops) {
-        if (yPred.shape.length < 2) {
-            throw new RangeError(`Metric "${this.name}" needs an output with an axis of classes, such as [batch, classes]; this output has only the batch axis.`);
-        }
+        requireClassAxis(yPred, `Metric "${this.name}"`);
         const right = ops.reduceMax(ops.mul(largest(ops, yPred), largest(ops, yTrue)), [-1]);
-        ops.assign(this.right, ops.add(ops.read(this.right), ops.cast(ops.reduceSum(right), "float64")));
-        ops.assign(this.count, ops.add(ops.read(this.count), valuesIn(ops, yPred, 1)));
-    }
-
-    result(ops) {
-        return ops.div(ops.read(this.right), ops.read(this.count));
+        this.addBatch(ops, right, () => valuesIn(ops, yPred, 1));
     }
 }
 
@@ -53,7 +62,7 @@ export class CategoricalAccuracy extends Metric {
  * score is the highest (a tie counts as right); a class number outside 0 to classes - 1 is never
  * right. With `ignoreClass`, the positions of that class are not counted at all.
  */
-export class SparseCategoricalAccuracy extends Metric {
+export class SparseCategoricalAccuracy extends ClassAccuracy {
     static typeName = "sparseCategoricalAccuracy";
     static className = "SparseCategoricalAccuracy";
     static options = ["ignoreClass"];
@@ -71,26 +80,16 @@ export class SparseCategoricalAccuracy extends Metric {
         return classNumbersOf(output, `Metric "${this.name}"`);
     }
 
-    build() {
-        this.right = this.addVariable("right", []);
-        this.count = this.addVariable("count", []);
-    }
-
     update(yTrue, yPred, ops) {
         // 1 where the named class's score is among the largest of its position.
         let right = ops.reduceMax(ops.select(otherClasses(ops, yTrue, yPred.shape.at(-1)), 0, largest(ops, yPred)), [-1]);
         let count = valuesIn(ops, yPred, 1);
         if (this.ignoreClass !== null) {
-            const counted = differs(ops, yTrue, this.ignoreClass);
+            const counted = differsFrom(ops, yTrue, this.ignoreClass);
             right = ops.select(counted, right, 0);
             count = ops.cast(ops.reduceSum(ops.cast(counted, "int32")), "float64");
         }
-        ops.assign(this.right, ops.add(ops.read(this.right), ops.cast(ops.reduceSum(right), "float64")));
-        ops.assign(this.count, ops.add(ops.read(this.count), count));
-    }
-
-    result(ops) {
-        return ops.div(ops.read(this.right), ops.read(this.count));
+        this.addBatch(ops, right, () => count);
     }
 }
 

@@ -5,8 +5,8 @@
 
 import gw from "../../../src/index.js";
 import webgpu from "../../../src/backend/webgpu/index.js";
+import { findGPU, nameOf } from "../../../src/backend/webgpu/adapters.js";
 import { MAP_MODE_READ, USAGE_COPY_DST, USAGE_MAP_READ } from "../../../src/backend/webgpu/device/buffers.js";
-import { findGPU, nameOf } from "../../../src/backend/webgpu/gpu.js";
 import { caseList, check, rejects, same } from "./checks.js";
 import { lossesOn } from "./device.js";
 

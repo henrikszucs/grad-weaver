@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "../../src/index.js";
-import { splitEveryJob } from "../../src/backend/js/threads/run.js";
+import { splitEveryJob } from "../../src/backend/cpu/threads/run.js";
 import { listOps } from "../../src/ops/registry.js";
 import { casesOf, EXEMPT } from "../cases/conformance/cases.js";
 import { buildGradient, checkGradient, GRADIENT_EXEMPT } from "../cases/conformance/gradients.js";

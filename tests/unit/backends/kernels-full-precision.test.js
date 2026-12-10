@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "../../../src/index.js";
-import { splitEveryJob } from "../../../src/backend/js/threads/run.js";
+import { splitEveryJob } from "../../../src/backend/cpu/threads/run.js";
 import { castValues } from "../../../src/core/dtype/index.js";
 import { Random } from "../../../src/core/random.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";

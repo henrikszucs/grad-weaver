@@ -2,8 +2,8 @@
 // gradients' average. Its state (the count of updates, the gradients' average and the largest
 // gradient per variable) is kept in variables of the graph, so that a checkpoint saves it.
 
-import { requireNumber } from "./numbers.js";
-import { oneMinusPower, Optimizer } from "./optimizer.js";
+import { requireDecay, requirePositive } from "./numbers.js";
+import { oneMinusPower, Optimizer, runningAverage } from "./optimizer.js";
 
 /**
  * Adamax (Kingma & Ba 2015, section 7.1): m <- beta1 * m + (1 - beta1) * g; u <- max(beta2 * u,
@@ -25,12 +25,9 @@ export class Adamax extends Optimizer {
     constructor(options = {}) {
         super(options);
         const { beta1 = 0.9, beta2 = 0.999, epsilon = 1e-7 } = options;
-        for (const [name, value] of [["beta1", beta1], ["beta2", beta2]]) {
-            requireNumber(name, value, (beta) => beta >= 0 && beta < 1, "at least 0 and below 1");
-        }
-        this.beta1 = beta1;
-        this.beta2 = beta2;
-        this.epsilon = requireNumber("epsilon", epsilon, (positive) => positive > 0, "a positive number");
+        this.beta1 = requireDecay("beta1", beta1);
+        this.beta2 = requireDecay("beta2", beta2);
+        this.epsilon = requirePositive("epsilon", epsilon);
     }
 
     settings() {
@@ -45,7 +42,7 @@ export class Adamax extends Optimizer {
         this.updateEach(graph, ops, updates, learningRate, ({ gradient, slot, scalar }) => {
             const m = slot("m");
             const u = slot("u");
-            const average = ops.add(ops.mul(ops.read(m), beta1), ops.mul(gradient, 1 - beta1));
+            const average = runningAverage(ops, ops.read(m), gradient, beta1);
             const largest = ops.maximum(ops.mul(ops.read(u), beta2), ops.abs(gradient));
             ops.assign(m, average);
             ops.assign(u, largest);

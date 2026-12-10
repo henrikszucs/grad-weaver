@@ -2,7 +2,7 @@
 // (GlobalAveragePooling1D, 2D and 3D) of each channel over a whole sequence, image or volume,
 // a reduction over its spatial axes: [batch, ...sizes, channels] becomes [batch, channels].
 
-import { requireSpatial } from "../image.js";
+import { requireSpatial } from "../spatial.js";
 import { Layer } from "../layer.js";
 import { requireBoolean } from "../options.js";
 

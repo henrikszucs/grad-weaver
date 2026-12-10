@@ -6,12 +6,7 @@
 // wrap at 32 bits, nor for more than one group.
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
-
-// The positions [start, end) of a result axis of `count` whose input, position * stride + offset,
-// is inside [0, size).
-function inside(count, stride, offset, size) {
-    return [Math.max(0, Math.ceil(-offset / stride)), Math.min(count, Math.floor((size - 1 - offset) / stride) + 1)];
-}
+import { tapWindow } from "../../cpu/conv-work.js";
 
 // Stores the first `count` of a block row's four sums.
 function storeRow(result, index, count, a, b, c, d) {
@@ -42,9 +37,8 @@ export function kernelGradientBlocks(x, gradient, output, attrs, unitStart = 0, 
     const [batch, height, width, inChannels] = x.shape;
     const [, outHeight, outWidth, outChannels] = gradient.shape;
     const [, kernelWidth] = attrs.size;
-    const [top, left] = convolutionPadding(height, width, attrs.size, attrs);
+    const padding = convolutionPadding(height, width, attrs.size, attrs);
     const [down, across] = attrs.strides;
-    const [dilationDown, dilationAcross] = attrs.dilations;
     const xs = x.data;
     const gs = gradient.data;
     const result = output.data;
@@ -59,10 +53,7 @@ export function kernelGradientBlocks(x, gradient, output, attrs, unitStart = 0, 
         const j = tap % kernelWidth;
         const c = (unit % channelBlocks) * 4;
         // Tap (i, j)'s input of result (oh, ow), offset from (oh * down, ow * across).
-        const rowOffset = i * dilationDown - top;
-        const columnOffset = j * dilationAcross - left;
-        const [ohStart, ohEnd] = inside(outHeight, down, rowOffset, height);
-        const [owStart, owEnd] = inside(outWidth, across, columnOffset, width);
+        const { rowOffset, columnOffset, ohStart, ohEnd, owStart, owEnd } = tapWindow(i, j, x.shape, gradient.shape, padding, attrs);
         const rows = Math.min(4, inChannels - c);
         const x1 = Math.min(1, rows - 1), x2 = Math.min(2, rows - 1), x3 = Math.min(3, rows - 1);
         for (let o = 0; o < outChannels; o += 4) {

@@ -1,5 +1,5 @@
 // The convolutions on WebGL in blocks of 4 positions x 4 output channels a pixel: conv2d (and
-// conv2dBias) and conv2dTranspose, in three draws. The first is the packed kernels' (packed.js):
+// conv2dBias) and conv2dTranspose, in three draws. The first is the packed kernels' (conv-packed.js):
 // the image and the kernel packed into the kernel's own texture, four of the channels the sum runs
 // over in each texel. The second draws a pixel per 4 positions along a row and 4 output channels:
 // for each kernel tap and texel of channels, the 4 kernel texels of its output channels make a
@@ -13,7 +13,8 @@
 
 import { Glsl } from "../glsl/index.js";
 import { convolutionGeometry } from "../../gpu/geometry.js";
-import { conv2dPackedPasses, conv2dTransposePackedPasses, packedPays } from "./packed.js";
+import { conv2dPack, conv2dTransposePack, packedPays } from "./conv-packed.js";
+import { laneOf, textureOf4 } from "./packing.js";
 import { productSum } from "./products.js";
 
 // The names of block position j's variables (outside glsl.code, which makes numbers literals).
@@ -43,12 +44,12 @@ function blockSums(glsl, groups, { valid, xBase, kBase }) {
 }
 
 /**
- * The second and third draws of a node whose result is [batch, height, width, channels], drawn
- * in blocks of [4 positions along `width`, 4 of its `channels`] from the packed texture of
- * `texels`: `lines(glsl, indices)` gives the lines around blockSums() for a block whose indices
+ * The draws of a node whose result is [batch, height, width, channels], drawn in blocks of
+ * [4 positions along `width`, 4 of its `channels`] after the packed kernels' `pack` ({ pass,
+ * texels }): `lines(glsl, indices)` gives the lines around blockSums() for a block whose indices
  * are b, row, block (along the row) and cg (of channels).
  */
-function blockPasses(node, target, { texels, pack, lines }) {
+function blockPasses(node, target, { pack, lines }) {
     const [batch, height, width, channels] = node.output.shape;
     const blocks = Math.ceil(width / 4);
     const groups = Math.ceil(channels / 4);
@@ -57,7 +58,7 @@ function blockPasses(node, target, { texels, pack, lines }) {
     const index = glsl.index;
     const sums = {
         "source": glsl.source({
-            "inputs": [{ "count": texels, "packed": true }],
+            "inputs": [{ "count": pack.texels, "packed": true }],
             "count": pixels,
             "body": [
                 `${index} block = ${glsl.mod("i", blocks)};`,
@@ -77,7 +78,6 @@ function blockPasses(node, target, { texels, pack, lines }) {
     const at = unpack.index;
     const bias = node.inputs.length === 3;
     const sum = productSum(unpack, node, "c", "input4");
-    const lane = (name, v) => unpack.code`${name} == ${0} ? ${v}.x : ${name} == ${1} ? ${v}.y : ${name} == ${2} ? ${v}.z : ${v}.w`;
     const result = {
         "source": unpack.source({
             "inputs": [...[0, 1, 2, 3].map(() => ({ "count": pixels, "packed": true })), ...(bias ? [{ "count": channels, "dtype": node.inputs[2].dtype }] : [])],
@@ -91,8 +91,8 @@ function blockPasses(node, target, { texels, pack, lines }) {
                 unpack.code`${at} j = x - block * ${4};`,
                 unpack.code`${at} q = c - cg * ${4};`,
                 unpack.code`${at} t = (rest * ${groups} + cg) * ${blocks} + block;`,
-                unpack.code`vec4 v = j == ${0} ? input0_at4(t) : j == ${1} ? input1_at4(t) : j == ${2} ? input2_at4(t) : input3_at4(t);`,
-                `float sum = ${lane("q", "v")};`,
+                `vec4 v = ${textureOf4(unpack, "j", "t")};`,
+                `float sum = ${laneOf(unpack, "q", "v")};`,
                 ...sum.end
             ],
             "results": [sum.result]
@@ -101,7 +101,7 @@ function blockPasses(node, target, { texels, pack, lines }) {
         "output": "result"
     };
     const partial = { "count": pixels, "packed": true };
-    return { "passes": [{ ...pack, "output": "scratch0" }, sums, result], "scratch": [{ "count": texels, "packed": true }, partial, partial, partial, partial] };
+    return { "passes": [pack.pass, sums, result], "scratch": [{ "count": pack.texels, "packed": true }, partial, partial, partial, partial] };
 }
 
 // conv2d and conv2dBias: positions along the result's rows, its output channels.
@@ -112,10 +112,8 @@ export function conv2dBlockedPasses(node, target) {
     const groups = Math.ceil(channels / 4);
     const image = batch * height * width * groups;
     const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
-    const { passes, scratch } = conv2dPackedPasses(node, target);
     return blockPasses(node, target, {
-        "texels": scratch,
-        "pack": passes[0],
+        "pack": conv2dPack(node, target),
         "lines": (glsl) => {
             const index = glsl.index;
             return [
@@ -148,10 +146,8 @@ export function conv2dTransposeBlockedPasses(node, target) {
     const groups = Math.ceil(outChannels / 4);
     const image = batch * inHeight * inWidth * groups;
     const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, kernel.shape);
-    const { passes, scratch } = conv2dTransposePackedPasses(node, target);
     return blockPasses(node, target, {
-        "texels": scratch,
-        "pack": passes[0],
+        "pack": conv2dTransposePack(node, target),
         "lines": (glsl) => {
             const index = glsl.index;
             return [

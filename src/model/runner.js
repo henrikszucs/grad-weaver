@@ -1,24 +1,24 @@
 // Runs a model's steps. A Runner holds the model's replicas (replica.js: on each resource, the
 // compiled steps and the variables) and the training counters, and runs a step, a prediction, or a
-// pass over a dataset (pass.js): an epoch of training, or an evaluation. On several resources it
-// splits each step's batch among them (parallel.js). The Model (model.js) decides what runs when.
+// pass over a dataset (pass.js): an epoch of training, or an evaluation. On one resource a step
+// runs there (single.js); on several, its batch is split among them (parallel.js). The Model
+// (model.js) decides what runs when.
 
 import { checkFeeds } from "../core/runtime/step.js";
-import { Tensor } from "../core/tensor/index.js";
 import { BATCHES } from "../data/dataset.js";
-import { LEARNING_RATE } from "./build/index.js";
 import { batchFeeds, describeFeedError, valuesOf } from "./feeds.js";
 import { Parallel, shareSize } from "./parallel.js";
 import { runPass } from "./pass.js";
 import { cacheTarget, placeBatch, placeTensors } from "./places.js";
 import { dropRemoved, makeReplicas } from "./replicas.js";
+import { Single } from "./single.js";
 
 export class Runner {
     #built;
     // One replica per resource, the primary first (replicas.js).
     #replicas;
-    // How the replicas share a step, on several resources; null on one.
-    #parallel = null;
+    // How the replicas share a step: a Single on one resource, a Parallel on several.
+    #sharing;
     // The batch size of the last training step, for plan().
     #lastBatch = 1;
     // Passes over a dataset that are running: replicas are dropped only between them.
@@ -34,10 +34,8 @@ export class Runner {
     constructor(built, resources, compile) {
         this.#built = built;
         this.#replicas = makeReplicas(built, resources, compile);
-        if (resources.length > 1) {
-            // The same array: replicas dropped from it are dropped from the Parallel's.
-            this.#parallel = new Parallel(built, this.#replicas);
-        }
+        // The same array: replicas dropped from it are dropped from the Parallel's.
+        this.#sharing = resources.length > 1 ? new Parallel(built, this.#replicas) : new Single(built, this.#replicas);
         // Planning happens above, so a step that cannot be compiled fails in model.create().
         for (const [name, data] of built.initial ?? []) {
             this.#primary.variables.set(name, data);
@@ -109,7 +107,7 @@ export class Runner {
 
     // The primary's variables changed outside a step (loadWeights()): the others get them too.
     weightsChanged() {
-        this.#parallel?.weightsChanged();
+        this.#sharing.weightsChanged();
     }
 
     // The name of the compiled step of evaluate() or predict() (`kind`) for options.weights.
@@ -145,7 +143,8 @@ export class Runner {
      *               made from it run at once (see CallQueue.callback())
      */
     async pass(dataset, { training = false, evaluation = "evaluate", stopped, onBatchEnd, callback }) {
-        const step = training ? (this.#parallel ? "gradients" : "train") : evaluation;
+        // On several resources, the training step is split (build/split.js): its gradient step.
+        const step = training ? (this.#built.split ? "gradients" : "train") : evaluation;
         if (stopped()) {
             return null;
         }
@@ -156,14 +155,15 @@ export class Runner {
         this.#passes++;
         try {
             this.#replicas.forEach((replica) => stores.push(replica.variables.withOwn(this.#built.metricVariables)));
+            // A batch stays on the GPU of a model on one resource; on several, it is split on the
+            // host, and a step waits for all of them, and the update, anyway.
+            const keeper = this.#sharing.batchesOn;
             // The epoch number continues over calls of fit(), so that a shuffled dataset comes
             // in a new order every epoch, not in the same orders for every call.
-            return await runPass(dataset[BATCHES](training ? this.#epoch : 0, cacheTarget(this.#parallel === null ? this.#primary : null)), {
+            return await runPass(dataset[BATCHES](training ? this.#epoch : 0, cacheTarget(keeper)), {
                 "lossCount": training ? (this.#built.split?.losses ?? this.#built.train.fetches.length) : this.#built.evaluate.fetches.length,
-                // On several resources, a step waits for all of them, and the update, anyway.
-                "device": this.#parallel === null && this.#primary.onDevice,
-                // A batch stays on the GPU of a model on one resource; on several, it is split on the host.
-                "place": (batch) => placeBatch(batch, this.#parallel === null && this.#primary.onDevice ? this.#primary.device : null),
+                "device": keeper !== null,
+                "place": (batch) => placeBatch(batch, keeper?.device ?? null),
                 "start": (batch) => this.#start(step, batch, stores, training),
                 "metrics": () => this.#metrics(stores),
                 stopped,
@@ -182,29 +182,15 @@ export class Runner {
     // next one, which may start before its losses are read, has the next learning rate and
     // random numbers; a step that fails gives its count back.
     #start(step, batch, stores, training) {
-        let learningRate = null;
-        const free = () => {
-            learningRate?.dispose();
-            batch.dispose();
-        };
         let running;
         try {
-            const feeds = batchFeeds(batch, this.#built.inputNames, this.#built.targetNames);
             // Data that does not fit fails here, as the step starts, not later when it runs: on a
             // device, a pass starts the next step without waiting for this one, and must not.
-            checkFeeds(this.#built.graph, feeds);
-            if (this.#parallel) {
-                const update = training ? { "step": this.#step, "learningRate": this.#built.optimizer.learningRateAt(this.#step) } : null;
-                running = this.#parallel.step(step, batch, stores, update);
-            } else {
-                if (training) {
-                    learningRate = new Tensor([this.#built.optimizer.learningRateAt(this.#step)], [], { "dtype": "float64" });
-                    feeds[LEARNING_RATE] = learningRate;
-                }
-                running = this.#primary.run(step, { feeds, "variables": stores[0] }, this.#step).then(valuesOf);
-            }
+            checkFeeds(this.#built.graph, batchFeeds(batch, this.#built.inputNames, this.#built.targetNames));
+            const learningRate = training ? this.#built.optimizer.learningRateAt(this.#step) : null;
+            running = this.#sharing.step(step, batch, stores, { "step": this.#step, learningRate });
         } catch (error) {
-            free();
+            batch.dispose();
             throw describeFeedError(error);
         }
         if (training) {
@@ -218,7 +204,7 @@ export class Runner {
                 this.#step--;
             }
             throw describeFeedError(error);
-        }).finally(free);
+        }).finally(() => batch.dispose());
         // Handled here as well, so that a step failing while the next one starts is no unhandled
         // rejection: the pass throws its error where it reads its losses.
         started.losses.catch(() => {});
@@ -237,10 +223,7 @@ export class Runner {
         if (this.#built.metricResults.length === 0) {
             return [];
         }
-        if (this.#parallel) {
-            return valuesOf(await this.#parallel.metrics(stores));
-        }
-        return valuesOf(await this.#primary.run("metrics", { "variables": stores[0] }));
+        return valuesOf(await this.#sharing.metrics(stores));
     }
 
     // The replica on a resource.

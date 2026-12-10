@@ -14,7 +14,7 @@
 
 import { Glsl, inputsOf } from "../glsl/index.js";
 import { convolutionGeometry } from "../../gpu/geometry.js";
-import { lanes } from "./packed.js";
+import { chunkRowsOf, laneOf, packPass } from "./packing.js";
 
 // Pixels the second draw aims at: at mnist-cnn's shapes, 524,288 took as long in all, with four
 // times the memory.
@@ -41,27 +41,13 @@ export function conv2dKernelGradientPackedPasses(node, target, pixels = PIXELS) 
     const taps = kernelHeight * kernelWidth;
     const elements = taps * inChannels;
     const rows = batch * outHeight;
-    const chunkRows = Math.max(1, Math.min(rows, Math.floor(rows * elements * groups / pixels)));
-    const chunks = Math.ceil(rows / chunkRows);
+    const { chunkRows, chunks } = chunkRowsOf(rows, elements * groups, pixels);
     const packed = rows * outWidth * groups;
     const partials = chunks * elements * groups;
     const inputs = inputsOf(node);
 
-    const packing = new Glsl(target);
-    const pack = {
-        "source": packing.source({
-            "inputs": [inputs[1]],
-            "count": packed,
-            "body": [
-                `${packing.index} g = ${packing.mod("i", groups)};`,
-                `${packing.index} p = ${packing.div("i", groups)};`,
-                `vec4 result = ${lanes(packing, outChannels, "g", (column) => packing.code`input0_at(p * ${outChannels} + ${column})`)};`
-            ],
-            "results": [{ "value": "result", "packed": true }]
-        }),
-        "inputs": [1],
-        "output": "scratch0"
-    };
+    // The result's gradient, four output channels a texel.
+    const pack = packPass(node, target, [[1, rows * outWidth, outChannels]]);
 
     const glsl = new Glsl(target);
     const index = glsl.index;
@@ -116,12 +102,12 @@ export function conv2dKernelGradientPackedPasses(node, target, pixels = PIXELS) 
                 `${adding.loop("k", chunks)} {`,
                 adding.code`    sum += input0_at4(k * ${taps * groups * inChannels} + first);`,
                 "}",
-                adding.code`float value = q == ${0} ? sum.x : q == ${1} ? sum.y : q == ${2} ? sum.z : sum.w;`
+                `float value = ${laneOf(adding, "q", "sum")};`
             ],
             "results": [{ "value": "value", "dtype": "float32" }]
         }),
         "inputs": ["scratch1"],
         "output": "result"
     };
-    return { "passes": [pack, sums, total], "scratch": [{ "count": packed, "packed": true }, { "count": partials, "packed": true }] };
+    return { "passes": [pack.pass, sums, total], "scratch": [{ "count": packed, "packed": true }, { "count": partials, "packed": true }] };
 }

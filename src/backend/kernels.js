@@ -72,7 +72,7 @@ export function getGenerator(backend) {
  *             (a typed array of the dtype's host values), which the plan writes to the device
  *             once, each to memory of its own, and hands to every run as { data, shape, dtype }.
  *             run() may return another array instead; the caller then copies it. On a CPU
- *             device whose threads are waited for asynchronously (backend/js/threads/pool.js),
+ *             device whose threads are waited for asynchronously (backend/cpu/threads/pool.js),
  *             it may return a Promise of either, which the step waits for. The node's inputs
  *             and output also have `symbolic`, their shape with the batch dimension (BATCH),
  *             and the node has `anyBatch` where its plan is for a batch size other than its

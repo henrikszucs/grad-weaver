@@ -290,7 +290,9 @@ export namespace model {
         /**
          * Copies weights from a saved model into this one, matched by variable name
          * ("<layer name>/<variable name>"), to reuse trained layers. Shapes must be equal;
-         * dtypes are converted. `strict` (default true) requires the same weights on both
+         * dtypes are converted. A weight that the file holds as int8 or int4 codes with scales
+         * (a quantized export, or a weight a precision plan made "int8" or "int4") gets the
+         * values they stand for. `strict` (default true) requires the same weights on both
          * sides; false copies those that match. Optimizer state is not touched.
          */
         loadWeights(source: ModelSource, options?: { strict?: boolean }): Promise<void>;

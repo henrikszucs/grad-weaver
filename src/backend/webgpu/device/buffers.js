@@ -1,9 +1,9 @@
 // What a device's buffers need: the usage flags they are created with, their sizes, and the
 // conversion of values written into them or read back from them (in the type the device stores
-// a dtype in, see dtypes/).
+// a dtype in, see dtypes.js).
 
 import { getDType } from "../../../core/dtype/index.js";
-import { layoutOf } from "../dtypes/index.js";
+import { layoutOf } from "../dtypes.js";
 
 // Flags from the WebGPU specification. Taken from there rather than from the GPUBufferUsage
 // and GPUMapMode globals, which Node's "webgpu" package does not install.

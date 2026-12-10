@@ -15,7 +15,8 @@
 
 import { sizeOf } from "../../core/graph/shape.js";
 import { erf } from "../../ops/reference/functions.js";
-import { loadText, operandOf, singleText, storeText, ZERO } from "./elementwise-operands.js";
+import { loadText, operandOf, singleText, storeText } from "./elementwise-operands.js";
+import { moduleText, ZERO } from "./kernels/text.js";
 
 // The functions a module may import, as "Math" "<name>" (erf as "F" "erf"), with their arities.
 const FUNCTIONS = { "exp": 1, "log": 1, "tanh": 1, "sin": 1, "cos": 1, "log1p": 1, "expm1": 1, "pow": 2 };
@@ -157,10 +158,7 @@ export function elementwiseText(group, values, shapes, shared) {
         const arity = FUNCTIONS[name] ?? 1;
         return `(import "${name === "erf" ? "F" : "Math"}" "${name}" (func $${name} (param${" f64".repeat(arity)}) (result f64)))`;
     });
-    const text = `(module
-  ${imports.join("\n  ")}
-  (import "env" "memory" (memory 1 65536${shared ? " shared" : ""}))
-  (func (export "run") ${params.join(" ")} (param $start i32) (param $end i32) (local $n i32) ${locals.join(" ")}
+    const run = `(func (export "run") ${params.join(" ")} (param $start i32) (param $end i32) (local $n i32) ${locals.join(" ")}
     ${singles.join("\n    ")}
     (local.set $n (local.get $start))
     (block $done (loop $next
@@ -172,6 +170,6 @@ export function elementwiseText(group, values, shapes, shared) {
           (else
             ${body(1)}
             (local.set $n (i32.add (local.get $n) (i32.const 1)))))
-        (br $next)))))`;
-    return { text, calls, "count": sizeOf(resultShape) };
+        (br $next))))`;
+    return { "text": moduleText([run], shared, imports), calls, "count": sizeOf(resultShape) };
 }

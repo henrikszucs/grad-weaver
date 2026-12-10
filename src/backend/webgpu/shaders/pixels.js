@@ -5,8 +5,7 @@
 // stored numbers: an 8-bit format's 0 to 255 (a loaded value times 255, rounded), a float
 // format's values as they are.
 
-import { gridFor } from "../wgsl/indexing.js";
-import { Shader, WORKGROUP } from "../wgsl/shader.js";
+import { gridFor, Shader, WORKGROUP } from "../wgsl/index.js";
 
 // A value as an 8-bit pixel stores it: rounded, 0 to 255, NaN as 0, divided by 255.
 const PIXEL_BYTE = [

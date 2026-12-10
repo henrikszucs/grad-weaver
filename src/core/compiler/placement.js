@@ -6,7 +6,7 @@
 // What runs on the host:
 // - Whatever the device cannot do exactly: dtypes it cannot hold (float64 on a GPU), and ops
 //   whose kernels refuse a dtype (a device holds narrow dtypes widened, but a sum that could
-//   wrap where the host saturates stays here; see backend/webgpu/dtypes/). GPUs have no
+//   wrap where the host saturates stays here; see backend/webgpu/dtypes.js). GPUs have no
 //   float64, and the built-in losses, metrics and Adam use it for their scalar sums, so this is
 //   common, but the work is small.
 // - Small work whose inputs are all on the host already, where the host has a kernel for it: a

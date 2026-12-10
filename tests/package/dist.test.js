@@ -164,7 +164,7 @@ test("the bundles and the sources their maps embed hold no carriage return", { s
 });
 
 // Trains a model whose products are large enough for threads to share (THREAD_WORK in
-// src/backend/js/threads/run.js) on a resource of `backend` with `threads` threads; returns the
+// src/backend/cpu/threads/run.js) on a resource of `backend` with `threads` threads; returns the
 // losses of each epoch.
 async function lossesOnThreads(gw, backend, threads, workerUrl) {
     const resource = await gw.backend.addResource({ backend, "options": workerUrl ? { threads, workerUrl } : { threads } });

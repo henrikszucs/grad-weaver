@@ -1,14 +1,14 @@
 // The device of a "wasm" resource: one WebAssembly memory (memory.js), which holds the buffers of
 // its plans and its variables, counted per resource for gw.memory(). Its memory is host memory,
 // so the "js" kernels run on it as they are; with more than one thread it is shared memory, which
-// the pool of worker threads (backend/js/threads/pool.js) computes on too: the device shares its
+// the pool of worker threads (backend/cpu/threads/pool.js) computes on too: the device shares its
 // memory and its kernels' modules with the pool's workers (instanceKey()), whose jobs then call the
 // modules' functions on their own instances (threads.js). What CPU devices share is in
-// backend/js/cpu-device.js.
+// backend/cpu/device.js.
 
 import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { OutOfMemoryError } from "../../errors.js";
-import { CpuDevice } from "../js/cpu-device.js";
+import { CpuDevice } from "../cpu/device.js";
 import { WasmMemory } from "./memory.js";
 import { addInstance, removeInstances } from "./threads.js";
 

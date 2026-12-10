@@ -12,11 +12,9 @@ import { sizeOf } from "../../../core/graph/shape.js";
 import { Glsl, inputsOf } from "../glsl/index.js";
 import { convolutionGeometry } from "../../gpu/geometry.js";
 import { pass, scratchInput } from "./groups.js";
-import { productSum } from "./products.js";
-
 // Positions a pixel of the split kernel adds up, and the kernel elements below which it pays.
-const CHUNK = 1024;
-const FEW = 16384;
+import { CHUNK, FEW } from "./packing.js";
+import { productSum } from "./products.js";
 
 // The parts of the sum of a node: `element(e)`, the lines that find kernel element e's indices,
 // and `position(p, add)`, those that add the product at position p (add(x, gradient) gives the
@@ -96,7 +94,7 @@ export function conv2dKernelGradientSplitPasses(node, target) {
             "}"
         ],
         "value": "sum",
-        "output": "scratch"
+        "output": "scratch0"
     });
     const total = new Glsl(target);
     const second = pass(total, {
@@ -111,5 +109,5 @@ export function conv2dKernelGradientSplitPasses(node, target) {
         "value": "sum",
         "output": "result"
     });
-    return { "passes": [first, second], "scratch": elements * chunks };
+    return { "passes": [first, second], "scratch": [{ "count": elements * chunks }] };
 }

@@ -7,37 +7,25 @@
 // Every operand is in the device's memory (core/runtime/executable/host-memory.js), so a kernel
 // passes byte addresses. conv2dTranspose copies its kernel into scratch memory with each tap's two
 // channel axes swapped, so that its weights are read as conv2d reads its own. Each kernel is a job
-// (backend/js/threads/jobs.js), which the device's threads share where it has several, as the
+// (backend/cpu/threads/jobs.js), which the device's threads share where it has several, as the
 // "js" kernels share theirs: a convolution's result rows, a kernel gradient's taps by blocks of 4
 // input channels.
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import "../../../ops/definitions/index.js";
 import { sizeOf } from "../../../core/graph/shape.js";
-import { defineJob } from "../../js/threads/jobs.js";
-import { runJob } from "../../js/threads/run.js";
-import { compileModule } from "../assembler/index.js";
+import { convolutionWork, tapWindow } from "../../cpu/conv-work.js";
+import { FLOAT_ARRAYS } from "../../js/kernels/dtypes.js";
+import { defineJob } from "../../cpu/threads/jobs.js";
+import { runJob } from "../../cpu/threads/run.js";
 import { exportsOf } from "../threads.js";
 import { COLUMNS, ROWS, rangesOf } from "./block-text.js";
 import { convModuleText } from "./conv-text.js";
 import { kernelGradientModuleText } from "./kernel-gradient-text.js";
-import { registerWasmKernel, sameDType } from "./register.js";
-
-const ARRAYS = { "float32": Float32Array, "float64": Float64Array };
+import { moduleKey, registerWasmKernel, sameDType, SIZES } from "./register.js";
 
 // The multiply-adds of a node, for the choice between one thread and several.
-const WORK = {
-    "conv2d": ({ inputs: [, kernel], output }) => sizeOf(output.shape) * sizeOf(kernel.shape.slice(0, 3)),
-    "conv2dBias": ({ inputs: [, kernel], output }) => sizeOf(output.shape) * sizeOf(kernel.shape.slice(0, 3)),
-    "conv2dTranspose": ({ inputs: [, kernel], output }) => sizeOf(output.shape) * kernel.shape[0] * kernel.shape[1] * kernel.shape[3],
-    "conv2dKernelGradient": ({ inputs: [x, gradient], attrs }) => sizeOf(gradient.shape) * attrs.size[0] * attrs.size[1] * x.shape[3]
-};
-
-// The positions [start, end) of a result axis of `count` whose input, position * stride + offset,
-// is inside [0, size).
-function inside(count, stride, offset, size) {
-    return [Math.max(0, Math.ceil(-offset / stride)), Math.min(count, Math.floor((size - 1 - offset) / stride) + 1)];
-}
+const workOf = ({ op, inputs, output, attrs }) => convolutionWork(op, inputs.map((input) => input.shape), output.shape, attrs);
 
 /**
  * A convolution job: { key, x, w, out, bias, sizes, rows, pixelRanges, channelRanges, work }: byte
@@ -61,8 +49,8 @@ defineJob("wasm.convolve", {
 // conv2d, conv2dBias (`epilogue`) and conv2dTranspose (`transpose`): run(inputs, output, scratch).
 function convolution(node, device, epilogue, transpose) {
     const { dtype } = node.output;
-    const size = ARRAYS[dtype].BYTES_PER_ELEMENT;
-    const key = device.instanceKey(compileModule(convModuleText({ dtype, epilogue, transpose, "shared": device.shared })));
+    const size = SIZES[dtype];
+    const key = moduleKey(device, convModuleText, { dtype, epilogue, transpose });
     const [x, kernel] = node.inputs.map((input) => input.shape);
     const [batch, height, width, terms] = x;
     const [kernelHeight, kernelWidth] = kernel;
@@ -76,7 +64,7 @@ function convolution(node, device, epilogue, transpose) {
         "rows": batch * outHeight,
         "pixelRanges": rangesOf(outWidth, ROWS),
         "channelRanges": rangesOf(channels, COLUMNS),
-        "work": WORK[node.op](node)
+        "work": workOf(node)
     };
     return {
         // conv2dTranspose's kernel, with each tap's channel axes swapped.
@@ -84,7 +72,7 @@ function convolution(node, device, epilogue, transpose) {
         "run": (inputs, output, scratch) => {
             let weights = inputs[1].data;
             if (transpose) {
-                weights = swapChannels(weights, kernel, new ARRAYS[dtype](scratch.buffer, scratch.byteOffset, weights.length));
+                weights = swapChannels(weights, kernel, new FLOAT_ARRAYS[dtype](scratch.buffer, scratch.byteOffset, weights.length));
             }
             job.x = inputs[0].data.byteOffset;
             job.w = weights.byteOffset;
@@ -135,21 +123,19 @@ defineJob("wasm.kernelGradient", {
 // conv2dKernelGradient, for the positions of each tap whose input is inside.
 function kernelGradient(node, device) {
     const { dtype } = node.output;
-    const size = ARRAYS[dtype].BYTES_PER_ELEMENT;
-    const key = device.instanceKey(compileModule(kernelGradientModuleText({ dtype, "shared": device.shared })));
-    const [[batch, height, width, inChannels], [, outHeight, outWidth, outChannels]] = node.inputs.map((input) => input.shape);
+    const size = SIZES[dtype];
+    const key = moduleKey(device, kernelGradientModuleText, { dtype });
+    const [xShape, gradientShape] = node.inputs.map((input) => input.shape);
+    const [batch, height, width, inChannels] = xShape;
+    const [, outHeight, outWidth, outChannels] = gradientShape;
     const [kernelHeight, kernelWidth] = node.attrs.size;
-    const [top, left] = convolutionPadding(height, width, node.attrs.size, node.attrs);
+    const padding = convolutionPadding(height, width, node.attrs.size, node.attrs);
     const [down, across] = node.attrs.strides;
-    const [dilationDown, dilationAcross] = node.attrs.dilations;
     const taps = [];
     for (let i = 0; i < kernelHeight; i++) {
         for (let j = 0; j < kernelWidth; j++) {
             // The tap's input of result (oh, ow), offset from (oh * down, ow * across).
-            const rowOffset = i * dilationDown - top;
-            const columnOffset = j * dilationAcross - left;
-            const [ohStart, ohEnd] = inside(outHeight, down, rowOffset, height);
-            const [owStart, owEnd] = inside(outWidth, across, columnOffset, width);
+            const { rowOffset, columnOffset, ohStart, ohEnd, owStart, owEnd } = tapWindow(i, j, xShape, gradientShape, padding, node.attrs);
             const rows = Math.max(0, ohEnd - ohStart);
             const columns = Math.max(0, owEnd - owStart);
             const xAt = rows > 0 && columns > 0 ? ((ohStart * down + rowOffset) * width + owStart * across + columnOffset) * inChannels * size : 0;
@@ -162,7 +148,7 @@ function kernelGradient(node, device) {
         "strides": [across * inChannels * size, down * width * inChannels * size, height * width * inChannels * size, outChannels * size, outWidth * outChannels * size, outHeight * outWidth * outChannels * size],
         taps, inChannels,
         "columnRanges": rangesOf(outChannels, COLUMNS),
-        "work": WORK[node.op](node)
+        "work": workOf(node)
     };
     return {
         "run": (inputs, output) => {

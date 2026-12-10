@@ -13,6 +13,7 @@ import { buildProgram } from "../../../src/core/compiler/program/index.js";
 import { BATCH, batchTimes } from "../../../src/core/graph/batch.js";
 import { planPhases } from "../../../src/core/runtime/executable/device-phases.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
+import { PreparedPlans } from "../../../src/core/runtime/executable/prepared-plans.js";
 import { run } from "../../../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
 import { CPU, GENERATED, newGraph } from "../../helpers/helpers.js";
@@ -304,6 +305,25 @@ test("no more than four prepared plans hold memory, also while the plan of a fif
     assert.equal(most, 4 * perPlan);
     executable.dispose();
     assert.equal(live, 0);
+});
+
+test("a batch size whose plan could not be prepared is not taken for the step's own", () => {
+    // The first plan fails (a forced kernel that refuses its shapes, or memory): the step's own
+    // batch size is still the first that runs, and only the others get plans for any batch size.
+    const built = [];
+    let fails = true;
+    const plans = new PreparedPlans(true, (batch, keep, anyBatch) => {
+        if (fails) {
+            fails = false;
+            throw new gw.errors.OutOfMemoryError(RESOURCE, 1024);
+        }
+        built.push([batch, anyBatch]);
+        return { batch };
+    }, () => {});
+    assert.throws(() => plans.prepare(32), gw.errors.OutOfMemoryError);
+    plans.prepare(8);
+    plans.prepare(32);
+    assert.deepEqual(built, [[8, false], [32, true]]);
 });
 
 test("a composite op on a multiple of the batch dimension is lowered where no kernel runs it", async () => {

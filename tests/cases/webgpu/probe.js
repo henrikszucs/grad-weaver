@@ -7,7 +7,7 @@
 import gw from "../../../src/index.js";
 import { alterProbes } from "../../../src/backend/gpu/probe.js";
 import webgpu from "../../../src/backend/webgpu/index.js";
-import { findGPU } from "../../../src/backend/webgpu/gpu.js";
+import { findGPU } from "../../../src/backend/webgpu/adapters.js";
 import { caseList, check, rejects, toHalf } from "./checks.js";
 
 export const { cases, add } = caseList();

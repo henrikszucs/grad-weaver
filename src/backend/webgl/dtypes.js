@@ -15,24 +15,19 @@
 // 16-bit integers, and long sums of integers. uint32 stays on the host there, and so does int32,
 // but as indices (indices.js): the GPU holds them as float32 values for the instructions whose
 // results are exact from them (a layout with `indices`), and gives them as argMax's result only.
-// Everything else (float64, wider packed dtypes) runs on the host on both.
+// Everything else (float64, wider packed dtypes) runs on the host on both. How a dtype is
+// rounded, and which work overflows int, the GPU backends share (../gpu/dtypes.js).
 
 import { getDType } from "../../core/dtype/index.js";
-import { codebookRounding, FLOAT16, floatFormat } from "../gpu/formats.js";
+import { LONG_SUMS, overflows, roundingOf } from "../gpu/dtypes.js";
 
-const CODEBOOK_LEVELS = 256;
-
-// The widest packed integers each version holds; on "webgl2", the widest whose products cannot
-// overflow int (sums of two cannot up to 30 bits). On "webgl", saturating sums and products are
-// exact: float32 rounds monotonically, so a result beyond the largest value stays beyond it.
+// The widest packed integers each version holds (sums of two cannot overflow int up to 30
+// bits). On "webgl", saturating sums and products are exact: float32 rounds monotonically, so a
+// result beyond the largest value stays beyond it.
 const PACKED_INT_BITS = { "2": 30, "1": 24 };
-const PACKED_INT_PRODUCT_BITS = 15;
 
 // On "webgl", the widest wrapping integers whose products float32 holds exactly.
 const FLOAT_PRODUCT_BITS = 8;
-
-// The ops whose results are long sums of products or values.
-const LONG_SUMS = new Set(["matmul", "matmulTransposed", "reduceSum", "cumulativeSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd", "indexAdd", "resample"]);
 
 // The ops that need the bits of a float, which GLSL ES 1.00 does not see.
 const BITS = new Set(["isNaN", "isFinite"]);
@@ -42,9 +37,8 @@ const BITS = new Set(["isNaN", "isFinite"]);
  * - compute:  the GLSL type it is calculated in: "float", "int" or "uint"
  * - kind:     the arithmetic its values follow: "float", "int", "uint" or "bool" (on "webgl",
  *             integers and bools are calculated in float, as integers)
- * - rounding: null for native dtypes; otherwise how a result is rounded to the dtype's values:
- *             { kind: "wrap", bits, signed }, { kind: "clamp", min, max, bits, signed },
- *             { kind: "float", ...format } or { kind: "table", levels, thresholds, ... }
+ * - rounding: null for native dtypes; otherwise how a result is rounded to the dtype's values
+ *             (roundingOf() in ../gpu/dtypes.js): "wrap", "clamp", "float" or "table"
  */
 export function layoutOf(dtype, version) {
     const resolved = getDType(dtype);
@@ -62,43 +56,34 @@ function layout(compute, kind, rounding = null, indices = false) {
 }
 
 function findLayout(dtype, version) {
+    const rounding = roundingOf(dtype, PACKED_INT_BITS[version]);
+    if (rounding === undefined) {
+        return null;
+    }
     const words = version === 2;
     // On "webgl", every value is a float.
     const type = (wanted) => (words ? wanted : "float");
-    switch (dtype.name) {
-        case "float32":
-            return layout("float", "float");
-        case "int32":
-            return words ? layout("int", "int") : layout("float", "int", null, true);
-        case "uint32":
-            return words ? layout("uint", "uint") : null;
-        case "bool":
-            return layout(type("uint"), "bool");
-        case "int8":
-        case "int16":
-            return layout(type("int"), "int", { "kind": "wrap", "bits": dtype.bits, "signed": true });
-        case "uint8":
-        case "uint16":
-            return layout(type("uint"), "uint", { "kind": "wrap", "bits": dtype.bits, "signed": false });
-        case "float16":
-            return layout("float", "float", { "kind": "float", ...FLOAT16 });
-        default:
-    }
-    if (!dtype.packed) {
-        return null;   // float64
-    }
-    if (dtype.levels) {
-        return dtype.levels.length > CODEBOOK_LEVELS ? null : layout("float", "float", { "kind": "table", ...codebookRounding(dtype) });
-    }
-    if (dtype.kind === "int") {
-        if (dtype.bits > PACKED_INT_BITS[version]) {
-            return null;
+    if (rounding === null) {
+        switch (dtype.name) {
+            case "int32":
+                return words ? layout("int", "int") : layout("float", "int", null, true);
+            case "uint32":
+                return words ? layout("uint", "uint") : null;
+            case "bool":
+                return layout(type("uint"), "bool");
+            default:
+                return layout("float", "float");
         }
-        const count = 2 ** dtype.bits;
-        const [min, max] = dtype.signed ? [-count / 2, count / 2 - 1] : [0, count - 1];
-        return layout(type("int"), dtype.signed ? "int" : "uint", { "kind": "clamp", min, max, "bits": dtype.bits, "signed": dtype.signed });
     }
-    return dtype.widen === "float32" ? layout("float", "float", { "kind": "float", ...floatFormat(dtype) }) : null;
+    switch (rounding.kind) {
+        case "wrap":
+            return rounding.signed ? layout(type("int"), "int", rounding) : layout(type("uint"), "uint", rounding);
+        case "clamp":
+            // Saturated in int, signed or not.
+            return layout(type("int"), rounding.signed ? "int" : "uint", rounding);
+        default:
+            return layout("float", "float", rounding);
+    }
 }
 
 // The dtype that a GLSL type stands for, in model.plan() and diagnostics.
@@ -129,7 +114,7 @@ export function supports(op, dtype, version) {
     }
     if (version === 2) {
         // Saturating integers: a sum of many can wrap in int, and so can a product of wide ones.
-        if (rounding?.kind === "clamp" && (LONG_SUMS.has(op) || (op === "mul" && rounding.bits > PACKED_INT_PRODUCT_BITS))) {
+        if (overflows(op, rounding)) {
             return null;
         }
     } else if (BITS.has(op)) {

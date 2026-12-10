@@ -5,6 +5,7 @@
 import { batchFactor, batchTimes, isBatch } from "../../../core/graph/batch.js";
 import { spatialAxes } from "../conv-shapes.js";
 import { indexConstant } from "../pick.js";
+import { zerosOf } from "../rules.js";
 
 /**
  * The depth taps of a convolution along an axis of `depth`, whose result has `outDepth`: for each
@@ -86,5 +87,3 @@ export function summed(ops, parts, shape, dtype) {
     }
     return parts.reduce((total, part) => ops.add(total, part));
 }
-
-export const zerosOf = (ops, shape, dtype) => ops.broadcastTo(ops.constant(0, [], dtype), shape);

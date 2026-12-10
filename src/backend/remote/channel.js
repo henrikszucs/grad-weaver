@@ -139,14 +139,15 @@ export class Channel {
         }
     }
 
-    // Sends a message after the ones before it; a send that fails ends the channel.
+    // Sends a message (its bytes, or a Promise of them) after the ones before it; a message that
+    // cannot be made or sent ends the channel.
     [TRANSMIT](bytes) {
         this.#sending = this.#sending.then(async () => {
-            if (this.#closed) {
-                return;
-            }
             try {
-                await this.send(bytes);
+                const message = await bytes;
+                if (!this.#closed) {
+                    await this.send(message);
+                }
             } catch (error) {
                 this[END](`sending failed: ${error?.message ?? error}`);
             }

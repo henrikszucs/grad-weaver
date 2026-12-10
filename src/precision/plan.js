@@ -39,9 +39,11 @@ function listOf(names) {
     return names.length > 12 ? `${names.slice(0, 12).join(", ")}, ... (${names.length} in all)` : names.join(", ") || "none";
 }
 
-// A float dtype, by name or gw.dtypes object, as its name; `what` says where it was given, `rule`
-// what that place takes.
-function floatDType(dtype, what, rule) {
+/**
+ * A float dtype, by name or gw.dtypes object, as its name; `what` says where it was given, `rule`
+ * what that place takes. Throws a TypeError for anything else.
+ */
+export function floatDType(dtype, what, rule) {
     const name = nameOf(dtype);
     if (name === null || getDType(name).kind !== "float") {
         throw new TypeError(`${what}: ${shownOf(dtype)} is not a float dtype. ${rule}`);

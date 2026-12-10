@@ -71,9 +71,10 @@ src/
         registry.js, attributes.js, rewrites.js; define.js (gw.ops.define: ops of the user's own)
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
                            equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd; reduce.js: the
-                           reductions, argMax; scan.js: cumulativeSum; conv.js with conv-shapes.js, the shape
-                           rules of 2 and 3 spatial axes; resample.js with resample-taps.js, the tables of
-                           taps every kernel shares); rules.js (dtype rules); composite/:
+                           reductions, argMax; scan.js: cumulativeSum; conv.js with conv-shapes.js, the
+                           attributes and shape rules of 2 and 3 spatial axes; resample.js with
+                           resample-taps.js, the tables of taps every kernel shares); rules.js (the shared
+                           shape and dtype rules, checks, and helpers of gradients and decompositions); composite/:
                            the ops defined by a decomposition (softmax.js, normalize.js, layer-ops.js,
                            matmul-transposed.js, max-grad.js, attention.js, attention-grad.js,
                            attention-dropout.js: attention with dropout and its gradient,
@@ -85,7 +86,8 @@ src/
                            resize.js; space-depth.js: spaceToDepth, depthToSpace)
         reference/         the reference kernels, one file per family, named as its definitions file;
                            registry.js, util.js (unary, binary, broadcasting, around(): a value around an
-                           axis), functions.js (erf, round half to even, the floored remainder); index.js
+                           axis, pickSlices and addSlices: the loops of indexSelect and gather, indexAdd
+                           and scatterAdd), functions.js (erf, round half to even, the floored remainder); index.js
                            registers them all
     backend/
         registry.js        gw.backend: backends and resources; resources.js: the resources, by id;
@@ -93,25 +95,26 @@ src/
         interface.js       the backend interface version; plugins.js: gw.backend.registerKernel
         kernels.js         the kernel registry and kernel selection; kernel-dtypes.js: what a kernel
                            declares of its dtypes (storage, compute, accumulate), and casts around one
-        js/                index.js (the backend), device.js, cpu-device.js (what the "js" and "wasm" devices
-                           share), emit.js (the generated loops) with expressions.js (each element-wise
-                           op's JavaScript: EXPRESSION); kernels/:
+        cpu/               what the "js" and "wasm" backends share: device.js (CpuDevice: what their devices
+                           share), the attention kernels' attention-bounds.js (the terms of ±0 their
+                           products leave out), attention-softmax.js (the weights: masks, softmax per
+                           dtype; the scores' gradient) and attention-dropout.js (the dropout's draws),
+                           conv-work.js (the convolutions' work, and a kernel gradient's taps);
+                           threads/: pool.js (the worker threads of a device), options.js (a pool
+                           from a resource's options), start.js (starting them, workerUrl; how the
+                           calling thread waits), worker.js (what a worker runs: it loads every kernel
+                           of both), scratch.js (shared copies of a job's arrays), jobs.js (the work
+                           they share), run.js (when to use them)
+        js/                index.js (the backend), device.js, emit.js (the generated loops) with
+                           expressions.js (each element-wise op's JavaScript: EXPRESSION); kernels/:
                            reference.js, reduce.js, matmul.js with blocks.js (the products' register
                            blocks), conv.js with conv-blocks.js, kernel-gradient.js, conv-groups.js
                            (the loops of several groups: depthwise) and kernel-gradient-groups.js (their
                            kernel gradient), softmax.js,
                            normalize.js and max-grad.js with groups.js (walking a reduction's groups),
                            attention.js with attention-heads.js (a head's loops),
-                           attention-bounds.js (the terms of ±0 its products leave out),
-                           attention-softmax.js (the weights: masks, softmax per dtype) and
-                           attention-dropout.js (the dropout's draws), all three "wasm"'s too,
                            resample.js, composite.js; dtypes.js (what they declare of
-                           their dtypes);
-                           threads/: pool.js (the worker threads of a device), options.js (a pool
-                           from a resource's options), start.js (starting them, workerUrl; how the
-                           calling thread waits), worker.js (what a worker runs), scratch.js (shared
-                           copies of a job's arrays), jobs.js (the work they share), run.js (when to
-                           use them)
+                           their dtypes; "wasm"'s too)
         wasm/              index.js (the backend), device.js (WasmDevice), memory.js (WasmMemory: the arena),
                            threads.js (each thread's instances of the modules);
                            emit.js (the generator: fused element-wise groups as WebAssembly), its text in
@@ -119,17 +122,19 @@ src/
                            and stores, broadcast inputs);
                            assembler/ (WebAssembly text to bytes: parse.js, numbers.js, opcodes.js, encode.js,
                            instructions.js, functions.js, module.js; index.js: assemble, compileModule);
-                           kernels/ (register.js: what they share; block-text.js: the blocks' shared text;
+                           kernels/ (register.js: what they share; text.js: what every module's text is
+                           written with: counted loops, the memory, float32 lanes as doubles and back;
+                           block-text.js: the blocks' shared text;
                            product-text.js, products.js: the products; conv-text.js, kernel-gradient-text.js,
                            conv.js: the convolutions;
                            attention.js with attention-heads.js: attention; normalize.js with
                            normalize-text.js and lanes-text.js: normalization; reduce.js with
                            reduce-text.js: the reductions and max pooling's gradient)
-        webgpu/            index.js (the backend), gpu.js (finding WebGPU), probe.js (the probe's shader in
-                           WGSL); device/ (WebGpuDevice, with
+        webgpu/            index.js (the backend), adapters.js (finding WebGPU, its adapters), probe.js (the probe's shader in
+                           WGSL), dtypes.js (how the device holds each dtype); device/ (WebGpuDevice, with
                            buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js, buffer-copies.js,
                            allocations.js: the buffers allocated and freed, nudges.js: empty submits while reads wait);
-                           dtypes/index.js; wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
+                           wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
                            pow, erf, log1p, expm1, the remainder; trig.js: sin and cos; indexing.js,
                            elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
                            kernels/ (index.js registers every kernel, helpers.js: kernels of one shader or
@@ -142,18 +147,23 @@ src/
                            buffer-copies.js,
                            reads.js, waiting.js, scratch.js: kernels' shared textures, state.js: the context's state
                            its work needs);
-                           glsl/ (dialect.js: GLSL ES 3.00 and 1.00, heads.js, copies.js and pixels.js with sampling.js: shaders
-                           outside its source(), texels.js, functions.js with math.js, pow.js and trig.js
-                           (as the WGSL ones), numbers.js, values.js
+                           glsl/ (dialect.js: GLSL ES 3.00 and 1.00, texels.js, functions.js with math.js, pow.js
+                           and trig.js (as the WGSL ones), numbers.js, values.js
                            and rounding.js: values of every dtype, indexing.js, elementwise.js: the emitter);
-                           shaders/ (products.js, products-packed.js, products-blocked.js, shape.js, conv.js, packed.js,
-                           conv-blocked.js, kernel-gradient.js, kernel-gradient-packed.js, kernel-gradient-blocked.js,
-                           reduce-split.js, gather.js, pick.js, scan.js: argMax and cumulativeSum, groups.js
-                           and normalize.js: composite ops, attention.js and attention-grad.js); kernels/ (index.js
-                           registers every kernel, helpers.js: kernels of one draw or several)
+                           shaders/ (products.js, products-packed.js, products-blocked.js, reduce.js, reduce-split.js,
+                           shape.js, conv.js, conv-packed.js, conv-blocked.js, kernel-gradient.js,
+                           kernel-gradient-packed.js, kernel-gradient-blocked.js, packing.js: what the packed, blocked
+                           and split kernels share, gather.js, pick.js, random.js, scan.js: argMax and cumulativeSum,
+                           groups.js with softmax.js, max-grad.js and normalize.js: composite ops, attention.js and
+                           attention-grad.js; copies.js and pixels.js with sampling.js: the device's own shaders);
+                           kernels/ (index.js registers every kernel, helpers.js: kernels of one draw or several)
         gpu/               what every GPU backend can share: probe.js (the probe a device passes when its
-                           resource is added: its checks and inputs, the verdict, DeviceRefusedError's lines),
+                           resource is added: its checks and inputs, its run through the device, the verdict,
+                           DeviceRefusedError's lines),
                            formats.js (how narrow floats and codebooks round; bitsOf()),
+                           dtypes.js (how a dtype's results are rounded, which sums of saturating
+                           integers overflow), elementwise.js (what both emitters share: canEmit()
+                           from a table of expressions, a node as a group of one),
                            geometry.js (what both write shaders from: a convolution's strides, padding and
                            dilations, attention's sizes, a reduction's kept and reduced axes),
                            math.js (float32 literals, polynomials, the constants of sin, cos, log1p, expm1),
@@ -164,9 +174,9 @@ src/
     model/                 index.js (create, load), model.js (Model), fit.js (fit()'s epochs), queue.js (the
                            order of calls), runner.js (steps, counters), replicas.js (making a model's
                            replicas, dropping removed ones), replica.js (a resource's steps and variables),
-                           parallel.js (several resources), pass.js (a pass over a dataset), batches.js (a
-                           pass's batches), places.js (where the tensors a step takes are), compile.js, feeds.js,
-                           checks.js, save.js, load.js, quantize.js
+                           single.js (one resource), parallel.js (several resources), pass.js (a pass over a
+                           dataset), batches.js (a pass's batches), places.js (where the tensors a step takes
+                           are), compile.js, feeds.js, checks.js, save.js (export's files), load.js, quantize.js
         remote/            remote peers: remote-replica.js (a replica whose steps run on another instance),
                            peer.js (offerResources: answering that instance), peer-replica.js (its replica here)
         build/             the model's graph: index.js (buildModel), layers.js, forward.js (the passes through
@@ -178,18 +188,22 @@ src/
         pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
                            spatial.js (convolutions, pooling and resampling), helpers.js (Python), names.js,
                            dtypes.js, safetensors.js
-    layers/                layer.js (Layer, buildInner), options.js (the option checks the layers share:
+    layers/                layer.js (Layer), inner.js (buildInner, requireOwnLayer: the layers that hold
+                           layers), options.js (the option checks the layers share:
                            requireBoolean, requireCount, requirePositive, requireNotNegative, requireInteger); core.js, reshaping.js (Reshape, Permute,
-                           RepeatVector), image.js (sizes; sequence, image and volume checks),
+                           RepeatVector), spatial.js (sizes; sequence, image and volume checks),
                            activation.js (Activation, ReLU, LeakyReLU, PReLU, ELU, Softmax),
                            dropout.js (with SpatialDropout1D/2D/3D),
-                           noise.js (GaussianNoise, GaussianDropout, AlphaDropout), normalization.js,
+                           noise.js (GaussianNoise, GaussianDropout, AlphaDropout),
                            resizing.js (Resize, SpaceToDepth, DepthToSpace), borders.js (Cropping1D/2D/3D,
                            ZeroPadding1D/2D/3D),
-                           group-normalization.js, norms.js (RMSNormalization, UnitNormalization),
-                           embedding.js (with PositionEmbedding), concatenate.js, add.js, merging.js
-                           (Subtract, Multiply, Average, Maximum, Minimum, Dot), mask.js (PaddingMask),
+                           embedding.js (with PositionEmbedding), merging.js (Add, Concatenate,
+                           Subtract, Multiply, Average, Maximum, Minimum, Dot), mask.js (PaddingMask),
                            wrappers.js (TimeDistributed)
+        normalization/     shared.js (the axes, the input in a float, the parameters), batch.js
+                           (BatchNormalization), layer-normalization.js (LayerNormalization), group.js
+                           (GroupNormalization), length.js (RMSNormalization, UnitNormalization,
+                           toUnitLength), index.js
         conv/              convolution.js (Convolution: options, 1-D as a row, the bias),
                            conv.js (Conv1D, Conv2D, Conv3D), transpose.js (Conv1DTranspose,
                            Conv2DTranspose, Conv3DTranspose; transposedAxis: Keras's sizes), depthwise.js (DepthwiseConv1D/2D,
@@ -203,9 +217,11 @@ src/
         recurrent/         recurrent.js (Recurrent: the variables, unrolling the steps, masks), cells.js
                            (SimpleRNN, LSTM, GRU: one step each), bidirectional.js (Bidirectional)
     metrics/               metric.js (Metric), accuracy.js, regression.js
-    optimizers/            optimizer.js (Optimizer: clipping, weight decay, updateEach() around a rule), sgd.js,
+    optimizers/            optimizer.js (Optimizer: clipping, weight decay, updateEach() around a rule,
+                           running averages), sgd.js,
                            rmsprop.js, adagrad.js, adadelta.js, adam.js (Adam, AMSGrad), adamw.js, adamax.js,
-                           nadam.js, lion.js, numbers.js (checking numeric options), settings.js (saving
+                           nadam.js, lion.js, numbers.js (checking numeric options, the losses' and
+                           metrics' too), settings.js (saving
                            built-in optimizers)
         schedules/         schedule.js (LearningRateSchedule), decay.js (ExponentialDecay, InverseTimeDecay),
                            piecewise.js (PiecewiseConstantDecay, PolynomialDecay), cosine.js (CosineDecay,
@@ -214,13 +230,16 @@ src/
                            cache.js (the samples kept, on a GPU and the host), memory-size.js ("32MB")
     losses/                index.js (gw.losses), loss.js (Loss, and what the built-in ones share), regression.js,
                            cross-entropy.js (with KLDivergence), focal.js, hinge.js, segmentation.js (Dice,
-                           Tversky), classes.js (the axis of classes; class numbers as targets)
+                           Tversky), classes.js (the axis of classes; class numbers as targets, the class
+                           named, ignoreClass)
     compiler/              index.js: gw.compiler (registerRewrite; the compiler itself is core/compiler/)
     precision/             gw.precision: index.js (planOf, apply), tensors.js (a saved model's weights and layer
                            outputs), plan.js (checking plans), edit.js (applying one to the saved graph),
                            model.js (a model's parts and values; models made of edited forms), suggest.js with
                            goal.js, candidates.js and search.js; uniform.js (the compile option precision)
-    initializers/, activations/, dtypes/
+    activations/           index.js (gw.activations), shared.js (inDType, onFloats, leakyRelu: what the
+                           layers, losses and optimizers use too)
+    initializers/, dtypes/
 ```
 
 The tests, sorted by what they need ([testing-and-tools.md](testing-and-tools.md#the-categories-and-the-runner)):

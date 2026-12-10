@@ -1,20 +1,20 @@
 // "js" kernels of matrix products: matmul's, and those of the composite ops dense,
 // quantizedMatmul and matmulTransposed (see composite.js). They sum blocks of 4 x 4 results in
-// local variables (blocks.js), on the device's threads where it has several (threads/), or a row
+// local variables (blocks.js), on the device's threads where it has several (cpu/threads/), or a row
 // at a time where the dtype wraps at 32 bits (Math.imul).
 // Each result element gets its additions in the order and precision of the reference, so the
 // results are bit for bit those of the reference kernel and decompositions.
 
 import "../../../ops/definitions/index.js";
-import { productLayout } from "../../../ops/definitions/linalg.js";
+import { productLayout, swapsMatrix } from "../../../ops/definitions/linalg.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
 import { generalDTypes } from "./dtypes.js";
-import { defineJob } from "../threads/jobs.js";
-import { runJob } from "../threads/run.js";
-import { epilogueOf, multiplyBlocks } from "./blocks.js";
+import { defineJob } from "../../cpu/threads/jobs.js";
+import { runJob } from "../../cpu/threads/run.js";
+import { epilogueFor, epilogueOf, multiplyBlocks } from "./blocks.js";
 import { compositeKernel } from "./composite.js";
 
 // The work of the products that the device's threads share: `count` products of rows x inner
@@ -64,7 +64,7 @@ function multiplyRows(a, b, result) {
     return result;
 }
 
-// A product job (threads/jobs.js) of one product, or of a batch of them: a[i, k] at aStart + i *
+// A product job (cpu/threads/jobs.js) of one product, or of a batch of them: a[i, k] at aStart + i *
 // ais + k * aks, b[k, j] at k * bks + j * bjs, the result row by row.
 function productJob(a, ais, aks, b, bks, bjs, result, { count = 1, rows, inner, columns, batched = false }, epilogue = null) {
     return {
@@ -115,7 +115,7 @@ function transposed(input, axes) {
 // An operand of matmulTransposed as the product reads it: a matrix whose two axes swap is read
 // where it is ({ swapped: true }); any other transpose is made first.
 function operand(input, axes) {
-    if (axes !== null && input.shape.length === 2 && axes[0] === 1 && axes[1] === 0) {
+    if (swapsMatrix(axes, input.shape)) {
         return { "data": input.data, "shape": [input.shape[1], input.shape[0]], "swapped": true };
     }
     return { ...transposed(input, axes), "swapped": false };
@@ -141,8 +141,7 @@ productKernel("matmulTransposed", "js.matmulTransposed.rows", ([a, b], { axesA, 
 // matrix, so x's leading dimensions are all rows.
 compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, { activation }, round, device) => {
     const layout = productLayout(x.shape, kernel.shape);
-    const epilogue = { "bias": bias.data, "dtype": output.dtype, "relu": activation === "relu" };
-    return runJob(device, "product", productJob(x.data, layout.inner, 1, kernel.data, layout.columns, 1, output.data, layout, epilogue), output.data);
+    return runJob(device, "product", productJob(x.data, layout.inner, 1, kernel.data, layout.columns, 1, output.data, layout, epilogueFor(bias, output, activation)), output.data);
 });
 
 // quantizedMatmul, a row at a time: the codes' products added up as int32, as js.matmul.rows adds

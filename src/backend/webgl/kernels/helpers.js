@@ -9,18 +9,28 @@ import { elementwiseShaders } from "../glsl/index.js";
 // The WebGL version of each backend.
 export const VERSIONS = { "webgl2": 2, "webgl": 1 };
 
+// What a kernel asks the plan for, for its own textures (`parts`, [{ byteLength, packed }]): the
+// bytes, and as scratchLayout { packed: true } for one packed texture, or { parts } for several.
+function scratchOf(parts) {
+    const scratch = parts.reduce((sum, part) => sum + part.byteLength, 0);
+    if (parts.length > 1) {
+        return { scratch, "scratchLayout": { parts } };
+    }
+    return { scratch, ...(parts[0]?.packed ? { "scratchLayout": { "packed": true } } : {}) };
+}
+
 /**
  * A kernel of `op` on a WebGL backend that draws several fragment shaders in turn.
  * `build(node, target)` returns { passes: [{ source, inputs, output }], scratch, constants }: each
- * pass reads the textures named in `inputs` (indices of the node's inputs, "scratch", or
- * "constant0", "constant1", ...: the kernel's `constants`, [{ values, dtype }], none by default,
- * which the plan writes to textures once) as its samplers input0, input1, ..., and draws into
- * `output`, "result" or "scratch" (or several, an array,
- * through draw buffers, as many as `target.maxDrawBuffers`); `scratch` is how many
- * float32 values the kernel's own texture holds, which the plan allocates (0: none), or, with
- * `packed: true`, how many texels of four float32 values (scratchLayout { packed: true }). A
- * kernel whose draws write one texture of its own and read it in the next has several:
- * `scratch` is then [{ count, packed }, ...], and passes name them "scratch0", "scratch1", ...
+ * pass reads the textures named in `inputs` (indices of the node's inputs, "scratch0",
+ * "scratch1", ...: the kernel's own, or "constant0", "constant1", ...: the kernel's `constants`,
+ * [{ values, dtype }], none by default, which the plan writes to textures once) as its samplers
+ * input0, input1, ..., and draws into `output`, "result" or one of its own (or several, an array,
+ * through draw buffers, as many as `target.maxDrawBuffers`). `scratch` lists the kernel's own
+ * textures, which the plan allocates, none by default: [{ count, packed }, ...], each of `count`
+ * float32 values, or with `packed: true` of `count` texels of four (scratchLayout { packed: true }).
+ * A kernel whose draws write a texture of their own and read it in the next has several, since a
+ * draw cannot read the texture it writes.
  * - dtypes:   the dtypes it handles (default: every dtype whose result the backend calculates
  *             exactly, supports() in dtypes.js)
  * - cost:     its cost estimate for a node, for kernel selection
@@ -37,14 +47,13 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
             if (sizeOf(node.output.shape) === 0) {
                 return { "run": () => undefined };
             }
-            const { passes, scratch, packed = false, constants = [] } = build(node, device.target);
+            const { passes, scratch = [], constants = [] } = build(node, device.target);
             const label = `${op} [${node.output.shape.join(", ")}]`;
             const prepared = passes.map((pass, index) => ({
                 ...pass,
                 "program": device.program(pass.source, pass.inputs.length, passes.length === 1 ? label : `${label}, pass ${index + 1} of ${passes.length}`)
             }));
-            const bytesOf = (part) => (part.packed ? 16 * part.count : device.byteLength("float32", part.count));
-            const parts = Array.isArray(scratch) ? scratch.map((part) => ({ "byteLength": bytesOf(part), "packed": part.packed ?? false })) : null;
+            const parts = scratch.map((part) => ({ "byteLength": part.packed ? 16 * part.count : device.byteLength("float32", part.count), "packed": part.packed ?? false }));
             return {
                 "run": (inputs, output, own, kept = []) => {
                     const textureOf = (name) => {
@@ -57,16 +66,15 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
                         if (name.startsWith("constant")) {
                             return kept[Number(name.slice(8))].data;
                         }
-                        return parts ? own.parts[Number(name.slice(7))] : own;
+                        // One of its own: the plan's memory of the one, or of each of several.
+                        return parts.length === 1 ? own : own.parts[Number(name.slice(7))];
                     };
                     for (const { program, inputs: read, output: written } of prepared) {
                         device.draw(program, read.map(textureOf), (Array.isArray(written) ? written : [written]).map(textureOf));
                     }
                 },
                 constants,
-                ...(parts
-                    ? { "scratch": parts.reduce((sum, part) => sum + part.byteLength, 0), "scratchLayout": { parts } }
-                    : { "scratch": packed ? 16 * scratch : device.byteLength("float32", scratch), ...(packed ? { "scratchLayout": { "packed": true } } : {}) })
+                ...scratchOf(parts)
             };
         }
     };
@@ -82,7 +90,7 @@ export function shaderKernel(backend, op, shader, options) {
         const made = shader(node, target);
         const { source, constants = [] } = typeof made === "string" ? { "source": made } : made;
         const inputs = [...node.inputs.map((_, index) => index), ...constants.map((_, k) => `constant${k}`)];
-        return { "passes": [{ source, inputs, "output": "result" }], "scratch": 0, constants };
+        return { "passes": [{ source, inputs, "output": "result" }], constants };
     }, options);
 }
 

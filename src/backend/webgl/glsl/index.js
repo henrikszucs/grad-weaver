@@ -6,4 +6,5 @@ export { Glsl, inputsOf } from "./dialect.js";
 export { canEmit, elementwiseOps, elementwiseShaders } from "./elementwise.js";
 export { offset } from "./indexing.js";
 export { exactFloat } from "./rounding.js";
-export { boolOf, convert, isTrue, maxOf, minOf, reluOf, round, smallestOf, widen, ZERO, zeroOf } from "./values.js";
+export { copyTexel, encodeTexel, fetchTexel, outputTypeOf, samplerOf, zeroTexel } from "./texels.js";
+export { convert, isTrue, maxOf, reluOf, round, smallestOf, widen, ZERO } from "./values.js";

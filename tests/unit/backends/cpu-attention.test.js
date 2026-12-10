@@ -4,8 +4,8 @@
 // query of another length than the key's, keys and values of other sizes, lengths that leave
 // blocks of 4 incomplete, NaN and infinities among the values, on one thread and on three; and
 // with a NaN or an infinity where the causal mask hides it from most steps, where a term that the
-// kernels leave out when it is zero is not (attention-bounds.js). And so attentionDropout and its
-// gradient, whose kernels draw the decomposition's random numbers (attention-dropout.js).
+// kernels leave out when it is zero is not (src/backend/cpu/attention-bounds.js). And so attentionDropout and its
+// gradient, whose kernels draw the decomposition's random numbers (src/backend/cpu/attention-dropout.js).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

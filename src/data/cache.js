@@ -7,17 +7,15 @@
 // budget lasts, else it is read back to the host's.
 
 import { sizeOf } from "../core/graph/shape.js";
+import { requireOptions } from "../core/options.js";
 import { BYTES, PLACE } from "../core/tensor/index.js";
 import { bytesOf } from "./memory-size.js";
 
 // `cacheMemory` as { host, gpu } bytes: one size for each place, or each its own.
 export function cacheLimits(option) {
     const name = "Dataset option \"cacheMemory\"";
-    if (option !== null && typeof option === "object") {
-        const unknown = Object.keys(option).find((key) => key !== "host" && key !== "gpu");
-        if (unknown !== undefined) {
-            throw new TypeError(`${name} is a size, or { host, gpu }, not one with "${unknown}".`);
-        }
+    if (option !== null && typeof option === "object" && !Array.isArray(option)) {
+        requireOptions(option, ["host", "gpu"], name);
         return { "host": bytesOf(option.host ?? 0, `${name}'s "host"`), "gpu": bytesOf(option.gpu ?? 0, `${name}'s "gpu"`) };
     }
     const bytes = bytesOf(option, name);

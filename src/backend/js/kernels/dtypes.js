@@ -24,3 +24,6 @@ export const roundingOf = (dtype) => (dtype === "float32" ? Math.fround : (value
 
 /** The dtypes of the "js" kernels that take floats only: float32 summed in float64, and float64. */
 export const FLOAT_DTYPES = Object.freeze([{ "storage": "float32", "accumulate": "float64" }, "float64"]);
+
+/** The typed array of each of those dtypes. */
+export const FLOAT_ARRAYS = Object.freeze({ "float32": Float32Array, "float64": Float64Array });

@@ -1,7 +1,7 @@
 // Reductions with few results, each a long sum: split into chunks that a workgroup each adds
 // up, then combined. Kernel selection prefers them by cost where that pays (splitPays).
 
-import { gridFor, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { perElement, Shader, treeCombine, usesOf, WORKGROUP, ZERO } from "../wgsl/index.js";
 import { finishOf, reductionGeometry, smallestOf } from "./reduce.js";
 
 // A reduction with few results, each a long sum (the gradient of a bias per channel, or a sum of
@@ -22,7 +22,7 @@ export function splitPays(node) {
 // reduceSum, reduceMean and reduceMax, split (see above). Returns { passes, scratch }; every pass
 // binds the input, the scratch memory (the partial results, in the type they are calculated in),
 // then the result.
-export function reduceSplitShader(node, target) {
+export function reduceSplitPasses(node, target) {
     const shader = new Shader(target);
     const [x] = node.inputs;
     const { dtype } = node.output;
@@ -42,7 +42,7 @@ export function reduceSplitShader(node, target) {
         `@group(0) @binding(1) var<storage, read_write> scratch: array<${type}>;`,
         `@group(0) @binding(2) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`
     ];
-    const uses = ["_ = arrayLength(&input0);", "_ = arrayLength(&scratch);", "_ = arrayLength(&output0);"].map((line) => `    ${line}`);
+    const uses = usesOf(["input0", "scratch", "output0"]);
     const partial = [
         ...declarations,
         "",
@@ -64,30 +64,17 @@ export function reduceSplitShader(node, target) {
         `            sum = ${combine("sum", shader.widen("x", x.dtype, type))};`,
         "        }",
         "    }",
-        "    partial[local.x] = sum;",
-        "    workgroupBarrier();",
-        `    for (var width = ${WORKGROUP / 2}u; width > 0u; width = width / 2u) {`,
-        "        if (local.x < width) {",
-        `            partial[local.x] = ${combine("partial[local.x]", "partial[local.x + width]")};`,
-        "        }",
-        "        workgroupBarrier();",
-        "    }",
+        ...treeCombine(combine),
         "    if (valid && local.x == 0u) {",
         "        scratch[w] = partial[0];",
         "    }",
         "}"
     ];
-    const grid = gridFor(results, WORKGROUP, shader.maxWorkgroups);
+    const main = perElement(results, shader.maxWorkgroups, "o", uses);
     const combined = [
         ...declarations,
         "",
-        `@compute @workgroup_size(${WORKGROUP})`,
-        "fn main(@builtin(global_invocation_id) id: vec3u) {",
-        ...uses,
-        `    let o = id.x + id.y * ${grid.stride}u;`,
-        `    if (o >= ${results}u) {`,
-        "        return;",
-        "    }",
+        ...main.lines,
         // Without elements there are no chunks, and nothing in the scratch memory to start from.
         `    var sum = ${chunks === 0 ? empty : "scratch[o]"};`,
         `    for (var k = 1u; k < ${chunks}u; k++) {`,
@@ -100,7 +87,7 @@ export function reduceSplitShader(node, target) {
     return {
         "passes": [
             { "source": shader.source(partial), "workgroups": [gridX, Math.ceil(items / gridX), 1], "count": items },
-            { "source": shader.source(combined), "workgroups": grid.workgroups, "count": results }
+            { "source": shader.source(combined), "workgroups": main.workgroups, "count": results }
         ],
         // At least one element, so that the passes have scratch memory to bind even with no
         // chunks (the plan allocates none for 0 bytes).

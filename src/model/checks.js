@@ -5,13 +5,6 @@
 import { Dataset } from "../data/dataset.js";
 import { requireOptions } from "../core/options.js";
 
-export function requireObject(value, what) {
-    if (value === null || typeof value !== "object") {
-        throw new TypeError(`${what} must be an object.`);
-    }
-    return value;
-}
-
 export function requireDataset(dataset, what) {
     if (!(dataset instanceof Dataset)) {
         throw new TypeError(`${what} needs a gw.data.Dataset.`);

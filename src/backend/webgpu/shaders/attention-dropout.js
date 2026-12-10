@@ -1,6 +1,6 @@
 // Dropout in the GPU kernels of attentionDropout and attentionDropoutGrad (attention.js,
 // attention-grad.js), as their decompositions draw it (ops/definitions/composite/
-// attention-dropout.js) and the CPU kernels do (backend/js/kernels/attention-dropout.js): the
+// attention-dropout.js) and the CPU kernels do (backend/cpu/attention-dropout.js): the
 // weight of step i and position j of head h of sample b is dropped where number
 // ((b * heads + h) * steps + i) * positions + j of randomUniform's draw of the step, the seed and
 // the stream is below the rate, and kept otherwise, times 1 / (1 - rate). The numbers are

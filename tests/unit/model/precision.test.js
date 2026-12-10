@@ -275,7 +275,7 @@ test("on several resources, and plans or calls that do not fit are refused with 
     await assert.rejects(gw.precision.apply(model, { "activations": { "hidden": "int8" } }), /outputs of layer "hidden": "int8" is not a float dtype\. Layer outputs take float dtypes: .* \("int8" and "int4" are for weights\)\./);
     await assert.rejects(gw.precision.apply(model, { "compute": {} }), /"weights" and "activations", not "compute"/);
     await assert.rejects(gw.precision.apply(model, null), /A precision plan is an object/);
-    await assert.rejects(gw.precision.apply(model, {}, { "finetune": true }), /takes the options "resources", "compile" and "optimizer", not "finetune"/);
+    await assert.rejects(gw.precision.apply(model, {}, { "finetune": true }), /The options of gw\.precision\.apply\(\): there is no option "finetune"\. The options: resources, compile, optimizer\./);
     await assert.rejects(gw.precision.apply(model, {}, { "optimizer": {} }), /"optimizer" must be an optimizer/);
     await assert.rejects(gw.precision.apply("model", {}), /needs a model/);
     // A plan with the dtypes of gw.dtypes objects.

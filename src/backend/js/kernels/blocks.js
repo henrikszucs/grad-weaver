@@ -7,8 +7,12 @@
 
 import { roundingOf } from "./dtypes.js";
 
+// The epilogue of a job of dense or conv2dBias, plain data: its bias's data, the result's dtype,
+// and whether relu follows (`activation`).
+export const epilogueFor = (bias, output, activation) => ({ "bias": bias.data, "dtype": output.dtype, "relu": activation === "relu" });
+
 // What dense and conv2dBias do after the sum (see put()), from a job's `epilogue`: { bias,
-// dtype, relu }, with the rounding of the result's dtype; or null.
+// dtype, relu } (epilogueFor()), with the rounding of the result's dtype; or null.
 export function epilogueOf({ epilogue }) {
     if (epilogue === null) {
         return null;

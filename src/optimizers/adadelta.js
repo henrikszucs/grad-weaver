@@ -2,8 +2,8 @@
 // updates and of the squared gradients. Both averages are variables of the graph, so that a
 // checkpoint saves them.
 
-import { requireNumber } from "./numbers.js";
-import { Optimizer } from "./optimizer.js";
+import { requireDecay, requirePositive } from "./numbers.js";
+import { Optimizer, runningAverageOfSquares } from "./optimizer.js";
 
 /**
  * Adadelta (Zeiler 2012): a <- rho * a + (1 - rho) * g²; the change Δ = -√(d + epsilon) * g /
@@ -24,8 +24,8 @@ export class Adadelta extends Optimizer {
     constructor(options = {}) {
         super(options);
         const { rho = 0.95, epsilon = 1e-7 } = options;
-        this.rho = requireNumber("rho", rho, (decay) => decay >= 0 && decay < 1, "at least 0 and below 1");
-        this.epsilon = requireNumber("epsilon", epsilon, (positive) => positive > 0, "a positive number");
+        this.rho = requireDecay("rho", rho);
+        this.epsilon = requirePositive("epsilon", epsilon);
     }
 
     settings() {
@@ -37,11 +37,11 @@ export class Adadelta extends Optimizer {
         this.updateEach(graph, ops, updates, learningRate, ({ gradient, slot, scalar }) => {
             const a = slot("a");
             const d = slot("d");
-            const squares = ops.add(ops.mul(ops.read(a), rho), ops.mul(ops.mul(gradient, gradient), 1 - rho));
+            const squares = runningAverageOfSquares(ops, ops.read(a), gradient, rho);
             ops.assign(a, squares);
             const previous = ops.read(d);
             const delta = ops.neg(ops.div(ops.mul(ops.sqrt(ops.add(previous, epsilon)), gradient), ops.sqrt(ops.add(squares, epsilon))));
-            ops.assign(d, ops.add(ops.mul(previous, rho), ops.mul(ops.mul(delta, delta), 1 - rho)));
+            ops.assign(d, runningAverageOfSquares(ops, previous, delta, rho));
             const change = ops.mul(delta, scalar(learningRate));
             return (weight) => ops.add(weight, change);
         });

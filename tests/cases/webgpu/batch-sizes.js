@@ -4,7 +4,7 @@
 // agree with the interpreter as the first does.
 
 import webgpu from "../../../src/backend/webgpu/index.js";
-import { findGPU } from "../../../src/backend/webgpu/gpu.js";
+import { findGPU } from "../../../src/backend/webgpu/adapters.js";
 import { generalPasses } from "../../../src/backend/webgpu/kernels/batch-sizes.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";

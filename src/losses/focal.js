@@ -6,7 +6,7 @@
 // (SoftmaxFocalCrossEntropy) or as its number (SparseSoftmaxFocalCrossEntropy). Each takes
 // scores, with no activation, as the cross-entropies do.
 
-import { classNumbersOf, differs, ignoreClassOf, otherClasses, requireClassAxis } from "./classes.js";
+import { classNumbersOf, ignoreClassOf, ofNamedClass, requireClassAxis, withoutIgnored } from "./classes.js";
 import { labelSmoothingOf, sigmoidCrossEntropy, smoothed } from "./cross-entropy.js";
 import { inFloats, Loss, perSample, requireFraction, requireNonNegative } from "./loss.js";
 
@@ -138,10 +138,8 @@ export class SparseSoftmaxFocalCrossEntropy extends Loss {
     call(yTrue, yPred, ops) {
         // log p of the named class, as SparseSoftmaxCrossEntropy finds it: 0 where none is named,
         // so that p is 1 and the term 0.
-        const logProbabilities = ops.logSoftmax(yPred, -1);
-        const named = ops.reduceSum(ops.select(otherClasses(ops, yTrue, yPred.shape.at(-1)), 0, logProbabilities), [-1]);
+        const named = ofNamedClass(ops, yTrue, ops.logSoftmax(yPred, -1));
         const losses = ops.mul(ops.mul(focus(named, this.gamma, ops), named), -this.alpha);
-        const counted = this.ignoreClass === null ? losses : ops.select(differs(ops, yTrue, this.ignoreClass), losses, 0);
-        return perSample(counted, ops);
+        return perSample(withoutIgnored(ops, losses, yTrue, this.ignoreClass), ops);
     }
 }

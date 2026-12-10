@@ -11,7 +11,7 @@
 import { inheritKernels } from "../kernels.js";
 // The "js" kernels and generator, which this backend runs too, register themselves as they load.
 import "../js/index.js";
-import { poolFromOptions } from "../js/threads/options.js";
+import { poolFromOptions } from "../cpu/threads/options.js";
 import { WasmDevice } from "./device.js";
 // Its own kernels register themselves as they load, and so does its generator.
 import "./kernels/index.js";

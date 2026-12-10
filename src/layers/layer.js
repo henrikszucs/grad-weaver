@@ -63,44 +63,6 @@ export function requireInitializer(layer, option, value, example = "HeNormal") {
     return value;
 }
 
-/**
- * For a layer that holds another inside it (TimeDistributed, Bidirectional): builds `inner`
- * within the build() of `outer`, with the input shapes `inputShapes`. The inner layer's variables
- * are named after the outer one ("<outer>/<path>/kernel", where `path` is the inner layer's name
- * unless given), its initializers draw from streams of the outer one's (named `stream`: a layer
- * that holds two gives each its own), and it belongs to the model as long as the outer layer
- * does. It must be a layer of its own: not connected, not a model input, not made by share(),
- * and not part of a model already.
- */
-export function buildInner(outer, inner, inputShapes, { path = inner.name, stream = "layer" } = {}) {
-    const outerState = outer[STATE].original[STATE];
-    const building = outerState.building;
-    if (!building) {
-        throw new Error(`Layer "${outer.name}": buildInner() can only be called inside build().`);
-    }
-    const state = inner[STATE];
-    if (state.original !== inner || state.sources.length > 0 || state.input) {
-        throw new TypeError(`Layer "${outer.name}" holds layer "${inner.name}", which must be a layer of its own: not connected, not a model input, and not made by share().`);
-    }
-    if (state.built) {
-        throw new Error(`Layer "${inner.name}" is already part of a model. Create a new layer for "${outer.name}" to hold.`);
-    }
-    state.building = {
-        "graph": building.graph,
-        "seedName": `${building.seedName}/${stream}`,
-        "prefix": `${building.prefix ?? outerState.name}/${path}`,
-        "taken": building.taken
-    };
-    state.built = true;
-    state.wrapper = outer[STATE].original;
-    building.taken.push(state);
-    try {
-        inner.build(inputShapes);
-    } finally {
-        state.building = null;
-    }
-}
-
 export class Layer {
     static className = "Layer";
     static options = ["name", "trainable", "shape", "dtype"];
@@ -129,7 +91,8 @@ export class Layer {
             // The layer whose variables this node uses: itself, unless made by share().
             "original": this,
             // Set by the model while build() runs: where addVariable() puts variables, and
-            // the name of the random streams its initializers draw from (see buildInner()).
+            // the name of the random streams its initializers draw from (see buildInner() in
+            // inner.js).
             "building": null,
             // True while a model holds this layer's variables: a layer belongs to one model at
             // a time.

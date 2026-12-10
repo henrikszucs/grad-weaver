@@ -2,7 +2,7 @@
 // steps) and PolynomialDecay (from a rate to another along a power of the steps, once or in
 // cycles).
 
-import { requireBoolean, requireNumber, requireRate, requireSteps } from "../numbers.js";
+import { requireBoolean, requireNumber, requirePositive, requireRate } from "../numbers.js";
 import { LearningRateSchedule } from "./schedule.js";
 
 /**
@@ -53,7 +53,7 @@ export class PolynomialDecay extends LearningRateSchedule {
         super(options);
         const { initialLearningRate, decaySteps, endLearningRate = 0.0001, power = 1, cycle = false } = options;
         this.initialLearningRate = requireRate("initialLearningRate", initialLearningRate);
-        this.decaySteps = requireSteps("decaySteps", decaySteps);
+        this.decaySteps = requirePositive("decaySteps", decaySteps);
         this.endLearningRate = requireRate("endLearningRate", endLearningRate);
         this.power = requireNumber("power", power, (exponent) => exponent >= 0, "a non-negative number");
         this.cycle = requireBoolean("cycle", cycle);

@@ -5,7 +5,7 @@
 // numbers of its plan's from parameters, a constant of the kernel's (batch-sizes.js).
 
 import { resolveShape } from "../../../core/graph/shape.js";
-import { supports } from "../dtypes/index.js";
+import { supports } from "../dtypes.js";
 import { elementwiseShader } from "../wgsl/index.js";
 import { batchOf, batchOfNode, generalPasses, nodeAt } from "./batch-sizes.js";
 
@@ -35,7 +35,7 @@ function bindingOf(device, pipeline) {
  * constants, the scratch memory if there is any, then the result (unless its `result` is false).
  * A pass of no invocations (`count` 0) does not run.
  * - dtypes: the dtypes it handles (default: every dtype whose result the GPU calculates exactly,
- *           supports() in dtypes/index.js)
+ *           supports() in dtypes.js)
  * - cost:   its cost estimate for a node, for kernel selection
  */
 export function passesKernel(op, build, { dtypes = (dtype) => supports(op, dtype), cost } = {}) {

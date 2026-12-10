@@ -3,14 +3,18 @@
 
 import { normalizeAxes, normalizeAxis } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic, expandReduced, real, reducedCount } from "./rules.js";
+import { arithmeticOf, expandReduced, realOf, reducedCount } from "./rules.js";
 
-const attrs = {
+// The attributes of a reduction: these, those of composite/reduce.js, variance and reduceMaxGrad.
+export const REDUCTION_ATTRS = {
     // null: all axes.
     "axes": { "type": "ints", "default": null },
     // true: reduced axes stay, with size 1.
     "keepDims": { "type": "bool", "default": false }
 };
+
+// The attributes of argMax and argMin: one axis, the last by default.
+export const ARGMAX_ATTRS = { "axis": { "type": "int", "default": -1 }, "keepDims": { "type": "bool", "default": false } };
 
 export function reducedShape([x], { axes, keepDims }) {
     const reduced = new Set(normalizeAxes(axes, x.length));
@@ -28,20 +32,20 @@ export function reducedShape([x], { axes, keepDims }) {
 defineOp({
     "name": "reduceSum",
     "inputs": ["x"],
-    attrs,
+    "attrs": REDUCTION_ATTRS,
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
-    "dtype": ([x]) => arithmetic(x, x),
+    "dtype": arithmeticOf,
     "grad": (ops, [x], outputs, [g], nodeAttrs) => [expandReduced(ops, g, x, nodeAttrs)]
 });
 
 defineOp({
     "name": "reduceMean",
     "inputs": ["x"],
-    attrs,
+    "attrs": REDUCTION_ATTRS,
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
-    "dtype": ([x]) => real(x),
+    "dtype": realOf,
     "grad": (ops, [x], outputs, [g], nodeAttrs) => [
         ops.div(expandReduced(ops, g, x, nodeAttrs), reducedCount(ops, x, nodeAttrs.axes, g.dtype))
     ]
@@ -53,7 +57,7 @@ defineOp({
 defineOp({
     "name": "reduceMax",
     "inputs": ["x"],
-    attrs,
+    "attrs": REDUCTION_ATTRS,
     "args": ["axes", "keepDims"],
     "shape": reducedShape,
     "dtype": ([x]) => x,
@@ -71,7 +75,7 @@ defineOp({
 defineOp({
     "name": "argMax",
     "inputs": ["x"],
-    "attrs": { "axis": { "type": "int", "default": -1 }, "keepDims": { "type": "bool", "default": false } },
+    "attrs": ARGMAX_ATTRS,
     "args": ["axis", "keepDims"],
     "shape": ([x], { axis, keepDims }) => reducedShape([x], { "axes": [normalizeAxis(axis, x.length)], keepDims }),
     "dtype": () => "int32",

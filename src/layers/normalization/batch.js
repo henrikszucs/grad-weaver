@@ -1,0 +1,87 @@
+// BatchNormalization: normalizes each feature with the statistics of the batch while the model
+// trains, and with running averages of them otherwise. It normalizes with the normalize op, which
+// takes a native float, so other inputs are cast to float32 first.
+
+import { inDType } from "../../activations/shared.js";
+import { Ones, Zeros } from "../../initializers/index.js";
+import { Layer, layerState } from "../layer.js";
+import { requireBoolean, requireInteger, requirePositive } from "../options.js";
+import { featureAxis, normalizable, parameterOf } from "./shared.js";
+
+/**
+ * Normalizes each feature (an axis, by default the last: the channels of an image) to mean 0
+ * and variance 1, then scales and shifts it by trained amounts, gamma and beta. While the model
+ * trains, the mean and variance are those of the batch, over every other axis, and running
+ * averages of them are kept. Otherwise those averages are used, so that a sample's result does
+ * not depend on the rest of its batch.
+ *
+ * A frozen layer (`trainable: false`) uses its averages in the training pass too and never
+ * updates them, as Keras does: a pretrained part of a model stays what it was. A layer that is
+ * not frozen cannot be shared (share()): each of its nodes would update the same averages, and
+ * a variable is assigned once in a step.
+ */
+export class BatchNormalization extends Layer {
+    static typeName = "batchNormalization";
+    static className = "BatchNormalization";
+    static options = ["axis", "momentum", "epsilon", "center", "scale"];
+    static inputCount = 1;
+
+    /**
+     * @param options the layer options, and
+     * - axis:     the axis of the features, counting the batch dimension as axis 0. Default -1.
+     * - momentum: how much of the running averages each step keeps. Default 0.99.
+     * - epsilon:  added to the variance, so that a feature that does not vary is not divided
+     *             by zero. Default 0.001.
+     * - center:   true (the default) to shift by beta
+     * - scale:    true (the default) to scale by gamma
+     */
+    constructor(options = {}) {
+        super(options);
+        const { axis = -1, momentum = 0.99, epsilon = 1e-3, center = true, scale = true } = options;
+        requireInteger(this, "axis", axis);
+        if (typeof momentum !== "number" || !(momentum >= 0 && momentum <= 1)) {
+            throw new TypeError(`Layer "${this.name}": "momentum" must be a number from 0 to 1.`);
+        }
+        this.axis = axis;
+        this.momentum = momentum;
+        this.epsilon = requirePositive(this, "epsilon", epsilon);
+        this.center = requireBoolean(this, "center", center);
+        this.scale = requireBoolean(this, "scale", scale);
+    }
+
+    build([inputShape]) {
+        const features = inputShape[featureAxis(this, this.axis, inputShape.length + 1) - 1];
+        this.gamma = this.scale ? this.addVariable("gamma", [features], { "initializer": new Ones() }) : null;
+        this.beta = this.center ? this.addVariable("beta", [features], { "initializer": new Zeros() }) : null;
+        this.movingMean = this.addVariable("movingMean", [features], { "trainable": false });
+        this.movingVariance = this.addVariable("movingVariance", [features], { "initializer": new Ones(), "trainable": false });
+    }
+
+    call([x], ops, context) {
+        const input = normalizable(ops, x);
+        const { dtype } = input;
+        const rank = x.shape.length;
+        const along = featureAxis(this, this.axis, rank);
+        // A value per feature, shaped to broadcast along the feature axis.
+        const perFeature = [x.shape[along], ...new Array(rank - 1 - along).fill(1)];
+        const scale = parameterOf(ops, this.gamma, 1, dtype, perFeature);
+        const offset = parameterOf(ops, this.beta, 0, dtype, perFeature);
+        // A frozen layer keeps its averages: it normalizes with them in both passes.
+        if (context.training && this.trainable) {
+            if (layerState(this).original !== this) {
+                throw new TypeError(`Layer "${this.name}" shares the BatchNormalization layer "${layerState(this).original.name}" (share()), which cannot be shared while it trains: each of its nodes would update the same running averages. Use a layer of its own for each place, or freeze the layer ("trainable": false), which then normalizes with its averages.`);
+            }
+            const others = x.shape.map((_, axis) => axis).filter((axis) => axis !== along);
+            // The running averages of the statistics of the batch, updated when the step ends.
+            for (const [variable, value] of [[this.movingMean, ops.reduceMean(input, others)], [this.movingVariance, ops.variance(input, others)]]) {
+                const kept = ops.mul(ops.read(variable), this.momentum);
+                const updated = ops.add(kept, ops.mul(ops.cast(ops.stopGradient(value), variable.dtype), 1 - this.momentum));
+                ops.assign(variable, inDType(ops, updated, variable.dtype));
+            }
+            return ops.normalize(input, scale, offset, others, this.epsilon);
+        }
+        const average = (variable) => ops.reshape(ops.cast(ops.read(variable), dtype), perFeature);
+        const deviation = ops.sqrt(ops.add(average(this.movingVariance), this.epsilon));
+        return ops.add(ops.mul(ops.div(ops.sub(input, average(this.movingMean)), deviation), scale), offset);
+    }
+}

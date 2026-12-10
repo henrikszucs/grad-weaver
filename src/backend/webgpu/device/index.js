@@ -6,7 +6,7 @@
 // option), which it leaves open.
 
 import { ResourceLostError } from "../../../errors.js";
-import { layoutOf, NATIVE, storageDTypeOf } from "../dtypes/index.js";
+import { layoutOf, NATIVE, storageDTypeOf } from "../dtypes.js";
 import { Allocations } from "./allocations.js";
 import { BufferCopies } from "./buffer-copies.js";
 import { bytesToWrite, paddedSize } from "./buffers.js";
@@ -24,7 +24,7 @@ const PARALLEL_WORKGROUPS = 256;
 export class WebGpuDevice {
     // Buffers are GPU memory, not ArrayBuffers: the executable moves values in and out.
     hostMemory = false;
-    // The dtypes the device calculates in; others are widened to them (see dtypes/).
+    // The dtypes the device calculates in; others are widened to them (see dtypes.js).
     dtypes = NATIVE;
     features;
     // The GPU's name, as its adapter gives it (gw.backend.listResources()).

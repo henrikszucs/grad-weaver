@@ -16,6 +16,7 @@
 // after the other, so that a pass reads x once: their state is in scratch memory, at $state.
 
 import { lanesOf, lanesOfDType, stateBytes } from "./lanes-text.js";
+import { countDown, countUp, get, moduleText } from "./text.js";
 
 export { lanesOfDType };
 
@@ -38,8 +39,6 @@ export const groupStateBytes = (op, dtype) => stateBytes(dtype, STATE[op]);
 
 // Values of the lane type that the stages compute on the way ($small: epsilon in the dtype).
 const TEMPORARIES = ["d", "h", "y", "w", "v", "small"];
-
-const get = (name) => `(local.get $${name})`;
 
 // The stages of the mean of each group (its value "average") and the sum of the squares of the
 // distances from it (in "s"): the work that variance and normalize begin with.
@@ -90,29 +89,8 @@ const STAGES = {
     }
 };
 
-// A loop that runs `body` while $<counter> counts down to 0 from `count`.
-function countDown(label, counter, count, body) {
-    return [
-        `(local.set $${counter} ${count})`,
-        `(block $${label}Done (loop $${label}`,
-        `  (br_if $${label}Done (i32.eqz ${get(counter)}))`,
-        ...body.map((line) => `  ${line}`),
-        `  (local.set $${counter} (i32.sub ${get(counter)} (i32.const 1)))`,
-        `  (br $${label})))`
-    ];
-}
-
 // A loop over the blocks of groups [first, last), $g the block's first group.
-function overBlocks(label, lanes, body) {
-    return [
-        `(local.set $g ${get("first")})`,
-        `(block $${label}Done (loop $${label}`,
-        `  (br_if $${label}Done (i32.ge_u ${get("g")} ${get("last")}))`,
-        ...body.map((line) => `  ${line}`),
-        `  (local.set $g (i32.add ${get("g")} (i32.const ${lanes})))`,
-        `  (br $${label})))`
-    ];
-}
+const overBlocks = (label, lanes, body) => countUp(label, "g", get("first"), get("last"), lanes, body);
 
 // "rows": each block through every stage, the pointers of a pass moving from element to element.
 function rowsLoop(stages, lanes) {
@@ -187,8 +165,5 @@ function blockFunction({ op, dtype, modes, layout }, lanes) {
  * - shared: true if the device's memory is shared with worker threads
  */
 export function normalizeModuleText(variant) {
-    return `(module
-  (import "env" "memory" (memory 1 65536${variant.shared ? " shared" : ""}))
-  ${blockFunction(variant, lanesOfDType(variant.dtype))}
-  ${blockFunction(variant, 1)})`;
+    return moduleText([blockFunction(variant, lanesOfDType(variant.dtype)), blockFunction(variant, 1)], variant.shared);
 }

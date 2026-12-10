@@ -5,13 +5,11 @@
 
 import { summarize } from "../core/compiler/diagnostics.js";
 import { requireDataset, requireResourceId, weightsOf } from "./checks.js";
-import { MODEL_FILE } from "./file/index.js";
 import { fit } from "./fit.js";
 import { loadWeights } from "./load.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
-import { writePyTorch } from "./pytorch/index.js";
-import { checkExportOptions, savedModel, writeModel } from "./save.js";
+import { exportFiles } from "./save.js";
 
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
 
@@ -133,15 +131,8 @@ export class Model {
             if (typeof callback !== "function") {
                 throw new TypeError("export() needs a callback, which is given each chunk and the name of its file.");
             }
-            const { format, optimizer, quantize } = checkExportOptions(options);
-            if (format === "pytorch") {
-                for await (const { file, chunk } of writePyTorch(savedModel(this.#built, this.#runner.variables, false, quantize))) {
-                    await callback(chunk, file);
-                }
-                return;
-            }
-            for await (const chunk of writeModel(this.#built, this.#runner.variables, this.#runner.counters, optimizer, quantize)) {
-                await callback(chunk, MODEL_FILE);
+            for await (const { file, chunk } of exportFiles(this.#built, this.#runner.variables, this.#runner.counters, options)) {
+                await callback(chunk, file);
             }
         });
     }
@@ -150,7 +141,8 @@ export class Model {
      * Copies weights from a saved model into this one, matched by variable name ("<layer
      * name>/<variable name>"): the way to reuse trained layers in a new model. Shapes must be
      * equal; dtypes are converted (a narrow weight with a master gets the saved value, or the
-     * saved master where the file has one). Optimizer state and metrics are not touched.
+     * saved master where the file has one; a weight saved as codes and scales, the values they
+     * stand for). Optimizer state and metrics are not touched.
      * - options.strict: true (the default) requires every weight of this model to be in the
      *   file and every weight of the file to be in this model; false copies those that match.
      */

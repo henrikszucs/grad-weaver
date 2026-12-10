@@ -1,14 +1,13 @@
 // What the "wasm" kernels share: the dtypes they calculate in, WebAssembly's f32x4 and f64x2
-// lanes; the checks of their supports(); and their registration.
+// lanes; the checks of their supports(); their registration; and their modules' instances.
 
+import { compileModule } from "../assembler/index.js";
+import { FLOAT_DTYPES } from "../../js/kernels/dtypes.js";
 import { registerKernel } from "../../kernels.js";
 
 const DTYPES = ["float32", "float64"];
 // The bytes of a value of each of DTYPES.
 export const SIZES = { "float32": 4, "float64": 8 };
-// What they declare of them (backend/kernel-dtypes.js): sums in doubles, as the "js" kernels'.
-// So a packed float that the host holds in float32 runs on them too, cast around.
-const ENTRIES = [{ "storage": "float32", "accumulate": "float64" }, "float64"];
 
 /**
  * True if a node's result is in one of DTYPES and its inputs too, in the same: those at the
@@ -28,8 +27,16 @@ export function knownShapes(node) {
 /**
  * Registers the kernel "wasm.<op>.<variant>" of DTYPES: { supports(node), create(node, device) }.
  * It costs 0.1, less than the "js" kernels (0.25), on one thread or several, so that kernel
- * selection prefers it where supports() takes the node.
+ * selection prefers it where supports() takes the node. What it declares of the dtypes
+ * (backend/kernel-dtypes.js) is what the "js" kernels of floats declare, sums in doubles: so a
+ * packed float that the host holds in float32 runs on it too, cast around.
  */
 export function registerWasmKernel(op, variant, { supports, create }) {
-    registerKernel({ op, "backend": "wasm", "name": `wasm.${op}.${variant}`, "dtypes": ENTRIES, supports, "cost": () => 0.1, create });
+    registerKernel({ op, "backend": "wasm", "name": `wasm.${op}.${variant}`, "dtypes": FLOAT_DTYPES, supports, "cost": () => 0.1, create });
 }
+
+/**
+ * The key of a device's instances (device.instanceKey()) of the module whose text `makeText`
+ * gives for `variant`, on the device's memory, shared or not.
+ */
+export const moduleKey = (device, makeText, variant) => device.instanceKey(compileModule(makeText({ ...variant, "shared": device.shared })));

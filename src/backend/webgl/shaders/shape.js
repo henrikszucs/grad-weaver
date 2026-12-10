@@ -17,7 +17,7 @@ const moved = (glsl, node, value) => ({
 });
 
 // out[i] = in[offset(i)].
-function gatherShader(node, steps, target) {
+function movedShader(node, steps, target) {
     const glsl = new Glsl(target);
     return glsl.source({ ...moved(glsl, node, `input0_at(${offset(glsl, "i", node.output.shape, steps)})`), "body": [] });
 }
@@ -27,12 +27,12 @@ export function transposeShader(node, target) {
     const strides = stridesOf(x.shape);
     // Moving along result dimension d moves along input dimension axes[d].
     const axes = transposeAxes(node.attrs.axes, x.shape.length);
-    return gatherShader(node, axes.map((axis) => strides[axis]), target);
+    return movedShader(node, axes.map((axis) => strides[axis]), target);
 }
 
 export function broadcastShader(node, target) {
     const [x] = node.inputs;
-    return gatherShader(node, broadcastSteps(x.shape, node.output.shape), target);
+    return movedShader(node, broadcastSteps(x.shape, node.output.shape), target);
 }
 
 export function sliceShader(node, target) {

@@ -5,7 +5,7 @@
 // are differentiated through their decompositions.
 
 import { defineOp } from "../../registry.js";
-import { real } from "../rules.js";
+import { asReal, inDType, inputShape, real, realOf } from "../rules.js";
 
 // SELU's constants (Klambauer et al., 2017), as Keras and PyTorch have them.
 const SELU_ALPHA = 1.6732632423543772848170429916717;
@@ -22,13 +22,9 @@ function activation(name, calculate, attrs = {}) {
         attrs,
         "args": Object.keys(attrs),
         "elementwise": true,
-        "shape": ([x]) => x,
-        "dtype": ([x]) => real(x),
-        "decompose": (ops, [x], given) => {
-            const dtype = real(x.dtype);
-            const result = calculate(ops, x.dtype === dtype ? x : ops.cast(x, dtype), given);
-            return result.dtype === dtype ? result : ops.cast(result, dtype);
-        }
+        "shape": inputShape,
+        "dtype": realOf,
+        "decompose": (ops, [x], given) => inDType(ops, calculate(ops, asReal(ops, x), given), real(x.dtype))
     });
 }
 

@@ -6,7 +6,7 @@
 // tensors hold: a resource whose models and tensors are freed counts nothing.
 
 import { finishRead, MAP_MODE_READ, paddedSize, USAGE_COPY_DST, USAGE_MAP_READ } from "./buffers.js";
-import { layoutOf } from "../dtypes/index.js";
+import { layoutOf } from "../dtypes.js";
 
 // Staging buffers of one size that the device keeps for reads, at most: enough for the reads of
 // two steps in flight.

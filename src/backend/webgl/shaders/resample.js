@@ -21,7 +21,7 @@ export function resampleShader(node, target) {
     const nearest = methodOf(node.attrs.method) === "nearest";
     const copy = nearest && !node.attrs.transposed;
     // A position of the table (a float) as an index.
-    const position = (value) => (glsl.version === 2 ? `int(${value})` : value);
+    const position = (value) => glsl.whole(value);
     const body = [
         glsl.code`${glsl.index} slots = ${glsl.mod(glsl.div("i", inner), count)} * ${2 * taps};`,
         glsl.code`${glsl.index} first = ${glsl.div("i", count * inner)} * ${length * inner} + ${glsl.mod("i", inner)};`

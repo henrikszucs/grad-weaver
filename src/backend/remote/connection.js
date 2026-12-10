@@ -34,8 +34,6 @@ export class Connection {
     // Request number -> { resolve, reject }.
     #pending = new Map();
     #next = 0;
-    // Messages are encoded in order (encoding is asynchronous), then sent in order.
-    #order = Promise.resolve();
     // Why the connection cannot be used any more, once it cannot: a string.
     #ended = null;
     #welcome = null;
@@ -109,10 +107,10 @@ export class Connection {
         }
     }
 
+    // Sends a message after the ones before it (the channel puts them in order). Encoding copies
+    // the tensors' bytes before it returns; one that fails ends the channel.
     #transmit(header, tensors) {
-        // Encoding copies the tensors' bytes before it returns.
-        const encoded = encodeMessage(header, tensors);
-        this.#order = this.#order.then(async () => this.#channel[TRANSMIT](await encoded)).catch((error) => this.#end(`a message could not be sent: ${error.message}`));
+        this.#channel[TRANSMIT](encodeMessage(header, tensors));
     }
 
     #receive(bytes) {

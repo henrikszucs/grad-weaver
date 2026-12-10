@@ -10,6 +10,7 @@ import { getDType, promote, sameDType } from "../../../core/dtype/index.js";
 import { isBatch } from "../../../core/graph/batch.js";
 import { broadcastsTo, formatShape, sizeOf } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
+import { inDType } from "../rules.js";
 
 // What a hidden score becomes: so far below any real score that softmax gives it a weight of 0.
 // Finite, because a GPU may assume that its arithmetic sees no infinities. A step whose every
@@ -93,7 +94,7 @@ export const allowedOf = (ops, query, key, mask, causal) => allowedPairs(ops, ma
 // valueDim] of `dtype`.
 export function mixedValues(ops, weights, value, dtype) {
     const mixed = ops.transpose(ops.matmul(weights, ops.transpose(value, [0, 2, 1, 3])), [0, 2, 1, 3]);
-    return mixed.dtype === dtype ? mixed : ops.cast(mixed, dtype);
+    return inDType(ops, mixed, dtype);
 }
 
 /**

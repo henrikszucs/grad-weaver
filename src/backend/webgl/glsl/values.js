@@ -22,7 +22,7 @@ export function isTrue(glsl, value) {
 }
 
 // The zero of a dtype's compute type.
-export function zeroOf(glsl, dtype) {
+function zeroOf(glsl, dtype) {
     return ZERO[glsl.computeOf(dtype)];
 }
 

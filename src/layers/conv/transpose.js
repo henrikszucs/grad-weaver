@@ -4,7 +4,7 @@
 // out. Their kernels are [...size, filters, in], as Keras's are.
 
 import { HeNormal } from "../../initializers/index.js";
-import { sizesOf } from "../image.js";
+import { sizesOf } from "../spatial.js";
 import { requireInitializer } from "../layer.js";
 import { requireCount } from "../options.js";
 import { Convolution } from "./convolution.js";

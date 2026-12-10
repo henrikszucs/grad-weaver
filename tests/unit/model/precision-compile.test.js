@@ -161,11 +161,11 @@ test("compile.precision on several resources, and the dtypes it refuses", async 
         await gw.backend.removeResource(resource);
     }
     for (const precision of ["int8", "int4", "bool", "float17", 16, null]) {
-        await assert.rejects(modelOf({ "compile": { precision } }), (error) => error instanceof TypeError && /"compile\.precision" must be a float dtype/.test(error.message), String(precision));
+        await assert.rejects(modelOf({ "compile": { precision } }), (error) => error instanceof TypeError && /"compile\.precision": .* is not a float dtype\./.test(error.message), String(precision));
     }
     await assert.rejects(modelOf({ "compile": { "precision": "int8" } }), /Weights in "int8" or "int4" are a precision plan's: gw\.precision\.apply\(\)/);
     const plain = await modelOf();
-    await assert.rejects(gw.precision.apply(plain, {}, { "compile": { "precision": "int4" } }), /"compile\.precision" must be a float dtype/);
+    await assert.rejects(gw.precision.apply(plain, {}, { "compile": { "precision": "int4" } }), /"compile\.precision": .* is not a float dtype\./);
     // Nothing above took the layers of a model that failed: a model is made again.
     await plain.dispose();
 });

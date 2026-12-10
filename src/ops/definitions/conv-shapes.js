@@ -1,11 +1,45 @@
-// The shape rules that the convolutions of two spatial axes (conv.js: images) and of three
-// (composite/conv3d.js: volumes) share: where a convolution goes along each axis, and the checks
-// of its settings, input, kernel and size, whose messages name the axes of each.
+// The attributes and shape rules that the convolutions of two spatial axes (conv.js: images) and
+// of three (composite/conv3d.js: volumes) share: where a convolution goes along each axis, and the
+// checks of its settings, input, kernel and size, whose messages name the axes of each.
 
 import { isBatch } from "../../core/graph/batch.js";
 import { formatShape } from "../../core/graph/shape.js";
 
+/**
+ * The attributes of a convolution along `rank` spatial axes, [down, across] for an image and
+ * [depth, down, across] for a volume:
+ * - strides:   the step between two positions of the kernel along each axis;
+ * - padding:   "valid": the kernel stays inside the input, which shrinks; "same": the input is
+ *              padded with zeros so that, with strides of 1, the result has its size;
+ * - pads:      the zeros before and after each axis ([top, bottom, left, right] for an image), in
+ *              place of what `padding` gives; null: `padding` decides;
+ * - dilations: the step between two taps of the kernel along each axis: 1 for neighbours;
+ * - groups:    the runs the channels are split into, each convolved on its own.
+ */
+export function convolutionAttrs(rank) {
+    return {
+        "strides": { "type": "ints", "default": new Array(rank).fill(1) },
+        "padding": { "type": "string", "default": "valid" },
+        "pads": { "type": "ints", "default": null },
+        "dilations": { "type": "ints", "default": new Array(rank).fill(1) },
+        "groups": { "type": "int", "default": 1 }
+    };
+}
+
+// The settings of a convolution in the order its ops take them, after their inputs.
+export const SETTINGS = ["strides", "padding", "dilations", "groups", "pads"];
+
+// The attributes of a node, as the arguments its gradients take after their inputs.
+export const settingsOf = (attrs) => SETTINGS.map((name) => attrs[name]);
+
 const PADDINGS = ["valid", "same"];
+
+// Checks that `op` (a convolution or a pooling) takes the padding "valid" or "same".
+export function checkPadding(op, padding) {
+    if (!PADDINGS.includes(padding)) {
+        throw new TypeError(`"${op}" takes the padding "valid" or "same", not "${padding}".`);
+    }
+}
 
 // What each rank calls its values and axes, in messages.
 const NAMES = {
@@ -47,9 +81,7 @@ export function checkSettings(op, { strides, padding, pads, dilations, groups },
     if (!atLeast(strides, rank, 1)) {
         throw new RangeError(`"${op}" needs ${names.count} strides of at least 1, ${names.axes}, but got [${strides.join(", ")}].`);
     }
-    if (!PADDINGS.includes(padding)) {
-        throw new TypeError(`"${op}" takes the padding "valid" or "same", not "${padding}".`);
-    }
+    checkPadding(op, padding);
     if (pads !== null && !atLeast(pads, 2 * rank, 0)) {
         throw new RangeError(`"${op}" takes pads of at least 0, ${names.pads}, but got [${pads.join(", ")}].`);
     }

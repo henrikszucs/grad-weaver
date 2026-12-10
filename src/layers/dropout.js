@@ -2,6 +2,7 @@
 // 2D and 3D drop whole channels. The draws come from the randomUniform op, so every backend drops
 // the same values.
 
+import { inDType } from "../activations/shared.js";
 import { getDType } from "../core/dtype/index.js";
 import { isBatch } from "../core/graph/batch.js";
 import { formatShape } from "../core/graph/shape.js";
@@ -101,5 +102,5 @@ export function dropValues(ops, context, x, rate, seed, shape = x.shape) {
     const draws = context.randomUniform(shape, { seed });
     const dropped = ops.select(ops.greater(rate, draws), 0, ops.mul(x, 1 / (1 - rate)));
     // A packed float is scaled in float32; the result keeps the input's dtype.
-    return dropped.dtype === x.dtype ? dropped : ops.cast(dropped, x.dtype);
+    return inDType(ops, dropped, x.dtype);
 }

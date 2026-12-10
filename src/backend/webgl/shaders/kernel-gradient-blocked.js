@@ -10,9 +10,9 @@
 // image, the same of the gradient); the third adds up each element's chunks. float32, on texels
 // of words or floats, where blocks pay (blockedGradientPays()) and a draw writes four textures.
 
-import { Glsl, inputsOf } from "../glsl/index.js";
+import { Glsl } from "../glsl/index.js";
 import { convolutionGeometry } from "../../gpu/geometry.js";
-import { lanes } from "./packed.js";
+import { chunkRowsOf, laneOf, packPass, textureOf4 } from "./packing.js";
 
 // Pixels the second draw aims at. At mnist-cnn's second layer, 32,768 (chunks of 63 rows) and
 // 131,072 (15) took about 6.2 ms, and 65,536 (31) twice as long, again and again; 32,768 takes
@@ -39,37 +39,13 @@ export function conv2dKernelGradientBlockedPasses(node, target, pixels = PIXELS)
     const taps = kernelHeight * kernelWidth;
     const rows = batch * outHeight;
     const blocks = taps * inGroups * outGroups;
-    const chunkRows = Math.max(1, Math.min(rows, Math.floor(rows * blocks / pixels)));
-    const chunks = Math.ceil(rows / chunkRows);
+    const { chunkRows, chunks } = chunkRowsOf(rows, blocks, pixels);
     const packedGradient = rows * outWidth * outGroups;
     const packed = packedGradient + batch * height * width * inGroups;
     const partials = chunks * blocks;
-    const inputs = inputsOf(node);
 
-    const packing = new Glsl(target);
-    const at = packing.index;
-    const pack = {
-        "source": packing.source({
-            "inputs": [inputs[0], inputs[1]],
-            "count": packed,
-            "body": [
-                "vec4 result;",
-                `if (i < ${packing.literal(packedGradient)}) {`,
-                `    ${at} g = ${packing.mod("i", outGroups)};`,
-                `    ${at} p = ${packing.div("i", outGroups)};`,
-                `    result = ${lanes(packing, outChannels, "g", (column) => packing.code`input1_at(p * ${outChannels} + ${column})`)};`,
-                "} else {",
-                `    ${at} u = i - ${packing.literal(packedGradient)};`,
-                `    ${at} g = ${packing.mod("u", inGroups)};`,
-                `    ${at} p = ${packing.div("u", inGroups)};`,
-                `    result = ${lanes(packing, inChannels, "g", (column) => packing.code`input0_at(p * ${inChannels} + ${column})`)};`,
-                "}"
-            ],
-            "results": [{ "value": "result", "packed": true }]
-        }),
-        "inputs": [0, 1],
-        "output": "scratch0"
-    };
+    // The result's gradient, four output channels a texel, then the image, four input channels.
+    const pack = packPass(node, target, [[1, rows * outWidth, outChannels], [0, batch * height * width, inChannels]]);
 
     const glsl = new Glsl(target);
     const index = glsl.index;
@@ -118,7 +94,6 @@ export function conv2dKernelGradientBlockedPasses(node, target, pixels = PIXELS)
     // Element (tap, c, o) adds up its chunks of texture c % 4, lane o % 4.
     const adding = new Glsl(target);
     const ix = adding.index;
-    const lane = (name, v) => adding.code`${name} == ${0} ? ${v}.x : ${name} == ${1} ? ${v}.y : ${name} == ${2} ? ${v}.z : ${v}.w`;
     const total = {
         "source": adding.source({
             "inputs": [0, 1, 2, 3].map(() => ({ "count": partials, "packed": true })),
@@ -135,9 +110,9 @@ export function conv2dKernelGradientBlockedPasses(node, target, pixels = PIXELS)
                 "vec4 sum = vec4(0.0);",
                 `${adding.loop("k", chunks)} {`,
                 adding.code`    ${ix} t = k * ${blocks} + first;`,
-                adding.code`    sum += q == ${0} ? input0_at4(t) : q == ${1} ? input1_at4(t) : q == ${2} ? input2_at4(t) : input3_at4(t);`,
+                `    sum += ${textureOf4(adding, "q", "t")};`,
                 "}",
-                `float value = ${lane("r", "sum")};`
+                `float value = ${laneOf(adding, "r", "sum")};`
             ],
             "results": [{ "value": "value", "dtype": "float32" }]
         }),
@@ -145,5 +120,5 @@ export function conv2dKernelGradientBlockedPasses(node, target, pixels = PIXELS)
         "output": "result"
     };
     const partial = { "count": partials, "packed": true };
-    return { "passes": [pack, sums, total], "scratch": [{ "count": packed, "packed": true }, partial, partial, partial, partial] };
+    return { "passes": [pack.pass, sums, total], "scratch": [{ "count": packed, "packed": true }, partial, partial, partial, partial] };
 }

@@ -29,7 +29,7 @@ const scratchOf = (layout, perGroup, terms) => 4 * (perGroup * layout.groups + (
 // The variance of each group; of no elements 0 / 0, NaN, as on the host, which a GPU's division
 // need not make (llvmpipe makes 0): written as its bits, from a value the shader computes (item &
 // 0u is 0).
-export function varianceShader(node, target) {
+export function variancePasses(node, target) {
     const [x] = node.inputs;
     const layout = groupLayout(x, node.attrs.axes);
     const value = layout.size === 0 ? "bitcast<f32>(0x7fc00000u | (item & 0u))" : `scratch[${layout.groups}u + item] / ${layout.size}.0`;
@@ -44,7 +44,7 @@ export function varianceShader(node, target) {
 
 // (x - mean) / sqrt(variance + epsilon) * scale + offset: the statistics, then one invocation
 // per element.
-export function normalizeShader(node, target) {
+export function normalizePasses(node, target) {
     const [x, scale, offset] = node.inputs;
     const layout = groupLayout(x, node.attrs.axes);
     const at = (input) => offsetExpression("i", x.shape, broadcastSteps(input.shape, x.shape));
@@ -66,7 +66,7 @@ export function normalizeShader(node, target) {
 // (h - mean(h) - y * mean(h * y)) / sqrt(variance + epsilon), with h = gradient * scale and y the
 // normalized x; the mean and variance of x come in (inputs 3 and 4). The sums of h and h * y of
 // each group, then one invocation per element.
-export function normalizeGradShader(node, target) {
+export function normalizeGradPasses(node, target) {
     const [x, scale, , mean, variance] = node.inputs;
     const layout = groupLayout(x, node.attrs.axes);
     const element = (index) => {

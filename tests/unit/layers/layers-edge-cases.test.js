@@ -8,8 +8,6 @@ import gw from "../../../src/index.js";
 import { run } from "../../../src/core/runtime/interpreter.js";
 import { VariableStore } from "../../../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
-import { differs } from "../../../src/losses/classes.js";
-import { differsFrom } from "../../../src/layers/mask.js";
 import { buildModel } from "../../../src/model/build/index.js";
 import { optimizerFromSettings } from "../../../src/optimizers/index.js";
 import { assertClose } from "../../helpers/helpers.js";
@@ -237,8 +235,4 @@ test("a layer's true-or-false options take nothing else, and share() only its na
     for (const activation of [undefined, null]) {
         assert.throws(() => new layers.Activation({ activation, "name": "x" }), /Layer "x" needs an "activation"/);
     }
-});
-
-test("the losses and the padding mask compare with one function", () => {
-    assert.equal(differs, differsFrom);
 });

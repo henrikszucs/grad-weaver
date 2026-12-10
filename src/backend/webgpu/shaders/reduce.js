@@ -4,7 +4,7 @@
 import { getDType } from "../../../core/dtype/index.js";
 import { sizeOf } from "../../../core/graph/shape.js";
 import { reductionAxes } from "../../gpu/geometry.js";
-import { gridFor, offsetExpression, Shader, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { offsetExpression, perElement, Shader, treeCombine, WORKGROUP, ZERO } from "../wgsl/index.js";
 
 // The smallest value of a dtype, as a WGSL expression of its compute type: where reduceMax
 // starts for an axis of size 0, as on the host. WGSL refuses an infinite constant, so
@@ -65,19 +65,14 @@ export function reduceShader(node, target) {
     const first = () => [`let firstValue = ${shader.load("input0[base]", x.dtype)};`, `sum = ${shader.widen("firstValue", x.dtype, type)};`];
     const lines = shader.buffers([x.dtype], [dtype]);
     if (count <= WORKGROUP) {
-        const grid = gridFor(results, WORKGROUP, shader.maxWorkgroups);
+        const main = perElement(results, shader.maxWorkgroups, "o");
         let start = [`var sum = ${ZERO[type]};`];
         if (max) {
             start = count === 0 ? [`var sum = ${smallestOf(dtype, type)};`] : [`var sum = ${ZERO[type]};`, ...first()];
         }
         lines.push(
             "",
-            `@compute @workgroup_size(${WORKGROUP})`,
-            "fn main(@builtin(global_invocation_id) id: vec3u) {",
-            `    let o = id.x + id.y * ${grid.stride}u;`,
-            `    if (o >= ${results}u) {`,
-            "        return;",
-            "    }",
+            ...main.lines,
             `    let base = ${base};`,
             ...start.map((line) => `    ${line}`),
             `    for (var r = ${max ? 1 : 0}u; r < ${count}u; r++) {`,
@@ -87,7 +82,7 @@ export function reduceShader(node, target) {
             `    output0[o] = ${result("sum")};`,
             "}"
         );
-        return { "source": shader.source(lines), "workgroups": grid.workgroups, "count": results };
+        return { "source": shader.source(lines), "workgroups": main.workgroups, "count": results };
     }
     const gridX = Math.max(1, Math.min(results, shader.maxWorkgroups));
     const gridY = Math.max(1, Math.ceil(results / gridX));
@@ -108,14 +103,7 @@ export function reduceShader(node, target) {
         `            sum = ${combine("sum", element())};`,
         "        }",
         "    }",
-        "    partial[local.x] = sum;",
-        "    workgroupBarrier();",
-        `    for (var width = ${WORKGROUP / 2}u; width > 0u; width = width / 2u) {`,
-        "        if (local.x < width) {",
-        `            partial[local.x] = ${combine("partial[local.x]", "partial[local.x + width]")};`,
-        "        }",
-        "        workgroupBarrier();",
-        "    }",
+        ...treeCombine(combine),
         "    if (valid && local.x == 0u) {",
         `        output0[o] = ${result("partial[0]")};`,
         "    }",

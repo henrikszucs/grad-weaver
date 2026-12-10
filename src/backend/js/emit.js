@@ -1,6 +1,6 @@
 // The JavaScript emitter of the kernel generator: turns a fused group of element-wise
 // instructions into one JavaScript function with a single loop, over a range of the elements, so
-// that the threads of a device's pool (threads/) can share them: each element is computed on its
+// that the threads of a device's pool (cpu/threads/) can share them: each element is computed on its
 // own, so any split gives the same results. Workers get each function's source once, and compile
 // it themselves.
 //
@@ -14,8 +14,8 @@ import { sameShape, sizeOf } from "../../core/graph/shape.js";
 import { getDType } from "../../core/dtype/index.js";
 import { broadcastMap } from "../../ops/reference/util.js";
 import { EXPRESSION, FUNCTIONS, SAME_DTYPE, STORE } from "./expressions.js";
-import { defineJob, SHARED } from "./threads/jobs.js";
-import { runJob } from "./threads/run.js";
+import { defineJob, SHARED } from "../cpu/threads/jobs.js";
+import { runJob } from "../cpu/threads/run.js";
 
 // Generating code needs `new Function`, which a strict content security policy forbids.
 let allowed = null;
@@ -60,7 +60,7 @@ function functionOf(key) {
 }
 
 // What an op of a generated loop costs per element, in the multiply-adds that THREAD_WORK
-// (threads/run.js) counts, as a reduction's element does (kernels/reduce.js). Counted as 1, an
+// (cpu/threads/run.js) counts, as a reduction's element does (kernels/reduce.js). Counted as 1, an
 // update of RMSprop (9 ops) of a 784 x 128 kernel stayed on one thread on "wasm", where Adam's (14)
 // was shared, and its step took 1.17 times Adam's; at 4 it takes less than Adam's, and
 // shakespeare's step 6% less time (its single-op loops of 2^18 elements are shared).
@@ -86,7 +86,7 @@ defineJob("elementwise", {
  * - device: the device it runs on; where it has a pool of threads, they share large groups
  * Returns { run(inputs, outputs), source }: `inputs` and `outputs` are arrays of typed arrays,
  * in the order of group.inputs and group.outputs. run() returns a Promise where the device's
- * threads compute and are waited for asynchronously (threads/pool.js), and nothing otherwise.
+ * threads compute and are waited for asynchronously (cpu/threads/pool.js), and nothing otherwise.
  */
 export function emitElementwise(group, values, shapes, device = null) {
     const pool = device?.pool ?? null;
@@ -165,7 +165,7 @@ export function emitElementwise(group, values, shapes, device = null) {
             functions.set(key, kernel);
             job.inputs = inputs;
             job.outputs = outputs;
-            // A Promise where the threads are waited for asynchronously (threads/pool.js).
+            // A Promise where the threads are waited for asynchronously (cpu/threads/pool.js).
             const done = runJob(device, "elementwise", job, outputs[0]);
             return done instanceof Promise ? done : undefined;
         },

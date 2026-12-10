@@ -3,13 +3,11 @@
 // keeps the mean and variance of SELU's outputs). Their draws come from the randomNormal and
 // randomUniform ops, so every backend draws the same numbers.
 
+import { inDType } from "../activations/shared.js";
 import { requireSeed } from "../core/random.js";
 import { requireFloats, requireRate } from "./dropout.js";
 import { Layer } from "./layer.js";
 import { requireNotNegative } from "./options.js";
-
-// A result in x's dtype: a packed float is calculated in float32.
-const inDType = (ops, x, value) => (value.dtype === x.dtype ? value : ops.cast(value, x.dtype));
 
 /** Adds normal noise of deviation `stddev` to every value while the model trains. */
 export class GaussianNoise extends Layer {
@@ -35,7 +33,7 @@ export class GaussianNoise extends Layer {
             return x;
         }
         requireFloats(this, x, "adds noise to");
-        return inDType(ops, x, ops.add(x, ops.mul(context.randomNormal(x.shape, { "seed": this.seed }), this.stddev)));
+        return inDType(ops, ops.add(x, ops.mul(context.randomNormal(x.shape, { "seed": this.seed }), this.stddev)), x.dtype);
     }
 }
 
@@ -68,7 +66,7 @@ export class GaussianDropout extends Layer {
         requireFloats(this, x, "multiplies noise into");
         const deviation = Math.sqrt(this.rate / (1 - this.rate));
         const noise = ops.add(ops.mul(context.randomNormal(x.shape, { "seed": this.seed }), deviation), 1);
-        return inDType(ops, x, ops.mul(x, noise));
+        return inDType(ops, ops.mul(x, noise), x.dtype);
     }
 }
 
@@ -110,6 +108,6 @@ export class AlphaDropout extends Layer {
         const b = -a * dropped * this.rate;
         // A value is kept where its draw is at least the rate, as in Keras.
         const kept = ops.greaterEqual(context.randomUniform(x.shape, { "seed": this.seed }), this.rate);
-        return inDType(ops, x, ops.add(ops.mul(ops.select(kept, x, dropped), a), b));
+        return inDType(ops, ops.add(ops.mul(ops.select(kept, x, dropped), a), b), x.dtype);
     }
 }

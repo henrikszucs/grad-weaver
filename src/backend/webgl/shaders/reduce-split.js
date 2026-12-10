@@ -9,10 +9,8 @@
 import { sizeOf } from "../../../core/graph/shape.js";
 import { Glsl, inputsOf, maxOf, widen } from "../glsl/index.js";
 import { groupLayout, pass, scratchInput } from "./groups.js";
-
 // Elements a pixel of the first draw reduces at most, and the results below which splitting pays.
-const CHUNK = 1024;
-const FEW = 16384;
+import { CHUNK, FEW } from "./packing.js";
 
 // Elements a pixel of the first draw reduces: about the square root of a result's, so that the
 // first draw's loops and the second's are as long, and at least 32.
@@ -52,7 +50,7 @@ export function reduceSplitPasses(node, target) {
             "}"
         ],
         "value": "result",
-        "output": "scratch"
+        "output": "scratch0"
     });
     const total = new Glsl(target);
     const body = [
@@ -65,5 +63,5 @@ export function reduceSplitPasses(node, target) {
         body.push(`result = result / ${groups.size}.0;`);
     }
     const second = pass(total, { "inputs": [scratchInput(results * chunks)], "count": results, body, "value": "result", "output": "result" });
-    return { "passes": [first, second], "scratch": results * chunks };
+    return { "passes": [first, second], "scratch": [{ "count": results * chunks }] };
 }

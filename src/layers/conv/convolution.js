@@ -8,7 +8,7 @@
 
 import { resolve as resolveActivation } from "../../activations/index.js";
 import { Zeros } from "../../initializers/index.js";
-import { requireSpatial, sizesOf } from "../image.js";
+import { requireSpatial, sizesOf } from "../spatial.js";
 import { Layer, requireInitializer } from "../layer.js";
 import { requireBoolean } from "../options.js";
 

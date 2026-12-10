@@ -2,8 +2,8 @@
 // with momentum as options. Its averages and velocity are variables of the graph, so that a
 // checkpoint saves them.
 
-import { requireBoolean, requireNumber } from "./numbers.js";
-import { Optimizer } from "./optimizer.js";
+import { requireBoolean, requireDecay, requirePositive, requireShare } from "./numbers.js";
+import { Optimizer, runningAverage, runningAverageOfSquares } from "./optimizer.js";
 
 /**
  * RMSprop (Hinton's lecture notes, 2012): v <- rho * v + (1 - rho) * g², and w <- w -
@@ -29,9 +29,9 @@ export class RMSprop extends Optimizer {
     constructor(options = {}) {
         super(options);
         const { rho = 0.9, momentum = 0, epsilon = 1e-7, centered = false } = options;
-        this.rho = requireNumber("rho", rho, (decay) => decay >= 0 && decay < 1, "at least 0 and below 1");
-        this.momentum = requireNumber("momentum", momentum, (share) => share >= 0 && share <= 1, "from 0 to 1");
-        this.epsilon = requireNumber("epsilon", epsilon, (positive) => positive > 0, "a positive number");
+        this.rho = requireDecay("rho", rho);
+        this.momentum = requireShare("momentum", momentum);
+        this.epsilon = requirePositive("epsilon", epsilon);
         this.centered = requireBoolean("centered", centered);
     }
 
@@ -43,12 +43,12 @@ export class RMSprop extends Optimizer {
         const { rho, momentum, epsilon, centered } = this;
         this.updateEach(graph, ops, updates, learningRate, ({ gradient, slot, scalar }) => {
             const v = slot("v");
-            const averageOfSquares = ops.add(ops.mul(ops.read(v), rho), ops.mul(ops.mul(gradient, gradient), 1 - rho));
+            const averageOfSquares = runningAverageOfSquares(ops, ops.read(v), gradient, rho);
             ops.assign(v, averageOfSquares);
             let spread = averageOfSquares;
             if (centered) {
                 const a = slot("a");
-                const average = ops.add(ops.mul(ops.read(a), rho), ops.mul(gradient, 1 - rho));
+                const average = runningAverage(ops, ops.read(a), gradient, rho);
                 ops.assign(a, average);
                 spread = ops.sub(averageOfSquares, ops.mul(average, average));
             }

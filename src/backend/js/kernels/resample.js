@@ -2,7 +2,7 @@
 // result element sums its taps in doubles from +0, in the table's order, and is rounded once as it
 // is stored; nearest copies. It walks a row of the result at a time (one position along the axis,
 // the elements after it), each element summing its taps on its own; the rows are a job
-// (threads/jobs.js), which the device's threads share when it has several. The results are bit
+// (cpu/threads/jobs.js), which the device's threads share when it has several. The results are bit
 // for bit the reference's.
 
 import "../../../ops/definitions/index.js";
@@ -10,8 +10,8 @@ import { methodOf, tapsOfNode } from "../../../ops/definitions/resample-taps.js"
 import { around, wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
 import { generalDTypes } from "./dtypes.js";
-import { defineJob } from "../threads/jobs.js";
-import { runJob } from "../threads/run.js";
+import { defineJob } from "../../cpu/threads/jobs.js";
+import { runJob } from "../../cpu/threads/run.js";
 
 // Result rows [start, end) of a resample: { x, length, inner, count, taps, indices, weights, mode,
 // output }, mode "copy" (nearest), "sum" (its transpose; "wrap" for 32-bit integers) or "weigh".

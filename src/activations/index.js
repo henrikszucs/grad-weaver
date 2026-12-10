@@ -1,7 +1,7 @@
 // Public gw.activations: activation functions by name.
 // An activation is a function (x, ops) => value that emits ops, like everything else a layer does.
 
-import { getDType } from "../core/dtype/index.js";
+import { leakyRelu, onFloats } from "./shared.js";
 
 const registry = new Map();
 
@@ -34,18 +34,6 @@ export function resolve(activation) {
     return found;
 }
 
-// An activation made of several ops, which calculates on floats. An integer or bool input becomes
-// float32 first, as it does for sigmoid and tanh. A float input keeps its dtype: where a constant
-// promotes the result (a packed float times a plain number is float32), it is cast back, as
-// Dropout does.
-function onFloats(calculate) {
-    return (x, ops) => {
-        const input = getDType(x.dtype).kind === "float" ? x : ops.cast(x, "float32");
-        const result = calculate(input, ops);
-        return result.dtype === input.dtype ? result : ops.cast(result, input.dtype);
-    };
-}
-
 define("linear", (x) => x);
 define("relu", (x, ops) => ops.relu(x));
 define("sigmoid", (x, ops) => ops.sigmoid(x));
@@ -64,7 +52,7 @@ define("silu", onFloats((x, ops) => ops.mul(x, ops.sigmoid(x))));
 // x where it is above 0, and 0.2 x elsewhere: the default slope of keras.activations.leaky_relu
 // and tf.nn.leaky_relu (PyTorch's is 0.01). A select, so that the gradient is the incoming one or
 // 0.2 times it.
-define("leakyRelu", onFloats((x, ops) => ops.select(ops.greater(x, 0), x, ops.mul(x, 0.2))));
+define("leakyRelu", leakyRelu(0.2));
 // The exact GELU, x Phi(x) with the normal distribution's Phi: 0.5 x (1 + erf(x / sqrt(2))), as
 // PyTorch's gelu (approximate="none") and Keras's gelu (approximate=False) calculate it.
 define("geluExact", onFloats((x, ops) => ops.mul(ops.mul(x, 0.5), ops.add(ops.erf(ops.mul(x, Math.SQRT1_2)), 1))));

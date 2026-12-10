@@ -5,6 +5,7 @@
 // GPUTexture is copied into one of its own first (copyExternalImageToTexture, or writeTexture for
 // an ImageData), which is destroyed once the work is sent.
 
+import { FORMATS as TENSOR_FORMATS } from "../../../core/tensor/pixels.js";
 import { fromPixelsShader, toPixelsShader } from "../shaders/pixels.js";
 import { USAGE_COPY_DST } from "./buffers.js";
 
@@ -14,11 +15,9 @@ const TEXTURE_BINDING = 0x04;
 const RENDER_ATTACHMENT = 0x10;
 const BUFFER_UNIFORM = 0x40;
 
-// The formats a tensor reads and draws: true for an 8-bit one.
-const FORMATS = {
-    "rgba8unorm": true, "bgra8unorm": true, "rg8unorm": true, "r8unorm": true,
-    "rgba16float": false, "rg16float": false, "r16float": false, "rgba32float": false, "rg32float": false, "r32float": false
-};
+// The formats a tensor reads and draws: true for an 8-bit one. Those of every resource, and a
+// canvas's own.
+const FORMATS = { ...TENSOR_FORMATS, "bgra8unorm": true };
 
 export class Pixels {
     #gpu;

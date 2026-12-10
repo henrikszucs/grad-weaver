@@ -15,11 +15,23 @@ export const RANDOM_ATTRS = {
     "stream": { "type": "string", "default": "" }
 };
 
+// Checks that `op` takes its step as a scalar: the shape of its step input.
+export function requireStep(op, shape) {
+    if (shape.length !== 0) {
+        throw new RangeError(`${op} takes the step as a scalar, but got shape ${formatShape(shape)}.`);
+    }
+}
+
+// Checks that `op` takes its step as uint32: the dtype of its step input.
+export function requireStepDType(op, dtype) {
+    if (dtype !== "uint32") {
+        throw new TypeError(`${op} takes the step as uint32, not ${dtype}.`);
+    }
+}
+
 export function randomShape(op) {
     return ([step], { shape, seed }) => {
-        if (step.length !== 0) {
-            throw new RangeError(`${op} takes the step as a scalar, but got shape ${formatShape(step)}.`);
-        }
+        requireStep(op, step);
         requireSeed(seed, `The seed of ${op}`);
         if (batchCount(shape) > 1) {
             throw new RangeError(`${op}: shape ${formatShape(shape)} has more than one batch dimension.`);
@@ -30,9 +42,7 @@ export function randomShape(op) {
 
 export function randomDType(op) {
     return ([step]) => {
-        if (step !== "uint32") {
-            throw new TypeError(`${op} takes the step as uint32, not ${step}.`);
-        }
+        requireStepDType(op, step);
         return "float32";
     };
 }

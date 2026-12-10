@@ -138,11 +138,11 @@ const productOf = (shader, node) => (node.op === "conv2dTranspose" ? conv2dTrans
 // layer's sums (kernel rows x columns x channels) are long (products.js).
 const shaders = productShaders(productOf, sizesOf);
 export const convTiledShader = shaders.tiled;
-export const convSplitShader = shaders.split;
+export const convSplitPasses = shaders.split;
 export const convSplitPays = shaders.splitPays;
 
 // conv2dKernelGradient: the gradient of conv2d with respect to its kernel, a split product.
-export function conv2dKernelGradientTiledShader(node, target) {
+export function conv2dKernelGradientTiledPasses(node, target) {
     const shader = new Shader(target);
     const [x, gradient] = node.inputs;
     const { dtype } = node.output;

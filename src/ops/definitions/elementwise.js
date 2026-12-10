@@ -8,10 +8,7 @@
 import { promote } from "../../core/dtype/index.js";
 import { broadcastShapes } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic, real, unbroadcast } from "./rules.js";
-
-const inputShape = ([x]) => x;
-const broadcast = ([a, b]) => broadcastShapes(a, b);
+import { arithmetic, arithmeticOf, broadcast, inputShape, real, realOf, unbroadcast } from "./rules.js";
 
 // --- Two inputs -------------------------------------------------------------------------------
 
@@ -111,9 +108,6 @@ defineOp({
 
 // --- One input --------------------------------------------------------------------------------
 
-// The dtype of the input, except that arithmetic on booleans counts them and gives int32.
-const arithmeticOf = ([x]) => arithmetic(x, x);
-
 defineOp({
     "name": "neg",
     "inputs": ["x"],
@@ -152,7 +146,7 @@ defineOp({
     "inputs": ["x"],
     "elementwise": true,
     "shape": inputShape,
-    "dtype": ([x]) => real(x),
+    "dtype": realOf,
     "grad": (ops, inputs, [y], [g]) => [ops.div(g, ops.mul(y, 2))]
 });
 
@@ -161,7 +155,7 @@ defineOp({
     "inputs": ["x"],
     "elementwise": true,
     "shape": inputShape,
-    "dtype": ([x]) => real(x),
+    "dtype": realOf,
     "grad": (ops, inputs, [y], [g]) => [ops.mul(g, y)]
 });
 
@@ -170,7 +164,7 @@ defineOp({
     "inputs": ["x"],
     "elementwise": true,
     "shape": inputShape,
-    "dtype": ([x]) => real(x),
+    "dtype": realOf,
     "grad": (ops, [x], outputs, [g]) => [ops.div(g, x)]
 });
 
@@ -179,7 +173,7 @@ defineOp({
     "inputs": ["x"],
     "elementwise": true,
     "shape": inputShape,
-    "dtype": ([x]) => real(x),
+    "dtype": realOf,
     // From the result: 1 - y^2, as (1 - y)(1 + y), which loses no digits where y is near 1 or -1
     // and rounds no square to a narrow dtype.
     "grad": (ops, inputs, [y], [g]) => [ops.mul(g, ops.mul(ops.sub(1, y), ops.add(1, y)))]

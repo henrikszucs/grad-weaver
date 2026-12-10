@@ -8,14 +8,15 @@
 
 import "../../../ops/definitions/index.js";
 import { normalizeAxes } from "../../../core/graph/shape.js";
-import { defineJob } from "../threads/jobs.js";
-import { runJob } from "../threads/run.js";
+import { defineJob, plain } from "../../cpu/threads/jobs.js";
+import { runJob } from "../../cpu/threads/run.js";
 import { compositeKernel } from "./composite.js";
 import { roundingOf } from "./dtypes.js";
-import { forEachRow, groupsOf, splitOf } from "./groups.js";
+import { forEachRow, groupsOf, slicesOf, splitOf, wholeOf } from "./groups.js";
 
-// The gradient of x's elements [from, to), whose groups are [first, first + count).
-function shareGradient(x, y, g, result, shape, groups, round, first, count, from, to) {
+// The gradient of a part of x (groups.js slicesOf()): its elements [from, to), whose groups are
+// [first, first + count).
+function shareGradient(x, y, g, result, shape, groups, round, { first, count, from, to }) {
     const { at, step } = groups.index;
     const counts = new Float64Array(count);
     forEachRow(shape, (start, end) => {
@@ -40,18 +41,17 @@ defineJob("maxGrad", {
     "run": (job, start, end) => {
         const { x } = job;
         const groups = groupsOf(x.shape, job.axes);
-        const [perSlice, slice] = [groups.count / x.shape[0], x.data.length / x.shape[0]];
-        shareGradient(x.data, job.y, job.g, job.output, x.shape, groups, roundingOf(job.dtype), start * perSlice, (end - start) * perSlice, start * slice, end * slice);
+        shareGradient(x.data, job.y, job.g, job.output, x.shape, groups, roundingOf(job.dtype), slicesOf(x.shape, groups, start, end));
     }
 });
 
 compositeKernel("reduceMaxGrad", "js.reduceMaxGrad.groups", ([x, y, g], output, { axes }, round, device) => {
     const normalized = normalizeAxes(axes, x.shape.length);
     if (splitOf(x.shape, normalized) === "slices") {
-        const job = { "x": { "data": x.data, "shape": x.shape }, "y": y.data, "g": g.data, "output": output.data, "axes": normalized, "dtype": output.dtype };
+        const job = { "x": plain(x), "y": y.data, "g": g.data, "output": output.data, "axes": normalized, "dtype": output.dtype };
         return runJob(device, "maxGrad", job, output.data);
     }
     const groups = groupsOf(x.shape, normalized);
-    shareGradient(x.data, y.data, g.data, output.data, x.shape, groups, round, 0, groups.count, 0, x.data.length);
+    shareGradient(x.data, y.data, g.data, output.data, x.shape, groups, round, wholeOf(x.shape, groups));
     return output.data;
 });
