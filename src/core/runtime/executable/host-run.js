@@ -11,12 +11,12 @@ import { takeExternal } from "./host-memory.js";
 // The data of the values that come from outside the step (inputs and variables), by value, as
 // functions that give it. Checked before anything is prepared, so that a missing or misshapen
 // input is reported as such. A variable's data is taken when the step runs: on a device whose
-// memory grows, preparing the plan can make the arrays it had stale.
-export function outsideValues(program, feeds, variables) {
+// memory grows, preparing the plan can make the arrays it had stale. `batch`: see feedValue().
+export function outsideValues(program, feeds, variables, batch) {
     const outside = new Map();
     program.values.forEach((value, index) => {
         if (value.kind === "input") {
-            const { data } = feedValue({ "attrs": value }, feeds[value.name]);
+            const { data } = feedValue({ "attrs": value }, feeds[value.name], null, batch);
             outside.set(index, () => data);
         } else if (value.kind === "variable") {
             requireVariables(variables, value.name);

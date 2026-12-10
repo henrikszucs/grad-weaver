@@ -48,11 +48,23 @@ export namespace backend {
          */
         device?: number | string | ApplicationDevice;
         /**
+         * The most the library allocates on the resource, counted as `gw.memory()` counts it: a
+         * number of bytes, or a size such as "8GB". Beyond it, buffers of steps that were not used
+         * last are given up first; then the allocation fails with an `errors.OutOfMemoryError`. A
+         * model in sections (`model.ModelOptions.distribution`) is divided by it: no web API tells
+         * how much memory a GPU has. Default: no limit. Not for "remote": another instance's
+         * resource has the limit it was added with there.
+         */
+        memory?: number | string;
+        /**
          * Backend-specific settings. For "remote": `{ channel, resource }`, a `Channel` to the
          * other instance and the id of a resource it offers there (`offerResources`); addResource()
          * rejects if it does not offer it, or speaks another protocol. For "webgpu":
          * `{ features }`, the optional WebGPU features to use (default: each one the adapter
-         * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU). For
+         * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU), and
+         * `{ api: "opengl" }`, in Node only, which reaches the GPU through OpenGL where it has no
+         * Vulkan driver, as in WSL (with the environment variable GALLIUM_DRIVER=d3d12, and a
+         * libEGL.so: Debian's and Ubuntu's libegl-dev); `device` is then a name. For
          * "webgl2" and "webgl": `{ drawBuffers }`, the most outputs one draw writes (default: as
          * many as the context can; tests lower it); for "webgl" also `{ texels }`, "floats" or
          * "bytes": whether its textures hold float32 values, or their four bytes (default:
@@ -109,6 +121,8 @@ export namespace backend {
          * resource shows the features, dtypes and threads of the resource it stands for.
          */
         threads?: number;
+        /** The most the library allocates on it, in bytes, where it was added with a `memory`. */
+        memory?: number;
     }
 
     export interface ChannelOptions {

@@ -3,6 +3,7 @@
 // refused with an error that says so. A buffer freed while recorded work may use it is destroyed
 // after that work is sent (commands.js).
 
+import { requireRoom } from "../../../core/memory-limit.js";
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError } from "../../../errors.js";
 import { paddedSize, USAGE_COPY_DST, USAGE_COPY_SRC, USAGE_STORAGE } from "./buffers.js";
@@ -28,6 +29,7 @@ export class Allocations {
         if (size > this.#gpu.limits.maxBufferSize || size > this.#gpu.limits.maxStorageBufferBindingSize) {
             throw new OutOfMemoryError(this.#resource, byteLength);
         }
+        requireRoom(this.#resource, size);
         const buffer = this.#scopes.run(() => this.#gpu.createBuffer({ size, "usage": USAGE_STORAGE | USAGE_COPY_SRC | USAGE_COPY_DST }));
         this.#sizes.set(buffer, size);
         trackBytes(this.#resource, size);

@@ -112,6 +112,10 @@ export function executableOptions(compile, { resource, backend, device, fallback
  * The steps of `names` that a model has (see compileSteps()): name -> { fetches, assigns }.
  */
 export function stepsOf(built, names) {
+    // A part of a model (a section, distribution/sections/) names its steps itself.
+    if (built.steps) {
+        return Object.fromEntries(Object.entries(built.steps).filter(([name]) => names.includes(name)));
+    }
     // A model without an optimizer (loaded from a file that holds none) has no training step.
     const all = { "evaluate": built.evaluate, "predict": built.predict, "metrics": { "fetches": built.metricResults } };
     if (built.train) {

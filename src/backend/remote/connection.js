@@ -37,6 +37,8 @@ export class Connection {
     // Why the connection cannot be used any more, once it cannot: a string.
     #ended = null;
     #welcome = null;
+    // The last message's way out (the channel's Promise): see sent().
+    #sent = Promise.resolve();
 
     /** The connection over a channel: the one made before, or a new one. */
     static of(channel) {
@@ -107,10 +109,16 @@ export class Connection {
         }
     }
 
+    // Resolves once every message so far was handed to the application's connection, as far as its
+    // send() tells. It may never do so where the connection ends meanwhile.
+    sent() {
+        return this.#sent;
+    }
+
     // Sends a message after the ones before it (the channel puts them in order). Encoding copies
     // the tensors' bytes before it returns; one that fails ends the channel.
     #transmit(header, tensors) {
-        this.#channel[TRANSMIT](encodeMessage(header, tensors));
+        this.#sent = this.#channel[TRANSMIT](encodeMessage(header, tensors));
     }
 
     #receive(bytes) {

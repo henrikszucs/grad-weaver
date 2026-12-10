@@ -4,6 +4,8 @@
 // docs/plans/).
 
 import { listDTypes } from "../core/dtype/index.js";
+import { limitMemory, limitOf } from "../core/memory-limit.js";
+import { bytesOf } from "../data/memory-size.js";
 import { DeviceRefusedError } from "../errors.js";
 import { requireInterfaceVersion } from "./interface.js";
 import js from "./js/index.js";
@@ -57,7 +59,7 @@ async function* autoBackends() {
 // Creates the device of a resource of `backend`, under `id` or one made from the backend's name,
 // taken before the device exists, so that two calls made at the same time cannot both get it:
 // the second of them finds the id taken here.
-async function createResource(backend, id, device, options) {
+async function createResource(backend, id, { device, memory, options }) {
     if (id !== undefined && resources.has(id)) {
         throw new Error(`Resource "${id}" already exists.`);
     }
@@ -68,10 +70,13 @@ async function createResource(backend, id, device, options) {
     }
     const record = { "id": resolved, backend, "device": null };
     resources.set(resolved, record);
+    // Before the device is made, which asks for it.
+    limitMemory(resolved, memory);
     try {
         record.device = await BACKENDS.get(backend).createDevice({ "resource": resolved, device, options });
     } catch (error) {
         resources.delete(resolved);
+        limitMemory(resolved, undefined);
         throw error;
     }
     return resolved;
@@ -86,7 +91,9 @@ async function createResource(backend, id, device, options) {
  *            with options { channel, resource }), or "auto" for the fastest local one available
  * - device:  the GPU (an index or a name, backend/devices.js), or the application's own: a
  *            GPUDevice, a WebGL context or a canvas, which decides the backend
- * - options: per backend ("js" and "wasm": { threads }; "webgpu": { features })
+ * - memory:  the most the library allocates on it, in bytes or as "8GB" (core/memory-limit.js).
+ *            Default: no limit. Another instance's resource has the limit it was added with there
+ * - options: per backend ("js" and "wasm": { threads }; "webgpu": { features, api })
  */
 export async function addResource(options = {}) {
     const { id, backend, device } = options;
@@ -97,7 +104,7 @@ export async function addResource(options = {}) {
         throw new TypeError("An application's own device decides the backend: name it rather than \"auto\" (\"webgpu\" for a GPUDevice, \"webgl2\" or \"webgl\" for a WebGL 2 or WebGL 1 context or its canvas).");
     }
     // Only the backend that was asked for is tried: trying a GPU backend loads its runtime.
-    if (backend !== "auto" && !(await isAvailable(backend))) {
+    if (backend !== "auto" && !(await BACKENDS.get(backend)?.isAvailable({ "options": options.options }))) {
         // Not by asking every backend, which would load the runtime of each.
         const known = BACKENDS.has(backend) ? "is not available in this runtime" : `is not in this version of GradWeaver, whose backends are ${[...BACKENDS.keys()].join(", ")}`;
         throw new Error(`Backend "${backend}" ${known}. gw.backend.isAvailable() tells which can be used here, and "auto" picks the fastest of them.`);
@@ -109,13 +116,17 @@ export async function addResource(options = {}) {
     if (id !== undefined && resources.has(id)) {
         throw new Error(`Resource "${id}" already exists.`);
     }
+    const memory = options.memory === undefined ? undefined : bytesOf(options.memory, "The \"memory\" of addResource()");
+    if (memory !== undefined && backend === remote.name) {
+        throw new TypeError("The \"memory\" of another instance's resource is limited there: pass it to addResource() on that instance, where the resource is added.");
+    }
     if (backend !== "auto") {
-        return createResource(backend, id, device, options.options);
+        return createResource(backend, id, { device, memory, "options": options.options });
     }
     // "auto": the fastest whose device is not refused ("js" never is).
     for await (const chosen of autoBackends()) {
         try {
-            return await createResource(chosen, id, device, options.options);
+            return await createResource(chosen, id, { device, memory, "options": options.options });
         } catch (error) {
             if (!(error instanceof DeviceRefusedError)) {
                 throw error;
@@ -133,6 +144,7 @@ export async function removeResource(id) {
     }
     resources.delete(id);
     resource.device.destroy();
+    limitMemory(id, undefined);
 }
 
 /**
@@ -148,6 +160,14 @@ export async function listDevices(backend) {
     return module.listDevices();
 }
 
+/**
+ * The bytes the library may allocate on a resource, or undefined without a limit: the `memory` it
+ * was added with, here or, for another instance's resource, there.
+ */
+export function memoryOf(id, device) {
+    return limitOf(id)?.bytes ?? device.memoryLimit;
+}
+
 // `dtypes` are those the device calculates in itself; a step can use others, which then run
 // on the host (see core/compiler/placement.js). `device` is the GPU's name, where it has one.
 export function listResources() {
@@ -157,6 +177,7 @@ export function listResources() {
         ...(typeof device.name === "string" ? { "device": device.name } : {}),
         "features": [...device.features],
         "dtypes": device.dtypes ? [...device.dtypes] : listDTypes(),
+        ...(memoryOf(id, device) === undefined ? {} : { "memory": memoryOf(id, device) }),
         ...(device.threads === undefined ? {} : { "threads": device.threads })
     }));
 }

@@ -13,12 +13,12 @@ import { assignedBy, startTail } from "./tails.js";
 
 // The data fed to the step's inputs, by value: { data, place }, the values on the host, or where
 // a tensor on the device is (feedValue()). Checked before anything is prepared, so that a missing
-// or misshapen input is reported as such; so is the variable store.
-export function deviceFeeds(program, feeds, variables, device) {
+// or misshapen input is reported as such; so is the variable store. `batch`: see feedValue().
+export function deviceFeeds(program, feeds, variables, device, batch) {
     const fed = new Map();
     program.values.forEach((value, index) => {
         if (value.kind === "input") {
-            const { data, place } = feedValue({ "attrs": value }, feeds[value.name], device);
+            const { data, place } = feedValue({ "attrs": value }, feeds[value.name], device, batch);
             fed.set(index, { data, place });
         } else if (value.kind === "variable") {
             requireDeviceVariables(variables, value.name);

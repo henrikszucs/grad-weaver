@@ -53,6 +53,11 @@ export namespace precision {
          * cannot be saved (a class of your own, a learning rate given as a function).
          */
         optimizer?: optimizers.Optimizer;
+        /**
+         * Default: the model's. On other `resources`, what it says about those that are gone (a
+         * layer's resource, numbers as `shares`) is left to the library.
+         */
+        distribution?: model.ModelOptions["distribution"];
     }
 
     /**

@@ -7,6 +7,7 @@ import { getResource } from "../backend/registry.js";
 import { castValues } from "../core/dtype/index.js";
 import { rebuildModel, saveParts } from "../model/build/index.js";
 import { compileSteps } from "../model/compile.js";
+import { isParallel } from "../model/distribution/options.js";
 import { modelFrom } from "../model/index.js";
 import { INTERNALS, Model } from "../model/model.js";
 import { optimizerSettings } from "../optimizers/index.js";
@@ -14,14 +15,14 @@ import { optimizerSettings } from "../optimizers/index.js";
 /**
  * A model's parts for the function `what` of gw.precision:
  * - saved():   its saved form (saveParts()); throws once the model is disposed
- * - read(fn):  runs fn({ built, variables, resources, compile }) as a call of the model, after
- *              the calls before it
+ * - read(fn):  runs fn({ built, variables, resources, compile, distribution }) as a call of the
+ *              model, after the calls before it
  */
 export function internalsOf(model, what) {
     if (!(model instanceof Model)) {
         throw new TypeError(`gw.precision.${what} needs a model, made by gw.model.create(), load() or gw.precision.apply().`);
     }
-    const { built, runner, compile, queue } = model[INTERNALS]();
+    const { built, runner, compile, queue, distribution } = model[INTERNALS]();
     return {
         "saved": () => {
             if (queue.disposed) {
@@ -29,16 +30,16 @@ export function internalsOf(model, what) {
             }
             return saveParts(built);
         },
-        "read": (fn) => queue.enqueue(() => fn({ built, compile, "variables": runner.variables, "resources": runner.resources }))
+        "read": (fn) => queue.enqueue(() => fn({ built, compile, distribution, "variables": runner.variables, "resources": runner.resources }))
     };
 }
 
 /**
- * What a model is made again from (in a call of read()): its resources and compile options, its
- * optimizer's settings, and the values of the variables of its saved form (`saved`) but the
+ * What a model is made again from (in a call of read()): its resources, its compile options and
+ * how it is distributed, its optimizer's settings, and the values of the variables of its saved form (`saved`) but the
  * metrics' accumulators, as each is kept (masters unrounded): name -> a copy.
  */
-export async function currentOf({ built, variables, resources, compile }, saved) {
+export async function currentOf({ built, variables, resources, compile, distribution }, saved) {
     const metrics = new Set(built.metricVariables);
     const values = new Map();
     for (const { name } of saved.graph.variables) {
@@ -46,20 +47,21 @@ export async function currentOf({ built, variables, resources, compile }, saved)
             values.set(name, (await variables.hostData(name)).slice());
         }
     }
-    return { resources, compile, values, "settings": built.optimizer ? optimizerSettings(built.optimizer) : null };
+    return { resources, compile, distribution, values, "settings": built.optimizer ? optimizerSettings(built.optimizer) : null };
 }
 
 /**
  * A model of an edited saved form (`edited`), whose variables start from `values` (by name, cast
- * to what each is kept in; the others from zero), with `optimizer` (or none), on `resources`.
+ * to what each is kept in; the others from zero), with `optimizer` (or none), on `resources`,
+ * which share its work as `distribution` says (the option, checked, or null).
  */
-export function modelOf(edited, values, { resources, compile, optimizer }) {
-    const built = rebuildModel(edited, { optimizer }, { "parallel": resources.length > 1 });
+export function modelOf(edited, values, { resources, compile, optimizer, distribution = null }) {
+    const built = rebuildModel(edited, { optimizer }, { "parallel": isParallel(resources, distribution) });
     built.initial = new Map(edited.graph.variables
         .filter(({ name }) => values.has(name))
         .map(({ name, masterDType }) => [name, castValues(values.get(name), masterDType)]));
     built.training = null;
-    return modelFrom(built, resources, compile);
+    return modelFrom(built, resources, compile, distribution);
 }
 
 /**

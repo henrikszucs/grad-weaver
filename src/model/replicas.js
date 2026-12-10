@@ -8,16 +8,16 @@ import { RemoteReplica } from "./remote/remote-replica.js";
 import { Replica, STEPS } from "./replica.js";
 
 // The replica of a model on a resource: a local one, or one on another instance ("remote").
-function replicaOn(built, resource, compile, names, held) {
+export function replicaOn(built, resource, compile, names, held) {
     return getResource(resource).backend === "remote" ? new RemoteReplica(built, resource, compile, names, held) : new Replica(built, resource, compile, names, held);
 }
 
 /**
  * The replicas of a model (what model/build made) on `resources`, the first the primary, with
  * the steps compiled. On several resources the others hold only what their steps read, and
- * their metrics' accumulators. Frees what it made if one fails.
+ * their metrics' accumulators; with `equal` they predict too. Frees what it made if one fails.
  */
-export function makeReplicas(built, resources, compile) {
+export function makeReplicas(built, resources, compile, { equal = false } = {}) {
     const replicas = [];
     try {
         if (resources.length === 1) {
@@ -25,7 +25,7 @@ export function makeReplicas(built, resources, compile) {
         } else {
             const held = [...built.replicated, ...built.metricVariables];
             resources.forEach((resource, index) => {
-                replicas.push(index === 0 ? replicaOn(built, resource, compile, STEPS.primary) : replicaOn(built, resource, compile, STEPS.other, held));
+                replicas.push(index === 0 ? replicaOn(built, resource, compile, STEPS.primary) : replicaOn(built, resource, compile, equal ? STEPS.equal : STEPS.other, held));
             });
         }
     } catch (error) {
@@ -46,14 +46,14 @@ function removed(replica) {
 
 /**
  * Frees and takes out of `replicas` (in place) every one but the primary whose resource the
- * application removed. The primary stays: the weights are its, and a model whose primary is
- * gone cannot run.
+ * application removed, or with `lost` also those that were lost. The primary stays: the weights are
+ * its, and a model whose primary is gone cannot run. Returns the indices of those that stay.
  */
-export function dropRemoved(replicas) {
-    for (let index = replicas.length - 1; index > 0; index--) {
-        if (removed(replicas[index])) {
-            replicas[index].dispose();
-            replicas.splice(index, 1);
-        }
-    }
+export function dropRemoved(replicas, { lost = false } = {}) {
+    const stay = replicas.map((_, index) => index).filter((index) => index === 0 || !(removed(replicas[index]) || (lost && replicas[index].device.alive === false)));
+    const gone = replicas.filter((_, index) => !stay.includes(index));
+    const left = stay.map((index) => replicas[index]);
+    replicas.splice(0, replicas.length, ...left);
+    gone.forEach((replica) => replica.dispose());
+    return stay;
 }

@@ -16,6 +16,7 @@ import { Tensor, VALUES } from "../../core/tensor/index.js";
 import { ResourceLostError } from "../../errors.js";
 import { fallbackResource, stepsOf } from "../compile.js";
 import { withRandomStep } from "../replica.js";
+import { RemoteStore, RemoteValue } from "./remote-store.js";
 
 // Replicas made so far: each one's handle on its channel.
 let handles = 0;
@@ -31,48 +32,13 @@ function requireOps(graph, offered, resource) {
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-// A store of variables on the other instance: its own (0), or a pass's (withOwn()).
-class RemoteStore {
-    #replica;
-    id;
-
-    constructor(replica, id) {
-        this.#replica = replica;
-        this.id = id;
-    }
-
-    // A store of a pass: the variables `names` of its own, starting from their starting values.
-    withOwn(names) {
-        return this.#replica.ownStore(names);
-    }
-
-    // Sets a variable's values (in its host representation); sent without waiting for an answer.
-    set(name, data) {
-        this.#replica.setVariable(this.id, name, data);
-    }
-
-    // Resolves to a copy of a variable's values, read from the other instance.
-    hostData(name) {
-        return this.#replica.readVariable(this.id, name);
-    }
-
-    get(name) {
-        throw new Error(`The values of variable "${name}" are on another instance; read them with hostData().`);
-    }
-
-    dispose() {
-        if (this.id !== 0) {
-            this.#replica.dropStore(this.id);
-        }
-    }
-}
-
 export class RemoteReplica {
     #built;
     #connection;
     #handle = ++handles;
     #names;
     #stores = 0;
+    #values = 0;
     #notes = [];
     // Step name -> the plan the other instance sent last.
     #plans = {};
@@ -107,7 +73,7 @@ export class RemoteReplica {
             heldNames.forEach((name) => initial.push(starting.tensor(name)));
             this.#opened = this.#connection.request({
                 "type": "open", "handle": this.#handle, "resource": this.device.peer.id, "graph": serializeGraph(built.graph),
-                "steps": refs, "compile": { kernels, fusion, rewrites, fallback }, "names": heldNames
+                "steps": refs, "compile": { kernels, fusion, rewrites, fallback }, "names": heldNames, "batch": built.batch ?? 1
             }, initial).then(({ header, tensors }) => {
                 tensors.forEach((tensor) => tensor.dispose());
                 // The other instance's word: checked, so that diagnostics() and plan() can rely on it.
@@ -163,19 +129,49 @@ export class RemoteReplica {
     // The feeds are checked here first: steps follow each other without waiting (fit()), so a
     // step whose data does not fit must fail before the next one is sent, not when the other
     // instance gets to it.
-    async run(name, { feeds = {}, variables }, randomStep) {
+    async run(name, options, randomStep) {
+        return (await this.runKept(name, options, randomStep)).map(({ host }) => host);
+    }
+
+    /**
+     * As run(), of a stage of a model in sections (runStage() in distribution/sections/stage.js,
+     * which says what it is given and resolves to): results may stay on the other instance, and
+     * what stayed there (a RemoteValue) may be fed. Without `stays` and `leaves`, every result
+     * comes here.
+     */
+    async runKept(name, { feeds = {}, variables, batch, stays, leaves }, randomStep) {
         this.requireResource();
-        checkFeeds(this.#built.graph, feeds);
-        const { "feeds": named, step } = withRandomStep(this.#built.graph, feeds, randomStep);
+        const given = Object.entries(feeds);
+        const held = Object.fromEntries(given.filter(([, value]) => value instanceof RemoteValue).map(([input, { id }]) => [input, id]));
+        const sent = Object.fromEntries(given.filter(([, value]) => !(value instanceof RemoteValue)));
+        checkFeeds(this.#built.graph, sent, batch);
+        const { "feeds": named, step } = withRandomStep(this.#built.graph, sent, randomStep);
         const inputs = Object.keys(named);
-        const batch = this.#built.inputNames.map((input) => named[input]?.shape[0]).find((size) => size !== undefined) ?? 1;
-        const answer = this.#request({ "type": "run", "handle": this.#handle, "step": name, "store": variables.id, "feeds": inputs, batch }, inputs.map((input) => named[input]));
+        const size = batch ?? this.#built.inputNames.map((input) => named[input]?.shape[0]).find((each) => each !== undefined) ?? 1;
+        const keep = stays?.map((stay) => (stay ? ++this.#values : null));
+        const answer = this.#request({
+            "type": "run", "handle": this.#handle, "step": name, "store": variables.id, "feeds": inputs, "batch": size, "known": batch !== undefined, held, keep, leaves
+        }, inputs.map((input) => named[input]));
         step?.dispose();
         const { header, tensors } = await answer;
         if (isObject(header.plan)) {
             this.#plans[name] = header.plan;
         }
-        return tensors;
+        if (keep === undefined) {
+            return tensors.map((tensor) => ({ "host": tensor, "kept": null }));
+        }
+        const arrived = tensors.values();
+        return keep.map((id, index) => ({ "host": leaves[index] ? arrived.next().value ?? null : null, "kept": id === null ? null : new RemoteValue(this, id) }));
+    }
+
+    // Frees a result that stayed on the other instance.
+    forget(id) {
+        this.#connection.send({ "type": "forget", "handle": this.#handle, "values": [id] });
+    }
+
+    // Resolves once what was asked of the other instance so far is on its way (Connection.sent()).
+    sent() {
+        return this.#connection.sent();
     }
 
     ownStore(names) {
@@ -188,16 +184,18 @@ export class RemoteReplica {
         this.#connection.send({ "type": "drop", "handle": this.#handle, "store": id });
     }
 
-    setVariable(store, name, data) {
-        const { shape, masterDType } = this.#built.graph.getVariable(name);
-        const tensor = new Tensor(data, [...shape], { "dtype": masterDType });
-        this.#connection.send({ "type": "set", "handle": this.#handle, store, "names": [name] }, [tensor]);
-        tensor.dispose();
+    setVariables(store, names, values) {
+        const tensors = names.map((name, index) => {
+            const { shape, masterDType } = this.#built.graph.getVariable(name);
+            return new Tensor(values[index], [...shape], { "dtype": masterDType });
+        });
+        this.#connection.send({ "type": "set", "handle": this.#handle, store, names }, tensors);
+        tensors.forEach((tensor) => tensor.dispose());
     }
 
-    async readVariable(store, name) {
-        const { tensors } = await this.#request({ "type": "read", "handle": this.#handle, store, "names": [name] });
-        const values = tensors[0][VALUES].slice();
+    async readVariables(store, names) {
+        const { tensors } = await this.#request({ "type": "read", "handle": this.#handle, store, names });
+        const values = names.map((_, index) => tensors[index][VALUES].slice());
         tensors.forEach((tensor) => tensor.dispose());
         return values;
     }

@@ -73,7 +73,11 @@ const model = await gw.model.create({
 <p>
     A model can split each batch among several resources, such as a GPU and the CPU, or two
     GPUs (<a class="link" href="#/docs/backends/several">Several devices at once</a>). This pays
-    off when each device gets enough work: large batches, and devices of similar speed.
+    off when each device gets enough work: large batches, and devices of similar speed. Where
+    their speeds differ, <code>"distribution": "replicas"</code> gives the slower ones less
+    (<a class="link" href="#/docs/backends/replicas">Balance the load</a>), and
+    <code>"sections"</code> splits a model that no device can hold alone
+    (<a class="link" href="#/docs/backends/sections">Split a model that is too large</a>).
 </p>
 
 <h2 class="h6" id="check">Check what runs where</h2>

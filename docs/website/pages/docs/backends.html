@@ -104,6 +104,41 @@ const model = await gw.model.create({
     // ...inputs, outputs, losses, optimizer
     "resources": ["gpu", "cpu"]
 });</code></pre>
+<p>
+    Without more options, each resource gets an equal share. The option <code>distribution</code>
+    chooses another way, and <code>model.distribution()</code> tells what was decided.
+</p>
+
+<h3 class="h6 small" id="replicas">Balance the load</h3>
+<p>
+    With <code>"replicas"</code>, the first training steps measure how fast each resource is. A
+    slower one then gets less of each batch, and one that would only hold the others up gets
+    nothing. The batches of <code>evaluate()</code>, and predictions you start without waiting for
+    each other, go to whichever resource is free. Name the fastest resource first: it also updates
+    the weights.
+</p>
+<pre><code class="language-js">const model = await gw.model.create({
+    // ...inputs, outputs, losses, optimizer
+    "resources": ["gpu", "cpu"],
+    "distribution": "replicas"
+});</code></pre>
+
+<h3 class="h6 small" id="sections">Split a model that is too large</h3>
+<p>
+    With <code>"sections"</code>, each resource holds some of the layers, so a model can be larger
+    than the memory of any one of them. A browser does not tell how much memory a GPU has: say with
+    <code>memory</code> how much each resource may use. The library decides which layers go where.
+    One section computes at a time, so this gives you room, not speed.
+</p>
+<pre><code class="language-js">await gw.backend.addResource({ "id": "card", "backend": "webgpu", "memory": "6GB" });
+await gw.backend.addResource({ "id": "host", "backend": "wasm", "memory": "16GB" });
+
+const large = await gw.model.create({
+    // ...inputs, outputs, losses, optimizer
+    "resources": ["card", "host"],
+    // The largest batch you will train with: the memory is planned for it.
+    "distribution": { "mode": "sections", "batch": 16 }
+});</code></pre>
 
 <h3 class="h6 small" id="remote">Another instance's device</h3>
 <p>

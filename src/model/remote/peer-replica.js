@@ -10,6 +10,7 @@ import { Variable } from "../../core/graph/graph.js";
 import { deserializeGraph } from "../../core/graph/serialize.js";
 import { Tensor, VALUES } from "../../core/tensor/index.js";
 import { compileExecutables, executableOptions } from "../compile.js";
+import { runStage } from "../distribution/sections/stage.js";
 import { storeFor } from "../replica.js";
 
 // A step as remote-replica.js sends it: its fetches as [node, output] and its assigns as nodes,
@@ -41,6 +42,8 @@ export class PeerReplica {
     #steps;
     // Store number -> store.
     #stores = new Map();
+    // Number -> a result that stays here for a later step (a tensor).
+    #held = new Map();
     // Step name -> the batch size of the last plan the trainer was given.
     #planned = new Map();
 
@@ -84,25 +87,69 @@ export class PeerReplica {
         return Object.values(this.#steps).flatMap((step) => step.notes);
     }
 
-    // The plans of every step for a batch of one: what the trainer shows before a step has run.
-    plans() {
-        return Object.fromEntries(Object.entries(this.#steps).map(([name, step]) => [name, step.plan(1)]));
+    // The plans of every step for a batch size: what the trainer shows before a step has run, and
+    // what it decides by whether a section of a model fits here.
+    plans(batch = 1) {
+        if (!Number.isSafeInteger(batch) || batch < 1) {
+            throw new RangeError("The batch size of a replica's plans must be a whole number above 0.");
+        }
+        return Object.fromEntries(Object.entries(this.#steps).map(([name, step]) => [name, step.plan(batch)]));
     }
 
     /**
      * Runs the step `name` on `feeds` (input name -> tensor) with the store `store`. Resolves to
      * { results, plan }: the step's results, and its plan where the batch size differs from the
      * last one the trainer was given (else null).
+     * - batch, known: the batch size, and whether the trainer says it because the feeds may not
+     *   (a stage of a model in sections)
+     * - held:   input name -> the number of a result that stayed here
+     * - keep:   per result, the number under which it stays here, or null; undefined for none
+     * - leaves: per result, whether it is sent; undefined for all
      */
-    async run(name, store, feeds, batch) {
+    async run(name, store, feeds, { batch, known = false, held = {}, keep, leaves }) {
         const step = this.#step(name);
-        const results = await step.run({ feeds, "variables": this.#store(store) });
+        const all = { ...feeds };
+        for (const [input, number] of Object.entries(held)) {
+            if (!this.#held.has(number)) {
+                throw new RangeError(`There is no result ${String(number)} on this replica.`);
+            }
+            all[input] = this.#held.get(number);
+        }
+        const here = { "onDevice": this.#device.hostMemory === false, "run": async (_, options) => step.run(options) };
+        const options = { "feeds": all, "variables": this.#store(store), "batch": known ? batch : undefined };
+        const made = await runStage(here, name, { ...options, "stays": keep?.map((number) => number !== null) ?? [], "leaves": leaves ?? [] });
+        const results = [];
+        made.forEach(({ host, kept }, index) => {
+            const stays = typeof keep?.[index] === "number";
+            const sent = leaves === undefined || leaves[index] === true;
+            if (stays) {
+                this.#held.get(keep[index])?.dispose();
+                this.#held.set(keep[index], kept);
+            }
+            if (sent) {
+                // What is sent is freed then: one that stays too is sent as a copy.
+                results.push(stays && host === kept ? new Tensor(host[VALUES].slice(), [...host.shape], { "dtype": host.dtype }) : host);
+            }
+            if (!stays && kept !== host) {
+                kept.dispose();
+            } else if (!stays && !sent) {
+                host.dispose();
+            }
+        });
         let plan = null;
         if (batch !== this.#planned.get(name)) {
             this.#planned.set(name, batch);
             plan = step.plan(batch);
         }
         return { results, plan };
+    }
+
+    // Frees results that stayed here, by their numbers.
+    forget(numbers) {
+        for (const number of numbers) {
+            this.#held.get(number)?.dispose();
+            this.#held.delete(number);
+        }
     }
 
     // Sets the variables `names` of a store to the values of `tensors` (their master dtype).
@@ -140,6 +187,7 @@ export class PeerReplica {
 
     // Frees the compiled steps and every store.
     dispose() {
+        this.forget([...this.#held.keys()]);
         Object.values(this.#steps).forEach((step) => step.dispose());
         [...this.#stores.keys()].reverse().forEach((store) => this.#stores.get(store).dispose());
         this.#stores.clear();

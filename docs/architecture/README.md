@@ -172,13 +172,23 @@ src/
                            resource), channel.js (Channel), create-channel.js (createChannel), messages.js
                            (the wire format), connection.js (the handshake, requests and their answers)
     model/                 index.js (create, load), model.js (Model), fit.js (fit()'s epochs), queue.js (the
-                           order of calls), runner.js (steps, counters), replicas.js (making a model's
+                           order of calls), runner.js (passes, counters), steps.js (starting a step or a
+                           prediction), sharing.js (how the resources share the work), replicas.js (making a model's
                            replicas, dropping removed ones), replica.js (a resource's steps and variables),
-                           single.js (one resource), parallel.js (several resources), pass.js (a pass over a
-                           dataset), batches.js (a pass's batches), places.js (where the tensors a step takes
-                           are), compile.js, feeds.js, checks.js, save.js (export's files), load.js, quantize.js
+                           single.js (one resource), parallel.js (several resources), together.js (steps that
+                           run at the same time), batch-shares.js (splitting a batch, averaging), pass.js (a pass over a
+                           dataset), batches.js (a pass's batches), pause.js (giving the thread back), values.js
+                           (variables on their way between replicas), places.js (where the tensors a step
+                           takes are), compile.js, feeds.js, checks.js, save.js (export's files), load.js, quantize.js
         remote/            remote peers: remote-replica.js (a replica whose steps run on another instance),
-                           peer.js (offerResources: answering that instance), peer-replica.js (its replica here)
+                           peer.js (offerResources: answering that instance), peer-replica.js (its replica here),
+                           remote-store.js (its variables, and values its stages keep there)
+        distribution/      the option `distribution`: options.js, measure.js (a resource's speed and connection);
+                           replicas: balanced.js, shares.js (dividing a batch), speed-shares.js (by measured
+                           speed), router.js and jobs.js (evaluation and predictions to who is free);
+            sections/      place.js (a section for every node), stages.js, cut.js (a graph per section), costs.js,
+                           partition.js (where to cut), plan.js (deciding and compiling), stage.js and
+                           sections.js (running them), store.js (the variables of all sections)
         build/             the model's graph: index.js (buildModel), layers.js, forward.js (the passes through
                            the layers), losses-metrics.js, finish.js (objective, gradients, optimizer update),
                            split.js (the training step of several resources), saved.js (saveParts,

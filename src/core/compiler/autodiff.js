@@ -7,6 +7,18 @@ import { getDType } from "../dtype/index.js";
 import { normalizeAxis } from "../graph/shape.js";
 import { getOp } from "../../ops/registry.js";
 
+// A node of a backward pass -> the node whose gradient it helps to calculate.
+const origins = new WeakMap();
+
+/**
+ * The node that a node of a backward pass was emitted for, or undefined for every other node: where
+ * it belongs when a model is cut into sections (model/distribution/sections/). Kept beside the
+ * graph, so that it is no part of what is saved or hashed.
+ */
+export function originOf(node) {
+    return origins.get(node);
+}
+
 const isFloat = (tensor) => getDType(tensor.dtype).kind === "float";
 
 // The dtype a tensor's gradient is kept in. A gradient is not a value of the tensor, so for a
@@ -126,22 +138,22 @@ function backward(graph, ops, nodes, relevant, arrived) {
         }
         addGradient(ops, arrived, value, parts.length === 1 ? parts[0] : ops.concat(parts, axis));
     };
-    for (let i = nodes.length - 1; i >= 0; i--) {
-        const node = nodes[i];
+    // Adds the gradients of one node's inputs.
+    const visit = (node) => {
         node.outputs.forEach(join);
         const outputGradients = node.outputs.map((output) => arrived.get(output) ?? null);
         if (outputGradients.every((gradient) => gradient === null)) {
-            continue;
+            return;
         }
         if (!node.inputs.some((input) => relevant.has(input))) {
-            continue;   // a leaf (input, constant or read), or nothing here depends on a source
+            return;   // a leaf (input, constant or read), or nothing here depends on a source
         }
         const [value] = node.inputs;
         if (node.op === "slice" && joinable.has(value)) {
             const gradient = outputGradients[0];
             const kept = gradient.dtype === gradientDType(value) ? gradient : ops.cast(gradient, gradientDType(value));
             waiting.set(value, [...(waiting.get(value) ?? []), { "start": node.attrs.start, "gradient": kept }]);
-            continue;
+            return;
         }
         const inputGradients = inputGradientsOf(graph, ops, node, outputGradients, relevant);
         node.inputs.forEach((input, index) => {
@@ -151,6 +163,13 @@ function backward(graph, ops, nodes, relevant, arrived) {
                 addGradient(ops, arrived, input, gradient);
             }
         });
+    };
+    for (let i = nodes.length - 1; i >= 0; i--) {
+        const node = nodes[i];
+        const start = graph.nodes.length;
+        visit(node);
+        // Nodes emitted for a node of its decomposition (inputGradientsOf()) are the node's too.
+        graph.nodes.slice(start).forEach((emitted) => origins.set(emitted, node));
     }
     [...waiting.keys()].forEach(join);
 }

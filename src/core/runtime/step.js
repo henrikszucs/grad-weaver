@@ -5,7 +5,7 @@
 import { sameDType } from "../dtype/index.js";
 import { BATCH, isBatch } from "../graph/batch.js";
 import { SymbolicTensor } from "../graph/graph.js";
-import { formatShape } from "../graph/shape.js";
+import { formatShape, resolveShape } from "../graph/shape.js";
 import { PLACE, Tensor, VALUES } from "../tensor/index.js";
 
 // Throws unless every fetch of a step is a value of its graph.
@@ -96,10 +96,12 @@ const ANYWHERE = Symbol("gradweaver.step.anywhere");
  * The value of an "input" node from the tensor fed to it: { data, shape, dtype, place }, `data`
  * its values on the host, or `place` where it is on `device` ({ resource, device, buffer }, see
  * core/tensor/), the device of the run, which a tensor on a resource must be on (or ANYWHERE).
- * Throws if the tensor does not fit the input.
+ * Throws if the tensor does not fit the input. With `batch`, the size of the batch dimension, which
+ * the caller knows, an input may have a multiple of it too.
  */
-export function feedValue(node, tensor, device = null) {
-    const { name, shape, dtype } = node.attrs;
+export function feedValue(node, tensor, device = null, batch = undefined) {
+    const { name, dtype } = node.attrs;
+    const shape = batch === undefined ? node.attrs.shape : resolveShape(node.attrs.shape, batch);
     if (!(tensor instanceof Tensor)) {
         throw feedError(TypeError, `Input "${name}" needs a Tensor.`, { name, "what": "tensor" });
     }
@@ -134,15 +136,17 @@ export function feedValue(node, tensor, device = null) {
  * Checks what is fed against the graph's inputs, as a run would, without running: each tensor fed
  * to an input of the graph must fit it (feedValue()), and their batch sizes must agree
  * (batchSize()). Throws the error the run would. For a run elsewhere (another instance's
- * resource), so that data that does not fit fails before the run is sent.
+ * resource), so that data that does not fit fails before the run is sent. `batch`: see feedValue().
  */
-export function checkFeeds(graph, feeds) {
+export function checkFeeds(graph, feeds, batch = undefined) {
     for (const [name, symbolic] of graph.inputs) {
         if (feeds[name] !== undefined) {
-            feedValue(symbolic.node, feeds[name], ANYWHERE);
+            feedValue(symbolic.node, feeds[name], ANYWHERE, batch);
         }
     }
-    batchSize(graph, feeds);
+    if (batch === undefined) {
+        batchSize(graph, feeds);
+    }
 }
 
 // The variable store of a step that reads or assigns variable `name`: throws if none was given.

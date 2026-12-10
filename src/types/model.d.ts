@@ -85,9 +85,79 @@ export namespace model {
          * used as a local one. When a resource other than the primary is lost, the model's calls
          * reject with a `ResourceLostError` until it is removed (`backend.removeResource`);
          * then the model goes on without it, from the weights of the last step that finished.
+         * `distribution` shares the work in other ways.
          */
         resources?: string[];
         compile?: CompileOptions;
+        /** How several resources share the work. Default: equal shares, as `resources` says. */
+        distribution?: DistributionMode | ReplicasOptions | SectionsOptions;
+    }
+
+    /**
+     * - "replicas": every resource holds the whole model, and the library balances the load. A
+     *   training batch is divided by the resources' measured speed, so that a slower one works on
+     *   less of it, and one that would only hold the others up gets nothing. The batches of
+     *   evaluate(), and calls of predict() made without waiting for each other, each go whole to
+     *   a resource that is free. A resource that is lost, other than the primary, is done without.
+     * - "sections": each resource holds a part of the layers, with their weights and optimizer
+     *   state, so that a model may be larger than the memory of any one of them. The library
+     *   divides the layers by what each resource can hold (the `memory` it was added with) and
+     *   how fast it and its connection are. One section computes at a time: sections give room,
+     *   not speed. On the CPU backends the results are, bit for bit, those of one resource.
+     *
+     * How a model is distributed is not saved with it: a checkpoint resumes in any mode.
+     */
+    export type DistributionMode = "replicas" | "sections";
+
+    export interface ReplicasOptions {
+        mode: "replicas";
+        /**
+         * How a training batch is divided. "speed" (the default) measures the resources in the
+         * first steps, tries the best division against the primary alone, and measures again now
+         * and then; what it chooses depends on timing, so a training is then not repeatable to the
+         * last bit. "equal" gives each the same, and numbers, one per resource, their proportions
+         * (0: no training, only evaluation and predictions).
+         * The primary, the first resource, always updates the weights: name the fastest first.
+         */
+        shares?: "speed" | "equal" | number[];
+    }
+
+    export interface SectionsOptions {
+        mode: "sections";
+        /** Layer name -> the id of the resource that holds it. The library places the others. */
+        layers?: Record<string, string>;
+        /**
+         * The batch size the memory is planned for: the largest the model will get. Default: 32.
+         * create() rejects where the sections do not fit on the resources with it.
+         */
+        batch?: number;
+    }
+
+    /** What a resource does for a model on several (`Model.distribution`). */
+    export interface ResourceWork {
+        resource: string;
+        /** Replicas: its part of a training batch now, from 0 to 1. */
+        share?: number;
+        /**
+         * Replicas with the shares "speed": the seconds its part of a step takes, `fixed` however
+         * small it is and `each` more per sample; null before it is measured.
+         */
+        cost?: { fixed: number; each: number } | null;
+        /** Replicas: whether the first steps, which measure, still run. */
+        measuring?: boolean;
+        /** Replicas: how many batches of evaluations and predictions it has computed. */
+        jobs?: number;
+        /** Sections: the names of its layers. */
+        layers?: string[];
+        /** Sections: the bytes it was planned to take, at `SectionsOptions.batch`. */
+        memory?: number;
+    }
+
+    export interface Distribution {
+        /** "single" for a model on one resource. */
+        mode: "single" | DistributionMode;
+        /** The primary first; of a model in sections, in the order of its layers. */
+        resources: ResourceWork[];
     }
 
     /**
@@ -100,6 +170,8 @@ export namespace model {
         /** As for create(); a checkpoint resumes on any number of resources. */
         resources?: string[];
         compile?: CompileOptions;
+        /** As for create(). */
+        distribution?: DistributionMode | ReplicasOptions | SectionsOptions;
     }
 
     export interface Logs {
@@ -311,6 +383,8 @@ export namespace model {
          * lists them.
          */
         diagnostics(resourceId?: string): Diagnostic[];
+        /** How the model's resources share its work now: each one's share, or its layers. */
+        distribution(): Distribution;
         /**
          * Frees weights, optimizer state and executables on every resource, and gives the
          * model's layers back for use in another model. Safe to call more than once, and

@@ -87,6 +87,7 @@ jobs:
             - run: node examples/getting-started/08-smaller-models.mjs
             - run: node examples/getting-started/09-integer-weights.mjs
             - run: node examples/getting-started/10-training-options.mjs
+            - run: node examples/getting-started/11-distribution.mjs
             - run: node examples/getting-started/06-platforms/node/main.mjs
             - run: node examples/getting-started/06-platforms/node/main.cjs
             - run: bun examples/getting-started/06-platforms/node/main.mjs

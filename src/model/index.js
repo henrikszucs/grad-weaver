@@ -6,6 +6,7 @@ import { buildModel } from "./build/index.js";
 import { requireOptions } from "../core/options.js";
 import { withPrecision } from "../precision/uniform.js";
 import { checkCompile, keptCompile, resourcesOf } from "./compile.js";
+import { checkDistribution, isParallel } from "./distribution/options.js";
 import { readModel } from "./load.js";
 import { Model, READY } from "./model.js";
 
@@ -26,16 +27,20 @@ export { Model };
  *                where an op runs that the backend has no kernel for: "error" (the default) or
  *                "resource:<id>" of a "js" resource; and the model's float dtype, for every
  *                weight and layer output in float32 (precision/uniform.js)
+ * - distribution: how several resources share the work: "replicas", a load balancer, or
+ *                "sections", a part of the model on each, or an object with that `mode` and its
+ *                options (distribution/options.js). Default: equal shares of every batch.
  */
 export async function create(options) {
-    requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "optimizer", "resources", "compile"], "The options of model.create()");
+    requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "optimizer", "resources", "compile", "distribution"], "The options of model.create()");
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.create()");
-    const parallel = resources.length > 1;
+    const distribution = checkDistribution(options.distribution, resources);
+    const parallel = isParallel(resources, distribution);
     const built = buildModel(options, { parallel });
     let model;
     try {
-        model = new Model(withPrecision(built, compile.precision, { parallel }), resources, keptCompile(compile));
+        model = new Model(withPrecision(built, compile.precision, { parallel }), resources, keptCompile(compile), distribution);
     } catch (error) {
         // The layers are free again for another attempt.
         built.release();
@@ -48,9 +53,9 @@ export async function create(options) {
  * A model of what model/build made (with `initial` and `training`, as readModel() gives them),
  * once it can run (for gw.precision.apply()).
  */
-export function modelFrom(built, resources, compile) {
-    const parallel = resources.length > 1;
-    return ready(new Model(withPrecision(built, compile.precision, { parallel }), resources, keptCompile(compile)));
+export function modelFrom(built, resources, compile, distribution = null) {
+    const parallel = isParallel(resources, distribution);
+    return ready(new Model(withPrecision(built, compile.precision, { parallel }), resources, keptCompile(compile), distribution));
 }
 
 // The model once it can run; a model whose steps another instance cannot compile is disposed.
@@ -74,15 +79,16 @@ async function ready(model) {
  * - optimizer: replaces the saved one. Needed to train a model whose optimizer could not be
  *              saved: a class of your own, or a learning rate given as a function. Without
  *              one, such a model predicts and evaluates but does not train.
- * - resources, compile: as for create()
+ * - resources, compile, distribution: as for create()
  * A checkpoint (export with { optimizer: true }) resumes where it stopped: its masters,
  * optimizer state and training counters come back too. The file is checked before anything
  * is allocated for it.
  */
 export async function load(source, options = {}) {
-    requireOptions(options, ["losses", "metrics", "lossWeights", "optimizer", "resources", "compile"], "The options of model.load()");
+    requireOptions(options, ["losses", "metrics", "lossWeights", "optimizer", "resources", "compile", "distribution"], "The options of model.load()");
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.load()");
-    const built = await readModel(source, options, { "parallel": resources.length > 1 });
-    return modelFrom(built, resources, compile);
+    const distribution = checkDistribution(options.distribution, resources);
+    const built = await readModel(source, options, { "parallel": isParallel(resources, distribution) });
+    return modelFrom(built, resources, compile, distribution);
 }

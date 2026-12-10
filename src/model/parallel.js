@@ -1,100 +1,45 @@
 // Data parallelism: a model on several resources (see "Multiple resources" in
-// docs/plans/2026-11-27-core-architecture.md). Each batch is split into shares, one per resource,
-// as equal as can be (the samples left over go to the first ones). In a training step every
+// docs/plans/2026-11-27-core-architecture.md). Each batch is split into shares, one per resource:
+// as equal as can be, or as `shares` says (distribution/shares.js). In a training step every
 // resource runs the gradient step (model/build/split.js) on its share, at the same time where it
-// can (a GPU's step runs while the host computes another); the gradients are averaged on the host,
-// weighted by the shares' sizes, in float64; the primary (the first resource) runs the update with
-// them, and gives the others the variables that changed. Only the primary updates weights, so all
-// resources hold the same ones, although their arithmetic differs. Evaluations split their batches
-// the same way; each resource counts its share's metrics in accumulators of its own, which are
-// added up on the primary. The losses of a step are sums over its samples, so the shares' add up.
+// can (together.js); the gradients are averaged on the host, weighted by the shares' sizes, in
+// float64; the primary (the first resource) runs the update with them, and gives the others the
+// variables that changed. Only the primary updates weights, so all resources hold the same ones,
+// although their arithmetic differs. Evaluations split their batches the same way; each resource
+// counts its share's metrics in accumulators of its own, which are added up on the primary. The
+// losses of a step are sums over its samples, so the shares' add up.
 
-import { getDType } from "../core/dtype/index.js";
 import { Tensor, VALUES } from "../core/tensor/index.js";
+import { splitBatch, weightedMean } from "./batch-shares.js";
 import { LEARNING_RATE } from "./build/index.js";
+import { runStage } from "./distribution/sections/stage.js";
+import { FixedShares } from "./distribution/shares.js";
 import { batchFeeds } from "./feeds.js";
-
-// Rows [start, start + size) of a tensor along its first axis, as a new tensor.
-function rows(tensor, start, size) {
-    const values = tensor[VALUES];
-    const row = values.length / tensor.shape[0];
-    return new Tensor(values.slice(start * row, (start + size) * row), [size, ...tensor.shape.slice(1)], { "dtype": tensor.dtype });
-}
-
-// The samples of share `index` when `size` samples are split into `count` shares: as equal as
-// can be, the samples left over to the first shares.
-export function shareSize(size, count, index) {
-    return Math.floor(size / count) + (index < size % count ? 1 : 0);
-}
-
-/**
- * Splits a batch ({ size, x, y }) into `count` shares along the batch dimension (shareSize()):
- * [{ index, size, x, y }]; a share of no samples is left out. The tensors are new, for the caller
- * to free.
- */
-function splitBatch(batch, count) {
-    const shares = [];
-    let start = 0;
-    for (let index = 0; index < count; index++) {
-        const size = shareSize(batch.size, count, index);
-        if (size > 0) {
-            shares.push({ index, size, "x": batch.x.map((tensor) => rows(tensor, start, size)), "y": batch.y.map((tensor) => rows(tensor, start, size)) });
-        }
-        start += size;
-    }
-    return shares;
-}
-
-/**
- * The mean of the shares' values (tensors of one shape and dtype), weighted by their sizes, in
- * float64, rounded to the dtype once. Values that are not floats (a count, say) cannot be
- * averaged: the first share's, the primary's, are taken.
- */
-function weightedMean(tensors, sizes) {
-    const [first] = tensors;
-    if (getDType(first.dtype).kind !== "float") {
-        return new Tensor(first[VALUES].slice(), [...first.shape], { "dtype": first.dtype });
-    }
-    const total = sizes.reduce((sum, size) => sum + size, 0);
-    const sums = new Float64Array(first[VALUES].length);
-    tensors.forEach((tensor, position) => {
-        const values = tensor[VALUES];
-        for (let i = 0; i < sums.length; i++) {
-            sums[i] += sizes[position] * values[i];
-        }
-    });
-    for (let i = 0; i < sums.length; i++) {
-        sums[i] /= total;
-    }
-    return new Tensor(sums, [...first.shape], { "dtype": first.dtype });
-}
-
-// A copy of a variable's values in a replica's store (or one of its stores of a pass): a GPU's
-// read from the device.
-async function copyOf(store, name) {
-    return (await store.hostData(name)).slice();
-}
-
-// Waits for every promise, then throws the first failure, so that nothing runs on after it.
-async function settle(promises) {
-    const outcomes = await Promise.allSettled(promises);
-    const failed = outcomes.find((outcome) => outcome.status === "rejected");
-    if (failed) {
-        throw failed.reason;
-    }
-}
+import { runTogether } from "./together.js";
+import { copiesOf, giveTo, groupsOf } from "./values.js";
 
 export class Parallel {
     #built;
     // The replicas (replica.js), the primary first.
     #replicas;
-    // False until the others hold the primary's values of every variable they read: at the
-    // start, and after loadWeights().
-    #synced = false;
+    // How a batch is divided among the replicas in #live (their indices, the primary first).
+    #shares;
+    #live;
+    // Whether training goes on without a replica that is lost, the primary computing its share.
+    #goesOn;
+    // Replicas that do not hold the primary's values of every variable they read: all but the
+    // primary at the start and after loadWeights(), and one that had no share of the last step.
+    #stale;
+    // Replica -> the promise of its refresh.
+    #refreshing = new Map();
 
-    constructor(built, replicas) {
+    constructor(built, replicas, { shares = new FixedShares(replicas.map(() => 1)), goesOn = false } = {}) {
         this.#built = built;
         this.#replicas = replicas;
+        this.#shares = shares;
+        this.#live = replicas.map((_, index) => index);
+        this.#goesOn = goesOn;
+        this.#stale = new Set(replicas.slice(1));
     }
 
     // The replica whose GPU a pass's batches stay on: none, since they are split on the host.
@@ -102,10 +47,41 @@ export class Parallel {
         return null;
     }
 
+    get goesOn() {
+        return this.#goesOn;
+    }
+
+    // How a batch is divided now, for model.distribution(): per replica its part of 1, and what
+    // was measured (SpeedShares.report()).
+    report() {
+        const { shares, costs, measuring } = this.#shares.report();
+        const at = (index, values) => (this.#live.includes(index) ? values?.[this.#live.indexOf(index)] : undefined);
+        return this.#replicas.map((_, index) => ({ "share": at(index, shares) ?? 0, "cost": at(index, costs) ?? null, measuring }));
+    }
+
+    // The samples of a replica's share of a batch of `size`, as the batches are divided now.
+    shareOf(index, size) {
+        return Math.round(this.report()[index].share * size);
+    }
+
     // The primary's variables changed outside a step (loadWeights()): the others get them before
-    // the next step.
+    // their next step.
     weightsChanged() {
-        this.#synced = false;
+        this.#stale = new Set(this.#replicas.slice(1));
+    }
+
+    // Replicas were dropped (dropRemoved()): `stay` are the indices of those that did not go.
+    dropped(stay) {
+        this.#only(this.#live.filter((index) => stay.includes(index)));
+        this.#live = this.#live.map((index) => stay.indexOf(index));
+    }
+
+    // From now on, batches are divided among the replicas `live`, of those they were until now.
+    #only(live) {
+        if (live.length < this.#live.length) {
+            this.#shares.keep(live.map((index) => this.#live.indexOf(index)));
+            this.#live = live;
+        }
     }
 
     /**
@@ -116,38 +92,57 @@ export class Parallel {
      * and gives the others the variables that changed. Resolves to the step's loss sums.
      */
     async step(name, batch, stores, { step, learningRate }) {
-        if (!this.#synced) {
-            await this.#broadcast(this.#built.replicated);
-            this.#synced = true;
+        const begun = performance.now();
+        if (this.#goesOn) {
+            this.#only(this.#live.filter((index) => index === 0 || this.#replicas[index].device.alive !== false));
         }
-        const shares = splitBatch(batch, this.#replicas.length);
+        const { "sizes": given, alone } = this.#shares.next(batch.size);
+        const sizes = this.#replicas.map((_, index) => (this.#live.includes(index) ? given[this.#live.indexOf(index)] : 0));
+        const shares = splitBatch(batch, sizes);
         const results = new Array(shares.length).fill(null);
-        try {
-            // Steps on a device with memory of its own start first, and compute while the host
-            // runs the others. Each share draws random numbers of its own (Dropout).
-            const order = [...shares.keys()].sort((a, b) => Number(this.#replicaOf(shares[b]).onDevice) - Number(this.#replicaOf(shares[a]).onDevice));
-            const count = this.#replicas.length;
-            await settle(order.map((position) => {
-                const share = shares[position];
-                const feeds = batchFeeds(share, this.#built.inputNames, this.#built.targetNames);
-                const randomStep = learningRate === null ? 0 : step * count + share.index;
-                return this.#replicaOf(share).run(name, { feeds, "variables": stores[share.index] }, randomStep).then((fetched) => {
-                    results[position] = fetched;
-                });
-            }));
-            const losses = this.#lossCount(name, results[0]);
-            const sums = new Array(losses).fill(0);
-            for (const fetched of results) {
-                for (let position = 0; position < losses; position++) {
-                    sums[position] += fetched[position][VALUES][0];
+        const seconds = this.#live.map(() => null);
+        // With the primary alone, its gradients stay where the update takes them.
+        const only = learningRate !== null && shares.length === 1 && shares[0].index === 0;
+        const count = name === "gradients" ? this.#built.split.losses : null;
+        const run = async (share) => {
+            const start = performance.now();
+            const feeds = batchFeeds(share, this.#built.inputNames, this.#built.targetNames);
+            // Each share draws random numbers of its own (Dropout).
+            const randomStep = learningRate === null ? 0 : step * this.#replicas.length + share.index;
+            const on = (index) => {
+                const replica = this.#replicas[index];
+                const variables = stores[index];
+                if (!only) {
+                    return replica.run(name, { feeds, variables }, randomStep).then((tensors) => tensors.map((tensor) => ({ "host": tensor, "kept": tensor })));
                 }
+                const fetches = this.#built.split.gradients.fetches.map((_, position) => position < count);
+                return runStage(replica, name, { feeds, variables, "batch": share.size, "stays": fetches.map((loss) => !loss), "leaves": fetches }, randomStep);
+            };
+            results[shares.indexOf(share)] = await on(share.index).catch((error) => {
+                if (this.#goesOn && share.index !== 0 && this.#replicas[share.index].device.alive === false) {
+                    return on(0);
+                }
+                throw error;
+            });
+            seconds[this.#live.indexOf(share.index)] = (performance.now() - start) / 1000;
+        };
+        try {
+            await this.refresh(shares.map((share) => this.#replicas[share.index]));
+            if (alone) {
+                for (const share of shares) {
+                    await run(share);
+                }
+            } else {
+                await runTogether(shares, (share) => this.#replicas[share.index], run);
             }
+            const sums = new Array(count ?? results[0].length).fill(0).map((_, position) => results.reduce((sum, fetched) => sum + fetched[position].host[VALUES][0], 0));
             if (learningRate !== null) {
-                await this.#update(shares.map((share) => share.size), results, { step, learningRate });
+                await this.#update(shares, results, { step, learningRate });
+                this.#shares.record(batch.size, given, alone ? seconds : seconds.map(() => null), (performance.now() - begun) / 1000);
             }
             return sums;
         } finally {
-            results.forEach((fetched) => fetched?.forEach((tensor) => tensor.dispose()));
+            results.forEach((fetched) => fetched?.forEach(({ host, kept }) => [host, kept].forEach((value) => value?.dispose())));
             shares.forEach((share) => [...share.x, ...share.y].forEach((tensor) => tensor.dispose()));
         }
     }
@@ -155,13 +150,17 @@ export class Parallel {
     /**
      * The current value of every metric from the replicas' accumulators of a pass (`stores`):
      * added up on the primary, which computes the results. Resolves to its results (tensors).
+     * Where training goes on without a lost replica, what that one had counted is not in them.
      */
     async metrics(stores) {
         const [primary] = this.#replicas;
         const merged = primary.variables.withOwn(this.#built.metricVariables);
         try {
-            for (const name of this.#built.metricVariables) {
-                const parts = await Promise.all(stores.map((store) => copyOf(store, name)));
+            const names = this.#built.metricVariables;
+            const counted = this.#goesOn ? stores.filter((_, index) => index === 0 || this.#replicas[index].device.alive !== false) : stores;
+            const copies = await Promise.all(counted.map((store) => copiesOf(store, names)));
+            for (const [index, name] of names.entries()) {
+                const parts = copies.map((values) => values[index]);
                 const sum = new parts[0].constructor(parts[0].length);
                 for (const part of parts) {
                     part.forEach((value, i) => {
@@ -176,42 +175,44 @@ export class Parallel {
         }
     }
 
-    #replicaOf(share) {
-        return this.#replicas[share.index];
-    }
-
-    // How many of a step's fetches are its loss sums.
-    #lossCount(name, fetched) {
-        return name === "gradients" ? this.#built.split.losses : fetched.length;
-    }
-
     // The update on the primary, with the shares' gradients and assigned values averaged, then
-    // the others given the variables that changed.
-    async #update(sizes, results, { step, learningRate }) {
+    // the others that take part given the variables that changed.
+    async #update(shares, results, { step, learningRate }) {
         const { trained, assigned, losses } = this.#built.split;
-        const feeds = {};
-        [...trained, ...assigned].forEach(({ input }, position) => {
-            feeds[input] = weightedMean(results.map((fetched) => fetched[losses + position]), sizes);
-        });
-        feeds[LEARNING_RATE] = new Tensor([learningRate], [], { "dtype": "float64" });
+        const changed = [...trained, ...assigned];
+        const sizes = shares.map((share) => share.size);
+        const alone = shares.length === 1 ? results[0] : null;
+        const means = alone === null ? changed.map((_, position) => weightedMean(results.map((fetched) => fetched[losses + position].host), sizes)) : [];
+        const rate = new Tensor([learningRate], [], { "dtype": "float64" });
+        const feeds = Object.fromEntries(changed.map(({ input }, position) => [input, means[position] ?? alone[losses + position].kept]));
         const [primary] = this.#replicas;
         try {
-            await primary.run("update", { feeds, "variables": primary.variables }, step);
+            await primary.run("update", { "feeds": { ...feeds, [LEARNING_RATE]: rate }, "variables": primary.variables }, step);
         } finally {
-            Object.values(feeds).forEach((tensor) => tensor.dispose());
+            [...means, rate].forEach((tensor) => tensor.dispose());
         }
+        const active = new Set(shares.map((share) => this.#replicas[share.index]));
+        const others = this.#replicas.slice(1);
+        others.filter((replica) => !active.has(replica)).forEach((replica) => this.#stale.add(replica));
         const replicated = new Set(this.#built.replicated);
-        await this.#broadcast([...trained, ...assigned].map(({ variable }) => variable).filter((name) => replicated.has(name)));
+        await this.#broadcast(changed.map(({ variable }) => variable).filter((name) => replicated.has(name)), others.filter((replica) => active.has(replica)));
     }
 
-    // Gives every replica but the primary the primary's values of the variables `names`.
-    async #broadcast(names) {
-        const [primary, ...others] = this.#replicas;
-        for (const name of names) {
-            const values = await copyOf(primary.variables, name);
-            for (const replica of others) {
-                replica.variables.set(name, values.slice());
+    /** Gives those of `replicas` that do not hold the primary's current weights all of them. */
+    async refresh(replicas) {
+        await Promise.all(replicas.filter((replica) => this.#stale.has(replica)).map((replica) => {
+            if (!this.#refreshing.has(replica)) {
+                this.#refreshing.set(replica, this.#broadcast(this.#built.replicated, [replica]).then(() => this.#stale.delete(replica)).finally(() => this.#refreshing.delete(replica)));
             }
+            return this.#refreshing.get(replica);
+        }));
+    }
+
+    // Gives `replicas` the primary's values of the variables `names`.
+    async #broadcast(names, replicas) {
+        for (const group of replicas.length === 0 ? [] : groupsOf(this.#built.graph, names)) {
+            const values = await copiesOf(this.#replicas[0].variables, group);
+            replicas.forEach((replica) => giveTo(replica.variables, group, values));
         }
     }
 }

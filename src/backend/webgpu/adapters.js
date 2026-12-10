@@ -1,6 +1,7 @@
 // Finding WebGPU: browsers and Deno have it built in (navigator.gpu); Node uses the "webgpu"
 // package (Dawn) if it is installed, loaded in a way that bundlers leave alone. Also the GPUs it
-// offers (listAdapters()), and an adapter for a resource's `device` option (adapterFor()).
+// offers (listAdapters()), and an adapter for a resource's `device` option (adapterFor()), or one
+// through OpenGL (openGlAdapter()).
 
 import { chooseDevice, noDeviceNamed } from "../devices.js";
 
@@ -64,6 +65,25 @@ export async function listAdapters() {
         }
     }
     return found.map(({ name, vendor, powerPreference }, index) => ({ index, name, vendor, powerPreference }));
+}
+
+/**
+ * The adapter of a resource on Dawn's OpenGL backend (option `api` "opengl", in Node), by its name or
+ * the default one: { adapter, name }. OpenGL has only WebGPU's compatibility mode. It reaches a GPU
+ * without a Vulkan driver, as an NVIDIA card in WSL, where Mesa's d3d12 driver runs OpenGL on it.
+ */
+export async function openGlAdapter(device) {
+    if (device !== undefined && typeof device !== "string") {
+        throw new TypeError("With the \"api\" \"opengl\", \"device\" is the name of a GPU.");
+    }
+    // Asked for by its options, the entry point stays in `pending`: Dawn ends the process once it
+    // is collected while a device of its is in use.
+    const gpu = inNode() ? await findGPU(["backend=opengl", ...(device === undefined ? [] : [`adapter=${device}`])]) : null;
+    const adapter = await gpu?.requestAdapter({ "featureLevel": "compatibility" }).catch(() => null);
+    if (!adapter) {
+        throw new Error("WebGPU finds no GPU through OpenGL here. It needs Node with the \"webgpu\" package, and a libEGL.so that can be loaded (on Debian and Ubuntu: libegl-dev). In WSL, set the environment variable GALLIUM_DRIVER=d3d12 for the GPU of Windows.");
+    }
+    return { adapter, "name": nameOf(adapter.info) };
 }
 
 /**

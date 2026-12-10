@@ -1,0 +1,61 @@
+// Starts a model's steps for its runner (runner.js): a step of a pass on a batch, and a prediction
+// on tensors. Both name data that does not fit by the model's inputs and targets.
+
+import { checkFeeds } from "../core/runtime/step.js";
+import { batchFeeds, describeFeedError } from "./feeds.js";
+import { placeTensors } from "./places.js";
+
+/**
+ * Starts the step `name` on a batch, and takes the batch: { losses, size, failed } for runPass(),
+ * the batch freed once the step has run. `counters` are the runner's: a training step is counted
+ * when it starts, so that the next one, which may start before its losses are read, has the next
+ * learning rate and random numbers; a step that fails gives its count back.
+ */
+export function startStep(name, batch, { built, sharing, stores, counters, training }) {
+    let running;
+    try {
+        // Data that does not fit fails here, as the step starts, not later when it runs: on a
+        // device, a pass starts the next step without waiting for this one, and must not.
+        checkFeeds(built.graph, batchFeeds(batch, built.inputNames, built.targetNames));
+        const learningRate = training ? built.optimizer.learningRateAt(counters.step) : null;
+        running = sharing.step(name, batch, stores, { "step": counters.step, learningRate });
+    } catch (error) {
+        batch.dispose();
+        throw describeFeedError(error);
+    }
+    if (training) {
+        counters.step++;
+        counters.lastBatch = batch.size;
+    }
+    const started = { "size": batch.size, "failed": false };
+    started.losses = running.catch((error) => {
+        started.failed = true;
+        if (training) {
+            counters.step--;
+        }
+        throw describeFeedError(error);
+    }).finally(() => batch.dispose());
+    // Handled here as well, so that a step failing while the next one starts is no unhandled
+    // rejection: the pass throws its error where it reads its losses.
+    started.losses.catch(() => {});
+    return started;
+}
+
+/**
+ * Runs the prediction step `name` on one tensor per model input: on a replica, or with null
+ * through the sections (`sharing`). Resolves to one tensor per output.
+ */
+export async function predictOn(replica, name, inputs, { built, sharing, counters }) {
+    const placed = await placeTensors(inputs, replica ?? { "device": {} });
+    const feeds = Object.fromEntries(built.inputNames.map((input, index) => [input, placed.tensors[index]]));
+    try {
+        if (replica === null) {
+            return await sharing.predict(name, placed.tensors, counters.step);
+        }
+        return await replica.run(name, { feeds, "variables": replica.variables, "keep": placed.keep }, counters.step);
+    } catch (error) {
+        throw describeFeedError(error);
+    } finally {
+        placed.dispose();
+    }
+}

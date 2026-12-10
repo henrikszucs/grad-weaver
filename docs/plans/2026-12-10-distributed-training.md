@@ -1,0 +1,359 @@
+# Plan: Distributed training, as replicas and as sections
+
+**Status:** in progress. The owner confirmed the design and its [decisions](#decisions) on 2026-12-10. Implemented (2026-12-10): step 1; the core of 3 to 6, 11 and 12, with what each leaves open named in [Steps](#steps). Both modes work on the CPU backends, on WebGPU and over a channel within one machine. Next: step 2, two real machines.
+**Date:** 2026-12-10
+**Related:** [core architecture](2026-11-27-core-architecture.md#multiple-resources) (milestone 8, whose "Next" this plan takes up), [GPU backends, Phase 4](2026-11-27-desktop-gpu-acceleration.md#phase-4-remote-resource-with-distributed-training) (channels), [the dataset cache](done/2026-12-03-cache-memory.md)
+
+## Goal
+
+Two ways to use several machines, chosen with one option, and a cache that keeps training data on the machines that compute with it:
+
+1. **Replicas:** every machine holds the whole model. The library is a load balancer: it gives each machine as much of the training data as it can finish in time, and each prediction to a machine that is free. A machine that would only slow the others down gets nothing.
+2. **Sections:** each machine holds a part of the model, so a model may be larger than any one machine's memory. The library decides where to cut, from what each machine can compute and hold and from how fast the connections are.
+
+```js
+const model = await gw.model.create({
+    "inputs": [input], "outputs": [output], "losses": [loss], "optimizer": optimizer,
+    "resources": ["laptop", "desktop", "server"],
+    "distribution": "replicas"      // or "sections", or "auto"
+});
+```
+
+**Names.** In the literature, replicas are *data parallelism* and sections are *model parallelism* (run as a *pipeline*). This plan says replicas and sections, because "model parallelism" is easily taken for either.
+
+### What it is for
+
+The owner's three use cases (2026-12-10), which the steps are ordered by:
+
+| | Use case | Mode | What decides it |
+|---|---|---|---|
+| A | **A small model, trained faster.** The dataset is split among the machines, a slower one works on less of it, and the master gets the updated weights | Replicas | The network. Exchanging gradients at every step costs more than it gains on fast GPUs ([below](#what-a-step-sends-today)), so the machines must train for a while on their own ([rounds](#rounds-training-without-an-exchange-at-every-step)) |
+| B | **A large language model over several small cards**, such as a 31B model on five 8 GB cards: to run it, and to train what no single card can hold | Sections | Memory per weight ([what fits](#large-language-models-what-fits)) |
+| C | **Evaluation and prediction as a load balancer:** whichever hardware is free gets the next job | Replicas | Nothing new: the jobs do not depend on each other |
+
+## Where things stand
+
+Data parallelism exists (`src/model/parallel.js`), on local and `"remote"` resources: equal shares of every batch, gradients averaged on the host, the update on the primary (the first resource), the new weights sent to the others.
+
+### What a step sends today
+
+Measured on 2026-12-10 over a loopback channel: batch 128, Adam, the benchmarks' layers on made-up samples. KB per training step, both directions added. The last two columns are calculated for a 1 Gbit/s network at 117 MB/s, without latency.
+
+| Model | Remote alone | Local and remote | Time on the network, alone | Time on the network, both |
+|---|---:|---:|---:|---:|
+| `mnist` | 397 | 995 | 3 ms | 9 ms |
+| `mnist-cnn` | 397 | 1,921 | 3 ms | 17 ms |
+| `cifar10` | 1,541 | 14,110 | 13 ms | 123 ms |
+| `cifar10-cnn` | 1,541 | 1,730 | 13 ms | 15 ms |
+
+On the RTX 3090, a whole step of these models takes 0.6 to 1.7 ms ([baselines](../../tests/bench/README.md#on-the-gpu-2026-11-30)). Sharing them between two such GPUs over this network would add 9 to 123 ms to each step, about 10 to 100 times the step itself. On CPUs, where `mnist-cnn` takes 240 ms, it pays. So **the balancer must be able to answer "use one machine"**, and a remote machine on its own sends only samples, which a cache there removes.
+
+### What was wrong or missing
+
+Points 1 to 3 are fixed (step 1).
+
+1. **A local CPU and another machine do not compute at the same time.** `Parallel.step()` starts the remote shares first, but their messages are encoded and sent in later microtasks, and the local `"js"` or `"wasm"` step blocks the thread before those run. `mnist-cnn` on `"wasm"`, one thread each, the peer in a worker thread:
+
+    | Resources | ms per step |
+    |---|---:|
+    | local alone | 243 |
+    | remote alone | 239 |
+    | local and remote, before | 242 |
+    | local and remote, since step 1 | 128 |
+
+    The same held for a local GPU with a local CPU, since a GPU's step waits for its turn in a microtask. On Mesa's software GPU (llvmpipe), where the GPU alone takes 196 to 208 ms: 269 ms together before, 170 since.
+
+2. **Batches are not loaded ahead on several resources.** `Parallel.batchesOn` is null, which also turns off `batches.ahead()`.
+3. **One message per variable.** Weights are broadcast one variable after the other. With a remote primary each is read with a round trip of its own: `cifar10-cnn` takes 12 answers per step.
+4. **Shares are equal**, so the slowest machine sets the pace. `mnist-cnn` on an RTX 3090 (in WSL, through OpenGL) takes 10 ms per step, on one CPU thread 273 ms, and on both together 161 ms: adding the CPU makes the GPU 16 times slower.
+5. **`predict()` uses the primary only**, and calls wait for each other.
+6. **Samples never stay on another machine**: every epoch sends every batch again.
+7. **No limits**: an offering instance allocates whatever it is asked for, and the library does not know how much memory a resource has.
+8. **A lost machine stops `fit()`**, also where the others could go on.
+
+## The API
+
+`resources` stays as it is. Without `distribution`, a model on several resources works as it does today: equal shares, repeatable from its seed. Everything new is opt-in.
+
+### Choosing the mode
+
+```ts
+// model.ModelOptions and model.LoadOptions
+distribution?: "replicas" | "sections" | "auto" | DistributionOptions;
+
+interface DistributionOptions {
+    mode: "replicas" | "sections" | "auto";
+    /** Replicas: "speed" (the default) measures; numbers fix the proportions, one per resource. */
+    shares?: "speed" | "equal" | number[];
+    /** Replicas: go on without a lost resource ("continue", the default), or reject ("error"). */
+    onLost?: "continue" | "error";
+    /** Replicas: the dtype gradients travel in. Default: their own. */
+    gradientDType?: DTypeLike;
+    /** Replicas: steps each machine trains alone before the weights are averaged; "auto" measures. Default: 1. */
+    syncEvery?: number | "auto";
+    /** Sections: the resource of some layers, by layer name; the library places the others. */
+    layers?: Record<string, string>;
+    /** Sections: the parts a batch is cut into, to keep all sections busy. Default: "auto". */
+    microbatches?: number | "auto";
+}
+```
+
+`"auto"` estimates one machine, replicas and sections, and takes the fastest that fits in memory. An option of the other mode is a `TypeError`, as unknown options are. The distribution is not saved in a model file: a checkpoint resumes on any resources, in any mode.
+
+### Memory and cache: the settings that exist, extended
+
+| Setting | Today | Added |
+|---|---|---|
+| `addResource({ memory })` | does not exist | A `MemorySize`: the most the library may allocate on this resource, counted as `gw.memory().bytes[id]` counts it. Beyond it: `OutOfMemoryError`. WebGPU and WebGL do not say how much memory a GPU has, so sections need it from the user. Default: no limit |
+| `Dataset` `cacheMemory` | `size`, or `{ host, gpu }` | `{ host, gpu, remote }`. `remote`: host memory on **each other machine**. `gpu` stays "per GPU resource", another machine's included. A single size covers each place, as today |
+| `offerResources(channel, { resources })` | no limits | `memory` (per resource) and `cacheMemory` (`{ host, gpu }`): the most the other side may use. The smaller of the two sides' limits counts. `loaders`: see [Data](#data-sharing-and-cache) |
+| `gw.memory()` | this instance | `bytes[<remote id>]`: what this instance's models and datasets hold there, as of the last answer |
+| `ResourceInfo` | features, dtypes, threads | `memory`, and for a remote resource `link: { bytesPerSecond, latency }` once measured |
+| remote `options` | `{ channel, resource }` | `timeout` in seconds: a request that takes longer loses the resource. Default: none |
+
+There is no heartbeat: an instance that computes on `"js"` or `"wasm"` blocks its thread and could not answer one, so a busy machine would look dead.
+
+### Seeing what was decided
+
+`model.distribution()` returns, as data:
+
+- the mode, and why: the estimated step time of each alternative;
+- per resource: its share or its layers, its measured compute and transfer time, and its planned memory.
+
+A resource that gets no work has a diagnostic, `resource-idle` (an info), which says what it would have cost. `plan(resource)` and `diagnostics(resource)` work as before.
+
+## Replicas: the load balancer
+
+### Training
+
+For resource *r* and a share of *n* samples, a step takes about
+
+```
+t_r(n) = fixed_r + n * perSample_r
+fixed_r     = latency + (gradient bytes + weight bytes) / bandwidth + the step's fixed compute time
+perSample_r = compute time per sample + (bytes of a sample not cached there) / bandwidth
+```
+
+The best shares let every resource finish at the same time *T*: the smallest *T* for which the sum of `(T - fixed_r) / perSample_r`, over the resources with `fixed_r < T`, reaches the batch size. A resource whose fixed cost alone exceeds *T* gets nothing, and then needs no weights either. All traffic passes through the machine that trains, so transfers to several machines add up on its connection.
+
+- **Measuring:** each answer carries the seconds the other machine computed; the rest of the round trip is transfer. The first run of each batch size prepares plans and is not counted. Training starts with equal shares, and the first decision comes after about 8 steps.
+- **Changing shares rarely:** an executable keeps the plans of 4 batch sizes (`PLAN_LIMIT`), and a new size costs a preparation. So shares are rounded to 1/16 of the batch, and change only for an estimated gain of 10%, at most every 32 steps.
+- **One machine:** every candidate for the primary is compared too, each alone and with others. If another machine alone is fastest, the primary moves there, with the weights and the optimizer's state. It runs the gradient step and the update step with the gradients kept on its device, so only samples travel. The training machine takes a copy of the weights and state after every epoch.
+- **Losing a machine:** the batch is still here and the primary holds the weights, so the lost share is computed by the others and `fit()` goes on. If the primary was moved and is lost, training goes back to the last copy. A primary that was lost without a copy stays final, as today.
+
+**Repeatability.** Shares that follow measured times differ from run to run, and so does the order of additions; BatchNormalization and Dropout work per share. `model.distribution()` gives the shares used, and passing them as `shares: [...]` makes a run repeatable. This is why `"speed"` is not the default of a model without `distribution`.
+
+### Prediction and evaluation
+
+- **`predict()`**: waiting predictions are in one queue, and **a machine that is free takes the next one**; if several are free, the fastest. A free machine is passed over only where a busy one is expected to finish the job sooner (a slow CPU beside a GPU that is done in a millisecond). For this, the call queue lets predictions run side by side, while `fit()`, `loadWeights()` and `dispose()` still run alone. The other replicas already hold every weight a prediction reads, so this adds compiled steps but no weights. A prediction whose machine is lost runs again on another. Inputs on a GPU here stay there, since outputs are promised to be where the inputs are.
+- **`evaluate()`** needs no exchange between batches, so it works the same way: each replica takes the next whole batch when it is free. This balances itself, without estimates. The metrics' accumulators are added up as today.
+- Results may differ between machines within float32 precision, so the same input can give slightly different outputs from call to call.
+
+### Rounds: training without an exchange at every step
+
+This is what makes use case A work for small models (`syncEvery`). Instead of sharing each batch, the machines share the dataset:
+
+1. The master gives every machine the weights, and a number of whole batches in proportion to its speed.
+2. Each machine trains on its batches alone, with an optimizer state of its own.
+3. The master averages the weights, weighted by the samples each machine trained on, and the next round starts.
+
+A round of *k* steps costs one exchange of the weights instead of *k* exchanges of gradients and weights. An estimate for `mnist` on two RTX 3090s at 1 Gbit/s: 64 steps each take 38 ms and the exchange about 7 ms, so 128 steps take 45 ms instead of the 76 ms of one GPU, 1.7 times as fast. Sharing every batch would be about 15 times *slower* than one GPU.
+
+- **`"auto"`** makes a round as long as it must be for the exchange to take at most 15% of it, and at most a tenth of an epoch.
+- **It is not the same training:** the averaged model is not the one that a single machine would have reached. So it is off by default, and its step measures the accuracy on every benchmark after the same number of epochs. If that is within the spread of different seeds, `"auto"` becomes the default of `"replicas"`.
+- BatchNormalization's averages are averaged like weights. A lost machine costs its part of the round, which the others train on next.
+
+### Smaller gradients
+
+**`gradientDType`** (`"float16"`, `"bfloat16"`, `"fp8_e4m3"`), for training with an exchange at every step: gradients are rounded to the dtype before they travel, and each machine adds its rounding error to its next gradient. Half or a quarter of the gradient bytes; weights still travel as they are. It changes the results, so it is off by default.
+
+## Sections: cutting the model
+
+### Cutting the graph
+
+A model is one graph of ops, so the cut is made on the graph, and it works for loaded models, which have no layer objects.
+
+- **Which section an op belongs to:** a forward op, its layer's. A backward op, that of the forward op it differentiates. Backward ops have no scope today, so `gradients()` must record this, beside the graph, so that saved files and graph hashes do not change. Every other op (losses, metrics, clipping, the optimizer) goes where its inputs are, or where most of their bytes are.
+- **Stages:** each section has a forward, a backward and an update step. A value that crosses from one step to another becomes a graph input there, as the gradients of `build/split.js` do today. Values the backward step needs from its own forward step stay on the device.
+- **What follows from this without special cases:** a weight shared by two sections is read in one and sent to the other, at a cost the partitioner sees. `clipNorm` sums each section's part and sends the scale back. Scalars of the optimizer are calculated once and sent, since `Math.exp` may differ between JavaScript engines.
+- **Where a cut is allowed:** between layers, where each crossing value has the plain batch dimension or none. Inputs cannot be fed a multiple of the batch dimension today (`feedValue()`); values kept between a section's own steps need that, so internal inputs get it.
+
+**The test that holds it together:** with one microbatch, the sectioned step does the same ops as the step on one resource, so on `"js"` and `"wasm"` it must give the same results **bit for bit**.
+
+### Deciding where to cut
+
+The partitioner is a function of plain data, so that it can be tested without machines:
+
+| Input | From |
+|---|---|
+| Work per layer | Multiply-adds and bytes per op, from its shapes; a composite op through its decomposition; an unknown op by its elements |
+| Speed per resource | A short calibration when first needed (a product, a convolution, an element-wise loop), then corrected by measured step times |
+| Memory per layer | Weights, masters, optimizer state, gradients, and the values kept for the backward pass |
+| Memory per resource | `memory` |
+| Bytes at each possible cut | Shapes and dtypes of the crossing values, and their gradients |
+| Connections | Measured with two messages, a small and a large one; through the training machine, the sum of both ways |
+
+With *M* microbatches a step takes about `(sum of all stages and transfers) + (M - 1) * (the slowest stage or transfer)`. The partitioner goes through the layers in order and finds the cuts, the machine for each part and *M* that minimise this within every memory limit, by dynamic programming over (layers placed, machines used, last machine). That is exact for up to 8 machines and 48 possible cuts; with more layers, the cheapest neighbours are joined first. It may leave machines out.
+
+Then the sections are compiled and their real `peakMemory` is compared with the limits; if one does not fit, the estimate is corrected and the search runs again. If no division fits, `model.create()` rejects and says how much memory is missing where. After measured steps, layers move between machines only between epochs, and only for an estimated gain of 20%, because their weights must travel.
+
+### Running
+
+Without microbatches only one section works at a time: that gives room for a larger model, but no speed. With them, section 1 starts on the second part while section 2 works on the first. Gradients are added up on each device over the microbatches, weighted by their sizes, and the update runs once, so the weights are never out of date. As with replicas, results then differ from one resource's by the order of additions, and BatchNormalization and Dropout work per microbatch.
+
+`predict()` and `evaluate()` use the forward steps. `export()` and `loadWeights()` read and write each variable where it is. Starting values are made and sent one variable at a time, so the training machine never holds the whole model.
+
+**Losing a section** loses its weights, so `fit()` rejects with `ResourceLostError` and training resumes from a checkpoint on the machines that are left. `onLost` is therefore an option of replicas only.
+
+### Large language models: what fits
+
+Five cards of 8 GB hold 40 GB. For a model of 31 billion weights, without what its activations and buffers need:
+
+| | Bytes per weight | 31B takes | On 40 GB |
+|---|---:|---:|---|
+| Run, int4 | 0.5 | 15.5 GB | fits, about 3.1 GB per card |
+| Run, int8 | 1 | 31 GB | fits, with 1.8 GB per card for everything else |
+| Run, float16 | 2 | 62 GB | does not fit |
+| Run **as this library holds int4 on a GPU today** | 4 | 124 GB | does not fit |
+| Train small adapters (LoRA) on frozen int4 weights | 0.5, and the adapters | about 16 GB | fits, with short sequences and small batches |
+| Train every weight with Adam in float32 (weight, gradient, two averages) | 16 | 496 GB | does not fit |
+
+So on these cards a 31B model can be **run** and **adapted**, but not trained in full. In full, five such cards train a model of up to about 2 billion weights, where one card alone trains up to about 0.4 billion.
+
+The network is not the problem here: between two sections only the activations of the new token travel, some 10 to 20 KB. For a single conversation the cards work one after the other, so it runs at the speed of one card that had enough memory; several conversations at once keep more cards busy.
+
+What this needs besides cutting the model, none of which exists today:
+
+1. **Packed weights on the GPU.** WebGPU and WebGL hold an int4 or int8 in 32 bits. Frozen weights must stay packed, eight or four to a word, and the products must unpack them in the shader. This is the precondition of use case B.
+2. **Telling equal cards apart.** `listDevices()` finds one GPU per power preference, and Dawn chooses others by name, so five cards of one model in one computer cannot each be a resource. To be investigated: whether Dawn can be given an index, or a process per card can be shown only its own.
+3. **A key-value cache:** variables that a prediction keeps for the next token. Without it, every token computes the whole text again.
+4. **Reading published models** (safetensors), straight to the section that holds each weight. `load()` collects a file's values in this machine's memory.
+5. **Adapter layers** (LoRA), and rotary position embeddings, which most published models use.
+
+Points 4 and 5, and tokenizers, are about language models and not about distribution, so they get a plan of their own. This plan makes the room for such a model.
+
+## Data: sharing and cache
+
+Today the training machine loads every sample and sends it every time. Two additions, which work together:
+
+**1. Samples stay where they are computed** (`cacheMemory.remote` and `.gpu`).
+
+- Every sample gets a number. The first time a machine needs it, its tensors travel and the machine keeps them while its budget lasts, on its GPU first and then on its host: the same `SampleCache`, running there. Later only numbers travel, and the batch is stacked there.
+- The training machine knows who holds what. Of each batch, a machine gets the samples it holds, up to its share; the rest go where there is room. **The batch itself does not change**, so shuffling stays global.
+- So the data spreads over the machines: each holds about its share, and together they can hold a dataset that fits on none. With two equal machines that each hold half of the data and a batch of 64, about 3 samples per batch are on the wrong machine (the spread of a random split), so about 95% of the samples' traffic goes away. Where a budget has room, those samples are kept too, until nothing travels.
+- Nothing is evicted, as today: an epoch goes through everything once, where dropping the least recently used sample is the worst choice.
+- With sections, `x` is cached where the first layers are, and `y` where the losses are.
+
+**2. Machines load samples themselves** (named loaders), for data on a shared disk or copied to each machine:
+
+```js
+// On the machine that offers its GPU
+gw.backend.offerResources(channel, { "resources": ["gpu0"], "cacheMemory": { "host": "16GB" }, "loaders": { "photos": loadPhoto } });
+
+// On the machine that trains
+const dataset = new gw.data.Dataset(loadPhoto, { "batch": 64, "remoteLoader": "photos", "cacheMemory": { "host": "2GB", "gpu": "4GB", "remote": "16GB" } });
+```
+
+The definition travels as JSON, never code, as ops travel by name. A machine without a loader of that name is sent the samples. The documentation must say that a definition comes from the other side: a loader that takes a file path has to check it.
+
+**Ahead of time:** the next batch is loaded, or sent, while the current step computes.
+
+## The protocol
+
+`PROTOCOL` becomes 2; both sides must be updated together, as today.
+
+- **Values kept on the other side:** a result can stay there under a number, and a step can be fed such a number instead of a tensor. Sections, a moved primary and cached batches all use this.
+- **Order per replica, not per channel:** today a peer answers one message at a time, so a slow loader would hold up training. Samples and values are taken in as they arrive; a step waits for the values it names.
+- **Several variables per message**, read and set.
+- **Times and memory** in every answer.
+- **Parts:** long messages are cut, so that a small one is not stuck behind a large one, and transports with a size limit work.
+- **Direct connections between machines** (last step): until then, what goes from section 1 to section 2 passes through the training machine, which forwards the bytes without decoding them.
+
+## Steps
+
+Each step ends with its tests, declarations and documents. CPU backends first, then WebGPU and WebGL, as usual.
+
+1. **Fix what is there.** *Done (2026-12-10).* Shares on a GPU or another instance have really left before a local CPU step takes the thread (`#runAll()` in `parallel.js`); the next batch loads while a step runs on several resources too; variables travel together, in groups of up to 2^22 values (`src/model/values.js`), so a step sends a remote machine 2 messages (3 to a remote primary), where `cifar10-cnn` took 11 and 12. No change of the protocol was needed. The tests are in `tests/unit/backends/remote-edge-cases.test.js`.
+2. **Two real machines.** Run `examples/getting-started/05-distributed/` over a WebSocket between two computers, which was never done; add `tests/bench/distributed.mjs` and a test channel with a set bandwidth and latency. *Done when* the measured times are in this plan and the cost formula is within 25% of them.
+3. **Protocol 2**, with kept values, times, parts, `timeout`, and `link` in `ResourceInfo`. *Partly done (2026-12-10):* protocol 2 keeps values between stages on the other instance and forgets them when told. Open: times, parts, `timeout`, `link`.
+4. **Memory limits:** `memory` on resources and offers, and remote bytes in `gw.memory()`. *Partly done (2026-12-10):* `addResource({ memory })` on every backend, told to another instance (`src/core/memory-limit.js`). What a CPU section keeps between its stages is planned for, but not counted against the limit. Open: `memory` on offers, remote bytes in `gw.memory()`.
+
+Use cases A and C:
+
+5. **Jobs for whoever is free** (C): `distribution: "replicas"` for `predict()` and `evaluate()`. *Done when* two equal machines do at least 1.8 times the work of one, and a machine half as fast does about half as many jobs. *Implemented (2026-12-10)* (`router.js`, `jobs.js`), tested on simulated machines of a set speed (`tests/helpers/machines.js`).
+6. **Balanced training** (A): shares by speed, the moved primary, going on after a loss, `model.distribution()`. *Done when*, on the test channel, a machine half as fast gets about a third of the batch; one behind a slow connection gets nothing; and no case is more than 5% slower than the best single machine, after the first 50 steps. *Partly done (2026-12-10):* shares by speed, going on after a loss, `model.distribution()`. Open: the primary does not move to the fastest machine, `onLost`, the diagnostic `resource-idle`. See [measurements](#measured-on-a-gpu-and-a-cpu).
+7. **The cache on other machines** (A). *Done when* a dataset that fits sends no samples after the epochs that fill the cache, and one that fits only on two machines together sends less than 10% of what it sends without a cache.
+8. **Rounds** (A): `syncEvery`. *Done when* two equal machines finish an epoch of `mnist` at least 1.5 times as fast as one over a 1 Gbit/s test channel, with the accuracy of every benchmark measured beside one machine's.
+9. **Named loaders.**
+
+Use case B:
+
+10. **Packed weights on WebGPU:** int4 and int8 weights that are not trained take 4 and 8 bits. *Done when* a quantized model's weights take at most 1.1 times their size in its file, with the same results as today. (Useful on one card too.)
+11. **Cutting the graph**, with the layers placed by hand (`layers`), one microbatch. *Done when* every benchmark model gives the same results bit for bit on 1, 2 and 3 CPU sections, checkpoints included. *Implemented (2026-12-10)*, tested on four small models that cut in different ways, not yet on every benchmark model.
+12. **The partitioner.** *Done when* it finds the best division of small cases that a test tries exhaustively, and a model with a `memory` limit below its size on each machine trains on two. *Implemented (2026-12-10)*, on `"js"`, `"wasm"` and `"webgpu"`.
+13. **Equal cards in one computer** as resources of their own, as far as the runtime allows.
+14. **The key-value cache**, held by each section for its layers.
+15. **Microbatches.** *Done when* two equal sections on a fast connection train at least 1.5 times as fast as one machine.
+
+Then:
+
+16. **`"auto"`.** *Done when* it picks the fastest measured mode, or one within 10% of it, for every benchmark model on three test networks.
+17. **Smaller gradients:** `gradientDType`, with its accuracy measured on the benchmarks.
+18. **Direct connections**, if step 15 shows that forwarding is what limits sections.
+
+### Measured on a GPU and a CPU
+
+On 2026-12-10, in WSL: an RTX 3090 through OpenGL (`options: { api: "opengl" }`) and the CPU on one `"wasm"` thread, in one process. One run each, so differences of a few milliseconds mean little.
+
+`mnist-cnn`'s layers without dropout on made-up samples, batch 128, the second timed epoch, in ms per batch:
+
+| Resources | Training | Evaluation |
+|---|---:|---:|
+| GPU alone | 7.7 | 4.0 |
+| CPU alone | 189.3 | 63.2 |
+| Both, equal shares | 142.1 | 40.6 |
+| Both, `"replicas"`, GPU first | 10.5 | 5.8 |
+| Both, `"replicas"`, CPU first | 27.0 | 5.6 |
+
+With the GPU first, the balancer leaves the CPU out, as it should. With the CPU first, the CPU still updates the weights, and training takes 2.6 times as long: what moving the primary would gain.
+
+Seven hidden Dense layers of 2,048 units with Adam, batch 64, take 437 MB on that GPU. On resources of the same GPU limited to 180 MB each, one fails with an `OutOfMemoryError`, and three of four train it in sections, within their limits and to the same loss, at 41 ms a step where the whole model takes 5.4: every value between sections goes through the host. Limited to 140 MB, the model is refused when it is created: two of its large layers need about 150 MB together, and there are six for four resources.
+
+## Where the code goes
+
+- `src/model/distribution/`: measuring (`speed.js`, `links.js`), `shares.js`, `router.js` (predictions), `report.js`; `sections/`: `cut.js`, `costs.js`, `partition.js`, `pipeline.js`, and `store.js` (a variable store over several resources). `shares.js`, `costs.js` and `partition.js` are functions of plain data.
+- The runner keeps its shape: beside `Single` and `Parallel` come `Balanced` and `Sections`, with the same surface.
+- `src/model/remote/` and `src/backend/remote/`: the protocol. `src/data/`: numbered samples, who holds what, the cache on the other side.
+- `src/core/compiler/autodiff.js`: which forward op a backward op comes from.
+
+## Risks
+
+- **Most small models gain nothing from a network** if they exchange gradients at every step, as the table shows. Rounds help, but train differently; where neither pays, the balancer has to say so.
+- **Work per op is a rough measure of time.** Caches, fusion and drivers matter. Hence the correction by measured times, and `layers` to overrule it.
+- **Keeping values for the backward pass** stops some fusion at the border between a section's steps. Step 11 measures what that costs.
+- **More trust:** named loaders and caches widen what another machine can ask for. Limits come first (step 4), and who may connect stays the application's decision.
+- **Size:** step 11 is the largest single change here; it touches the build, autodiff and the runner.
+
+## Not in this plan
+
+- Replicas of sections (several machines per section), and splitting one layer's matrices over machines.
+- Updates with out-of-date weights: faster pipelines, but results that depend on timing.
+- Discovering machines, encryption and access control: the application's.
+- Data that exists on only one machine and may not leave it.
+- Recomputing values in the backward pass to save memory: useful later, as one more choice for the partitioner.
+
+## Decisions
+
+Confirmed by the owner on 2026-12-10:
+
+1. **Opt-in:** without `distribution`, nothing changes, because shares by speed are not repeatable from a seed.
+2. **The names** `"replicas"` and `"sections"`.
+3. **The primary may move** to a faster machine under `distribution: "replicas"`, with a copy of the weights after every epoch. Without it, a slow laptop with a fast desktop always pays for gradients and weights.
+4. **`cacheMemory.remote`** is one budget per other machine, rather than budgets by resource id, in line with the cache plan's first decision. A single size then also allocates on other machines.
+5. **Replicas before sections:** they need less, and sections reuse their measuring, protocol and limits.
+
+From the use cases, the same day:
+
+6. **A free machine takes the next job** in prediction and evaluation, rather than each job being given to a machine in advance.
+7. **Rounds (`syncEvery`) moved up** from the last steps, since small models on fast machines gain nothing without them.
+8. **Packed weights on the GPU joined this plan**, as the precondition of use case B.

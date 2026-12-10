@@ -1,0 +1,75 @@
+// The `distribution` option of gw.model.create() and load() (src/types/model.d.ts), checked.
+
+import { requireOptions } from "../../core/options.js";
+
+const MODES = ["replicas", "sections"];
+// The options of each mode, beside `mode`.
+const OPTIONS = { "replicas": ["shares"], "sections": ["layers", "batch"] };
+
+function checkShares(shares, resources) {
+    if (shares === "speed" || shares === "equal") {
+        return shares;
+    }
+    if (!Array.isArray(shares) || !shares.every((share) => Number.isFinite(share) && share >= 0) || !shares.some((share) => share > 0)) {
+        throw new TypeError("\"distribution.shares\" must be \"speed\", \"equal\" or an array of numbers of 0 or more, not all 0.");
+    }
+    if (shares.length !== resources.length) {
+        throw new RangeError(`"distribution.shares" needs a number per resource: ${resources.length}, not ${shares.length}.`);
+    }
+    return [...shares];
+}
+
+function checkLayers(layers, resources) {
+    if (layers === null || typeof layers !== "object" || Array.isArray(layers)) {
+        throw new TypeError("\"distribution.layers\" must be an object: layer name -> resource id.");
+    }
+    for (const [name, resource] of Object.entries(layers)) {
+        if (!resources.includes(resource)) {
+            throw new RangeError(`"distribution.layers" puts layer "${name}" on "${String(resource)}", which is not one of the model's resources: ${resources.join(", ")}.`);
+        }
+    }
+    return { ...layers };
+}
+
+/**
+ * The option as given, for a model on `resources`: null without one, else { mode, shares } or
+ * { mode, layers, batch }, with the defaults.
+ */
+export function checkDistribution(given, resources) {
+    if (given === undefined || given === null) {
+        return null;
+    }
+    const { mode, ...options } = typeof given === "string" ? { "mode": given } : requireOptions(given, ["mode", ...Object.values(OPTIONS).flat()], "\"distribution\"");
+    if (!MODES.includes(mode)) {
+        throw new TypeError(`"distribution" must be ${MODES.map((each) => `"${each}"`).join(" or ")}, or an object with that "mode".`);
+    }
+    requireOptions(options, OPTIONS[mode], `"distribution" with the mode "${mode}"`);
+    if (mode === "replicas") {
+        return { mode, "shares": checkShares(options.shares ?? "speed", resources) };
+    }
+    const { layers = {}, batch = 32 } = options;
+    if (!Number.isSafeInteger(batch) || batch < 1) {
+        throw new TypeError("\"distribution.batch\" must be a whole number above 0.");
+    }
+    return { mode, "layers": checkLayers(layers, resources), batch };
+}
+
+/** True where a model's training step is split in two (model/build/split.js). */
+export function isParallel(resources, distribution) {
+    return resources.length > 1 && distribution?.mode !== "sections";
+}
+
+/**
+ * A model's checked option for the same model on `resources` (gw.precision.apply()): what it says
+ * about resources that are not among them is left to the library again.
+ */
+export function distributionFor(distribution, resources) {
+    if (Array.isArray(distribution?.shares) && distribution.shares.length !== resources.length) {
+        return { ...distribution, "shares": "speed" };
+    }
+    if (distribution?.mode === "sections") {
+        const layers = Object.entries(distribution.layers).filter(([, resource]) => resources.includes(resource));
+        return { ...distribution, "layers": Object.fromEntries(layers) };
+    }
+    return distribution;
+}

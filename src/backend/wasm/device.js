@@ -6,6 +6,7 @@
 // modules' functions on their own instances (threads.js). What CPU devices share is in
 // backend/cpu/device.js.
 
+import { requireRoom } from "../../core/memory-limit.js";
 import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { OutOfMemoryError } from "../../errors.js";
 import { CpuDevice } from "../cpu/device.js";
@@ -78,6 +79,7 @@ export class WasmDevice extends CpuDevice {
     // A region of the memory (memory.js), not a buffer of its own: see arrayOf().
     allocate(byteLength) {
         const memory = this.#requireMemory();
+        requireRoom(this.resource, byteLength);
         let region;
         try {
             region = memory.allocate(byteLength);

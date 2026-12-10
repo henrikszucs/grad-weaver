@@ -9,7 +9,8 @@
 import { Tensor } from "../../core/tensor/index.js";
 
 // The version of the protocol: raised whenever a message changes. Both sides must speak the same.
-export const PROTOCOL = 1;
+// 2 (2026-12-10): results of a step that stay on the other instance, for a later one.
+export const PROTOCOL = 2;
 
 /** The bytes of a message: `header` (an object with a `type`) and `tensors`. */
 export async function encodeMessage(header, tensors = []) {

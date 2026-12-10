@@ -38,6 +38,8 @@ For a developer or a user who wants to know, per backend, what works and what do
 | Kernels of plugins (`gw.backend.registerKernel()`) | yes | yes, and it runs those of `"js"` | yes | yes | yes | no: they are registered in the other instance |
 | What ends a device, after which its steps fail | its removal; a worker thread that ended by itself | as `"js"` | its removal; the context lost (it is not restored) | as `"webgl"` | its removal; the `GPUDevice` lost | its removal; the channel closed |
 | `gw.memory()` counts | its buffers | its buffers, and the model's variables | its textures (four values' memory a value on float texels) | its textures | its buffers, not the staging buffers of reads | nothing here |
+| A limit of its memory (`addResource({ memory })`) | yes, its variables too | yes | yes | yes | yes | that of the resource it stands for |
+| Models on several resources by `distribution` (`"replicas"`, `"sections"`) | yes | yes | not tested yet | not tested yet | yes | yes |
 | `model.plan()`, `model.diagnostics()` | yes | yes | yes | yes | yes | the other instance's, for the batch size it last ran |
 
 1. `isAvailable("wasm")` compiles a small SIMD module: false without WebAssembly SIMD, or under a Content Security Policy without `'wasm-unsafe-eval'`.

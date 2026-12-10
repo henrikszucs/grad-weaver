@@ -16,7 +16,7 @@ export namespace errors {
         readonly diagnostics: model.Diagnostic[];
     }
 
-    /** A device allocation failed. */
+    /** A device allocation failed, or was over the `memory` its resource was added with. */
     export class OutOfMemoryError extends GradWeaverError {
         constructor(resource: string, bytes: number, options?: ErrorOptions);
         readonly resource: string;

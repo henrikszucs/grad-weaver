@@ -4,7 +4,10 @@
 // sizes used most recently are kept; the memory of the others is given back. The batch size of
 // the first run is the step's own: plans of others are for any batch size, made of kernels that
 // serve any where they can, so that a new size costs no new code (a GPU's shaders), while the
-// step's own size keeps kernels made for it alone, which are faster.
+// step's own size keeps kernels made for it alone, which are faster. On a resource with a limit of
+// its memory, plans that other steps' work needs the room of are given up too (memory-limit.js).
+
+import { limitOf, withoutLimit } from "../../memory-limit.js";
 
 // Batch-size key for steps without a batch dimension.
 const NO_BATCH = "none";
@@ -13,10 +16,15 @@ const NO_BATCH = "none";
 // others, and training alternates with validation, so a few sizes are in use at a time.
 const PLAN_LIMIT = 4;
 
+// Executables made so far, which tells the plans of one resource apart.
+let executables = 0;
+
 export class PreparedPlans {
     #hasBatch;
     #build;
     #free;
+    #resource;
+    #serial = ++executables;
     // The batch size of the first run, or undefined before it.
     #first;
     // Batch size -> prepared plan, least recently used first.
@@ -29,11 +37,13 @@ export class PreparedPlans {
      *                 batch dimension, `keep` true for one whose results stay on the device,
      *                 `anyBatch` true for a batch size other than the first run's
      * - free(plan):   gives back the memory of a plan
+     * - resource:     the id of the resource, for its limit, or null
      */
-    constructor(hasBatch, build, free) {
+    constructor(hasBatch, build, free, resource = null) {
         this.#hasBatch = hasBatch;
         this.#build = build;
         this.#free = free;
+        this.#resource = resource;
     }
 
     // The plan for a batch size: the kept one, or one prepared now, which may push out the plan
@@ -41,16 +51,21 @@ export class PreparedPlans {
     // memory at any time, also while the new one is prepared.
     prepare(batch, keep = false) {
         const key = this.#keyOf(batch, keep);
+        // Before the plan is made, so that its own memory does not push it out.
+        limitOf(this.#resource)?.use(this.#tokenOf(key), () => this.#drop(key));
         let plan = this.#plans.get(key);
         if (plan) {
             this.#plans.delete(key);   // moved to the end: most recently used
         } else {
             while (this.#plans.size >= PLAN_LIMIT) {
-                const oldest = this.#plans.keys().next().value;
-                this.#free(this.#plans.get(oldest));
-                this.#plans.delete(oldest);
+                this.#drop(this.#plans.keys().next().value);
             }
-            plan = this.#build(this.#sizeOf(batch), keep, this.#anyBatch(batch));
+            try {
+                plan = this.#build(this.#sizeOf(batch), keep, this.#anyBatch(batch));
+            } catch (error) {
+                limitOf(this.#resource)?.forget(this.#tokenOf(key));
+                throw error;
+            }
             // Only once its plan is prepared: a size whose plan failed is not the step's own.
             this.#first ??= batch;
         }
@@ -62,20 +77,38 @@ export class PreparedPlans {
     // prepared for this and freed again; kept plans keep their place in the order.
     inspect(batch, look) {
         const key = this.#keyOf(batch);
-        const plan = this.#plans.get(key) ?? this.#build(this.#sizeOf(batch), false, this.#anyBatch(batch));
-        const result = look(plan);
-        if (!this.#plans.has(key)) {
-            this.#free(plan);
+        const kept = this.#plans.get(key);
+        if (kept) {
+            return look(kept);
         }
-        return result;
+        return withoutLimit(this.#resource, () => {
+            const plan = this.#build(this.#sizeOf(batch), false, this.#anyBatch(batch));
+            try {
+                return look(plan);
+            } finally {
+                this.#free(plan);
+            }
+        });
     }
 
     // Frees every kept plan.
     clear() {
-        for (const plan of this.#plans.values()) {
+        [...this.#plans.keys()].forEach((key) => this.#drop(key));
+    }
+
+    // Gives back the memory of a kept plan.
+    #drop(key) {
+        limitOf(this.#resource)?.forget(this.#tokenOf(key));
+        const plan = this.#plans.get(key);
+        if (plan) {
+            this.#plans.delete(key);
             this.#free(plan);
         }
-        this.#plans.clear();
+    }
+
+    // A plan's name among those of its resource.
+    #tokenOf(key) {
+        return `${this.#serial}/${key}`;
     }
 
     // The batch size build() is given, and whether its plan is for any batch size.

@@ -5,13 +5,11 @@
 // step runs, so that the device has the next step's work before it finishes this one.
 
 import { batchesOf } from "./batches.js";
+import { pause } from "./pause.js";
 
-// Gives timers and rendering a chance to run. Training steps are synchronous on the "js"
-// backend, so without this a long fit() would block the thread it runs on from start to end.
-// (On a GPU, each step waits for the device anyway.)
-const pause = typeof setImmediate === "function"
-    ? () => new Promise((resolve) => setImmediate(resolve))
-    : () => new Promise((resolve) => setTimeout(resolve, 0));
+// When a pass last gave timers and rendering a chance to run (pause()). Training steps are
+// synchronous on the "js" backend, so without this a long fit() would block the thread it runs on
+// from start to end. (On a GPU, each step waits for the device anyway.)
 let lastPause = 0;
 
 /**
@@ -19,7 +17,10 @@ let lastPause = 0;
  * stopped before all its steps had run.
  * - iterator:     the batches of the pass (dataset[BATCHES])
  * - lossCount:    the losses a step gives
- * - device:       true where steps run on a device with memory of its own
+ * - ahead:        true where the next batch is loaded while a step runs: a device with memory of
+ *                 its own computes, or another instance
+ * - overlap:      true where a step may start before the losses of the one before are read: on
+ *                 one resource with memory of its own
  * - place(batch): resolves to a batch as the steps take it (placeBatch() in places.js)
  * - start(batch): starts a step on a batch and takes the batch: { losses, size, failed }, where
  *                 `losses` resolves to the step's losses once it has run, and `failed` is true
@@ -27,11 +28,11 @@ let lastPause = 0;
  * - metrics():    resolves to the metrics of the pass so far
  * - stopped, onBatchEnd, callback: see Runner.pass()
  */
-export async function runPass(iterator, { lossCount, device, place, start, metrics, stopped, onBatchEnd, callback }) {
-    const batches = batchesOf(iterator, device, place);
+export async function runPass(iterator, { lossCount, ahead, overlap, place, start, metrics, stopped, onBatchEnd, callback }) {
+    const batches = batchesOf(iterator, ahead, place);
     // A callback after a batch is given its losses and the metrics so far, and sees the model as
     // that batch left it, so then every step waits for its results.
-    const overlap = device && !onBatchEnd;
+    const overlapping = overlap && !onBatchEnd;
     const sums = new Array(lossCount).fill(0);
     let samples = 0;
     // The step whose losses are still to be read, while the next one runs.
@@ -62,7 +63,7 @@ export async function runPass(iterator, { lossCount, device, place, start, metri
             }
             const step = start(batch);
             batches.ahead();
-            if (overlap) {
+            if (overlapping) {
                 const before = pending;
                 pending = step;
                 if (before !== null) {

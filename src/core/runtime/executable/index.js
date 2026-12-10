@@ -106,7 +106,7 @@ export class Executable {
         this.#program = sides.fuseProgram(program);
         // True if any shape of the step depends on the batch size.
         const batched = this.#program.values.some((value) => hasBatch(value.shape));
-        this.#plans = new PreparedPlans(batched, (batch, keep, anyBatch) => this.#build(batch, keep, anyBatch), (plan) => this.#free(plan));
+        this.#plans = new PreparedPlans(batched, (batch, keep, anyBatch) => this.#build(batch, keep, anyBatch), (plan) => this.#free(plan), resource);
         checkCoverage(this.#program, sides, { "overrides": kernels, fallback, resource });
         this.#notes = findNotes(this.#program, sides, kernels);
     }
@@ -125,16 +125,18 @@ export class Executable {
      * a DeviceVariableStore (or a store made from one with withOwn()); it may be fed tensors on
      * the device, and with `keep: true` gives its results there, as tensors on the resource
      * (those whose dtype the device can hold). On a CPU device whose threads are waited for
-     * asynchronously (`device.asynchronous`), returns a Promise too.
+     * asynchronously (`device.asynchronous`), returns a Promise too. `batch` is the batch size of a
+     * step that the caller knows it of: its inputs may then have multiples of the batch dimension,
+     * or none at all (a stage of a model in sections, model/distribution/sections/).
      */
-    run({ feeds = {}, variables = null, keep = false } = {}) {
+    run({ feeds = {}, variables = null, keep = false, batch } = {}) {
         if (!this.#sides.hostMemory) {
             // The feeds are checked now, not when the step's turn comes: a run that waits behind
             // others on a slow device would otherwise fail only after a caller that started the
             // next one meanwhile (fit() does, a batch ahead) had let that one train.
             let checked;
             try {
-                checked = this.#checkDeviceFeeds(feeds, variables);
+                checked = this.#checkDeviceFeeds(feeds, variables, batch);
             } catch (error) {
                 return Promise.reject(error);
             }
@@ -143,9 +145,9 @@ export class Executable {
         if (this.#device.asynchronous) {
             // Its steps wait for the device's threads asynchronously, so other runs could start
             // meanwhile: they take turns, since two runs of a plan share its buffers.
-            return inTurn(this.#device, () => this.#runOnHost(feeds, variables));
+            return inTurn(this.#device, () => this.#runOnHost(feeds, variables, batch));
         }
-        return this.#runOnHost(feeds, variables);
+        return this.#runOnHost(feeds, variables, batch);
     }
 
     /**
@@ -164,20 +166,20 @@ export class Executable {
     }
 
     // On a device whose memory is host memory: the results, or a Promise of them (see run()).
-    #runOnHost(feeds, variables) {
+    #runOnHost(feeds, variables, batch) {
         this.#requireLive();
         requireInputs(this.#graph, feeds);
-        const outside = outsideValues(this.#program, feeds, variables);
-        const plan = this.#plans.prepare(batchSize(this.#graph, feeds));
+        const outside = outsideValues(this.#program, feeds, variables, batch);
+        const plan = this.#plans.prepare(batch ?? batchSize(this.#graph, feeds));
         return runHostPlan(plan, this.#program, outside, variables, this.#device);
     }
 
     // On a device with memory of its own, what a run is fed, checked before its turn: { fed,
     // batch }, the data of each input (deviceFeeds()) and the batch size.
-    #checkDeviceFeeds(feeds, variables) {
+    #checkDeviceFeeds(feeds, variables, batch) {
         this.#requireLive();
         requireInputs(this.#graph, feeds);
-        return { "fed": deviceFeeds(this.#program, feeds, variables, this.#device), "batch": batchSize(this.#graph, feeds) };
+        return { "fed": deviceFeeds(this.#program, feeds, variables, this.#device, batch), "batch": batch ?? batchSize(this.#graph, feeds) };
     }
 
     // On a device with memory of its own, once the step's turn has come (see inTurn()), which

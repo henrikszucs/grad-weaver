@@ -27,7 +27,9 @@ export function withRandomStep(graph, feeds, randomStep) {
 export const STEPS = {
     "single": ["train", "evaluate", "evaluateMaster", "predict", "predictMaster", "metrics"],
     "primary": ["gradients", "update", "evaluate", "evaluateMaster", "predict", "predictMaster", "metrics"],
-    "other": ["gradients", "evaluate", "evaluateMaster"]
+    "other": ["gradients", "evaluate", "evaluateMaster"],
+    // Of the others where each one free takes the next job (distribution: "replicas").
+    "equal": ["gradients", "evaluate", "evaluateMaster", "predict", "predictMaster"]
 };
 
 /**

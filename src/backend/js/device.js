@@ -3,6 +3,7 @@
 // worker threads (../cpu/threads/pool.js) computes on too. What CPU devices share is in
 // ../cpu/device.js.
 
+import { limitOf, requireRoom } from "../../core/memory-limit.js";
 import { trackBytes, untrackBytes } from "../../core/memory.js";
 import { OutOfMemoryError } from "../../errors.js";
 import { CpuDevice } from "../cpu/device.js";
@@ -12,6 +13,14 @@ import { CpuDevice } from "../cpu/device.js";
 export class JsDevice extends CpuDevice {
     #buffers = new Set();
     #destroyed = false;
+    // Variables are plain arrays of this process, which gw.memory() does not count; on a resource
+    // with a limit they are buffers of the device, so that the limit holds for them.
+    holdsVariables;
+
+    constructor(resource, pool = null) {
+        super(resource, pool);
+        this.holdsVariables = limitOf(resource) !== undefined;
+    }
 
     // False once the resource was removed.
     get alive() {
@@ -22,6 +31,7 @@ export class JsDevice extends CpuDevice {
         if (this.#destroyed) {
             throw this.removed();
         }
+        requireRoom(this.resource, byteLength);
         let buffer;
         try {
             buffer = this.pool === null ? new ArrayBuffer(byteLength) : new SharedArrayBuffer(byteLength);

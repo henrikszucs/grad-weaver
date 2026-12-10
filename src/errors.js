@@ -14,10 +14,11 @@ export class GradWeaverError extends Error {
     }
 }
 
-// A device allocation failed.
+// A device allocation failed, or would have gone over the limit the resource was added with
+// (addResource({ memory }): `limit`, with `used` bytes of it in use).
 export class OutOfMemoryError extends GradWeaverError {
-    constructor(resource, bytes, options) {
-        super(`Resource "${resource}" could not allocate ${bytes} bytes.`, options);
+    constructor(resource, bytes, { limit, used, ...options } = {}) {
+        super(`Resource "${resource}" could not allocate ${bytes} bytes${limit === undefined ? "" : `: ${used} of the ${limit} bytes it may use ("memory") are in use`}.`, options);
         this.name = "OutOfMemoryError";
         this.resource = resource;
         this.bytes = bytes;

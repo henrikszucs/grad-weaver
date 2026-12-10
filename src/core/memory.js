@@ -8,6 +8,11 @@ export function trackBytes(resource, byteLength) {
     bytes.set(resource, (bytes.get(resource) ?? 0) + byteLength);
 }
 
+/** The bytes counted for a resource now. */
+export function bytesIn(resource) {
+    return bytes.get(resource) ?? 0;
+}
+
 export function untrackBytes(resource, byteLength) {
     const left = (bytes.get(resource) ?? 0) - byteLength;
     // A resource that holds nothing is not listed (except "host").

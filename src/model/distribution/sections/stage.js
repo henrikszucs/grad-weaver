@@ -1,0 +1,32 @@
+// Runs one stage of a model in sections on its replica. What it gives is needed in two places: by
+// later stages of the same section, for which it stays where it was computed (on the GPU, on the
+// other instance), and by other sections and as the step's results, for which it comes to the host.
+
+/**
+ * Runs the stage `name` on a local replica (or what has its `onDevice` and `run()`).
+ * - feeds:     input name -> a tensor, or what an earlier stage kept there
+ * - variables: the replica's store of the pass
+ * - batch:     the batch size, or undefined for a step on no batch
+ * - stays, leaves: per result, whether a later stage here needs it, and whether the host does
+ * Resolves to { host, kept } per result: a tensor on the host (null where nothing needs it), and
+ * what to feed a later stage here (the same tensor, on a device whose memory is the host's). Both
+ * are the caller's to dispose.
+ */
+export async function runStage(replica, name, { feeds, variables, batch, stays, leaves }, randomStep) {
+    if (replica.runKept) {
+        return replica.runKept(name, { feeds, variables, batch, stays, leaves }, randomStep);
+    }
+    const keep = replica.onDevice && stays.some(Boolean);
+    const results = await replica.run(name, { feeds, variables, batch, keep }, randomStep);
+    if (!keep) {
+        return results.map((tensor) => ({ "host": tensor, "kept": tensor }));
+    }
+    const read = await Promise.allSettled(results.map((tensor, index) => (!leaves[index] ? null : (tensor.resource === "host" ? tensor : tensor.to("host")))));
+    const failed = read.find((outcome) => outcome.status === "rejected");
+    if (failed) {
+        results.forEach((tensor) => tensor.dispose());
+        read.forEach((outcome) => outcome.value?.dispose());
+        throw failed.reason;
+    }
+    return results.map((tensor, index) => ({ "host": read[index].value, "kept": tensor }));
+}

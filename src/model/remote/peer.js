@@ -126,11 +126,11 @@ class Peer {
                 }
                 const replica = new PeerReplica(header.resource, header, tensors);
                 this.#replicas.set(header.handle, replica);
-                return { "header": { "type": "opened", "notes": replica.notes, "plans": replica.plans() }, "tensors": [] };
+                return { "header": { "type": "opened", "notes": replica.notes, "plans": replica.plans(header.batch) }, "tensors": [] };
             }
             case "run": {
                 const feeds = Object.fromEntries(header.feeds.map((name, index) => [name, tensors[index]]));
-                const { results, plan } = await this.#replica(header).run(header.step, header.store, feeds, header.batch);
+                const { results, plan } = await this.#replica(header).run(header.step, header.store, feeds, header);
                 return { "header": { "type": "result", plan }, "tensors": results };
             }
             case "set":
@@ -138,6 +138,9 @@ class Peer {
                 return none;
             case "read":
                 return { "header": { "type": "values" }, "tensors": await this.#replica(header).read(header.store, header.names) };
+            case "forget":
+                this.#replica(header).forget(header.values);
+                return none;
             case "own":
                 this.#replica(header).own(header.store, header.names);
                 return none;

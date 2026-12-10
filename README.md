@@ -156,6 +156,14 @@ Speed goes from ★ (slowest) to ★★★★★ (fastest), for training on the 
 
 **Distributed computation** is not a backend of its own: a model trains on several resources at once, of any backends, and the batch is split among them. They may be this machine's (a GPU and the CPU, say), or another GradWeaver instance's, which offers them (`gw.backend.offerResources(channel, { resources })`) and which this one adds as a `"remote"` resource, used as a local one. The other instance compiles the model for its own device; each step sends it its share of the batch, and with other resources the gradients and weights travel too ([example](examples/getting-started/05-distributed/)). Tested between instances on one machine (workers, a child process); a WebSocket between two machines not yet.
 
+The option `distribution` says how they share the work ([example](examples/getting-started/11-distribution.mjs)):
+
+- **Without it:** equal shares of every batch, repeatable from the seed.
+- **`"replicas"`:** every resource holds the model, and the library balances the load. It measures how fast each one is, gives a slower one less of each training batch, and leaves out one that would only hold the others up; batches of an evaluation and predictions go to whichever resource is free. The first resource updates the weights: name the fastest first.
+- **`"sections"`:** each resource holds a part of the layers, so a model may be larger than the memory of any one of them. `addResource({ memory: "8GB" })` says how much each may use, and the library divides the model by that and by speed. One section computes at a time: sections give room, not speed.
+
+`model.distribution()` tells what was decided.
+
 What each platform has today, and what is planned for it, with each backend's speed from the table above (`"js"`: ★ on one thread, ★★ on several, where a platform allows threads; `"wasm"`: ★ to ★★, by how much of a network is matrix products, convolutions, attention, normalization and pooling). What is not tested yet is marked so:
 
 | Platform | Today | Planned |

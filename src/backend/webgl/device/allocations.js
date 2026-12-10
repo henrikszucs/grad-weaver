@@ -3,6 +3,7 @@
 // which an out-of-memory error there says could not be. As webgpu/device/allocations.js keeps a
 // WebGPU device's.
 
+import { requireRoom } from "../../../core/memory-limit.js";
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError } from "../../../errors.js";
 import { allocateTexture } from "./textures.js";
@@ -32,6 +33,13 @@ export class Allocations {
         const made = allocateTexture(this.#gl, this.#target, byteLength, layout);
         if (made === null) {
             throw new OutOfMemoryError(this.#resource, byteLength);
+        }
+        try {
+            // A texture's size is known once it is made.
+            requireRoom(this.#resource, made.bytes);
+        } catch (error) {
+            this.#gl.deleteTexture(made.buffer.texture);
+            throw error;
         }
         this.#buffers.set(made.buffer, made.bytes);
         this.#sinceSubmit += made.bytes;

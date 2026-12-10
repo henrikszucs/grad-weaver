@@ -116,6 +116,7 @@ export const COVERS = [
     { "prefix": "src/metrics/", "run": ["unit/training", "unit/layers", "unit/model"] },
     { "prefix": "src/optimizers/", "run": ["unit/training", "unit/model", "reference/keras-optimizers.test.js"] },
     { "prefix": "src/model/", "run": ["unit"] },
+    { "prefix": "src/model/distribution/", "run": ["unit/model", "unit/api", "gpu/webgpu-distribution.test.js"] },
     { "prefix": "src/model/pytorch/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-recurrent.test.js"] },
     { "prefix": "src/precision/", "run": ["unit/model", "unit/compiler", "gpu/webgpu-precision.test.js"] },
     { "prefix": "src/data/", "run": ["unit/model", "unit/core", "gpu/webgpu-tensor-datasets.test.js"] },

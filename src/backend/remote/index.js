@@ -15,6 +15,8 @@ class RemoteDevice {
     features;
     dtypes;
     threads;
+    // The limit of its memory, which the other instance set, or undefined.
+    memoryLimit;
     // The connection, the other instance's answer to the handshake, and the resource's info there.
     connection;
     welcome;
@@ -28,6 +30,7 @@ class RemoteDevice {
         this.features = new Set(peer.features ?? []);
         this.dtypes = peer.dtypes;
         this.threads = peer.threads;
+        this.memoryLimit = Number.isFinite(peer.memory) ? peer.memory : undefined;
     }
 
     // False once the resource was removed here, or the connection ended.

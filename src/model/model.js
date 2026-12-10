@@ -23,6 +23,7 @@ export const INTERNALS = Symbol("internals");
 export class Model {
     #built;
     #compile;
+    #distribution;
     // The compiled steps, the variables and the training counters.
     #runner;
     // The order of the calls on the model, and its disposal.
@@ -31,15 +32,17 @@ export class Model {
     /**
      * Use gw.model.create() or gw.model.load(). `built` is what model/build makes; a loaded
      * model's also has `initial` (variable name -> values from the file, in the dtype each
-     * variable is kept in) and `training` (the counters of a checkpoint, or null).
+     * variable is kept in) and `training` (the counters of a checkpoint, or null). `distribution`
+     * is how its resources share the work (distribution/options.js), or null.
      */
-    constructor(built, resources, compile = {}) {
+    constructor(built, resources, compile = {}, distribution = null) {
         if (!built?.graph || !Array.isArray(resources)) {
             throw new TypeError("A model is created with gw.model.create() or gw.model.load().");
         }
         this.#built = built;
         this.#compile = compile;
-        const runner = new Runner(built, resources, compile);
+        this.#distribution = distribution;
+        const runner = new Runner(built, resources, compile, distribution);
         this.#runner = runner;
         this.#queue = new CallQueue({ "check": () => runner.requireResource(), "free": () => runner.dispose() });
     }
@@ -103,7 +106,7 @@ export class Model {
             }
             const outputs = await this.#runner.predict(step, inputs);
             return Array.isArray(input) ? outputs : outputs[0];
-        });
+        }, { "beside": this.#runner.beside });
     }
 
     /**
@@ -168,6 +171,16 @@ export class Model {
     }
 
     /**
+     * How the model's resources share its work, now: { mode, resources }, the mode "single",
+     * "replicas" or "sections", and per resource what it does: its share of a training batch, or
+     * the layers it holds (see Distribution in src/types/model.d.ts).
+     */
+    distribution() {
+        this.#requireLive();
+        return this.#runner.report();
+    }
+
+    /**
      * What the compiler has to tell about the model on a resource (default: the primary one),
      * over all its steps: a list of { level, code, message, resource, dtype, computeDType,
      * storageDType, ops, layers }, errors first, then warnings, then infos. For example a
@@ -205,7 +218,7 @@ export class Model {
     // For gw.precision (src/precision/model.js): the model's parts, and its call queue, through
     // which it reads them while no step runs.
     [INTERNALS]() {
-        return { "built": this.#built, "runner": this.#runner, "compile": this.#compile, "queue": this.#queue };
+        return { "built": this.#built, "runner": this.#runner, "compile": this.#compile, "distribution": this.#distribution, "queue": this.#queue };
     }
 
     // The resource that plan() or diagnostics() asks about: one the model runs on, by default the
