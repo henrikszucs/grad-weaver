@@ -139,7 +139,12 @@ Every loss gives one value per sample, the mean over its positions (Dice's and T
 
 ### Metrics
 
-Metrics: `PSNR`, `CategoricalAccuracy` (the highest score is the true class's, the class with the largest target; ties count as right), `SparseCategoricalAccuracy({ ignoreClass })`, `BinaryAccuracy({ threshold })` (default 0, for scores), `MeanAbsoluteError`; they sum each batch on the device and add the sums to float64 accumulators.
+Metrics: `PSNR`, `CategoricalAccuracy` (the highest score is the true class's, the class with the largest target; ties count as right), `SparseCategoricalAccuracy({ ignoreClass })`, `BinaryAccuracy({ threshold })` (default 0, for scores), `MeanAbsoluteError`; they sum each batch on the device and add the sums to float64 accumulators. `build(outputShape)` declares the accumulators, knowing the output's shape without the batch dimension. On several resources they are added up, so every metric is a function of sums.
+
+- `Precision`, `Recall`, `F1` and `MeanIoU` follow from three counts per class (`ClassCounts` in `src/metrics/class-counts.js`): how often it was predicted, how often it was true, and both; no confusion matrix is kept. `kind` says what the targets are: `"binary"` (the default, with `threshold`; counted as two classes), `"categorical"` or `"sparse"` (with `ignoreClass`). The first three give the value of "yes", of one class (`classId`) or an `average` (`"macro"`, the default, `"micro"`, `"weighted"`). A batch is counted in int32 with `scatterAdd`. A division by 0 gives 0, and `MeanIoU` leaves out classes neither predicted nor there, as Keras. The predicted class is the first of those that tie, where the accuracies count every tie as right.
+- `AUC({ curve, thresholds, fromScores })` counts the positions of each kind between evenly spaced thresholds, and sums the area from these counts with Keras's formulas (trapezoids for `"roc"`, Davis and Goadrich's interpolation for `"pr"`).
+- `TopKCategoricalAccuracy({ k })` and `SparseTopKCategoricalAccuracy({ k, ignoreClass })` sort nothing: the true class is among the `k` best where fewer than `k` scores are higher than its own.
+- A NaN among a position's scores is never right: it predicts no class, and for `AUC` it is a "yes" in the lowest bucket or a "no" in the highest.
 
 ### Targets and classes
 

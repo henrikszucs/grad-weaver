@@ -38,7 +38,7 @@ export function targetFormats(outputs, losses, metrics) {
         for (const metric of metrics.filter((each) => each.output === index)) {
             const wanted = targetFormat(metric, `Metric "${metric.name}"`, output);
             if (!sameFormat(wanted, format)) {
-                throw new TypeError(`Metric "${metric.name}" takes targets of ${describe(wanted)} for output ${index}, but loss "${loss.name}" takes ${describe(format)}. A metric must take the targets of its output's loss: for class numbers, SparseCategoricalAccuracy.`);
+                throw new TypeError(`Metric "${metric.name}" takes targets of ${describe(wanted)} for output ${index}, but loss "${loss.name}" takes ${describe(format)}. A metric must take the targets of its output's loss: for class numbers, SparseCategoricalAccuracy, or a metric's kind "sparse".`);
             }
         }
         return format;
@@ -84,7 +84,7 @@ export function emitMetrics(graph, ops, metrics, targets, passes) {
         const before = new Set(graph.variables.keys());
         state.building = { graph, "prefix": `metric:${index}:${metric.name}` };
         try {
-            metric.build();
+            metric.build(passes.training[metric.output].shape.slice(1));
         } finally {
             state.building = null;
         }

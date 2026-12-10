@@ -4,16 +4,12 @@
 
 import { differsFrom } from "../layers/mask.js";
 import { classNumbersOf, ignoreClassOf, otherClasses, requireClassAxis } from "../losses/classes.js";
-import { Metric, valuesIn } from "./metric.js";
-
-// True where a value is a number, false where it is NaN: a number is above 0 or below 1, and a
-// NaN is neither.
-const isNumber = (ops, values) => ops.maximum(ops.greater(values, 0), ops.greater(1, values));
+import { isNumber, Metric, requireThreshold, valuesIn } from "./metric.js";
 
 // 1 where a score is the largest of its position (along the last axis), 0 elsewhere, and 0
 // everywhere in a position with a NaN: there the largest is NaN, which nothing is compared with,
 // and a model whose scores are NaN has no right answers.
-function largest(ops, values) {
+export function largest(ops, values) {
     const top = ops.reduceMax(values, [-1], true);
     return ops.select(isNumber(ops, top), ops.sub(1, ops.cast(ops.greater(top, values), "float32")), 0);
 }
@@ -51,8 +47,12 @@ export class CategoricalAccuracy extends ClassAccuracy {
 
     update(yTrue, yPred, ops) {
         requireClassAxis(yPred, `Metric "${this.name}"`);
-        const right = ops.reduceMax(ops.mul(largest(ops, yPred), largest(ops, yTrue)), [-1]);
-        this.addBatch(ops, right, () => valuesIn(ops, yPred, 1));
+        this.addBatch(ops, this.rightOf(yTrue, yPred, ops), () => valuesIn(ops, yPred, 1));
+    }
+
+    // 1 where a position is right, 0 elsewhere (the top-k accuracy has its own).
+    rightOf(yTrue, yPred, ops) {
+        return ops.reduceMax(ops.mul(largest(ops, yPred), largest(ops, yTrue)), [-1]);
     }
 }
 
@@ -81,8 +81,7 @@ export class SparseCategoricalAccuracy extends ClassAccuracy {
     }
 
     update(yTrue, yPred, ops) {
-        // 1 where the named class's score is among the largest of its position.
-        let right = ops.reduceMax(ops.select(otherClasses(ops, yTrue, yPred.shape.at(-1)), 0, largest(ops, yPred)), [-1]);
+        let right = this.rightOf(yTrue, yPred, ops);
         let count = valuesIn(ops, yPred, 1);
         if (this.ignoreClass !== null) {
             const counted = differsFrom(ops, yTrue, this.ignoreClass);
@@ -90,6 +89,12 @@ export class SparseCategoricalAccuracy extends ClassAccuracy {
             count = ops.cast(ops.reduceSum(ops.cast(counted, "int32")), "float64");
         }
         this.addBatch(ops, right, () => count);
+    }
+
+    // 1 where the named class's score is among the largest of its position, 0 elsewhere (the top-k
+    // accuracy has its own).
+    rightOf(yTrue, yPred, ops) {
+        return ops.reduceMax(ops.select(otherClasses(ops, yTrue, yPred.shape.at(-1)), 0, largest(ops, yPred)), [-1]);
     }
 }
 
@@ -110,10 +115,7 @@ export class BinaryAccuracy extends Metric {
      */
     constructor(options = {}) {
         super(options);
-        this.threshold = options.threshold ?? 0;
-        if (typeof this.threshold !== "number" || Number.isNaN(this.threshold)) {
-            throw new TypeError(`Metric "${this.name}": "threshold" must be a number.`);
-        }
+        this.threshold = requireThreshold(this, options.threshold ?? 0);
     }
 
     build() {

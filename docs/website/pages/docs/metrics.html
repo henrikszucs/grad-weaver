@@ -21,9 +21,52 @@
             <tr><td><code>CategoricalAccuracy</code></td><td>The share of predictions whose highest score is the true class (the one with the largest target), for SoftmaxCrossEntropy. A tie counts as right if the true class is among the highest.</td></tr>
             <tr><td><code>SparseCategoricalAccuracy</code></td><td>The same with class numbers (int32), for SparseSoftmaxCrossEntropy. A number outside the classes is never right; <code>ignoreClass</code> is not counted. Options: <code>ignoreClass</code>.<div class="backends"><span class="backend host">webgl · host for its count with ignoreClass</span></div></td></tr>
             <tr><td><code>BinaryAccuracy</code></td><td>The share of yes-or-no answers that are right. A score above <code>threshold</code> means yes, and so does a target above 0.5. Options: <code>threshold</code> (0 by default, for scores; 0.5 for probabilities).</td></tr>
+            <tr><td><code>TopKCategoricalAccuracy</code></td><td>The share of predictions whose true class is among the <code>k</code> highest scores, for many classes of which several may fit. Scores that tie with the true class do not count against it. Options: <code>k</code> (5 by default).</td></tr>
+            <tr><td><code>SparseTopKCategoricalAccuracy</code></td><td>The same with class numbers (int32), for SparseSoftmaxCrossEntropy. Options: <code>k</code> (5 by default), <code>ignoreClass</code>.<div class="backends"><span class="backend host">webgl · host for its count with ignoreClass</span></div></td></tr>
         </tbody>
     </table>
 </div>
+
+<h2 class="h6" id="classes">Unbalanced classes</h2>
+<p>
+    Where 1 of 100 answers is "yes", a model that always says "no" has an accuracy of 99% and finds
+    nothing. These metrics show it. <code>kind</code> says what the targets are, and must fit the
+    loss:
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th><code>kind</code></th><th>Targets</th><th>Loss</th></tr></thead>
+        <tbody>
+            <tr><td><code>"binary"</code> (the default)</td><td>Yes or no: above 0.5 means yes. A score above <code>threshold</code> (0 by default; 0.5 for probabilities) is the answer "yes".</td><td><code>BinaryCrossEntropy</code></td></tr>
+            <tr><td><code>"categorical"</code></td><td>One value per class, the largest at the true one</td><td><code>SoftmaxCrossEntropy</code></td></tr>
+            <tr><td><code>"sparse"</code></td><td>Class numbers (int32); those equal to <code>ignoreClass</code> are not counted</td><td><code>SparseSoftmaxCrossEntropy</code></td></tr>
+        </tbody>
+    </table>
+</div>
+<pre><code class="language-js">"losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+"metrics": [
+    new gw.metrics.F1({ "kind": "sparse" }),                  // the mean over the classes
+    new gw.metrics.Recall({ "kind": "sparse", "classId": 2 }) // of class 2 alone
+]</code></pre>
+<div class="scroll">
+    <table class="stripes ops">
+        <thead><tr><th>Metric</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td><code>Precision</code></td><td>How many of the answers "yes" are right. Options: <code>kind</code>, <code>threshold</code>, <code>ignoreClass</code>, <code>average</code>, <code>classId</code>.<div class="backends"><span class="backend host">webgl · host for its counts</span></div></td></tr>
+            <tr><td><code>Recall</code></td><td>How many of the true "yes" are found. Options: those of Precision.<div class="backends"><span class="backend host">webgl · host for its counts</span></div></td></tr>
+            <tr><td><code>F1</code></td><td>Both in one number (their harmonic mean), high only where both are. Options: those of Precision.<div class="backends"><span class="backend host">webgl · host for its counts</span></div></td></tr>
+            <tr><td><code>AUC</code></td><td>How well the scores put "yes" above "no", whatever the threshold: 1 is perfect, 0.5 guessing. Only for yes-or-no answers. Calculated at evenly spaced thresholds, so it is close, not exact. Options: <code>curve</code> (<code>"roc"</code> by default; <code>"pr"</code>, precision over recall, says more where "yes" is rare), <code>thresholds</code> (200), <code>fromScores</code> (true; false for probabilities).<div class="backends"><span class="backend host">webgl · host for its counts</span></div></td></tr>
+            <tr><td><code>MeanIoU</code></td><td>For segmentation (a class per pixel): how well the predicted regions cover the true ones, as the overlap over the area of both together, averaged over the classes. A class neither predicted nor there is left out. Options: <code>kind</code>, <code>threshold</code>, <code>ignoreClass</code>.<div class="backends"><span class="backend host">webgl · host for its counts</span></div></td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    With classes, Precision, Recall and F1 have a value for each. <code>average</code> makes them
+    one: <code>"macro"</code> (the default) is their mean, each class alike; <code>"weighted"</code>
+    weights them by how often each class is the true one; <code>"micro"</code> adds up the counts of
+    all classes first. <code>classId</code> gives the value of one class instead. Where there is
+    nothing to divide by, such as no answer "yes", the value is 0.
+</p>
 
 <h2 class="h6" id="errors">Errors</h2>
 <div class="scroll">
@@ -39,6 +82,6 @@
 <h2 class="h6" id="own">Your own</h2>
 <p>
     A metric of your own extends <code>gw.metrics.Metric</code>: it declares its totals in
-    <code>build()</code>, adds a batch in <code>update(yTrue, yPred, ops)</code>, and gives the
+    <code>build(outputShape)</code>, adds a batch in <code>update(yTrue, yPred, ops)</code>, and gives the
     value in <code>result(ops)</code> (<a class="link" href="#/docs/custom/losses-metrics">Custom layers and ops</a>).
 </p>

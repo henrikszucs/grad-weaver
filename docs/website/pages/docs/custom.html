@@ -76,9 +76,10 @@ const sum = new Sum().connect(hidden, scaled);</code></pre>
     }
 }</code></pre>
 <p>
-    A metric extends <code>gw.metrics.Metric</code>: <code>build()</code> declares its running
-    totals, <code>update()</code> adds a batch to them, and <code>result()</code> computes the
-    value. A loss or metric whose targets differ from the output (class numbers, say) declares
+    A metric extends <code>gw.metrics.Metric</code>: <code>build(outputShape)</code> declares
+    its running totals, <code>update()</code> adds a batch to them, and <code>result()</code>
+    computes the value. The totals must be sums: on several devices each counts its own samples,
+    and the totals are added up. A loss or metric whose targets differ from the output (class numbers, say) declares
     them with <code>targetOf(output)</code>.
 </p>
 

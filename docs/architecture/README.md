@@ -226,7 +226,9 @@ src/
                            AdditiveAttention)
         recurrent/         recurrent.js (Recurrent: the variables, unrolling the steps, masks), cells.js
                            (SimpleRNN, LSTM, GRU: one step each), bidirectional.js (Bidirectional)
-    metrics/               metric.js (Metric), accuracy.js, regression.js
+    metrics/               metric.js (Metric), accuracy.js, top-k.js, class-counts.js (ClassCounts: the counts
+                           per class that the next two follow from), precision-recall.js (Precision, Recall,
+                           F1), iou.js (MeanIoU), auc.js, regression.js
     optimizers/            optimizer.js (Optimizer: clipping, weight decay, updateEach() around a rule,
                            running averages), sgd.js,
                            rmsprop.js, adagrad.js, adadelta.js, adam.js (Adam, AMSGrad), adamw.js, adamax.js,

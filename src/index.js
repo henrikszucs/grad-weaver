@@ -36,7 +36,10 @@ import {
     MeanAbsoluteError as MeanAbsoluteErrorLoss, MeanAbsolutePercentageError, MeanSquaredError, MeanSquaredLogarithmicError, Poisson, SoftmaxCrossEntropy,
     SoftmaxFocalCrossEntropy, SparseSoftmaxCrossEntropy, SparseSoftmaxFocalCrossEntropy, SquaredHinge, Tversky
 } from "./losses/index.js";
-import { BinaryAccuracy, CategoricalAccuracy, MeanAbsoluteError, Metric, PSNR, SparseCategoricalAccuracy } from "./metrics/index.js";
+import {
+    AUC, BinaryAccuracy, CategoricalAccuracy, F1, MeanAbsoluteError, MeanIoU, Metric, Precision, PSNR, Recall, SparseCategoricalAccuracy,
+    SparseTopKCategoricalAccuracy, TopKCategoricalAccuracy
+} from "./metrics/index.js";
 import { create, load, Model } from "./model/index.js";
 import { offerResources } from "./model/remote/peer.js";
 import { define } from "./ops/define.js";
@@ -73,7 +76,10 @@ export const losses = {
     Poisson, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy, BinaryCrossEntropy, KLDivergence, BinaryFocalCrossEntropy, SoftmaxFocalCrossEntropy,
     SparseSoftmaxFocalCrossEntropy, Hinge, SquaredHinge, CategoricalHinge, Dice, Tversky
 };
-export const metrics = { Metric, PSNR, CategoricalAccuracy, SparseCategoricalAccuracy, BinaryAccuracy, MeanAbsoluteError };
+export const metrics = {
+    Metric, PSNR, CategoricalAccuracy, SparseCategoricalAccuracy, TopKCategoricalAccuracy, SparseTopKCategoricalAccuracy, BinaryAccuracy,
+    Precision, Recall, F1, AUC, MeanIoU, MeanAbsoluteError
+};
 export const optimizers = {
     Optimizer, SGD, RMSprop, Adagrad, Adadelta, Adam, AdamW, Adamax, Nadam, Lion,
     "schedules": { LearningRateSchedule, ExponentialDecay, PiecewiseConstantDecay, PolynomialDecay, InverseTimeDecay, CosineDecay, CosineDecayRestarts }

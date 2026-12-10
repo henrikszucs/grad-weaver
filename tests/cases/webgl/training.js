@@ -3,13 +3,14 @@
 // network with dropout and normalization, whose random numbers and integer work run on the host,
 // sequences through TimeDistributed, the normalizations and noise, the recurrent layers, the
 // attention variants, a model of tokens and the convolution layers of one, two and three axes);
-// what "auto" takes; and removing the resource.
+// the metrics of classes; what "auto" takes; and removing the resource.
 
 import gw from "../../../src/index.js";
 import { probeContext } from "../../../src/backend/webgl/context.js";
 import { webgl, webgl2 } from "../../../src/backend/webgl/index.js";
 import { Random } from "../../../src/core/random.js";
 import { agree, caseList, check } from "../webgpu/checks.js";
+import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { classSamples, classTarget, CLASSIFICATION_LOSSES } from "../../helpers/models.js";
 
 export const { cases, add } = caseList();
@@ -304,6 +305,15 @@ add("a model of tokens (Embedding, PaddingMask, a sparse loss and its accuracy) 
     const own = (node) => node.layer !== "" && node.layer !== "optimizer";
     const hosted = plan.nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64" && node.dtype !== "int32");
     check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} (${node.dtype}) ${node.kernel}`).join(", ")}`);
+});
+
+add("the metrics of classes count what they count on the CPU", async ({ backend }) => {
+    await withResources(backend, async ({ cpu, gpu }) => {
+        const measured = await classMetricsAgree(gpu, cpu, check);
+        // On the host only the totals, in float64; on "webgl" also what is int32 or compares it.
+        const hosted = measured.flatMap(({ plan }) => plan).filter((node) => /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64");
+        check(backend === "webgl" || hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} (${node.dtype}) ${node.kernel}`).join(", ")}`);
+    });
 });
 
 add("the convolution layers of one, two and three axes train as on the CPU, none of their work on the host", async ({ backend }) => {

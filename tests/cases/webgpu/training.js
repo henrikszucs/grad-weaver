@@ -3,8 +3,8 @@
 // convolution layers of one, two and three axes, the recurrent layers, Transformers and the
 // attention variants, the README model, also with each optimizer, a model with each regression
 // loss, layers of narrow dtypes and the diagnostics of what of them runs widened or on the host),
-// saving and loading them, and how training uses the GPU: loading the next batch while a step
-// runs, steps that follow each other, and removing the resource during fit().
+// saving and loading them; the metrics of classes; and how training uses the GPU: loading the next
+// batch while a step runs, steps that follow each other, and removing the resource during fit().
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/registry.js";
@@ -14,6 +14,7 @@ import { Random } from "../../../src/core/random.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { Tensor } from "../../../src/core/tensor/index.js";
 import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
+import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { arrayDataset, classSamples, classTarget, CLASSIFICATION_LOSSES, exportBytes, waveSamples } from "../../helpers/models.js";
 
 export const { cases, add } = caseList();
@@ -161,6 +162,17 @@ add("class numbers as targets, with padding, train on the GPU as on the CPU", as
     await trained.model.dispose();
     await gw.backend.removeResource(cpu);
     await gw.backend.removeResource(gpu);
+});
+
+add("the metrics of classes count on the GPU what they count on the CPU", async () => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const measured = await classMetricsAgree(gpu, cpu, check);
+    // On the host only the totals, in float64.
+    const hosted = measured.flatMap(({ plan }) => plan).filter((node) => /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64");
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} (${node.dtype}) ${node.kernel}`).join(", ")}`);
+    await gw.backend.removeResource(gpu);
+    await gw.backend.removeResource(cpu);
 });
 
 add("dropout, normalization, an embedding and a concatenation train on the GPU as on the CPU", async () => {
