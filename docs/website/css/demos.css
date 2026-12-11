@@ -1,6 +1,7 @@
 /*
  * The styles of the demos (js/demos/): the status of a demo's network, the drawing pad, the
- * pictures and the photos to pick, a network's chances as bars, and the pictures made from noise.
+ * pictures and the photos to pick, a network's chances as bars, and the pictures made from noise;
+ * and the gate a demo's page shows before it loads (js/gate.js): its place blurred, under a button.
  */
 
 .demo-status {
@@ -158,4 +159,80 @@
     .demo-generated {
         grid-template-columns: repeat(4, 1fr);
     }
+}
+
+/* The gate: a sketch of a demo, blurred, under the button that loads it. */
+.gate {
+    position: relative;
+    min-block-size: 20rem;
+    border-radius: 1rem;
+    overflow: hidden;
+}
+
+.gate-preview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding: 1rem;
+    filter: blur(6px);
+    opacity: 0.7;
+}
+
+.gate-panel {
+    flex: 1 1 16rem;
+    display: flex;
+    gap: 1rem;
+    min-block-size: 16rem;
+    padding: 1rem;
+    border-radius: 1rem;
+    background-color: var(--surface-container);
+}
+
+.gate-picture {
+    flex: 0 0 9rem;
+    block-size: 9rem;
+    border-radius: 0.75rem;
+    background: linear-gradient(135deg, var(--primary-container), var(--tertiary-container));
+}
+
+.gate-lines,
+.gate-bars {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.gate-lines span,
+.gate-bars span {
+    display: block;
+    block-size: 1rem;
+    border-radius: 0.5rem;
+    background-color: var(--surface-container-highest);
+}
+
+.gate-lines span:nth-child(2) {
+    inline-size: 70%;
+}
+
+.gate-bars span {
+    background-color: var(--primary);
+    opacity: 0.5;
+}
+
+.gate-front {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 1rem;
+    text-align: center;
+    background-color: color-mix(in srgb, var(--surface) 60%, transparent);
+}
+
+.gate-front p {
+    max-inline-size: 36rem;
 }

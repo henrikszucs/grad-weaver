@@ -4,6 +4,10 @@
 // router calls when the page is left. What they download (the library in lib/, the data and
 // weights in demos/) is kept for offline use once fetched; the modules are in PRECACHE.
 //
+// A demo's page asks before it loads anything (`ask`, with what it downloads, `download`), and
+// when it is left, the demo's own clean-up runs, then the resource it ran on is freed with
+// everything on it, and the datasets it read are let go (demo() below).
+//
 // The Demos navigation groups them by task, as the documentation groups its pages: kinds of data
 // first, then kinds of answer, as the examples' categories are. A demo is in every group its
 // `groups` name, so one may show in several (the digits are an image task and a classification).
@@ -38,6 +42,29 @@ export const DEMO_GROUPS = [
     }
 ];
 
+// A demo's module, wrapped: its page opens the shared library (library.js), and leaving it frees
+// the resource and the data after the demo's own clean-up.
+function demo(load) {
+    return async () => {
+        const [module, shared, data] = await Promise.all([load(), import("./library.js"), import("./data.js")]);
+        return {
+            "mount": (body) => {
+                shared.openLibrary();
+                const cleanup = module.mount(body);
+                // The router does not wait for it: a failure to free is let go, as the page is.
+                return () => (async () => {
+                    try {
+                        await cleanup?.();
+                    } finally {
+                        data.forgetData();
+                        await shared.releaseLibrary();
+                    }
+                })().catch(() => {});
+            }
+        };
+    };
+}
+
 export const DEMOS = [
     {
         "slug": "digits",
@@ -45,7 +72,9 @@ export const DEMOS = [
         "icon": "draw",
         "groups": ["image", "classification"],
         "description": "Draw a digit, and a network trained on MNIST reads it. Then train your own network, right in this page.",
-        "load": () => import("./digits.js")
+        "ask": true,
+        "download": "about 1 MB (GradWeaver itself, the network and 1,000 test pictures), and 1.5 MB more if you train your own",
+        "load": demo(() => import("./digits.js"))
     },
     {
         "slug": "clothing",
@@ -53,7 +82,9 @@ export const DEMOS = [
         "icon": "checkroom",
         "groups": ["image", "classification"],
         "description": "A network sorts Fashion-MNIST's photos of clothing into ten kinds. Pick a photo, or train your own network.",
-        "load": () => import("./clothing.js")
+        "ask": true,
+        "download": "about 1.4 MB (GradWeaver itself, the network and 1,000 test photos), and 2.1 MB more if you train your own",
+        "load": demo(() => import("./clothing.js"))
     },
     {
         "slug": "diffusion",
@@ -61,7 +92,9 @@ export const DEMOS = [
         "icon": "auto_awesome",
         "groups": ["image", "generation"],
         "description": "A diffusion model, trained on Fashion-MNIST, turns random noise into new pictures of the kind of clothing you choose, step by step.",
-        "load": () => import("./generate.js")
+        "ask": true,
+        "download": "about 1.3 MB (GradWeaver itself and the network)",
+        "load": demo(() => import("./generate.js"))
     }
 ];
 

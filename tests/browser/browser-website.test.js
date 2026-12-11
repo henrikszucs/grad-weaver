@@ -16,7 +16,7 @@ const built = existsSync(join(BUILT, "index.html")) && existsSync(join(BUILT, "s
 const skip = built ? false : "dist/website/ is missing; run \"npm run build\"";
 
 // The built site, served as a static host would, in each engine: its pages show, the home page's
-// drawing moves, and a demo loads the library from its place.
+// drawing moves, and a demo, once asked to, loads the library from its place.
 for (const engine of ["chromium", "firefox", "webkit"]) {
     test(`the built site works in ${engine}`, { skip }, async (context) => {
         const browser = await launch(context, [], engine);
@@ -41,10 +41,12 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
                 await page.waitForFunction((title) => document.querySelector("#page h1")?.textContent.trim() === title, title);
             }
             assert.deepEqual(errors, [], "no errors on the pages");
-            const library = page.waitForResponse((response) => response.url().endsWith("/lib/gradweaver.mjs"));
             await page.evaluate(() => {
                 window.location.hash = "#/demos/digits";
             });
+            // A demo asks first (browser-website-tools.test.js has the rest of it).
+            const library = page.waitForResponse((response) => response.url().endsWith("/lib/gradweaver.mjs"));
+            await page.click(".gate-front [data-load]");
             assert.equal((await library).status(), 200, "the demo loads the library");
         } finally {
             await browser.close();

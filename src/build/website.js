@@ -64,7 +64,8 @@ function minified(name, code, options) {
 // The site's modules, bundled and minified: [name, code] for each chunk.
 async function scripts() {
     const bundle = await rollup({
-        "input": fileOf("js/app.js"),
+        // The code playground's worker is a module of its own, which its page starts by address.
+        "input": [fileOf("js/app.js"), fileOf("js/tools/playground-worker.js")],
         "plugins": [lineEnds, outsideScripts],
         "onLog": (level, log) => console.warn(`rollup ${level}: ${log.message}`)
     });

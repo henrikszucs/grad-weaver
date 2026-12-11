@@ -4,6 +4,7 @@
 // an item's page. The parts they share serve the lessons (lessons.js) and the news (posts.js)
 // too. The side navigation is navigation.js's.
 
+import { askToLoad } from "./gate.js";
 import { DOC_PAGES } from "./routes.js";
 import { SHELVES } from "./shelves.js";
 
@@ -114,9 +115,13 @@ export function itemPage(area, item) {
 
 /**
  * Draws an item into the page; resolves to what cleans it up, or null. `shown()` says whether
- * the page is still the item's once the module has loaded: if not, it is cleaned up at once.
+ * the page is still the item's once the module has loaded: if not, it is cleaned up at once. An
+ * item with `ask` (a demo) asks first (gate.js), and loads nothing unless the reader chooses to.
  */
 export async function mountItem(page, item, shown) {
+    if (item.ask && (!(await askToLoad(page, item)) || !shown())) {
+        return null;
+    }
     const body = page.querySelector(".tool-body");
     try {
         const cleanup = (await (await item.load()).mount(body)) ?? null;

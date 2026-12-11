@@ -1,6 +1,6 @@
 {
     "name": "gradweaver",
-    "version": "0.0.0",
+    "version": "0.1.0",
     "description": "Platform-independent neural network library for training and inference.",
     "keywords": [
         "machine learning",

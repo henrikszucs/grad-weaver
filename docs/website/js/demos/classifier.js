@@ -169,10 +169,10 @@ export function classifierDemo(body, { name, kind, ready }) {
         say(`The demo could not start: ${escape(error.message)}`);
     });
 
-    return () => {
+    // Resolves once the networks are freed (the resource goes after them: ./index.js).
+    return async () => {
         state.closed = true;
         state.controller?.abort();
-        state.shipped?.dispose();
-        state.trained?.dispose();
+        await Promise.allSettled([state.shipped?.dispose(), state.trained?.dispose()]);
     };
 }

@@ -2,7 +2,7 @@
 
 Platform-independent neural network library for training and inference.
 
-> **Status:** early development; every milestone of the [core plan](docs/plans/2026-11-27-core-architecture.md) is in. Models train, evaluate and predict on the CPU (`"js"`, `"wasm"`) and on a GPU, through WebGPU or, in browsers without it, WebGL 2 or WebGL 1; on one device or several, also another GradWeaver instance's; they save and load, export to PyTorch, and take narrower dtypes for smaller files (`gw.precision`). The native GPU backends are planned (see [Backends and platforms](#backends-and-platforms)). The built library is committed (`dist/`), so `node examples/getting-started/01-first-model.mjs` runs right after cloning; for WebGPU in Node, install the `webgpu` package (`npm install webgpu`).
+> **Status:** early development, version 0.1.0: a first internal release, not published to npm. Every milestone of the [core plan](docs/plans/2026-11-27-core-architecture.md) is in. Models train, evaluate and predict on the CPU (`"js"`, `"wasm"`) and on a GPU, through WebGPU or, in browsers without it, WebGL 2 or WebGL 1; on one device or several, also another GradWeaver instance's; they save and load, export to PyTorch, and take narrower dtypes for smaller files (`gw.precision`). The native GPU backends are planned (see [Backends and platforms](#backends-and-platforms)). The built library is committed (`dist/`), so `node examples/getting-started/01-first-model.mjs` runs right after cloning; for WebGPU in Node, install the `webgpu` package (`npm install webgpu`).
 
 ## Features
 - 🚀 Hardware independent: the CPU (JavaScript and WebAssembly), WebGPU, and WebGL 1 and 2 today; CUDA, ROCm, oneAPI, DirectX, Vulkan and Metal planned

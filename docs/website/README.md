@@ -29,7 +29,7 @@ Every response says `Cache-Control: no-cache`, and the service worker asks the n
 - The service worker, with `PRECACHE` listing the build's files.
 - Copied: `icons/`, `demos/`, the library, and of `vendor/` what the site loads (`PRECACHE`'s files, what beercss's stylesheet names) and the licenses. Left out: the READMEs and the vendored packages' other files.
 
-`dist/` is committed, and CI compares it with a rebuild: build after every change here, and commit `dist/website/` with it. `tests/website/website-build.test.js` checks the build, and `tests/browser/browser-website.test.js` opens it in Chromium, Firefox and WebKit.
+`dist/` is committed, and CI compares it with a rebuild: build after every change here, and commit `dist/website/` with it. `tests/website/website-build.test.js` checks the build, and `tests/browser/browser-website.test.js` opens it in Chromium, Firefox and WebKit, and `tests/browser/browser-website-tools.test.js` uses its demos' gate and the code playground there.
 
 ## Deploying
 
@@ -47,7 +47,8 @@ css/site.css            the shell's styles, on top of beercss; css/docs.css: the
                         pages' (code, tables, home, backend labels); css/learn.css: the lessons' and the news' (cards,
                         the lessons' justified text, figures, animations and their player, a program's output, the boxes of a lesson); css/art.css: the illustrations at the top of
                         the home, Learn, News and Getting started pages (inline SVG drawn with its classes: the theme's
-                        colours and two accents of its own, so they follow the mode and the colour chosen)
+                        colours and two accents of its own, so they follow the mode and the colour chosen);
+                        css/tools.css: the tools' (the code playground's editor and output)
 js/app.js               the entry: appearance, router, the service worker
 js/art.js               the home page's drawing, whose objects drift away from the mouse pointer or a finger
 js/router.js            moves between pages by the hash, without loading the page again
@@ -66,9 +67,11 @@ js/posts.js             the News page's list (a page of PER_PAGE posts at a time
                         each at an address of its own), the home page's newest posts, and a post's frame
 js/shelves.js           the pages that list items, each with a page of its own: tools and demos
 js/theme.js             light, dark or system mode, and the colour; kept in localStorage
-js/code.js              colours and a copy button for code blocks
+js/code.js              colours and a copy button for code blocks; a program's (data-run) way into the playground
+js/gate.js              what a demo's page shows before it loads: its place blurred, under a button that loads it
 js/notify.js            short messages (beercss's snackbar)
-js/tools/index.js       the registry of tools (empty yet)
+js/tools/index.js       the registry of tools; playground.js, the code playground (its examples in snippets.js),
+                        which runs a program in a worker of its own (playground-worker.js)
 js/demos/               the demos: index.js (their registry and their groups), library.js (loads lib/ and a resource), data.js,
                         networks.js and diffusion.js (shared with the scripts that train them), a module per demo
 css/demos.css           the demos' styles: the drawing pad, pictures, chances as bars
@@ -113,7 +116,13 @@ A post is `pages/news/<slug>.html` and an entry in `NEWS` (`js/news.js`), at the
 
 ## Adding a tool or a demo
 
-A tool is an entry in `TOOLS` (`js/tools/index.js`) and a module in `js/tools/`, whose `mount(element)` draws the tool and may return a function that cleans it up when the page is left. Its page is `#/tools/<slug>`, and the Tools page lists it. Add the module to `PRECACHE` too. A demo is the same in `DEMOS` (`js/demos/index.js`) and `js/demos/`, with its page at `#/demos/<slug>`, and names its `groups`: the Demos navigation groups the demos by task, as the documentation groups its pages (kinds of data, such as Image tasks and Tabular data, then kinds of answer, such as Classification, Regression and Generation; `DEMO_GROUPS`), and a demo shows in each group it names. The Demos page has a section per group, at `#/demos/<group>`, so a demo's slug must not be a group's (`tests/website/website.test.js` checks); a group without a demo says "Not implemented yet". A demo's page has the way up to the Demos page, its groups, and the links to the demos before and after it. The demo gets the library and a resource from `library()` in `js/demos/library.js`, and frees its models in the function it returns.
+A tool is an entry in `TOOLS` (`js/tools/index.js`) and a module in `js/tools/`, whose `mount(element)` draws the tool and may return a function that cleans it up when the page is left. Its page is `#/tools/<slug>`, and the Tools page lists it. Add the module to `PRECACHE` too. A demo is the same in `DEMOS` (`js/demos/index.js`) and `js/demos/`, with its page at `#/demos/<slug>`, and names its `groups`: the Demos navigation groups the demos by task, as the documentation groups its pages (kinds of data, such as Image tasks and Tabular data, then kinds of answer, such as Classification, Regression and Generation; `DEMO_GROUPS`), and a demo shows in each group it names. The Demos page has a section per group, at `#/demos/<group>`, so a demo's slug must not be a group's (`tests/website/website.test.js` checks); a group without a demo says "Not implemented yet". A demo's page has the way up to the Demos page, its groups, and the links to the demos before and after it. The demo gets the library and a resource from `library()` in `js/demos/library.js`, and frees its models in the function it returns (async: the resource goes after them).
+
+A demo asks before it loads (`ask`, with `download`, what it fetches, in words): its page shows its place blurred, with a button "Load the demo" and what that downloads (`js/gate.js`), and nothing is fetched until the reader presses it; the rest of the page stays readable. When the page is left, the demo's own clean-up runs, then the resource it ran on is removed with everything on it, and the datasets it read are let go (`demo()` in `js/demos/index.js`), so a visitor who reads on does not keep a GPU's memory. A demo still at work after its page was left gets no new resource (`library()` rejects).
+
+### The code playground
+
+The first tool, `#/tools/playground`: an editor (a textarea over the same text coloured by `highlightJs()` of `js/code.js`), examples (`js/tools/snippets.js`), and the output. A program runs as a module in a worker of its own (`js/tools/playground-worker.js`), with its imports of `"gradweaver"` turned into the address of `lib/gradweaver.mjs`; the worker sends what `console` prints, and an error with its line. It ends when the program has run, at Stop, and when the page is left, which frees everything the program made, a GPU's device included. A program that imports Node's modules (`node:fs`) is refused before it runs. The code is kept in `localStorage`. A lesson's program (`data-run`) gets a button that opens it here (through `sessionStorage`). The build bundles the worker as an entry of its own, `js/playground-worker.js`, beside the playground's chunk, so the address the page starts it by holds in both.
 
 ## The demos' data and weights
 

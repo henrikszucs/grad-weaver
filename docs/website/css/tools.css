@@ -1,0 +1,115 @@
+/*
+ * The styles of the tools (js/tools/): the code playground's editor, whose text is a textarea
+ * over the same text coloured (a <pre> behind it, kept at the same scroll), and its output.
+ */
+
+.playground-bar {
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-block-end: 0.75rem;
+}
+
+.playground-bar .field {
+    margin: 0;
+    min-inline-size: 16rem;
+}
+
+.playground-editor {
+    display: grid;
+    border-radius: 0.75rem;
+    background-color: var(--surface-container);
+    overflow: hidden;
+}
+
+.playground-editor > pre,
+.playground-editor > textarea {
+    grid-area: 1 / 1;
+    box-sizing: border-box;
+    inline-size: 100%;
+    margin: 0;
+    padding: 1rem 1.25rem;
+    border: none;
+    font-family: var(--code-font);
+    font-size: 0.875rem;
+    line-height: 1.45rem;
+    letter-spacing: normal;
+    white-space: pre;
+    tab-size: 4;
+}
+
+/* The coloured copy takes the textarea's height (the grid's row), never its own. */
+.playground-editor > pre {
+    contain: size;
+    overflow: hidden;
+    pointer-events: none;
+    background: none;
+}
+
+.playground-editor > pre code {
+    padding: 0;
+    background: none;
+    font: inherit;
+    white-space: inherit;
+}
+
+/* Bold and italic would change no width in a monospaced font, but some fall back to others. */
+.playground-editor .token-keyword,
+.playground-editor .token-comment {
+    font-weight: inherit;
+    font-style: inherit;
+}
+
+.playground-editor > textarea {
+    block-size: 28rem;
+    min-block-size: 10rem;
+    overflow: auto;
+    resize: vertical;
+    outline: none;
+    color: transparent;
+    caret-color: var(--on-surface);
+    background: transparent;
+}
+
+.playground-editor > textarea::selection {
+    color: transparent;
+    background-color: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.playground-editor:focus-within {
+    box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+.playground-under {
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-block: 0.5rem;
+}
+
+.playground-output {
+    box-sizing: border-box;
+    min-block-size: 8rem;
+    max-block-size: 24rem;
+    margin: 0;
+    padding: 1rem 1.25rem;
+    overflow: auto;
+    border-radius: 0.75rem;
+    background-color: var(--surface-container-low);
+    font-family: var(--code-font);
+    font-size: 0.875rem;
+    line-height: 1.45rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.playground-output .out-warn {
+    color: var(--tertiary);
+}
+
+.playground-output .out-error {
+    color: var(--error);
+}
+
+.playground-output .out-note {
+    color: var(--on-surface-variant);
+    font-style: italic;
+}

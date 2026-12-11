@@ -1,0 +1,121 @@
+// The built website's demos and tools as a reader uses them, in a browser of each engine
+// (Chromium, Firefox, WebKit; each skipped without its browser): a demo asks before it loads
+// anything, and frees its resource when its page is left; the code playground runs its examples,
+// a lesson's program, an error with its line, and Stop. Run alone, nothing is built: it tests
+// dist/website/ as it is, or skips.
+
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { createWebsiteServer } from "../../src/website/index.js";
+import { launch } from "./browser-pages.js";
+
+const BUILT = join(resolve(import.meta.dirname, "..", ".."), "dist", "website");
+const built = existsSync(join(BUILT, "index.html")) && existsSync(join(BUILT, "sw.js"));
+const skip = built ? false : "dist/website/ is missing; run \"npm run build\"";
+const ENGINES = ["chromium", "firefox", "webkit"];
+
+// Opens the built site in `engine` and gives `use` a page of it and its address.
+async function onSite(context, engine, use) {
+    const browser = await launch(context, [], engine);
+    if (!browser) {
+        return;
+    }
+    const server = createWebsiteServer({ "root": BUILT });
+    const port = await new Promise((done) => server.listen(0, "127.0.0.1", () => done(server.address().port)));
+    try {
+        const page = await browser.newPage({ "viewport": { "width": 1280, "height": 800 } });
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        await use(page, `http://127.0.0.1:${port}/`);
+        assert.deepEqual(errors, [], "no errors on the pages");
+    } finally {
+        await browser.close();
+        server.close();
+    }
+}
+
+const go = (page, hash) => page.evaluate((hash) => {
+    window.location.hash = hash;
+}, hash);
+
+for (const engine of ENGINES) {
+    test(`a demo asks before it loads, and frees its resource when left, in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
+        const fetched = [];
+        page.on("request", (request) => fetched.push(new URL(request.url()).pathname));
+        const heavy = () => fetched.filter((path) => path.endsWith("/gradweaver.mjs") || path.startsWith("/demos/"));
+        const resources = () => page.evaluate(async (url) => (await import(url)).default.backend.listResources().length, `${base}lib/gradweaver.mjs`);
+
+        await page.goto(`${base}#/demos/digits`);
+        await page.waitForSelector(".gate-front [data-load]");
+        await page.waitForTimeout(300);
+        assert.deepEqual(heavy(), [], "nothing is fetched before the reader asks");
+        await page.click(".gate-front [data-load]");
+        await page.waitForFunction(() => /right on/.test(document.querySelector(".tool-body").textContent), null, { "timeout": 60000 });
+        assert.ok(heavy().some((path) => path.startsWith("/demos/models/")), "the demo loads its network once asked to");
+        assert.equal(await resources(), 1, "the demo runs on a resource");
+
+        await go(page, "#/docs/getting-started");
+        await page.waitForFunction(async (url) => (await import(url)).default.backend.listResources().length === 0, `${base}lib/gradweaver.mjs`, { "timeout": 10000 });
+
+        // Left before loading: nothing is loaded.
+        await go(page, "#/demos/diffusion");
+        await page.waitForSelector(".gate-front [data-load]");
+        const before = heavy().length;
+        await go(page, "#/demos");
+        await page.waitForSelector(".gate", { "state": "detached" });
+        await page.waitForTimeout(300);
+        assert.equal(heavy().length, before, "a page left before loading loads nothing");
+    }));
+}
+
+for (const engine of ENGINES) {
+    test(`the code playground runs programs in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
+        const status = () => page.textContent("[data-status]");
+        const output = () => page.textContent("[data-output]");
+        const ended = () => page.waitForFunction(() => /Done in|Stopped/.test(document.querySelector("[data-status]").textContent), null, { "timeout": 120000 });
+        const run = async (code) => {
+            await page.fill("[data-code]", code);
+            await page.click("[data-run]");
+            await ended();
+        };
+
+        // A lesson's program, opened from its page, prints what the lesson shows.
+        await page.goto(`${base}#/learn/first-model`);
+        const link = page.locator(".code-block .playground").first();
+        const shown = await link.evaluate((element) => {
+            let next = element.closest(".code-block").nextElementSibling;
+            while (next !== null && !next.matches(".code-block.output")) {
+                next = next.nextElementSibling;
+            }
+            return next.textContent;
+        });
+        await link.click();
+        await page.waitForSelector("[data-code]");
+        await page.click("[data-run]");
+        await ended();
+        assert.match(await status(), /Done in/);
+        assert.equal((await output()).trim(), shown.trim(), "the lesson's output");
+
+        // The examples run to their end.
+        const examples = await page.locator("[data-example] option[value]:not([value=''])").count();
+        for (let index = 0; index < examples; index++) {
+            await page.selectOption("[data-example]", String(index));
+            await page.click("[data-run]");
+            await ended();
+            assert.match(await status(), /Done in/, `example ${index}: ${await output()}`);
+        }
+
+        // An error says its line; Node's modules are refused; Stop ends a program that never does.
+        await run("import gw from \"gradweaver\";\nconsole.log(gw.version);\nnull.y;\n");
+        assert.match(await output(), /^\d+\.\d+\.\d+\n.*\(line 3\)/s);
+        await run("import { readFile } from \"node:fs/promises\";\n");
+        assert.match(await output(), /only Node\.js has/);
+        await page.fill("[data-code]", "console.log(\"started\");\nwhile (true) {}\n");
+        await page.click("[data-run]");
+        await page.waitForFunction(() => /started/.test(document.querySelector("[data-output]").textContent));
+        await page.click("[data-stop]");
+        assert.equal(await status(), "Stopped.");
+    }));
+}

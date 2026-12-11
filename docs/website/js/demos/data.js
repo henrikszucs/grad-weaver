@@ -1,6 +1,6 @@
 // The demos' data: the first images of MNIST and of Fashion-MNIST, which the site ships in
 // demos/data/ (made by src/website/demos/data.js) in the datasets' own IDX format, gzipped.
-// Each file is fetched once and kept.
+// Each file is fetched once and kept while a demo is shown; forgetData() lets them go.
 
 import { fetched } from "./library.js";
 
@@ -59,4 +59,9 @@ export function partOf(name, part) {
         parts.set(key, loading);
     }
     return parts.get(key);
+}
+
+/** Lets the parts go, when a demo's page is left: the next demo fetches them again (from the saved copy). */
+export function forgetData() {
+    parts.clear();
 }

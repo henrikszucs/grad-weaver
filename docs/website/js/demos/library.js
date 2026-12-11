@@ -1,11 +1,36 @@
 // What the demos share: GradWeaver itself (the site's copy, lib/gradweaver.mjs, which the build
-// writes) and one resource of the fastest backend the browser has, made when the first demo
-// starts and kept while the site stays open. Also the files they fetch.
+// writes) and one resource of the fastest backend the browser has, made when a demo first asks
+// for it and freed when its page is left (release()), with everything on it. Also the files they
+// fetch.
 
 let ready = null;
+// Whether a demo is shown: a demo still at work after its page was left gets no new resource.
+let open = false;
 
-/** Resolves to { gw, resource, backend }; the first call loads the library (about 0.5 MB). */
+/** A demo's page is shown: library() may make a resource. */
+export function openLibrary() {
+    open = true;
+}
+
+/**
+ * A demo's page was left: frees the resource and everything on it (the demo's models and
+ * tensors), so that the GPU's memory is given back. The library's code stays loaded.
+ */
+export async function releaseLibrary() {
+    open = false;
+    const made = ready;
+    ready = null;
+    const { gw, resource } = await made?.catch(() => null) ?? {};
+    if (resource !== undefined && gw.backend.listResources().some((info) => info.id === resource)) {
+        await gw.backend.removeResource(resource);
+    }
+}
+
+/** Resolves to { gw, resource, backend }; the first call loads the library (about 0.8 MB). */
 export function library() {
+    if (!open) {
+        return Promise.reject(new Error("The demo was closed."));
+    }
     ready ??= (async () => {
         const { "default": gw } = await import("../../lib/gradweaver.mjs");
         // "auto": WebGPU where the browser has it, else WebGL, else the CPU in WebAssembly.
@@ -13,10 +38,13 @@ export function library() {
         const backend = gw.backend.listResources().find((info) => info.id === resource)?.backend ?? "wasm";
         return { gw, resource, backend };
     })();
-    ready.catch(() => {
-        ready = null;
+    const made = ready;
+    made.catch(() => {
+        if (ready === made) {
+            ready = null;
+        }
     });
-    return ready;
+    return made;
 }
 
 const PLACES = {

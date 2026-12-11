@@ -127,8 +127,9 @@ export function mount(body) {
         find("status").textContent = `The demo could not start: ${error.message}`;
     });
 
-    return () => {
+    // Resolves once the network is freed (the resource goes after it: ./index.js).
+    return async () => {
         state.closed = true;
-        state.model?.dispose();
+        await state.model?.dispose().catch(() => {});
     };
 }

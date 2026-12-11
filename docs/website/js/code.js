@@ -1,7 +1,8 @@
 // The code blocks of a page (<pre><code class="language-js">): colours for comments, strings,
-// numbers and keywords of JavaScript, Python, shell and HTML, and a button that copies the code.
-// A program's output (<pre class="output"><code>) is shown as printed, under a label, and has no
-// button.
+// numbers and keywords of JavaScript, Python, shell and HTML, and a button that copies the code;
+// a whole program (data-run) also gets one that opens it in the code playground (tools/). A
+// program's output (<pre class="output"><code>) is shown as printed, under a label, and has no
+// button. The playground's editor colours its code with highlightJs().
 
 import { notify } from "./notify.js";
 
@@ -60,6 +61,14 @@ function highlight(text, language) {
     return html + escape(text.slice(last));
 }
 
+/** JavaScript as HTML, coloured: the playground's editor shows its code with it. */
+export function highlightJs(text) {
+    return highlight(text, LANGUAGES.js);
+}
+
+// Where a page leaves a program for the playground to open (tools/playground.js).
+export const PLAYGROUND_PROGRAM = "gradweaver-playground-program";
+
 async function copy(text) {
     try {
         await navigator.clipboard.writeText(text);
@@ -95,5 +104,15 @@ export function enhanceCode(root) {
         button.innerHTML = "<i>content_copy</i>";
         button.addEventListener("click", () => copy(text));
         block.append(button);
+        if (code.hasAttribute("data-run")) {
+            const open = document.createElement("a");
+            open.className = "button circle transparent small playground";
+            open.href = "#/tools/playground";
+            open.title = "Open in the playground";
+            open.setAttribute("aria-label", "Open the program in the code playground");
+            open.innerHTML = "<i>play_circle</i>";
+            open.addEventListener("click", () => sessionStorage.setItem(PLAYGROUND_PROGRAM, text));
+            block.append(open);
+        }
     }
 }
