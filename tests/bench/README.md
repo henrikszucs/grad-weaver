@@ -169,7 +169,7 @@ node tests/bench/optimizers.mjs mnist cifar10-cnn --backend js,wasm --threads 8 
 node tests/bench/optimizers.mjs --optimizers sgd,adam --steps 100
 ```
 
-What a token costs with generation (`generation: true`, the sources, not the build): shakespeare's network (two Transformer blocks of width 64, four heads, 65 characters) at a context of 64 and 256, a token by `predict()` on the whole context and by a step of the decoding pass at the context's last position, with the steps before it in the cache; and a prompt of the whole context fed at once (one inference pass) and token by token. Step 8 of [the training essentials plan](../../docs/plans/2026-12-10-training-essentials.md) has the numbers: at 256 on `"wasm"` with one thread, 14.6 ms by `predict()` and 0.40 ms a step; on the RTX 3090 through OpenGL in WSL, about 2 ms either way, the wait for each token's scores:
+What a token costs with generation (`generation: true`, the sources, not the build): shakespeare's network (two Transformer blocks of width 64, four heads, 65 characters) at a context of 64 and 256, a token by `predict()` on the whole context and by a step of the decoding pass at the context's last position, with the steps before it in the cache; and a prompt of the whole context fed at once (one inference pass) and token by token. Step 8 of [the training essentials plan](../../docs/plans/done/2026-12-10-training-essentials.md) has the numbers: at 256 on `"wasm"` with one thread, 14.6 ms by `predict()` and 0.40 ms a step; on the RTX 3090 through OpenGL in WSL, about 2 ms either way, the wait for each token's scores:
 
 ```sh
 node tests/bench/generation.mjs                            # "js" and "wasm", 1 thread, contexts 64 and 256

@@ -3,7 +3,7 @@
 // before generation had a cache, and by a step of the decoding pass (generation: true), whose
 // attention reads the cached keys and values. Also the prompt: a full context fed at once (one
 // inference pass) beside token by token. Done-when of step 8 of
-// docs/plans/2026-12-10-training-essentials.md: at 256 on "wasm", a token takes at most a fifth.
+// docs/plans/done/2026-12-10-training-essentials.md: at 256 on "wasm", a token takes at most a fifth.
 //
 //   node tests/bench/generation.mjs                      "js" and "wasm", 1 thread
 //   node tests/bench/generation.mjs --backends wasm      these backends (comma-separated)

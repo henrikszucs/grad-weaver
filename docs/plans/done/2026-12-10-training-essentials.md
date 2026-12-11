@@ -1,8 +1,8 @@
 # Plan: Training essentials (metrics, weights, regularizers, fit helpers, importing weights, text generation)
 
-**Status:** in progress. The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. Steps 1 to 8 are done (2026-12-10). Next: step 9.
+**Status:** done (2026-12-10). The owner confirmed the [decisions](#decisions) on 2026-12-10, with two changes: weighted losses divide by the sum of the weights by default, and the other way can be chosen; early stopping has a parameter for restoring the weights. All nine steps are done: the metrics of classes; class and sample weights in the losses; `getWeights()`, `setWeights()` and `summary()`; regularizers; early stopping and `reduceOnPlateau`; gradient accumulation; safetensors files and PyTorch's layouts; generation with a key-value cache; and the examples and documents.
 **Date:** 2026-12-10
-**Related:** the core plan's [Losses and metrics](2026-11-27-core-architecture.md#losses-and-metrics) and its open question 10 (weights per sample); [the optimizers, losses and initializers plan](done/2026-12-08-optimizers-losses-initializers.md), whose "Not in this plan" list and open questions 1 and 4 this takes up; [the distributed training plan](2026-12-10-distributed-training.md), whose steps 14 (the key-value cache in sections) and 15 (microbatches) build on steps 6 and 8 here.
+**Related:** the core plan's [Losses and metrics](../2026-11-27-core-architecture.md#losses-and-metrics) and its open question 10 (weights per sample); [the optimizers, losses and initializers plan](2026-12-08-optimizers-losses-initializers.md), whose "Not in this plan" list and open questions 1 and 4 this takes up; [the distributed training plan](../2026-12-10-distributed-training.md), whose steps 14 (the key-value cache in sections) and 15 (microbatches) build on steps 6 and 8 here.
 
 ## Goal
 
@@ -302,11 +302,13 @@ Each step lands on its own, with its tests, declarations, `docs/architecture/api
 | 6 | **Gradient accumulation** (done) | M | | n batches agree with one n times as large within rounding; a checkpoint inside a group resumes bit for bit |
 | 7 | **Safetensors and PyTorch's layouts** (done) | L | 3 | For every row of the table, a PyTorch module's weights give its outputs within float32 precision; our own PyTorch export loads back unchanged; damaged files are refused before anything is allocated |
 | 8 | **Generation** (done) | L | | Scores of the decoding pass agree with `predict()`'s at every position within float32 precision; at a context of 256 on `"wasm"`, a token takes at most a fifth of the time it takes today |
-| 9 | **Examples and documents** | S | all | See below |
+| 9 | **Examples and documents** (done) | S | all | See below |
 
 **Order.** Steps 1 to 5 are small or medium, and each helps most users, so they come first. Step 7 opens the library to existing models, and is a good point for the first release (`0.1.0`). Step 8 is the largest and touches the model build, saving and precision plans; nothing else waits for it.
 
 **Step 9:** a tutorial on unbalanced data (`classWeights`, `F1`, `AUC`, early stopping); a tutorial that loads PyTorch weights and fine-tunes them; `examples/nlp/shakespeare/` writing with `generate()`; the README's features; this plan moved to `done/`.
+
+**As built (2026-12-10):** `examples/classification/rare-faults/` (made-up sensor readings, one in fifty a fault: `positiveWeight` plain, 5 and balanced, which finds 52%, 80% and 95% of the faults at the same AUC; `classWeights` for three states; early stopping on the precision-recall AUC and on macro F1; about 5 s). `examples/getting-started/12-from-pytorch/` (`train.py` trains a small 1-D convolutional network in PyTorch and writes `model.safetensors` and `check.json`, committed; `main.mjs` loads the weights with `"layout": "pytorch"` and `names`, agrees with PyTorch's scores within 3.4e-6, and fine-tuned on 300 signals of a drifted sensor goes from 76% to 93% of them told apart, where the same network trained on them from the start gets 76%; about 10 s). Both run in CI. Shakespeare's two tutorials write with `generate()` (`generation: true`, `onToken`). The README lists the metrics, the weights in losses, `getWeights()`, `setWeights()` and `summary()`, with the examples.
 
 ## Where the code goes
 

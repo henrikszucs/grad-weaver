@@ -88,6 +88,7 @@ jobs:
             - run: node examples/getting-started/09-integer-weights.mjs
             - run: node examples/getting-started/10-training-options.mjs
             - run: node examples/getting-started/11-distribution.mjs
+            - run: node examples/getting-started/12-from-pytorch/main.mjs
             - run: node examples/getting-started/06-platforms/node/main.mjs
             - run: node examples/getting-started/06-platforms/node/main.cjs
             - run: bun examples/getting-started/06-platforms/node/main.mjs
@@ -95,6 +96,7 @@ jobs:
               working-directory: examples/getting-started/06-platforms/deno
             - run: node examples/classification/iris/main.mjs
             - run: node examples/classification/penguins/main.mjs
+            - run: node examples/classification/rare-faults/main.mjs
             - run: node examples/classification/spirals/main.mjs
             - run: node examples/regression/house-prices/main.mjs
             - run: node examples/image/shapes/main.mjs

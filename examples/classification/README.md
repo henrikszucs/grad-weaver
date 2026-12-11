@@ -6,6 +6,7 @@ The network picks one answer out of a fixed set of classes. It gives one score p
 |---|---|---|
 | [iris/](iris/) | 150 flowers, 4 measurements, 3 species | the classic first dataset: reading a CSV file, a fair test set, scaling, a confusion matrix |
 | [penguins/](penguins/) | 344 penguins, measurements and categories, 3 species | preparing real data: incomplete rows, one-hot encoding, measurements in different units |
+| [rare-faults/](rare-faults/) | sensor readings, 1 in 50 a fault, 2 or 3 classes | a rare class: precision, recall, F1 and AUC instead of accuracy, class weights, early stopping |
 | [spirals/](spirals/) | points in a square, 3 classes | softmax cross-entropy and accuracy explained, a map of what the network learned |
 | [image/mnist/](../image/mnist/) | handwritten digits, 10 classes | a convolutional network, a real dataset, training on the GPU, looking at the mistakes |
 | [image/cifar10/](../image/cifar10/) | colour photos, 10 classes | a convolutional network for photos, batch normalization and dropout, overfitting |
@@ -15,4 +16,4 @@ The network picks one answer out of a fixed set of classes. It gives one score p
 
 Run one with `node examples/<category>/<task>/main.mjs`, for example `node examples/classification/iris/main.mjs`.
 
-The tutorials use GradWeaver's losses and metrics for classes: `gw.losses.SoftmaxCrossEntropy` with `gw.metrics.CategoricalAccuracy` for one class out of several, and `gw.losses.BinaryCrossEntropy` with `gw.metrics.BinaryAccuracy` for yes or no ([nlp/sentiment/](../nlp/sentiment/main.mjs)). Both losses take scores and turn them into probabilities themselves, so the last layer has no activation; [spirals/](spirals/main.mjs) explains what they compute.
+The tutorials use GradWeaver's losses and metrics for classes: `gw.losses.SoftmaxCrossEntropy` with `gw.metrics.CategoricalAccuracy` for one class out of several, and `gw.losses.BinaryCrossEntropy` with `gw.metrics.BinaryAccuracy` for yes or no ([nlp/sentiment/](../nlp/sentiment/main.mjs)). Both losses take scores and turn them into probabilities themselves, so the last layer has no activation; [spirals/](spirals/main.mjs) explains what they compute. Where one class is rare, accuracy says little: [rare-faults/](rare-faults/main.mjs) measures with `Precision`, `Recall`, `F1` and `AUC`, and weights the rare class in the loss (`positiveWeight`, `classWeights`).

@@ -1,5 +1,5 @@
 // Choosing the next token from a model's scores, on the host (see "Text generation" in
-// docs/plans/2026-12-10-training-essentials.md): with temperature 0 the best one; else one drawn
+// docs/plans/done/2026-12-10-training-essentials.md): with temperature 0 the best one; else one drawn
 // from the softmax of the scores divided by the temperature, among the `topK` best (0: all) and
 // the fewest best whose probabilities add up to `topP`. Draws come from a Random (core/random.js),
 // so that a seed gives the same text every time.

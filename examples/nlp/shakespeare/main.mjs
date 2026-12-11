@@ -6,7 +6,8 @@
 // MultiHeadAttention with a causal mask, residual connections (Add) with LayerNormalization,
 // Dense layers on every position at once, a loss at every position with class numbers as
 // targets, AdamW with a warm-up of the learning rate, and writing new text with the trained
-// network.
+// network: generate(), which reads each new character through the layers once, not the whole
+// window again.
 //
 // Run it:  node examples/nlp/shakespeare/main.mjs
 //
@@ -114,42 +115,17 @@ const scores = new gw.layers.Dense({ "units": characters.length }).connect(new g
 // accuracy take the answers as class numbers. AdamW is Adam that also pulls every weight a little
 // towards zero in each step (weight decay), which keeps them from growing without need.
 // Transformers learn better when the learning rate starts small: here it rises over the first 100
-// steps (a warm-up), then stays.
+// steps (a warm-up), then stays. "generation" gives the network a second way through its layers
+// for writing (see the end).
 const model = await gw.model.create({
     "inputs": [input],
     "outputs": [scores],
     "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
     "metrics": [new gw.metrics.SparseCategoricalAccuracy()],
     "optimizer": new gw.optimizers.AdamW({ "learningRate": (step) => 0.003 * Math.min(1, (step + 1) / 100) }),
-    "resources": [resource]
+    "resources": [resource],
+    "generation": true
 });
-
-// --- Writing ----------------------------------------------------------------------------------
-
-// Writes `length` characters after `start` (at least CONTEXT characters long). The network reads
-// the last CONTEXT characters and scores every character for each position; the scores at the
-// last position are for the next character, which is drawn with softmax probabilities of the
-// scores divided by the temperature: below 1 the likely characters become likelier.
-async function write(start, length, temperature) {
-    let written = start;
-    for (let i = 0; i < length; i++) {
-        const window = Int32Array.from(written.slice(-CONTEXT), (character) => numberOf[character]);
-        using batch = new gw.data.Tensor(window, [1, CONTEXT], { "dtype": "int32" });
-        using output = await model.predict(batch);
-        const last = Array.from((await output.data()).subarray((CONTEXT - 1) * characters.length), (score) => score / temperature);
-        const largest = Math.max(...last);
-        const chances = last.map((score) => Math.exp(score - largest));
-        // Draws a character: a random point on a line made of the chances, end to end.
-        let point = random() * chances.reduce((a, b) => a + b, 0);
-        let next = 0;
-        while (next < chances.length - 1 && point >= chances[next]) {
-            point -= chances[next];
-            next++;
-        }
-        written += characters[next];
-    }
-    return written.slice(start.length);
-}
 
 // --- Train, and write ------------------------------------------------------------------------
 
@@ -170,10 +146,22 @@ await model.fit(training, {
     }
 });
 
-// The network continues a passage of the later scenes, which it never read.
+// The network continues a passage of the later scenes, which it never read. It writes one
+// character at a time: its scores at the last position are for the next character, which is drawn
+// with softmax probabilities of the scores divided by the temperature (below 1 the likely
+// characters become likelier). With "generation", each new character goes through the layers
+// once: attention keeps the keys and values of the characters before (a key-value cache) and
+// looks at them, instead of reading the whole window again. Once the window is full, the network
+// starts again from its last half. The seed makes the same text on every run.
 const prompt = text.slice(split, split + CONTEXT);
 console.log(`\nThe passage it continues:\n${prompt}`);
-console.log(`\nWhat it writes (temperature 0.8):\n${await write(prompt, 400, 0.8)}`);
+console.log("\nWhat it writes (temperature 0.8):");
+const writing = performance.now();
+const written = await model.generate(Array.from(prompt, (character) => numberOf[character]), {
+    "length": 400, "temperature": 0.8, "seed": 1,
+    "onToken": (token) => process.stdout.write(characters[token])
+});
+console.log(`\n\n${written.length} characters in ${((performance.now() - writing) / 1000).toFixed(1)} s`);
 
 await model.dispose();
 // Frees the device. A GPU backend in Node keeps the process alive until this is done.

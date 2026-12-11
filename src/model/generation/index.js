@@ -1,5 +1,5 @@
 // Text generation with a model built with `generation: true` (see "Text generation" in
-// docs/plans/2026-12-10-training-essentials.md): model.generate() (generate.js) and model.decoder()
+// docs/plans/done/2026-12-10-training-essentials.md): model.generate() (generate.js) and model.decoder()
 // (decoder.js), both on a Stepper (stepper.js), which runs the decoding pass token by token.
 
 import { generate } from "./generate.js";

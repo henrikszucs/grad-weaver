@@ -4,7 +4,8 @@
 // has read: learned gates decide, at every character, what to forget, what to add and what to
 // pass on. Shows characters as an Embedding, an LSTM that gives its output at every position
 // (returnSequences), a loss at every position with class numbers as targets, and writing new text
-// with the trained network. Compare it with main.mjs: the same data, a different way of reading.
+// with the trained network (generate()). Compare it with main.mjs: the same data, a different way
+// of reading.
 //
 // Run it:  node examples/nlp/shakespeare/lstm.mjs
 //
@@ -91,33 +92,9 @@ const model = await gw.model.create({
     "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
     "metrics": [new gw.metrics.SparseCategoricalAccuracy()],
     "optimizer": new gw.optimizers.Adam({ "learningRate": 0.005 }),
-    "resources": [resource]
+    "resources": [resource],
+    "generation": true
 });
-
-// --- Writing ----------------------------------------------------------------------------------
-
-// Writes `length` characters after `start` (at least CONTEXT characters long), as main.mjs does:
-// the scores at the last position are for the next character, drawn with softmax probabilities
-// of the scores divided by the temperature.
-async function write(start, length, temperature) {
-    let written = start;
-    for (let i = 0; i < length; i++) {
-        const window = Int32Array.from(written.slice(-CONTEXT), (character) => numberOf[character]);
-        using batch = new gw.data.Tensor(window, [1, CONTEXT], { "dtype": "int32" });
-        using output = await model.predict(batch);
-        const last = Array.from((await output.data()).subarray((CONTEXT - 1) * characters.length), (score) => score / temperature);
-        const largest = Math.max(...last);
-        const chances = last.map((score) => Math.exp(score - largest));
-        let point = random() * chances.reduce((a, b) => a + b, 0);
-        let next = 0;
-        while (next < chances.length - 1 && point >= chances[next]) {
-            point -= chances[next];
-            next++;
-        }
-        written += characters[next];
-    }
-    return written.slice(start.length);
-}
 
 // --- Train, and write ------------------------------------------------------------------------
 
@@ -137,9 +114,17 @@ await model.fit(training, {
     }
 });
 
+// Writing, as main.mjs does. With "generation", the LSTM carries its memory from character to
+// character, so it is not bound to a window: each new character takes one step, from what it
+// remembers of everything before, the passage and its own writing.
 const prompt = text.slice(split, split + CONTEXT);
 console.log(`\nThe passage it continues:\n${prompt}`);
-console.log(`\nWhat it writes (temperature 0.8):\n${await write(prompt, 400, 0.8)}`);
+console.log("\nWhat it writes (temperature 0.8):");
+await model.generate(Array.from(prompt, (character) => numberOf[character]), {
+    "length": 400, "temperature": 0.8, "seed": 1,
+    "onToken": (token) => process.stdout.write(characters[token])
+});
+console.log();
 
 await model.dispose();
 // Frees the device. A GPU backend in Node keeps the process alive until this is done.

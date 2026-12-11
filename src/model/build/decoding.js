@@ -1,5 +1,5 @@
 // The decoding pass of a model built with `generation: true` (see "Text generation" in
-// docs/plans/2026-12-10-training-essentials.md): every layer's decode() once, on one step of the
+// docs/plans/done/2026-12-10-training-essentials.md): every layer's decode() once, on one step of the
 // model input, [batch, 1, ...], at a position, with the states that the steps before it left
 // (attention's keys and values, a recurrent layer's states) as inputs, and the states it leaves
 // as outputs. What generation.js runs token by token.
