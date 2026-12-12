@@ -1,14 +1,14 @@
-// The Model class, which gw.model.create() and load() resolve to. It runs its methods as calls
+// The Model class, which gw.model.create() and import() resolve to. It runs its methods as calls
 // in its call queue (queue.js), which orders them and frees the model once it is disposed; its
 // runner (runner.js) holds the compiled steps, the variables and the training counters, and runs
-// them. fit() is in fit.js, saving in save.js, copying weights from a file in load.js, reading
+// them. fit() is in fit.js, saving in save.js, copying weights from a file in import-model.js, reading
 // and setting them in weights.js, the summary in summary.js, and generation in generation/.
 
 import { summarize } from "../core/compiler/diagnostics.js";
 import { requireDataset, requireResourceId, weightsOf } from "./checks.js";
 import { fit } from "./fit.js";
 import { Decoder, generateOn } from "./generation/index.js";
-import { loadWeights } from "./load.js";
+import { importWeights } from "./import-model.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
 import { exportFiles } from "./save.js";
@@ -18,7 +18,7 @@ import { getWeights, setWeights } from "./weights.js";
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
 
 // Not public: resolves once the model can run (its steps on other instances compiled), which
-// create() and load() wait for.
+// create() and import() wait for.
 export const READY = Symbol("ready");
 
 // Not public: what gw.precision (src/precision/) reads of a model, see [INTERNALS]().
@@ -31,12 +31,12 @@ export class Model {
     #runner;
     #queue;
 
-    // Use gw.model.create() or load(). `built` is what model/build makes; a loaded model's has
+    // Use gw.model.create() or import(). `built` is what model/build makes; a loaded model's has
     // `initial` (variable name -> values from the file, in the dtype each is kept in) and `training`
     // (a checkpoint's counters, or null). `distribution`: distribution/options.js, or null.
     constructor(built, resources, compile = {}, distribution = null) {
         if (!built?.graph || !Array.isArray(resources)) {
-            throw new TypeError("A model is created with gw.model.create() or gw.model.load().");
+            throw new TypeError("A model is created with gw.model.create() or gw.model.import().");
         }
         this.#built = built;
         this.#compile = compile;
@@ -55,7 +55,7 @@ export class Model {
     fit(dataset, options = {}) {
         return this.#queue.enqueue(async () => {
             if (!this.#built.train && !this.#built.split) {
-                throw new Error("This model cannot train: it was loaded without an optimizer, and its file holds none (an optimizer class of your own, or a learning rate given as a function, cannot be saved). Pass one: gw.model.load(source, { optimizer }).");
+                throw new Error("This model cannot train: it was loaded without an optimizer, and its file holds none (an optimizer class of your own, or a learning rate given as a function, cannot be saved). Pass one: gw.model.import(source, { optimizer }).");
             }
             return fit(this.#built, this.#runner, dataset, options, { "stopped": (signal) => this.#stopped(signal), "callback": (each, ...args) => this.#queue.callback(each, ...args) });
         });
@@ -130,13 +130,13 @@ export class Model {
 
     /**
      * Copies weights from a model file or a safetensors file (with the options `layout` and
-     * `names`, see import/) into this one, by variable name: to reuse trained layers (load.js).
+     * `names`, see import/) into this one, by variable name: to reuse trained layers (import-model.js).
      * - options.strict: true (the default) requires the same weights in the file and in this
      *   model; false copies those that match.
      */
-    loadWeights(source, options = {}) {
+    importWeights(source, options = {}) {
         return this.#queue.enqueue(async () => {
-            await loadWeights(this.#built, this.#runner.variables, source, options);
+            await importWeights(this.#built, this.#runner.variables, source, options);
             this.#runner.weightsChanged();
         });
     }

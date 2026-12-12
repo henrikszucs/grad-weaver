@@ -25,7 +25,7 @@ const RESERVED = new Set([...KEYWORDS, ...MODULE_ATTRIBUTES]);
 /**
  * An identifier like `name`: letters, digits and "_", not starting with a digit or "_" (which
  * nn.Module keeps for itself), and none of Python's or nn.Module's own. Names.take() makes it
- * unique; loadWeights() looks for a weight under it (model/import/gradweaver.js).
+ * unique; importWeights() looks for a weight under it (model/import/gradweaver.js).
  */
 export function identifierOf(name) {
     let base = String(name).replace(/[^A-Za-z0-9_]/g, "_");

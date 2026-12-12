@@ -47,12 +47,12 @@ test("summary() lists the layers with their types, output shapes and weights, an
 
 test("a loaded model has the same summary but the types, which its file does not hold", async () => {
     const model = await weightsModel({ "plan": false });
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     const summary = loaded.summary();
     assert.deepEqual({ ...summary }, { ...model.summary(), "layers": model.summary().layers.map((layer) => ({ ...layer, "type": null })) });
     assert.match(String(summary), /^Layer +Output +Parameters\n/);
     // A quantized file's codes and scales are its parameters; none of them trains.
-    const quantized = await gw.model.load(await exportBytes(model, { "quantize": "int8" }));
+    const quantized = await gw.model.import(await exportBytes(model, { "quantize": "int8" }));
     assert.deepEqual(quantized.summary().layers[1].weights.map(({ name, dtype, trainable }) => [name, dtype, trainable]), [
         ["hidden/kernel/codes", "int8", false], ["hidden/kernel/scale", "float32", false], ["hidden/bias", "float32", true]
     ]);
@@ -105,7 +105,7 @@ test("shared weights count once; several outputs, layers that calculate nothing 
     assert.equal(model.summary().parameters, 42);
     assert.match(String(model.summary()), /\[batch\*3, 2\], \[batch, 6\]/);
     // A layer that emits nothing leaves nothing in a file.
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     assert.deepEqual(brief(loaded.summary()), expected.filter(([name]) => name !== "same").map(([name, , ...rest]) => [name, null, ...rest]));
     await loaded.dispose();
     await model.dispose();

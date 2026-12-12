@@ -155,7 +155,7 @@ test("recurrent models train, save and load, and predict the same", async () => 
     dataset.add(...Array.from({ "length": 16 }, (_, index) => index));
     const history = await model.fit(dataset, { "epochs": 10 });
     assert.ok(history.at(-1).losses.train[0] < history[0].losses.train[0] / 2, `loss ${history[0].losses.train[0]} to ${history.at(-1).losses.train[0]}`);
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     const probe = [[...sequence(1), ...sequence(5)], [2, 6], "int32"];
     assert.deepEqual(await predict(loaded, probe), await predict(model, probe));
     await Promise.all([model.dispose(), loaded.dispose()]);
@@ -169,7 +169,7 @@ test("a layer unrolled over long sequences gets a many-ops warning, which a load
     assert.equal(warning.level, "warning");
     assert.deepEqual(warning.layers, ["long"]);
     assert.match(warning.message, /^Layer "long" is \d+ ops in each pass, which makes the model slow to compile, .* A recurrent layer is unrolled into ops for every step of its sequences: shorter sequences make fewer\.$/);
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     assert.deepEqual(loaded.diagnostics().filter((diagnostic) => diagnostic.code === "many-ops"), [warning]);
     await Promise.all([short.dispose(), model.dispose(), loaded.dispose()]);
 });

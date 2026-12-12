@@ -1,4 +1,4 @@
-// GradWeaver's layout, for loadWeights() of a safetensors file (index.js): each weight as this
+// GradWeaver's layout, for importWeights() of a safetensors file (index.js): each weight as this
 // library and Keras shape it, at its name with "." for "/" ("dense_1/kernel" at
 // "dense_1.kernel"), or at that name made of Python identifiers, as the PyTorch export writes it
 // (identifierOf() in ../pytorch/names.js). A quantized export's codes and scale give the weight
@@ -39,7 +39,7 @@ export function gradweaverPlan(weights, has, names, metadata) {
         }
         for (const taken of found.keys) {
             if (owners.has(taken)) {
-                throw new Error(`loadWeights(): weights "${owners.get(taken)}" and "${name}" of this model are both at "${taken}" of the file. Say where their layers are with { names }.`);
+                throw new Error(`importWeights(): weights "${owners.get(taken)}" and "${name}" of this model are both at "${taken}" of the file. Say where their layers are with { names }.`);
             }
             owners.set(taken, name);
         }

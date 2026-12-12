@@ -241,7 +241,7 @@ test("models with Attention, AdditiveAttention and GroupQueryAttention train, sa
     assert.ok(logs.at(-1).losses.train[0] < logs[0].losses.train[0], "the loss falls");
     const inputs = [[normals(24), [2, 4, 3]], [normals(30), [2, 5, 3]], [[1, 0, 1, 1, 0, 1, 1, 1, 1, 1], [2, 5]]];
     const before = await predict(model, ...inputs);
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     assert.deepEqual(await predict(loaded, ...inputs), before);
     await Promise.all([model.dispose(), loaded.dispose()]);
 });

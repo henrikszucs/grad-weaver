@@ -18,19 +18,19 @@ models in safetensors files, into the same model built in GradWeaver.
 <p>
 A safetensors file holds weights by name, and nothing of the model that computes with them.
 So build the model in GradWeaver first, with the layers that do the same work, then load the
-weights into it with <code>model.loadWeights()</code>, which tells the format by the file's
+weights into it with <code>model.importWeights()</code>, which tells the format by the file's
 first bytes:
 </p>
 <pre><code class="language-js">import { readFile } from "node:fs/promises";
 
-await model.loadWeights(await readFile("model.safetensors"), {
+await model.importWeights(await readFile("model.safetensors"), {
     "layout": "pytorch",
     "names": { "conv_1": "features.0", "norm_1": "features.1", "scores": "classifier" }
 });</code></pre>
 <ul>
 <li><code>names</code> gives a layer's name the prefix of its weights' keys in the file. Without it, each layer's keys start with its own name: <code>"conv_1.kernel"</code> for the weight <code>"conv_1/kernel"</code>.</li>
 <li><code>layout</code> is <code>"gradweaver"</code> (the default: weights shaped as GradWeaver and Keras shape them, which is also what the <a class="link" href="#/docs/export/pytorch">PyTorch export</a> writes, so an exported model's weights load back unchanged) or <code>"pytorch"</code>, which converts the weights of <code>torch.nn</code> modules layer by layer (<a class="link" href="#/docs/import/pytorch">PyTorch</a>).</li>
-<li>By default the weights of the file and of the model must be the same: where they differ, <code>loadWeights()</code> lists both sides. <code>"strict": false</code> copies those that match, a part of a larger model, say. Shapes must be equal either way, and everything is checked before a weight is set.</li>
+<li>By default the weights of the file and of the model must be the same: where they differ, <code>importWeights()</code> lists both sides. <code>"strict": false</code> copies those that match, a part of a larger model, say. Shapes must be equal either way, and everything is checked before a weight is set.</li>
 </ul>
 <p>
 Compare a few predictions with the other framework's before you rely on the model: equal

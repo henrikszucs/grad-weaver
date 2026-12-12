@@ -1,6 +1,6 @@
 // The script of the website's page "Import from TensorFlow" (docs/website/pages/docs/import/
 // tensorflow.html), run as it is written there: a Keras model with random weights, written as
-// safetensors by the script, loaded by loadWeights() into the same model built in GradWeaver,
+// safetensors by the script, loaded by importWeights() into the same model built in GradWeaver,
 // must give Keras's outputs within float32 precision. Its layers are those whose names or shapes
 // the script changes: attention, a bidirectional LSTM, a GRU, the normalizations, the depthwise
 // and separable convolutions. Skipped where no Python has Keras and TensorFlow, as on CI, which
@@ -71,7 +71,7 @@ function ourModel() {
     return gw.model.create({ "inputs": [x, image, tokens], "outputs": [scores, mixed, embedded], losses, "optimizer": new gw.optimizers.SGD() });
 }
 
-test("the Keras script of the website writes weights that loadWeights() takes as they are", { "skip": problem ?? false }, async () => {
+test("the Keras script of the website writes weights that importWeights() takes as they are", { "skip": problem ?? false }, async () => {
     const inputs = [numbers(40, 1), numbers(144, 2), numbers(8, 3).map((value) => Math.floor((value + 1) * 5) % 10)];
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-keras-import-"));
     let outputs;
@@ -89,7 +89,7 @@ test("the Keras script of the website writes weights that loadWeights() takes as
         rmSync(folder, { "recursive": true, "force": true });
     }
     const model = await ourModel();
-    await model.loadWeights(file);
+    await model.importWeights(file);
     const tensors = [new gw.data.Tensor(inputs[0], [2, 5, 4]), new gw.data.Tensor(inputs[1], [2, 6, 6, 2]), new gw.data.Tensor(Int32Array.from(inputs[2]), [2, 4], { "dtype": "int32" })];
     const predicted = await model.predict(tensors);
     for (const [index, tensor] of predicted.entries()) {

@@ -1,7 +1,7 @@
 // Public gw.precision: precision plans for trained models (see
 // docs/plans/done/2026-12-01-precision-optimization.md). planOf() is the plan a model has now,
 // apply() makes a new model with a plan's dtypes, from the model's saved form (edit.js) and its
-// values, as model.load() makes one from a file, and suggest() finds a plan (suggest.js).
+// values, as model.import() makes one from a file, and suggest() finds a plan (suggest.js).
 
 import { requireOptions } from "../core/options.js";
 import { checkDistribution, distributionFor } from "../model/distribution/options.js";
@@ -33,7 +33,7 @@ export function planOf(model) {
  *   the model's; a `precision` in the compile options gives its dtype to every weight and layer
  *   output in float32 that the plan leaves out
  * - options.optimizer: the optimizer to train with; needed for one whose settings cannot be
- *   saved (a class of your own, a learning rate given as a function), as for gw.model.load()
+ *   saved (a class of your own, a learning rate given as a function), as for gw.model.import()
  */
 export async function apply(model, plan, options = {}) {
     const internals = internalsOf(model, "apply()");

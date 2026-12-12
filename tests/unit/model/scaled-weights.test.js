@@ -73,7 +73,7 @@ test("a scaled weight trains through its rounding, and predicts what a quantized
     const scaled = await scaledCopy(model, { "hidden/kernel": "int8", "output/kernel": "int8" });
     // Before it trains: the rounded weights are those of the original's quantized export, and
     // the masters the original's weights.
-    const exported = await gw.model.load(await exportBytes(model, { "quantize": "int8" }));
+    const exported = await gw.model.import(await exportBytes(model, { "quantize": "int8" }));
     assertSameValues(await predicted(scaled), await predicted(exported), "the copy");
     assertSameValues(await predicted(scaled, { "weights": "master" }), await predicted(model), "its masters");
     const masters = scaled.diagnostics().find((diagnostic) => diagnostic.code === "master-weights");
@@ -89,9 +89,9 @@ test("a scaled weight trains through its rounding, and predicts what a quantized
 
     // The trained masters, as float32 weights of the original, exported quantized: the same
     // values, bit for bit.
-    await model.loadWeights(await exportBytes(scaled, { "optimizer": true }));
+    await model.importWeights(await exportBytes(scaled, { "optimizer": true }));
     assertSameValues(await predicted(model), await predicted(scaled, { "weights": "master" }), "the masters loaded");
-    const again = await gw.model.load(await exportBytes(model, { "quantize": "int8" }));
+    const again = await gw.model.import(await exportBytes(model, { "quantize": "int8" }));
     assertSameValues(await predicted(again), declared, "a quantized export of the masters");
     await disposeAll(model, scaled, exported, again);
 });
@@ -117,7 +117,7 @@ test("a model file holds a scaled weight's codes and scale, and predicts what th
     assert.equal(header.graph.nodes.filter((node) => node.op === "dequantize").length, 6);
     assert.ok(header.graph.variables.every(({ dtype, masterDType }) => dtype === masterDType));
 
-    const loaded = await gw.model.load(bytes);
+    const loaded = await gw.model.import(bytes);
     const expected = await predicted(scaled);
     assertSameValues(await predicted(loaded), expected, "the loaded file");
     // Its codes are not trained: like a quantized export's, only its other weights train.
@@ -140,7 +140,7 @@ test("a checkpoint holds a scaled weight's master, and training resumes exactly"
     assert.deepEqual([variable.dtype, variable.masterDType], ["int4", "float32"]);
     assert.ok(header.graph.nodes.some((node) => node.op === "fakeQuantize"));
 
-    const resumed = await gw.model.load(checkpoint);
+    const resumed = await gw.model.import(checkpoint);
     assertSameValues(await predicted(resumed), await predicted(scaled), "loaded");
     await resumed.fit(dataset(), { "epochs": 1 });
     await scaled.fit(dataset(), { "epochs": 1 });
@@ -158,7 +158,7 @@ test("a checkpoint holds a scaled weight's master, and training resumes exactly"
     new DataView(bytes.buffer).setUint32(8, text.length, true);
     bytes.set(text, 12);
     bytes.set(checkpoint.subarray(12 + length), 12 + text.length);
-    await assert.rejects(gw.model.load(bytes), /The model file is damaged: it has values for variable "hidden\/kernel", which its graph does not have in that shape and dtype/);
+    await assert.rejects(gw.model.import(bytes), /The model file is damaged: it has values for variable "hidden\/kernel", which its graph does not have in that shape and dtype/);
     await disposeAll(model, scaled, resumed);
 });
 
@@ -170,7 +170,7 @@ test("export({ quantize }) quantizes the other matrices of a model with scaled w
     assert.deepEqual(codes, [["hidden/kernel/codes", "int8"], ["output/kernel/codes", "int4"]]);
     // As a model whose output kernel is an int4 scaled weight predicts.
     const both = await scaledCopy(model, { "hidden/kernel": "int8", "output/kernel": "int4" });
-    const loaded = await gw.model.load(bytes);
+    const loaded = await gw.model.import(bytes);
     assertSameValues(await predicted(loaded), await predicted(both), "the quantized file");
     await disposeAll(model, scaled, both, loaded);
 });
@@ -194,7 +194,7 @@ test("a scaled weight that its model assigns is saved by a checkpoint, not as co
     const scaled = await scaledCopy(model, { "decaying/kernel": "int8" });
     await scaled.fit(dataset(), { "epochs": 1 });
     await assert.rejects(exportBytes(scaled), /export\(\): the scaled weight "decaying\/kernel" cannot be saved as codes and scales, since the model assigns it. A checkpoint \({ optimizer: true }\) saves it/);
-    const resumed = await gw.model.load(await exportBytes(scaled, { "optimizer": true }));
+    const resumed = await gw.model.import(await exportBytes(scaled, { "optimizer": true }));
     assertSameValues(await predicted(resumed), await predicted(scaled), "the checkpoint");
     await disposeAll(model, scaled, resumed);
 });
@@ -205,13 +205,13 @@ function dequantized(values, shape, dtype) {
     return Array.from(Float32Array.from(codes, (code, index) => code * scale[index % shape.at(-1)]));
 }
 
-test("loadWeights() reads a model file's codes and scales: a scaled weight's master gets the values they stand for", async () => {
+test("importWeights() reads a model file's codes and scales: a scaled weight's master gets the values they stand for", async () => {
     const model = await trainedModel();
     const scaled = await scaledCopy(model, { "hidden/kernel": "int8", "output/kernel": "int4" });
     await scaled.fit(dataset(), { "epochs": 1 });
     // Its own weights: those of the model before the epoch.
     const other = await scaledCopy(model, { "hidden/kernel": "int8", "output/kernel": "int4" });
-    await other.loadWeights(await exportBytes(scaled));
+    await other.importWeights(await exportBytes(scaled));
     assert.deepEqual(await valuesOf(other, "hidden/kernel"), dequantized(await valuesOf(scaled, "hidden/kernel"), [8, 16], "int8"));
     assert.deepEqual(await valuesOf(other, "output/kernel"), dequantized(await valuesOf(scaled, "output/kernel"), [16, 2], "int4"));
     assert.deepEqual(await valuesOf(other, "hidden/bias"), await valuesOf(scaled, "hidden/bias"));
@@ -219,15 +219,15 @@ test("loadWeights() reads a model file's codes and scales: a scaled weight's mas
     await disposeAll(model, scaled, other);
 });
 
-test("loadWeights() reads a quantized export into a float model, with strict or not; codes of another shape are refused", async () => {
+test("importWeights() reads a quantized export into a float model, with strict or not; codes of another shape are refused", async () => {
     const model = await trainedModel();
     const source = await trainedModel();
     await source.fit(dataset(), { "epochs": 1 });
     const bytes = await exportBytes(source, { "quantize": "int8" });
-    const loaded = await gw.model.load(bytes);
+    const loaded = await gw.model.import(bytes);
     for (const strict of [true, false]) {
         const target = await scaledCopy(model, {});
-        await target.loadWeights(bytes, { strict });
+        await target.importWeights(bytes, { strict });
         assert.deepEqual(await valuesOf(target, "hidden/kernel"), dequantized(await valuesOf(source, "hidden/kernel"), [8, 16], "int8"), `strict: ${strict}`);
         assertSameValues(await predicted(target), await predicted(loaded), `strict: ${strict}`);
         await target.dispose();
@@ -236,10 +236,10 @@ test("loadWeights() reads a quantized export into a float model, with strict or 
     const input = new gw.layers.Input({ "shape": [8] });
     const hidden = new gw.layers.Dense({ "name": "hidden", "units": 12 }).connect(input);
     const wide = await gw.model.create({ "inputs": [input], "outputs": [hidden], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() });
-    await assert.rejects(wide.loadWeights(bytes, { "strict": false }), /loadWeights\(\): variable "hidden\/kernel" has shape \[8, 16\] in the file, but \[8, 12\] in this model/);
+    await assert.rejects(wide.importWeights(bytes, { "strict": false }), /importWeights\(\): variable "hidden\/kernel" has shape \[8, 16\] in the file, but \[8, 12\] in this model/);
     // A loaded quantized model has the codes and scales themselves, and takes them by name.
-    const again = await gw.model.load(await exportBytes(model, { "quantize": "int8" }));
-    await again.loadWeights(bytes);
+    const again = await gw.model.import(await exportBytes(model, { "quantize": "int8" }));
+    await again.importWeights(bytes);
     assertSameValues(await predicted(again), await predicted(loaded), "a quantized model");
     await disposeAll(model, source, loaded, wide, again);
 });

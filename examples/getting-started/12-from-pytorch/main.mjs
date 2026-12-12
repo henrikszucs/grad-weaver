@@ -46,12 +46,12 @@ function network() {
 // of the module that does its layer's work: a Conv1d's weight [out, in, size] becomes
 // [size, in, out], a Linear's [out, in] is transposed, BatchNorm's running_mean and running_var
 // become movingMean and movingVariance. Every weight of the model must be in the file, and every
-// tensor of the file in the model (but num_batches_tracked), or loadWeights() lists what differs:
+// tensor of the file in the model (but num_batches_tracked), or importWeights() lists what differs:
 // { "strict": false } copies only what matches, to give a network a new head, say.
 const NAMES = { "conv1": "0", "norm1": "1", "conv2": "3", "norm2": "4", "scores": "8" };
 
 const model = await network();
-await model.loadWeights(await readFile(here("model.safetensors")), { "layout": "pytorch", "names": NAMES });
+await model.importWeights(await readFile(here("model.safetensors")), { "layout": "pytorch", "names": NAMES });
 
 // --- Checked against PyTorch ------------------------------------------------------------------
 

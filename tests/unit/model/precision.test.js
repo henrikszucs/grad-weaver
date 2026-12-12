@@ -101,7 +101,7 @@ async function trainedPair(rounding) {
     const model = await modelOf();
     await model.fit(datasetOf(), { "epochs": 3 });
     const byHand = await modelOf(rounding);
-    await byHand.loadWeights(await exportBytes(model));
+    await byHand.importWeights(await exportBytes(model));
     return { model, byHand };
 }
 
@@ -131,7 +131,7 @@ test("an applied plan rounds as fake quantization by hand does, bit for bit: eva
     assert.deepEqual(gw.precision.planOf(applied).activations.hidden, "float16");
     // The master pass: the weights unrounded, the layer outputs still rounded.
     const masters = await modelOf({ "hidden": { "output": "float16" } });
-    await masters.loadWeights(await exportBytes(model));
+    await masters.importWeights(await exportBytes(model));
     assert.deepEqual(await resultsOf(applied, { "weights": "master", "train": false }), await resultsOf(masters, { "train": false }));
     assert.deepEqual(await resultsOf(applied), await resultsOf(byHand));
     // The original has not changed.
@@ -170,7 +170,7 @@ test("an int8 and int4 model saves codes and scales, loads, resumes from a check
     assert.deepEqual(stored("hidden/kernel"), [["hidden/kernel/codes", "int4", 64], ["hidden/kernel/scale", "float32", 64]]);
     assert.deepEqual(stored("scores/kernel"), [["scores/kernel/codes", "int8", 32], ["scores/kernel/scale", "float32", 8]]);
     // Loaded, it is a quantized export: the same values, and codes that it does not train.
-    const loaded = await gw.model.load(plain);
+    const loaded = await gw.model.import(plain);
     assert.equal(gw.precision.planOf(loaded).weights["hidden/kernel"], undefined);
     const declared = await resultsOf(applied, { "train": false });
     assert.deepEqual(await resultsOf(loaded, { "train": false }), declared);
@@ -184,7 +184,7 @@ test("an int8 and int4 model saves codes and scales, loads, resumes from a check
     assert.deepEqual(await resultsOf(narrower, { "weights": "master", "train": false }), master);
     assert.notDeepEqual((await resultsOf(narrower, { "train": false })).predictions, declared.predictions);
     // A checkpoint holds the masters and trains on exactly.
-    const resumed = await gw.model.load(await exportBytes(applied, { "optimizer": true }));
+    const resumed = await gw.model.import(await exportBytes(applied, { "optimizer": true }));
     assert.deepEqual(gw.precision.planOf(resumed), gw.precision.planOf(applied));
     assert.deepEqual(await resultsOf(resumed), await resultsOf(applied));
     for (const each of [model, applied, loaded, unrounded, narrower, resumed]) {
@@ -219,10 +219,10 @@ test("an applied model saves narrow weights, loads, and resumes from a checkpoin
     const header = JSON.parse(new TextDecoder().decode(plain.subarray(12, 12 + new DataView(plain.buffer).getUint32(8, true))));
     const kernel = header.variables.find((entry) => entry.name === "hidden/kernel");
     assert.deepEqual([kernel.dtype, kernel.byteLength], ["fp8_e4m3", 128]);
-    const loaded = await gw.model.load(plain);
+    const loaded = await gw.model.import(plain);
     assert.deepEqual(gw.precision.planOf(loaded), gw.precision.planOf(applied));
     assert.deepEqual(await resultsOf(loaded, { "train": false }), await resultsOf(applied, { "train": false }));
-    const resumed = await gw.model.load(await exportBytes(applied, { "optimizer": true }));
+    const resumed = await gw.model.import(await exportBytes(applied, { "optimizer": true }));
     assert.deepEqual(await resultsOf(resumed), await resultsOf(applied));
     for (const each of [model, applied, loaded, resumed]) {
         await each.dispose();

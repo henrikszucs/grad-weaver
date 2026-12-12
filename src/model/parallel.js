@@ -30,7 +30,7 @@ export class Parallel {
     // Whether training goes on without a replica that is lost, the primary computing its share.
     #goesOn;
     // Replicas that do not hold the primary's values of every variable they read: all but the
-    // primary at the start and after loadWeights(), and one that had no share of the last step.
+    // primary at the start and after importWeights(), and one that had no share of the last step.
     #stale;
     // Replica -> the promise of its refresh.
     #refreshing = new Map();
@@ -66,7 +66,7 @@ export class Parallel {
         return Math.round(this.report()[index].share * size);
     }
 
-    // The primary's variables changed outside a step (loadWeights(), setWeights()): the others get
+    // The primary's variables changed outside a step (importWeights(), setWeights()): the others get
     // them before their next step.
     weightsChanged() {
         this.#stale = new Set(this.#replicas.slice(1));

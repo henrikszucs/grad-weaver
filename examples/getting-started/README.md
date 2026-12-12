@@ -13,6 +13,6 @@ The general usage of GradWeaver, one topic per file, in reading order. 01 to 03,
 - [09-integer-weights.mjs](09-integer-weights.mjs): a trained model's matrices as int8 or int4 codes with a scale per channel: what rounding after training costs, and fine-tuning through the rounding instead (quantization-aware training)
 - [10-training-options.mjs](10-training-options.mjs): the choices of training, compared on one network: Adam, SGD with momentum and a cosine learning-rate schedule, AdamW with label smoothing, Lion, and the starting weights of a tanh network (GlorotNormal, LecunNormal, HeNormal)
 - [11-distribution.mjs](11-distribution.mjs): several devices for one model (`distribution`): training and evaluation balanced by what each device can do, and a model cut into sections because no device can hold it
-- [12-from-pytorch/](12-from-pytorch/): a network trained in PyTorch, its weights loaded from a safetensors file in PyTorch's layout (`loadWeights()`), its predictions checked against PyTorch's, and fine-tuned on new data
+- [12-from-pytorch/](12-from-pytorch/): a network trained in PyTorch, its weights loaded from a safetensors file in PyTorch's layout (`importWeights()`), its predictions checked against PyTorch's, and fine-tuned on new data
 
 The other categories apply this to kinds of data and tasks: see [all examples](../README.md).

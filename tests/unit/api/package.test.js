@@ -48,6 +48,22 @@ test("the entry point exposes what is implemented", () => {
     assert.ok(new gw.errors.OutOfMemoryError("gpu0", 1024) instanceof gw.errors.GradWeaverError);
 });
 
+// One way in and one way out (docs/plans/2026-12-12-model-formats.md): import() and
+// importWeights() replaced load() and loadWeights(), which are not kept as other names.
+test("models come in through gw.model.import() and model.importWeights(), and the old names are gone", async () => {
+    assert.equal(typeof gw.model.import, "function");
+    assert.equal(gw.model.load, undefined);
+    const input = new gw.layers.Input({ "shape": [2] });
+    const output = new gw.layers.Dense({ "units": 1 }).connect(input);
+    const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD() });
+    try {
+        assert.equal(typeof model.importWeights, "function");
+        assert.equal(model.loadWeights, undefined);
+    } finally {
+        await model.dispose();
+    }
+});
+
 test("errors carry the resource they are about", () => {
     const memory = new gw.errors.OutOfMemoryError("gpu0", 1024);
     assert.equal(memory.name, "OutOfMemoryError");

@@ -73,7 +73,7 @@ export async function fetched(path) {
 export async function loadModel(name) {
     const { gw, resource } = await library();
     const response = await fetched(`demos/models/${name}.gw`);
-    return gw.model.load(response.body, { "resources": [resource] });
+    return gw.model.import(response.body, { "resources": [resource] });
 }
 
 /** The softmax of a network's scores: chances from 0 to 1 that add up to 1. */

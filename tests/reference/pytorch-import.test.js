@@ -1,4 +1,4 @@
-// loadWeights() of safetensors files in PyTorch's layouts: for every torch.nn module of the table
+// importWeights() of safetensors files in PyTorch's layouts: for every torch.nn module of the table
 // (src/model/import/pytorch.js), PyTorch saves a module with random weights and computes its
 // outputs, and a model of the layers that do the same work, given those weights, must compute them
 // within float32 precision. Inputs and outputs are channels last on our side; the script moves
@@ -57,7 +57,7 @@ print(json.dumps(results))
 // Each case: the module (Python), how it is called on `inputs` (default: module(*inputs)), whether
 // it takes channels first, the shapes of our inputs (without the batch of 2; `dtype` theirs, by
 // default float32), and our layers
-// (inputs -> output), with `names` for loadWeights() (default: every layer at the root).
+// (inputs -> output), with `names` for importWeights() (default: every layer at the root).
 const CASES = [
     { "name": "linear", "module": "nn.Linear(5, 3)", "inputs": [[5]], "layers": ([x]) => new L.Dense({ "units": 3, "name": "linear" }).connect(x) },
     { "name": "conv1d", "module": "nn.Conv1d(3, 4, 3, stride=2)", "channelsFirst": true, "inputs": [[9, 3]], "layers": ([x]) => new L.Conv1D({ "filters": 4, "kernelSize": 3, "strides": 2, "name": "conv" }).connect(x) },
@@ -144,7 +144,7 @@ test("PyTorch's modules, their weights loaded in PyTorch's layout, give their ou
         const model = await gw.model.create({ "inputs": given, "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD() });
         try {
             const layerNames = testCase.names ?? Object.fromEntries(model.summary().layers.filter(({ parameters }) => parameters > 0).map(({ name }) => [name, ""]));
-            await model.loadWeights(results[testCase.name].file, { "layout": "pytorch", "names": layerNames });
+            await model.importWeights(results[testCase.name].file, { "layout": "pytorch", "names": layerNames });
             const tensors = inputs.get(testCase.name).map(({ tensor }) => tensor);
             const predicted = await model.predict(tensors.length === 1 ? tensors[0] : tensors);
             const values = await (Array.isArray(predicted) ? predicted[0] : predicted).data();

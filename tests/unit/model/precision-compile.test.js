@@ -131,7 +131,7 @@ test("a checkpoint loaded with compile.precision keeps its masters, optimizer st
     const model = await modelOf();
     await model.fit(datasetOf(), { "epochs": 2 });
     const checkpoint = await exportBytes(model, { "optimizer": true });
-    const loaded = await gw.model.load(checkpoint, { "compile": { "precision": "float16" } });
+    const loaded = await gw.model.import(checkpoint, { "compile": { "precision": "float16" } });
     assert.ok(Object.values(gw.precision.planOf(loaded).weights).every((dtype) => dtype === "float16"));
     const before = valuesOf(checkpoint);
     const after = valuesOf(await exportBytes(loaded, { "optimizer": true }));
@@ -143,7 +143,7 @@ test("a checkpoint loaded with compile.precision keeps its masters, optimizer st
     }
     // A model file with float16 weights loads as it is.
     const plain = await exportBytes(loaded);
-    const reloaded = await gw.model.load(plain, { "compile": { "precision": "float16" } });
+    const reloaded = await gw.model.import(plain, { "compile": { "precision": "float16" } });
     assert.deepEqual(gw.precision.planOf(reloaded), gw.precision.planOf(loaded));
     assert.ok((await loaded.fit(datasetOf(), { "epochs": 1 })).every((log) => Number.isFinite(log.losses.train[0])));
     for (const each of [model, loaded, reloaded]) {

@@ -133,7 +133,7 @@ console.log(`\nmodel.gw: ${original.length} bytes, and ${smaller.length} bytes t
 
 // Loaded from those bytes, it predicts what the smaller model does. Shown on each class's own
 // pattern: the class with the highest score.
-const loaded = await gw.model.load(smaller);
+const loaded = await gw.model.import(smaller);
 const probe = new gw.data.Tensor(patterns.flat(), [CLASSES, FEATURES]);
 const [fromFile, fromModel] = [await loaded.predict(probe), await small.predict(probe)];
 const [loadedScores, smallScores] = [await fromFile.data(), await fromModel.data()];

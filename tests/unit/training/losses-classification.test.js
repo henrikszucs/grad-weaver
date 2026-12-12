@@ -323,7 +323,7 @@ test("a model trains with each of these losses, and is saved and loaded with it"
         assert.ok(after.losses[0] < 0.9 * before.losses[0], `${name}: ${before.losses[0]} -> ${after.losses[0]}`);
         const bytes = await exportBytes(model);
         await model.dispose();
-        const loaded = await gw.model.load(bytes);
+        const loaded = await gw.model.import(bytes);
         assert.deepEqual(await loaded.evaluate(dataset), after, name);
         await loaded.dispose();
     }

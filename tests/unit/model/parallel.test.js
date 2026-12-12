@@ -25,7 +25,7 @@ async function resourcesOf(backends) {
 }
 
 // A small model: Dense layers, with BatchNormalization and Dropout where `layers` says so. The
-// layers have names, so that models of them share weights by name (loadWeights()).
+// layers have names, so that models of them share weights by name (importWeights()).
 function layersOf({ normalize = false, drop = false } = {}) {
     const input = new Input({ "shape": [8] });
     let hidden = new Dense({ "name": "hidden", "units": 16, "activation": "relu", "kernelInitializer": new HeNormal({ "seed": 1 }) }).connect(input);
@@ -88,16 +88,16 @@ test("every resource holds the primary's weights: a split evaluation equals one 
     await model.fit(datasetOf(16), { "epochs": 2 });
     const saved = await exportBytes(model);
     const [single] = await resourcesOf(["js"]);
-    const loaded = await gw.model.load(saved, { "resources": [single] });
+    const loaded = await gw.model.import(saved, { "resources": [single] });
     const split = await model.evaluate(datasetOf(16));
     const whole = await loaded.evaluate(datasetOf(16));
     close(split.losses, whole.losses, "loss");
     close(split.metrics, whole.metrics, "metric");
-    // loadWeights() reaches every resource too: weights of a fresh model, then the trained ones.
+    // importWeights() reaches every resource too: weights of a fresh model, then the trained ones.
     const fresh = await modelOn([single], { "normalize": true });
-    await model.loadWeights(await exportBytes(fresh));
+    await model.importWeights(await exportBytes(fresh));
     close((await model.evaluate(datasetOf(16))).losses, (await fresh.evaluate(datasetOf(16))).losses, "fresh weights");
-    await model.loadWeights(saved);
+    await model.importWeights(saved);
     close((await model.evaluate(datasetOf(16))).losses, whole.losses, "trained weights again");
     for (const each of [model, loaded, fresh]) {
         await each.dispose();
@@ -136,7 +136,7 @@ test("a checkpoint of a model on two resources resumes exactly where it stopped"
         }
     });
     const others = await resourcesOf(["wasm", "js"]);
-    const resumed = await gw.model.load(checkpoint, { "resources": others });
+    const resumed = await gw.model.import(checkpoint, { "resources": others });
     const [again] = await resumed.fit(datasetOf(16), { "epochs": 1 });
     assert.deepEqual(again.losses.train, logs[1].losses.train);
     assert.deepEqual(again.metrics.train, logs[1].metrics.train);
@@ -160,7 +160,7 @@ test("a resource removed during training stops fit() with a ResourceLostError th
     const checkpoint = await exportBytes(model, { "optimizer": true });
     assert.throws(() => model.plan(resources[1]), /does not run on resource/);
     assert.equal(model.diagnostics(resources[2]).length, 0);
-    const resumed = await gw.model.load(checkpoint, { "resources": [resources[0], resources[2]] });
+    const resumed = await gw.model.import(checkpoint, { "resources": [resources[0], resources[2]] });
     assert.deepEqual(await model.fit(datasetOf(16), { "epochs": 2 }), await resumed.fit(datasetOf(16), { "epochs": 2 }));
     await resumed.dispose();
     await model.dispose();

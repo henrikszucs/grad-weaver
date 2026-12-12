@@ -268,10 +268,10 @@ test("a saved model keeps its metrics, and a loaded one takes new ones", async (
     const expected = await model.evaluate(dataset);
     const bytes = await exportBytes(model);
     await model.dispose();
-    const loaded = await gw.model.load(bytes);
+    const loaded = await gw.model.import(bytes);
     assert.deepEqual(await loaded.evaluate(dataset), expected);
     await loaded.dispose();
-    const replaced = await gw.model.load(bytes, { "metrics": [new F1({ "kind": "sparse" })] });
+    const replaced = await gw.model.import(bytes, { "metrics": [new F1({ "kind": "sparse" })] });
     assert.deepEqual((await replaced.evaluate(dataset)).metrics, [expected.metrics[12]], "the macro F1, the 13th of them");
     await replaced.dispose();
 });

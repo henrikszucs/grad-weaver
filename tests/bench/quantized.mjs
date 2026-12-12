@@ -235,7 +235,7 @@ async function finetunedOf(model, workload, seed, reference) {
         const seconds = (performance.now() - start) / 1000;
         const bytes = await bytesOf(applied);
         await applied.dispose();
-        const loaded = await gw.model.load(bytes, { "resources": [resource] });
+        const loaded = await gw.model.import(bytes, { "resources": [resource] });
         const after = resultOf(await scoresOf(loaded, workload), workload, reference);
         await loaded.dispose();
         results[name] = { "before": measured(before), "after": measured(after), seconds, "bytes": bytes.length };
@@ -270,7 +270,7 @@ for (const name of names) {
         const entry = { "model": name, seed, epochs, seconds, "bytes": { "float32": (await bytesOf(model)).length }, "float32": { "accuracy": float32.accuracy, "loss": float32.loss } };
         for (const dtype of DTYPES) {
             const bytes = await bytesOf(model, { "quantize": dtype });
-            const loaded = await gw.model.load(bytes, { "resources": [resource] });
+            const loaded = await gw.model.import(bytes, { "resources": [resource] });
             const { accuracy, loss, changed } = resultOf(await scoresOf(loaded, workload), workload, float32.classes);
             await loaded.dispose();
             entry.bytes[dtype] = bytes.length;

@@ -40,7 +40,7 @@ import {
     AUC, BinaryAccuracy, CategoricalAccuracy, F1, MeanAbsoluteError, MeanIoU, Metric, Precision, PSNR, Recall, SparseCategoricalAccuracy,
     SparseTopKCategoricalAccuracy, TopKCategoricalAccuracy
 } from "./metrics/index.js";
-import { create, load, Model } from "./model/index.js";
+import { create, importModel, Model } from "./model/index.js";
 import { offerResources } from "./model/remote/peer.js";
 import { readSafetensors } from "./model/safetensors/index.js";
 import { define } from "./ops/define.js";
@@ -87,7 +87,7 @@ export const optimizers = {
     Optimizer, SGD, RMSprop, Adagrad, Adadelta, Adam, AdamW, Adamax, Nadam, Lion,
     "schedules": { LearningRateSchedule, ExponentialDecay, PiecewiseConstantDecay, PolynomialDecay, InverseTimeDecay, CosineDecay, CosineDecayRestarts }
 };
-export const model = { Model, create, load };
+export const model = { Model, create, "import": importModel };
 export const errors = { GradWeaverError, CompileError, OutOfMemoryError, ResourceLostError, DeviceRefusedError };
 export const compiler = { registerRewrite };
 export const precision = { planOf, apply, suggest };

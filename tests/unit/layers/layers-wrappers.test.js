@@ -121,7 +121,7 @@ test("a TimeDistributed model trains, saves and loads, and predicts the same", a
     dataset.add(0, 1, 2, 3, 4, 5, 6, 7);
     const history = await model.fit(dataset, { "epochs": 8 });
     assert.ok(history.at(-1).losses.train[0] < history[0].losses.train[0], `loss ${history[0].losses.train[0]} to ${history.at(-1).losses.train[0]}`);
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     const probe = [count(24).map((value) => Math.cos(value)), [2, 3, 2, 2, 1]];
     assert.deepEqual(await predict(loaded, probe), await predict(model, probe));
     await Promise.all([model.dispose(), loaded.dispose()]);

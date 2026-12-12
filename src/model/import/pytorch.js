@@ -1,4 +1,4 @@
-// PyTorch's layouts, for loadWeights() with { layout: "pytorch" } (index.js): for each layer type
+// PyTorch's layouts, for importWeights() with { layout: "pytorch" } (index.js): for each layer type
 // whose work a torch.nn module does, where that module's state_dict keeps each of the layer's
 // weights, and how (convert.js). A layer's module is at a prefix of the keys: its name, or what
 // the option `names` gives for it ("" for a module saved on its own, whose keys have none). The

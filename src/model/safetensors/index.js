@@ -1,6 +1,6 @@
 // Safetensors files (https://github.com/huggingface/safetensors): the reader (reader.js), the
 // writer (writer.js) that the PyTorch export uses, the dtypes of both (dtypes.js), and
-// gw.data.readSafetensors(), which reads a file's tensors onto the host. Model.loadWeights()
+// gw.data.readSafetensors(), which reads a file's tensors onto the host. Model.importWeights()
 // copies them into a model (../import/).
 
 import { requireOptions } from "../../core/options.js";

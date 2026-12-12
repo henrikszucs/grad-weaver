@@ -224,7 +224,7 @@ test("a file keeps the weights: a checkpoint resumes bit for bit, and new losses
     const half = await gw.model.create(weightedModel(options));
     await half.fit(dataset(), { "epochs": 2 });
     const bytes = await exportBytes(half, { "optimizer": true });
-    const resumed = await gw.model.load(bytes);
+    const resumed = await gw.model.import(bytes);
     assert.deepEqual(await resumed.fit(dataset(), { "epochs": 2 }), logs.slice(2));
     assert.deepEqual(await exportBytes(resumed, { "optimizer": true }), await exportBytes(whole, { "optimizer": true }));
     const measure = async (model) => (await model.evaluate(dataset())).losses;
@@ -235,7 +235,7 @@ test("a file keeps the weights: a checkpoint resumes bit for bit, and new losses
     assertClose(await measure(narrow), before, 1e-2);
     assertClose((await narrow.evaluate(dataset(), { "weights": "master" })).losses, before, 1e-2);
 
-    const replaced = await gw.model.load(bytes, { "losses": [new SparseSoftmaxCrossEntropy({ "classWeights": CLASS_WEIGHTS }), new MeanSquaredError({ "divideBy": "samples" })], "metrics": [] });
+    const replaced = await gw.model.import(bytes, { "losses": [new SparseSoftmaxCrossEntropy({ "classWeights": CLASS_WEIGHTS }), new MeanSquaredError({ "divideBy": "samples" })], "metrics": [] });
     const [first, second] = await measure(replaced);
     assert.equal(first, before[0]);
     const total = weightedSamples(10).reduce((sum, { weight }) => sum + weight, 0);

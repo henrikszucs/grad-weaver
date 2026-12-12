@@ -199,8 +199,8 @@ test("a saved model keeps its terms: a checkpoint resumes bit for bit, also with
     const model = await regularizedModel();
     await model.fit(waves(), { "epochs": 2 });
     const bytes = await exportBytes(model, { "optimizer": true });
-    const loaded = await gw.model.load(bytes);
-    const replaced = await gw.model.load(bytes, { "losses": [new gw.losses.MeanSquaredError()] });
+    const loaded = await gw.model.import(bytes);
+    const replaced = await gw.model.import(bytes, { "losses": [new gw.losses.MeanSquaredError()] });
     const expected = await trainRegularized(model);
     assertSameValues(await trainRegularized(loaded), expected, "loaded");
     assertSameValues(await trainRegularized(replaced), expected, "with new losses");

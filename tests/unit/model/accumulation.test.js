@@ -120,7 +120,7 @@ test("a group goes on in the next epoch, and a checkpoint in the middle of one r
     const halves = await make();
     await halves.fit(dataset(), { "epochs": 1 });
     const before = await masters(halves);
-    const resumed = await gw.model.load(await exportBytes(halves, { "optimizer": true }));
+    const resumed = await gw.model.import(await exportBytes(halves, { "optimizer": true }));
     await halves.fit(dataset(), { "epochs": 2 });
     await resumed.fit(dataset(), { "epochs": 2 });
     assertSameWeights(await masters(halves), await masters(whole));
@@ -163,7 +163,7 @@ test("accumulationSteps is checked, saved with the optimizer, and 1 changes noth
     const input = new gw.layers.Input({ "shape": [8] });
     const output = new gw.layers.Dense({ "units": 2 }).connect(input);
     const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "accumulationSteps": 3 }) });
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     assert.deepEqual(loaded.summary().layers.length, model.summary().layers.length);
     const [logs] = await loaded.fit(arrayDataset(waveSamples(8), { "batch": 2 }), { "epochs": 1 });
     assert.equal(logs.learningRate, 0.001);

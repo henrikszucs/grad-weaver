@@ -1,4 +1,4 @@
-// The `distribution` option of gw.model.create() and load() (src/types/model.d.ts), checked.
+// The `distribution` option of gw.model.create() and import() (src/types/model.d.ts), checked.
 
 import { requireOptions } from "../../core/options.js";
 

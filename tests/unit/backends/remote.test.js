@@ -93,7 +93,7 @@ test("a second instance in a worker thread trains a model, which saves and loads
         // Saving reads the weights from the other instance.
         const model = await modelOn([peer.resource]);
         await model.fit(datasetOf(), { "epochs": 1 });
-        const loaded = await gw.model.load(await exportBytes(model, { "optimizer": true }), { "resources": [local] });
+        const loaded = await gw.model.import(await exportBytes(model, { "optimizer": true }), { "resources": [local] });
         using probe = new gw.data.Tensor(samples[0].x, [1, 8]);
         const [here, there] = await Promise.all([loaded.predict(probe), model.predict(probe)]);
         assert.deepEqual(await here.data(), await there.data());

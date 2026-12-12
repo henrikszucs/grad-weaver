@@ -302,7 +302,7 @@ export namespace data {
     /**
      * Reads the tensors of a safetensors file (Hugging Face's format, which PyTorch models are
      * published in) onto the host, as they are: to convert weights by hand for
-     * `model.Model.setWeights`, where `loadWeights` does not know the layout. The header is
+     * `model.Model.setWeights`, where `importWeights` does not know the layout. The header is
      * checked before anything is allocated for the tensors: a damaged file is refused. int64 and
      * uint64, which GradWeaver lacks, are read as int32 and uint32 where every value fits, and
      * refused otherwise; another dtype GradWeaver lacks is refused for a tensor that is read.

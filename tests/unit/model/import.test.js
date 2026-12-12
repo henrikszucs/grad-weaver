@@ -1,4 +1,4 @@
-// Model.loadWeights() of safetensors files (src/model/import/): the PyTorch export loads back
+// Model.importWeights() of safetensors files (src/model/import/): the PyTorch export loads back
 // unchanged, quantized too; `names` and `strict`; PyTorch's layouts converted (here against
 // tensors this test rearranges itself; tests/reference/pytorch-import.test.js runs PyTorch); and
 // what is refused, with a message that says what to do.
@@ -50,7 +50,7 @@ async function weightsOf(model) {
 // A matrix [rows, columns] of values (in rows) transposed.
 const transposed = (values, rows, columns) => Array.from({ "length": values.length }, (_, index) => values[(index % rows) * columns + Math.floor(index / rows)]);
 
-test("loadWeights() loads the weights of a PyTorch export back unchanged, of layers with any name, quantized too", async () => {
+test("importWeights() loads the weights of a PyTorch export back unchanged, of layers with any name, quantized too", async () => {
     const make = () => {
         const input = new L.Input({ "shape": [5, 3] });
         const odd = new L.Dense({ "units": 4, "name": "1st layer" }).connect(input);
@@ -59,28 +59,28 @@ test("loadWeights() loads the weights of a PyTorch export back unchanged, of lay
     };
     const source = await make();
     const target = await make();
-    await target.loadWeights(await exportedWeights(source));
+    await target.importWeights(await exportedWeights(source));
     assert.deepEqual(await weightsOf(target), await weightsOf(source));
     // A quantized export gives what its codes stand for, as a model file of the same does.
     const fromModelFile = await make();
-    await fromModelFile.loadWeights(await exportBytes(source, { "quantize": "int8" }));
-    await target.loadWeights(await exportedWeights(source, { "quantize": "int8" }));
+    await fromModelFile.importWeights(await exportBytes(source, { "quantize": "int8" }));
+    await target.importWeights(await exportedWeights(source, { "quantize": "int8" }));
     assert.deepEqual(await weightsOf(target), await weightsOf(fromModelFile));
     [source, target, fromModelFile].forEach((model) => model.dispose());
 });
 
-test("loadWeights() of a safetensors file: names, strict, and what it refuses", async () => {
+test("importWeights() of a safetensors file: names, strict, and what it refuses", async () => {
     const source = await dense();
     const bytes = await exportedWeights(source);
     const expected = await weightsOf(source);
     // `names` puts a layer's weights under another prefix.
     const renamed = await dense("encoder", "head");
-    await renamed.loadWeights(bytes, { "names": { "encoder": "hidden", "head": "scores" } });
+    await renamed.importWeights(bytes, { "names": { "encoder": "hidden", "head": "scores" } });
     assert.deepEqual(Object.values(await weightsOf(renamed)), Object.values(expected));
     // Without them the weights differ, which `strict` refuses with both lists, and `strict: false` passes over.
-    await assert.rejects(renamed.loadWeights(bytes), /the weights of the file and of this model differ\. Not in the file: encoder\/kernel \(the file has no encoder\.kernel\), .* Not in this model: hidden\.kernel, hidden\.bias, scores\.kernel, scores\.bias\. Pass \{ strict: false \}/);
+    await assert.rejects(renamed.importWeights(bytes), /the weights of the file and of this model differ\. Not in the file: encoder\/kernel \(the file has no encoder\.kernel\), .* Not in this model: hidden\.kernel, hidden\.bias, scores\.kernel, scores\.bias\. Pass \{ strict: false \}/);
     const partly = await dense("hidden", "head");
-    await partly.loadWeights(bytes, { "strict": false });
+    await partly.importWeights(bytes, { "strict": false });
     assert.deepEqual((await weightsOf(partly))["hidden/kernel"], expected["hidden/kernel"]);
     // Shapes are checked before anything is set.
     const wider = await (async () => {
@@ -88,32 +88,32 @@ test("loadWeights() of a safetensors file: names, strict, and what it refuses", 
         return create([input], new L.Dense({ "units": 2, "name": "scores" }).connect(new L.Dense({ "units": 5, "name": "hidden" }).connect(input)));
     })();
     const before = await weightsOf(wider);
-    await assert.rejects(wider.loadWeights(bytes), /variable "hidden\/kernel" has shape \[3, 5\] in this model, so "hidden\.kernel" needs shape \[3, 5\], but has \[3, 4\] in the file/);
+    await assert.rejects(wider.importWeights(bytes), /variable "hidden\/kernel" has shape \[3, 5\] in this model, so "hidden\.kernel" needs shape \[3, 5\], but has \[3, 4\] in the file/);
     assert.deepEqual(await weightsOf(wider), before);
     // Two weights at one key, options of the wrong kind, and a file of neither format.
     const twins = await (async () => {
         const input = new L.Input({ "shape": [3] });
         return create([input], new L.Dense({ "units": 2, "name": "a_b" }).connect(new L.Dense({ "units": 2, "name": "a-b" }).connect(input)));
     })();
-    await assert.rejects(twins.loadWeights(await fileOf({ "a_b.kernel": [[3, 2], new Array(6).fill(1)] }), { "strict": false }), /weights "a-b\/kernel" and "a_b\/kernel" of this model are both at "a_b\.kernel" of the file\. Say where their layers are with \{ names \}/);
-    await assert.rejects(renamed.loadWeights(bytes, { "names": { "decoder": "x" } }), /"names" names "decoder", which this model has no layer of that holds weights/);
-    await assert.rejects(renamed.loadWeights(bytes, { "names": ["hidden"] }), /"names" must be an object/);
-    await assert.rejects(renamed.loadWeights(bytes, { "layout": "keras" }), /"layout" must be "gradweaver" or "pytorch"/);
-    await assert.rejects(source.loadWeights(await exportBytes(source), { "layout": "gradweaver" }), /"layout" and "names" are for safetensors files, and this is a GradWeaver model file/);
-    await assert.rejects(source.loadWeights(new TextEncoder().encode("not a file of weights")), /loadWeights\(\) reads a GradWeaver model file or a safetensors file, and this is neither/);
+    await assert.rejects(twins.importWeights(await fileOf({ "a_b.kernel": [[3, 2], new Array(6).fill(1)] }), { "strict": false }), /weights "a-b\/kernel" and "a_b\/kernel" of this model are both at "a_b\.kernel" of the file\. Say where their layers are with \{ names \}/);
+    await assert.rejects(renamed.importWeights(bytes, { "names": { "decoder": "x" } }), /"names" names "decoder", which this model has no layer of that holds weights/);
+    await assert.rejects(renamed.importWeights(bytes, { "names": ["hidden"] }), /"names" must be an object/);
+    await assert.rejects(renamed.importWeights(bytes, { "layout": "keras" }), /"layout" must be "gradweaver" or "pytorch"/);
+    await assert.rejects(source.importWeights(await exportBytes(source), { "layout": "gradweaver" }), /"layout" and "names" are for safetensors files, and this is a GradWeaver model file/);
+    await assert.rejects(source.importWeights(new TextEncoder().encode("not a file of weights")), /importWeights\(\) reads a GradWeaver model file or a safetensors file, and this is neither/);
     // A file is named by its format once its first bytes tell it.
-    await assert.rejects(source.loadWeights(bytes.slice(0, bytes.length - 3)), /The safetensors file ends in the bytes of tensor "scores\.bias"; it is truncated/);
+    await assert.rejects(source.importWeights(bytes.slice(0, bytes.length - 3)), /The safetensors file ends in the bytes of tensor "scores\.bias"; it is truncated/);
     const modelFile = await exportBytes(source);
-    await assert.rejects(source.loadWeights(modelFile.slice(0, modelFile.length - 3)), /The model file ends in the values of variable "scores\/bias"; it is truncated/);
-    await assert.rejects(source.loadWeights(Uint8Array.of(1, 2)), /The file of weights ends in its first bytes; it is truncated/);
+    await assert.rejects(source.importWeights(modelFile.slice(0, modelFile.length - 3)), /The model file ends in the values of variable "scores\/bias"; it is truncated/);
+    await assert.rejects(source.importWeights(Uint8Array.of(1, 2)), /The file of weights ends in its first bytes; it is truncated/);
     // PyTorch's layout needs the layer types, which a loaded model does not have.
-    const loaded = await gw.model.load(await exportBytes(source));
-    await assert.rejects(loaded.loadWeights(bytes, { "layout": "pytorch" }), /PyTorch's layout is converted by layer type, which a loaded model does not know\. Read the file with gw\.data\.readSafetensors\(\) and set the weights with setWeights\(\)/);
-    await loaded.loadWeights(bytes);
+    const loaded = await gw.model.import(await exportBytes(source));
+    await assert.rejects(loaded.importWeights(bytes, { "layout": "pytorch" }), /PyTorch's layout is converted by layer type, which a loaded model does not know\. Read the file with gw\.data\.readSafetensors\(\) and set the weights with setWeights\(\)/);
+    await loaded.importWeights(bytes);
     [source, renamed, partly, wider, twins, loaded].forEach((model) => model.dispose());
 });
 
-test("loadWeights() with PyTorch's layout: kernels transposed, a GRU's gates reordered, attention's projections cut", async () => {
+test("importWeights() with PyTorch's layout: kernels transposed, a GRU's gates reordered, attention's projections cut", async () => {
     const input = new L.Input({ "shape": [4, 3] });
     const conv = new L.Conv1D({ "filters": 2, "kernelSize": 2, "padding": "same", "name": "conv" }).connect(input);
     const gru = new L.GRU({ "units": 2, "returnSequences": true, "name": "gru" }).connect(conv);
@@ -160,7 +160,7 @@ test("loadWeights() with PyTorch's layout: kernels transposed, a GRU's gates reo
         const n = new L.BatchNormalization({ "name": "norm" }).connect(a);
         return create([x], new L.Dense({ "units": 1, "name": "linear" }).connect(n));
     })();
-    await fresh.loadWeights(file, { "layout": "pytorch" });
+    await fresh.importWeights(file, { "layout": "pytorch" });
     const loaded = await weightsOf(fresh);
     for (const [name, values] of Object.entries(ours)) {
         assert.deepEqual(loaded[name], values, name);
@@ -169,13 +169,13 @@ test("loadWeights() with PyTorch's layout: kernels transposed, a GRU's gates reo
     fresh.dispose();
 });
 
-test("loadWeights() with PyTorch's layout names a layer it has no layout for, and a GRU without resetAfter", async () => {
+test("importWeights() with PyTorch's layout names a layer it has no layout for, and a GRU without resetAfter", async () => {
     const input = new L.Input({ "shape": [4, 4, 2] });
     const model = await create([input], new L.SeparableConv2D({ "filters": 2, "kernelSize": 3, "name": "separable" }).connect(input));
-    await assert.rejects(model.loadWeights(await fileOf({}), { "layout": "pytorch" }), /Not in the file: separable\/depthwiseKernel \(no PyTorch layout is known for layers of type separableConv2d\)/);
+    await assert.rejects(model.importWeights(await fileOf({}), { "layout": "pytorch" }), /Not in the file: separable\/depthwiseKernel \(no PyTorch layout is known for layers of type separableConv2d\)/);
     const sequence = new L.Input({ "shape": [3, 2] });
     const gru = await create([sequence], new L.GRU({ "units": 2, "resetAfter": false, "name": "gru" }).connect(sequence));
-    await assert.rejects(gru.loadWeights(await fileOf({}), { "layout": "pytorch", "strict": true }), /gru\/bias \(a GRU with resetAfter: false, which nn\.GRU does not have\)/);
+    await assert.rejects(gru.importWeights(await fileOf({}), { "layout": "pytorch", "strict": true }), /gru\/bias \(a GRU with resetAfter: false, which nn\.GRU does not have\)/);
     model.dispose();
     gru.dispose();
 });

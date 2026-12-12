@@ -247,15 +247,15 @@ test("a checkpoint keeps the reduced rate, and so does the next fit()", async ()
             }
         }
     });
-    const resumed = await gw.model.load(checkpoint);
+    const resumed = await gw.model.import(checkpoint);
     const histories = await Promise.all([model, resumed].map((each) => each.fit(weightsDataset(), { "epochs": 2 })));
     histories.forEach((history) => assert.deepEqual(history.map((logs) => logs.learningRate), [0.025, 0.025]));
     assertSameWeights(await mastersOf(resumed), await mastersOf(model));
 
     // A model file is not a checkpoint, and an optimizer that replaces the file's has its own rate.
-    const plain = await gw.model.load(await exportBytes(model));
-    const replaced = await gw.model.load(checkpoint, { "optimizer": new gw.optimizers.Adam({ "learningRate": 0.1 }) });
-    const narrow = await gw.model.load(checkpoint, { "compile": { "precision": "bfloat16" } });
+    const plain = await gw.model.import(await exportBytes(model));
+    const replaced = await gw.model.import(checkpoint, { "optimizer": new gw.optimizers.Adam({ "learningRate": 0.1 }) });
+    const narrow = await gw.model.import(checkpoint, { "compile": { "precision": "bfloat16" } });
     for (const [each, rate] of [[plain, 0.05], [replaced, 0.1], [narrow, 0.025]]) {
         const [logs] = await each.fit(weightsDataset(), { "epochs": 1 });
         assert.equal(logs.learningRate, rate);
@@ -267,7 +267,7 @@ test("an optimizer that a file cannot hold, given again, goes on with the reduce
     const optimizer = () => new gw.optimizers.Adam({ "learningRate": () => 0.05 });
     const model = await weightsModel({ "plan": false, "optimizer": optimizer() });
     await model.fit(weightsDataset(), reduced([10, 20]));
-    const resumed = await gw.model.load(await exportBytes(model, { "optimizer": true }), { "optimizer": optimizer() });
+    const resumed = await gw.model.import(await exportBytes(model, { "optimizer": true }), { "optimizer": optimizer() });
     const [logs] = await resumed.fit(weightsDataset(), { "epochs": 1 });
     assert.equal(logs.learningRate, 0.025);
     await Promise.all([model.dispose(), resumed.dispose()]);
@@ -284,7 +284,7 @@ test("a checkpoint of a rate that was never reduced has the counters it always h
     // A scale that cannot be one is refused: 0.5 written as 5.5.
     const at = Buffer.from(bytes).indexOf("\"rateScale\":0.5") + "\"rateScale\":".length;
     bytes[at] = "5".charCodeAt(0);
-    await assert.rejects(gw.model.load(bytes), /damaged: the scale of its learning rate is not from 0 to 1/);
+    await assert.rejects(gw.model.import(bytes), /damaged: the scale of its learning rate is not from 0 to 1/);
     await model.dispose();
 });
 
@@ -318,7 +318,7 @@ test("a metric's name that two metrics have is refused, and a loaded model is wa
     });
     const dataset = arrayDataset([{ "x": [1, 2], "y": [3] }]);
     await assert.rejects(model.fit(dataset, { "epochs": 1, "earlyStopping": { "patience": 1, "monitor": "error", "mode": "min" } }), /several metrics named "error"/);
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     // With a rate of 0 nothing gets better: the second epoch is the last.
     const history = await loaded.fit(dataset, { "epochs": 5, "earlyStopping": { "patience": 1, "monitor": "other", "mode": "min" } });
     assert.equal(history.length, 2);

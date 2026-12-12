@@ -1,6 +1,6 @@
 // The `model` namespace: the options of creating, loading, training, evaluating and saving a
 // model and the logs they give back; what the compiler reports (`plan()`, `diagnostics()`); and
-// the `Model` class, with `create` and `load`. It stays one block in one file, as every
+// the `Model` class, with `create` and `import`. It stays one block in one file, as every
 // namespace does (see src/index.d.ts), hence its length.
 
 /// <reference lib="esnext.disposable" />
@@ -15,8 +15,8 @@ import { ChunkCallback, DType, DTypeLike, ModelSource, Shape } from "./shared.js
 export namespace model {
     /**
      * An option that the options objects of this namespace do not have (a misspelt one, say) is
-     * refused with a TypeError that lists theirs: those of `create`, `load` and their `compile`,
-     * of `fit`, its `callbacks`, `earlyStopping` and `reduceOnPlateau`, `evaluate`, `predict`, `export`, `loadWeights`, `getWeights`
+     * refused with a TypeError that lists theirs: those of `create`, `import` and their `compile`,
+     * of `fit`, its `callbacks`, `earlyStopping` and `reduceOnPlateau`, `evaluate`, `predict`, `export`, `importWeights`, `getWeights`
      * and `setWeights`.
      */
     export interface CompileOptions {
@@ -187,7 +187,7 @@ export namespace model {
      * predicts and evaluates. An `optimizer` that replaces a saved one trains with its own
      * learning rate, not one that `reduceOnPlateau` had lowered.
      */
-    export interface LoadOptions extends Partial<TrainingOptions> {
+    export interface ImportOptions extends Partial<TrainingOptions> {
         /** As for create(); a checkpoint resumes on any number of resources. */
         resources?: string[];
         compile?: CompileOptions;
@@ -214,7 +214,7 @@ export namespace model {
         weights?: "declared" | "master";
     }
 
-    export interface LoadWeightsOptions {
+    export interface ImportWeightsOptions {
         /**
          * True (the default) requires the same weights in the file and in the model, and lists
          * what differs; false copies those that match. Shapes must be equal either way.
@@ -264,7 +264,7 @@ export namespace model {
         name: string;
         /**
          * The kind of layer: "dense", "conv2d", or a class's own `typeName`. Null for a model made
-         * by `model.load` or `precision.apply`: a saved model does not hold it.
+         * by `model.import` or `precision.apply`: a saved model does not hold it.
          */
         type: string | null;
         /** One shape per output, the batch dimension as "batch" (a multiple of it as "batch*4"). */
@@ -480,7 +480,7 @@ export namespace model {
     }
 
     export class Model {
-        /** Use `model.create` or `model.load`. */
+        /** Use `model.create` or `model.import`. */
         private constructor();
         /** Resolves to one `Logs` entry per finished epoch. */
         fit(dataset: data.Dataset, options: FitOptions): Promise<Logs[]>;
@@ -529,13 +529,13 @@ export namespace model {
         /**
          * Copies weights from a saved model or a safetensors file into this one, matched by
          * variable name ("<layer name>/<variable name>"; in a safetensors file see
-         * `LoadWeightsOptions`), to reuse trained layers. The format is told by the file's first
+         * `ImportWeightsOptions`), to reuse trained layers. The format is told by the file's first
          * bytes. Shapes must be equal; dtypes are converted. A weight that the file holds as int8
          * or int4 codes with scales (a quantized export, or a weight a precision plan made "int8"
          * or "int4") gets the values they stand for. Everything is checked before a weight is
          * set. Optimizer state is not touched.
          */
-        loadWeights(source: ModelSource, options?: LoadWeightsOptions): Promise<void>;
+        importWeights(source: ModelSource, options?: ImportWeightsOptions): Promise<void>;
         /**
          * Copies of the weights, tensors on the host by variable name, which the caller frees:
          * what a model file holds as weights, the averages of BatchNormalization included, without
@@ -642,9 +642,11 @@ export namespace model {
     export function create(options: ModelOptions): Promise<Model>;
 
     /**
-     * Loads a model saved with `Model.export`. It trains as the saved model did, and a
-     * checkpoint resumes where it stopped. The file is checked before anything is allocated
-     * for it; a damaged one is refused with a message that says what is wrong.
+     * Imports a model saved with `Model.export`, called as `gw.model.import()` (`import` is a
+     * reserved word, so it is declared under another name). It trains as the saved model did,
+     * and a checkpoint resumes where it stopped. The file is checked before anything is
+     * allocated for it; a damaged one is refused with a message that says what is wrong.
      */
-    export function load(source: ModelSource, options?: LoadOptions): Promise<Model>;
+    function importModel(source: ModelSource, options?: ImportOptions): Promise<Model>;
+    export { importModel as import };
 }

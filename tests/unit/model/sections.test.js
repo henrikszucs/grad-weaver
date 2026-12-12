@@ -199,7 +199,7 @@ for (const backend of ["js", "wasm"]) {
         // The checkpoint of the sections resumes in sections, and on one resource.
         const resumed = [];
         for (const options of [{ "resources": small, "distribution": sectioned }, { "resources": [free] }]) {
-            const loaded = await gw.model.load(expected.checkpoint, options);
+            const loaded = await gw.model.import(expected.checkpoint, options);
             resumed.push(await loaded.fit(arrayDataset(samples, { "batch": 16 }), { "epochs": 1 }));
             await loaded.dispose();
         }

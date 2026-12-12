@@ -13,7 +13,7 @@ of two kinds of weight, whose values stay in the same order: a depthwise kernel,
 <code>[features, heads, size]</code> in Keras, are <code>[features, heads × size]</code>.
 GradWeaver does not read Keras's <code>.keras</code> and <code>.weights.h5</code> files
 (HDF5), nor a SavedModel, so the script below writes the weights in safetensors, under the
-names <code>loadWeights()</code> looks for.
+names <code>importWeights()</code> looks for.
 </p>
 <h2 class="h6" id="script">The weights as safetensors</h2>
 <p>It needs Keras 3 and NumPy, and nothing else:</p>
@@ -22,7 +22,7 @@ import keras
 import numpy as np
 
 def gradweaver_weights(model):
-    """The weights of a Keras model, as GradWeaver's loadWeights() looks for them."""
+    """The weights of a Keras model, as GradWeaver's importWeights() looks for them."""
     tensors = {}
     for layer in model.layers:
         for weight in layer.weights:
@@ -68,13 +68,13 @@ Build the same model in GradWeaver, with the layers named as Keras named them (a
 </p>
 <pre><code class="language-js">import { readFile } from "node:fs/promises";
 
-await model.loadWeights(await readFile("model.safetensors"));</code></pre>
+await model.importWeights(await readFile("model.safetensors"));</code></pre>
 <p>
 The defaults are Keras's: a normalization's epsilon of 0.001, a GRU that resets after the
 product (<code>resetAfter</code>), the recurrent layers' activations. A layer of a nested
 model has its model's name before its own (<code>"encoder.dense.kernel"</code>), which the
 option <code>names</code> maps: <code>{ "names": { "dense": "encoder.dense" } }</code>. Where
-the weights of the file and of the model differ, <code>loadWeights()</code> refuses and lists
+the weights of the file and of the model differ, <code>importWeights()</code> refuses and lists
 them both. <code>gw.data.readSafetensors()</code> reads the file as it is, for weights to set
 by hand with <code>setWeights()</code>
 (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).

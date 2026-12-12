@@ -108,8 +108,8 @@ test("an option that is none is refused where it is given, not ignored", async (
     await assert.rejects(model.evaluate(data, { "weight": "master" }), unknown("weight"));
     await assert.rejects(model.predict(probe, { "weight": "master" }), unknown("weight"));
     await assert.rejects(model.export(() => {}, { "quantise": "int8" }), unknown("quantise"));
-    await assert.rejects(model.loadWeights(new Uint8Array(0), { "strick": false }), unknown("strick"));
-    await assert.rejects(gw.model.load(new Uint8Array(0), { "resource": ["x"] }), unknown("resource"));
+    await assert.rejects(model.importWeights(new Uint8Array(0), { "strick": false }), unknown("strick"));
+    await assert.rejects(gw.model.import(new Uint8Array(0), { "resource": ["x"] }), unknown("resource"));
     // Nothing trained.
     assert.equal((await model.fit(data, { "epochs": 1 })).length, 1);
     await model.dispose();

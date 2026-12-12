@@ -1,4 +1,4 @@
-// How the tensors of a file become the values of a weight, for loadWeights() of a safetensors file
+// How the tensors of a file become the values of a weight, for importWeights() of a safetensors file
 // (index.js): each conversion names the keys it reads, the shapes they must have for a weight of
 // a given shape, and the values it makes of them. as() takes a tensor as it is; the others
 // rearrange PyTorch's (pytorch.js).

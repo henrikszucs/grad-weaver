@@ -17,7 +17,7 @@ const scores = new gw.layers.Dense({ "units": 10, "name": "scores" }).connect(po
 const model = await gw.model.create({ "inputs": [image], "outputs": [scores], "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.Adam() });
 
 // The keys of an nn.Sequential are its modules' places: "0.weight", "1.running_mean", "5.bias".
-await model.loadWeights(await readFile("model.safetensors"), {
+await model.importWeights(await readFile("model.safetensors"), {
     "layout": "pytorch",
     "names": { "conv": "0", "norm": "1", "scores": "5" }
 });</code></pre>

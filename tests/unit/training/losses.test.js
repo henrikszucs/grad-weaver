@@ -150,7 +150,7 @@ test("a classifier trains with the built-ins, and loads without their classes", 
         chunks.push(chunk);
     });
     await model.dispose();
-    const loaded = await gw.model.load((async function* source() {
+    const loaded = await gw.model.import((async function* source() {
         yield* chunks;
     })());
     assert.deepEqual(await loaded.evaluate(dataset), before);
@@ -281,18 +281,18 @@ test("a classifier trains on class numbers, saves and loads with them, and chang
     const bytes = await exportBytes(model);
     await model.dispose();
 
-    const loaded = await gw.model.load(bytes);
+    const loaded = await gw.model.import(bytes);
     assert.deepEqual(await loaded.evaluate(numbers), before);
     await loaded.dispose();
     // A loss that takes other targets needs metrics that take them too, and the other way around.
-    await assert.rejects(gw.model.load(bytes, { "losses": [new gw.losses.SoftmaxCrossEntropy({ "name": "dense" })] }),
+    await assert.rejects(gw.model.import(bytes, { "losses": [new gw.losses.SoftmaxCrossEntropy({ "name": "dense" })] }),
         /Loss "dense" takes targets of \[batch, 4\] of float32 for output 0, but the loaded model's metrics take \[batch\] of int32\. Give "metrics" too/);
-    await assert.rejects(gw.model.load(bytes, { "metrics": [new gw.metrics.CategoricalAccuracy({ "name": "dense" })] }),
+    await assert.rejects(gw.model.import(bytes, { "metrics": [new gw.metrics.CategoricalAccuracy({ "name": "dense" })] }),
         /Metric "dense" takes targets of \[batch, 4\] of float32 for output 0, but the loaded model's losses take \[batch\] of int32\. Give "losses" too/);
     // With both, the targets become one-hot, and the trained weights are kept.
     const oneHot = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, [4]), "y": new gw.data.Tensor([0, 1, 2, 3].map((index) => (index === y ? 1 : 0)), [4]) }), { "batch": 20 });
     oneHot.add(...samples);
-    const switched = await gw.model.load(bytes, { "losses": [new gw.losses.SoftmaxCrossEntropy()], "metrics": [new gw.metrics.CategoricalAccuracy()] });
+    const switched = await gw.model.import(bytes, { "losses": [new gw.losses.SoftmaxCrossEntropy()], "metrics": [new gw.metrics.CategoricalAccuracy()] });
     const after = await switched.evaluate(oneHot);
     assertClose(after.losses, before.losses, 1e-6);
     assert.equal(after.metrics[0], before.metrics[0]);

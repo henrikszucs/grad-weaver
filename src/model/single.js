@@ -23,7 +23,7 @@ export class Single {
         return replica.onDevice ? replica : null;
     }
 
-    // The variables changed outside a step (loadWeights(), setWeights()): no other resource holds them.
+    // The variables changed outside a step (importWeights(), setWeights()): no other resource holds them.
     weightsChanged() {}
 
     /**

@@ -923,7 +923,7 @@ add("int8 and int4 scaled weights train on the GPU as on the CPU, and their file
     agree([onGpu.master], [onCpu.master], "float64", 5e-2, "master weights");
     // The GPU's file holds its codes: on the CPU, it predicts what the model on the GPU did,
     // within the GPU's sums and divisions (a code next to a halfway point could differ by one).
-    const loaded = await gw.model.load(onGpu.file, { "resources": [cpu] });
+    const loaded = await gw.model.import(onGpu.file, { "resources": [cpu] });
     const fromFile = await loaded.predict(onGpu.probe);
     agree(Array.from(await fromFile.data()), onGpu.predictions, "float32", 1e-3, "the GPU's file on the CPU");
     fromFile.dispose();
@@ -1022,7 +1022,7 @@ add("a model trained on the GPU saves, resumes exactly from a checkpoint, and lo
             }
         }
     });
-    const resumed = await gw.model.load(checkpoint, { "resources": [gpu] });
+    const resumed = await gw.model.import(checkpoint, { "resources": [gpu] });
     same(await resumed.fit(dataset, { "epochs": 2 }), history.slice(2), "the epochs after the checkpoint");
 
     const probe = new Tensor(Array.from({ "length": 12 }, (_, index) => Math.cos(index)), [2, 6]);
@@ -1033,13 +1033,13 @@ add("a model trained on the GPU saves, resumes exactly from a checkpoint, and lo
         return values;
     };
     const final = await exportBytes(whole);
-    const onCpu = await gw.model.load(final, { "resources": [cpu] });
+    const onCpu = await gw.model.import(final, { "resources": [cpu] });
     // The same fp8 weights; the GPU's float32 sums can move a result across an fp8 tie.
     agree(await predict(onCpu), await predict(whole), "float32", 0.15, "predictions on the CPU");
     // Quantized, read back from the GPU: the same codes on either side.
     const quantized = await exportBytes(whole, { "quantize": "int8" });
-    const quantizedOnGpu = await gw.model.load(quantized, { "resources": [gpu] });
-    const quantizedOnCpu = await gw.model.load(quantized, { "resources": [cpu] });
+    const quantizedOnGpu = await gw.model.import(quantized, { "resources": [gpu] });
+    const quantizedOnCpu = await gw.model.import(quantized, { "resources": [cpu] });
     agree(await predict(quantizedOnGpu), await predict(quantizedOnCpu), "float32", 0.15, "quantized predictions");
     probe.dispose();
     for (const model of [whole, resumed, onCpu, quantizedOnGpu, quantizedOnCpu]) {

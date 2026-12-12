@@ -24,7 +24,7 @@
     <code>model.export()</code> saves the model as one file, <code>model.gw</code>: a description
     of what the model computes, made from its layers, losses and metrics, and every weight. It
     hands the file to a function of yours in chunks, pieces of bytes, so that you decide where
-    they go: a file, an upload, a browser's storage. <code>gw.model.load()</code> takes the bytes
+    they go: a file, an upload, a browser's storage. <code>gw.model.import()</code> takes the bytes
     back, or a stream of them, and gives a model that predicts, evaluates and trains on. Loading
     needs none of the layer classes, your own included; only
     <a class="link" href="#/docs/custom">ops of your own</a> must be defined first.
@@ -36,15 +36,15 @@ import { finished } from "node:stream/promises";
 const file = createWriteStream("model.gw");
 await model.export((chunk) =&gt; file.write(chunk));
 await finished(file.end());
-const again = await gw.model.load(createReadStream("model.gw"));
+const again = await gw.model.import(createReadStream("model.gw"));
 
 // A browser: load the file a page fetches.
-const fetched = await gw.model.load((await fetch("models/model.gw")).body);</code></pre>
+const fetched = await gw.model.import((await fetch("models/model.gw")).body);</code></pre>
 <p>
     A plain file holds what predicting needs, and the optimizer's settings. A
     <strong>checkpoint</strong>, <code>{ "optimizer": true }</code>, also holds the optimizer's
     state and the training counters, so that training goes on exactly where it stopped: save one
-    every epoch, and a long training survives a crash. <code>loadWeights()</code> copies the
+    every epoch, and a long training survives a crash. <code>importWeights()</code> copies the
     weights of a saved model into another one, layer by layer by name, to train a new model on top
     of a trained one (fine-tuning). Both are in
     <a class="link" href="#/docs/saving">Saving and smaller models</a>.
@@ -165,7 +165,7 @@ async function saved(each, options) {
     return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 const file = await saved(model);
-const loaded = await gw.model.load(file);
+const loaded = await gw.model.import(file);
 using inputs = new gw.data.Tensor(Float32Array.from({ "length": 5 * 8 }, () =&gt; random()), [5, 8]);
 using before = await model.predict(inputs);
 using after = await loaded.predict(inputs);
@@ -175,7 +175,7 @@ console.log(`model.gw: ${size(file)} bytes; loaded back, the same predictions: $
 // 3. Smaller files: the weight matrices as 8-bit or 4-bit integers.
 for (const quantize of ["int8", "int4"]) {
     const smaller = await saved(model, { quantize });
-    const small = await gw.model.load(smaller);
+    const small = await gw.model.import(smaller);
     console.log(`${quantize} file: ${size(smaller)} bytes, validation accuracy ${await accuracyOf(small)}`);
     await small.dispose();
 }
@@ -262,7 +262,7 @@ weights: 72,204 bytes, planned 10,062; validation accuracy 0.973</code></pre>
     WebAssembly. On a GPU, results match the CPU's up to small rounding differences.
 </p>
 <pre><code class="language-js">const gpu = await gw.backend.addResource({ "backend": "auto" });
-const model = await gw.model.load(source, { "resources": [gpu] });   // or "resources" in gw.model.create()</code></pre>
+const model = await gw.model.import(source, { "resources": [gpu] });   // or "resources" in gw.model.create()</code></pre>
 <p>
     A model can also use several resources at once, to train faster: each batch is split among
     them, a GPU and the CPU say, or the device of another GradWeaver instance, in a worker or on
@@ -293,7 +293,7 @@ const model = await gw.model.load(source, { "resources": [gpu] });   // or "reso
     import gw from "gradweaver";
 
     const gpu = await gw.backend.addResource({ "backend": "auto" });
-    const model = await gw.model.load((await fetch("models/model.gw")).body, { "resources": [gpu] });
+    const model = await gw.model.import((await fetch("models/model.gw")).body, { "resources": [gpu] });
 &lt;/script&gt;</code></pre>
 <p>
     The model then runs on the visitor's own device: their inputs need not leave their computer,
@@ -327,7 +327,7 @@ const model = await gw.model.load(source, { "resources": [gpu] });   // or "reso
 <div class="in-short">
     <p><strong>In short</strong></p>
     <ul>
-        <li><code>model.export()</code> saves a model as one file, <code>model.gw</code>; <code>gw.model.load()</code> gives it back, with the same predictions. A checkpoint also lets training go on.</li>
+        <li><code>model.export()</code> saves a model as one file, <code>model.gw</code>; <code>gw.model.import()</code> gives it back, with the same predictions. A checkpoint also lets training go on.</li>
         <li><code>{ "format": "pytorch" }</code> exports a PyTorch module and its weights; ONNX and TensorFlow are not written yet.</li>
         <li>Narrower floats and <code>int8</code> or <code>int4</code> weights make the file smaller; <code>gw.precision.suggest()</code> measures which dtype each weight can bear.</li>
         <li>A resource of <code>"auto"</code> runs a model on the fastest backend there is; batches, fixed sizes and freeing tensors make predictions fast.</li>

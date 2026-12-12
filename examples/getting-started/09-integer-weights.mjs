@@ -92,7 +92,7 @@ console.log(`Trained: ${percent(await accuracyOf(model))} right; model.gw takes 
 // may cost more.
 for (const dtype of ["int8", "int4"]) {
     const bytes = await bytesOf(model, { "quantize": dtype });
-    const loaded = await gw.model.load(bytes);
+    const loaded = await gw.model.import(bytes);
     console.log(`Exported in ${dtype}: ${bytes.length} bytes, ${percent(await accuracyOf(loaded))} right.`);
     await loaded.dispose();
 }
@@ -122,7 +122,7 @@ console.log(`suggest(), for at most a point less: ${JSON.stringify(suggestion.pl
 // with { weights: "master" }). A checkpoint (export with { optimizer: true }) holds the float32
 // masters instead of the codes, to go on training.
 const saved = await bytesOf(small);
-const loaded = await gw.model.load(saved);
+const loaded = await gw.model.import(saved);
 const probe = new gw.data.Tensor(patterns.flatMap((pattern) => pattern.map((value, k) => value * units[k])), [CLASSES, FEATURES]);
 const [fromFile, fromModel] = [await loaded.predict(probe), await small.predict(probe)];
 const [loadedScores, smallScores] = [await fromFile.data(), await fromModel.data()];

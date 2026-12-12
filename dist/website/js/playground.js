@@ -139,7 +139,7 @@ chunks.reduce((at, chunk) => (bytes.set(chunk, at), at + chunk.length), 0);
 console.log(\`model.gw: \${bytes.length} bytes\`);
 
 // Loaded back, it predicts what the original does.
-const loaded = await gw.model.load(bytes);
+const loaded = await gw.model.import(bytes);
 const x = new gw.data.Tensor([1, 2, 3], [1, 3]);
 console.log("original:", await (await model.predict(x)).data());
 console.log("loaded:  ", await (await loaded.predict(x)).data());

@@ -1,13 +1,14 @@
 // Public gw.model: create() builds a model from layers, losses, metrics and an optimizer
-// (build/), and load() rebuilds a saved one from its file (load.js); both resolve to a Model
-// (model.js). The other files of this folder are the Model's working parts.
+// (build/), and importModel() (gw.model.import) rebuilds a saved one from its file
+// (import-model.js); both resolve to a Model (model.js). The other files of this folder are
+// the Model's working parts.
 
 import { buildModel } from "./build/index.js";
 import { requireOptions } from "../core/options.js";
 import { withPrecision } from "../precision/uniform.js";
 import { checkCompile, keptCompile, resourcesOf } from "./compile.js";
 import { checkDistribution, isParallel } from "./distribution/options.js";
-import { readModel } from "./load.js";
+import { readImported } from "./import-model.js";
 import { Model, READY } from "./model.js";
 
 export { Model };
@@ -57,7 +58,7 @@ export async function create(options) {
 }
 
 /**
- * A model of what model/build made (with `initial` and `training`, as readModel() gives them),
+ * A model of what model/build made (with `initial` and `training`, as readImported() gives them),
  * once it can run (for gw.precision.apply()).
  */
 export function modelFrom(built, resources, compile, distribution = null) {
@@ -77,7 +78,7 @@ async function ready(model) {
 }
 
 /**
- * Loads a model saved with Model.export(), from a Uint8Array, a ReadableStream or an async
+ * Imports a model saved with Model.export() (gw.model.import: `import` is a reserved word), from a Uint8Array, a ReadableStream or an async
  * iterable of Uint8Arrays (a Node file stream is one). The file holds the graph that the layers,
  * losses and metrics made; the backward pass and the optimizer's update are built again, so the
  * loaded model trains as the saved one did. It needs none of the layer classes: a model of
@@ -91,11 +92,11 @@ async function ready(model) {
  * optimizer state and training counters come back too. The file is checked before anything
  * is allocated for it.
  */
-export async function load(source, options = {}) {
-    requireOptions(options, ["losses", "metrics", "lossWeights", "optimizer", "resources", "compile", "distribution"], "The options of model.load()");
+export async function importModel(source, options = {}) {
+    requireOptions(options, ["losses", "metrics", "lossWeights", "optimizer", "resources", "compile", "distribution"], "The options of model.import()");
     const compile = checkCompile(options.compile);
-    const resources = await resourcesOf(options.resources, "model.load()");
+    const resources = await resourcesOf(options.resources, "model.import()");
     const distribution = checkDistribution(options.distribution, resources);
-    const built = await readModel(source, options, { "parallel": isParallel(resources, distribution) });
+    const built = await readImported(source, options, { "parallel": isParallel(resources, distribution) });
     return modelFrom(built, resources, compile, distribution);
 }

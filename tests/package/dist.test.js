@@ -45,7 +45,7 @@ async function exercise(gw) {
     await model.export((chunk) => {
         chunks.push(chunk);
     }, { "optimizer": true });
-    const loaded = await gw.model.load((async function* source() {
+    const loaded = await gw.model.import((async function* source() {
         yield* chunks;
     })());
     const reloaded = await loaded.predict(probe);

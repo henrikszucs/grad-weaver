@@ -88,7 +88,7 @@ test("a model saved with an older op version loads with its nodes upgraded, and 
     }
 
     // Loaded now: version 2 with an offset of 1 in its place, the same results bit for bit.
-    const loaded = await gw.model.load(files.testShift);
+    const loaded = await gw.model.import(files.testShift);
     assert.deepEqual(nodesOf(await exportBytes(loaded), "testShift"), [[2, { "offset": 1 }], [2, { "offset": 1 }]]);
     assert.deepEqual(await resultsOf(loaded), before.testShift);
     await loaded.dispose();
@@ -98,7 +98,7 @@ test("a model saved with an older op version loads with its nodes upgraded, and 
     await made.dispose();
 
     // Without an upgrade, version 1 loads but cannot run; an upgrade must keep shapes and dtypes.
-    await assert.rejects(gw.model.load(files.testFixed), /The graph uses version 1 of op "testFixed", which cannot run: this version of GradWeaver runs version 2, and version 1 has no upgrade to it\./);
-    await assert.rejects(gw.model.load(files.testWrong), /The upgrade of version 1 of op "testWrong" gives float64 \[batch, 16\] for output 0, where the node has float32 \[batch, 16\]\./);
+    await assert.rejects(gw.model.import(files.testFixed), /The graph uses version 1 of op "testFixed", which cannot run: this version of GradWeaver runs version 2, and version 1 has no upgrade to it\./);
+    await assert.rejects(gw.model.import(files.testWrong), /The upgrade of version 1 of op "testWrong" gives float64 \[batch, 16\] for output 0, where the node has float32 \[batch, 16\]\./);
     assert.throws(() => defineOp({ "name": "testOther", "inputs": ["x"], ...same, "decompose": (ops, [x]) => x, "upgrade": "later" }), /"upgrade" must be a function/);
 });

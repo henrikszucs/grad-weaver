@@ -35,7 +35,7 @@ t.dispose();                                 // or: using t = new gw.data.Tensor
     <code>gw.data.readSafetensors(source)</code> reads the tensors of a safetensors file, the
     format PyTorch models are published in, onto the host: <code>{ tensors, metadata }</code>,
     tensors by key, which you free. <code>source</code> is the file's bytes or a stream, as for
-    <code>gw.model.load()</code>. Its option <code>names</code> picks tensors, by a function of the
+    <code>gw.model.import()</code>. Its option <code>names</code> picks tensors, by a function of the
     key or a list of keys. int64, which GradWeaver lacks, becomes int32 where every value fits. To
     load a model's weights from such a file, see <a class="link" href="#/docs/import">Model
     import</a>.

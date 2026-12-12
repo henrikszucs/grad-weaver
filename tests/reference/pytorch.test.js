@@ -172,7 +172,7 @@ test("no layer name is written into model.py as it is: a line end in one starts 
     new DataView(file.buffer).setUint32(8, text.length, true);
     file.set(text, 12);
     file.set(bytes.subarray(12 + length), 12 + text.length);
-    const loaded = await gw.model.load(file).catch((error) => error);
+    const loaded = await gw.model.import(file).catch((error) => error);
     if (loaded instanceof Error) {
         assert.match(loaded.message, /scope|control character/);
     } else {
@@ -426,7 +426,7 @@ test("in PyTorch: quantized weights (int8 and int4), as codes and scales", { ski
         // The quantized model in GradWeaver: saved and loaded again.
         const chunks = [];
         await model.export((chunk) => chunks.push(chunk), { quantize });
-        const loaded = await gw.model.load((async function* source() {
+        const loaded = await gw.model.import((async function* source() {
             yield* chunks;
         })());
         await agrees(loaded, [[numbers(16, 5), [2, 8]]], { "options": { quantize } });

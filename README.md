@@ -133,7 +133,7 @@ await myModel.export((chunk, file) => {
 
 // Trained weights for a model of the same layers: from a model.gw, or from a safetensors file of
 // PyTorch or Keras, whose torch.nn layouts { "layout": "pytorch" } converts. Shapes must match.
-// await myModel.loadWeights(bytes, { "layout": "pytorch", "names": { "conv_1": "features.0" } });
+// await myModel.importWeights(bytes, { "layout": "pytorch", "names": { "conv_1": "features.0" } });
 
 // Free the model's memory
 await myModel.dispose();

@@ -324,7 +324,7 @@ test("a kernel of a plugin for \"webgpu\" runs an op of one's own on the GPU", a
 
 test("a model with ops of one's own saves, loads and exports to PyTorch", async () => {
     const trained = await train(CPU.name, (x, ops) => ops.sqr(ops.isru(x)), { "keep": true });
-    const loaded = await gw.model.load(await exportBytes(trained.model), { "resources": [trained.resource] });
+    const loaded = await gw.model.import(await exportBytes(trained.model), { "resources": [trained.resource] });
     using probe = new gw.data.Tensor(samples.slice(0, 4).flatMap((sample) => sample.x), [4, 8]);
     const predicted = await loaded.predict(probe);
     assert.deepEqual(await predicted.data(), trained.predictions);

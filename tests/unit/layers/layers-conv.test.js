@@ -194,7 +194,7 @@ test("models of the convolution layers train, save and load, and predict the sam
     dataset.add(0, 1, 2, 3, 4, 5, 6, 7);
     const history = await model.fit(dataset, { "epochs": 8 });
     assert.ok(history.at(-1).losses.train[0] < history[0].losses.train[0], `loss ${history[0].losses.train[0]} to ${history.at(-1).losses.train[0]}`);
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     const probe = [count(48).map((value) => Math.cos(value)), [2, 8, 3]];
     assert.deepEqual(await predict(loaded, probe), await predict(model, probe));
     await Promise.all([model.dispose(), loaded.dispose()]);
@@ -204,7 +204,7 @@ test("models of the convolution layers train, save and load, and predict the sam
     let x = new DepthwiseConv2D({ "kernelSize": 3, "strides": 2, "padding": "same", "activation": "relu" }).connect(image);
     x = new SeparableConv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "depthMultiplier": 2 }).connect(x);
     const decoded = await gw.model.create({ "inputs": [image], "outputs": [new Conv2DTranspose({ "filters": 1, "kernelSize": 3, "strides": 2, "padding": "same" }).connect(x)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() });
-    const reloaded = await gw.model.load(await exportBytes(decoded));
+    const reloaded = await gw.model.import(await exportBytes(decoded));
     const pictures = [count(144).map((value) => Math.sin(value / 3)), [2, 6, 6, 2]];
     const predicted = await predict(decoded, pictures);
     assert.deepEqual(predicted.shape, [2, 6, 6, 1]);
@@ -222,7 +222,7 @@ test("models of the convolution layers train, save and load, and predict the sam
     clips.add(0, 1, 2, 3);
     const learned = await restored.fit(clips, { "epochs": 6 });
     assert.ok(learned.at(-1).losses.train[0] < learned[0].losses.train[0], `loss ${learned[0].losses.train[0]} to ${learned.at(-1).losses.train[0]}`);
-    const again = await gw.model.load(await exportBytes(restored));
+    const again = await gw.model.import(await exportBytes(restored));
     const volumes = [count(128).map((value) => Math.cos(value / 7)), [2, 4, 4, 4, 1]];
     const made = await predict(restored, volumes);
     assert.deepEqual(made.shape, [2, 4, 4, 4, 1]);

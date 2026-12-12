@@ -1,5 +1,5 @@
 // Where and how a model's steps are compiled: the "resources" and "compile" options of
-// gw.model.create() and load(), and compileSteps(), which compiles one Executable per kind of
+// gw.model.create() and import(), and compileSteps(), which compiles one Executable per kind of
 // step for the runner (runner.js).
 
 import { defaultResource, getResource } from "../backend/registry.js";
@@ -11,7 +11,7 @@ import { precisionOf } from "../precision/uniform.js";
 // The compile options (src/types/model.d.ts).
 const COMPILE_OPTIONS = ["kernels", "fusion", "rewrites", "fallback", "precision"];
 
-// The compile options of create() and load(), checked: one that is not one (a misspelt one) is
+// The compile options of create() and import(), checked: one that is not one (a misspelt one) is
 // refused, and `precision` is given as a dtype's name.
 export function checkCompile(given) {
     const compile = { ...requireOptions(given ?? {}, COMPILE_OPTIONS, "\"compile\"") };
@@ -74,7 +74,7 @@ export function fallbackResource(fallback = "error") {
     return id;
 }
 
-// The resources of create() and load(): checked, or a "js" resource if none are given.
+// The resources of create() and import(): checked, or a "js" resource if none are given.
 export async function resourcesOf(given, what) {
     const resources = given === undefined ? [await defaultResource()] : given;
     if (!Array.isArray(resources) || resources.length === 0) {

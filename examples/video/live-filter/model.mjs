@@ -105,6 +105,6 @@ export async function trainFilter({ resources, epochs = 30, log = () => {} } = {
 // The network for frames of `width` by `height`, with the weights `bytes` of trainFilter().
 export async function frameFilter(width, height, bytes, resources) {
     const network = await filterNetwork([height, width, 3], resources);
-    await network.loadWeights(bytes);
+    await network.importWeights(bytes);
     return network;
 }

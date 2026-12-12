@@ -128,10 +128,10 @@ test("a saved model generates as it did; precision and replicas keep generation"
     const model = await generationModel("grouped");
     const options = { "length": 12, "seed": 2, "temperature": 0.7 };
     const expected = await model.generate([3, 1, 4], options);
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     assert.deepEqual(await loaded.generate([3, 1, 4], options), expected);
     await decodingAgrees(loaded);
-    const checkpoint = await gw.model.load(await exportBytes(model, { "optimizer": true }));
+    const checkpoint = await gw.model.import(await exportBytes(model, { "optimizer": true }));
     assert.deepEqual(await checkpoint.generate([3, 1, 4], options), expected);
     const planned = await gw.precision.apply(model, { "weights": { "attention1/query/kernel": "bfloat16" }, "activations": { "attention2": "float16" } });
     await decodingAgrees(planned, 1e-2);
@@ -272,12 +272,12 @@ test("a file whose decoding pass is damaged is refused; one without it loads and
         }
     ];
     for (const change of damaged) {
-        await assert.rejects(gw.model.load(changed(change)), /The model file is damaged: the decoding pass/);
+        await assert.rejects(gw.model.import(changed(change)), /The model file is damaged: the decoding pass/);
     }
-    await assert.rejects(gw.model.load(changed((description) => {
+    await assert.rejects(gw.model.import(changed((description) => {
         description.decoding.input = "decode:nothing";
     })), /it has no graph input "decode:nothing"/);
-    const without = await gw.model.load(changed((description) => {
+    const without = await gw.model.import(changed((description) => {
         delete description.decoding;
     }));
     await assert.rejects(without.generate([1, 2], { "length": 2 }), /does not generate/);

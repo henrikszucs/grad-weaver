@@ -105,7 +105,7 @@ await model.dispose();
 
 // --- Load it again, for inference or more training ------------------------------------------
 
-const loaded = await gw.model.load(createReadStream(join(folder, "saved", "model.gw")));
+const loaded = await gw.model.import(createReadStream(join(folder, "saved", "model.gw")));
 const after = await loaded.evaluate(dataset);
 console.log(`loss before saving ${before.losses[0].toFixed(6)}, after loading ${after.losses[0].toFixed(6)}`);
 await loaded.fit(dataset, { "epochs": 1 });
@@ -113,7 +113,7 @@ await loaded.dispose();
 
 // --- Resume from a checkpoint, with a smaller learning rate ---------------------------------
 
-const resumed = await gw.model.load(createReadStream(join(folder, "checkpoints", "epoch-3", "model.gw")), {
+const resumed = await gw.model.import(createReadStream(join(folder, "checkpoints", "epoch-3", "model.gw")), {
     "optimizer": new gw.optimizers.Adam({ "learningRate": 0.0001 })
 });
 const [resumedEpoch] = await resumed.fit(dataset, { "epochs": 1 });
@@ -124,7 +124,7 @@ await resumed.dispose();
 
 const fineTuned = await buildModel(3, { "freezeBody": true });
 // Copies the variables whose names match ("body/kernel", "body/bias") and skips the rest.
-await fineTuned.loadWeights(createReadStream(join(folder, "saved", "model.gw")), { "strict": false });
+await fineTuned.importWeights(createReadStream(join(folder, "saved", "model.gw")), { "strict": false });
 const history = await fineTuned.fit(makeDataset(3), { "epochs": 5 });
 console.log(`fine-tuned head: loss ${history[history.length - 1].losses.train[0].toFixed(4)}`);
 await fineTuned.dispose();

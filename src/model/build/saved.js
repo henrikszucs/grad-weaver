@@ -137,7 +137,7 @@ function checkDescription(data, model) {
 /**
  * Builds a model again from what saveParts() made (read from a file, so it is checked), and
  * returns what buildModel() returns.
- * - losses, lossWeights, metrics: replace the saved ones (checked already, see checkLoadOptions)
+ * - losses, lossWeights, metrics: replace the saved ones (checked already, see checkImportOptions)
  * - optimizer: the optimizer to train with, or null for a model that only predicts and evaluates
  */
 export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = null } = {}, { parallel = false } = {}) {

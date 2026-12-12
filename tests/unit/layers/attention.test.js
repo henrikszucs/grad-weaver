@@ -438,7 +438,7 @@ test("a model with attention saves and loads, and predicts the same, also with a
     for (const mask of [false, true]) {
         const model = await transformer({ mask });
         await model.fit((mask ? paddedCopyTask : copyTask)(64, 3), { "epochs": 1 });
-        const loaded = await gw.model.load(await exportBytes(model));
+        const loaded = await gw.model.import(await exportBytes(model));
         const probe = new gw.data.Tensor([0, 1, 2, 3, 4, 0, 1, 2, 0, 0, 0, 3, 2, 2, 1, 1], [2, STEPS], { "dtype": "int32" });
         const [before, after] = [await model.predict(probe), await loaded.predict(probe)];
         assert.deepEqual(Array.from(await after.data()), Array.from(await before.data()));

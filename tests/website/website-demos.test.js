@@ -40,7 +40,7 @@ function partOf(name, part) {
 }
 
 async function loaded(name, resource) {
-    return gw.model.load(new Uint8Array(readFileSync(join(SITE, "demos", "models", `${name}.gw`))), { "resources": [resource] });
+    return gw.model.import(new Uint8Array(readFileSync(join(SITE, "demos", "models", `${name}.gw`))), { "resources": [resource] });
 }
 
 test("the website's copy of the library is dist/gradweaver.mjs without its source map", (t) => {

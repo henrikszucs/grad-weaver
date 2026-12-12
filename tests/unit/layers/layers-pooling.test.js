@@ -112,7 +112,7 @@ test("models of the pooling layers train, save and load, and predict the same", 
     dataset.add(0, 1, 2, 3, 4, 5, 6, 7);
     const history = await model.fit(dataset, { "epochs": 8 });
     assert.ok(history.at(-1).losses.train[0] < history[0].losses.train[0], `loss ${history[0].losses.train[0]} to ${history.at(-1).losses.train[0]}`);
-    const loaded = await gw.model.load(await exportBytes(model));
+    const loaded = await gw.model.import(await exportBytes(model));
     const probe = [count(36).map((value) => Math.cos(value)), [2, 9, 2]];
     assert.deepEqual(await predict(loaded, probe), await predict(model, probe));
     await Promise.all([model.dispose(), loaded.dispose()]);
@@ -129,7 +129,7 @@ test("models of the pooling layers train, save and load, and predict the same", 
         "losses": [new gw.losses.MeanSquaredError()],
         "optimizer": new gw.optimizers.Adam()
     });
-    const again = await gw.model.load(await exportBytes(volumes));
+    const again = await gw.model.import(await exportBytes(volumes));
     const clips = [count(200).map((value) => Math.sin(value / 7)), [2, 4, 5, 5, 1]];
     const made = await predict(volumes, clips);
     assert.deepEqual(made.shape, [2, 2]);

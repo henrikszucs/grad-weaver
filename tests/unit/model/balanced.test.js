@@ -59,7 +59,7 @@ test("a machine whose exchange takes longer than the whole batch elsewhere gets 
     assert.equal(machines[1].steps.gradients, before);
     // It is given them once it has a job: the evaluation is as the fast one's alone.
     const evaluation = await model.evaluate(datasetOf(6));
-    const loaded = await gw.model.load(await exportBytes(model), { "resources": [machines[0].id] });
+    const loaded = await gw.model.import(await exportBytes(model), { "resources": [machines[0].id] });
     const expected = await loaded.evaluate(datasetOf(6));
     assert.ok(machines[1].steps.evaluate > 0);
     close(evaluation.losses[0], expected.losses[0]);

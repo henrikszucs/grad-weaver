@@ -179,8 +179,9 @@ src/
                            run at the same time), batch-shares.js (splitting a batch, averaging), pass.js (a pass over a
                            dataset), batches.js (a pass's batches), pause.js (giving the thread back), values.js
                            (variables on their way between replicas), places.js (where the tensors a step
-                           takes are), compile.js, feeds.js, checks.js, save.js (export's files), load.js, quantize.js,
-                           weights.js (getWeights, setWeights), summary.js (the layers and parameters)
+                           takes are), compile.js, feeds.js, checks.js, save.js (export's files), import-model.js
+                           (what import() and importWeights() read, told by the bytes), load.js (.gw files),
+                           quantize.js, weights.js (getWeights, setWeights), summary.js (the layers and parameters)
         generation/        text generation: index.js (generate()), stepper.js (the decoding pass token by
                            token, the prompt at once, a full context), decoder.js (model.decoder()),
                            generate.js, sampling.js (temperature, topK, topP)
@@ -205,7 +206,7 @@ src/
                            dtypes.js
         safetensors/       safetensors files: index.js (gw.data.readSafetensors), reader.js (the header
                            checked before anything is read), writer.js (for the PyTorch export), dtypes.js
-        import/            loadWeights() of a safetensors file: index.js (options, checks, copying),
+        import/            importWeights() of a safetensors file: index.js (options, checks, copying),
                            gradweaver.js (keys of GradWeaver's layout), pytorch.js (torch.nn's layouts by
                            layer type), convert.js (permutations, gates, sums)
     layers/                layer.js (Layer), inner.js (buildInner, requireOwnLayer: the layers that hold

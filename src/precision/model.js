@@ -1,6 +1,6 @@
 // What gw.precision reads of a model and how it makes one: a model's saved form and values, read
 // through its call queue (Model[INTERNALS]() in model/model.js), so that no step changes them
-// meanwhile; a model built from an edited saved form with such values, as model.load() builds
+// meanwhile; a model built from an edited saved form with such values, as model.import() builds
 // one from a file; and the memory the prediction step of such a form plans for.
 
 import { getResource } from "../backend/registry.js";
@@ -20,7 +20,7 @@ import { optimizerSettings } from "../optimizers/index.js";
  */
 export function internalsOf(model, what) {
     if (!(model instanceof Model)) {
-        throw new TypeError(`gw.precision.${what} needs a model, made by gw.model.create(), load() or gw.precision.apply().`);
+        throw new TypeError(`gw.precision.${what} needs a model, made by gw.model.create(), gw.model.import() or gw.precision.apply().`);
     }
     const { built, runner, compile, queue, distribution } = model[INTERNALS]();
     return {

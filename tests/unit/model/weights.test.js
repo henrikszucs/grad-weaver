@@ -58,7 +58,7 @@ test("getWeights() gives what a model file holds, declared or as masters", async
 
     // A model file holds the same: a float model that takes its weights gets these values.
     const plain = await weightsModel({ "plan": false });
-    await plain.loadWeights(await exportBytes(model));
+    await plain.importWeights(await exportBytes(model));
     const loaded = await plain.getWeights();
     const [expected, found, kept] = [await numbersOf(declared), await numbersOf(loaded), await numbersOf(masters)];
     NAMES.forEach((name) => assertSameValues(found[name], expected[name], name));
@@ -136,7 +136,7 @@ test("weights are read and set from fit()'s callbacks, on one resource and on tw
 
 test("a loaded model's weights, a quantized file's codes and scales among them, go back exactly", async () => {
     const model = await weightsModel({ "plan": false });
-    const loaded = await gw.model.load(await exportBytes(model, { "quantize": "int4" }));
+    const loaded = await gw.model.import(await exportBytes(model, { "quantize": "int4" }));
     const before = await predictionsOf(loaded);
     const weights = await loaded.getWeights();
     assert.equal(weights["hidden/kernel/codes"].dtype, "int4");

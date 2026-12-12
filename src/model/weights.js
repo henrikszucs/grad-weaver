@@ -1,5 +1,5 @@
 // A model's weights, read and set by name: Model.getWeights() and Model.setWeights(), and what
-// loadWeights() (load.js) shares with them: which variables are the model's weights, the check of
+// importWeights() (import-model.js, load.js) shares with them: which variables are the model's weights, the check of
 // a shape, and how given values become those a variable is kept in. And the copy of all of them
 // that early stopping keeps (monitor.js).
 
@@ -57,7 +57,7 @@ export function putBack(store, kept) {
     kept.forEach(({ names, values }) => giveTo(store, names, values));
 }
 
-// The `strict` of loadWeights() and setWeights() (`what`), checked.
+// The `strict` of importWeights() and setWeights() (`what`), checked.
 export function strictOf(options, what, fallback) {
     const { strict = fallback } = requireOptions(options, ["strict"], `The options of ${what}`);
     if (typeof strict !== "boolean") {

@@ -1,6 +1,6 @@
 # Plan: Model formats (ONNX export and import, PyTorch's .pt and .pth, Keras, TensorFlow.js, NumPy)
 
-**Status:** approved (2026-12-12), after four reviews the same day (see [Decisions](#decisions)); nothing implemented. Nothing waits for the owner: the two points of the fourth review, decision 15 (an import without losses predicts) and `MODEL_FORMAT` 2 for files with predictions (decision 12), were taken as recommended.
+**Status:** approved (2026-12-12), after four reviews the same day (see [Decisions](#decisions)). Implemented: step 1, part (a) (2026-12-12: `gw.model.import()` and `model.importWeights()` in place of `load()` and `loadWeights()`, in `src/model/import-model.js`). Nothing waits for the owner: the two points of the fourth review, decision 15 (an import without losses predicts) and `MODEL_FORMAT` 2 for files with predictions (decision 12), were taken as recommended.
 **Date:** 2026-12-12
 **Related:** the core plan's milestone 5 (the native format, and export to PyTorch) and its notes on ONNX's operator sets; [the training essentials plan](done/2026-12-10-training-essentials.md), whose step 7 (safetensors files, PyTorch's layouts) this builds on; the website's import pages (`docs/website/pages/docs/import/`), whose ONNX page says "Not implemented yet".
 

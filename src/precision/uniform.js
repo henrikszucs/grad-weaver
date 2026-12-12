@@ -3,7 +3,7 @@
 // and layer output in float32, the default, applied as gw.precision.apply() applies one (edit.js),
 // so it rounds values and never changes how an op calculates. Weights and outputs of another
 // dtype, chosen when the layers were made, keep it; a plan applied later overrides it tensor by
-// tensor. withPrecision() makes a model's built parts so, at create() and load().
+// tensor. withPrecision() makes a model's built parts so, at create() and import().
 
 import { castValues } from "../core/dtype/index.js";
 import { initialValues } from "../core/runtime/variables/values.js";

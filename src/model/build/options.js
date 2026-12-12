@@ -1,5 +1,5 @@
 // The checks of a model's description: the options of model.create() (inputs, outputs,
-// losses, metrics, loss weights and optimizer), and the training options of model.load(),
+// losses, metrics, loss weights and optimizer), and the training options of model.import(),
 // which replace what the file holds.
 
 import { Layer, layerState, sourceReference } from "../../layers/layer.js";
@@ -8,14 +8,14 @@ import { Metric } from "../../metrics/index.js";
 import { Optimizer } from "../../optimizers/index.js";
 import { generationLength } from "./decoding.js";
 
-// Loss weights, as model.create() and load() (`method`) take them: one finite number per loss.
+// Loss weights, as model.create() and import() (`method`) take them: one finite number per loss.
 function checkLossWeights(lossWeights, count, method) {
     if (!Array.isArray(lossWeights) || lossWeights.length !== count || !lossWeights.every(Number.isFinite)) {
         throw new TypeError(`${method}: "lossWeights" needs one number per loss (${count}).`);
     }
 }
 
-// Metrics, as model.create() and load() (`method`) take them: an array of different
+// Metrics, as model.create() and import() (`method`) take them: an array of different
 // gw.metrics.Metric objects, each measuring one of the model's outputs.
 function checkMetrics(metrics, outputCount, method) {
     if (!Array.isArray(metrics) || !metrics.every((metric) => metric instanceof Metric) || new Set(metrics).size !== metrics.length) {
@@ -98,24 +98,24 @@ export function checkOptions(options) {
 }
 
 /**
- * Checks the training options of model.load(), which replace what the file holds; the
+ * Checks the training options of model.import(), which replace what the file holds; the
  * counterpart of checkOptions() for a model of `outputCount` outputs.
  */
-export function checkLoadOptions(options, outputCount) {
+export function checkImportOptions(options, outputCount) {
     const { losses, metrics, lossWeights, optimizer } = options;
     if (losses !== undefined) {
         if (!Array.isArray(losses) || losses.length !== outputCount || !losses.every((loss) => loss instanceof Loss)) {
-            throw new TypeError(`model.load(): "losses" needs one gw.losses.Loss per output (${outputCount}).`);
+            throw new TypeError(`model.import(): "losses" needs one gw.losses.Loss per output (${outputCount}).`);
         }
     }
     if (lossWeights !== undefined) {
-        checkLossWeights(lossWeights, losses?.length ?? outputCount, "model.load()");
+        checkLossWeights(lossWeights, losses?.length ?? outputCount, "model.import()");
     }
     if (metrics !== undefined) {
-        checkMetrics(metrics, outputCount, "model.load()");
+        checkMetrics(metrics, outputCount, "model.import()");
     }
     if (optimizer !== undefined) {
-        requireOptimizer(optimizer, "model.load()");
+        requireOptimizer(optimizer, "model.import()");
     }
     return { losses, metrics, lossWeights, optimizer };
 }

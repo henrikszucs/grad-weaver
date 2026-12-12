@@ -22,7 +22,7 @@ export { BATCH_WEIGHT } from "./accumulate.js";
 export { DECODE_POSITION } from "./decoding.js";
 export { LEARNING_RATE } from "./finish.js";
 export { RANDOM_STEP } from "./forward.js";
-export { checkLoadOptions, requireOptimizer } from "./options.js";
+export { checkImportOptions, requireOptimizer } from "./options.js";
 export { rebuildModel, saveParts } from "./saved.js";
 
 // The plan speaks of a training graph and an inference graph. Here both live in one Graph
@@ -143,7 +143,7 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, g
         decoding
     };
     // For model.summary(): each layer node, in order, with its type and its outputs' shapes; and
-    // for loadWeights() with PyTorch's layout (model/import/), the layer whose variables it uses
+    // for importWeights() with PyTorch's layout (model/import/), the layer whose variables it uses
     // (`prefix`: they are "<prefix>/<name>") and the layers inside it, each { prefix, type, inner }.
     const innerOf = (outer) => taken.filter((state) => state.wrapper === outer)
         .map((state) => ({ "prefix": state.prefix, "type": typeNameOf(state.original), "inner": innerOf(state.original) }));
