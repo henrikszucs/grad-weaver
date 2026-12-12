@@ -38,10 +38,12 @@ export const TRIG = Object.freeze({
  * s (2 + w (2/3 + w (2/5 + ...))) with w = s^2: for x in `log1pRange` (1 + x between sqrt(1/2)
  * and sqrt(2)), |s| is below 0.172 and the terms left out below 2^-28 of the sum. exp(x) - 1 for
  * |x| below `expm1Below`, as x (1 + x (1/2 + x (1/6 + ...))): the terms left out are below 2^-30.
+ * log2 of m between sqrt(1/2) and sqrt(2) the same way, with s = (m - 1) / (m + 1) (pow's).
  */
 export const SERIES = Object.freeze({
     "log1pRange": [-0.29289, 0.41421],
     "log1p": [2, 2 / 3, 2 / 5, 2 / 7, 2 / 9],
+    "log2": [2, 2 / 3, 2 / 5, 2 / 7, 2 / 9].map((coefficient) => coefficient / Math.LN2),
     "expm1Below": 0.5,
     "expm1": [1, 1 / 2, 1 / 6, 1 / 24, 1 / 120, 1 / 720, 1 / 5040, 1 / 40320, 1 / 362880]
 });

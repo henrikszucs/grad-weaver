@@ -72,7 +72,10 @@ const EXPRESSION = {
     "sub": ([a, b], dtype, glsl) => `${operand(glsl, a, dtype)} - ${operand(glsl, b, dtype)}`,
     // Integer products wrap in GLSL ES 3.00, as Math.imul does.
     "mul": ([a, b], dtype, glsl) => `${operand(glsl, a, dtype)} * ${operand(glsl, b, dtype)}`,
-    "div": ([a, b], dtype, glsl) => `${operand(glsl, a, dtype)} / ${operand(glsl, b, dtype)}`,
+    // Floats through divF32 (math.js), which a GPU's a * (1 / b) cannot make 0 for a large b.
+    "div": ([a, b], dtype, glsl) => (glsl.layout(dtype).kind === "float"
+        ? `${glsl.use("divF32")}(${operand(glsl, a, dtype)}, ${operand(glsl, b, dtype)})`
+        : `${operand(glsl, a, dtype)} / ${operand(glsl, b, dtype)}`),
     "greater": ([a, b], dtype, glsl) => boolOf(glsl, compare(glsl, a, b)),
     // As Math.max and Math.min, also for NaN and signed zeros where the dialect sees the bits.
     "maximum": ([a, b], dtype, glsl) => maxOf(glsl, operand(glsl, a, dtype), operand(glsl, b, dtype), dtype),

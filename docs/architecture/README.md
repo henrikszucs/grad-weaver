@@ -135,7 +135,7 @@ src/
                            buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js, buffer-copies.js,
                            allocations.js: the buffers allocated and freed, nudges.js: empty submits while reads wait);
                            wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
-                           pow, erf, log1p, expm1, the remainder; trig.js: sin and cos; indexing.js,
+                           division, erf, log1p, expm1, the remainder; pow.js; trig.js: sin and cos; indexing.js,
                            elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
                            kernels/ (index.js registers every kernel, helpers.js: kernels of one shader or
                            several, batch-sizes.js: shaders that serve any batch size)
@@ -166,7 +166,7 @@ src/
                            from a table of expressions, a node as a group of one),
                            geometry.js (what both write shaders from: a convolution's strides, padding and
                            dilations, attention's sizes, a reduction's kept and reduced axes),
-                           math.js (float32 literals, polynomials, the constants of sin, cos, log1p, expm1),
+                           math.js (float32 literals, polynomials, the constants of sin, cos, log1p, expm1, pow's log2),
                            trig.js (the exact reduction of large arguments of sin and cos, for both dialects)
         remote/            index.js (the "remote" backend: a device that stands for another instance's
                            resource), channel.js (Channel), create-channel.js (createChannel), messages.js

@@ -29,8 +29,8 @@ export function exactFloat(value, version) {
  * The source of a function `name` that rounds a float32 to a float format, as floatCodec() in
  * core/packed/float.js does (or Float16Array, for float16): to the nearest value, halfway cases
  * to the even mantissa, with the format's rules for NaN, infinity and numbers beyond its range.
- * It calls scaled() and pow2(), and in GLSL ES 1.00 roundEvenF() and infinity() (numbers.js),
- * which values.js adds first.
+ * It calls scaled() and pow2(), and in GLSL ES 1.00 roundEvenF(), infinity() and isNaNF()
+ * (numbers.js), which values.js adds first.
  */
 export function floatRounding(name, format, version) {
     const { mantissaBits, smallestPower, max } = format;
@@ -75,7 +75,7 @@ export function floatRounding(name, format, version) {
     const scaled = (x, e) => (wide ? `scaled(scaled(${x}, floor((${e}) * 0.5)), (${e}) - floor((${e}) * 0.5))` : `scaled(${x}, ${e})`);
     const lines = [
         `float ${name}(float x) {`,
-        "    if (x != x) {",
+        "    if (isNaNF(x)) {",
         `        return ${format.nan === "keep" ? "x" : "0.0"};`,
         "    }",
         "    float a = abs(x);"
@@ -110,7 +110,8 @@ export function floatRounding(name, format, version) {
 /**
  * The source of a function `name` that rounds a float32 to the nearest level of a codebook, with
  * the thresholds taken from the host's quantizer (codebookRounding() in gpu/formats.js): a binary
- * search over constant arrays in GLSL ES 3.00, a tree of comparisons in 1.00, which has none.
+ * search over constant arrays in GLSL ES 3.00, a tree of comparisons in 1.00, which has none
+ * (and calls isNaNF() of numbers.js, which values.js adds first).
  */
 export function tableRounding(name, { levels, thresholds, nan, zero, negativeZero }, version) {
     const f = (value) => exactFloat(value, version);
@@ -165,7 +166,7 @@ export function tableRounding(name, { levels, thresholds, nan, zero, negativeZer
     const ofZero = Object.is(zero, negativeZero) ? f(zero) : `(1.0 / x < 0.0 ? ${f(negativeZero)} : ${f(zero)})`;
     return [
         `float ${name}(float x) {`,
-        "    if (x != x) {",
+        "    if (isNaNF(x)) {",
         `        return ${ofNaN};`,
         "    }",
         "    if (x == 0.0) {",

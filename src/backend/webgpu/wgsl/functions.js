@@ -1,6 +1,6 @@
 // Fixed helper functions in WGSL, which a Shader adds once where it uses them: a float converted
 // to a 32-bit integer as a typed array does it, max and min as Math.max and Math.min find them,
-// sigmoid, tanh, and the rounding of quantize's codes.
+// relu, sigmoid, tanh, and the rounding of quantize's codes.
 
 // A float32 converted to a 32-bit integer as a typed array does it (ToUint32 in JavaScript):
 // rounded toward zero and wrapped modulo 2^32, with NaN and infinities as 0. Below 2^31 WGSL
@@ -36,6 +36,16 @@ export const MAX_F32 = [
     "        return bitcast<f32>(aBits & bBits);",
     "    }",
     "    return select(a, b, b > a);",
+    "}"
+].join("\n");
+
+// relu as the host's (x < 0 ? 0 : x): NaN and -0 kept. Decided on the bits, below 0 being the
+// words above -0's up to -Infinity's: drivers make max(x, 0.0) of a float comparison, and of a
+// mask of the bits by one (D3D12's do), which loses both.
+export const RELU_F32 = [
+    "fn reluF32(x: f32) -> f32 {",
+    "    let bits = bitcast<u32>(x);",
+    "    return bitcast<f32>(select(bits, 0u, bits > 0x80000000u && bits <= 0xff800000u));",
     "}"
 ].join("\n");
 

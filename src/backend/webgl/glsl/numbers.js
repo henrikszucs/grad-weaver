@@ -112,12 +112,18 @@ export const NUMBERS = {
             "}"
         ].join("\n")
     },
+    // GLSL ES 1.00: whether x is NaN, where the GPU keeps it (no bits to see). Not x != x, which a
+    // compiler that assumes there is no NaN can make false (ANGLE's on Direct3D 11 does, for the
+    // result of a function): x plus a 0 that it cannot know, unequal to x.
+    "isNaNF": {
+        "1": "bool isNaNF(float x) {\n    return x + min(gl_FragCoord.x, 0.0) != x;\n}"
+    },
     // GLSL ES 1.00: as clampToInt(), in floats.
     "clampToWhole": {
-        "needs": ["roundEvenF"],
+        "needs": ["roundEvenF", "isNaNF"],
         "1": [
             "float clampToWhole(float x, float lo, float hi) {",
-            "    if (x != x) {",
+            "    if (isNaNF(x)) {",
             "        return 0.0;",
             "    }",
             "    return clamp(roundEvenF(clamp(x, lo - 1.0, hi + 1.0)), lo, hi);",
@@ -176,10 +182,10 @@ export const NUMBERS = {
     // that rounds to nearest and one that rounds down both store as k. NaN (where the GPU keeps
     // it) becomes the bits 0x7fc00000; -0 is told by 1 / x.
     "encodeFloat": {
-        "needs": ["scaled"],
+        "needs": ["scaled", "isNaNF"],
         "1": [
             "vec4 encodeFloat(float x) {",
-            "    if (x != x) {",
+            "    if (isNaNF(x)) {",
             "        return vec4(0.25, 0.25, 192.25, 127.25) / 255.0;",
             "    }",
             "    float sign = (x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)) ? 128.0 : 0.0;",

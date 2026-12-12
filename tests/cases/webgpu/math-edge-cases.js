@@ -1,6 +1,8 @@
 // GPU cases: fixed bugs of the shaders of the math ops at the limits of float32, each kept by a
 // case: NaN, the infinities and -0 where the host has them, and the remainder of floats near whole
-// quotients, pow of subnormal numbers, the variance of no elements. They run on the backend of the devices they are given (`devices.backend`, default
+// quotients, pow of subnormal numbers, the variance of no elements, divisions by the largest
+// numbers, pow of powers of two, and NaN rounded to a narrow float on "webgl". They run on the
+// backend of the devices they are given (`devices.backend`, default
 // "webgpu"), so that the WebGL cases run them too; "webgl" promises neither NaN and infinities
 // nor -0 (docs/architecture/webgl.md), and skips the cases of those. The conformance sweep
 // (conformance.js) found them all.
@@ -126,5 +128,48 @@ add("the variance of no elements is NaN", async (devices) => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [0, 4]);
     await compare(devices.device, graph, { "fetches": [ops.variance(x, [0]), ops.variance(x, [0, 1], true)] }, { "x": [[], [0, 4]] }, { "backend": backendOf(devices), "smallOnHost": false });
+    return null;
+});
+
+// A division by a number from 2^126 on was 0, or NaN for Infinity, on D3D12 and ANGLE's Direct3D
+// 11: they divide as a * (1 / b), whose 1 / b is subnormal and taken for 0. So was softsign of the
+// largest numbers, x / (|x| + 1). The shaders scale both by 1/4 there first.
+add("a division by the largest numbers, and softsign of them, are the host's", async (devices) => {
+    const largest = 3.4028234663852886e38;
+    const a = [largest, -largest, Math.fround(largest * 0.996), 3, 1, 7, ...(unpromised(devices) ? [] : [Infinity, -Infinity])];
+    const b = [largest, largest, largest, 2 ** 127, 2 ** 126, -(2 ** 126), ...(unpromised(devices) ? [] : [largest, largest])];
+    const { graph, ops } = newGraph();
+    const x = ops.input("a", [BATCH, a.length]);
+    const fetches = [ops.div(x, ops.input("b", [BATCH, b.length])), ops.softsign(x)];
+    await compare(devices.device, graph, { fetches }, { "a": [a, [1, a.length]], "b": [b, [1, b.length]] }, { "backend": backendOf(devices) });
+    return null;
+});
+
+// pow(0.5, -100) was 2^100 to within 1e-5 and pow(0.5, -128) finite on D3D12, from exp2(y log2|x|)
+// with the GPU's log2 and exp2. Now log2|x| is its exponent and the series of its mantissa, and
+// the power of two of the whole part of y log2|x| is made exactly: a power of two to a whole power
+// is exact.
+add("pow of a power of two to a large whole power is exact, and overflows to Infinity", async (devices) => {
+    const x = [0.5, 2, 0.25, 4, 0.5, -2, 8, ...(unpromised(devices) ? [] : [0.5, 2])];
+    const y = [-100, 100, -60, 50, -127, 101, -40, ...(unpromised(devices) ? [] : [-128, 200])];
+    const { graph, ops } = newGraph();
+    const fetches = [ops.pow(ops.input("x", [BATCH, x.length]), ops.input("y", [BATCH, y.length]))];
+    await compare(devices.device, graph, { fetches }, { "x": [x, [1, x.length]], "y": [y, [1, y.length]] }, { "backend": backendOf(devices), "exact": true });
+    return null;
+});
+
+// On "webgl", NaN that mod and pow make (mod by 0, pow of a negative number to a fraction) was
+// the largest value of a narrow float without NaN, where the host's is 0: ANGLE's Direct3D 11
+// folded the shaders' 0.0 / 0.0, and took the NaN of a function's result for a number in x != x.
+// NaN is now made while the shader runs, and seen through a 0 the compiler cannot know.
+add("NaN that mod and pow make rounds to a narrow float as on the host", async (devices) => {
+    const a = [0, 1.5, -1, -2, 3];
+    const b = [0, 0, 0.5, 1.5, 0];
+    const { graph, ops } = newGraph();
+    const x = ops.input("a", [BATCH, a.length], "fp4_e2m1");
+    const y = ops.input("b", [BATCH, b.length], "fp4_e2m1");
+    const fetches = [ops.mod(x, y), ops.pow(x, y)];
+    const feeds = { "a": [a, [1, a.length], "fp4_e2m1"], "b": [b, [1, b.length], "fp4_e2m1"] };
+    await compare(devices.device, graph, { fetches }, feeds, { "backend": backendOf(devices), "exact": true });
     return null;
 });

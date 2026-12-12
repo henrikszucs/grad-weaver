@@ -1,12 +1,14 @@
 // The math functions of the element-wise ops that WGSL lacks, or calculates too loosely, in f32:
-// exp and log at their limits, pow, erf, log1p, expm1, and the floored remainder of floats and of
-// i32; sin and cos are in trig.js. A Shader adds one once where it uses it (Shader.math()). They
+// exp and log at their limits, division, erf, log1p, expm1, and the floored remainder of floats
+// and of i32; pow is in pow.js, sin and cos in trig.js. A Shader adds one once where it uses it
+// (Shader.math()). They
 // keep NaN where the host does, tested on the bits, because WGSL may assume that there is none;
 // NaN and infinities are made from bits that depend on the input, because a constant expression
 // may hold neither.
 
 import { ERF } from "../../../ops/reference/functions.js";
 import { horner, literal, MOD_STEPS, SERIES } from "../../gpu/math.js";
+import { POW_F32 } from "./pow.js";
 import { TRIG_F32 } from "./trig.js";
 
 const isNaN = (bits) => `(${bits} & 0x7fffffffu) > 0x7f800000u`;
@@ -45,59 +47,18 @@ export const MATH = {
         "    return log(x);",
         "}"
     ].join("\n"),
-    // Math.pow: 1 where y is 0, NaN where either is NaN; 0 or Infinity for x = 0 or ±Infinity and
-    // for y = ±Infinity, but NaN for |x| = 1 there (from bits: a division by 0 need not give one);
-    // a whole y up to 32 by squaring, which keeps the sign of a negative x (and is within a few
-    // units in the last place); otherwise exp2(y log2|x|), NaN for a negative x, with log2 of a
-    // subnormal |x| as log2(|x| 2^32) - 32: a GPU's log2 may take a subnormal's exponent for the
-    // smallest normal one's (llvmpipe does), and a GPU that takes it for 0 makes |x| 2^32 0.
-    "powF32": [
-        "fn powF32(x: f32, y: f32) -> f32 {",
-        "    let bits = bitcast<u32>(x);",
-        "    if (y == 0.0) {",
-        "        return 1.0;",
+    // a / b. A GPU may divide as a * (1 / b), whose 1 / b is subnormal, and so 0, for |b| from 2^126
+    // on (D3D12's do): both are scaled by 1/4 there first, exactly where a / b is normal.
+    "divF32": [
+        "fn divF32(a: f32, b: f32) -> f32 {",
+        "    if ((bitcast<u32>(b) & 0x7fffffffu) >= 0x7e800000u) {",
+        "        return (a * 0.25) / (b * 0.25);",
         "    }",
-        `    if (${isNaN("bits")} || ${isNaN("bitcast<u32>(y)")}) {`,
-        `        return ${fromBits("0x7fc00000u", "bits")};`,
-        "    }",
-        "    let a = abs(x);",
-        `    let infinity = ${fromBits("0x7f800000u", "bits")};`,
-        "    if ((bitcast<u32>(y) & 0x7fffffffu) == 0x7f800000u) {",
-        `        return select(select(0.0, infinity, (a > 1.0) == (y > 0.0)), ${fromBits("0x7fc00000u", "bits")}, a == 1.0);`,
-        "    }",
-        "    let whole = trunc(y) == y;",
-        "    var p = 1.0;",
-        "    if (a == 0.0) {",
-        "        p = select(infinity, 0.0, y > 0.0);",
-        "    } else if ((bits & 0x7fffffffu) == 0x7f800000u) {",
-        "        p = select(0.0, infinity, y > 0.0);",
-        "    } else if (whole && abs(y) <= 32.0) {",
-        "        var n = u32(abs(y));",
-        "        var base = a;",
-        "        loop {",
-        "            if ((n & 1u) == 1u) {",
-        "                p = p * base;",
-        "            }",
-        "            n = n >> 1u;",
-        "            if (n == 0u) {",
-        "                break;",
-        "            }",
-        "            base = base * base;",
-        "        }",
-        "        if (y < 0.0) {",
-        "            p = 1.0 / p;",
-        "        }",
-        "    } else if (x < 0.0 && !whole) {",
-        `        return ${fromBits("0x7fc00000u", "bits")};`,
-        "    } else {",
-        "        let small = a < 1.17549435e-38;",
-        "        let scaled = select(a, a * 4294967296.0, small);",
-        "        p = select(exp2(y * (log2(scaled) - select(0.0, 32.0, small))), select(infinity, 0.0, y > 0.0), scaled == 0.0);",
-        "    }",
-        "    let odd = whole && abs(y) < 16777216.0 && y - 2.0 * floor(y * 0.5) != 0.0;",
-        "    return select(p, -p, odd && (bits & 0x80000000u) != 0u);",
+        "    return a / b;",
         "}"
     ].join("\n"),
+    // See pow.js.
+    "powF32": POW_F32,
     // sin(x), or cos(x) where `cosine`: see trig.js.
     "trigF32": TRIG_F32,
     // erf as the reference's (ops/reference/functions.js), in f32, of |x| with the sign of x;

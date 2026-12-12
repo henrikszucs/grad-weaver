@@ -47,12 +47,13 @@ export function maxOf(glsl, a, b, dtype) {
 }
 
 // relu of a value of a compute type ("float", "int", "uint"); for floats with NaN and -0 kept, as
-// on the host, on WebGL 2 through a mask of the bits: drivers make max(x, 0.0) of
-// `x < 0.0 ? 0.0 : x` (Mesa's and WebKit's do), which loses both. WebGL 1 promises neither.
+// on the host, on WebGL 2 decided on the bits (reluF32 of functions.js): drivers make max(x, 0.0)
+// of `x < 0.0 ? 0.0 : x` (Mesa's and WebKit's do), and of a mask of the bits by that comparison
+// (ANGLE's on D3D11), which loses both. WebGL 1 promises neither.
 export function reluOf(glsl, x, type) {
     switch (type) {
         case "float":
-            return glsl.version === 2 ? `uintBitsToFloat(floatBitsToUint(${x}) & (${x} < 0.0 ? 0u : 0xffffffffu))` : `(${x} < 0.0 ? 0.0 : ${x})`;
+            return glsl.version === 2 ? `${glsl.use("reluF32")}(${x})` : `(${x} < 0.0 ? 0.0 : ${x})`;
         case "int":
             return `max(${x}, 0)`;
         default:
@@ -78,13 +79,16 @@ function roundingFunction(glsl, dtype, rounding) {
     if (!names.has(key)) {
         const name = `round${names.size}`;
         names.set(key, name);
+        // What floatRounding() and tableRounding() call, added before them.
         if (rounding.kind === "float") {
-            // What floatRounding() calls, added before it.
             glsl.use("scaled");
             if (glsl.version === 1) {
                 glsl.use("roundEvenF");
                 glsl.use("infinity");
             }
+        }
+        if (glsl.version === 1) {
+            glsl.use("isNaNF");
         }
         glsl.helper(name, () => (rounding.kind === "float" ? floatRounding(name, rounding, glsl.version) : tableRounding(name, rounding, glsl.version)));
     }

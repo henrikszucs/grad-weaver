@@ -69,6 +69,16 @@ export const FUNCTIONS = {
         ].join("\n"),
         "1": "float minF32(float a, float b) {\n    return b < a ? b : a;\n}"
     },
+    // relu as the host's, NaN and -0 kept, decided on the bits as the WGSL one (RELU_F32 in
+    // webgpu/wgsl/functions.js); GLSL ES 3.00 only (values.js's reluOf()).
+    "reluF32": {
+        "2": [
+            "float reluF32(float x) {",
+            "    uint bits = floatBitsToUint(x);",
+            "    return bits > 0x80000000u && bits <= 0xff800000u ? 0.0 : x;",
+            "}"
+        ].join("\n")
+    },
     // 1 / (1 + exp(-x)), with exp(-|x|), which is at most 1, so that neither branch overflows;
     // NaN kept where the bits show it.
     "sigmoidF32": {
@@ -139,9 +149,11 @@ export const FUNCTIONS = {
         ].join("\n"),
         "1": "float pixelByte(float v) {\n    return floor(clamp(v, 0.0, 255.0) + 0.5) / 255.0;\n}"
     },
-    // NaN: what reduceMean of nothing gives, 0 / 0 on the host.
+    // NaN: what reduceMean of nothing gives, 0 / 0 on the host. GLSL ES 1.00 divides, while the
+    // shader runs, two zeros that the compiler cannot know (as infinity() of numbers.js
+    // overflows), and not one by itself: ANGLE's on Direct3D 11 makes 1 of z / z.
     "notANumber": {
         "2": "float notANumber() {\n    return uintBitsToFloat(0x7fc00000u);\n}",
-        "1": "float notANumber() {\n    float zero = 0.0;\n    return zero / zero;\n}"
+        "1": "float notANumber() {\n    return min(gl_FragCoord.x, 0.0) / min(gl_FragCoord.y, 0.0);\n}"
     }
 };

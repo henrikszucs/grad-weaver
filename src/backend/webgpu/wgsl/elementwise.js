@@ -9,12 +9,18 @@ import { layoutOf, supports } from "../dtypes.js";
 import { broadcastSteps, offsetExpression, perElement } from "./indexing.js";
 import { Shader, ZERO } from "./shader.js";
 
+// A float with its subnormal numbers as 0, from the bits, for the comparisons: a GPU may compare
+// them as 0 or not, and SwiftShader did each in one run (lessEqual, greater(b, a) || equal(a, b)
+// unfused, was false for 0 and 1e-40); flushed, every comparison is the same everywhere, as the
+// host's on flushed inputs.
+const flushed = (x) => `select(${x}, 0.0, (bitcast<u32>(${x}) & 0x7fffffffu) < 0x00800000u)`;
+
 // a > b for operands of any dtypes, exact where the host's comparison is.
 function compare(shader, a, b) {
     const left = shader.computeOf(a.dtype);
     const right = shader.computeOf(b.dtype);
     if (left === "f32" || right === "f32") {
-        return `${shader.widen(a.name, a.dtype, "f32")} > ${shader.widen(b.name, b.dtype, "f32")}`;
+        return `${flushed(shader.widen(a.name, a.dtype, "f32"))} > ${flushed(shader.widen(b.name, b.dtype, "f32"))}`;
     }
     if (left === right) {
         return `${a.name} > ${b.name}`;
@@ -32,7 +38,7 @@ function equality(shader, a, b) {
     const right = shader.computeOf(b.dtype);
     if (left === "f32" || right === "f32") {
         const x = shader.widen(a.name, a.dtype, "f32");
-        return `(${x} == ${shader.widen(b.name, b.dtype, "f32")} && (bitcast<u32>(${x}) & 0x7fffffffu) <= 0x7f800000u)`;
+        return `(${flushed(x)} == ${flushed(shader.widen(b.name, b.dtype, "f32"))} && (bitcast<u32>(${x}) & 0x7fffffffu) <= 0x7f800000u)`;
     }
     if (left === right) {
         return `${a.name} == ${b.name}`;
@@ -52,7 +58,10 @@ const EXPRESSION = {
     "sub": ([a, b], dtype, shader) => `${operand(shader, a, dtype)} - ${operand(shader, b, dtype)}`,
     // Integer products wrap in WGSL, as Math.imul does.
     "mul": ([a, b], dtype, shader) => `${operand(shader, a, dtype)} * ${operand(shader, b, dtype)}`,
-    "div": ([a, b], dtype, shader) => `${operand(shader, a, dtype)} / ${operand(shader, b, dtype)}`,
+    // Floats through divF32 (math.js), which a GPU's a * (1 / b) cannot make 0 for a large b.
+    "div": ([a, b], dtype, shader) => (shader.computeOf(dtype) === "f32"
+        ? shader.math("divF32", operand(shader, a, dtype), operand(shader, b, dtype))
+        : `${operand(shader, a, dtype)} / ${operand(shader, b, dtype)}`),
     "greater": ([a, b], dtype, shader) => `select(0u, 1u, ${compare(shader, a, b)})`,
     // As Math.max and Math.min, also for NaN and signed zeros (see Shader.max()); exact.
     "maximum": ([a, b], dtype, shader) => shader.max(operand(shader, a, dtype), operand(shader, b, dtype), shader.computeOf(dtype)),

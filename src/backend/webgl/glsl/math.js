@@ -1,9 +1,9 @@
 // The math functions of the element-wise ops that GLSL lacks, or calculates too loosely, as the
 // WGSL ones (webgpu/wgsl/math.js) calculate them, in GLSL ES 3.00 (key 2) and 1.00 (key 1), which
-// functions.js adds to the others: exp and log at their limits, pow (pow.js), erf, log1p, expm1,
-// and the floored remainder of floats and of ints; sin and cos are in trig.js. GLSL ES 3.00 tests
-// NaN and infinities on the bits; GLSL ES 1.00 sees no bits, and keeps them only where the GPU's
-// arithmetic does.
+// functions.js adds to the others: division, exp and log at their limits, pow (pow.js), erf,
+// log1p, expm1, and the floored remainder of floats and of ints; sin and cos are in trig.js. GLSL
+// ES 3.00 tests NaN and infinities on the bits; GLSL ES 1.00 sees no bits, and keeps them only
+// where the GPU's arithmetic does.
 
 import { ERF } from "../../../ops/reference/functions.js";
 import { horner, literal, MOD_STEPS, SERIES } from "../../gpu/math.js";
@@ -174,6 +174,20 @@ function mod(version) {
 }
 
 export const MATH = {
+    // a / b, as the WGSL one (divF32 of webgpu/wgsl/math.js): by 1/4 each first for |b| from 2^126
+    // on, where a GPU's a * (1 / b) makes 0 of 1 / b (ANGLE's on D3D11 does).
+    "divF32": {
+        "2": [
+            "float divF32(float a, float b) {",
+            "    return (floatBitsToUint(b) & 0x7fffffffu) >= 0x7e800000u ? (a * 0.25) / (b * 0.25) : a / b;",
+            "}"
+        ].join("\n"),
+        "1": [
+            "float divF32(float a, float b) {",
+            `    return abs(b) >= ${literal(2 ** 126)} ? (a * 0.25) / (b * 0.25) : a / b;`,
+            "}"
+        ].join("\n")
+    },
     "expF32": { "2": exp(2), "1": exp(1) },
     "logF32": { "needs": ["infinity", "notANumber"], "2": log(2), "1": log(1) },
     // See pow.js.

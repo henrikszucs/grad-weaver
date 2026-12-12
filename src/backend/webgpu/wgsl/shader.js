@@ -3,7 +3,7 @@
 // the helper functions (rounding.js, functions.js, math.js) that these need.
 
 import { layoutOf } from "../dtypes.js";
-import { MAX_F32, MIN_F32, QUANTIZE_F32, SIGMOID_F32, TANH_F32, WRAP_TO_U32 } from "./functions.js";
+import { MAX_F32, MIN_F32, QUANTIZE_F32, RELU_F32, SIGMOID_F32, TANH_F32, WRAP_TO_U32 } from "./functions.js";
 import { MATH } from "./math.js";
 import { floatRounding, tableRounding } from "./rounding.js";
 
@@ -123,13 +123,12 @@ export class Shader {
         return type === "f32" ? `${this.#helper("minF32", "minF32", MIN_F32)}(${a}, ${b})` : `min(${a}, ${b})`;
     }
 
-    // relu of a value of a compute type; for f32 with NaN and -0 kept, as on the host, through a
-    // mask of the bits: drivers make max(x, 0.0) of a select of 0.0 where x < 0.0 (Mesa's do),
-    // which loses both.
+    // relu of a value of a compute type; for f32 with NaN and -0 kept, as on the host (see
+    // RELU_F32).
     relu(x, type) {
         switch (type) {
             case "f32":
-                return `bitcast<f32>(bitcast<u32>(${x}) & select(0xffffffffu, 0u, ${x} < 0.0))`;
+                return `${this.#helper("reluF32", "reluF32", RELU_F32)}(${x})`;
             case "i32":
                 return `max(${x}, 0i)`;
             default:
