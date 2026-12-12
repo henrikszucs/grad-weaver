@@ -1,0 +1,119 @@
+# Plan: Inference speed (predict() on WebGPU and on the CPU)
+
+**Status:** proposed (2026-12-12). Nothing implemented. Three decisions wait for the owner (see [Decisions](#decisions)).
+**Date:** 2026-12-12
+**Related:** `tests/bench/inference.mjs` (the comparison this plan is measured by), `tests/bench/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](done/2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../architecture/webgpu.md) and [cpu-backends.md](../architecture/cpu-backends.md).
+
+## Goal
+
+`model.predict()` should be as fast as the inference engines people compare it with, on the same machine:
+
+1. **On a GPU, within 1.5× of ONNX Runtime's CUDA provider** at batch 1 and at the benchmarks' batch sizes. Today it is 2 to 5 times slower, though GradWeaver *trains* as fast as PyTorch or faster (`compare.mjs`).
+2. **On the CPU, within 2× of ONNX Runtime's CPU provider on the same number of threads**, wherever the [decisions](#decisions) leave room. Today `"wasm"` is 4 to 17 times slower.
+3. **Nothing about correctness changes:** the compiled step agrees with the interpreter bit for bit on the CPU, `"js"` and `"wasm"` agree for any number of threads, and a GPU agrees within float32 precision. A kernel that is faster is added beside the one it replaces (kernel selection prefers it by cost), and the old one stays registered and tested, as the code already does.
+
+Most of what follows also speeds up training: the same products, convolutions and attention kernels run in `fit()`.
+
+## What was measured
+
+On the development machine (i7-12700KF, RTX 3090, D3D12 driver 32.0.16.2101, Node 26.13, Dawn through the `webgpu` package 0.6.2), with `tests/bench/inference.mjs` at commit `7db5612`. A call is a whole prediction: the batch from host memory, the model, the scores back in host memory. Milliseconds per call; the GPU rows are from runs of GradWeaver and ONNX Runtime alone (see [Measuring](#step-1-measure-it-right) for why).
+
+| Benchmark | Batch | GradWeaver (WebGPU) | PyTorch (CUDA) | ONNX Runtime (CUDA) |
+| --- | ---: | ---: | ---: | ---: |
+| `mnist` | 1 | 0.17 | 0.09 | 0.06 |
+| `mnist-cnn` | 1 | 0.32 to 0.35 | 0.23 | 0.13 to 0.14 |
+| `cifar10` | 1 | 0.31 to 0.52 | 0.13 | 0.07 to 0.16 |
+| `shakespeare` | 1 | 0.48 to 0.50 | 0.68 | 0.36 |
+| `mnist-cnn` | 128 | 0.48 to 0.53 | 0.36 | 0.27 to 0.29 |
+| `cifar10` | 128 | 0.47 to 0.57 | 0.26 | 0.20 |
+| `cifar10-cnn` | 128 | 0.81 to 1.20 | 0.66 | 0.44 |
+| `shakespeare` | 64 | 1.83 to 1.88 | 0.82 | 0.60 |
+
+| Benchmark | Batch | GradWeaver `"wasm"`, 8 threads | GradWeaver `"wasm"`, 1 thread | ONNX Runtime CPU, 12 threads | ONNX Runtime CPU, 1 thread |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `cifar10` | 1 | 0.60 to 0.63 | 0.55 | 0.035 | 0.10 |
+| `shakespeare` | 1 | 2.08 | 2.29 | 0.23 | 0.27 |
+| `cifar10` | 128 | 4.6 to 4.8 | 33.2 | 0.59 | 2.96 |
+| `cifar10-cnn` | 128 | 21.4 | | 2.04 | 14.3 |
+| `shakespeare` | 64 | 21.6 to 22.2 | 140.7 | 4.96 | 15.5 |
+
+What the numbers come from, as far as measured:
+
+- **A fixed cost per call on the GPU.** A model of one Dense layer of one unit takes 0.12 to 0.16 ms per call. Dawn's own floor, measured with nothing of GradWeaver (write 16 bytes, one dispatch, copy 4 bytes back, map), is 0.084 ms; ONNX Runtime's whole `mnist` call is 0.06 ms. So about 0.035 to 0.07 ms per call is GradWeaver's, and 0.084 ms is WebGPU's round trip on D3D12, which CUDA does not pay. A CPU profile of that loop is mostly inside Dawn's submit and map; of GradWeaver's own code, the error scopes (two pushed and popped per call), the read path (`device/reads.js`) and the plan's run (`device-run.js`) show.
+- **Each call is already one submit, one upload and one read** for the dense networks and the Transformer (`writeBuffer` 1, `submit` 1, `mapAsync` 1, no buffer or bind group created per call). The convolutional networks at batch 128 submit **twice**: a `write()` in the middle of a step flushes what was recorded (`device/index.js`, `write()`).
+- **Kernels beyond the fixed cost.** `cifar10` at batch 1 is three dispatches and 0.31 ms, of which about 0.15 ms is beyond the one-layer model's: its 3072 × 512 product of a single row runs on the tiled product, whose blocks of 4 × 4 results waste most of their rows on one sample. At batch 128 the dense networks spend 0.3 ms and `cifar10-cnn` about 1 ms beyond the fixed cost, where cuBLAS and cuDNN need a fraction. Which kernel takes what is not known: WebGPU has no per-kernel timing in the library yet.
+- **The Transformer** is 40 dispatches a call; at batch 64 it takes three times ONNX Runtime's time.
+- **On the CPU, a batch of one runs on one thread:** `cifar10` at batch 1 takes 0.55 ms on one thread and 0.63 on eight. Its products split the work by rows of the result, and a batch of one has one. On one thread the product itself is five times slower than ONNX Runtime's (about 2.9 against 15.6 billion multiply-adds a second): it is a matrix times a vector, which blocks of 4 rows by 8 columns serve badly.
+- **On the CPU at large batches, the products sum in float64** (`f64x2` lanes, [cpu-backends.md](../architecture/cpu-backends.md)), which is what keeps `"wasm"` bit for bit equal to `"js"` and the interpreter, and halves the SIMD width; WebAssembly's SIMD is 128 bits wide where ONNX Runtime uses AVX2 or AVX-VNNI. That accounts for part of the 4× to 10× there, by design.
+- **The first full run overstated GradWeaver's GPU times** (1.27 ms for `mnist-cnn` at batch 1, against 0.32 to 0.35 when run alone): GradWeaver runs in the process that loaded every dataset, the others in fresh ones. Times also vary from run to run by up to 1.5× at these sizes (GPU clocks at light load).
+
+## The steps
+
+Each step is measured with `inference.mjs` before and after, and its gain recorded here, as the other plans record theirs. A step that gains nothing measurable is reverted, not kept.
+
+### Step 1: Measure it right
+
+Before anything is optimized, the measurements have to be trusted and attributable.
+
+- **(a) GradWeaver in a process of its own** in `inference.mjs`, as the other frameworks run, so that the loaded datasets and their garbage do not land in its timings; and the GPU warmed (calls until two passes in a row agree within 5%) before the timed passes, for every framework alike. `inference.mjs` has no baselines yet, so it can still change; afterwards its first results go into `tests/bench/baselines/2026-12-xx-inference-gpu.json` and `-cpu.json`, and from then on it stays as it is.
+- **(b) GPU time per kernel of a step**, through WebGPU's `timestamp-query` (Dawn has it; Chrome behind a flag): a development tool, `tests/bench/webgpu-profile.mjs`, like `browser-profile.mjs` for WebGL, that runs a model's prediction step and prints each dispatch's op, kernel and GPU time. Every later GPU step starts from what it shows.
+- **(c) CPU time per node** of a step on `"js"` and `"wasm"`, in the same tool's CPU mode: the interpreter of a plan, timing each node.
+
+### Step 2: The GPU's fixed cost per call
+
+Target: the one-layer model from 0.12 to 0.16 ms down to 0.10 ms or less (Dawn's floor is 0.084).
+
+- **(a) Error scopes.** Every call pushes and pops two. A scope only catches validation and memory errors of the work recorded under it; a plan that has run once without one records the same work again. Keep the scopes for a plan's first run (and its first run at each batch size), and run later ones without, relying on the device's `uncapturederror` and on the read's own failure to report what is left (a lost device, an out-of-memory). The rule that a step's error reaches its caller must hold; a test that provokes an out-of-memory on a later run checks it.
+- **(b) One submit per step.** Find the `write()` that splits the convolutional networks' steps at batch 128 (`submit` 2 in the counts) and record it before the step's commands, or as a copy from a buffer written ahead. The queue orders a write before later submits anyway.
+- **(c) The input's upload.** Measure `writeBuffer` of a batch against a staging buffer mapped at creation, kept in a ring; keep the faster.
+- **(d) The read.** Measure what resolves a map after its submit (`nudges.js` sends empty submits while reads wait) against Dawn's floor, and remove what the measurement shows to be waiting.
+
+### Step 3: GPU products of few rows
+
+Target: `cifar10` at batch 1 within 1.5× of ONNX Runtime, and the products of `mnist` and `california-housing` with it.
+
+A kernel for `matmul`, `dense` and `quantizedMatmul` with at most 4 rows (a matrix times a vector, per sample): one workgroup per block of output columns, each invocation summing a run of the shared dimension with `vec4` loads of the weights, the workgroup's partial sums added in workgroup memory. Registered beside the tiled and split kernels; kernel selection takes it by cost for few rows. It also serves generation's decoding pass, whose products are one row each (`generation.mjs` measures that).
+
+### Step 4: GPU kernels at large batches
+
+Target: `cifar10`, `mnist-cnn` and `cifar10-cnn` at batch 128 within 1.5× of ONNX Runtime. What to change comes from step 1 (b); the candidates:
+
+- **The tiled product's loads and blocks:** `vec4` loads from workgroup memory, and blocks of 8 × 4 or 8 × 8 results per invocation for products large enough to fill the GPU with them.
+- **The convolutions as products** (`conv-tiled.js`) likewise, and the layout of the unfolded image.
+- **Max pooling fused into the convolution before it** (`conv2dBias` with relu, then `maxPool`), as a rewrite rule: the pooled result is written, the full one never is. Training needs the full result for the pooling's gradient, so the rule applies where nothing reads it but the pooling (the prediction step); a rewrite that is exact (a maximum of the same values), so the CPU's bit-for-bit rule is untouched.
+
+These kernels are training's too, so `compare.mjs` is run with every change of them, against `tests/bench/baselines/2026-11-30-gpu.json`.
+
+### Step 5: Attention at inference
+
+Target: `shakespeare` at batch 64 within 1.5× of ONNX Runtime, at batch 1 level with it.
+
+From step 1 (b): whether the time is in `attention.rows` (an invocation per step of a head, walking the positions a tile at a time) or in the 40 dispatches around it. Candidates: LayerNormalization folded into the product after it (a rewrite of `normalize` then `dense`), the query, key and value projections as one product, and for long rows a split of the positions over a workgroup.
+
+### Step 6: CPU products of few rows
+
+Target: `cifar10` at batch 1 on 8 threads from 0.6 ms to 0.1 ms or less.
+
+- **(a) A kernel for products of at most 4 rows** in `"wasm"`, SIMD across output columns (`x[k]` times a run of 4 or 8 columns of row k of the weights, which are contiguous), each output's sum in float64 and in the order of k, as the rows kernel sums it. Since every output keeps its order of additions, it is bit for bit the existing kernel's, and `"js"` gets the same loop.
+- **(b) The work split by output columns** across the pool's threads when there are fewer rows than threads. Each output's sum stays on one thread, in its order, so the results stay the same for any number of threads, as the rule requires. `THREAD_WORK` stays the threshold.
+
+### Step 7: CPU kernels at large batches
+
+Target: depends on decision 1. Without it, a measured gain on `cifar10` and `cifar10-cnn` at batch 128 from blocking and packing alone (the WebAssembly plan's measurements say where the products stand against their ceiling); with it, within 2× of ONNX Runtime on 8 threads.
+
+- Packing the weights once per plan into the order the blocks read them (they do not change between predictions), so the inner loop reads contiguously.
+- For `shakespeare`: the CPU attention kernels against `cpu-attention.mjs`'s measurements, and the products around them through step 6.
+
+### Step 8: Predictions in flight (only with decision 3)
+
+Today the model's queue runs one `predict()` at a time, each waiting for its read. A server that predicts batches in a stream could overlap the next batch's upload and the GPU's work with the last one's read: `predict()` calls that do not wait for each other, their reads resolving in order. It changes no result, only how calls overlap; whether the API should allow it is decision 3.
+
+## Decisions
+
+1. **Float32 sums on the CPU, as an option.** The CPU's products sum in float64 so that the compiled step equals the interpreter bit for bit; that halves `"wasm"`'s SIMD width and is part of why it trails ONNX Runtime by 4 to 10 times at large batches. An option (for example a compile option `accumulate: "float32"`, default `"float64"`) would let a model trade that equality for speed, the interpreter then summing in float32 too so that the rule still holds for that model. *Recommended:* yes, as an opt-in compile option, with the default unchanged, decided before step 7.
+2. **Relaxed SIMD.** WebAssembly's relaxed SIMD has fused multiply-adds, which round once instead of twice: faster, and not bit for bit `"js"`'s. *Recommended:* no, while `"js"` and `"wasm"` must agree; revisit only together with decision 1, where the interpreter could not use it either.
+3. **Overlapping predictions (step 8).** *Recommended:* yes, as the default behavior of `predict()` calls made without waiting for each other, since results do not change; but only after steps 2 to 5, which make a single call fast.
+
+## Order and size
+
+Step 1 first: (a) and (b) are a session together, (c) a part of one. Then steps 2 and 3 (a session each; they give the largest gain at batch 1, where GradWeaver trails most), step 6 (a session), step 4 and step 5 (a session or two each, sized by what step 1 shows), step 7 after decision 1, step 8 last. The README's benchmark tables and the website's pages that quote speeds change with the steps that move them.
