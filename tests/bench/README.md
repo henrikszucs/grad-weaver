@@ -1,11 +1,12 @@
 # Benchmarks
 
-How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and TensorFlow.js, and what quantized files cost in accuracy. `npm test` does not run these: they take minutes, and their numbers depend on the machine.
+How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and TensorFlow.js, how fast it predicts against those and ONNX Runtime, and what quantized files cost in accuracy. `npm test` does not run these: they take minutes, and their numbers depend on the machine.
 
 | Script | What it measures |
 | --- | --- |
 | `train.mjs` (`npm run bench`) | GradWeaver's training speed on every backend this machine has |
 | `compare.mjs` (`npm run bench:compare`) | the same models trained in GradWeaver, PyTorch, TensorFlow and TensorFlow.js |
+| `inference.mjs` | the same models predicting in GradWeaver, PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js (`inference_reference.py`, `inference-tfjs.mjs`), at batch sizes of 1 and the benchmark's |
 | `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
 | `cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
 | `attention-dropout.mjs` | the time of attention with dropout and its gradient on `"js"` and `"wasm"` (and with `--backends webgpu`, the GPU's): as its parts, as the fused op, and without dropout, with the draws alone, at the shapes of `shakespeare` and others |
@@ -63,9 +64,23 @@ Not measured:
 - **TensorFlow.js on the Transformer**: its Layers API has no MultiHeadAttention.
 - **TensorFlow.js's CPU backend on the convolutional networks**: it takes over a minute per step of `cifar10-cnn`.
 
+## Inference
+
+`inference.mjs` times prediction instead of training, on the same models (untrained: each framework starts from its own He-normal values, and speed does not depend on them). A call is a whole prediction, as a server makes one: the batch from host memory to the device, the model, and its scores back in host memory. The first 10 calls compile and are not timed; then the median of `--runs` passes (default 3) of `--calls` calls (default 100). It runs batch sizes of 1 and the benchmark's own (`--batches` chooses others), and prints each framework's parameters, which show that all built the same model.
+
+- **ONNX Runtime** runs PyTorch's models of `reference_pytorch.py`, exported to ONNX (`torch.onnx.export`, one model of fixed shapes per batch size, as GradWeaver compiles one for each), with its CUDA provider on an NVIDIA GPU and its CPU provider, `session.run()` on NumPy arrays. Its training package has no build for Windows, so it is measured on inference only.
+- **PyTorch** runs eagerly in `torch.inference_mode()`, with `cudnn.benchmark` on; **Keras** with `predict_on_batch()`; **TensorFlow.js** and **GradWeaver** with `model.predict()`, then reading the scores.
+- **The CPU**: PyTorch and ONNX Runtime with PyTorch's threads and with one, TensorFlow with all its threads and with one (in a process of its own), TensorFlow.js on one, GradWeaver on `--threads` (default 1). TensorFlow.js's CPU backend does not run the convolutional networks (seconds per call).
+
+```sh
+node tests/bench/inference.mjs --threads 8               # every benchmark, framework and device
+node tests/bench/inference.mjs mnist --devices gpu --frameworks gradweaver,onnxruntime
+node tests/bench/inference.mjs --batches 1,32,256 --calls 200 --runs 5 --json results.json
+```
+
 ## Setting up the other frameworks
 
-They are not dependencies of GradWeaver, and all are optional: `compare.mjs` looks for each at its start, measures those it finds, and skips the others with a line that says what is missing.
+They are not dependencies of GradWeaver, and all are optional: `compare.mjs` and `inference.mjs` look for each at their start, measures those it finds, and skips the others with a line that says what is missing.
 
 **PyTorch and TensorFlow** run in Python, each in an environment of its own in `.venvs/` (in the repository, ignored by git), since their CUDA builds bring CUDA libraries of different versions at the same paths. Where there is a Python 3, `npm run dependency -- --python` makes them, and installs what is still missing when run again. Where `nvidia-smi` finds an NVIDIA GPU, they get the CUDA builds: PyTorch's (replacing a CPU build), and TensorFlow's CUDA libraries on Linux and WSL (TensorFlow has no GPU on native Windows since version 2.11). That is about 6.5 GB to download; `npm run dependency -- --python --cpu` installs the CPU builds instead (about 900 MB).
 
@@ -76,6 +91,14 @@ Where a framework has no build for the Python yet, pip says so and installs the 
 ```sh
 npm install --no-save @tensorflow/tfjs @tensorflow/tfjs-backend-webgpu
 ```
+
+**ONNX Runtime** (inference only) runs in PyTorch's environment, which exports the models; `onnxruntime-gpu` brings its CUDA provider, which uses the CUDA libraries that PyTorch installed (on a machine without an NVIDIA GPU, `onnxruntime` instead). On Windows:
+
+```sh
+.venvs/pytorch/Scripts/python -m pip install onnx onnxscript onnxruntime-gpu
+```
+
+On Linux and macOS the Python is `.venvs/pytorch/bin/python`.
 
 ## Running
 

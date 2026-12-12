@@ -76,8 +76,8 @@ export async function writeBenchmark(folder, { name, benchmark, samples, train, 
 }
 
 // Runs a command and resolves to the JSON lines it printed (and its last lines of errors, if it
-// failed before printing any).
-function linesOf(command, args) {
+// failed before printing any). inference.mjs runs its frameworks with it too.
+export function linesOf(command, args) {
     return new Promise((resolve) => {
         // PYTHONDONTWRITEBYTECODE: no __pycache__ next to the scripts.
         const child = spawn(command, args, { "stdio": ["ignore", "pipe", "pipe"], "windowsHide": true, "env": { ...process.env, "PYTHONDONTWRITEBYTECODE": "1" } });

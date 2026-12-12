@@ -36,6 +36,7 @@ npm run test:wasm   # every category again with "wasm" as the CPU backend (prelo
 npm run lint        # eslint . (config: eslint.config.mjs); npm run lint -- --fix fixes what it can
 npm run bench       # builds first, then training speed per backend on the datasets (tests/bench/train.mjs)
 npm run bench:compare  # builds first, then the same models in GradWeaver, PyTorch, TensorFlow and TensorFlow.js; --devices gpu, --threads 8, --baseline <file>
+node tests/bench/inference.mjs   # (after npm run build) prediction speed of those models in GradWeaver, PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js, batch 1 and the benchmark's; --devices gpu, --threads 8, --batches 1,32
 node tests/bench/kernels.mjs   # GPU time of single kernels at the shapes of cifar10-cnn; --kernels op=kernel compares variants
 node tests/bench/cpu-attention.mjs   # CPU time of attention and its gradient on "js" and "wasm" at shakespeare's shapes and others; --threads 1,8, --backends
 node tests/bench/attention-dropout.mjs   # the same with dropout: as its parts, fused (attentionDropout), without; --threads 1,8, --backends
