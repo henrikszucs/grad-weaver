@@ -1,6 +1,6 @@
 # Plan: Inference speed (predict() on WebGPU and on the CPU)
 
-**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 2 (d), the reads' nudges in browsers; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
+**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 1, the measurements; step 2 (d), the reads' nudges in browsers; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
 **Date:** 2026-12-12
 **Related:** `tests/bench/inference.mjs` (the comparison this plan is measured by), `tests/bench/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](done/2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../architecture/webgpu.md) and [cpu-backends.md](../architecture/cpu-backends.md).
 
@@ -70,6 +70,13 @@ Before anything is optimized, the measurements have to be trusted and attributab
 - **(b) GPU time per kernel of a step**, through WebGPU's `timestamp-query` (Dawn has it; Chrome behind a flag): a development tool, `tests/bench/webgpu-profile.mjs`, like `browser-profile.mjs` for WebGL, that runs a model's prediction step and prints each dispatch's op, kernel and GPU time. Every later GPU step starts from what it shows.
 - **(c) CPU time per node** of a step on `"js"` and `"wasm"`, in the same tool's CPU mode: the interpreter of a plan, timing each node.
 - **(d) In browsers:** a new benchmark, `tests/bench/browser-inference.mjs`, that times `predict()` as `inference.mjs` does, on each backend of Chromium (or Edge), Firefox and WebKit (Firefox with a window where headless has no WebGPU adapter).
+
+Done (2026-12-13). (a) GradWeaver runs in `inference.mjs --worker`, and every framework (`inference_reference.py`, `inference-tfjs.mjs` too) warms up until two passes agree within 5%, at most 10. (b) and (c) are `tests/bench/webgpu-profile.mjs`: the device's `timing` (set by the tool; `device/commands.js` gives each dispatch a pass of its own with timestamp writes, `device-plan.js` labels each step), and on a CPU backend each step's time on the host (`host-plan.js`). (d) as planned. What the profiles show, per call (Dawn's timestamps come in steps of about 2 µs):
+
+- `cifar10` at batch 1: 0.17 ms of GPU time in a call of 0.49; the 3072 × 512 product of one row takes 0.131 of it, on the tiled kernel (step 3). At batch 128: 0.13 ms of GPU time in 0.67, the split kernel.
+- `mnist-cnn` at batch 1: the 3136 × 64 product of one row 0.103 of 0.125 ms. At batch 128: the second convolution 0.142, the first 0.042, of 0.242 ms (step 4).
+- `shakespeare` at batch 64: 40 dispatches, 0.68 ms of GPU time in 2.1: products 0.34 (13 dispatches), LayerNormalization 0.18 (15 dispatches: three each), fused element-wise groups 0.11, attention only 0.05 (step 5: the normalizations and products, not attention).
+- On `"wasm"` with 8 threads, `shakespeare` at batch 64 (22 ms): products 8.8 ms, the fused GELU after each block's first product 7.4 (two groups of 1 M elements, 3.4 ms each: tanh), attention 5.2. The GELU is not in the steps above; it goes into step 7.
 
 ### Step 2: The GPU's fixed cost per call
 

@@ -96,6 +96,11 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
             steps.push(hostStep(run, unit.inputs.map((input) => data[input]), data[unit.output], own, hostConstants(constants)));
             description.push(line);
         }
+        // A tool that times each step (its device's `timing`: tests/bench/webgpu-profile.mjs) is
+        // given the step's line of the description and its time on the host.
+        if (device.timing) {
+            steps.push(timedStep(steps.pop(), description.at(-1), device.timing));
+        }
         // Outputs are taken before inputs are given back, so a unit never writes into a
         // buffer it is still reading.
         pool.release(position);
@@ -104,4 +109,19 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
     // The arrays are made again at the first run: the plan's own allocations may have grown the
     // device's memory after some of them were made.
     return { data, scratch, steps, external, buffers, arrays, "generation": null, staging, bytes, description };
+}
+
+// A step that tells `timing` how long it took ({ record(label, ms) }), until its Promise settles
+// where it returns one.
+function timedStep(step, label, timing) {
+    return () => {
+        const start = performance.now();
+        const pending = step();
+        const done = () => timing.record(label, performance.now() - start);
+        if (pending instanceof Promise) {
+            return pending.then(done);
+        }
+        done();
+        return pending;
+    };
 }

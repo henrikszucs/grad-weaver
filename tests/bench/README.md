@@ -7,6 +7,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `train.mjs` (`npm run bench`) | GradWeaver's training speed on every backend this machine has |
 | `compare.mjs` (`npm run bench:compare`) | the same models trained in GradWeaver, PyTorch, TensorFlow and TensorFlow.js |
 | `inference.mjs` | the same models predicting in GradWeaver, PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js (`inference_reference.py`, `inference-tfjs.mjs`), at batch sizes of 1 and the benchmark's |
+| `webgpu-profile.mjs` | where a prediction's (or training step's) time goes on WebGPU in Node: the GPU time of each dispatch, by `timestamp-query`, per step of the plan and per kernel; with `--backend wasm` or `js`, each step's time on the CPU |
 | `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
 | `cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
 | `attention-dropout.mjs` | the time of attention with dropout and its gradient on `"js"` and `"wasm"` (and with `--backends webgpu`, the GPU's): as its parts, as the fused op, and without dropout, with the draws alone, at the shapes of `shakespeare` and others |
@@ -15,6 +16,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `pooling.mjs` | the time of maxPool and avgPool (composite: windows of slices and reshapes, then a reduction), alone and with their gradients, and a direct loop of max pooling, at the sizes of pooling layers in 1-D to 3-D networks, on `"js"`, `"wasm"` and WebGPU |
 | `resample.mjs` | the time of resizing a 1024 × 1024 image to half its size and to double with each filter, with and without antialiasing, alone and with its gradient, on `"js"`, `"wasm"` and WebGPU, and with `--browser` on WebGL and WebGPU in a browser |
 | `browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
+| `browser-inference.mjs` | GradWeaver's prediction speed in browsers, as `inference.mjs` times it: `"webgpu"`, `"webgl2"`, `"webgl"` and `"wasm"` in Chromium (or Edge), Firefox and WebKit through Playwright |
 | `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
 | `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
 | `optimizers.mjs` | the time of a training step of each benchmark with SGD (with momentum), RMSprop and Adagrad beside its own optimizer (Adam), on `"js"`, `"wasm"` and WebGPU |
@@ -66,7 +68,7 @@ Not measured:
 
 ## Inference
 
-`inference.mjs` times prediction instead of training, on the same models (untrained: each framework starts from its own He-normal values, and speed does not depend on them). A call is a whole prediction, as a server makes one: the batch from host memory to the device, the model, and its scores back in host memory. The first 10 calls compile and are not timed; then the median of `--runs` passes (default 3) of `--calls` calls (default 100). It runs batch sizes of 1 and the benchmark's own (`--batches` chooses others), and prints each framework's parameters, which show that all built the same model.
+`inference.mjs` times prediction instead of training, on the same models (untrained: each framework starts from its own He-normal values, and speed does not depend on them). A call is a whole prediction, as a server makes one: the batch from host memory to the device, the model, and its scores back in host memory. The first 10 calls compile and are not timed, nor the passes after them until two in a row agree within 5% (at most 10: a GPU's clocks rise under load); then the median of `--runs` passes (default 3) of `--calls` calls (default 100). Every framework runs in a process of its own, GradWeaver too (`inference.mjs --worker`), so that the datasets loaded by the main process do not land in its timings. It runs batch sizes of 1 and the benchmark's own (`--batches` chooses others), and prints each framework's parameters, which show that all built the same model.
 
 - **ONNX Runtime** runs PyTorch's models of `reference_pytorch.py`, exported to ONNX (`torch.onnx.export`, one model of fixed shapes per batch size, as GradWeaver compiles one for each), with its CUDA provider on an NVIDIA GPU and its CPU provider, `session.run()` on NumPy arrays. Its training package has no build for Windows, so it is measured on inference only.
 - **PyTorch** runs eagerly in `torch.inference_mode()`, with `cudnn.benchmark` on; **Keras** with `predict_on_batch()`; **TensorFlow.js** and **GradWeaver** with `model.predict()`, then reading the scores.
@@ -76,6 +78,23 @@ Not measured:
 node tests/bench/inference.mjs --threads 8               # every benchmark, framework and device
 node tests/bench/inference.mjs mnist --devices gpu --frameworks gradweaver,onnxruntime
 node tests/bench/inference.mjs --batches 1,32,256 --calls 200 --runs 5 --json results.json
+```
+
+Where a prediction's time goes, from the sources (`src/`): on WebGPU, the GPU time of each dispatch through the device's `timing`, on a GPUDevice made with `"timestamp-query"` (each dispatch then gets a compute pass of its own, which costs a little); on a CPU backend, each step's time on the host. Both are summed per step of the plan (its kernel, op, dtype and layer) and per kernel. Dawn's timestamps on D3D12 come in steps of about 2 µs.
+
+```sh
+node tests/bench/webgpu-profile.mjs cifar10                   # predictions at batch 1 and the benchmark's
+node tests/bench/webgpu-profile.mjs shakespeare --train       # training steps instead
+node tests/bench/webgpu-profile.mjs cifar10 --batches 1 --kernels dense=webgpu.dense.split
+node tests/bench/webgpu-profile.mjs shakespeare --backend wasm --threads 8
+```
+
+In browsers, `browser-inference.mjs` times predictions the same way (it runs the build), in each engine Playwright has. Firefox gives WebGPU an adapter on Windows only with a window (`--headed`); Playwright's WebKit has no WebGPU on Windows, and in its Windows port every turn of the event loop to a following task takes 15 to 30 ms, which a wait for the GPU or for threads pays there: it is not Safari's.
+
+```sh
+node tests/bench/browser-inference.mjs cifar10 shakespeare             # every engine and backend
+node tests/bench/browser-inference.mjs --engines firefox --headed      # Firefox's WebGPU on Windows
+node tests/bench/browser-inference.mjs --backends wasm --threads 8 --json results.json
 ```
 
 ## Setting up the other frameworks

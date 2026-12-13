@@ -201,6 +201,16 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
             }
             description.push(line);
         }
+        // A tool that times the device's work (its `timing`: tests/bench/webgpu-profile.mjs) is
+        // told what each step runs, the line of the plan's description.
+        if (location !== HOST && target.timing) {
+            const step = steps.pop();
+            const label = description.at(-1);
+            steps.push(() => {
+                target.timing.label = label;
+                return step();
+            });
+        }
         devicePool.release(position);
         hostPool.release(position);
     });

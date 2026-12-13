@@ -38,6 +38,8 @@ export class WebGpuDevice {
     // The most pipelines kept by their source (pipelines.js), and the most structures of source
     // whose numbers kernels remember (kernels/batch-sizes.js); a test makes it small.
     pipelineLimit;
+    // A tool's timing of each dispatch, or null (commands.js), set before the plans it times are made.
+    timing = null;
     #resource;
     #gpu;
     // True where the GPUDevice is the device's own, to destroy with it.
@@ -73,7 +75,7 @@ export class WebGpuDevice {
                 this.#lost = info?.message || "the GPU device was lost";
             }
         });
-        this.#commands = new Commands(gpu);
+        this.#commands = new Commands(gpu, () => this.timing);
         this.#scopes = new ErrorScopes(gpu, resource, !own);
         this.#buffers = new Allocations(gpu, resource, { "scopes": this.#scopes, "commands": this.#commands });
         this.#pipelines = new Pipelines(gpu, this.#scopes, resource, pipelineLimit);
@@ -186,6 +188,7 @@ export class WebGpuDevice {
         pass.setPipeline(pipeline);
         pass.setBindGroup(0, bindGroup);
         pass.dispatchWorkgroups(x, y, z);
+        this.#commands.dispatched();
     }
 
     /**

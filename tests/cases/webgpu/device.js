@@ -195,3 +195,34 @@ add("listDevices() names every GPU, and the device option chooses one by index o
     await rejects(gw.backend.addResource({ "backend": "webgpu", "device": listed.length }), (error) => /has no GPU \d+\. Its GPUs/.test(error.message), "an index out of the list");
     await rejects(gw.backend.addResource({ "backend": "webgpu", "device": "no such gpu here" }), (error) => /has no GPU named "no such gpu here"/.test(error.message), "a name of no GPU");
 });
+
+// A tool may time each dispatch (the device's `timing`: tests/bench/webgpu-profile.mjs): each then
+// has a compute pass of its own, which the timing gives its timestamp writes, and the plan tells
+// the timing which step of its description each dispatch belongs to. Results stay the same.
+add("a timing of the dispatches gets a pass a dispatch, labelled with its step, and changes no result", async ({ device }) => {
+    const labels = [];
+    let resolved = 0;
+    device.timing = {
+        "label": null,
+        writes() {
+            labels.push(this.label);
+            return undefined;
+        },
+        resolve() {
+            resolved += 1;
+        }
+    };
+    try {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 3]);
+        const w = ops.constant(new Float32Array([1, -2, 0.5, 3, 0.25, -1]), [3, 2]);
+        const y = ops.relu(ops.matmul(x, w));
+        await compare(device, graph, { "fetches": [y, ops.reduceSum(y)] }, { "x": [[1.5, -2, 4, 0.25, 7, -10], [2, 3]] });
+        check(labels.length >= 4, `${labels.length} passes timed in two runs`);
+        check(labels.every((label) => label !== null && typeof label.kernel === "string" && label.kernel.startsWith("webgpu.")), JSON.stringify(labels));
+        check(labels.some((label) => label.op === "matmul"), labels.map((label) => label.op).join(", "));
+        check(resolved >= 2, `the timing resolved ${resolved} submits`);
+    } finally {
+        device.timing = null;
+    }
+});

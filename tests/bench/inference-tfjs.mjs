@@ -70,6 +70,21 @@ async function timed(call) {
     for (let index = 0; index < spec.warmup; index++) {
         await call();
     }
+    // Passes until two in a row agree (spec.settle), not timed either.
+    const pass = async () => {
+        const start = performance.now();
+        for (let index = 0; index < spec.calls; index++) {
+            await call();
+        }
+        return (performance.now() - start) / spec.calls;
+    };
+    for (let count = 0, last = await pass(); count < spec.settle.most; count++) {
+        const next = await pass();
+        if (Math.abs(next - last) <= spec.settle.tolerance * last) {
+            break;
+        }
+        last = next;
+    }
     const times = [];
     for (let run = 0; run < spec.runs; run++) {
         const start = performance.now();

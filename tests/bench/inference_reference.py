@@ -39,9 +39,24 @@ def load(folder):
 
 
 def timed(spec, call):
-    """The median milliseconds of a call, after the calls that are not timed."""
+    """The median milliseconds of a call, after the calls and the passes that are not timed: passes
+    until two in a row agree within spec["settle"]["tolerance"], at most spec["settle"]["most"]."""
     for _ in range(spec["warmup"]):
         call()
+
+    def one_pass():
+        start = time.perf_counter()
+        for _ in range(spec["calls"]):
+            call()
+        return (time.perf_counter() - start) * 1000 / spec["calls"]
+
+    settle = spec.get("settle", {"tolerance": 0.05, "most": 0})
+    last = one_pass()
+    for _ in range(settle["most"]):
+        following = one_pass()
+        if abs(following - last) <= settle["tolerance"] * last:
+            break
+        last = following
     times = []
     for _ in range(spec["runs"]):
         start = time.perf_counter()

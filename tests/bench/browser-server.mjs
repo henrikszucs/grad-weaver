@@ -1,11 +1,11 @@
-// What the browser benchmarks share in Node (browser.mjs, browser-profile.mjs): the samples of a
-// benchmark as one file for a page, a server of the repository that also serves them, and a
-// headless browser. The page reads the samples with browser-samples.mjs.
+// What the browser benchmarks share in Node (browser.mjs, browser-profile.mjs, browser-inference.mjs):
+// the samples of a benchmark as one file for a page, a server of the repository that also serves
+// them, and a browser. The page reads the samples with browser-samples.mjs.
 
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
-import { chromium } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const TYPES = { ".js": "text/javascript", ".mjs": "text/javascript", ".html": "text/html", ".json": "application/json", ".wasm": "application/wasm", ".map": "application/json" };
@@ -81,4 +81,16 @@ export async function launch(args) {
         }
     }
     throw new Error("No browser starts: install Chromium with \"npx playwright install chromium\".");
+}
+
+// A browser of an engine ("chromium": Playwright's, or else Microsoft Edge; "firefox", "webkit":
+// Playwright's), headless unless `headed` (Firefox gives WebGPU an adapter on Windows only with a
+// window). Null where it does not start.
+export async function launchEngine(engine, { headed = false, args = [] } = {}) {
+    if (engine === "chromium") {
+        return headed ? chromium.launch({ "headless": false, args }).catch(() => chromium.launch({ "headless": false, "channel": "msedge", args })).catch(() => null) : launch(args).catch(() => null);
+    }
+    // Firefox keeps its WebGPU behind this preference on Linux.
+    const extra = engine === "firefox" ? { "firefoxUserPrefs": { "dom.webgpu.enabled": true } } : {};
+    return ({ firefox, webkit })[engine].launch({ "headless": !headed, ...extra }).catch(() => null);
 }

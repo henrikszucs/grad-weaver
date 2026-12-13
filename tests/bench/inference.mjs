@@ -2,8 +2,11 @@
 // the models of workloads.mjs, untrained (each framework's own He-normal start: speed does not
 // depend on the values), at batch sizes of 1 and the benchmark's own. A call is a whole prediction,
 // as a server makes one: the batch from host memory to the device, the model, and its scores back
-// in host memory. The first WARMUP calls, which compile, are not timed; then the median of `--runs`
-// timed passes of `--calls` calls each. A GPU is compared with GPUs and the CPU with CPUs; "×" is a
+// in host memory. The first WARMUP calls, which compile, are not timed, nor the passes of `--calls`
+// calls after them until two in a row agree within SETTLE.tolerance (at most SETTLE.most: a GPU's
+// clocks rise under load); then the median of `--runs` timed passes of `--calls` calls each. Every
+// framework runs in a process of its own, GradWeaver too (this file with --worker), so that the
+// datasets loaded here and their garbage do not land in its timings. A GPU is compared with GPUs and the CPU with CPUs; "×" is a
 // framework's speed against GradWeaver's on the same kind of device and batch size; "parameters"
 // shows that every framework built the same model. ONNX Runtime runs PyTorch's models, exported to
 // ONNX (inference_reference.py); the training comparison is compare.mjs.
@@ -23,7 +26,7 @@
 // onnxruntime-gpu there; TensorFlow.js with npm install --no-save @tensorflow/tfjs
 // @tensorflow/tfjs-backend-webgpu. GradWeaver runs from dist/ (npm run build first).
 
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import gw from "gradweaver";
@@ -35,6 +38,7 @@ import { BENCHMARKS, samplesOf } from "./workloads.mjs";
 
 const HERE = import.meta.dirname;
 const WARMUP = 10;
+const SETTLE = { "tolerance": 0.05, "most": 10 };
 const FRAMEWORKS = ["gradweaver", "pytorch", "onnxruntime", "tensorflow", "tfjs"];
 const CPU = ["wasm", "js"];
 
@@ -83,10 +87,25 @@ function findOthers(frameworks) {
     return { found, missing };
 }
 
-// The median milliseconds of a call, after WARMUP calls that are not timed.
+// The median milliseconds of a call, after WARMUP calls and passes until two agree (SETTLE) that
+// are not timed.
 async function timed(call, { calls, runs }) {
     for (let index = 0; index < WARMUP; index++) {
         await call();
+    }
+    const pass = async () => {
+        const start = performance.now();
+        for (let index = 0; index < calls; index++) {
+            await call();
+        }
+        return (performance.now() - start) / calls;
+    };
+    for (let count = 0, last = await pass(); count < SETTLE.most; count++) {
+        const next = await pass();
+        if (Math.abs(next - last) <= SETTLE.tolerance * last) {
+            break;
+        }
+        last = next;
     }
     const times = [];
     for (let run = 0; run < runs; run++) {
@@ -148,6 +167,24 @@ async function measureOthers(folder, found, devices) {
     return results;
 }
 
+// GradWeaver's results in a process of its own: --worker <folder> <backend>, the folder holding
+// spec.json and inputs.bin as the other frameworks get them; one line of JSON per batch size.
+if (process.argv[2] === "--worker") {
+    const [folder, backend] = process.argv.slice(3);
+    const spec = JSON.parse(await readFile(path.join(folder, "spec.json"), "utf8"));
+    const bytes = await readFile(path.join(folder, "inputs.bin"));
+    const inputs = new (spec.dtype === "int32" ? Int32Array : Float32Array)(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+    const samples = { "shape": spec.shape, "outputs": spec.outputs, "kind": spec.kind };
+    try {
+        for (const result of await measureGradWeaver(backend, spec.benchmark, samples, inputs, spec.batches, spec)) {
+            console.log(JSON.stringify(result));
+        }
+    } catch (error) {
+        console.log(JSON.stringify({ "framework": "GradWeaver", "device": backend, "error": error.message }));
+    }
+    process.exit(0);
+}
+
 const kindOf = (result) => (["cpu", ...CPU].includes(result.device) ? "cpu" : "gpu");
 const deviceOf = (result) => (result.device ? `${result.device}${result.threads ? ` (${result.threads} thread${result.threads === 1 ? "" : "s"})` : ""}` : "");
 
@@ -163,7 +200,7 @@ for (const [backend, kind] of [["webgpu", "gpu"], ...CPU.map((name) => [name, "c
 const cpus = os.cpus();
 const environment = { "date": new Date().toISOString(), "node": process.version, "platform": `${process.platform} ${process.arch}`, "cpu": `${cpus[0]?.model.trim() ?? "unknown"} (${cpus.length} threads)` };
 console.log(`${environment.platform}, ${environment.cpu}, Node ${environment.node}`);
-console.log(`Inference: ${WARMUP} calls not timed, then the median of ${options.runs} passes of ${options.calls} calls; a call is host memory to scores in host memory; float32`);
+console.log(`Inference: ${WARMUP} calls not timed, and passes until two agree within ${100 * SETTLE.tolerance}% (at most ${SETTLE.most}), then the median of ${options.runs} passes of ${options.calls} calls; a call is host memory to scores in host memory; float32; each framework in a process of its own`);
 console.log("×: speed against GradWeaver's on the same kind of device and batch size (above 1: faster than GradWeaver)");
 for (const [name, reason] of others.missing) {
     console.log(`${name} skipped: ${reason}`);
@@ -189,15 +226,16 @@ try {
             inputs.set(samples.test[index % samples.test.length].x, index * size);
         }
         const measured = [];
+        const where = path.join(folder, name);
+        await mkdir(where);
+        await writeFile(path.join(where, "inputs.bin"), new Uint8Array(inputs.buffer));
+        const spec = { name, benchmark, "kind": samples.kind, "shape": samples.shape, "outputs": samples.outputs, "dtype": samples.kind === "tokens" ? "int32" : "float32", batches, "warmup": WARMUP, "settle": SETTLE, "calls": options.calls, "runs": options.runs, "threads": options.threads };
+        await writeFile(path.join(where, "spec.json"), JSON.stringify(spec));
         for (const backend of backends) {
-            measured.push(...await measureGradWeaver(backend, benchmark, samples, inputs, batches, options));
+            const { lines, problem } = await linesOf(process.execPath, [import.meta.filename, "--worker", where, backend]);
+            measured.push(...(problem === null ? lines : [{ "framework": "GradWeaver", "device": backend, "error": problem }]));
         }
         if (Object.keys(others.found).length > 0) {
-            const where = path.join(folder, name);
-            await mkdir(where);
-            await writeFile(path.join(where, "inputs.bin"), new Uint8Array(inputs.buffer));
-            const spec = { name, benchmark, "kind": samples.kind, "shape": samples.shape, "outputs": samples.outputs, "dtype": samples.kind === "tokens" ? "int32" : "float32", batches, "warmup": WARMUP, "calls": options.calls, "runs": options.runs };
-            await writeFile(path.join(where, "spec.json"), JSON.stringify(spec));
             measured.push(...await measureOthers(where, others.found, options.devices));
         }
         console.log(`\n${name}`);
@@ -219,6 +257,6 @@ try {
     await rm(folder, { "recursive": true, "force": true });
 }
 if (options.json) {
-    await writeFile(options.json, `${JSON.stringify({ environment, "warmup": WARMUP, "calls": options.calls, "runs": options.runs, "skipped": Object.fromEntries(others.missing), results }, null, 4)}\n`);
+    await writeFile(options.json, `${JSON.stringify({ environment, "warmup": WARMUP, "settle": SETTLE, "calls": options.calls, "runs": options.runs, "skipped": Object.fromEntries(others.missing), results }, null, 4)}\n`);
     console.log(`\nThe results are in ${options.json}.`);
 }
