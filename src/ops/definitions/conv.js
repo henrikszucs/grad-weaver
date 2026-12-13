@@ -14,6 +14,7 @@
 import { formatShape } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { checkGroups, checkInput, checkKernel, checkSettings, checkSize, convolutionAttrs, resultOf, SETTINGS, settingsOf, spatialAxes } from "./conv-shapes.js";
+import { ACCUMULATE, requireAccumulate } from "./linalg.js";
 import { arithmetic } from "./rules.js";
 
 // The attributes of the three ops, and of conv2dBias (composite/layer-ops.js): see
@@ -32,10 +33,13 @@ export function convolutionPadding(height, width, kernelSize, attrs) {
 defineOp({
     "name": "conv2d",
     "inputs": ["x", "kernel"],
-    "attrs": CONVOLUTION_ATTRS,
-    "args": SETTINGS,
+    // accumulate: what its float sums are added up in (linalg.js ACCUMULATE); its gradients'
+    // ops, conv2dTranspose and conv2dKernelGradient, sum in float64.
+    "attrs": { ...CONVOLUTION_ATTRS, ...ACCUMULATE },
+    "args": [...SETTINGS, "accumulate"],
     "shape": ([x, kernel], attrs) => {
         checkSettings("conv2d", attrs, 2);
+        requireAccumulate("conv2d", { "accumulate": "float64", ...attrs });
         checkInput("conv2d", x, "an image", 2);
         checkKernel("conv2d", kernel, 2);
         if (kernel[2] * attrs.groups !== x[3]) {

@@ -22,6 +22,12 @@ test("matmul, matmulTransposed and dense take accumulate: float64 by default, or
     assert.equal(ops.dense(x, w, bias, "relu", "float32").node.attrs.accumulate, "float32");
     assert.throws(() => ops.matmul(x, w, "float16"), /matmul: "accumulate" must be "float64" or "float32", not "float16"/);
     assert.throws(() => ops.dense(x, w, bias, "linear", "half"), /"accumulate" must be "float64" or "float32"/);
+    // The forward convolutions have it too; their gradients' ops sum in float64.
+    const image = ops.input("image", [2, 5, 5, 3]);
+    const kernel = ops.input("kernel", [3, 3, 3, 4]);
+    assert.equal(ops.conv2d(image, kernel).node.attrs.accumulate, "float64");
+    assert.equal(ops.conv2dBias(image, kernel, ops.input("offsets", [4]), [1, 1], "same", "relu", [1, 1], 1, null, "float32").node.attrs.accumulate, "float32");
+    assert.throws(() => ops.conv2d(image, kernel, [1, 1], "same", [1, 1], 1, null, "float16"), /conv2d: "accumulate" must be/);
 });
 
 test("a graph's accumulate is given to the products made in it without one of their own, and to their gradients, and is saved", () => {
@@ -56,6 +62,7 @@ test("the reference sums in float32 where accumulate says so: each product and e
         ops.matmul(a, b), ops.matmul(a, b, "float32"),
         ops.dense(a, b, ops.input("bias", [2]), "linear", "float32"),
         ops.matmulTransposed(a, ops.transpose(b), null, [1, 0], "float32"),
+        ops.conv2d(ops.reshape(a, [1, 1, 1, 3]), ops.reshape(b, [1, 1, 3, 2]), [1, 1], "valid", [1, 1], 1, null, "float32"),
         // float64 sums and integer ones are not affected.
         ops.matmul(wide, ops.cast(b, "float64"), "float32"),
         ops.matmul(ops.cast(a, "int32"), ops.cast(b, "int32"), "float32")
@@ -70,6 +77,7 @@ test("the reference sums in float32 where accumulate says so: each product and e
     assert.deepEqual(results[1], [0, 0]);
     assert.deepEqual(results[2], [0.5, 0.5]);
     assert.deepEqual(results[3], [0, 0]);
-    assert.deepEqual(results[4], [1, 2]);
+    assert.deepEqual(results[4], [0, 0]);
     assert.deepEqual(results[5], [1, 2]);
+    assert.deepEqual(results[6], [1, 2]);
 });

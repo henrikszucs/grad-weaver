@@ -19,6 +19,9 @@ defineReferenceKernel("conv2d", ([x, kernel], attrs, output) => {
     const [dilationDown, dilationAcross] = attrs.dilations;
     const groupOutputs = outChannels / attrs.groups;
     const wrapped = wrapsAt32Bits(output.dtype);
+    // accumulate "float32": each product and each addition rounded to float32 (linalg.js ACCUMULATE).
+    const single = !wrapped && attrs.accumulate === "float32" && output.dtype !== "float64";
+    const round = Math.fround;
     const result = allocate(output);
     let index = 0;
     for (let b = 0; b < batch; b++) {
@@ -42,7 +45,11 @@ defineReferenceKernel("conv2d", ([x, kernel], attrs, output) => {
                             for (let c = 0; c < groupChannels; c++) {
                                 const a = x.data[xOffset + c];
                                 const w = kernel.data[kernelOffset + c * outChannels];
-                                sum = wrapped ? (sum + Math.imul(a, w)) | 0 : sum + a * w;
+                                if (single) {
+                                    sum = round(sum + round(a * w));
+                                } else {
+                                    sum = wrapped ? (sum + Math.imul(a, w)) | 0 : sum + a * w;
+                                }
                             }
                         }
                     }

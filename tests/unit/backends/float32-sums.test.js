@@ -2,7 +2,8 @@
 // option of decision 1 of the inference-speed plan) on the CPU backends: "js" rounds each product
 // and addition as the reference does, "wasm" sums four columns to a SIMD value in float32 (blocks
 // of 16 columns), and both agree with the interpreter bit for bit, on any number of threads, for
-// matmul, its transposes read in place (matmulTransposed), dense with relu and batches of products.
+// matmul, its transposes read in place (matmulTransposed), dense with relu, batches of products, and
+// conv2d and conv2dBias, of one group ("wasm") or several (the "js" kernel, on "wasm" too).
 // A model's compile option: tests/unit/model/float32-sums.test.js.
 
 import assert from "node:assert/strict";
@@ -67,6 +68,20 @@ for (const [name, module] of [["js", js], ["wasm", wasm]]) {
                 // A batch of products.
                 const { graph, ops } = newGraph();
                 agree(graph, [ops.matmul(ops.input("p", [3, 5, 40]), ops.input("q", [3, 40, 21]), "float32")], { "p": [3, 5, 40], "q": [3, 40, 21] }, name, device);
+                // Convolutions: padding, strides and dilations, conv2dBias with relu, two groups.
+                const conv = newGraph();
+                const image = conv.ops.input("image", [3, 9, 11, 6]);
+                const kernel = conv.ops.input("kernel", [3, 3, 6, 13]);
+                const halves = conv.ops.input("halves", [3, 3, 3, 8]);
+                const offsets = conv.ops.input("offsets", [13]);
+                const convolved = agree(conv.graph, [
+                    conv.ops.conv2d(image, kernel, [1, 1], "same", [1, 1], 1, null, "float32"),
+                    conv.ops.conv2d(image, kernel, [2, 1], "valid", [1, 2], 1, null, "float32"),
+                    conv.ops.conv2dBias(image, kernel, offsets, [1, 1], "same", "relu", [1, 1], 1, null, "float32"),
+                    conv.ops.conv2d(image, halves, [1, 1], "same", [1, 1], 2, null, "float32"),
+                    conv.ops.conv2d(image, kernel, [1, 1], "same")
+                ], { "image": [3, 9, 11, 6], "kernel": [3, 3, 6, 13], "halves": [3, 3, 3, 8], "offsets": [13] }, name, device);
+                assert.ok(convolved.expected[0].some((value, index) => !Object.is(value, convolved.expected[4][index])), "float32 sums differ from those in doubles here");
             } finally {
                 device.destroy();
             }

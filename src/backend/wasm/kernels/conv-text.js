@@ -97,7 +97,7 @@ function convFunction(R, C, n, epilogue, transpose) {
         ...store(p, C, n, epilogue)
     ]);
     const channels = countUp("channels", "o", get("oStart"), get("oEnd"), C, [
-        ...zeroSums(R, C),
+        ...zeroSums(R, C, n),
         ...tapRows,
         `(local.set $bq (i32.add ${get("bias")} (i32.mul ${get("o")} (i32.const ${n.size}))))`,
         ...stores
@@ -119,7 +119,7 @@ function convFunction(R, C, n, epilogue, transpose) {
  * The text of a convolutions' module, with a function per block shape (BLOCKS): dtype "float32" or
  * "float64", epilogue null, "bias" or "relu", `transpose` for conv2dTranspose, `shared` memory.
  */
-export function convModuleText({ dtype, epilogue, transpose, shared }) {
-    const n = numbers(dtype);
+export function convModuleText({ dtype, epilogue, transpose, single = false, shared }) {
+    const n = numbers(dtype, single);
     return moduleText(BLOCKS.map(([R, C]) => convFunction(R, C, n, epilogue, transpose)), shared);
 }

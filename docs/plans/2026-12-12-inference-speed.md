@@ -151,7 +151,9 @@ Done with decision 1 (2026-12-13): the compile option `accumulate` ("float64", t
 | batch 128, 1 thread | 35.5 | 12.2 |
 | batch 128, 8 threads | 5.6 | 2.36 |
 
-Against ONNX Runtime (2.99 ms on 1 thread, 0.59 on 12, at batch 128) that is 4× on one thread, short of the 2× target: packing the weights into the order the blocks read them is what remains (and the convolutions, which keep float64 sums, are not in this option yet). The fused GELU of `shakespeare` on the CPU (step 1) is not done either.
+Against ONNX Runtime (2.99 ms on 1 thread, 0.59 on 12, at batch 128) that is 4× on one thread, short of the 2× target: packing the weights into the order the blocks read them is what remains (and the convolutions, which keep float64 sums, are not in this option yet).
+
+The forward convolutions followed (2026-12-13): conv2d and conv2dBias have the attribute too (their gradients' ops, conv2dTranspose and conv2dKernelGradient, sum in float64); `"js"` sums one element at a time for any groups (`conv-single.js`), `"wasm"`'s convolution module has the `single` variant (one group). `cifar10-cnn` on `"wasm"` at batch 128: 152 → 60 ms on 1 thread, 27 → 9.4 on 8; at batch 1, 1.22 → 0.50 and 0.59 → 0.29 (ONNX Runtime: 14.3 ms on 1 thread, 2.04 on 12, at batch 128). The fused GELU of `shakespeare` on the CPU (step 1) is not done either.
 
 ### Step 8: Predictions in flight (decision 3: yes)
 

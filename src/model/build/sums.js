@@ -4,8 +4,8 @@
 // what they were saved with, unless the option is given again, and products a rebuilt graph adds
 // follow its products. Decision 1 of the inference-speed plan.
 
-// The ops that have the attribute.
-const PRODUCTS = new Set(["matmul", "matmulTransposed", "dense"]);
+// The ops that have the attribute: the matrix products and the forward convolutions.
+const PRODUCTS = new Set(["matmul", "matmulTransposed", "dense", "conv2d", "conv2dBias"]);
 
 // The graph data (serialize.js) with every product's `accumulate` set to `accumulate`.
 export function withAccumulate(data, accumulate) {

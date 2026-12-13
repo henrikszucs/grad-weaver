@@ -54,8 +54,8 @@ defineOp({
 defineOp({
     "name": "conv2dBias",
     "inputs": ["x", "kernel", "bias"],
-    "attrs": { ...layerAttrs, ...CONVOLUTION_ATTRS },
-    "args": ["strides", "padding", "activation", "dilations", "groups", "pads"],
-    ...layerOp("conv2dBias", "conv2d", ["strides", "padding", "dilations", "groups", "pads"]),
-    "decompose": (ops, [x, kernel, bias], { strides, padding, activation, dilations, groups, pads }) => activated(ops, ops.add(ops.conv2d(x, kernel, strides, padding, dilations, groups, pads), bias), activation)
+    "attrs": { ...layerAttrs, ...CONVOLUTION_ATTRS, ...ACCUMULATE },
+    "args": ["strides", "padding", "activation", "dilations", "groups", "pads", "accumulate"],
+    ...layerOp("conv2dBias", "conv2d", ["strides", "padding", "dilations", "groups", "pads", "accumulate"]),
+    "decompose": (ops, [x, kernel, bias], { strides, padding, activation, dilations, groups, pads, accumulate }) => activated(ops, ops.add(ops.conv2d(x, kernel, strides, padding, dilations, groups, pads, accumulate), bias), activation)
 });

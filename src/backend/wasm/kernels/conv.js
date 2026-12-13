@@ -50,7 +50,9 @@ defineJob("wasm.convolve", {
 function convolution(node, device, epilogue, transpose) {
     const { dtype } = node.output;
     const size = SIZES[dtype];
-    const key = moduleKey(device, convModuleText, { dtype, epilogue, transpose });
+    // conv2d and conv2dBias with float32 sums (their accumulate "float32"): four channels to an f32x4.
+    const single = !transpose && dtype === "float32" && node.attrs.accumulate === "float32";
+    const key = moduleKey(device, convModuleText, { dtype, epilogue, transpose, single });
     const [x, kernel] = node.inputs.map((input) => input.shape);
     const [batch, height, width, terms] = x;
     const [kernelHeight, kernelWidth] = kernel;

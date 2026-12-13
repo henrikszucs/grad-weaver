@@ -58,7 +58,8 @@ export namespace model {
         precision?: DTypeLike;
         /**
          * What the float sums of the model's matrix products (Dense layers, attention's
-         * projections, their gradients) are added up in. "float64" (the default): each sum in
+         * projections, their gradients) and forward convolutions (Conv2D layers; their gradients
+         * sum in float64) are added up in. "float64" (the default): each sum in
          * doubles, rounded once when stored. "float32": every product and every addition rounded
          * to float32, as a GPU sums; the CPU backends then run products about twice as fast, and
          * their results are those of the interpreter with the same sums, bit for bit, though not

@@ -14,6 +14,7 @@ import { defineJob, plain } from "../../cpu/threads/jobs.js";
 import { runJob } from "../../cpu/threads/run.js";
 import { epilogueFor, epilogueOf } from "./blocks.js";
 import { convolveBlocks, transposeBlocks } from "./conv-blocks.js";
+import { convolveSingle } from "./conv-single.js";
 import { runGroups } from "./conv-groups.js";
 import { convolutionWork } from "../../cpu/conv-work.js";
 import { kernelGradientBlocks, kernelGradientUnits } from "./kernel-gradient.js";
@@ -24,6 +25,12 @@ defineJob("convolve", {
     "units": (job) => job.output.shape[0] * job.output.shape[1],
     "work": (job) => convolutionWork("conv2d", [job.x.shape, job.kernel.shape], job.output.shape, job.attrs),
     "run": (job, start, end) => convolveBlocks(job.x, job.kernel, job.output, job.attrs, epilogueOf(job), start, end)
+});
+// conv2d and conv2dBias with float32 sums (conv-single.js), of any groups: as "convolve".
+defineJob("convolveSingle", {
+    "units": (job) => job.output.shape[0] * job.output.shape[1],
+    "work": (job) => convolutionWork("conv2d", [job.x.shape, job.kernel.shape], job.output.shape, job.attrs),
+    "run": (job, start, end) => convolveSingle(job.x, job.kernel, job.output, job.attrs, epilogueOf(job), start, end)
 });
 // conv2dTranspose: { x, kernel, output, attrs }, a unit a result row.
 defineJob("convolveTranspose", {
@@ -173,6 +180,11 @@ function convolutionKernel(op, name, run, dtypes = generalDTypes) {
         "cost": () => 0.25,
         "create": (node, device) => {
             const wrapped = wrapsAt32Bits(node.output.dtype);
+            if (!wrapped && node.attrs.accumulate === "float32" && node.output.dtype !== "float64") {
+                return { "run": ([x, kernel, bias], output) => runJob(device, "convolveSingle", {
+                    "x": plain(x), "kernel": plain(kernel), "output": plain(output), "attrs": node.attrs, "epilogue": bias ? epilogueFor(bias, output, node.attrs.activation) : null
+                }, output.data) };
+            }
             return { "run": (inputs, output) => (node.attrs.groups > 1 ? runGroups(op, inputs, output, node.attrs, wrapped, device) : run(inputs, output, node.attrs, wrapped, device)) };
         }
     });
