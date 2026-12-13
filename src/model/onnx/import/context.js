@@ -55,7 +55,7 @@ export class PassTranslation {
     tensor(record) {
         const { ops } = this;
         if (record.kind === "tensor") {
-            return record.perm ? moved(this, record.tensor, record.perm) : record.tensor;
+            return record.view ? ops.reshape(record.tensor, record.view) : record.perm ? moved(this, record.tensor, record.perm) : record.tensor;
         }
         if (record.kind === "weight") {
             return this.weights.read(ops, record.name, record.permutation ?? identity(record.rank));
@@ -146,7 +146,10 @@ export class PassTranslation {
             const given = entry(contextOf(this, node, through?.inputs ?? inputs, attr));
             return (Array.isArray(given) ? given : [given]).map((value) => {
                 const record = value?.kind ? value : value === undefined ? undefined : { "kind": "tensor", "tensor": value };
-                return through && record?.kind === "tensor" && !record.perm ? { ...record, "perm": through.perm } : record;
+                if (!through || record?.kind !== "tensor" || record.perm || record.view) {
+                    return record;
+                }
+                return through.view ? { ...record, "view": through.view } : { ...record, "perm": through.perm };
             });
         } finally {
             this.graph.scope = null;

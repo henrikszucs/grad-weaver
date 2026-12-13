@@ -33,6 +33,17 @@ An input the file declares int64 takes int32, which GradWeaver has in its place;
 predicting the same values, bit for bit on the CPU, except where the export wrote an op as a
 formula (expm1 and log1p, which ONNX lacks).
 </p>
+<h2 class="h6" id="transformers">Transformers</h2>
+<p>
+A transformer exported with a sequence of any length has it as a named dimension, which
+<code>"shapes"</code> fixes: the model then takes sequences of that length. Positions made
+of the sequence's length (<code>torch.arange(ids.shape[1])</code>), masks
+(<code>torch.triu</code>, <code>masked_fill</code>), <code>einsum</code>,
+<code>scaled_dot_product_attention</code>, <code>nn.MultiheadAttention</code> (which works
+sequence first inside) and ONNX's <code>Attention</code> (opset 23) are read. One difference
+from ONNX Runtime: a step whose every position is masked gets equal weights here, and none
+there.
+</p>
 <h2 class="h6" id="fine-tuning">Fine-tuning</h2>
 <p>
 Without losses, the model predicts. With them, it trains: the weights train, except

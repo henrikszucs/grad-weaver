@@ -116,6 +116,65 @@ torch.save(plain.state_dict(), f"{folder}/plain.pt")
 print(json.dumps(results))
 `;
 
+// Transformers: a BERT of nn.MultiheadAttention (sequence first inside), positions from arange of
+// the sequence's length, LayerNorm, GELU, x[:, 0]; a GPT of einsum, a triu mask, masked_fill and
+// scaled_dot_product_attention, causal. Their sequence a named dimension, the batch another.
+const TRANSFORMERS = `import json, sys, warnings
+import numpy as np, onnxruntime, torch, torch.nn as nn, torch.nn.functional as F
+warnings.filterwarnings("ignore")
+folder = sys.argv[1]
+torch.manual_seed(0)
+
+class Bert(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.tokens = nn.Embedding(50, 16); self.positions = nn.Embedding(32, 16)
+        self.norm1 = nn.LayerNorm(16); self.attention = nn.MultiheadAttention(16, 2, batch_first=True)
+        self.norm2 = nn.LayerNorm(16); self.up = nn.Linear(16, 32); self.down = nn.Linear(32, 16); self.head = nn.Linear(16, 3)
+    def forward(self, ids):
+        positions = torch.arange(ids.shape[1], device=ids.device)
+        x = self.norm1(self.tokens(ids) + self.positions(positions))
+        x = self.norm2(x + self.attention(x, x, x, need_weights=False)[0])
+        x = x + self.down(F.gelu(self.up(x)))
+        return self.head(x[:, 0])
+
+class Gpt(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.tokens = nn.Embedding(50, 16); self.qkv = nn.Linear(16, 48); self.out = nn.Linear(16, 16); self.head = nn.Linear(16, 50)
+    def forward(self, ids):
+        b, s = ids.shape
+        x = self.tokens(ids)
+        q, k, v = self.qkv(x).split(16, dim=-1)
+        q, k, v = [t.reshape(b, s, 2, 8).transpose(1, 2) for t in (q, k, v)]
+        scores = torch.einsum("bhqd,bhkd->bhqk", q, k) / 8 ** 0.5
+        mask = torch.triu(torch.ones(s, s, dtype=torch.bool, device=ids.device), 1)
+        weights = scores.masked_fill(mask, float("-inf")).softmax(-1)
+        y = torch.einsum("bhqk,bhkd->bhqd", weights, v).transpose(1, 2).reshape(b, s, 16)
+        y = y + F.scaled_dot_product_attention(q, k, v, is_causal=True).transpose(1, 2).reshape(b, s, 16)
+        return self.head(x + self.out(y))
+
+def export(model, name, dynamo):
+    path = f"{folder}/{name}.onnx"
+    example = torch.randint(0, 50, (2, 8))
+    if dynamo:
+        torch.onnx.export(model, (example,), path, dynamo=True, input_names=["ids"], dynamic_shapes={"ids": {0: torch.export.Dim("batch"), 1: torch.export.Dim("sequence", max=32)}})
+    else:
+        torch.onnx.export(model, (example,), path, dynamo=False, input_names=["ids"], output_names=["y"], dynamic_axes={"ids": {0: "batch", 1: "sequence"}})
+    return path
+
+ids = np.random.default_rng(2).integers(0, 50, (3, 8))
+ids.astype(np.int32).tofile(f"{folder}/ids.bin")
+results = {}
+for name, model in {"bert": Bert().eval(), "gpt": Gpt().eval()}.items():
+    for dynamo in (False, True):
+        key = f"{name}-{'dynamo' if dynamo else 'script'}"
+        path = export(model, key, dynamo)
+        session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
+        results[key] = session.run(None, {session.get_inputs()[0].name: ids})[0].ravel().tolist()
+print(json.dumps(results))
+`;
+
 const close = (actual, expected, what, tolerance = 1e-4) => {
     assert.equal(actual.length, expected.length, `${what}: the number of values`);
     actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) <= tolerance * Math.max(1, Math.abs(expected[index])), `${what}: ${value} for ${expected[index]} at ${index}`));
@@ -172,6 +231,38 @@ test("files of PyTorch's exporters import, predict as ONNX Runtime does, fine-tu
         close(await predicted(plain, x), expected["plain-state"], "plain with its state dict");
         await plain.dispose();
         x.dispose();
+    } finally {
+        rmSync(folder, { "recursive": true, "force": true });
+    }
+});
+
+test("transformers of PyTorch's exporters import with their sequence's length, predict as ONNX Runtime does, and fine-tune", { skip }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), "gradweaver-onnx-transformers-"));
+    try {
+        const ran = spawnSync(PYTHON, ["-c", TRANSFORMERS, folder], { "encoding": "utf-8", "env": { ...process.env, "PYTHONIOENCODING": "utf-8" }, "maxBuffer": 64 * 1024 * 1024 });
+        assert.equal(ran.status, 0, ran.stderr);
+        const expected = JSON.parse(ran.stdout.trim().split("\n").at(-1));
+        const file = (name) => readFileSync(join(folder, name));
+        const ids = new gw.data.Tensor(new Int32Array(Uint8Array.from(file("ids.bin")).buffer), [3, 8], { "dtype": "int32" });
+        const options = { "shapes": { "ids": [null, 8] }, "files": file };
+        for (const name of ["bert-script", "bert-dynamo", "gpt-script", "gpt-dynamo"]) {
+            const model = await gw.model.import(file(`${name}.onnx`), options);
+            close(await predicted(model, ids), expected[name], name);
+            await model.dispose();
+        }
+        await assert.rejects(gw.model.import(file("bert-script.onnx")), /input "ids" has the dimension "sequence", whose size the option "shapes" gives/);
+        // Fine-tuning the BERT: its embeddings, attention and head train.
+        const tuned = await gw.model.import(file("bert-dynamo.onnx"), { ...options, "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }) });
+        const dataset = new gw.data.Dataset(async (index) => ({
+            "x": new gw.data.Tensor(Int32Array.from({ "length": 8 }, (_, at) => (index * 7 + at * 3) % 50), [8], { "dtype": "int32" }),
+            "y": new gw.data.Tensor(Float32Array.from({ "length": 3 }, (_, at) => (at === index % 3 ? 1 : 0)), [3])
+        }), { "batch": 4 });
+        dataset.add(0, 1, 2, 3, 4, 5, 6, 7);
+        const losses = [];
+        await tuned.fit(dataset, { "epochs": 8, "callbacks": { "onEpochEnd": (epoch, logs) => losses.push(logs.losses.train[0]) } });
+        assert.ok(losses.at(-1) < losses[0], `the loss falls: ${losses.join(", ")}`);
+        await tuned.dispose();
+        ids.dispose();
     } finally {
         rmSync(folder, { "recursive": true, "force": true });
     }

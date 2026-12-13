@@ -5,7 +5,12 @@
 // and give the same perm; those of an axis (concatenations, softmax, reductions, normalizations,
 // the pools) take it moved by perm; the others get the file's layout, a transpose made where it is
 // asked for (a reshape where it only moves dimensions of size 1). So the transposes around one
-// convolution meet those around the next and cancel.
+// convolution meet those around the next and cancel. A value may also carry a view ({ tensor,
+// view }: the file's value is reshape(tensor, view), each of its dimensions a run of the tensor's),
+// where a reshape would merge dimensions in front of the batch with it, which a GradWeaver shape
+// cannot ([sequence, batch, features] to [sequence * batch, features], as PyTorch's attention
+// does sequence first): products along the last axis and the element-wise ops keep it, and the
+// reshape back ends it.
 
 /** The ops that compute element by element: any layout of their operands, the result's the same. */
 export const LAYOUT_FREE = new Set([
@@ -15,6 +20,8 @@ export const LAYOUT_FREE = new Set([
     "Greater", "Less", "GreaterOrEqual", "LessOrEqual", "Not", "And", "Or", "Xor", "IsNaN", "IsInf", "Where",
     "Cast", "Clip", "Identity", "Dropout"
 ]);
+
+import { batchFactor, isBatch } from "../../../core/graph/batch.js";
 
 const range = (count) => Array.from({ "length": count }, (_, index) => index);
 
@@ -29,6 +36,9 @@ const same = (a, b) => a.length === b.length && a.every((axis, index) => axis ==
 
 /** The shape of a record as the file has it. */
 export function fileShape(record) {
+    if (record.kind === "tensor" && record.view) {
+        return record.view;
+    }
     if (record.kind === "tensor") {
         return record.perm ? record.perm.map((axis) => record.tensor.shape[axis]) : record.tensor.shape;
     }
@@ -53,6 +63,9 @@ export function moved(pass, x, perm) {
  * as broadcasting aligns it); null where none is permuted, or they differ.
  */
 export function throughLayout(pass, inputs) {
+    if (inputs.some((record) => record?.kind === "tensor" && record.view)) {
+        return throughView(pass, inputs);
+    }
     const permuted = inputs.filter((record) => record?.kind === "tensor" && record.perm);
     if (permuted.length === 0) {
         return null;
@@ -82,6 +95,71 @@ export function throughLayout(pass, inputs) {
         return { "kind": "tensor", "tensor": moved(pass, full.length === shape.length ? tensor : pass.ops.reshape(tensor, full), back) };
     });
     return moves.includes(undefined) ? null : { "inputs": moves, perm };
+}
+
+// The runs of `source`'s dimensions whose products are `target`'s, in order ([start, end) each),
+// each as short as it can be but the last; null where `target` is no such grouping.
+function runsOf(source, target) {
+    const factor = (size) => (isBatch(size) ? { "batch": true, "count": batchFactor(size) } : { "batch": false, "count": size });
+    const runs = [];
+    let at = 0;
+    for (const [index, size] of target.entries()) {
+        const wanted = factor(size);
+        const start = at;
+        let [batch, count] = [false, 1];
+        const done = () => batch === wanted.batch && count === wanted.count;
+        while (at < source.length && !(at > start && done() && index < target.length - 1)) {
+            const each = factor(source[at]);
+            if (each.batch && batch) {
+                return null;
+            }
+            [batch, count] = [batch || each.batch, count * each.count];
+            at++;
+        }
+        if (!done() || at === start) {
+            return null;
+        }
+        runs.push([start, at]);
+    }
+    return at === source.length ? runs : null;
+}
+
+/**
+ * `x` reshaped to `target`, or where that would merge dimensions in front of the batch with it, a
+ * view: x with only the merges the batch allows done, and `target` as its view. The record.
+ */
+export function reshaped(ops, x, target) {
+    const runs = runsOf(x.shape, target);
+    const crossing = (start, end) => x.shape.slice(start, end).findIndex(isBatch) > 0;
+    if (runs === null || !runs.some(([start, end]) => crossing(start, end))) {
+        return { "kind": "tensor", "tensor": ops.reshape(x, target) };
+    }
+    const shape = runs.flatMap(([start, end], index) => (crossing(start, end) ? x.shape.slice(start, end) : [target[index]]));
+    return { "kind": "tensor", "tensor": ops.reshape(x, shape), "view": target };
+}
+
+// The inputs of an element-wise node in the tensor of its operands with a view, where they share
+// one: { inputs, view }, another operand a scalar or of the view's last dimension alone (a bias),
+// which broadcasts on the tensor as on the view; null otherwise.
+function throughView(pass, inputs) {
+    const viewed = inputs.filter((record) => record?.kind === "tensor" && record.view);
+    const [{ view, tensor }] = viewed;
+    const sameView = (record) => record.view.length === view.length && record.view.every((size, axis) => size === view[axis])
+        && record.tensor.shape.length === tensor.shape.length && record.tensor.shape.every((size, axis) => size === tensor.shape[axis]);
+    if (!viewed.every(sameView) || tensor.shape.at(-1) !== view.at(-1)) {
+        return null;
+    }
+    const moves = inputs.map((record) => {
+        if (record === null || record === undefined || record.kind === "tensor" && record.view) {
+            return record && (record.view ? { "kind": "tensor", "tensor": record.tensor } : record);
+        }
+        const shape = fileShape(record);
+        if (shape.length > view.length || shape.slice(0, -1).some((size) => size !== 1)) {
+            return undefined;
+        }
+        return shape.length <= 1 ? record : { "kind": "tensor", "tensor": pass.ops.reshape(pass.tensor(record), shape.slice(-1)) };
+    });
+    return moves.includes(undefined) ? null : { "inputs": moves, view };
 }
 
 /** The perm left when the file's axes `removed` of a permuted value are reduced away. */

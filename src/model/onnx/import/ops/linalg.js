@@ -10,8 +10,21 @@ import { dropAxes } from "../layout.js";
 
 const positive = (axis, rank) => (axis < 0 ? axis + rank : axis);
 
+// A product along the last axis of a value with a view (layout.js): of its tensor, the view kept.
+function viewed(ctx, product) {
+    const record = ctx.record(0);
+    if (record.kind !== "tensor" || !record.view || record.tensor.shape.at(-1) !== record.view.at(-1)) {
+        return null;
+    }
+    const result = product(record.tensor);
+    return { "kind": "tensor", "tensor": result, "view": [...record.view.slice(0, -1), result.shape.at(-1)] };
+}
+
 function matmul(ctx) {
     const { ops } = ctx;
+    if (ctx.record(0).view && fileRank(ctx.record(1)) === 2) {
+        return [viewed(ctx, (a) => ops.matmul(a, ctx.tensor(1))) ?? ops.matmul(ctx.tensor(0), ctx.tensor(1))];
+    }
     let [a, b] = [ctx.tensor(0), ctx.tensor(1)];
     const [vectorA, vectorB] = [a.shape.length === 1, b.shape.length === 1];
     a = vectorA ? ops.reshape(a, [1, a.shape[0]]) : a;
@@ -27,17 +40,23 @@ function matmul(ctx) {
 // alpha · A' · B' + beta · C, A' and B' transposed where transA and transB say.
 function gemm(ctx) {
     const { ops } = ctx;
-    const a = ctx.attr("transA", 0) ? ctx.transpose(ctx.tensor(0), [1, 0]) : ctx.tensor(0);
     const b = ctx.laidOut(1, ctx.attr("transB", 0) ? [1, 0] : [0, 1]);
     const [alpha, beta] = [ctx.attr("alpha", 1), ctx.attr("beta", 1)];
-    let result = ops.matmul(a, b);
-    result = alpha === 1 ? result : ops.mul(result, alpha);
-    if (!ctx.has(2) || beta === 0) {
-        return result;
-    }
-    const c = ctx.tensor(2);
-    return ops.add(result, beta === 1 ? c : ops.mul(c, beta));
+    const product = (a) => {
+        const result = alpha === 1 ? ops.matmul(a, b) : ops.mul(ops.matmul(a, b), alpha);
+        if (!ctx.has(2) || beta === 0) {
+            return result;
+        }
+        const c = ctx.tensor(2);
+        return ops.add(result, beta === 1 ? c : ops.mul(c, beta));
+    };
+    // A value with a view, its sequence before its batch, multiplies as its tensor.
+    const kept = ctx.attr("transA", 0) ? null : viewed(ctx, product);
+    return [kept ?? product(ctx.attr("transA", 0) ? ctx.transpose(ctx.tensor(0), [1, 0]) : ctx.tensor(0))];
 }
+
+// The rank of a record as the file has it.
+const fileRank = (record) => (record.kind === "tensor" ? (record.view ?? record.tensor.shape).length : (record.dims ?? record.shape).length);
 
 // A reduction of ours by its ONNX form: axes an input from `opset`; none means all (or, with
 // noop_with_empty_axes, x as it is).

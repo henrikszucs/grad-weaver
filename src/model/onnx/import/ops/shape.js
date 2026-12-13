@@ -6,6 +6,7 @@
 // axis's size added, so that the values are ONNX's wherever ONNX defines them.
 
 import { BATCH, batchFactor, batchTimes, isBatch } from "../../../../core/graph/batch.js";
+import { reshaped } from "../layout.js";
 import { composed } from "../weights.js";
 
 const positive = (axis, rank) => (axis < 0 ? axis + rank : axis);
@@ -24,17 +25,37 @@ function merged(sizes, ctx) {
 // The axes an op takes as an input from `opset`, as an attribute before it.
 const axesOf = (ctx, opset, index = 1, fallback = null) => (ctx.opset >= opset ? (ctx.has(index) ? ctx.known(index, "axes") : fallback) : ctx.attr("axes", fallback));
 
+// A value with a view (layout.js) is reshaped from its tensor; a reshape that would merge
+// dimensions in front of the batch with it gives a view.
 function reshape(ctx) {
-    const x = ctx.tensor(0);
+    const record = ctx.record(0);
+    const x = record.kind === "tensor" && record.view ? record.tensor : ctx.tensor(0);
+    const from = record.kind === "tensor" && record.view ? record.view : x.shape;
     const wanted = ctx.known(1, "shape");
     const shape = wanted.map((size, axis) => {
         if (size === 0 && !ctx.attr("allowzero", 0)) {
-            return x.shape[axis];
+            return from[axis];
         }
         // A file of a fixed batch: its number where the value's first dimension is the batch.
-        return axis === 0 && size === ctx.fixedBatch && isBatch(x.shape[0]) ? x.shape[0] : size;
+        return axis === 0 && size === ctx.fixedBatch && isBatch(from[0]) ? from[0] : size;
     });
-    return ctx.ops.reshape(x, shape);
+    return [reshaped(ctx.ops, x, unknownOf(x.shape, shape))];
+}
+
+// A shape's -1 worked out from the elements of `from`, a multiple of the batch where `from` has it
+// and the rest does not (a shape that does not divide is left for the builder's reshape to refuse).
+function unknownOf(from, shape) {
+    const unknown = shape.indexOf(-1);
+    if (unknown < 0) {
+        return shape;
+    }
+    const count = (sizes) => product(sizes.map((size) => (isBatch(size) ? batchFactor(size) : size)));
+    const rest = shape.filter((_, axis) => axis !== unknown);
+    const size = count(from) / count(rest);
+    if (!Number.isInteger(size) || from.filter(isBatch).length !== (rest.some(isBatch) ? 1 : from.filter(isBatch).length)) {
+        return shape;
+    }
+    return shape.map((each, axis) => (axis !== unknown ? each : from.some(isBatch) && !rest.some(isBatch) ? batchTimes(size) : size));
 }
 
 function flatten(ctx) {

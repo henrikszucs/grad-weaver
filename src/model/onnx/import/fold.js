@@ -196,6 +196,7 @@ export function foldOp(op, inputs, attr) {
         case "Sub": return elementwise(inputs, plain((a, b) => a - b));
         case "Mul": return elementwise(inputs, times);
         case "Div": return elementwise(inputs, (a, b) => over(a, b, isInteger(x.dtype)));
+        case "Mod": return isInteger(x.dtype) && !attr("fmod", 0) ? elementwise(inputs, plain((a, b) => (b === 0 ? 0 : a - Math.floor(a / b) * b))) : undefined;
         case "Neg": return elementwise(inputs, plain((a) => -a));
         case "Abs": return elementwise(inputs, plain(Math.abs));
         case "Min": return elementwise(inputs, plain(Math.min));

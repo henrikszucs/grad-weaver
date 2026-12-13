@@ -3,6 +3,7 @@
 // import (Constant, Shape, Size, Range, ReduceProd: shapes, mostly) have an entry that refuses
 // what is not known then, naming the node.
 
+import { EINSUM } from "./einsum.js";
 import { ELEMENTWISE } from "./elementwise.js";
 import { LINALG } from "./linalg.js";
 import { RESIZE } from "./resize.js";
@@ -20,6 +21,7 @@ export const ONNX_OPS = {
     ...LINALG,
     ...SPATIAL,
     ...RESIZE,
+    ...EINSUM,
     "Constant": knownOnly("its value"),
     "Shape": knownOnly("its input's shape"),
     "Size": knownOnly("its input's size, without the batch,"),
