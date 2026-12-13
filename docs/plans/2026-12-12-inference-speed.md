@@ -1,6 +1,6 @@
 # Plan: Inference speed (predict() on WebGPU and on the CPU)
 
-**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 1, the measurements; step 2 (b) (found done) and (d), the reads' nudges in browsers; step 3, GPU products of few rows; step 5 in part (LayerNormalization in one pass, a copy of the results fewer); step 6, CPU products of few rows split by columns; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
+**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 1, the measurements; step 2 (b) (found done) and (d), the reads' nudges in browsers; step 3, GPU products of few rows; step 5 in part (LayerNormalization in one pass, a copy of the results fewer); step 6, CPU products of few rows split by columns; step 8, predictions in flight; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
 **Date:** 2026-12-12
 **Related:** `tests/bench/inference.mjs` (the comparison this plan is measured by), `tests/bench/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](done/2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../architecture/webgpu.md) and [cpu-backends.md](../architecture/cpu-backends.md).
 
@@ -145,6 +145,8 @@ Target: depends on decision 1. Without it, a measured gain on `cifar10` and `cif
 ### Step 8: Predictions in flight (decision 3: yes)
 
 Today the model's queue runs one `predict()` at a time, each waiting for its read. A server that predicts batches in a stream could overlap the next batch's upload and the GPU's work with the last one's read: `predict()` calls that do not wait for each other, their reads resolving in order. It changes no result, only how calls overlap; whether the API should allow it is decision 3.
+
+Done (2026-12-13). The queue already let predictions run beside each other on replicas; now also on one resource with memory of its own (`beside` of `runner.js`: a WebGPU or WebGL resource). The device's turns keep the calls' order, and a prediction's turn ends at its submit, as consecutive training steps' do (`turnEndOf()`), so the next call is recorded and sent while the results of the one before come back; a call that would change the model (`fit()`) still runs alone. In Node, per call with 8 in flight against one by one: `cifar10` at batch 1 0.29 against 0.39 ms, at batch 128 0.47 against 0.79, `mnist-cnn` at batch 128 0.37 against 0.83, the results the same bit for bit (a case of `tests/cases/webgpu/training.js`).
 
 ### Step 9: WebGL reads that wait alone
 

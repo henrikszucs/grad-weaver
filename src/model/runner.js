@@ -12,6 +12,7 @@ import { runPass } from "./pass.js";
 import { cacheTarget, placeBatch } from "./places.js";
 import { dropRemoved } from "./replicas.js";
 import { shareAmong } from "./sharing.js";
+import { Single } from "./single.js";
 import { predictOn, startStep } from "./steps.js";
 
 export class Runner {
@@ -83,9 +84,12 @@ export class Runner {
         return this.#sharing.variables ?? this.#primary.variables;
     }
 
-    // Whether predictions may run beside each other: each on a replica of its own.
+    // Whether predictions may run beside each other: each on a replica of its own, or one after
+    // another on one resource with memory of its own (a GPU), where a prediction's turn on the
+    // device ends at its submit, so that the next one is sent while the results of the one before
+    // come back (the device's turns keep their order; decision 3 of the inference-speed plan).
     get beside() {
-        return this.#sharing.jobs !== undefined;
+        return this.#sharing.jobs !== undefined || (this.#sharing instanceof Single && this.#primary.device?.hostMemory === false);
     }
 
     // What model.distribution() gives: { mode, resources }, per resource what it does.

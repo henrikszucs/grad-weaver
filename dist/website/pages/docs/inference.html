@@ -24,6 +24,15 @@ The first call with each batch size prepares the work for that size, and later c
 it; the 4 sizes used last are kept. So use a few fixed sizes (pad a short batch, say), and
 make one call before the user waits, to warm the model up.
 </p>
+<h2 class="h6" id="together">Several calls at once</h2>
+<p>
+On a GPU, calls of <code>predict()</code> made without waiting for each other overlap: the
+next batch is sent while the results of the one before come back. A server, or a page that
+predicts a stream of batches, gets more done this way, with the same results as calls made
+one by one.
+</p>
+<pre><code class="language-js">// Four batches in flight at once, their results in order.
+const results = await Promise.all(batches.map((batch) => model.predict(batch)));</code></pre>
 <h2 class="h6" id="on-the-gpu">Keep the data on the GPU</h2>
 <p>
 Copies between the host and a GPU are slow. When every input of <code>predict()</code> is on

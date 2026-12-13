@@ -1330,3 +1330,50 @@ add("a model generates on the GPU: its decoding pass gives predict()'s scores, a
         await Promise.all([cpu, gpu].map((id) => gw.backend.removeResource(id)));
     }
 });
+
+// predict() calls on one GPU ran one at a time, each waiting for its results before the next was
+// sent. Calls made without waiting for each other now run beside each other: the device's turns
+// keep their order, and a prediction's turn ends at its submit, so that the next is sent while its
+// results come back (decision 3 of the inference-speed plan). Results are those of calls made one
+// by one; a fit() between them still waits for the calls before it, and those after it see its
+// weights.
+add("predictions made without waiting for each other overlap on one GPU, with the results of calls made one by one", async () => {
+    const random = new Random(41, "overlap");
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const input = new gw.layers.Input({ "shape": [6] });
+    const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 4 }) }).connect(input);
+    const scores = new gw.layers.Dense({ "units": 3, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 5 }) }).connect(hidden);
+    const model = await gw.model.create({ "inputs": [input], "outputs": [scores], "losses": [new gw.losses.SoftmaxCrossEntropy()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.05 }), "resources": [gpu] });
+    // Batch sizes that change from call to call, so that the calls use several plans.
+    const inputs = [1, 3, 1, 5, 2, 1, 3, 8].map((batch) => new Tensor(Array.from({ "length": batch * 6 }, () => random.normal()), [batch, 6]));
+    const valuesOf = async (call) => {
+        const result = await call;
+        const values = Array.from(await result.data());
+        result.dispose();
+        return values;
+    };
+    const sameBits = (a, b) => a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
+    try {
+        check(model.distribution().mode === "single", "one resource");
+        const oneByOne = [];
+        for (const x of inputs) {
+            oneByOne.push(await valuesOf(model.predict(x)));
+        }
+        const together = await Promise.all(inputs.map((x) => valuesOf(model.predict(x))));
+        together.forEach((values, index) => check(sameBits(values, oneByOne[index]), `call ${index} made beside the others`));
+        // A fit() between predictions: those before it see the old weights, those after the new.
+        const dataset = new gw.data.Dataset(async (k) => ({ "x": new Tensor(Array.from({ "length": 6 }, (_, j) => Math.sin(k + j)), [6]), "y": new Tensor([k % 3 === 0 ? 1 : 0, k % 3 === 1 ? 1 : 0, k % 3 === 2 ? 1 : 0], [3]) }), { "batch": 4 });
+        dataset.add(...Array.from({ "length": 16 }, (_, k) => k));
+        const before = valuesOf(model.predict(inputs[1]));
+        const fitted = model.fit(dataset, { "epochs": 1 });
+        const after = valuesOf(model.predict(inputs[1]));
+        const [old, , updated] = await Promise.all([before, fitted, after]);
+        check(sameBits(old, oneByOne[1]), "a prediction made before fit() has the old weights");
+        check(!sameBits(updated, old), "a prediction made after fit() has the new weights");
+        check(sameBits(updated, await valuesOf(model.predict(inputs[1]))), "and the same as one made once fit() has ended");
+    } finally {
+        inputs.forEach((x) => x.dispose());
+        await model.dispose();
+        await gw.backend.removeResource(gpu);
+    }
+});

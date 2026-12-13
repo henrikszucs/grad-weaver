@@ -495,7 +495,9 @@ export namespace model {
          * outputs. `options` as for `evaluate`. The outputs are where the inputs are: on the
          * primary resource when it is a GPU and every input is on it (`data.Tensor.to()`), with
          * no copy through the host either way; else on the host, and an input on another
-         * resource is read back first.
+         * resource is read back first. Calls made without waiting for each other overlap on a
+         * GPU: the next is sent while the results of the one before come back, with the same
+         * results as calls made one by one.
          */
         predict(input: data.Tensor, options?: WeightsOptions): Promise<data.Tensor>;
         predict(inputs: data.Tensor[], options?: WeightsOptions): Promise<data.Tensor[]>;
