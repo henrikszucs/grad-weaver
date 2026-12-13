@@ -1,6 +1,6 @@
 {
     "environment": {
-        "date": "2026-12-13T11:26:28.993Z",
+        "date": "2026-12-13T12:25:00.085Z",
         "node": "v26.13.0",
         "platform": "win32 x64",
         "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF (20 threads)"
@@ -21,8 +21,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.03801333333333332,
-            "samplesPerSecond": 26306.559102069456,
+            "msPerCall": 0.03610333333333339,
+            "samplesPerSecond": 27698.273474286725,
             "parameters": 101770
         },
         {
@@ -32,8 +32,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 1.821653333333334,
-            "samplesPerSecond": 70265.83909122845,
+            "msPerCall": 1.7591400000000001,
+            "samplesPerSecond": 72762.82729060791,
             "parameters": 101770
         },
         {
@@ -43,8 +43,8 @@
             "device": "js",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.06975333333333349,
-            "samplesPerSecond": 14336.232438115232,
+            "msPerCall": 0.07073666666666677,
+            "samplesPerSecond": 14136.939823759463,
             "parameters": 101770
         },
         {
@@ -54,8 +54,8 @@
             "device": "js",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 4.69299333333333,
-            "samplesPerSecond": 27274.703139005826,
+            "msPerCall": 4.357516666666664,
+            "samplesPerSecond": 29374.529070456818,
             "parameters": 101770
         },
         {
@@ -66,8 +66,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.03675333379457394,
-            "samplesPerSecond": 27208.416128705976
+            "msPerCall": 0.0314266673134019,
+            "samplesPerSecond": 31820.10965488377
         },
         {
             "benchmark": "mnist",
@@ -77,8 +77,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.07013333379290998,
-            "samplesPerSecond": 1825095.0450745572
+            "msPerCall": 0.06420999998226762,
+            "samplesPerSecond": 1993458.9633289017
         },
         {
             "benchmark": "mnist",
@@ -88,8 +88,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.01917000045068562,
-            "samplesPerSecond": 52164.839670842826
+            "msPerCall": 0.020629999926313758,
+            "samplesPerSecond": 48473.09760406206
         },
         {
             "benchmark": "mnist",
@@ -99,8 +99,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.22726000073210648,
-            "samplesPerSecond": 563231.5391518725
+            "msPerCall": 0.22906333324499428,
+            "samplesPerSecond": 558797.4215982347
         },
         {
             "benchmark": "mnist",
@@ -110,8 +110,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.014426666893996298,
-            "samplesPerSecond": 69316.08023861375
+            "msPerCall": 0.011253333650529385,
+            "samplesPerSecond": 88862.55673695036
         },
         {
             "benchmark": "mnist",
@@ -121,8 +121,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.0542566665293028,
-            "samplesPerSecond": 2359157.098803151
+            "msPerCall": 0.06583666642351697,
+            "samplesPerSecond": 1944205.3638711905
         },
         {
             "benchmark": "mnist",
@@ -132,8 +132,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.012366666730182866,
-            "samplesPerSecond": 80862.53327740588
+            "msPerCall": 0.012583333106401065,
+            "samplesPerSecond": 79470.20010869027
         },
         {
             "benchmark": "mnist",
@@ -143,8 +143,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.1888633327325806,
-            "samplesPerSecond": 677738.7550459066
+            "msPerCall": 0.18698666632796326,
+            "samplesPerSecond": 684540.7884618669
         },
         {
             "benchmark": "mnist",
@@ -154,8 +154,8 @@
             "threads": 20,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.2614900004118681,
-            "samplesPerSecond": 3824.2380145509137
+            "msPerCall": 0.21279000017481545,
+            "samplesPerSecond": 4699.4689561467185
         },
         {
             "benchmark": "mnist",
@@ -165,8 +165,8 @@
             "threads": 20,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.4794899995128314,
-            "samplesPerSecond": 266950.30163308897
+            "msPerCall": 0.4896433335185672,
+            "samplesPerSecond": 261414.77119721935
         },
         {
             "benchmark": "mnist",
@@ -176,8 +176,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.21955333359073848,
-            "samplesPerSecond": 4554.70196532777
+            "msPerCall": 0.19591666641645133,
+            "samplesPerSecond": 5104.210980572447
         },
         {
             "benchmark": "mnist",
@@ -187,8 +187,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.5305500002577901,
-            "samplesPerSecond": 241259.07065838433
+            "msPerCall": 0.42892333391743404,
+            "samplesPerSecond": 298421.62894462503
         },
         {
             "benchmark": "mnist",
@@ -197,8 +197,8 @@
             "device": "cpu",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.20808000000000013,
-            "samplesPerSecond": 4805.843906189924,
+            "msPerCall": 0.19307333333333646,
+            "samplesPerSecond": 5179.379165083995,
             "parameters": 101770
         },
         {
@@ -208,8 +208,8 @@
             "device": "cpu",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 20.365963333333337,
-            "samplesPerSecond": 6284.996093973129,
+            "msPerCall": 19.29097,
+            "samplesPerSecond": 6635.228814310529,
             "parameters": 101770
         },
         {
@@ -219,8 +219,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.6922366666666666,
-            "samplesPerSecond": 1444.5926489495405,
+            "msPerCall": 0.6725366666666663,
+            "samplesPerSecond": 1486.9077770233105,
             "parameters": 220234
         },
         {
@@ -230,8 +230,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 119.53619333333336,
-            "samplesPerSecond": 1070.805388984279,
+            "msPerCall": 79.05104666666666,
+            "samplesPerSecond": 1619.206897281647,
             "parameters": 220234
         },
         {
@@ -241,8 +241,8 @@
             "device": "js",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 3.1878866666666643,
-            "samplesPerSecond": 313.687437654622,
+            "msPerCall": 1.9903566666666677,
+            "samplesPerSecond": 502.42251388779533,
             "parameters": 220234
         },
         {
@@ -252,8 +252,8 @@
             "device": "js",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 252.22101000000004,
-            "samplesPerSecond": 507.4914258728882,
+            "msPerCall": 235.22459999999992,
+            "samplesPerSecond": 544.1607723001762,
             "parameters": 220234
         },
         {
@@ -264,8 +264,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 220234,
-            "msPerCall": 0.16112666732321182,
-            "samplesPerSecond": 6206.297297728199
+            "msPerCall": 0.14375333363811174,
+            "samplesPerSecond": 6956.360417473345
         },
         {
             "benchmark": "mnist-cnn",
@@ -275,8 +275,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 220234,
-            "msPerCall": 5.338166666721615,
-            "samplesPerSecond": 23978.269692843816
+            "msPerCall": 6.035346666855427,
+            "samplesPerSecond": 21208.392336921275
         },
         {
             "benchmark": "mnist-cnn",
@@ -286,8 +286,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 220234,
-            "msPerCall": 0.29312666641393054,
-            "samplesPerSecond": 3411.4944649487406
+            "msPerCall": 0.3232066665077582,
+            "samplesPerSecond": 3093.9955874208313
         },
         {
             "benchmark": "mnist-cnn",
@@ -297,8 +297,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 220234,
-            "msPerCall": 30.552683333129,
-            "samplesPerSecond": 4189.484720682669
+            "msPerCall": 30.726203334052116,
+            "samplesPerSecond": 4165.8254555044505
         },
         {
             "benchmark": "mnist-cnn",
@@ -308,8 +308,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 220234,
-            "msPerCall": 0.05610333367561301,
-            "samplesPerSecond": 17824.252757990387
+            "msPerCall": 0.046666665972831346,
+            "samplesPerSecond": 21428.571747169288
         },
         {
             "benchmark": "mnist-cnn",
@@ -319,8 +319,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 220234,
-            "msPerCall": 1.0600933339446783,
-            "samplesPerSecond": 120744.08535680856
+            "msPerCall": 1.0490833335400869,
+            "samplesPerSecond": 122011.27966457103
         },
         {
             "benchmark": "mnist-cnn",
@@ -330,8 +330,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 220234,
-            "msPerCall": 0.07707666663918644,
-            "samplesPerSecond": 12974.09506149545
+            "msPerCall": 0.07431333263715108,
+            "samplesPerSecond": 13456.53551675161
         },
         {
             "benchmark": "mnist-cnn",
@@ -341,8 +341,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 220234,
-            "msPerCall": 7.453326666533637,
-            "samplesPerSecond": 17173.53951152254
+            "msPerCall": 7.229936667135917,
+            "samplesPerSecond": 17704.16614876188
         },
         {
             "benchmark": "mnist-cnn",
@@ -352,8 +352,8 @@
             "threads": 20,
             "batch": 1,
             "parameters": 220234,
-            "msPerCall": 9.335339999718903,
-            "samplesPerSecond": 107.1198263834109
+            "msPerCall": 7.838113333370226,
+            "samplesPerSecond": 127.58172247172914
         },
         {
             "benchmark": "mnist-cnn",
@@ -363,8 +363,8 @@
             "threads": 20,
             "batch": 128,
             "parameters": 220234,
-            "msPerCall": 2.7192866672218465,
-            "samplesPerSecond": 47071.16816439619
+            "msPerCall": 2.1478933330702907,
+            "samplesPerSecond": 59593.27589933496
         },
         {
             "benchmark": "mnist-cnn",
@@ -374,8 +374,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 220234,
-            "msPerCall": 97.14472666673828,
-            "samplesPerSecond": 10.29391953956049
+            "msPerCall": 87.2703999998824,
+            "samplesPerSecond": 11.458638897052694
         },
         {
             "benchmark": "mnist-cnn",
@@ -385,8 +385,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 220234,
-            "msPerCall": 11.267209999884168,
-            "samplesPerSecond": 11360.398892122887
+            "msPerCall": 8.560289999392504,
+            "samplesPerSecond": 14952.764451798215
         },
         {
             "benchmark": "mnist-cnn",
@@ -403,8 +403,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.03719000000000013,
-            "samplesPerSecond": 26888.948642107996,
+            "msPerCall": 0.03500333333333335,
+            "samplesPerSecond": 28568.707742119783,
             "parameters": 101770
         },
         {
@@ -414,8 +414,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 1.9190233333333329,
-            "samplesPerSecond": 66700.59596287696,
+            "msPerCall": 1.749793333333334,
+            "samplesPerSecond": 73151.49598619263,
             "parameters": 101770
         },
         {
@@ -425,8 +425,8 @@
             "device": "js",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.07109666666666688,
-            "samplesPerSecond": 14065.357025645792,
+            "msPerCall": 0.07091333333333315,
+            "samplesPerSecond": 14101.720409890044,
             "parameters": 101770
         },
         {
@@ -436,8 +436,8 @@
             "device": "js",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 5.755116666666663,
-            "samplesPerSecond": 22241.07822893832,
+            "msPerCall": 4.317676666666667,
+            "samplesPerSecond": 29645.573275133305,
             "parameters": 101770
         },
         {
@@ -448,8 +448,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.0701000002057602,
-            "samplesPerSecond": 14265.335193505874
+            "msPerCall": 0.029893332975916564,
+            "samplesPerSecond": 33452.275154652234
         },
         {
             "benchmark": "fashion-mnist",
@@ -459,8 +459,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.0758000009227544,
-            "samplesPerSecond": 1688654.3330051024
+            "msPerCall": 0.07689999959742029,
+            "samplesPerSecond": 1664499.3585187732
         },
         {
             "benchmark": "fashion-mnist",
@@ -470,8 +470,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.02753999918544044,
-            "samplesPerSecond": 36310.82169852313
+            "msPerCall": 0.019280000318152208,
+            "samplesPerSecond": 51867.21906111669
         },
         {
             "benchmark": "fashion-mnist",
@@ -481,8 +481,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.2669333334779367,
-            "samplesPerSecond": 479520.47926071327
+            "msPerCall": 0.22576666669920087,
+            "samplesPerSecond": 566957.0352054681
         },
         {
             "benchmark": "fashion-mnist",
@@ -492,8 +492,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.011403333822575709,
-            "samplesPerSecond": 87693.65306312911
+            "msPerCall": 0.012550000489378968,
+            "samplesPerSecond": 79681.2717932798
         },
         {
             "benchmark": "fashion-mnist",
@@ -503,8 +503,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.05586999953569224,
-            "samplesPerSecond": 2291032.7736485465
+            "msPerCall": 0.06600666674785316,
+            "samplesPerSecond": 1939198.0584167757
         },
         {
             "benchmark": "fashion-mnist",
@@ -514,8 +514,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.013469999733691415,
-            "samplesPerSecond": 74239.05120790622
+            "msPerCall": 0.011980000029628476,
+            "samplesPerSecond": 83472.45388370937
         },
         {
             "benchmark": "fashion-mnist",
@@ -525,8 +525,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.2520266668094943,
-            "samplesPerSecond": 507882.76344088046
+            "msPerCall": 0.18356666647984335,
+            "samplesPerSecond": 697294.3533517569
         },
         {
             "benchmark": "fashion-mnist",
@@ -536,8 +536,8 @@
             "threads": 20,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.32968999973187846,
-            "samplesPerSecond": 3033.1523577095254
+            "msPerCall": 0.24016999911206463,
+            "samplesPerSecond": 4163.717382258867
         },
         {
             "benchmark": "fashion-mnist",
@@ -547,8 +547,8 @@
             "threads": 20,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.6882533334040394,
-            "samplesPerSecond": 185978.03132594138
+            "msPerCall": 0.4839999998997276,
+            "samplesPerSecond": 264462.8099721453
         },
         {
             "benchmark": "fashion-mnist",
@@ -558,8 +558,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 101770,
-            "msPerCall": 0.44851000032698113,
-            "samplesPerSecond": 2229.604689462802
+            "msPerCall": 0.1983399997698143,
+            "samplesPerSecond": 5041.847338714133
         },
         {
             "benchmark": "fashion-mnist",
@@ -569,8 +569,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 101770,
-            "msPerCall": 0.8554266668700924,
-            "samplesPerSecond": 149632.9316788045
+            "msPerCall": 0.43406999999812496,
+            "samplesPerSecond": 294883.3137525121
         },
         {
             "benchmark": "fashion-mnist",
@@ -579,8 +579,8 @@
             "device": "cpu",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.22310666666666634,
-            "samplesPerSecond": 4482.160999223099,
+            "msPerCall": 0.1960566666666665,
+            "samplesPerSecond": 5100.56616284408,
             "parameters": 101770
         },
         {
@@ -590,8 +590,8 @@
             "device": "cpu",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 24.43445333333334,
-            "samplesPerSecond": 5238.504756125775,
+            "msPerCall": 19.408826666666663,
+            "samplesPerSecond": 6594.937561054697,
             "parameters": 101770
         },
         {
@@ -601,8 +601,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 1.5276766666666692,
-            "samplesPerSecond": 654.5887764208384,
+            "msPerCall": 0.5617933333333336,
+            "samplesPerSecond": 1780.014002776821,
             "parameters": 1707274
         },
         {
@@ -612,8 +612,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 45.25455666666664,
-            "samplesPerSecond": 2828.444457931936,
+            "msPerCall": 31.09579666666667,
+            "samplesPerSecond": 4116.311968852382,
             "parameters": 1707274
         },
         {
@@ -623,8 +623,8 @@
             "device": "js",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 2.0037033333333323,
-            "samplesPerSecond": 499.0758778328797,
+            "msPerCall": 1.1425833333333344,
+            "samplesPerSecond": 875.2096856538537,
             "parameters": 1707274
         },
         {
@@ -634,8 +634,8 @@
             "device": "js",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 120.93452333333329,
-            "samplesPerSecond": 1058.423984085934,
+            "msPerCall": 77.00694333333331,
+            "samplesPerSecond": 1662.1877776129543,
             "parameters": 1707274
         },
         {
@@ -646,8 +646,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 1707274,
-            "msPerCall": 0.06514666699028264,
-            "samplesPerSecond": 15349.97945710962
+            "msPerCall": 0.07902333260669063,
+            "samplesPerSecond": 12654.490351313449
         },
         {
             "benchmark": "cifar10",
@@ -657,8 +657,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 1707274,
-            "msPerCall": 1.0644533331894006,
-            "samplesPerSecond": 120249.5177655897
+            "msPerCall": 0.9053499990841374,
+            "samplesPerSecond": 141381.78619261755
         },
         {
             "benchmark": "cifar10",
@@ -668,8 +668,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 1707274,
-            "msPerCall": 0.15824333337756494,
-            "samplesPerSecond": 6319.381541426602
+            "msPerCall": 0.1409733338126292,
+            "samplesPerSecond": 7093.540125319888
         },
         {
             "benchmark": "cifar10",
@@ -679,8 +679,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 1707274,
-            "msPerCall": 3.823353332700208,
-            "samplesPerSecond": 33478.46480869222
+            "msPerCall": 3.251953333771477,
+            "samplesPerSecond": 39360.9584340348
         },
         {
             "benchmark": "cifar10",
@@ -690,8 +690,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 1707274,
-            "msPerCall": 0.04182666695366303,
-            "samplesPerSecond": 23908.19237659633
+            "msPerCall": 0.030849999166093767,
+            "samplesPerSecond": 32414.911735202495
         },
         {
             "benchmark": "cifar10",
@@ -701,8 +701,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 1707274,
-            "msPerCall": 0.720010000319841,
-            "samplesPerSecond": 177775.30859729752
+            "msPerCall": 0.6634833329978088,
+            "samplesPerSecond": 192921.19882146717
         },
         {
             "benchmark": "cifar10",
@@ -712,8 +712,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 1707274,
-            "msPerCall": 0.12359666579868644,
-            "samplesPerSecond": 8090.833142932791
+            "msPerCall": 0.1082499996603777,
+            "samplesPerSecond": 9237.875317666407
         },
         {
             "benchmark": "cifar10",
@@ -723,8 +723,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 1707274,
-            "msPerCall": 3.4949600007773065,
-            "samplesPerSecond": 36624.16736429939
+            "msPerCall": 2.9601766659955806,
+            "samplesPerSecond": 43240.66244774294
         },
         {
             "benchmark": "cifar10",
@@ -734,8 +734,8 @@
             "threads": 20,
             "batch": 1,
             "parameters": 1707274,
-            "msPerCall": 0.49468999980793643,
-            "samplesPerSecond": 2021.4679908392131
+            "msPerCall": 0.32614666658143204,
+            "samplesPerSecond": 3066.105229532741
         },
         {
             "benchmark": "cifar10",
@@ -745,8 +745,8 @@
             "threads": 20,
             "batch": 128,
             "parameters": 1707274,
-            "msPerCall": 2.2188266671340293,
-            "samplesPerSecond": 57688.1474772126
+            "msPerCall": 1.8466766671432804,
+            "samplesPerSecond": 69313.70405952538
         },
         {
             "benchmark": "cifar10",
@@ -756,8 +756,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 1707274,
-            "msPerCall": 0.5316133339268466,
-            "samplesPerSecond": 1881.0664371665412
+            "msPerCall": 0.34598999967177707,
+            "samplesPerSecond": 2890.2569465841457
         },
         {
             "benchmark": "cifar10",
@@ -767,8 +767,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 1707274,
-            "msPerCall": 5.163033332792111,
-            "samplesPerSecond": 24791.62766334089
+            "msPerCall": 3.931046666305823,
+            "samplesPerSecond": 32561.302590764513
         },
         {
             "benchmark": "cifar10",
@@ -777,8 +777,8 @@
             "device": "cpu",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 3.365126666666667,
-            "samplesPerSecond": 297.16563418117994,
+            "msPerCall": 2.7640200000000013,
+            "samplesPerSecond": 361.7918828373165,
             "parameters": 1707274
         },
         {
@@ -788,8 +788,8 @@
             "device": "cpu",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 367.4645033333334,
-            "samplesPerSecond": 348.3329650589107,
+            "msPerCall": 330.52328000000006,
+            "samplesPerSecond": 387.2647034121166,
             "parameters": 1707274
         },
         {
@@ -799,8 +799,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 1.336936666666666,
-            "samplesPerSecond": 747.9785878662917,
+            "msPerCall": 1.2068500000000009,
+            "samplesPerSecond": 828.6033889878604,
             "parameters": 122570
         },
         {
@@ -810,8 +810,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 168.69395000000003,
-            "samplesPerSecond": 758.7705427491619,
+            "msPerCall": 147.13478333333333,
+            "samplesPerSecond": 869.9506472919898,
             "parameters": 122570
         },
         {
@@ -821,8 +821,8 @@
             "device": "js",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 3.8365633333333333,
-            "samplesPerSecond": 260.6499393120058,
+            "msPerCall": 3.4286633333333345,
+            "samplesPerSecond": 291.6588485891974,
             "parameters": 122570
         },
         {
@@ -832,8 +832,8 @@
             "device": "js",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 474.3300366666668,
-            "samplesPerSecond": 269.85429997120633,
+            "msPerCall": 421.27634333333333,
+            "samplesPerSecond": 303.838565885767,
             "parameters": 122570
         },
         {
@@ -844,8 +844,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 122570,
-            "msPerCall": 0.1895533331359426,
-            "samplesPerSecond": 5275.560094123097
+            "msPerCall": 0.1889366666243101,
+            "samplesPerSecond": 5292.778886527323
         },
         {
             "benchmark": "cifar10-cnn",
@@ -855,8 +855,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 122570,
-            "msPerCall": 11.160176667423608,
-            "samplesPerSecond": 11469.35248557759
+            "msPerCall": 10.589053332417583,
+            "samplesPerSecond": 12087.954983486363
         },
         {
             "benchmark": "cifar10-cnn",
@@ -866,8 +866,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 122570,
-            "msPerCall": 0.48106999990219873,
-            "samplesPerSecond": 2078.6995659743893
+            "msPerCall": 0.4726866667624563,
+            "samplesPerSecond": 2115.5663366797257
         },
         {
             "benchmark": "cifar10-cnn",
@@ -877,8 +877,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 122570,
-            "msPerCall": 55.564123332927316,
-            "samplesPerSecond": 2303.644731926278
+            "msPerCall": 53.445413333247416,
+            "samplesPerSecond": 2394.9669769018988
         },
         {
             "benchmark": "cifar10-cnn",
@@ -888,8 +888,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 122570,
-            "msPerCall": 0.06395333330146968,
-            "samplesPerSecond": 15636.401550582188
+            "msPerCall": 0.06024999990283201,
+            "samplesPerSecond": 16597.510400211566
         },
         {
             "benchmark": "cifar10-cnn",
@@ -899,8 +899,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 122570,
-            "msPerCall": 2.2162766671196246,
-            "samplesPerSecond": 57754.52221240713
+            "msPerCall": 2.004100000097727,
+            "samplesPerSecond": 63869.068406645514
         },
         {
             "benchmark": "cifar10-cnn",
@@ -910,8 +910,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 122570,
-            "msPerCall": 0.12744666698078314,
-            "samplesPerSecond": 7846.419397933596
+            "msPerCall": 0.1256533335739126,
+            "samplesPerSecond": 7958.404059465512
         },
         {
             "benchmark": "cifar10-cnn",
@@ -921,8 +921,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 122570,
-            "msPerCall": 15.1653500002188,
-            "samplesPerSecond": 8440.293168186245
+            "msPerCall": 14.22471666689186,
+            "samplesPerSecond": 8998.421761040838
         },
         {
             "benchmark": "cifar10-cnn",
@@ -932,8 +932,8 @@
             "threads": 20,
             "batch": 1,
             "parameters": 122570,
-            "msPerCall": 19.664776666710775,
-            "samplesPerSecond": 50.852344623513325
+            "msPerCall": 15.939529999741353,
+            "samplesPerSecond": 62.737107054990126
         },
         {
             "benchmark": "cifar10-cnn",
@@ -943,8 +943,8 @@
             "threads": 20,
             "batch": 128,
             "parameters": 122570,
-            "msPerCall": 4.71083333347148,
-            "samplesPerSecond": 27171.41340801267
+            "msPerCall": 4.304126666587156,
+            "samplesPerSecond": 29738.901736712647
         },
         {
             "benchmark": "cifar10-cnn",
@@ -954,8 +954,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 122570,
-            "msPerCall": 183.26411666639615,
-            "samplesPerSecond": 5.456605571184155
+            "msPerCall": 175.53517000051215,
+            "samplesPerSecond": 5.69686405292502
         },
         {
             "benchmark": "cifar10-cnn",
@@ -965,8 +965,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 122570,
-            "msPerCall": 17.11133999924641,
-            "samplesPerSecond": 7480.419418095669
+            "msPerCall": 16.33267666620668,
+            "samplesPerSecond": 7837.049775487194
         },
         {
             "benchmark": "cifar10-cnn",
@@ -983,8 +983,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.5748866666666667,
-            "samplesPerSecond": 1739.4732874885485,
+            "msPerCall": 0.5338333333333348,
+            "samplesPerSecond": 1873.2438339057082,
             "parameters": 1730404
         },
         {
@@ -994,8 +994,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 35.31144333333335,
-            "samplesPerSecond": 3624.8872296638856,
+            "msPerCall": 32.44382666666665,
+            "samplesPerSecond": 3945.2806019183126,
             "parameters": 1730404
         },
         {
@@ -1005,8 +1005,8 @@
             "device": "js",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 1.3263933333333322,
-            "samplesPerSecond": 753.9241753326068,
+            "msPerCall": 1.2477500000000001,
+            "samplesPerSecond": 801.4425966740132,
             "parameters": 1730404
         },
         {
@@ -1016,8 +1016,8 @@
             "device": "js",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 88.97649666666663,
-            "samplesPerSecond": 1438.582151413844,
+            "msPerCall": 78.05390333333331,
+            "samplesPerSecond": 1639.8923632732274,
             "parameters": 1730404
         },
         {
@@ -1028,8 +1028,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 1730404,
-            "msPerCall": 0.07161666677954297,
-            "samplesPerSecond": 13963.230138569452
+            "msPerCall": 0.09555333332779507,
+            "samplesPerSecond": 10465.359660133536
         },
         {
             "benchmark": "cifar100",
@@ -1039,8 +1039,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 1730404,
-            "msPerCall": 0.8632266661152244,
-            "samplesPerSecond": 148280.86877347974
+            "msPerCall": 0.9446933331976956,
+            "samplesPerSecond": 135493.7052077338
         },
         {
             "benchmark": "cifar100",
@@ -1050,8 +1050,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 1730404,
-            "msPerCall": 0.13188000011723489,
-            "samplesPerSecond": 7582.650888012199
+            "msPerCall": 0.13160666664286205,
+            "samplesPerSecond": 7598.399271928045
         },
         {
             "benchmark": "cifar100",
@@ -1061,8 +1061,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 1730404,
-            "msPerCall": 3.4662400003677853,
-            "samplesPerSecond": 36927.621857233935
+            "msPerCall": 3.284983333044996,
+            "samplesPerSecond": 38965.19008556161
         },
         {
             "benchmark": "cifar100",
@@ -1072,8 +1072,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 1730404,
-            "msPerCall": 0.042396667413413525,
-            "samplesPerSecond": 23586.7595499645
+            "msPerCall": 0.03939333352415512,
+            "samplesPerSecond": 25385.005800202773
         },
         {
             "benchmark": "cifar100",
@@ -1083,8 +1083,8 @@
             "threads": 12,
             "batch": 128,
             "parameters": 1730404,
-            "msPerCall": 0.6842933333246037,
-            "samplesPerSecond": 187054.28471459547
+            "msPerCall": 0.5748266664644083,
+            "samplesPerSecond": 222675.82119544104
         },
         {
             "benchmark": "cifar100",
@@ -1094,8 +1094,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 1730404,
-            "msPerCall": 0.10529666615184397,
-            "samplesPerSecond": 9496.976842153212
+            "msPerCall": 0.09849333340146889,
+            "samplesPerSecond": 10152.97142928342
         },
         {
             "benchmark": "cifar100",
@@ -1105,8 +1105,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 1730404,
-            "msPerCall": 3.332306666804167,
-            "samplesPerSecond": 38411.83084231494
+            "msPerCall": 2.9564900003606454,
+            "samplesPerSecond": 43294.58242185362
         },
         {
             "benchmark": "cifar100",
@@ -1116,8 +1116,8 @@
             "threads": 20,
             "batch": 1,
             "parameters": 1730404,
-            "msPerCall": 0.3999500001858299,
-            "samplesPerSecond": 2500.312537905656
+            "msPerCall": 0.3318366672222813,
+            "samplesPerSecond": 3013.5307480355946
         },
         {
             "benchmark": "cifar100",
@@ -1127,8 +1127,8 @@
             "threads": 20,
             "batch": 128,
             "parameters": 1730404,
-            "msPerCall": 1.9326033332617953,
-            "samplesPerSecond": 66231.90480788682
+            "msPerCall": 1.8870699995507796,
+            "samplesPerSecond": 67830.02221988089
         },
         {
             "benchmark": "cifar100",
@@ -1138,8 +1138,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 1730404,
-            "msPerCall": 0.40849999932106584,
-            "samplesPerSecond": 2447.980420225257
+            "msPerCall": 0.36046666694649804,
+            "samplesPerSecond": 2774.1816142695493
         },
         {
             "benchmark": "cifar100",
@@ -1149,8 +1149,8 @@
             "threads": 1,
             "batch": 128,
             "parameters": 1730404,
-            "msPerCall": 4.207073333479154,
-            "samplesPerSecond": 30424.95099417412
+            "msPerCall": 3.954499999720914,
+            "samplesPerSecond": 32368.188142377923
         },
         {
             "benchmark": "cifar100",
@@ -1159,8 +1159,8 @@
             "device": "cpu",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 2.906183333333335,
-            "samplesPerSecond": 344.09391469911833,
+            "msPerCall": 2.774159999999999,
+            "samplesPerSecond": 360.4694754448195,
             "parameters": 1730404
         },
         {
@@ -1170,8 +1170,8 @@
             "device": "cpu",
             "threads": 1,
             "batch": 128,
-            "msPerCall": 362.5673699999999,
-            "samplesPerSecond": 353.03783680257834,
+            "msPerCall": 335.33650666666665,
+            "samplesPerSecond": 381.70612938136014,
             "parameters": 1730404
         },
         {
@@ -1181,8 +1181,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.013236666666666489,
-            "samplesPerSecond": 75547.72097708489,
+            "msPerCall": 0.014873333333333487,
+            "samplesPerSecond": 67234.42402510015,
             "parameters": 4801
         },
         {
@@ -1192,8 +1192,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 64,
-            "msPerCall": 0.05369333333333325,
-            "samplesPerSecond": 1191954.3084181792,
+            "msPerCall": 0.056106666666666645,
+            "samplesPerSecond": 1140684.410646388,
             "parameters": 4801
         },
         {
@@ -1203,8 +1203,8 @@
             "device": "js",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.013463333333333575,
-            "samplesPerSecond": 74275.81084426705,
+            "msPerCall": 0.018900000000000243,
+            "samplesPerSecond": 52910.05291005223,
             "parameters": 4801
         },
         {
@@ -1214,8 +1214,8 @@
             "device": "js",
             "threads": 1,
             "batch": 64,
-            "msPerCall": 0.15444000000000008,
-            "samplesPerSecond": 414400.4144004142,
+            "msPerCall": 0.14305999999999983,
+            "samplesPerSecond": 447364.7420662664,
             "parameters": 4801
         },
         {
@@ -1226,8 +1226,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 4801,
-            "msPerCall": 0.025146666060512263,
-            "samplesPerSecond": 39766.70297341313
+            "msPerCall": 0.024593333364464343,
+            "samplesPerSecond": 40661.42580919634
         },
         {
             "benchmark": "california-housing",
@@ -1237,8 +1237,8 @@
             "threads": 12,
             "batch": 64,
             "parameters": 4801,
-            "msPerCall": 0.03867666625107328,
-            "samplesPerSecond": 1654744.4804197415
+            "msPerCall": 0.09680333314463496,
+            "samplesPerSecond": 661134.2597509207
         },
         {
             "benchmark": "california-housing",
@@ -1248,8 +1248,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 4801,
-            "msPerCall": 0.030343333492055535,
-            "samplesPerSecond": 32956.168123776486
+            "msPerCall": 0.07451333318992208,
+            "samplesPerSecond": 13420.416953448674
         },
         {
             "benchmark": "california-housing",
@@ -1259,8 +1259,8 @@
             "threads": 1,
             "batch": 64,
             "parameters": 4801,
-            "msPerCall": 0.03885333329283943,
-            "samplesPerSecond": 1647220.3174340008
+            "msPerCall": 0.030376666109077632,
+            "samplesPerSecond": 2106880.319590915
         },
         {
             "benchmark": "california-housing",
@@ -1270,8 +1270,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 4801,
-            "msPerCall": 0.008756666405436894,
-            "samplesPerSecond": 114198.70915478906
+            "msPerCall": 0.007900000006581346,
+            "samplesPerSecond": 126582.27837555927
         },
         {
             "benchmark": "california-housing",
@@ -1281,8 +1281,8 @@
             "threads": 12,
             "batch": 64,
             "parameters": 4801,
-            "msPerCall": 0.015109999609800676,
-            "samplesPerSecond": 4235605.668612208
+            "msPerCall": 0.01935333323975404,
+            "samplesPerSecond": 3306923.8878466897
         },
         {
             "benchmark": "california-housing",
@@ -1292,8 +1292,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 4801,
-            "msPerCall": 0.008316666935570538,
-            "samplesPerSecond": 120240.47707417277
+            "msPerCall": 0.00776999998682489,
+            "samplesPerSecond": 128700.12891835759
         },
         {
             "benchmark": "california-housing",
@@ -1303,8 +1303,8 @@
             "threads": 1,
             "batch": 64,
             "parameters": 4801,
-            "msPerCall": 0.013909999203557769,
-            "samplesPerSecond": 4601006.733604318
+            "msPerCall": 0.013403333529519538,
+            "samplesPerSecond": 4774931.539161227
         },
         {
             "benchmark": "california-housing",
@@ -1314,8 +1314,8 @@
             "threads": 20,
             "batch": 1,
             "parameters": 4801,
-            "msPerCall": 0.28916999969320994,
-            "samplesPerSecond": 3458.1733964828063
+            "msPerCall": 0.23204000026453286,
+            "samplesPerSecond": 4309.6017878812645
         },
         {
             "benchmark": "california-housing",
@@ -1325,8 +1325,8 @@
             "threads": 20,
             "batch": 64,
             "parameters": 4801,
-            "msPerCall": 0.34493333272015053,
-            "samplesPerSecond": 185543.10044580163
+            "msPerCall": 0.241943333336773,
+            "samplesPerSecond": 264524.75097098545
         },
         {
             "benchmark": "california-housing",
@@ -1336,8 +1336,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 4801,
-            "msPerCall": 0.26230999986485887,
-            "samplesPerSecond": 3812.283178358417
+            "msPerCall": 0.20153999988300106,
+            "samplesPerSecond": 4961.79418765766
         },
         {
             "benchmark": "california-housing",
@@ -1347,8 +1347,8 @@
             "threads": 1,
             "batch": 64,
             "parameters": 4801,
-            "msPerCall": 0.28014999988954514,
-            "samplesPerSecond": 228449.04524445228
+            "msPerCall": 0.2209999996315067,
+            "samplesPerSecond": 289592.76066385966
         },
         {
             "benchmark": "california-housing",
@@ -1357,8 +1357,8 @@
             "device": "cpu",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 0.06062666666666606,
-            "samplesPerSecond": 16494.39190675187,
+            "msPerCall": 0.04881999999999967,
+            "samplesPerSecond": 20483.408439164414,
             "parameters": 4801
         },
         {
@@ -1368,8 +1368,8 @@
             "device": "cpu",
             "threads": 1,
             "batch": 64,
-            "msPerCall": 0.6700366666666667,
-            "samplesPerSecond": 95517.16075239662,
+            "msPerCall": 0.6623766666666664,
+            "samplesPerSecond": 96621.76103224252,
             "parameters": 4801
         },
         {
@@ -1379,8 +1379,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 2.363113333333331,
-            "samplesPerSecond": 423.17056312717443,
+            "msPerCall": 2.1829733333333348,
+            "samplesPerSecond": 458.0907997043784,
             "parameters": 112577
         },
         {
@@ -1390,8 +1390,8 @@
             "device": "wasm",
             "threads": 1,
             "batch": 64,
-            "msPerCall": 148.52688333333336,
-            "samplesPerSecond": 430.89842433687363,
+            "msPerCall": 137.48899666666662,
+            "samplesPerSecond": 465.4917960828818,
             "parameters": 112577
         },
         {
@@ -1401,8 +1401,8 @@
             "device": "js",
             "threads": 1,
             "batch": 1,
-            "msPerCall": 4.7236999999999965,
-            "samplesPerSecond": 211.6984567182507,
+            "msPerCall": 4.296130000000002,
+            "samplesPerSecond": 232.76763040224566,
             "parameters": 112577
         },
         {
@@ -1412,8 +1412,8 @@
             "device": "js",
             "threads": 1,
             "batch": 64,
-            "msPerCall": 298.53439666666674,
-            "samplesPerSecond": 214.38065668345814,
+            "msPerCall": 268.61597666666665,
+            "samplesPerSecond": 238.25835229234877,
             "parameters": 112577
         },
         {
@@ -1424,8 +1424,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 112577,
-            "msPerCall": 0.3884333331370726,
-            "samplesPerSecond": 2574.4443503954235
+            "msPerCall": 0.3860566668057193,
+            "samplesPerSecond": 2590.293306612534
         },
         {
             "benchmark": "shakespeare",
@@ -1435,8 +1435,8 @@
             "threads": 12,
             "batch": 64,
             "parameters": 112577,
-            "msPerCall": 4.56252333339459,
-            "samplesPerSecond": 14027.325522165162
+            "msPerCall": 4.244310000406888,
+            "samplesPerSecond": 15079.011663583604
         },
         {
             "benchmark": "shakespeare",
@@ -1446,8 +1446,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 112577,
-            "msPerCall": 0.5519766661260898,
-            "samplesPerSecond": 1811.6707849595346
+            "msPerCall": 0.5355733330361545,
+            "samplesPerSecond": 1867.1579377020512
         },
         {
             "benchmark": "shakespeare",
@@ -1457,8 +1457,8 @@
             "threads": 1,
             "batch": 64,
             "parameters": 112577,
-            "msPerCall": 21.194259999901988,
-            "samplesPerSecond": 3019.685518640234
+            "msPerCall": 19.11404666607268,
+            "samplesPerSecond": 3348.3228914366737
         },
         {
             "benchmark": "shakespeare",
@@ -1468,8 +1468,8 @@
             "threads": 12,
             "batch": 1,
             "parameters": 112577,
-            "msPerCall": 0.23975333315320313,
-            "samplesPerSecond": 4170.953483099219
+            "msPerCall": 0.2017166669247672,
+            "samplesPerSecond": 4957.4485601279675
         },
         {
             "benchmark": "shakespeare",
@@ -1479,8 +1479,8 @@
             "threads": 12,
             "batch": 64,
             "parameters": 112577,
-            "msPerCall": 5.574123333402288,
-            "samplesPerSecond": 11481.62610907574
+            "msPerCall": 4.826849999759967,
+            "samplesPerSecond": 13259.164880446384
         },
         {
             "benchmark": "shakespeare",
@@ -1490,8 +1490,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 112577,
-            "msPerCall": 0.27782000058020156,
-            "samplesPerSecond": 3599.4528756446325
+            "msPerCall": 0.2553433335075776,
+            "samplesPerSecond": 3916.295703762025
         },
         {
             "benchmark": "shakespeare",
@@ -1501,8 +1501,8 @@
             "threads": 1,
             "batch": 64,
             "parameters": 112577,
-            "msPerCall": 17.579923333444942,
-            "samplesPerSecond": 3640.516445156683
+            "msPerCall": 15.429776667345626,
+            "samplesPerSecond": 4147.824131210181
         },
         {
             "benchmark": "shakespeare",
@@ -1512,8 +1512,8 @@
             "threads": 20,
             "batch": 1,
             "parameters": 112577,
-            "msPerCall": 1.3933766662376001,
-            "samplesPerSecond": 717.6810292799025
+            "msPerCall": 1.0912433334548648,
+            "samplesPerSecond": 916.3858961080757
         },
         {
             "benchmark": "shakespeare",
@@ -1523,8 +1523,8 @@
             "threads": 20,
             "batch": 64,
             "parameters": 112577,
-            "msPerCall": 8.792906666834218,
-            "samplesPerSecond": 7278.59426068973
+            "msPerCall": 7.672159999492578,
+            "samplesPerSecond": 8341.848971376097
         },
         {
             "benchmark": "shakespeare",
@@ -1534,8 +1534,8 @@
             "threads": 1,
             "batch": 1,
             "parameters": 112577,
-            "msPerCall": 0.7500299999567991,
-            "samplesPerSecond": 1333.2800022100434
+            "msPerCall": 0.6302900001173839,
+            "samplesPerSecond": 1586.5712605527015
         },
         {
             "benchmark": "shakespeare",
@@ -1545,8 +1545,8 @@
             "threads": 1,
             "batch": 64,
             "parameters": 112577,
-            "msPerCall": 19.231643332750537,
-            "samplesPerSecond": 3327.8487382828675
+            "msPerCall": 17.295743333913077,
+            "samplesPerSecond": 3700.332432345382
         },
         {
             "benchmark": "shakespeare",

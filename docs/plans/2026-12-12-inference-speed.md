@@ -1,6 +1,6 @@
 # Plan: Inference speed (predict() on WebGPU and on the CPU)
 
-**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 1, the measurements; step 2 (b) (found done) and (d), the reads' nudges in browsers; step 3, GPU products of few rows; step 5 in part (LayerNormalization in one pass, a copy of the results fewer); step 6, CPU products of few rows split by columns; step 7, float32 sums on the CPU (decision 1); step 8, predictions in flight; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
+**Status:** mostly done (2026-12-13); what remains is listed under [Results](#results). Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: steps 1, 2 (measured; (b) found done, (d) the reads' nudges in browsers), 3, 5 in part, 6, 7 with decision 1, 8 and 9; step 4 measured, unchanged; step 10 found to be the WebKit port's.
 **Date:** 2026-12-12
 **Related:** `tests/bench/inference.mjs` (the comparison this plan is measured by), `tests/bench/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](done/2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../architecture/webgpu.md) and [cpu-backends.md](../architecture/cpu-backends.md).
 
@@ -182,3 +182,29 @@ Decided by the owner on 2026-12-13: 1 yes, as recommended; 2 no; 3 yes.
 ## Order and size
 
 Step 2 (d) first, done; then steps 9 and 10, the other browser-only costs. Then step 1: (a) and (b) are a session together, (c) a part of one, and (d), a browser inference benchmark beside `inference.mjs` (`browser.mjs` only trains, and only in Chromium), so that every later step is measured in browsers too. Then steps 2 and 3 (a session each; they give the largest gain at batch 1, where GradWeaver trails most), step 6 (a session), step 4 and step 5 (a session or two each, sized by what step 1 shows), step 7 after decision 1, step 8 last. The README's benchmark tables and the website's pages that quote speeds change with the steps that move them.
+
+## Results
+
+Measured on 2026-12-13 with `inference.mjs` (GradWeaver and ONNX Runtime, each in a process of its own, warmed until two passes agree), against the baselines at commit 25ea956 (`tests/bench/baselines/2026-12-13-inference-gpu.json`, `-cpu.json`; the CPU's recorded again with the machine otherwise idle, after a first recording that ran beside tests). Milliseconds per call on WebGPU in Node:
+
+| Benchmark | Batch | Before | After | ONNX Runtime (CUDA) |
+| --- | ---: | ---: | ---: | ---: |
+| `mnist` | 1 | 0.182 | 0.138 | 0.130 |
+| `mnist-cnn` | 1 | 0.408 | 0.253 | 0.127 |
+| `cifar10` | 1 | 0.404 | 0.191 | 0.065 |
+| `cifar100` | 1 | 0.337 | 0.209 | 0.072 |
+| `shakespeare` | 1 | 0.491 | 0.455 | 0.368 |
+| `mnist-cnn` | 128 | 0.487 | 0.461 | 0.273 |
+| `cifar10` | 128 | 0.435 | 0.417 | 0.201 |
+| `cifar10-cnn` | 128 | 0.797 | 0.794 | 0.435 |
+| `shakespeare` | 64 | 1.840 | 1.479 | 0.596 |
+
+And 8 predictions in flight (step 8) cost 0.29 to 0.47 of a call made alone. In browsers, a prediction on WebGPU went from 1.4 to 1.6 ms to 0.23 to 0.9 (step 2 (d)), and on WebGL 2 in Firefox from about 6 ms to 0.6 to 1.1 (step 9). On the CPU, one thread with the default float64 sums is unchanged, as it should be; on 8 threads a prediction of one sample uses them (step 6: `cifar10` 0.64 to 0.21 ms), and with `compile.accumulate: "float32"` the products run 2 to 3 times as fast (step 7).
+
+The goal is met for `mnist` and `shakespeare` at batch 1 (within 1.5× of ONNX Runtime) and not elsewhere. What remains, in the order of what it would gain:
+
+- **The fixed cost of a call in Node**, about 0.13 ms, most of it Dawn's own submit and map (step 2): ONNX Runtime's whole `cifar10` call takes 0.065.
+- **Convolutions at large batches** (step 4): `cifar10-cnn`'s second convolution runs at about a fifth of the GPU's peak; blocks of 8 rows gained about 10% and were not kept. Max pooling fused into the convolution before it, and `vec4` loads from workgroup memory, are untried.
+- **The query, key and value projections as one product** (step 5), 13 product dispatches at `shakespeare`'s sizes.
+- **On the CPU**: packing the weights in the order the blocks read them (step 7), float32 sums for the convolutions, and the fused GELU of `shakespeare`, whose `tanh` is the engine's `Math.tanh` called for each element so that `"wasm"` stays bit for bit with `"js"` (a tanh of the library's own in the reference would change what every backend calculates: a decision for the owner).
+- **Safari itself** needs a Mac to measure: Playwright's WebKit on Windows has no WebGPU, and its event loop takes 15 to 30 ms to reach a following task (step 10).
