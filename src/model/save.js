@@ -12,6 +12,7 @@ import { optimizerSettings } from "../optimizers/index.js";
 import { VERSION } from "../version.js";
 import { saveParts } from "./build/index.js";
 import { MODEL_FILE, writeModelFile } from "./file/index.js";
+import { OPSETS, writeOnnx } from "./onnx/export/index.js";
 import { writePyTorch } from "./pytorch/index.js";
 import { QUANTIZED_DTYPES, quantizedNames, quantizedWeights, quantizeGraph, quantizeValues } from "./quantize.js";
 
@@ -19,18 +20,23 @@ import { QUANTIZED_DTYPES, quantizedNames, quantizedWeights, quantizeGraph, quan
 // a mistaken option does not pass unseen.
 const FORMAT_OPTIONS = {
     "gradweaver": ["optimizer", "quantize"],
-    "pytorch": ["quantize", "weights"]
+    "pytorch": ["quantize", "weights"],
+    "onnx": ["opset"]
 };
 
 // The options of export(), checked: { format, optimizer, quantize, weights }.
 function checkExportOptions(options) {
-    const { format = "gradweaver", optimizer = false, quantize = null, weights = "safetensors" } = requireOptions(options, ["format", "optimizer", "quantize", "weights"], "The options of export()");
+    const { format = "gradweaver", optimizer = false, quantize = null, weights = "safetensors", opset = OPSETS.default } = requireOptions(options, ["format", "optimizer", "quantize", "weights", "opset"], "The options of export()");
+    if (!Number.isInteger(opset) || opset < OPSETS.least || opset > OPSETS.most) {
+        throw new TypeError(`export(): "opset" must be an ONNX opset from ${OPSETS.least} to ${OPSETS.most}.`);
+    }
     if (weights !== "safetensors" && weights !== "pt") {
         throw new TypeError("export(): \"weights\" must be \"safetensors\" or \"pt\".");
     }
     const uses = FORMAT_OPTIONS[format];
     if (uses === undefined) {
-        throw new TypeError(`export(): "format" must be ${Object.keys(FORMAT_OPTIONS).map((name) => `"${name}"`).join(" or ")}.`);
+        const names = Object.keys(FORMAT_OPTIONS).map((name) => `"${name}"`);
+        throw new TypeError(`export(): "format" must be ${names.slice(0, -1).join(", ")} or ${names.at(-1)}.`);
     }
     if (format === "pytorch" && optimizer === true) {
         throw new TypeError("export(): a checkpoint (optimizer: true) is a GradWeaver file; PyTorch gets the model and its weights.");
@@ -48,7 +54,7 @@ function checkExportOptions(options) {
     if (quantize !== null && optimizer) {
         throw new TypeError("export(): a checkpoint (optimizer: true) cannot be quantized: training resumes from the exact weights.");
     }
-    return { format, optimizer, quantize, weights };
+    return { format, optimizer, quantize, weights, opset };
 }
 
 /**
@@ -140,9 +146,13 @@ function writeModel(built, store, { step, epoch, rateScale }, checkpoint, quanti
  * asked for.
  */
 export async function* exportFiles(built, store, counters, options) {
-    const { format, optimizer, quantize, weights } = checkExportOptions(options);
+    const { format, optimizer, quantize, weights, opset } = checkExportOptions(options);
     if (format === "pytorch") {
         yield* writePyTorch(savedModel(built, store, false, quantize), weights);
+        return;
+    }
+    if (format === "onnx") {
+        yield* writeOnnx(savedModel(built, store, false, null), { opset });
         return;
     }
     for await (const chunk of writeModel(built, store, counters, optimizer, quantize)) {

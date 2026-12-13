@@ -1,0 +1,98 @@
+// The nodes of the ONNX graph of a saved graph's inference pass: one op of ours after another, in
+// the graph's order, through the table of ops.js, a composite op without an entry as its
+// decomposition (built for the node's own shapes, as the interpreter builds it), a variable as an
+// initializer (cast to the dtype it is read in, a narrow weight's master), a constant as one too;
+// operands cast where ONNX needs one dtype. What has no ONNX counterpart is refused by name.
+
+import { castValues, getDType, sameDType } from "../../../core/dtype/index.js";
+import { buildDecomposition } from "../../../core/graph/decomposition.js";
+import { getOp } from "../../../ops/registry.js";
+import { onnxDType } from "./graph.js";
+import { NOT_EXPORTED, OPS } from "./ops.js";
+
+/** The error of what cannot be exported to ONNX, with the layer it is in. */
+export function cannotExport(what, node = null) {
+    return new TypeError(`Exporting to ONNX: ${what}${node?.scope ? ` (layer "${node.scope}")` : ""}.`);
+}
+
+/**
+ * Writes the ONNX nodes of `nodes` (graph nodes in order) into `onnx` (graph.js). `values`: a
+ * SymbolicTensor -> its ONNX value name, or { scalar, dtype } of a scalar constant, the graph's
+ * inputs in it already. `variables(node)` gives a read variable's value name (an initializer).
+ */
+export function emitNodes(nodes, values, onnx, { variables, opset }) {
+    for (const node of nodes) {
+        const [output] = node.outputs;
+        if (node.op === "input") {
+            continue;
+        }
+        if (node.op === "read") {
+            values.set(output, variables(node));
+            continue;
+        }
+        if (onnxDType(output.dtype) === undefined) {
+            throw cannotExport(`ONNX has no dtype ${output.dtype}, which op "${node.op}" gives`, node);
+        }
+        if (node.op === "constant") {
+            const { value, shape, dtype } = node.attrs;
+            values.set(output, shape.length === 0 ? { "scalar": value[0], dtype } : onnx.constant(castValues(value, dtype), shape, dtype, "constant"));
+            continue;
+        }
+        const ctx = contextOf(node, values, onnx, opset);
+        if (OPS[node.op]) {
+            values.set(output, OPS[node.op](node, ctx));
+        } else if (NOT_EXPORTED.has(node.op)) {
+            throw cannotExport(`op "${node.op}" belongs to training, not to the inference pass that is exported`, node);
+        } else if (getOp(node.op, node.version).decompose) {
+            values.set(output, decomposed(node, values, onnx, { variables, opset }));
+        } else {
+            throw cannotExport(`op "${node.op}" has no ONNX counterpart yet, and no decomposition`, node);
+        }
+    }
+}
+
+// What an op's entry in OPS writes with: its operands, cast where it needs, its nodes, constants.
+function contextOf(node, values, onnx, opset) {
+    const scope = node.scope;
+    const ctx = {
+        opset,
+        "node": (op, inputs, attributes = {}, options = {}) => onnx.node(op, inputs, attributes, { scope, ...options }),
+        "int64": (list, scalar = false) => onnx.int64(list, scalar),
+        "dtypeOf": (tensor) => (typeof values.get(tensor) === "string" ? tensor.dtype : values.get(tensor).dtype),
+        "ref": (tensor) => ctx.as(tensor, tensor.dtype),
+        "scalar": (number, dtype) => onnx.constant(castValues(new Float64Array([number]), dtype), [], dtype, "scalar"),
+        // A value in a dtype: as it is, cast, or a scalar constant made in the dtype.
+        "as": (tensor, dtype) => {
+            const value = values.get(tensor);
+            if (value === undefined) {
+                throw cannotExport(`an operand of op "${node.op}" was not written before it`, node);
+            }
+            if (typeof value !== "string") {
+                const converted = castValues(new (getDType(value.dtype).array)([value.scalar]), dtype);
+                return onnx.constant(converted, [], dtype, "scalar");
+            }
+            if (sameDType(tensor.dtype, dtype)) {
+                return value;
+            }
+            if (onnxDType(dtype) === undefined) {
+                throw cannotExport(`ONNX has no dtype ${dtype}, which op "${node.op}" calculates in`, node);
+            }
+            return onnx.node("Cast", [value], { "to": { "type": "int", "value": onnxDType(dtype) } }, { scope });
+        }
+    };
+    return ctx;
+}
+
+// A composite op as the ONNX nodes of its decomposition. Returns the value of its result.
+function decomposed(node, values, onnx, options) {
+    let built;
+    try {
+        built = buildDecomposition(getOp(node.op, node.version), node.inputs, node.attrs, node.outputs[0], node.scope);
+    } catch (error) {
+        throw cannotExport(`the decomposition of op "${node.op}" does not give its shape and dtype (${error.message})`, node);
+    }
+    const { "graph": scratch, placeholders, result } = built;
+    const inner = new Map(placeholders.map((placeholder, index) => [placeholder, values.get(node.inputs[index])]));
+    emitNodes(scratch.nodes, inner, onnx, options);
+    return inner.get(result);
+}

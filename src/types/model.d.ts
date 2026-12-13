@@ -400,9 +400,12 @@ export namespace model {
          * channels last; trained weights are parameters, so it can be trained on in PyTorch.
          * Every dtype that PyTorch has can be exported (int4 codes of a quantized model are
          * kept in int8); a model that calculates in a dtype PyTorch lacks, or that uses an op
-         * of training steps only, is refused. Takes `quantize`, not `optimizer`.
+         * of training steps only, is refused. Takes `quantize`, not `optimizer`. "onnx": one
+         * file, "model.onnx", of what `predict()` computes, which ONNX Runtime runs: its inputs
+         * channels last, as `predict()` takes them, the batch the symbolic dimension "batch". A
+         * layer of an op ONNX has no counterpart for yet is refused by name. Takes `opset`.
          */
-        format?: "gradweaver" | "pytorch";
+        format?: "gradweaver" | "pytorch" | "onnx";
         /**
          * Make a checkpoint, from which training resumes exactly: also save the optimizer's
          * state and settings, the float32 masters of narrow weights, and the training
@@ -427,6 +430,8 @@ export namespace model {
          * `torch.load(path, weights_only=True)`: PyTorch alone is needed.
          */
         weights?: "safetensors" | "pt";
+        /** Of "onnx": the ONNX opset the file is written in, from 17 to 23. Default: 18. */
+        opset?: number;
     }
 
     export interface PlanNode {

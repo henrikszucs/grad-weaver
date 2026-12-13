@@ -213,6 +213,8 @@ src/
                            dtypes.js
         safetensors/       safetensors files: index.js, reader.js (the header
                            checked before anything is read), writer.js (for the PyTorch export), dtypes.js
+        onnx/              ONNX: schema.js (its messages' field numbers); export/ (index.js: writeOnnx, emit.js:
+                           the walk, ops.js, spatial.js: convolutions and pools, graph.js: nodes, initializers)
         torch-file/        PyTorch's files (torch.save's): index.js (openTorchFile), records.js (the tensors and the
                            state dict among the pickle's records), modules.js (whole modules, TorchScript, what
                            is skipped), allowlist.js, storages.js, legacy.js (the format before 1.6), dtypes.js,
@@ -278,7 +280,7 @@ src/
     formats/               the codecs of other tools' files (formats.md): load.js (formats(): the seam), index.js,
                            limits.js; zip/ (records.js, reader.js: by the directory, stream.js: front to back,
                            inflate.js, crc32.js, writer.js), pickle/ (reader.js: the machine, text.js: protocol
-                           0's text forms, values.js, writer.js: protocol 2)
+                           0's text forms, values.js, writer.js: protocol 2), protobuf/ (writer.js, reader.js)
     activations/           index.js (gw.activations), shared.js (inDType, onFloats, leakyRelu: what the
                            layers, losses and optimizers use too)
     regularizers/          index.js (gw.regularizers: the base class, L1, L2, L1L2)

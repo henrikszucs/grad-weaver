@@ -1,17 +1,40 @@
 <h1 class="h4">Export to ONNX</h1>
 <p class="lead">
-ONNX is a common file format for models, which many runtimes and tools read.
+ONNX is a common file format for models, which many runtimes and tools read: ONNX Runtime in
+Python, Node.js, the browser and on phones among them.
 </p>
-<div class="backends"><span class="planned">Not implemented yet</span></div>
+<h2 class="h6" id="exporting">Exporting</h2>
 <p>
-GradWeaver cannot write ONNX yet. Until it can,
-<a class="link" href="#/docs/export/pytorch">export to PyTorch</a>: PyTorch can make an ONNX
-file from the exported module, with
-<code>torch.onnx.export()</code> and the <code>onnx</code> and <code>onnxscript</code>
-packages. GradWeaver does not test this route.
+<code>model.export(callback, { "format": "onnx" })</code> writes one file,
+<code>model.onnx</code>: what <code>predict()</code> computes, with the model's weights in it.
+ONNX Runtime computes the same, within float32 precision.
 </p>
-<pre><code class="language-python">import torch
-from model import load
+<pre><code class="language-js">import { createWriteStream } from "node:fs";
 
-model = load("model.safetensors")
-torch.onnx.export(model, (torch.zeros(1, 784),), "model.onnx")</code></pre>
+const file = createWriteStream("model.onnx");
+await model.export((chunk) =&gt; file.write(chunk), { "format": "onnx" });
+file.end();</code></pre>
+<pre><code class="language-python">import numpy as np, onnxruntime
+
+session = onnxruntime.InferenceSession("model.onnx")
+scores = session.run(None, {"image": np.zeros((1, 28, 28, 1), np.float32)})[0]</code></pre>
+<p>
+The inputs keep the names of their layers and take what <code>predict()</code> takes: images
+channels last (<code>[batch, height, width, channels]</code>); the batch is the dimension
+<code>batch</code>, of any size. A convolution is written between two transposes, to ONNX's
+channels first and back, which ONNX Runtime removes where they cancel. The outputs are named
+<code>output_0</code>, <code>output_1</code>, ...
+</p>
+<h2 class="h6" id="opset">Opset</h2>
+<p>
+The file is of ONNX opset 18 by default, which ONNX Runtime has run since version 1.14;
+<code>"opset"</code> chooses another, from 17 to 23.
+</p>
+<h2 class="h6" id="what">What it writes</h2>
+<p>
+Dense layers, every built-in activation, the convolutions (strided, dilated, grouped,
+depthwise, separable, of 1 to 3 dimensions), the pools, batch and layer normalization, dropout,
+and what is made of elementwise and shape ops. A layer whose ops ONNX has no counterpart for yet
+(a transposed convolution, attention, recurrent layers) is refused with its name; they come
+with the rest of the export, as do quantized weights and files over 2 GB.
+</p>
