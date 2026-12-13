@@ -170,6 +170,43 @@ if (typeof createImageBitmap === "function") {
         });
     });
 
+    // Chromium on SwiftShader fails to copy a VideoFrame with an OperationError, where Firefox
+    // refuses one with a TypeError: either way the picture goes through an ImageBitmap. Here the
+    // queue fails every copy of anything but an ImageBitmap so.
+    add("a picture the queue fails to copy (an OperationError, as Chromium's on SwiftShader) goes through an ImageBitmap", async () => {
+        const real = await (await (await findGPU()).requestAdapter()).requestDevice();
+        const forward = (target, key) => {
+            const value = Reflect.get(target, key, target);
+            return typeof value === "function" ? value.bind(target) : value;
+        };
+        let failed = 0;
+        const queue = new Proxy(real.queue, {
+            get(target, key) {
+                return key !== "copyExternalImageToTexture" ? forward(target, key) : (source, ...rest) => {
+                    if (source.source?.constructor?.name !== "ImageBitmap") {
+                        failed += 1;
+                        throw Object.assign(new Error("Failed to copy content from video element."), { "name": "OperationError" });
+                    }
+                    return target.copyExternalImageToTexture(source, ...rest);
+                };
+            }
+        });
+        const device = new Proxy(real, { "get": (target, key) => (key === "queue" ? queue : forward(target, key)) });
+        const resource = await gw.backend.addResource({ "backend": "webgpu", device });
+        try {
+            const image = new ImageData(Uint8ClampedArray.from(pictureBytes().map((value, k) => (k % 4 === 3 ? 255 : value))), WIDTH, HEIGHT);
+            const canvas = typeof document === "object" ? document.createElement("canvas") : new OffscreenCanvas(WIDTH, HEIGHT);
+            [canvas.width, canvas.height] = [WIDTH, HEIGHT];
+            canvas.getContext("2d").putImageData(image, 0, 0);
+            const { onGpu, onHost } = await bothWays(canvas, canvas, resource, { "channels": 3 });
+            same(onGpu.values, onHost.values, "the canvas, through an ImageBitmap");
+            check(failed === 1, `the queue failed the copy once, not ${failed} times`);
+        } finally {
+            await gw.backend.removeResource(resource);
+            real.destroy();
+        }
+    });
+
     add("a tensor on the GPU draws into a canvas's current texture as the host draws into an ImageData", async () => {
         await onApplicationDevice(async (device, resource) => {
             const canvas = typeof document === "object" ? document.createElement("canvas") : new OffscreenCanvas(WIDTH, HEIGHT);

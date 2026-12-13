@@ -152,9 +152,10 @@ export class Pixels {
         try {
             copy(image.source);
         } catch (error) {
-            // A source that the queue does not take (a VideoFrame, in Firefox) goes through an
-            // ImageBitmap.
-            if (!(error instanceof TypeError) || typeof createImageBitmap !== "function") {
+            // A source that the queue does not take (a VideoFrame: Firefox refuses it with a
+            // TypeError, Chromium on SwiftShader fails to copy it with an OperationError) goes
+            // through an ImageBitmap.
+            if (!(error instanceof TypeError || error?.name === "OperationError") || typeof createImageBitmap !== "function") {
                 throw error;
             }
             const bitmap = await createImageBitmap(image.source);
