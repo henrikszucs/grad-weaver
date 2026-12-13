@@ -183,7 +183,10 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, g
         .map((state) => ({ "prefix": state.prefix, "type": typeNameOf(state.original), "inner": innerOf(state.original) }));
     const described = order.map((layer, index) => {
         const { original } = layerState(layer);
-        return { "name": layer.name, "type": typeNameOf(original), "shapes": trainingPass.result.shapes[index], "prefix": original.name, "inner": innerOf(original) };
+        return { "name": layer.name, "type": typeNameOf(original), "shapes": trainingPass.result.shapes[index], "prefix": original.name, "inner": innerOf(original), layer };
     });
-    return { ...finishModel(graph, ops, parts, optimizer, { parallel }), "layers": described };
+    // What predict() reads, as layers or layer outputs (an output's prediction where it has one):
+    // the outputs of an export that writes layers (Keras's).
+    const outputLayers = outputs.map((output, index) => predictions?.[index] ?? output);
+    return { ...finishModel(graph, ops, parts, optimizer, { parallel }), "layers": described, outputLayers };
 }

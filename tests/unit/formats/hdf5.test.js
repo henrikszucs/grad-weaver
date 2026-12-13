@@ -69,3 +69,40 @@ test("a file that is not HDF5, or is cut short, is refused", async () => {
         await read(root, "chunked");
     }, /truncated|damaged/);
 });
+
+test("the writer: what it writes reads back, deep groups and empty ones, attributes, every dtype it takes", async () => {
+    const { writeHdf5 } = await import("../../../src/formats/hdf5/writer.js");
+    const children = Object.fromEntries(Array.from({ "length": 300 }, (_, index) => [`m${index}`, { "dtype": "uint16", "shape": [1], "values": Uint16Array.of(index) }]));
+    const bytes = writeHdf5({
+        "attributes": { "title": "written", "numbers": [1.5, -2] },
+        "children": {
+            "many": { children },
+            "empty": { "children": {} },
+            "values": {
+                "attributes": { "name": "α" },
+                "children": {
+                    "f16": { "dtype": "float16", "shape": [2], "values": Uint16Array.of(0x3c00, 0xc000) },
+                    "f32": { "dtype": "float32", "shape": [2, 2], "values": Float32Array.of(1, -2, 3.5, 0) },
+                    "f64": { "dtype": "float64", "shape": [], "values": Float64Array.of(Math.PI) },
+                    "i8": { "dtype": "int8", "shape": [2], "values": Int8Array.of(-128, 127) },
+                    "i64": { "dtype": "int64", "shape": [1], "values": BigInt64Array.of(-(2n ** 40n)) },
+                    "none": { "dtype": "float32", "shape": [0, 3], "values": new Float32Array(0) }
+                }
+            }
+        }
+    });
+    const root = await openHdf5(bytes);
+    const attributes = await root.attributes();
+    assert.deepEqual(attributes.title.values, ["written"]);
+    assert.deepEqual([...attributes.numbers.values], [1.5, -2]);
+    assert.equal((await (await root.get("many")).members()).size, 300);
+    assert.deepEqual([...(await read(root, "many/m257")).values], [257]);
+    assert.equal((await (await root.get("empty")).members()).size, 0);
+    assert.deepEqual((await (await root.get("values")).attributes()).name.values, ["α"]);
+    assert.deepEqual([...(await read(root, "values/f16")).values], [1, -2]);
+    assert.deepEqual(await read(root, "values/f32"), { "shape": [2, 2], "dtype": "float32", "values": Float32Array.of(1, -2, 3.5, 0) });
+    assert.deepEqual([...(await read(root, "values/f64")).values], [Math.PI]);
+    assert.deepEqual([...(await read(root, "values/i8")).values], [-128, 127]);
+    assert.deepEqual([...(await read(root, "values/i64")).values], [-(2n ** 40n)]);
+    assert.deepEqual((await read(root, "values/none")).shape, [0, 3]);
+});

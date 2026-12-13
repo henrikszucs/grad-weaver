@@ -147,3 +147,28 @@ test("compile settings: Keras's losses, metrics and optimizer as ours, a cross-e
     scoresFor(buildStructure({ ...config, "config": { ...config.config, "layers": [config.config.layers[0], { ...config.config.layers[1], "config": { ...config.config.layers[1].config, "activation": "linear" } }] } }, []), ["softmax"], notEnding);
     assert.match(notEnding[0], /takes probabilities, which the output does not give as a softmax at its end/);
 });
+
+test("export({ format: \"keras\" }) writes a .keras that imports back as the same model, and refuses a model without layers", async () => {
+    const input = new L.Input({ "shape": [5], "name": "x" });
+    const shared = new L.Dense({ "units": 4, "activation": "relu", "name": "shared" });
+    const first = shared.connect(input);
+    const second = shared.share().connect(new L.Dense({ "units": 5, "name": "before" }).connect(input));
+    const joined = new L.Concatenate({ "name": "join" }).connect(first, second);
+    const model = await gw.model.create({ "inputs": [input], "outputs": [new L.Dense({ "units": 2, "activation": "softmax", "name": "probs" }).connect(new L.LayerNormalization({ "name": "norm" }).connect(joined))], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD() });
+    const chunks = [];
+    await model.export((chunk, file) => {
+        assert.equal(file, "model.keras");
+        chunks.push(chunk);
+    }, { "format": "keras" });
+    const bytes = Uint8Array.from(chunks.flatMap((chunk) => [...chunk]));
+    const back = await gw.model.import(bytes);
+    const x = new gw.data.Tensor(Float32Array.from({ "length": 15 }, (_, index) => Math.cos(index)), [3, 5]);
+    const [expected, actual] = [await model.predict(x), await back.predict(x)];
+    assert.deepEqual([...await actual.data()], [...await expected.data()]);
+    [x, expected, actual].forEach((tensor) => tensor.dispose());
+    const gwChunks = [];
+    await model.export((chunk) => gwChunks.push(chunk));
+    const loaded = await gw.model.import(Uint8Array.from(gwChunks.flatMap((chunk) => [...chunk])));
+    await assert.rejects(loaded.export(() => {}, { "format": "keras" }), /Exporting to Keras: the model has no layers/);
+    await Promise.all([model.dispose(), back.dispose(), loaded.dispose()]);
+});

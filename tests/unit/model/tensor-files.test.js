@@ -145,7 +145,7 @@ test("export() refuses an option its format does not use", async () => {
     const ignore = () => {};
     await assert.rejects(model.export(ignore, { "format": "pytorch", "optimizer": false }), /export\(\): "optimizer" is not an option of format "pytorch", which takes "quantize" and "weights"/);
     await assert.rejects(model.export(ignore, { "format": "pytorch", "optimizer": true }), /a checkpoint \(optimizer: true\) is a GradWeaver file/);
-    await assert.rejects(model.export(ignore, { "format": "tfjs" }), /export\(\): "format" must be "gradweaver", "pytorch" or "onnx"/);
+    await assert.rejects(model.export(ignore, { "format": "tfjs" }), /export\(\): "format" must be "gradweaver", "pytorch", "onnx" or "keras"/);
     await model.export(ignore, { "format": "pytorch", "quantize": "int8" });
     await model.export(ignore, { "optimizer": true });
     await model.dispose();

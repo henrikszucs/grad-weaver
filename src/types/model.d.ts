@@ -447,9 +447,14 @@ export namespace model {
          * channels last, as `predict()` takes them, the batch the symbolic dimension "batch". A
          * weight or value of a dtype ONNX lacks is refused by name. Past protobuf's 2 GB, the
          * tensors' data goes to a second file, "model.onnx.data" (ONNX's external data), which
-         * the callback gets after "model.onnx". Takes `opset` and `quantize`.
+         * the callback gets after "model.onnx". Takes `opset` and `quantize`. "keras": one file,
+         * "model.keras", which Keras 3's `keras.saving.load_model()` reads: the model's layers as
+         * Keras's configuration (each under its Keras class, with its options), their weights in
+         * Keras's layout; no compile settings. It needs the model's layers, so a model imported
+         * from a GradWeaver or an ONNX file is refused; a layer or an activation Keras has no
+         * counterpart for, by name. Takes no option.
          */
-        format?: "gradweaver" | "pytorch" | "onnx";
+        format?: "gradweaver" | "pytorch" | "onnx" | "keras";
         /**
          * Make a checkpoint, from which training resumes exactly: also save the optimizer's
          * state and settings, the float32 masters of narrow weights, and the training

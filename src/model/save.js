@@ -1,7 +1,7 @@
 // Saving a model (Model.export()): the options of export(), what a saved model holds (the part
 // of the graph that a file keeps, and the entries of its variables), and its files: the native
-// file, whose header is made here and which file/ writes, or what pytorch/ writes of the same, a
-// PyTorch module. Every weight is saved in its own dtype; a checkpoint adds the masters, the
+// file, whose header is made here and which file/ writes, or what pytorch/, onnx/export/ and
+// keras/export/ write of the same (a PyTorch module, an ONNX graph, a Keras configuration). Every weight is saved in its own dtype; a checkpoint adds the masters, the
 // optimizer's state and the training counters; quantizing (quantize.js) saves matrices and
 // kernels as integer codes with scales, as a model file saves scaled weights, which a checkpoint
 // saves by their masters.
@@ -14,6 +14,7 @@ import { saveParts } from "./build/index.js";
 import { MODEL_FILE, writeModelFile } from "./file/index.js";
 import { setExportNotes } from "./notes.js";
 import { OPSETS, writeOnnx } from "./onnx/export/index.js";
+import { writeKeras } from "./keras/export/index.js";
 import { writePyTorch } from "./pytorch/index.js";
 import { QUANTIZED_DTYPES, quantizedNames, quantizedWeights, quantizeGraph, quantizeValues } from "./quantize.js";
 
@@ -22,7 +23,8 @@ import { QUANTIZED_DTYPES, quantizedNames, quantizedWeights, quantizeGraph, quan
 const FORMAT_OPTIONS = {
     "gradweaver": ["optimizer", "quantize"],
     "pytorch": ["quantize", "weights"],
-    "onnx": ["opset", "quantize"]
+    "onnx": ["opset", "quantize"],
+    "keras": []
 };
 
 // The options of export(), checked: { format, optimizer, quantize, weights }.
@@ -150,6 +152,10 @@ export async function* exportFiles(built, store, counters, options) {
     const { format, optimizer, quantize, weights, opset } = checkExportOptions(options);
     if (format === "pytorch") {
         yield* writePyTorch(savedModel(built, store, false, quantize), weights);
+        return;
+    }
+    if (format === "keras") {
+        yield* writeKeras(built, savedModel(built, store, false, null).entries);
         return;
     }
     if (format === "onnx") {

@@ -20,6 +20,16 @@ export function define(name, activation) {
 }
 
 // Turns what a layer was given (a name, a function, or nothing) into a function.
+/** The name an activation was defined by, or null for a function of one's own. */
+export function nameOf(activation) {
+    for (const [name, defined] of registry) {
+        if (defined === activation) {
+            return name;
+        }
+    }
+    return null;
+}
+
 export function resolve(activation) {
     if (activation === undefined || activation === null) {
         return registry.get("linear");

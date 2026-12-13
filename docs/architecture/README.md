@@ -222,8 +222,9 @@ src/
                            Resize by tables)
         keras/             Keras 3's .keras files: index.js (openKeras, readKeras), config.js (the dialects,
                            options), structure.js (the layers made and connected), weights.js (the vars of
-                           model.weights.h5), import-weights.js (importWeights, readTensors); layers/: the
-                           mapping, a file per family
+                           model.weights.h5), import-weights.js (importWeights, readTensors), compile.js,
+                           state.js (weights' plans, Adam's state); layers/: the mapping, a file per family;
+                           export/ (index.js: writeKeras, config.js: the configuration, kerasOrder)
         torch-file/        PyTorch's files (torch.save's): index.js (openTorchFile), records.js (the tensors and the
                            state dict among the pickle's records), modules.js (whole modules, TorchScript, what
                            is skipped), allowlist.js, storages.js, legacy.js (the format before 1.6), dtypes.js,
@@ -291,7 +292,7 @@ src/
                            inflate.js, crc32.js, writer.js), pickle/ (reader.js: the machine, text.js: protocol
                            0's text forms, values.js, writer.js: protocol 2), protobuf/ (writer.js, reader.js), hdf5/
                            (index.js: openHdf5, file.js: the superblock, headers.js: object headers,
-                           messages.js, groups.js, values.js: datatypes and chunks, bytes.js)
+                           messages.js, groups.js, values.js: datatypes and chunks, bytes.js, writer.js)
     activations/           index.js (gw.activations), shared.js (inDType, onFloats, leakyRelu: what the
                            layers, losses and optimizers use too)
     regularizers/          index.js (gw.regularizers: the base class, L1, L2, L1L2)
