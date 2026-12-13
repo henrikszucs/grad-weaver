@@ -98,7 +98,7 @@ test("importWeights() of a safetensors file: names, strict, and what it refuses"
     await assert.rejects(twins.importWeights(await fileOf({ "a_b.kernel": [[3, 2], new Array(6).fill(1)] }), { "strict": false }), /weights "a-b\/kernel" and "a_b\/kernel" of this model are both at "a_b\.kernel" of the file\. Say where their layers are with \{ names \}/);
     await assert.rejects(renamed.importWeights(bytes, { "names": { "decoder": "x" } }), /"names" names "decoder", which this model has no layer of that holds weights/);
     await assert.rejects(renamed.importWeights(bytes, { "names": ["hidden"] }), /"names" must be an object/);
-    await assert.rejects(renamed.importWeights(bytes, { "layout": "keras" }), /"layout" must be "gradweaver" or "pytorch"/);
+    await assert.rejects(renamed.importWeights(bytes, { "layout": "keras" }), /"layout" must be "gradweaver", "pytorch" or "source"/);
     await assert.rejects(source.importWeights(await exportBytes(source), { "layout": "gradweaver" }), /"layout", "names", "key" and "files" are for safetensors and PyTorch files, and this is a GradWeaver model file/);
     await assert.rejects(source.importWeights(new TextEncoder().encode("not a file of weights")), /importWeights\(\) reads a GradWeaver model file, a safetensors file, a PyTorch file, the index of a sharded checkpoint or an ONNX file, and this is none of them: its first bytes are 6e 6f 74 20/);
     // A file is named by its format once its first bytes tell it.

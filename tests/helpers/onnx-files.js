@@ -1,11 +1,12 @@
-// ONNX files made by hand for the import's tests (onnx-import.test.js), as other tools write them:
+// ONNX files made by hand for the import's tests (tests/unit/model/onnx-import.test.js, the GPU
+// cases through onnx-models.js), as other tools write them:
 // nodes of any op, initializers of any layout, inputs with named dimensions, any opset, and
 // external data. Made with the export's graph (src/model/onnx/export/graph.js) and the protobuf
 // writer of src/formats/.
 
-import { formats } from "../../../src/formats/load.js";
-import { attribute, OnnxGraph, onnxDType } from "../../../src/model/onnx/export/graph.js";
-import { DIMENSION, GRAPH, INT64, irVersionOf, MODEL, OPSET, SHAPE, TENSOR_TYPE, TYPE, VALUE_INFO } from "../../../src/model/onnx/schema.js";
+import { formats } from "../../src/formats/load.js";
+import { attribute, OnnxGraph, onnxDType } from "../../src/model/onnx/export/graph.js";
+import { DIMENSION, GRAPH, INT64, irVersionOf, MODEL, OPSET, SHAPE, TENSOR_TYPE, TYPE, VALUE_INFO } from "../../src/model/onnx/schema.js";
 
 export { attribute };
 

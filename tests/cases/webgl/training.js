@@ -15,6 +15,7 @@ import { accumulatedTrainingAgrees } from "../../helpers/accumulated-models.js";
 import { generationAgrees } from "../../helpers/generation-models.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { classSamples, classTarget, CLASSIFICATION_LOSSES } from "../../helpers/models.js";
+import { onnxTrainingAgrees } from "../../helpers/onnx-models.js";
 import { regularizedTrainingAgrees } from "../../helpers/regularized-models.js";
 import { bestWeightsRestored } from "../../helpers/watched-models.js";
 import { weightsSetBack } from "../../helpers/weight-models.js";
@@ -483,5 +484,16 @@ add("a model generates on the GPU: its decoding pass gives predict()'s scores, a
         await generationAgrees(cpu, gpu);
     } finally {
         await Promise.all([cpu, gpu].map((id) => gw.backend.removeResource(id)));
+    }
+});
+
+add("an imported ONNX model (a residual block as PyTorch exports one) predicts and trains on the GPU as on the CPU", async ({ backend }) => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ backend });
+    try {
+        await onnxTrainingAgrees(cpu, gpu);
+    } finally {
+        await gw.backend.removeResource(gpu);
+        await gw.backend.removeResource(cpu);
     }
 });

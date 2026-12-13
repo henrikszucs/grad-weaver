@@ -276,8 +276,13 @@ export namespace model {
          * `data.readTensors` and set the weights with `setWeights`. Equal weights do not
          * mean equal settings: PyTorch's normalizations use an epsilon of 1e-5 where ours default
          * to 0.001, and its padding is a number where ours is "valid" or "same".
+         * "source": for a model imported from an ONNX file, each weight at the name of the
+         * initializer it came from, laid out again as the import laid it out: later weights of
+         * the same tool's export, or a `.pt` state dict of the module it was exported from (but
+         * where the exporter folded BatchNorm into a convolution: those weights hold the folded
+         * values, which a state dict does not).
          */
-        layout?: "gradweaver" | "pytorch";
+        layout?: "gradweaver" | "pytorch" | "source";
         /**
          * Of a safetensors or PyTorch file, layer name -> the prefix of the keys of its weights, such as
          * `{ conv_1: "features.0" }`; "" for a module saved on its own, whose keys have none.

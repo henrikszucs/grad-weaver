@@ -1,6 +1,7 @@
 // Model.importWeights() of a safetensors file: the options (importWeightsOptions()), and the copy of the
-// file's tensors into a model's weights, in GradWeaver's layout (gradweaver.js) or converted from
-// PyTorch's (pytorch.js), each by a conversion (convert.js). Everything is checked before the
+// file's tensors into a model's weights, in GradWeaver's layout (gradweaver.js), converted from
+// PyTorch's (pytorch.js), or by the sources of an imported model (source.js), each by a
+// conversion (convert.js). Everything is checked before the
 // tensors are read: what is missing or left over (with `strict`), and every shape. Each weight is
 // placed as soon as the tensors it is made of are read (groups.js).
 
@@ -10,8 +11,9 @@ import { keptValues, weightVariables } from "../weights.js";
 import { gradweaverPlan } from "./gradweaver.js";
 import { grouped } from "./groups.js";
 import { pytorchPlan } from "./pytorch.js";
+import { sourcePlan } from "./source.js";
 
-const LAYOUTS = ["gradweaver", "pytorch"];
+const LAYOUTS = ["gradweaver", "pytorch", "source"];
 
 /**
  * The options of importWeights(), checked: { strict, layout, names, format, key }; `layout` and
@@ -31,7 +33,7 @@ export function importWeightsOptions(options) {
         throw new TypeError("importWeights(): \"strict\" must be true or false.");
     }
     if (layout !== undefined && !LAYOUTS.includes(layout)) {
-        throw new TypeError(`importWeights(): "layout" must be ${LAYOUTS.map((name) => `"${name}"`).join(" or ")}.`);
+        throw new TypeError("importWeights(): \"layout\" must be \"gradweaver\", \"pytorch\" or \"source\".");
     }
     if (names !== undefined && (names === null || typeof names !== "object" || Array.isArray(names) || !Object.values(names).every((prefix) => typeof prefix === "string"))) {
         throw new TypeError("importWeights(): \"names\" must be an object that gives a layer's name the prefix of its keys in the file (\"\" for none).");
@@ -50,7 +52,8 @@ function layerNames(built, weights) {
 function fitOf(built, weights, file, layout, names) {
     const entries = new Map(file.entries.map((entry) => [entry.key, entry]));
     const has = (key) => entries.has(key);
-    const { conversions, reasons, consumed } = layout === "pytorch" ? pytorchPlan(built.layers, weights, has, names) : gradweaverPlan(weights, has, names, file.metadata);
+    const { conversions, reasons, consumed } = layout === "pytorch" ? pytorchPlan(built.layers, weights, has, names)
+        : layout === "source" ? sourcePlan(weights, has, built.parts.sources, entries) : gradweaverPlan(weights, has, names, file.metadata);
     // A conversion whose keys the file lacks leaves its weight missing.
     for (const [name, conversion] of conversions) {
         const absent = conversion.keys.filter((key) => !has(key));
@@ -88,6 +91,9 @@ export async function importSafetensorsWeights(built, store, file, { strict, lay
         const unknown = Object.keys(names).filter((name) => !known.has(name));
         if (unknown.length > 0) {
             throw new Error(`importWeights(): "names" names ${unknown.map((name) => `"${name}"`).join(", ")}, which this model has no layer of that holds weights.`);
+        }
+        if (layout === "source" && !built.parts.sources) {
+            throw new Error("importWeights(): the layout \"source\" follows the weights of a model imported from another tool's file (ONNX) back to their names there, and this model was not.");
         }
         if (layout === "pytorch" && built.layers === undefined) {
             throw new Error("importWeights(): PyTorch's layout is converted by layer type, which a loaded model does not know. Read the file with gw.data.readTensors() and set the weights with setWeights().");

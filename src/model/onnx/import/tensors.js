@@ -63,6 +63,9 @@ export const countOf = (dims) => dims.reduce((product, size) => product * size, 
 // The bytes a tensor's values take in raw_data: int4 two to a byte, int64 eight.
 const lengthOf = (dtype, count) => (dtype === "int64" ? count * 8 : Math.ceil(count * getDType(dtype).bits / 8));
 
+// A copy of bytes from `start` to `end`, in a buffer of its own (a Node Buffer's slice() is a view).
+const copyOf = (bytes, start, end) => new Uint8Array(bytes.subarray(start, end));
+
 // Values of `dtype` from little-endian bytes of their own.
 function fromBytes(bytes, dtype, count) {
     if (dtype === "int64") {
@@ -108,7 +111,7 @@ export async function tensorValues(tensor, bytes, files, kind) {
         if (end - start !== lengthOf(dtype, count)) {
             throw new RangeError(`The ONNX file is damaged: tensor "${name}" has ${end - start} bytes of data, not the ${lengthOf(dtype, count)} its shape needs.`);
         }
-        return fromBytes(bytes.slice(start, end), dtype, count);
+        return fromBytes(copyOf(bytes, start, end), dtype, count);
     }
     const { protobuf } = await formats();
     const typed = (field, options) => numbersOf(bytes, tensor.fields.get(field) ?? [], protobuf, options);
@@ -150,5 +153,5 @@ async function externalBytes({ name, external }, length, files) {
     if (end > size) {
         throw new RangeError(`Tensor "${name}" of the ONNX file lies past the end of "${external.location}" (${size} bytes): the file is truncated, or another one.`);
     }
-    return source instanceof Uint8Array ? source.slice(external.offset, end) : new Uint8Array(await source.slice(external.offset, end).arrayBuffer());
+    return source instanceof Uint8Array ? copyOf(source, external.offset, end) : new Uint8Array(await source.slice(external.offset, end).arrayBuffer());
 }

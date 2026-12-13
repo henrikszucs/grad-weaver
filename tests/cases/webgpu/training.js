@@ -19,6 +19,7 @@ import { accumulatedTrainingAgrees } from "../../helpers/accumulated-models.js";
 import { generationAgrees } from "../../helpers/generation-models.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { arrayDataset, classSamples, classTarget, CLASSIFICATION_LOSSES, exportBytes, waveSamples } from "../../helpers/models.js";
+import { onnxTrainingAgrees } from "../../helpers/onnx-models.js";
 import { regularizedTrainingAgrees } from "../../helpers/regularized-models.js";
 import { bestWeightsRestored } from "../../helpers/watched-models.js";
 import { weightsSetBack } from "../../helpers/weight-models.js";
@@ -1375,5 +1376,16 @@ add("predictions made without waiting for each other overlap on one GPU, with th
         inputs.forEach((x) => x.dispose());
         await model.dispose();
         await gw.backend.removeResource(gpu);
+    }
+});
+
+add("an imported ONNX model (a residual block as PyTorch exports one) predicts and trains on the GPU as on the CPU", async () => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        await onnxTrainingAgrees(cpu, gpu);
+    } finally {
+        await gw.backend.removeResource(gpu);
+        await gw.backend.removeResource(cpu);
     }
 });

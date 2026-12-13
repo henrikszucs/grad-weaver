@@ -58,7 +58,10 @@ await model.fit(dataset, { "epochs": 3 });</code></pre>
 
 <h2 class="h6" id="what">What it reads</h2>
 <p>
-    Files of opsets 11 to 23. An older one is refused, with its opset named;
+    Files of PyTorch's exporters (both), and of opsets 11 to 23 generally: convolutions of any
+    kind, pools, normalizations, the activations, <code>Resize</code> in every mode PyTorch
+    writes (nearest, bilinear, bicubic, with <code>align_corners</code> or not, as a product by a
+    table of weights per axis), files of a fixed batch. An older one is refused, with its opset named;
     <code>onnx.version_converter</code> brings it to 11. Constants and shape computations
     (<code>Shape</code>, <code>Gather</code>, <code>Concat</code> feeding a <code>Reshape</code>)
     are worked out when the file is imported. An op the import does not read, or one of another
@@ -66,10 +69,12 @@ await model.fit(dataset, { "epochs": 3 });</code></pre>
     and the error lists every such op of the file with its node.
 </p>
 
-<h2 class="h6" id="large">Large models</h2>
+<h2 class="h6" id="large">External data</h2>
 <p>
     A model past 2 GB keeps its tensors in a second file beside <code>model.onnx</code>, as
-    ONNX's external data. <code>"files"</code> gives it, by its name, as a Uint8Array or a
+    ONNX's external data, and so does every file of PyTorch's current exporter
+    (<code>torch.onnx.export(..., dynamo=True)</code>, the default), whatever its size:
+    <code>model.onnx.data</code>. <code>"files"</code> gives it, by its name, as a Uint8Array or a
     <code>Blob</code>:
 </p>
 <pre><code class="language-js">import { openAsBlob } from "node:fs";
@@ -84,4 +89,19 @@ const model = await gw.model.import(await openAsBlob("model.onnx"), { "files": (
     the same layers. A file exported from PyTorch has PyTorch's layouts
     (<a class="link" href="#/docs/import/pytorch/modules">The modules</a>), which
     <code>"layout": "pytorch"</code> converts.
+</p>
+<p>
+    An imported model remembers where each weight came from: <code>"layout": "source"</code>
+    reads each at its name in the file it was imported from, laid out again as the import laid
+    it out. Weights from a later export of the same module come in so, and a <code>.pt</code>
+    state dict of the module the file was exported from:
+</p>
+<pre><code class="language-js">const model = await gw.model.import(await readFile("model.onnx"));
+await model.importWeights(await readFile("finetuned.pt"), { "layout": "source" });</code></pre>
+<p>
+    PyTorch's exporters fold each BatchNorm into the convolution before it. The TorchScript
+    exporter (<code>dynamo=False</code>) names the folded weights after its nodes
+    (<code>onnx::Conv_63</code>), which a state dict lacks; the current one keeps the
+    convolution's name, but the values are folded ones, which a state dict does not hold. Weights
+    of such a model come in from the same exporter's files.
 </p>

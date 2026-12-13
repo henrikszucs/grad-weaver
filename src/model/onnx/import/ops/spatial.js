@@ -86,6 +86,19 @@ function convolution(transposed) {
     };
 }
 
+// A channels-last image with `pads` (interleaved, per spatial axis) of `fill` around it, which may
+// be -Infinity (the pad op takes finite values): blocks of it joined to each side.
+function paddedBy(ops, image, pads, fill) {
+    return pads.reduce((x, size, index) => {
+        if (size === 0) {
+            return x;
+        }
+        const axis = Math.floor(index / 2) + 1;
+        const block = ops.broadcastTo(ops.constant(fill, [], x.dtype), x.shape.map((each, at) => (at === axis ? size : each)));
+        return ops.concat(index % 2 === 0 ? [block, x] : [x, block], axis);
+    }, image);
+}
+
 // The pads "same" and "valid" give a pool of `settings`, interleaved.
 const samePads = ({ sizes, kernel, strides }) => spatialAxes(sizes, kernel, { strides, "padding": "same" }).flatMap(({ before, after }) => [before, after]);
 
@@ -122,8 +135,7 @@ function pool(op) {
             if (op === "avgPool" && (!counted || changed)) {
                 throw ctx.fail("averages over pads that our pools do not place (count_include_pad 0, or ceil_mode)");
             }
-            const lowest = getDType(x.dtype).kind === "float" ? -Infinity : getDType(x.dtype).range?.min ?? -(2 ** 31);
-            image = ops.pad(image, [0, 0, ...pads, 0, 0], "constant", op === "maxPool" ? lowest : 0);
+            image = op === "maxPool" ? paddedBy(ops, image, pads, getDType(x.dtype).kind === "float" ? -Infinity : getDType(x.dtype).range?.min ?? -(2 ** 31)) : ops.pad(image, [0, 0, ...pads, 0, 0]);
             padding = "valid";
         }
         return ctx.permuted(ops[op](image, kernel, strides, padding), toFirst(rank));

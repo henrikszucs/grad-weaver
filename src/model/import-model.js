@@ -46,9 +46,10 @@ async function opened(source, kind, format, choice) {
  * or "onnx", `reader` the byte reader that told it): the open file of openSafetensors(),
  * openTorchFile(), openSharded() (whose shards are opened so too) or openOnnxTensors(). `key`
  * chooses a PyTorch checkpoint's state dict, `files` gives a sharded checkpoint's shards or an
- * ONNX file's external data, `caller` names the function.
+ * ONNX file's external data, `caller` names the function; `dotted` gives an ONNX file's
+ * initializers at "." for each "/".
  */
-export async function openTensorFile(source, reader, format, { key, files, caller }) {
+export async function openTensorFile(source, reader, format, { key, files, caller, dotted = false }) {
     if (format === "sharded") {
         const openShard = async (shard, name) => {
             const opening = await opened(shard, `shard "${name}"`, undefined, { caller, "reads": ["safetensors", "pytorch"] });
@@ -61,7 +62,7 @@ export async function openTensorFile(source, reader, format, { key, files, calle
             reader.cancel();
             throw new TypeError(`${caller}: "key" chooses the state dict of a PyTorch checkpoint, and this is an ONNX file.`);
         }
-        return openOnnxTensors(await wholeOf(source, reader), { files, "dotted": caller === "importWeights()" });
+        return openOnnxTensors(await wholeOf(source, reader), { files, dotted });
     }
     if (files !== undefined) {
         reader.cancel();
@@ -151,6 +152,7 @@ export async function importWeights(built, store, source, options) {
         }
         return importModelFileWeights(built, store, await openModelFile(reader), strict);
     }
-    const file = await openTensorFile(source, reader, opening.format, { key, files, caller });
+    // An ONNX file's initializers at "." for "/", as the layouts but "source" look for them.
+    const file = await openTensorFile(source, reader, opening.format, { key, files, caller, "dotted": layout !== "source" });
     return importSafetensorsWeights(built, store, file, { strict, layout, names });
 }

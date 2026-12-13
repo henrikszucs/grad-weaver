@@ -14,7 +14,10 @@ import { INTERNALS } from "../../../src/model/model.js";
 import { neededNodes } from "../../../src/core/runtime/step.js";
 import { arrayDataset } from "../../helpers/models.js";
 import { ONNX_CASES } from "../../helpers/onnx-cases.js";
-import { attribute, onnxFile } from "./onnx-files.js";
+import { machine } from "../../helpers/machines.js";
+import { attribute, onnxFile } from "../../helpers/onnx-files.js";
+import { residualFile, trainResidual } from "../../helpers/onnx-models.js";
+import { CPU } from "../../helpers/helpers.js";
 
 const L = gw.layers;
 // ONNX has no expm1 and log1p, which these activations are made of: the export writes formulas.
@@ -251,23 +254,9 @@ test("an ONNX file's initializers: readTensors() and importWeights(), external d
 });
 
 test("the layout pass: a residual block channels first runs one transpose, channels last none, with the same values", async () => {
-    const values = (count, scale) => Float32Array.from({ "length": count }, (_, index) => Math.cos(index * scale) / 3);
-    const files = await onnxFile({
-        "inputs": [{ "name": "image", "dtype": "float32", "dims": ["batch", 3, 8, 8] }],
-        "outputs": [{ "name": "scores", "dtype": "float32", "dims": ["batch", 2] }],
-        "build": (graph) => {
-            const pads = { "kernel_shape": attribute.ints([3, 3]), "pads": attribute.ints([1, 1, 1, 1]) };
-            const conv1 = graph.node("Conv", ["image", graph.variable("conv1.weight", [4, 3, 3, 3], "float32", async () => values(108, 0.7))], pads);
-            const norm = graph.node("BatchNormalization", [conv1, ...["weight", "bias", "running_mean", "running_var"].map((name, index) => graph.variable(`bn1.${name}`, [4], "float32", async () => values(4, index + 1).map((value) => (index === 3 ? 1 + value * value : value))))]);
-            const pooled = graph.node("MaxPool", [graph.node("Relu", [norm])], { "kernel_shape": attribute.ints([2, 2]), "strides": attribute.ints([2, 2]) });
-            const conv2 = graph.node("Conv", [pooled, graph.variable("conv2.weight", [4, 4, 3, 3], "float32", async () => values(144, 0.3)), graph.variable("conv2.bias", [4], "float32", async () => values(4, 2))], pads);
-            const joined = graph.node("Relu", [graph.node("Add", [conv2, pooled])]);
-            const flat = graph.node("Flatten", [graph.node("GlobalAveragePool", [joined])]);
-            graph.node("Gemm", [flat, graph.variable("fc.weight", [2, 4], "float32", async () => values(8, 1.9)), graph.variable("fc.bias", [2], "float32", async () => values(2, 0.4))], { "transB": attribute.int(1) }, { "named": "scores" });
-        }
-    });
-    const first = await gw.model.import(files["model.onnx"]);
-    const last = await gw.model.import(files["model.onnx"], { "channels": "last" });
+    const file = await residualFile();
+    const first = await gw.model.import(file);
+    const last = await gw.model.import(file, { "channels": "last" });
     assert.equal(transposesOf(first), 1, "the input's, to channels last");
     assert.equal(transposesOf(last), 0);
     const x = samples(2, [3, 8, 8]);
@@ -279,8 +268,26 @@ test("the layout pass: a residual block channels first runs one transpose, chann
         return all[sample * 192 + channel * 64 + position];
     }), [2, 8, 8, 3]);
     assert.deepEqual(await valuesOf(await last.predict(moved)), await valuesOf(await first.predict(x)));
-    await assert.rejects(gw.model.import(files["model.onnx"], { "channels": "nhwc" }), /"channels" must be "first"/);
+    await assert.rejects(gw.model.import(file, { "channels": "nhwc" }), /"channels" must be "first"/);
     x.dispose();
     moved.dispose();
     await Promise.all([first.dispose(), last.dispose()]);
+});
+
+test("an imported model trains on several resources, and on another instance, as on one", async () => {
+    const ids = [await gw.backend.addResource({ "backend": CPU.name }), await gw.backend.addResource({ "backend": CPU.name })];
+    const remote = await machine();
+    try {
+        const one = await trainResidual();
+        for (const resources of [ids, [ids[0], remote.id]]) {
+            const several = await trainResidual({ resources });
+            several.losses.forEach((loss, index) => assert.ok(Math.abs(loss - one.losses[index]) < 1e-5, `${resources}: loss ${loss}, not ${one.losses[index]}`));
+            for (const [name, values] of Object.entries(one.weights)) {
+                values.forEach((value, index) => assert.ok(Math.abs(several.weights[name][index] - value) < 1e-5, `${resources}: ${name}`));
+            }
+        }
+    } finally {
+        await remote.remove();
+        await Promise.all(ids.map((id) => gw.backend.removeResource(id)));
+    }
 });

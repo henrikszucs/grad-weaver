@@ -27,7 +27,7 @@ export async function* zipEntries(source, kind = "zip archive") {
     const reader = byteReader(source, kind);
     try {
         const first = await reader.peek(LOCAL_SIZE);
-        if (signatureOf(first) === SIGNATURES.local && (new DataView(first.buffer).getUint16(6, true) & FLAG_DESCRIPTOR) !== 0) {
+        if (signatureOf(first) === SIGNATURES.local && (new DataView(first.buffer, first.byteOffset, first.byteLength).getUint16(6, true) & FLAG_DESCRIPTOR) !== 0) {
             yield* entriesOf(await openZip(await reader.rest(BUFFER_LIMIT, "by its directory: its entries give their sizes after their data"), kind));
             return;
         }
@@ -43,7 +43,7 @@ export async function* zipEntries(source, kind = "zip archive") {
                     : damagedFile("zip archive", `entry ${index} does not start with a local file header`);
             }
             const fixed = await reader.read(LOCAL_SIZE, "a local file header");
-            const view = new DataView(fixed.buffer);
+            const view = new DataView(fixed.buffer, fixed.byteOffset, fixed.byteLength);
             const rest = await reader.read(view.getUint16(26, true) + view.getUint16(28, true), "a local file header");
             const header = new Uint8Array(fixed.length + rest.length);
             header.set(fixed);

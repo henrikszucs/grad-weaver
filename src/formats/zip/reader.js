@@ -112,7 +112,9 @@ export async function openZip(source, kind = KIND) {
             const where = `entry "${entry.name}"`;
             requireReadable(entry, where);
             const fixed = await parts.read(entry.offset, LOCAL_SIZE, `the local header of ${where}`);
-            const extra = new DataView(fixed.buffer).getUint16(26, true) + new DataView(fixed.buffer).getUint16(28, true);
+            // A view of these bytes alone: a Node Buffer's part shares a larger buffer, at an offset.
+            const fields = new DataView(fixed.buffer, fixed.byteOffset, fixed.byteLength);
+            const extra = fields.getUint16(26, true) + fields.getUint16(28, true);
             const header = await parts.read(entry.offset, LOCAL_SIZE + extra, `the local header of ${where}`);
             const local = parseLocal(header, where);
             if (local.name !== entry.name || local.method !== entry.method) {
