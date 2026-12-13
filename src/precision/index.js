@@ -54,6 +54,7 @@ export async function apply(model, plan, options = {}) {
         "resources": on,
         distribution,
         "compile": compile === undefined ? current.compile : keptCompile(compile),
-        "optimizer": optimizer ?? optimizerFromSettings(current.settings)
+        "optimizer": optimizer ?? optimizerFromSettings(current.settings),
+        "notes": current.notes
     });
 }

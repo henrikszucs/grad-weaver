@@ -100,7 +100,7 @@ export async function suggest(model, options) {
     const tensors = tensorsOf(saved);
     const candidates = candidatesOf(saved, tensors, dtypes);
     const { lossWeights } = saved.model;
-    const settings = { "resources": [on], "compile": current.compile, "optimizer": null };
+    const settings = { "resources": [on], "compile": current.compile, "optimizer": null, "notes": current.notes };
     const weigh = (choice) => fileBytesOf(tensors, choicePlan(candidates, choice));
     const peak = peakOf(saved, on, current.compile, data[BATCH_SIZE]);
     const measures = (plan, measured) => ({ "loss": measured.loss, "metrics": measured.metrics, "fileBytes": fileBytesOf(tensors, plan), "memoryBytes": peak(plan) });

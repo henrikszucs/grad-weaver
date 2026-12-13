@@ -463,7 +463,11 @@ export namespace model {
         | "kernel-missing" | "kernel-not-found" | "kernel-not-usable" | "kernel-not-applicable"
         | (string & {});
 
-    /** Something the compiler has to tell about a model on a resource. */
+    /**
+     * Something the compiler has to tell about a model on a resource, or something to tell about
+     * the model itself, of how it was made (an import's: what it converted, and how), which has
+     * no `resource` and is listed on every resource.
+     */
     export interface Diagnostic {
         /**
          * "error": the model cannot run there. "warning": it runs, but not as its dtypes
@@ -476,7 +480,8 @@ export namespace model {
         code: DiagnosticCode;
         /** One sentence for people. */
         message: string;
-        resource: string;
+        /** The resource it is about; none for a note about the model itself. */
+        resource?: string;
         /** The dtype it is about. */
         dtype?: DType;
         /** "dtype-widened": the dtype it is calculated in. */
@@ -588,7 +593,8 @@ export namespace model {
          * one), over all its steps: warnings first, then infos. For example, that fp8_e4m3 is
          * calculated in float32 there, or that float64 runs on the host of a GPU. A model with
          * errors is not created: `model.create` rejects with an `errors.CompileError` that
-         * lists them.
+         * lists them. The notes about the model itself (of an import, without a `resource`) are
+         * listed with each resource's own; they are not saved by `export`.
          */
         diagnostics(resourceId?: string): Diagnostic[];
         /** How the model's resources share its work now: each one's share, or its layers. */

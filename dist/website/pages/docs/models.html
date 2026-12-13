@@ -217,6 +217,6 @@ type. A loaded model has no types of layers: its file does not hold them.
 </p>
 <ul>
 <li><code>model.plan()</code> shows the memory the training step needs, and the kernel that runs each op. An op is a basic math step, such as matmul; a kernel is its code on a backend.</li>
-<li><code>model.diagnostics()</code> lists warnings, such as a dtype (number type) a GPU calculates in a wider one.</li>
+<li><code>model.diagnostics()</code> lists warnings, such as a dtype (number type) a GPU calculates in a wider one. A note about the model itself, of how it was made (an import's), has no <code>resource</code>.</li>
 <li>If a model cannot run on a resource, <code>gw.model.create()</code> rejects with a <code>gw.errors.CompileError</code> that lists why.</li>
 </ul>

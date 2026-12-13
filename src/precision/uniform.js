@@ -87,6 +87,7 @@ export function withPrecision(built, precision, { parallel }) {
         }), { "names": incoming.names, "close": incoming.close });
     }
     rebuilt.training = built.training ?? null;
+    rebuilt.notes = built.notes;
     rebuilt.release = built.release;
     rebuilt.layers = built.layers;
     return rebuilt;

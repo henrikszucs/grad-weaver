@@ -25,7 +25,9 @@
 //                     over long sequences), which is slow to compile and to run (a warning)
 //
 // An executable records raw notes ({ code, dtype, computeDType, storageDType, onHost, op,
-// scope }, one per instruction); summarize() merges those of all steps of a model.
+// scope }, one per instruction); summarize() merges those of all steps of a model. A model's own
+// notes (how an import converted a file) are about the model, not a resource, and have none
+// (model/notes.js lists them beside these).
 
 import { getDType } from "../dtype/index.js";
 import { isBuiltInScope } from "../naming.js";
@@ -36,6 +38,9 @@ const isBuiltIn = (scope) => scope === null || isBuiltInScope(scope);
 const list = (items) => [...items].sort().join(", ");
 
 const LEVELS = ["error", "warning", "info"];
+
+/** Orders diagnostics by level, errors first, keeping the order of those of one level. */
+export const byLevel = (a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level);
 
 export function compileError(code, message, details = {}) {
     return { "level": "error", code, message, "ops": [], "layers": [], ...details };

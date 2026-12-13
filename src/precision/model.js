@@ -47,16 +47,18 @@ export async function currentOf({ built, variables, resources, compile, distribu
             values.set(name, (await variables.hostData(name)).slice());
         }
     }
-    return { resources, compile, distribution, values, "settings": built.optimizer ? optimizerSettings(built.optimizer) : null };
+    return { resources, compile, distribution, values, "settings": built.optimizer ? optimizerSettings(built.optimizer) : null, "notes": built.notes };
 }
 
 /**
  * A model of an edited saved form (`edited`), whose variables start from `values` (by name, cast
  * to what each is kept in; the others from zero), with `optimizer` (or none), on `resources`,
- * which share its work as `distribution` says (the option, checked, or null).
+ * which share its work as `distribution` says (the option, checked, or null), keeping the `notes`
+ * of the model it was made from (notes.js).
  */
-export function modelOf(edited, values, { resources, compile, optimizer, distribution = null }) {
+export function modelOf(edited, values, { resources, compile, optimizer, distribution = null, notes = undefined }) {
     const built = rebuildModel(edited, { optimizer }, { "parallel": isParallel(resources, distribution) });
+    built.notes = notes;
     built.initial = new Map(edited.graph.variables
         .filter(({ name }) => values.has(name))
         .map(({ name, masterDType }) => [name, castValues(values.get(name), masterDType)]));
