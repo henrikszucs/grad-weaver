@@ -26,6 +26,8 @@
 // - "export-opset-raised", "export-codes-widened": what an ONNX export of int4 weights did, the
 //                     opset raised to 21 or the codes written as int8 (infos of the model itself,
 //                     model/notes.js)
+// - "import-int64-input": an input of an imported ONNX file declared int64, which takes int32
+//                     (an info of the model itself)
 //
 // An executable records raw notes ({ code, dtype, computeDType, storageDType, onHost, op,
 // scope }, one per instruction); summarize() merges those of all steps of a model. A model's own

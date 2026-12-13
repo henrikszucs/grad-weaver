@@ -1,8 +1,9 @@
 <h1 class="h4">Model import</h1>
 <p class="lead">
 GradWeaver loads its own files, <code>model.gw</code>
-(<a class="link" href="#/docs/saving/load">Loading</a>), and the weights of other frameworks'
-models in safetensors files and PyTorch's own files, into the same model built in GradWeaver.
+(<a class="link" href="#/docs/saving/load">Loading</a>), whole models in ONNX files, and the
+weights of other frameworks' models in safetensors files and PyTorch's own files, into the
+same model built in GradWeaver.
 </p>
 <div class="scroll">
 <table class="stripes">
@@ -10,7 +11,7 @@ models in safetensors files and PyTorch's own files, into the same model built i
 <tbody>
 <tr><td><a class="link" href="#/docs/import/pytorch">PyTorch</a></td><td>Weights in the file <code>torch.save()</code> writes (<code>.pt</code>, <code>.pth</code>, <code>.bin</code>, read with no Python) or in a safetensors file, in PyTorch's layouts (<code>"layout": "pytorch"</code>)</td></tr>
 <tr><td><a class="link" href="#/docs/import/tensorflow">TensorFlow</a> (Keras)</td><td>Weights, written as safetensors by a short Python script; SavedModel <span class="planned">Not implemented yet</span></td></tr>
-<tr><td><a class="link" href="#/docs/import/onnx">ONNX</a></td><td><span class="planned">Not implemented yet</span></td></tr>
+<tr><td><a class="link" href="#/docs/import/onnx">ONNX</a></td><td>Whole models (<code>gw.model.import()</code>), which predict and fine-tune; their weights alone too</td></tr>
 </tbody>
 </table>
 </div>

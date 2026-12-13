@@ -94,8 +94,8 @@ test("a file's format is told from its first bytes, or named by `format`, and a 
     const model = await dense();
     const modelFile = await exportBytes(model);
     const weights = await safetensorsOf({ "layer0.bias": [1, 2, 3, 4] });
-    await assert.rejects(gw.model.import(weights), /model\.import\(\) reads a GradWeaver model file, and this is a safetensors file: it holds weights, which Model\.importWeights\(\) reads/);
-    await assert.rejects(gw.model.import(modelFile, { "format": "onnx" }), /model\.import\(\): "format" must be "gradweaver"/);
+    await assert.rejects(gw.model.import(weights), /model\.import\(\) reads a GradWeaver model file or an ONNX file, and this is a safetensors file: it holds weights, which Model\.importWeights\(\) reads/);
+    await assert.rejects(gw.model.import(modelFile, { "format": "keras" }), /model\.import\(\): "format" must be "gradweaver" or "onnx"/);
     await assert.rejects(model.importWeights(modelFile, { "format": "safetensors" }), /The safetensors file is damaged/, "a named format is read as that format");
     await (await gw.model.import(modelFile, { "format": "gradweaver" })).dispose();
     const looks = [
@@ -104,13 +104,15 @@ test("a file's format is told from its first bytes, or named by `format`, and a 
         ["\u0093NUMPY\u0001\u0000rest", /a NumPy \.npy file/],
         ["\u0080\u0002}q\u0000(rest of a pickle", /a Python pickle \(as PyTorch's files before version 1\.6 are\)/],
         ["  {\"modelTopology\": 1}", /JSON \(as TensorFlow\.js's model\.json is\)/],
-        ["\u0008\u0008\u0012\u0007pytorch", /none of them: its first bytes are 08 08 12 07 70 79 74 6f/]
+        ["\u0001\u0002\u0003\u0004 neither", /none of them: its first bytes are 01 02 03 04 20 6e 65 69/]
     ];
+    // An ONNX ModelProto's start (an IR version, a producer) is read as ONNX, whose graph this lacks.
+    await assert.rejects(gw.data.readTensors(Uint8Array.from("\u0008\u0008\u0012\u0007pytorch", (character) => character.charCodeAt(0))), /The ONNX file is damaged: it has no IR version or no graph/);
     for (const [text, message] of looks) {
         const bytes = Uint8Array.from(text, (character) => character.charCodeAt(0));
-        await assert.rejects(gw.data.readTensors(bytes), new RegExp(`readTensors\\(\\) reads a GradWeaver model file, a safetensors file, a PyTorch file or the index of a sharded checkpoint, and this is ${message.source}`));
+        await assert.rejects(gw.data.readTensors(bytes), new RegExp(`readTensors\\(\\) reads a GradWeaver model file, a safetensors file, a PyTorch file, the index of a sharded checkpoint or an ONNX file, and this is ${message.source}`));
     }
-    await assert.rejects(gw.data.readTensors(weights, { "format": "keras" }), /readTensors\(\): "format" must be "gradweaver", "safetensors", "pytorch" or "sharded"/);
+    await assert.rejects(gw.data.readTensors(weights, { "format": "keras" }), /readTensors\(\): "format" must be "gradweaver", "safetensors", "pytorch", "sharded" or "onnx"/);
     await assert.rejects(gw.data.readSafetensors(weights, { "format": "gradweaver" }), /"format" can only be "safetensors"/);
     await model.dispose();
 });

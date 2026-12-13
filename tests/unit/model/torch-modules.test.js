@@ -118,6 +118,6 @@ test("a sharded checkpoint reads and imports as one file, its shards given by `f
     await assert.rejects(model.importWeights(index), /this is the index of a checkpoint in 2 files \(model-00001-of-00002\.safetensors, model-00002-of-00002\.bin\); give \{ files: \(name\) => source \}/);
     const wrong = new TextEncoder().encode(JSON.stringify({ "weight_map": { "fc.kernel": "model-00002-of-00002.bin", "fc.bias": "model-00002-of-00002.bin" } }));
     await assert.rejects(model.importWeights(wrong, { files }), /it puts "fc\.kernel" in "model-00002-of-00002\.bin", which does not have it/);
-    await assert.rejects(model.importWeights(shards["model-00001-of-00002.safetensors"], { files }), /"files" gives the shards of a sharded checkpoint's index, and this is not one/);
+    await assert.rejects(model.importWeights(shards["model-00001-of-00002.safetensors"], { files }), /"files" gives the shards of a sharded checkpoint's index, or an ONNX file's external data, and this is neither/);
     await model.dispose();
 });

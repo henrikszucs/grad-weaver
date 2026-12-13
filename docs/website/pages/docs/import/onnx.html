@@ -1,30 +1,80 @@
 <h1 class="h4">Import from ONNX</h1>
 <p class="lead">
-    A model in an ONNX file, from any framework that writes ONNX, loaded into GradWeaver.
-</p>
-<div class="backends"><span class="planned">Not implemented yet</span></div>
-<p>
-    GradWeaver cannot load an ONNX file, which holds a whole graph, yet. Its weights can come
-    over: build the same model in GradWeaver, write the file's weights as safetensors, and load
-    them (<a class="link" href="#/docs/import">Model import</a>).
+    A model in an ONNX file, from any framework that writes ONNX, loaded into GradWeaver: it
+    predicts what the file computes, on every backend, and fine-tunes with <code>fit()</code>.
 </p>
 
-<h2 class="h6" id="weights">The weights as safetensors</h2>
-<p>An ONNX file keeps its weights as initializers, which the <code>onnx</code> package reads:</p>
-<pre><code class="language-python">import onnx
-from onnx import numpy_helper
-from safetensors.numpy import save_file
-
-model = onnx.load("model.onnx")
-save_file({tensor.name: numpy_helper.to_array(tensor) for tensor in model.graph.initializer}, "model.safetensors")</code></pre>
-
-<h2 class="h6" id="layouts">Layouts</h2>
+<h2 class="h6" id="importing">Importing</h2>
 <p>
-    The weights keep the layouts of the framework that wrote the file: one exported from PyTorch
-    has PyTorch's (<a class="link" href="#/docs/import/pytorch/modules">The modules</a>), which
-    <code>"layout": "pytorch"</code> converts, and its images are channels first. An exporter may
-    rename a weight or store it already transposed, as one that folds constants does
-    (<code>onnx::MatMul_12</code>, say): then read the file with
-    <code>gw.data.readTensors()</code> and set the weights with <code>setWeights()</code>
-    (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
+    <code>gw.model.import()</code> reads an ONNX file as it reads a <code>model.gw</code>: its
+    graph becomes the model's, and the initializers it computes with become its weights.
+</p>
+<pre><code class="language-js">import { readFileSync } from "node:fs";
+
+const model = await gw.model.import(readFileSync("model.onnx"));
+const scores = await model.predict(new gw.data.Tensor(new Float32Array(3 * 224 * 224), [1, 3, 224, 224]));</code></pre>
+<p>
+    The inputs keep the file's names and layout: a model exported from PyTorch takes its images
+    channels first (<code>[batch, channels, height, width]</code>), as it did there. The batch
+    is the first dimension, of any size, even where the file fixed it. Another named dimension,
+    a sequence length say, needs its size, which <code>"shapes"</code> gives by input; the batch
+    is <code>null</code>:
+</p>
+<pre><code class="language-js">const model = await gw.model.import(bytes, { "shapes": { "input_ids": [null, 128] } });</code></pre>
+<p>
+    An input the file declares int64 takes int32, which GradWeaver has in its place;
+    <code>model.diagnostics()</code> says so. A model exported to ONNX by GradWeaver comes back
+    predicting the same values, bit for bit on the CPU, except where the export wrote an op as a
+    formula (expm1 and log1p, which ONNX lacks).
+</p>
+
+<h2 class="h6" id="fine-tuning">Fine-tuning</h2>
+<p>
+    Without losses, the model predicts. With them, it trains: the weights train, except
+    BatchNormalization's running averages, and a <code>Dropout</code> in the file drops at its
+    ratio while the model trains. <code>"trainable"</code> chooses which weights train: true,
+    false, or a function of the initializer's name.
+</p>
+<pre><code class="language-js">const model = await gw.model.import(bytes, {
+    "losses": [new gw.losses.SoftmaxCrossEntropy()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 1e-4 }),
+    "trainable": (name) =&gt; name.startsWith("fc.")
+});
+await model.fit(dataset, { "epochs": 3 });</code></pre>
+<p>
+    PyTorch's exporter writes a model in evaluation mode: it leaves dropout out, and often folds
+    batch normalization into the convolution before it. A fine-tuned import of such a file has
+    neither. The weights keep the names of the initializers, a "/" before the last part
+    (<code>layer1.0.conv1.weight</code> is <code>layer1.0.conv1/weight</code>), so that
+    <code>getWeights()</code> finds them.
+</p>
+
+<h2 class="h6" id="what">What it reads</h2>
+<p>
+    Files of opsets 11 to 23. An older one is refused, with its opset named;
+    <code>onnx.version_converter</code> brings it to 11. Constants and shape computations
+    (<code>Shape</code>, <code>Gather</code>, <code>Concat</code> feeding a <code>Reshape</code>)
+    are worked out when the file is imported. An op the import does not read, or one of another
+    domain (<code>com.microsoft</code>'s, which ONNX Runtime's optimized files hold), is refused,
+    and the error lists every such op of the file with its node.
+</p>
+
+<h2 class="h6" id="large">Large models</h2>
+<p>
+    A model past 2 GB keeps its tensors in a second file beside <code>model.onnx</code>, as
+    ONNX's external data. <code>"files"</code> gives it, by its name, as a Uint8Array or a
+    <code>Blob</code>:
+</p>
+<pre><code class="language-js">import { openAsBlob } from "node:fs";
+
+const model = await gw.model.import(await openAsBlob("model.onnx"), { "files": (name) =&gt; openAsBlob(name) });</code></pre>
+
+<h2 class="h6" id="weights">The weights alone</h2>
+<p>
+    <code>gw.data.readTensors()</code> reads an ONNX file's initializers by name, with no model.
+    <code>model.importWeights()</code> reads them into a model of your own, at their names with
+    "." for each "/": the ONNX export of a GradWeaver model gives its weights back to a model of
+    the same layers. A file exported from PyTorch has PyTorch's layouts
+    (<a class="link" href="#/docs/import/pytorch/modules">The modules</a>), which
+    <code>"layout": "pytorch"</code> converts.
 </p>

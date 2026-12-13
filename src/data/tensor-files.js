@@ -1,7 +1,8 @@
 // gw.data.readTensors(): the tensors of a file onto the host, with no model, from any format read
 // so far, told from its first bytes (../model/formats.js) or named by `format`: a safetensors file's
 // tensors by key, with its __metadata__; a PyTorch file's (torch.save's) state dict by key, a
-// checkpoint's chosen by `key`; a GradWeaver model file's weights by variable name. And
+// checkpoint's chosen by `key`; an ONNX file's initializers by name; a GradWeaver model file's
+// weights by variable name. And
 // gw.data.readSafetensors(), which is readTensors() of a safetensors file. Each format that the
 // model formats plan adds gets its reader here.
 
@@ -12,7 +13,7 @@ import { openModelFile } from "../model/file/index.js";
 import { chooseFormat, FIRST_BYTES } from "../model/formats.js";
 import { openTensorFile } from "../model/import-model.js";
 
-const READS = ["gradweaver", "safetensors", "pytorch", "sharded"];
+const READS = ["gradweaver", "safetensors", "pytorch", "sharded", "onnx"];
 
 // The `names` option: which keys to read, as a function of the key.
 function wantedOf(names, keys, caller) {

@@ -214,7 +214,11 @@ src/
         safetensors/       safetensors files: index.js, reader.js (the header
                            checked before anything is read), writer.js (for the PyTorch export), dtypes.js
         onnx/              ONNX: schema.js (its messages' field numbers); export/ (index.js: writeOnnx, emit.js:
-                           the walk, ops.js, spatial.js: convolutions and pools, graph.js: nodes, initializers)
+                           the walk, ops.js, spatial.js: convolutions and pools, picks.js: gathers, resampling,
+                           graph.js: nodes, initializers); import/ (index.js: importOnnx, read.js: the
+                           ModelProto, tensors.js: a tensor's values, context.js: a pass's translation, fold.js:
+                           what is known at import, weights.js: variables and sources, tensor-file.js: the
+                           initializers for readTensors(); ops/: the table, a file per family)
         torch-file/        PyTorch's files (torch.save's): index.js (openTorchFile), records.js (the tensors and the
                            state dict among the pickle's records), modules.js (whole modules, TorchScript, what
                            is skipped), allowlist.js, storages.js, legacy.js (the format before 1.6), dtypes.js,

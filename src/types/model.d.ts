@@ -205,7 +205,26 @@ export namespace model {
         /** As for create(). */
         distribution?: DistributionMode | ReplicasOptions | SectionsOptions;
         /** The file's format. Default: told from its first bytes. */
-        format?: "gradweaver";
+        format?: "gradweaver" | "onnx";
+        /**
+         * Of an ONNX file, the sizes of its inputs' named dimensions other than the batch (a
+         * sequence length, say), by input: `{ tokens: [null, 128] }`, the batch first as null.
+         * A model has one size for them; an input that names one without it is refused, with
+         * this option in the message.
+         */
+        shapes?: Record<string, (number | null)[]>;
+        /**
+         * Of an ONNX file, which of its weights (the initializers it computes with) train: true
+         * (the default), false, or a function of the initializer's name. BatchNormalization's
+         * running averages never do.
+         */
+        trainable?: boolean | ((name: string) => boolean);
+        /**
+         * Of an ONNX file whose tensors are in a file beside it (ONNX's external data,
+         * `model.onnx.data`, past protobuf's 2 GB), what gives that file by its name: a
+         * Uint8Array or a Blob (read where each tensor is).
+         */
+        files?: (name: string) => Uint8Array | Blob | Promise<Uint8Array | Blob>;
     }
 
     /** A loss is the mean over the epoch's samples: where they or their classes have weights, as the loss's `divideBy` says. */
@@ -257,13 +276,18 @@ export namespace model {
          * Default: each layer's own name.
          */
         names?: Record<string, string>;
-        /** The file's format. Default: told from its first bytes. */
-        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded";
+        /**
+         * The file's format. Default: told from its first bytes. An ONNX file's initializers are
+         * read at their names with "." for each "/", as the layouts look for them: those of a
+         * model's own ONNX export come back into a model of the same layers.
+         */
+        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded" | "onnx";
         /** Of a PyTorch checkpoint, where its state dict is; see `data.ReadTensorsOptions.key`. */
         key?: string;
         /**
-         * Of a sharded checkpoint's index, what gives each shard; see
-         * `data.ReadTensorsOptions.files`. `strict` checks the model against every shard together.
+         * Of a sharded checkpoint's index, what gives each shard, or of an ONNX file, its external
+         * data; see `data.ReadTensorsOptions.files`. `strict` checks the model against every shard
+         * together.
          */
         files?: (name: string) => ModelSource | Promise<ModelSource>;
     }
@@ -484,11 +508,15 @@ export namespace model {
      *   compile and to run: a recurrent layer unrolled over long sequences (`layers`).
      * - "kernel-missing", "kernel-not-found", "kernel-not-usable", "kernel-not-applicable": the
      *   errors of kernel selection and of the compile option `kernels`.
+     * - "export-opset-raised", "export-codes-widened" (infos of the model, after an ONNX export):
+     *   its int4 weights raised the file's opset to 21, or were written as int8 codes.
+     * - "import-int64-input" (an info of an imported ONNX model): an input the file declares
+     *   int64 takes int32 here, which GradWeaver has in its place.
      */
     export type DiagnosticCode =
         | "dtype-widened" | "dtype-on-host" | "op-on-host" | "op-on-fallback" | "master-weights" | "many-ops"
         | "kernel-missing" | "kernel-not-found" | "kernel-not-usable" | "kernel-not-applicable"
-        | "export-opset-raised" | "export-codes-widened"
+        | "export-opset-raised" | "export-codes-widened" | "import-int64-input"
         | (string & {});
 
     /**
@@ -698,13 +726,23 @@ export namespace model {
     export function create(options: ModelOptions): Promise<Model>;
 
     /**
-     * Imports a model saved with `Model.export`, called as `gw.model.import()` (`import` is a
-     * reserved word, so it is declared under another name). It trains as the saved model did,
-     * and a checkpoint resumes where it stopped. The file is checked before anything is
-     * allocated for it; a damaged one is refused with a message that says what is wrong. A file
-     * that holds no losses (a model made to run, not to train) gives a model that predicts,
-     * exports and generates, and whose `fit` and `evaluate` say it needs `losses`: imported with
-     * them, it trains.
+     * Imports a model, called as `gw.model.import()` (`import` is a reserved word, so it is
+     * declared under another name), from a file of its format, told from its first bytes:
+     * - one saved with `Model.export` (`model.gw`): it trains as the saved model did, and a
+     *   checkpoint resumes where it stopped.
+     * - an ONNX file (`model.onnx`, opsets 11 to 23), whose graph becomes the model's: what it
+     *   computes, on every backend, with its initializers as weights that `fit` fine-tunes
+     *   (named from theirs, `layer1.0.conv1.weight` as `layer1.0.conv1/weight`). Its inputs keep
+     *   the file's names and layout (an image channels first, where the file has it so), the
+     *   batch first whatever size the file fixed; their other named dimensions need `shapes`.
+     *   `Dropout` drops in training at the file's ratio. A model exported to ONNX here comes
+     *   back predicting the same, bit for bit on the CPU, but where the export wrote an op as a
+     *   formula (expm1, log1p). An op the import does not read is refused, every such op of the
+     *   file listed with its node.
+     * The file is checked before anything is allocated for it; a damaged one is refused with a
+     * message that says what is wrong. A file that holds no losses (a model made to run, not to
+     * train, as an ONNX file is) gives a model that predicts, exports and generates, and whose
+     * `fit` and `evaluate` say it needs `losses`: imported with them, it trains.
      */
     function importModel(source: ModelSource, options?: ImportOptions): Promise<Model>;
     export { importModel as import };

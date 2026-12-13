@@ -1,7 +1,8 @@
 // The ONNX graph the export builds (emit.js, ops.js): nodes in order, each named and in the scope of
-// the layer it comes from; initializers, of constants and of the model's variables (whose values
-// are asked for only when the file is written); unique value names; and the GraphProto they make,
-// through the protobuf writer of src/formats/ and the field numbers of ../schema.js.
+// the layer it comes from; constants as Constant nodes and the model's variables as initializers
+// (whose values are asked for only when the file is written), so that an initializer is a weight
+// to whoever reads the file (our import trains them); unique value names; and the GraphProto they
+// make, through the protobuf writer of src/formats/ and the field numbers of ../schema.js.
 
 import { getDType, sameDType } from "../../../core/dtype/index.js";
 import { bytesOf as tensorBytes } from "../../safetensors/dtypes.js";
@@ -21,8 +22,13 @@ export const attribute = {
     "int": (value) => ({ "type": "int", value }),
     "float": (value) => ({ "type": "float", value }),
     "string": (value) => ({ "type": "string", value }),
-    "ints": (value) => ({ "type": "ints", value })
+    "ints": (value) => ({ "type": "ints", value }),
+    // { shape, dtype, values }: values the typed array of the dtype (BigInt64Array for "int64").
+    "tensor": (value) => ({ "type": "tensor", value })
 };
+
+// The raw bytes of a tensor's values, the typed array of its dtype (BigInt64Array for "int64").
+const rawBytes = (values, dtype) => (dtype === "int64" ? new Uint8Array(values.buffer, values.byteOffset, values.byteLength) : tensorBytes(values, dtype));
 
 /** ONNX's code of a GradWeaver dtype, or undefined where ONNX has none. */
 export const onnxDType = (dtype) => DATA_TYPES[Object.keys(DATA_TYPES).find((name) => sameDType(name, dtype))];
@@ -54,18 +60,14 @@ export class OnnxGraph {
         return outputs === 1 ? names[0] : names;
     }
 
-    /** An initializer of `values` (the typed array `dtype` calculates in), `shape`; its name. */
+    /** A Constant node of `values` (the typed array `dtype` calculates in), `shape`; its output's name. */
     constant(values, shape, dtype, prefix = "constant") {
-        const name = this.name(prefix);
-        this.#initializers.push({ name, shape, dtype, "values": async () => values });
-        return name;
+        return this.node("Constant", [], { "value": attribute.tensor({ shape, dtype, values }) }, { "named": this.name(prefix) });
     }
 
-    /** An initializer of int64 values (ONNX's shapes, axes, indices), a list of length `values.length`, or a scalar. */
+    /** A Constant of int64 values (ONNX's shapes, axes, indices), a list of length `values.length`, or a scalar. */
     int64(values, scalar = false) {
-        const name = this.name("int64");
-        this.#initializers.push({ name, "shape": scalar ? [] : [values.length], "dtype": "int64", "values": async () => BigInt64Array.from(values, BigInt) });
-        return name;
+        return this.constant(BigInt64Array.from(values, BigInt), scalar ? [] : [values.length], "int64", "int64");
     }
 
     /** An initializer of a variable, its values from values() when the file is written; its name. */
@@ -88,11 +90,17 @@ export class OnnxGraph {
      */
     async fields(codec, extra, limit = PROTOBUF_ROOM) {
         const { message, varint, float32, string, bytesField } = codec;
+        const header = ({ name, shape, dtype }) => [
+            ...shape.map((size) => varint(TENSOR.dims, size)),
+            varint(TENSOR.dataType, dtype === "int64" ? INT64 : onnxDType(dtype)),
+            name === undefined ? null : string(TENSOR.name, name)
+        ];
         const attributeOf = (name, { type, value }) => bytesField(NODE.attribute, message(
             string(ATTRIBUTE.name, name),
             type === "int" ? varint(ATTRIBUTE.i, value) : null,
             type === "float" ? float32(ATTRIBUTE.f, value) : null,
             type === "string" ? string(ATTRIBUTE.s, value) : null,
+            type === "tensor" ? bytesField(ATTRIBUTE.t, message(...header(value), bytesField(TENSOR.rawData, rawBytes(value.values, value.dtype).slice()))) : null,
             ...(type === "ints" ? value.map((each) => varint(ATTRIBUTE.ints, each)) : []),
             varint(ATTRIBUTE.type, ATTRIBUTE_TYPE[type])
         ));
@@ -104,16 +112,8 @@ export class OnnxGraph {
             ...Object.entries(attributes).map(([key, value]) => attributeOf(key, value))
         )));
         const lengthOf = ({ shape, dtype }) => Math.ceil(shape.reduce((a, b) => a * b, 1) * (dtype === "int64" ? 64 : getDType(dtype).bits) / 8);
-        const bytesOfValues = async ({ dtype, values }) => {
-            const data = await values();
-            return dtype === "int64" ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : tensorBytes(data, dtype);
-        };
+        const bytesOfValues = async ({ dtype, values }) => rawBytes(await values(), dtype);
         const external = this.#initializers.reduce((sum, each) => sum + lengthOf(each), 0) > limit;
-        const header = ({ name, shape, dtype }) => [
-            ...shape.map((size) => varint(TENSOR.dims, size)),
-            varint(TENSOR.dataType, dtype === "int64" ? INT64 : onnxDType(dtype)),
-            string(TENSOR.name, name)
-        ];
         const initializers = [];
         const places = [];
         let offset = 0;

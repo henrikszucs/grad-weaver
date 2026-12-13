@@ -1,14 +1,20 @@
 // What gw.model.import() and Model.importWeights() read, told from the file's first bytes or named
-// by `format` (formats.js), and the reader of each: a GradWeaver model file (load.js), or for
-// weights a safetensors file or a PyTorch file too (import/, torch-file/). Each format the plan of
-// model formats adds gets its reader here.
+// by `format` (formats.js), and the reader of each: a GradWeaver model file (load.js) or an ONNX
+// file (onnx/import/) as a whole model, and for weights a safetensors file, a PyTorch file or an
+// ONNX file's initializers too (import/, torch-file/). Each format the plan of model formats adds
+// gets its reader here.
 
+import { BUFFER_LIMIT } from "../formats/limits.js";
+import { checkImportOptions, rebuildModel } from "./build/index.js";
 import { byteReader } from "./file/byte-reader.js";
 import { isBlob } from "./file/part-reader.js";
 import { openModelFile } from "./file/index.js";
 import { chooseFormat, FIRST_BYTES } from "./formats.js";
 import { importSafetensorsWeights, importWeightsOptions } from "./import/index.js";
 import { importModelFileWeights, readModel } from "./load.js";
+import { keepNote } from "./notes.js";
+import { importOnnx } from "./onnx/import/index.js";
+import { openOnnxTensors } from "./onnx/import/tensor-file.js";
 import { openSafetensors } from "./safetensors/index.js";
 import { openSharded } from "./shards.js";
 import { openTorchFile } from "./torch-file/index.js";
@@ -36,10 +42,11 @@ async function opened(source, kind, format, choice) {
 }
 
 /**
- * Opens a file of tensors of a format told already (`format`: "safetensors", "pytorch" or
- * "sharded", `reader` the byte reader that told it): the open file of openSafetensors(),
- * openTorchFile() or openSharded(), whose shards are opened so too. `key` chooses a PyTorch
- * checkpoint's state dict, `files` gives a sharded checkpoint's shards, `caller` names the function.
+ * Opens a file of tensors of a format told already (`format`: "safetensors", "pytorch", "sharded"
+ * or "onnx", `reader` the byte reader that told it): the open file of openSafetensors(),
+ * openTorchFile(), openSharded() (whose shards are opened so too) or openOnnxTensors(). `key`
+ * chooses a PyTorch checkpoint's state dict, `files` gives a sharded checkpoint's shards or an
+ * ONNX file's external data, `caller` names the function.
  */
 export async function openTensorFile(source, reader, format, { key, files, caller }) {
     if (format === "sharded") {
@@ -49,9 +56,16 @@ export async function openTensorFile(source, reader, format, { key, files, calle
         };
         return openSharded(reader, { files, openShard, caller });
     }
+    if (format === "onnx") {
+        if (key !== undefined) {
+            reader.cancel();
+            throw new TypeError(`${caller}: "key" chooses the state dict of a PyTorch checkpoint, and this is an ONNX file.`);
+        }
+        return openOnnxTensors(await wholeOf(source, reader), { files, "dotted": caller === "importWeights()" });
+    }
     if (files !== undefined) {
         reader.cancel();
-        throw new TypeError(`${caller}: "files" gives the shards of a sharded checkpoint's index, and this is not one.`);
+        throw new TypeError(`${caller}: "files" gives the shards of a sharded checkpoint's index, or an ONNX file's external data, and this is neither.`);
     }
     if (format === "pytorch") {
         return openTorchFile(randomSource(source, reader), { key });
@@ -70,17 +84,53 @@ export async function openTensorFile(source, reader, format, { key, files, calle
  * name it.
  */
 export async function readImported(source, options, { parallel = false, accumulate } = {}) {
-    const { format, ...training } = options;
-    const { reader } = await opened(source, "model file", format, {
+    const { format, shapes, trainable, files, ...training } = options;
+    const { reader, "format": found } = await opened(source, "model file", format, {
         "caller": "model.import()",
-        "reads": ["gradweaver"],
+        "reads": ["gradweaver", "onnx"],
         "others": {
             "safetensors": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
             "pytorch": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
             "sharded": "it holds weights, which Model.importWeights() reads into a model made with model.create()."
         }
     });
+    if (found === "onnx") {
+        return readOnnxModel(await wholeOf(source, reader), training, { shapes, trainable, files }, { parallel, accumulate });
+    }
+    if (shapes !== undefined || trainable !== undefined || files !== undefined) {
+        reader.cancel();
+        throw new TypeError("model.import(): \"shapes\", \"trainable\" and \"files\" are for ONNX files, and this is a GradWeaver model file.");
+    }
     return readModel(reader, training, { parallel, accumulate });
+}
+
+// The bytes of a file read whole (an ONNX file is one protobuf message, read out of order): a
+// Uint8Array as it is, a Blob or a stream read to its end.
+async function wholeOf(source, reader) {
+    if (source instanceof Uint8Array) {
+        reader.cancel();
+        return source;
+    }
+    if (isBlob(source)) {
+        reader.cancel();
+        if (source.size > BUFFER_LIMIT) {
+            throw new RangeError(`The ONNX file is ${source.size} bytes, past protobuf's 2 GB: its tensors belong in external data, which the option "files" gives.`);
+        }
+        return new Uint8Array(await source.arrayBuffer());
+    }
+    return reader.rest(BUFFER_LIMIT, "as protobuf, whose messages are read out of order");
+}
+
+// An ONNX model as what buildModel() returns, with `incoming` and `training` as readModel() gives
+// them, and the import's notes kept with it.
+async function readOnnxModel(bytes, options, onnxOptions, { parallel, accumulate }) {
+    const { saved, incoming, notes } = await importOnnx(bytes, onnxOptions);
+    const training = checkImportOptions(options, saved.model.outputs.training.length);
+    const built = rebuildModel(saved, { ...training, "optimizer": training.optimizer ?? null }, { parallel, accumulate });
+    for (const note of notes) {
+        keepNote(built, note);
+    }
+    return Object.assign(built, { incoming, "training": null });
 }
 
 /**
@@ -92,7 +142,7 @@ export async function readImported(source, options, { parallel = false, accumula
 export async function importWeights(built, store, source, options) {
     const { strict, layout, names, format, key, files } = importWeightsOptions(options);
     const caller = "importWeights()";
-    const opening = await opened(source, "file of weights", format, { caller, "reads": ["gradweaver", "safetensors", "pytorch", "sharded"] });
+    const opening = await opened(source, "file of weights", format, { caller, "reads": ["gradweaver", "safetensors", "pytorch", "sharded", "onnx"] });
     const { reader } = opening;
     if (opening.format === "gradweaver") {
         if (layout !== undefined || names !== undefined || key !== undefined || files !== undefined) {

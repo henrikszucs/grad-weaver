@@ -58,10 +58,15 @@ export function saveParts({ graph, parts }) {
                 "results": parts.metrics.results.map(value)
             },
             // Only in the files of models that generate.
-            ...(parts.decoding ? { "decoding": mapDecoding(parts.decoding, { value }) } : {})
+            ...(parts.decoding ? { "decoding": mapDecoding(parts.decoding, { value }) } : {}),
+            // Only in the files of imported models: where each weight came from.
+            ...(parts.sources ? { "sources": sourcesOf(parts.sources, graph) } : {})
         }
     };
 }
+
+// The sources of the weights (an import's) that a graph has variables for.
+const sourcesOf = (sources, graph) => Object.fromEntries(Object.entries(sources).filter(([name]) => graph.variables.has(name)));
 
 /**
  * Builds a model again from what saveParts() made (read from a file, so it is checked), and
@@ -165,7 +170,8 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
                 "results": savedMetrics.results.map(value)
             }
             : emitMetrics(graph, ops, metrics, targets, passes),
-        "decoding": mapDecoding(model.decoding, { value })
+        "decoding": mapDecoding(model.decoding, { value }),
+        "sources": model.sources === undefined ? null : sourcesOf(model.sources, graph)
     };
     // A loaded model has no layer objects to give back.
     return { ...finishModel(graph, ops, parts, optimizer, { parallel }), "release": () => {} };

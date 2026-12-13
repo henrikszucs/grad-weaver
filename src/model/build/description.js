@@ -104,6 +104,13 @@ export function checkDescription(data, model) {
             throw damaged("its predictions");
         }
     }
+    // How an import converted each weight (decision 9 of the model formats plan): variable ->
+    // { name, permutation } of the file it came from.
+    const { sources } = model;
+    if (sources !== undefined && (sources === null || typeof sources !== "object" || !Object.values(sources).every((source) => typeof source?.name === "string"
+        && Array.isArray(source.permutation) && source.permutation.every(isIndex)))) {
+        throw damaged("the sources of its weights");
+    }
     // A model that predicts has no targets, losses or metrics at all (decision 15 of the model
     // formats plan); any other has a target and a loss per output.
     const predicts = targetNames.length === 0 && savedLosses.length === 0 && model.lossWeights.length === 0 && savedMetrics.names.length === 0
