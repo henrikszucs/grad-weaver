@@ -111,3 +111,25 @@ export function multiplyBlocks(a, aStart, ais, aks, b, bStart, bks, bjs, result,
     }
     return result;
 }
+
+/**
+ * multiplyBlocks() with sums in float32 (a product's `accumulate` "float32"): every product and
+ * every addition rounded, from +0, k ascending, as the reference adds them. One element at a time:
+ * "js" is the reference here, not the fast backend.
+ */
+export function multiplySingle(a, aStart, ais, aks, b, bStart, bks, bjs, result, start, rows, inner, columns, epilogue = null, rowStart = 0, rowEnd = rows, stride = columns) {
+    const round = Math.fround;
+    for (let i = rowStart; i < rowEnd; i++) {
+        const aRow = aStart + i * ais;
+        const index = start + i * stride;
+        for (let j = 0; j < columns; j++) {
+            let s = 0;
+            for (let k = 0, ak = aRow, bk = bStart + j * bjs; k < inner; k++, ak += aks, bk += bks) {
+                s = round(s + round(a[ak] * b[bk]));
+            }
+            put(result, index + j, j, s, epilogue);
+        }
+    }
+    return result;
+}
+

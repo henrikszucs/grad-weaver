@@ -27,6 +27,16 @@ using scores = await model.predict(images);   // [64, 10]</code></pre>
     make one call before the user waits, to warm the model up.
 </p>
 
+<h2 class="h6" id="sums">Sums in float32 on the CPU</h2>
+<p>
+    On the CPU, a product adds up its sums in float64 by default, which keeps every backend's
+    results the same, bit for bit. Created with <code>compile: { accumulate: "float32" }</code>, a
+    model adds them up in float32, as a GPU does: its Dense layers and attention run two to three
+    times as fast on <code>"wasm"</code>, and its results differ from the default's in the last
+    digits. A saved model keeps the setting.
+</p>
+<pre><code class="language-js">const model = await gw.model.create({ ...options, "compile": { "accumulate": "float32" } });</code></pre>
+
 <h2 class="h6" id="together">Several calls at once</h2>
 <p>
     On a GPU, calls of <code>predict()</code> made without waiting for each other overlap: the

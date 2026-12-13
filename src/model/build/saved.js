@@ -8,6 +8,7 @@ import { damaged } from "../file/format.js";
 import { checkDecoding, decodingNodes, mapDecoding } from "./decoding.js";
 import { finishModel } from "./finish.js";
 import { checkTargets, emitLosses, emitMetrics, targetFormats } from "./losses-metrics.js";
+import { accumulateOf, withAccumulate } from "./sums.js";
 import { upgradeGraph } from "./upgrade.js";
 
 // The passes through the layers that a model's parts are given for (see index.js).
@@ -140,7 +141,7 @@ function checkDescription(data, model) {
  * - losses, lossWeights, metrics: replace the saved ones (checked already, see checkImportOptions)
  * - optimizer: the optimizer to train with, or null for a model that only predicts and evaluates
  */
-export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = null } = {}, { parallel = false } = {}) {
+export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = null } = {}, { parallel = false, accumulate } = {}) {
     checkDescription(saved.graph, saved.model);
     // Nodes of older op versions are upgraded (upgrade.js) before anything is built on them.
     const upgraded = upgradeGraph(saved.graph);
@@ -172,7 +173,11 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
         roots.push(...savedMetrics.results.map(([index]) => index), ...PASSES.flatMap((pass) => savedMetrics.updates[pass]));
     }
     const { "data": pruned, indexOf } = pruneGraphData(data, roots);
-    const graph = deserializeGraph(pruned);
+    // The compile option `accumulate`, where it is given, for every product; else what they were
+    // saved with, which the products the graph adds follow (sums.js).
+    const products = accumulate === undefined ? pruned : withAccumulate(pruned, accumulate);
+    const graph = deserializeGraph(products);
+    graph.accumulate = accumulateOf(products);
     const ops = createBuilder(graph);
     const value = ([index, output]) => {
         const found = graph.nodes[indexOf.get(index)]?.outputs[output];

@@ -4,7 +4,9 @@
 // multiply-adds. Each element gets its additions as the "js" kernels and the reference give them:
 // in doubles, from +0, k ascending, rounded to the dtype once, when it is stored (dense: then the
 // bias added and rounded, then relu, as its decomposition stores each step). So the results are
-// bit for bit those of the reference.
+// bit for bit those of the reference. With a product's accumulate "float32", float32 sums are added
+// up in float32 instead, four columns to a SIMD value (f32x4), each product and addition rounded
+// as the reference rounds them in that case.
 //
 // A block function computes, for products p < count, rows [rowStart, rowEnd) in steps of R and
 // columns [colStart, colEnd) in steps of C (the caller gives ranges of whole blocks):
@@ -15,6 +17,10 @@
 
 import { BLOCKS, blockLocals, columnOffsets, loadB, multiplyAdd, numbers, store, zeroSums } from "./block-text.js";
 import { countDown, countUp, get, moduleText, range } from "./text.js";
+
+// The block shapes of a module of float32 sums: 16 columns are 4 SIMD values, as 8 are in doubles.
+export const SINGLE_BLOCKS = [[4, 16], [4, 8], [4, 2], [4, 1], [1, 16], [1, 8], [1, 2], [1, 1]];
+export const SINGLE_COLUMNS = [16, 8, 2, 1];
 
 const PARAMS = ["a", "ais", "aks", "b", "bks", "bjs", "c", "cs", "bias", "inner", "rowStart", "rowEnd", "colStart", "colEnd", "count", "aStep", "bStep", "cStep"];
 
@@ -34,7 +40,7 @@ function blockFunction(R, C, contiguous, n, epilogue) {
         `(local.set $bp (i32.add ${get("bp")} ${get("bks")}))`
     ]);
     const columns = countUp("columns", "j", get("colStart"), get("colEnd"), C, [
-        ...zeroSums(R, C),
+        ...zeroSums(R, C, n),
         ...range(R).map((r) => `(local.set $ap${r} (i32.add ${get("aBase")} (i32.mul (i32.add ${get("i")} (i32.const ${r})) ${get("ais")})))`),
         `(local.set $bp (i32.add ${get("bBase")} (i32.mul ${get("j")} ${get("bjs")})))`,
         ...terms,
@@ -58,9 +64,10 @@ function blockFunction(R, C, contiguous, n, epilogue) {
  * - dtype:      "float32" or "float64", of every operand and the result
  * - contiguous: true if b's columns are next to each other (bjs is the element size)
  * - epilogue:   null, "bias" (dense) or "relu" (dense with relu)
+ * - single:     true for float32 sums (a product's accumulate "float32"; float32 only)
  * - shared:     true if the device's memory is shared with worker threads
  */
-export function productModuleText({ dtype, contiguous, epilogue, shared }) {
-    const n = numbers(dtype);
-    return moduleText(BLOCKS.map(([R, C]) => blockFunction(R, C, contiguous, n, epilogue)), shared);
+export function productModuleText({ dtype, contiguous, epilogue, single = false, shared }) {
+    const n = numbers(dtype, single);
+    return moduleText((single ? SINGLE_BLOCKS : BLOCKS).map(([R, C]) => blockFunction(R, C, contiguous, n, epilogue)), shared);
 }

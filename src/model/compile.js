@@ -9,7 +9,7 @@ import { CompileError } from "../errors.js";
 import { precisionOf } from "../precision/uniform.js";
 
 // The compile options (src/types/model.d.ts).
-const COMPILE_OPTIONS = ["kernels", "fusion", "rewrites", "fallback", "precision"];
+const COMPILE_OPTIONS = ["kernels", "fusion", "rewrites", "fallback", "precision", "accumulate"];
 
 // The compile options of create() and import(), checked: one that is not one (a misspelt one) is
 // refused, and `precision` is given as a dtype's name.
@@ -25,6 +25,9 @@ export function checkCompile(given) {
         if (compile[name] !== undefined && typeof compile[name] !== "boolean") {
             throw new TypeError(`"compile.${name}" must be true or false.`);
         }
+    }
+    if (compile.accumulate !== undefined && compile.accumulate !== "float64" && compile.accumulate !== "float32") {
+        throw new TypeError("\"compile.accumulate\" must be \"float64\" or \"float32\".");
     }
     const { fallback = "error" } = compile;
     if (fallback !== "error" && !(typeof fallback === "string" && fallback.startsWith("resource:"))) {

@@ -7,6 +7,7 @@
 import { formatShape } from "../../../core/graph/shape.js";
 import { defineOp, getOp } from "../../registry.js";
 import { CONVOLUTION_ATTRS } from "../conv.js";
+import { ACCUMULATE } from "../linalg.js";
 
 const ACTIVATIONS = ["linear", "relu"];
 
@@ -43,10 +44,10 @@ const activated = (ops, value, activation) => (activation === "relu" ? ops.relu(
 defineOp({
     "name": "dense",
     "inputs": ["x", "kernel", "bias"],
-    "attrs": layerAttrs,
-    "args": ["activation"],
-    ...layerOp("dense", "matmul", []),
-    "decompose": (ops, [x, kernel, bias], { activation }) => activated(ops, ops.add(ops.matmul(x, kernel), bias), activation)
+    "attrs": { ...layerAttrs, ...ACCUMULATE },
+    "args": ["activation", "accumulate"],
+    ...layerOp("dense", "matmul", ["accumulate"]),
+    "decompose": (ops, [x, kernel, bias], { activation, accumulate }) => activated(ops, ops.add(ops.matmul(x, kernel, accumulate), bias), activation)
 });
 
 // activation(conv2d(x, kernel) + bias): a Conv2D layer, with conv2d's attributes.

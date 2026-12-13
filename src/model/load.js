@@ -18,7 +18,7 @@ import { keptValues, requireWeightShape, weightVariables } from "./weights.js";
  * kept in) and `training` (the counters of a checkpoint, or null). The source is given up when
  * anything fails.
  */
-export async function readModel(source, options, { parallel = false } = {}) {
+export async function readModel(source, options, { parallel = false, accumulate } = {}) {
     const file = await openModelFile(source);
     try {
         const { header } = file;
@@ -27,7 +27,7 @@ export async function readModel(source, options, { parallel = false } = {}) {
             throw damaged("it does not say what the model's outputs are");
         }
         const training = checkImportOptions(options, outputs.length);
-        const built = rebuildModel(header, { ...training, "optimizer": training.optimizer ?? optimizerFromSettings(header.optimizer) }, { parallel });
+        const built = rebuildModel(header, { ...training, "optimizer": training.optimizer ?? optimizerFromSettings(header.optimizer) }, { parallel, accumulate });
         const kept = checkSavedVariables(header.variables, built);
         const values = await file.read();
         built.initial = new Map();

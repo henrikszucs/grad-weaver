@@ -27,11 +27,13 @@ export { Model };
  * - generation:  true for a model that writes, one token at a time: generate() and decoder()
  *                (build/decoding.js, generation/). Default false.
  * - resources:   resource ids. Default: a "js" resource, added if needed.
- * - compile:     { kernels, fusion, rewrites, fallback, precision }: force a kernel for an op
+ * - compile:     { kernels, fusion, rewrites, fallback, precision, accumulate }: force a kernel for an op
  *                by name, or turn element-wise fusion or the rewrite rules off (for debugging);
  *                where an op runs that the backend has no kernel for: "error" (the default) or
  *                "resource:<id>" of a "js" resource; and the model's float dtype, for every
- *                weight and layer output in float32 (precision/uniform.js)
+ *                weight and layer output in float32 (precision/uniform.js); and what the products'
+ *                float sums are added up in: "float64" (the default) or "float32", faster on the
+ *                CPU (build/sums.js)
  * - distribution: how several resources share the work: "replicas", a load balancer, or
  *                "sections", a part of the model on each, or an object with that `mode` and its
  *                options (distribution/options.js). Default: equal shares of every batch.
@@ -45,7 +47,7 @@ export async function create(options) {
         throw new TypeError("model.create(): a model in sections does not generate: its layers are on several resources. Use \"generation\" with one resource or replicas.");
     }
     const parallel = isParallel(resources, distribution);
-    const built = buildModel(options, { parallel });
+    const built = buildModel(options, { parallel, "accumulate": compile.accumulate });
     let model;
     try {
         model = new Model(withPrecision(built, compile.precision, { parallel }), resources, keptCompile(compile), distribution);
@@ -97,6 +99,6 @@ export async function importModel(source, options = {}) {
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.import()");
     const distribution = checkDistribution(options.distribution, resources);
-    const built = await readImported(source, options, { "parallel": isParallel(resources, distribution) });
+    const built = await readImported(source, options, { "parallel": isParallel(resources, distribution), "accumulate": compile.accumulate });
     return modelFrom(built, resources, compile, distribution);
 }

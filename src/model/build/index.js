@@ -61,7 +61,7 @@ export { rebuildModel, saveParts } from "./saved.js";
  * `release()` gives the layers back, so that they can be used for another model; the model
  * calls it when it is disposed. If building fails, the layers are given back at once.
  */
-export function buildModel(options, { parallel = false } = {}) {
+export function buildModel(options, { parallel = false, accumulate } = {}) {
     const checked = checkOptions(options);
     // The layers this call has taken.
     const taken = [];
@@ -74,7 +74,7 @@ export function buildModel(options, { parallel = false } = {}) {
         taken.length = 0;
     };
     try {
-        return { ...build(checked, taken, parallel), release };
+        return { ...build(checked, taken, parallel, accumulate), release };
     } catch (error) {
         release();
         throw error;
@@ -84,8 +84,10 @@ export function buildModel(options, { parallel = false } = {}) {
 // Makes the parts of a new model (see above) from the checked options of model.create(), and
 // finishes its graph (with its training step split for several resources: `parallel`). The layers
 // it builds are added to `taken`.
-function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, optimizer }, taken, parallel) {
+function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, optimizer }, taken, parallel, accumulate) {
     const graph = new Graph();
+    // The compile option `accumulate` (sums.js): every product of the graph sums so.
+    graph.accumulate = accumulate === "float32" ? "float32" : null;
     const ops = createBuilder(graph);
 
     const order = orderLayers(outputs);

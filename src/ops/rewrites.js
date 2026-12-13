@@ -77,7 +77,7 @@ registerRewrite({
         return {
             "nodes": [instruction],
             "inputs": instruction.inputs.map((input, position) => transposes[position]?.inputs[0] ?? input),
-            "attrs": { "axesA": axesOf(transposes[0]), "axesB": axesOf(transposes[1]) }
+            "attrs": { "axesA": axesOf(transposes[0]), "axesB": axesOf(transposes[1]), "accumulate": instruction.attrs.accumulate }
         };
     }
 });

@@ -65,6 +65,10 @@ export class Graph {
     // Recorded on every node added while it is set: the name of the layer (or other part of
     // a model) that emits the nodes. Lets tools show which layer a node belongs to.
     scope = null;
+    // What the float sums of products made here without an `accumulate` of their own are added up
+    // in (ops/definitions/linalg.js ACCUMULATE): null for the op's default, or "float32" (the
+    // compile option `accumulate`, set where a model is built).
+    accumulate = null;
     // What ops.read() gives for a variable with master weights: false (the default) for the
     // master rounded to the variable's dtype, which is what layers calculate with; true for
     // the master itself, which is what an optimizer updates.
@@ -97,7 +101,8 @@ export class Graph {
             }
         });
 
-        const resolved = resolveAttributes(op, attrs);
+        const given = this.accumulate !== null && Object.hasOwn(op.attrs, "accumulate") && attrs.accumulate === undefined ? { ...attrs, "accumulate": this.accumulate } : attrs;
+        const resolved = resolveAttributes(op, given);
         let shapes = op.shape(inputs.map((input) => input.shape), resolved, this);
         let dtypes = op.dtype(inputs.map((input) => input.dtype), resolved, this);
         if (op.outputs.length === 1) {

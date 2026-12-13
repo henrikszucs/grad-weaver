@@ -56,6 +56,16 @@ export namespace model {
          * Weights in "int8" or "int4" are a plan's, not this option's. Default: "float32".
          */
         precision?: DTypeLike;
+        /**
+         * What the float sums of the model's matrix products (Dense layers, attention's
+         * projections, their gradients) are added up in. "float64" (the default): each sum in
+         * doubles, rounded once when stored. "float32": every product and every addition rounded
+         * to float32, as a GPU sums; the CPU backends then run products about twice as fast, and
+         * their results are those of the interpreter with the same sums, bit for bit, though not
+         * those of the default. Sums of float64 values and of integers are not affected. A
+         * model's file keeps what its products sum in; given to `import`, it replaces that.
+         */
+        accumulate?: "float64" | "float32";
     }
 
     export interface TrainingOptions {

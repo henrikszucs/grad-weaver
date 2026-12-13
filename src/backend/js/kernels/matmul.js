@@ -16,7 +16,7 @@ import { generalDTypes } from "./dtypes.js";
 import { columnChunks } from "../../cpu/products.js";
 import { defineJob } from "../../cpu/threads/jobs.js";
 import { runJob } from "../../cpu/threads/run.js";
-import { epilogueFor, epilogueOf, multiplyBlocks } from "./blocks.js";
+import { epilogueFor, epilogueOf, multiplyBlocks, multiplySingle } from "./blocks.js";
 import { compositeKernel } from "./composite.js";
 
 // The work of the products that the device's threads share: `count` products of rows x inner
@@ -28,11 +28,12 @@ defineJob("product", {
     "work": (job) => job.count * job.rows * job.inner * job.columns,
     "run": (job, start, end) => {
         const epilogue = epilogueOf(job);
+        const multiply = job.single ? multiplySingle : multiplyBlocks;
         for (let unit = start; unit < end;) {
             const p = Math.floor(unit / job.rows);
             const rowStart = unit - p * job.rows;
             const rowEnd = Math.min(job.rows, rowStart + end - unit);
-            multiplyBlocks(job.a, job.aStart + p * job.aStep, job.ais, job.aks, job.b, job.bStart + p * job.bStep, job.bks, job.bjs,
+            multiply(job.a, job.aStart + p * job.aStep, job.ais, job.aks, job.b, job.bStart + p * job.bStep, job.bks, job.bjs,
                 job.result, job.start + p * job.resultStep, job.rows, job.inner, job.columns, epilogue, rowStart, rowEnd);
             unit += rowEnd - rowStart;
         }
@@ -46,13 +47,14 @@ defineJob("productColumns", {
     "work": (job) => job.count * job.rows * job.inner * job.columns,
     "run": (job, start, end) => {
         const epilogue = epilogueOf(job);
+        const multiply = job.single ? multiplySingle : multiplyBlocks;
         for (let unit = start; unit < end; unit++) {
             const row = Math.floor(unit / job.chunks);
             const p = Math.floor(row / job.rows);
             const i = row - p * job.rows;
             const first = job.width * (unit - row * job.chunks);
             const from = epilogue === null ? null : { ...epilogue, "bias": epilogue.bias.subarray(first) };
-            multiplyBlocks(job.a, job.aStart + p * job.aStep, job.ais, job.aks, job.b, job.bStart + p * job.bStep + first * job.bjs, job.bks, job.bjs,
+            multiply(job.a, job.aStart + p * job.aStep, job.ais, job.aks, job.b, job.bStart + p * job.bStep + first * job.bjs, job.bks, job.bjs,
                 job.result, job.start + p * job.resultStep + first, job.rows, job.inner, Math.min(job.width, job.columns - first), from, i, i + 1, job.columns);
         }
     }
@@ -92,25 +94,29 @@ function multiplyRows(a, b, result) {
 }
 
 // A product job (cpu/threads/jobs.js) of one product, or of a batch of them: a[i, k] at aStart + i *
-// ais + k * aks, b[k, j] at k * bks + j * bjs, the result row by row.
-function productJob(a, ais, aks, b, bks, bjs, result, { count = 1, rows, inner, columns, batched = false }, epilogue = null) {
+// ais + k * aks, b[k, j] at k * bks + j * bjs, the result row by row; `single` sums in float32.
+function productJob(a, ais, aks, b, bks, bjs, result, { count = 1, rows, inner, columns, batched = false }, epilogue = null, single = false) {
     return {
         a, "aStart": 0, "aStep": rows * inner, ais, aks,
         b, "bStart": 0, "bStep": batched ? inner * columns : 0, bks, bjs,
         result, "start": 0, "resultStep": rows * columns,
-        count, rows, inner, columns, epilogue
+        count, rows, inner, columns, epilogue, single
     };
 }
+
+// True if a node's product sums in float32: its `accumulate` says so, and its dtype is a float
+// other than float64 (ops/definitions/linalg.js ACCUMULATE).
+const sumsSingle = (attrs, dtype) => attrs.accumulate === "float32" && dtype !== "float64";
 
 // The product of a and b ({ data, shape }) into `result`: in blocks (see productLayout() for a
 // batch of products), on the device's threads where it has several; a row at a time where the
 // dtype wraps at 32 bits.
-function multiply(a, b, result, wrapped, device) {
+function multiply(a, b, result, wrapped, device, single = false) {
     if (wrapped) {
         return multiplyRows(a, b, result);
     }
     const layout = productLayout(a.shape, b.shape);
-    return runProduct(device, productJob(a.data, layout.inner, 1, b.data, layout.columns, 1, result, layout), result);
+    return runProduct(device, productJob(a.data, layout.inner, 1, b.data, layout.columns, 1, result, layout, null, single), result);
 }
 
 // A kernel of a product: run(inputs, attrs, result, wrapped, device) multiplies into result.
@@ -123,12 +129,13 @@ function productKernel(op, name, run) {
         "cost": () => 0.25,
         "create": (node, device) => {
             const wrapped = wrapsAt32Bits(node.output.dtype);
-            return { "run": (inputs, output) => run(inputs, node.attrs, output.data, wrapped, device) };
+            const single = sumsSingle(node.attrs, node.output.dtype);
+            return { "run": (inputs, output) => run(inputs, node.attrs, output.data, wrapped, device, single) };
         }
     });
 }
 
-productKernel("matmul", "js.matmul.rows", ([a, b], attrs, result, wrapped, device) => multiply(a, b, result, wrapped, device));
+productKernel("matmul", "js.matmul.rows", ([a, b], attrs, result, wrapped, device, single) => multiply(a, b, result, wrapped, device, single));
 
 // A transpose of an input of matmulTransposed, made as the reference transpose makes it.
 function transposed(input, axes) {
@@ -151,24 +158,25 @@ function operand(input, axes) {
 // matmulTransposed: its decomposition, the transposes, then the product, with the transposes of
 // matrices read where they are, without copies. A batch of products, or a dtype that wraps at 32
 // bits, has its transposes made first, each once.
-productKernel("matmulTransposed", "js.matmulTransposed.rows", ([a, b], { axesA, axesB }, result, wrapped, device) => {
+productKernel("matmulTransposed", "js.matmulTransposed.rows", ([a, b], { axesA, axesB }, result, wrapped, device, single) => {
     if (wrapped || b.shape.length !== 2) {
-        return multiply(transposed(a, axesA), transposed(b, axesB), result, wrapped, device);
+        return multiply(transposed(a, axesA), transposed(b, axesB), result, wrapped, device, single);
     }
     const left = operand(a, axesA);
     const right = operand(b, axesB);
     const layout = productLayout(left.shape, right.shape);
     const [ais, aks] = left.swapped ? [1, layout.rows] : [layout.inner, 1];
     const [bks, bjs] = right.swapped ? [1, layout.inner] : [layout.columns, 1];
-    return runProduct(device, productJob(left.data, ais, aks, right.data, bks, bjs, result, layout), result);
+    return runProduct(device, productJob(left.data, ais, aks, right.data, bks, bjs, result, layout, null, single), result);
 });
 
 // activation(x * kernel + bias): the matrix product in blocks, each element rounded as matmul
 // stores it, then the bias added and rounded as add stores it, then relu. The kernel is a
 // matrix, so x's leading dimensions are all rows.
-compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, { activation }, round, device) => {
+compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, attrs, round, device) => {
     const layout = productLayout(x.shape, kernel.shape);
-    return runProduct(device, productJob(x.data, layout.inner, 1, kernel.data, layout.columns, 1, output.data, layout, epilogueFor(bias, output, activation)), output.data);
+    const epilogue = epilogueFor(bias, output, attrs.activation);
+    return runProduct(device, productJob(x.data, layout.inner, 1, kernel.data, layout.columns, 1, output.data, layout, epilogue, sumsSingle(attrs, output.dtype)), output.data);
 });
 
 // quantizedMatmul, a row at a time: the codes' products added up as int32, as js.matmul.rows adds

@@ -62,16 +62,16 @@ function asRows(ops, x) {
 
 // d/da = g * b^T, in a's form. Where the batch dimension is the inner one, b^T would have it as
 // its columns, which the shape rule does not allow; (b * g^T)^T is the same matrix.
-function gradientOfA(ops, a, b, g) {
+function gradientOfA(ops, a, b, g, accumulate) {
     if (!isBatch(b.shape.at(-2))) {
-        return ops.matmul(g, swapped(ops, b));
+        return ops.matmul(g, swapped(ops, b), accumulate);
     }
     if (b.shape.length > 2) {
-        return swapped(ops, ops.matmul(b, swapped(ops, g)));
+        return swapped(ops, ops.matmul(b, swapped(ops, g), accumulate));
     }
     // A matrix applied to the last axis: g has no batch dimension here (a's is the inner one).
     const rows = g.shape.length > 2 ? ops.reshape(g, [sizeOf(g.shape.slice(0, -1)), g.shape.at(-1)]) : g;
-    const product = ops.transpose(ops.matmul(b, ops.transpose(rows)));
+    const product = ops.transpose(ops.matmul(b, ops.transpose(rows), accumulate));
     return g.shape.length > 2 ? ops.reshape(product, [...a.shape]) : product;
 }
 
@@ -79,15 +79,15 @@ function gradientOfA(ops, a, b, g) {
 // adds to it: a and g become matrices of all their rows (with no copy where the batch dimension
 // is first), so that no batch of products has to be added up afterwards. Without rows, nothing
 // adds to it.
-function gradientOfB(ops, a, b, g) {
+function gradientOfB(ops, a, b, g, accumulate) {
     if (b.shape.length > 2 || a.shape.length === 2) {
-        return ops.matmul(swapped(ops, a), g);
+        return ops.matmul(swapped(ops, a), g, accumulate);
     }
     const [rowsOfA, rowsOfG] = [asRows(ops, a), asRows(ops, g)];
     if (!rowsOfA || !rowsOfG) {
         return zerosOf(ops, b.shape, g.dtype);
     }
-    return ops.matmul(ops.transpose(rowsOfA), rowsOfG);
+    return ops.matmul(ops.transpose(rowsOfA), rowsOfG, accumulate);
 }
 
 /**
@@ -111,10 +111,29 @@ export function productLayout(a, b) {
 // which the CPU kernels of matmulTransposed read where it is, without making the transpose.
 export const swapsMatrix = (axes, shape) => axes !== null && shape.length === 2 && axes[0] === 1 && axes[1] === 0;
 
+// What a product's float sums are added up in (its `accumulate` attribute, which matmul,
+// matmulTransposed and dense have): "float64", the default, each sum rounded once when stored; or
+// "float32", every product and every addition rounded to float32, as a GPU sums, which the CPU
+// kernels make about twice as fast (the compile option `accumulate`, decision 1 of the
+// inference-speed plan). Sums of float64 values, and of integers, are not affected.
+export const ACCUMULATE = { "accumulate": { "type": "string", "default": "float64" } };
+
+// Checks a product's `accumulate`.
+export function requireAccumulate(name, { accumulate }) {
+    if (accumulate !== "float64" && accumulate !== "float32") {
+        throw new TypeError(`${name}: "accumulate" must be "float64" or "float32", not "${accumulate}".`);
+    }
+}
+
 defineOp({
     "name": "matmul",
     "inputs": ["a", "b"],
-    "shape": ([a, b]) => matmulShape(a, b),
+    "attrs": ACCUMULATE,
+    "args": ["accumulate"],
+    "shape": ([a, b], attrs = {}) => {
+        requireAccumulate("matmul", { "accumulate": "float64", ...attrs });
+        return matmulShape(a, b);
+    },
     "dtype": ([a, b]) => arithmetic(a, b),
-    "grad": (ops, [a, b], outputs, [g]) => [gradientOfA(ops, a, b, g), gradientOfB(ops, a, b, g)]
+    "grad": (ops, [a, b], outputs, [g], { accumulate }) => [gradientOfA(ops, a, b, g, accumulate), gradientOfB(ops, a, b, g, accumulate)]
 });

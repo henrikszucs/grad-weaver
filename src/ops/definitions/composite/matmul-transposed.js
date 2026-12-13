@@ -4,6 +4,7 @@
 // (ops/rewrites.js) puts it where a backend has a kernel for it; models are not written with it.
 
 import { defineOp, getOp } from "../../registry.js";
+import { ACCUMULATE } from "../linalg.js";
 
 // The shape of an input after its transpose, by the transpose's own rule.
 function transposed(shape, axes) {
@@ -13,9 +14,9 @@ function transposed(shape, axes) {
 defineOp({
     "name": "matmulTransposed",
     "inputs": ["a", "b"],
-    "attrs": { "axesA": { "type": "ints", "default": null }, "axesB": { "type": "ints", "default": null } },
-    "args": ["axesA", "axesB"],
-    "shape": ([a, b], { axesA, axesB }) => getOp("matmul").shape([transposed(a, axesA), transposed(b, axesB)], {}),
+    "attrs": { "axesA": { "type": "ints", "default": null }, "axesB": { "type": "ints", "default": null }, ...ACCUMULATE },
+    "args": ["axesA", "axesB", "accumulate"],
+    "shape": ([a, b], { axesA, axesB, accumulate }) => getOp("matmul").shape([transposed(a, axesA), transposed(b, axesB)], { accumulate }),
     "dtype": ([a, b]) => getOp("matmul").dtype([a, b], {}),
-    "decompose": (ops, [a, b], { axesA, axesB }) => ops.matmul(axesA === null ? a : ops.transpose(a, axesA), axesB === null ? b : ops.transpose(b, axesB))
+    "decompose": (ops, [a, b], { axesA, axesB, accumulate }) => ops.matmul(axesA === null ? a : ops.transpose(a, axesA), axesB === null ? b : ops.transpose(b, axesB), accumulate)
 });

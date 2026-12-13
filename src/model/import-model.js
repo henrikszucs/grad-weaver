@@ -13,8 +13,8 @@ import { openSafetensors } from "./safetensors/index.js";
  * and `training`, as readModel() gives them. A GradWeaver model file is the one format that
  * holds a whole model so far.
  */
-export function readImported(source, options, { parallel = false } = {}) {
-    return readModel(source, options, { parallel });
+export function readImported(source, options, { parallel = false, accumulate } = {}) {
+    return readModel(source, options, { parallel, accumulate });
 }
 
 /**

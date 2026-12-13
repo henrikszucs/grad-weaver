@@ -1,6 +1,6 @@
 # Plan: Inference speed (predict() on WebGPU and on the CPU)
 
-**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 1, the measurements; step 2 (b) (found done) and (d), the reads' nudges in browsers; step 3, GPU products of few rows; step 5 in part (LayerNormalization in one pass, a copy of the results fewer); step 6, CPU products of few rows split by columns; step 8, predictions in flight; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
+**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 1, the measurements; step 2 (b) (found done) and (d), the reads' nudges in browsers; step 3, GPU products of few rows; step 5 in part (LayerNormalization in one pass, a copy of the results fewer); step 6, CPU products of few rows split by columns; step 7, float32 sums on the CPU (decision 1); step 8, predictions in flight; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
 **Date:** 2026-12-12
 **Related:** `tests/bench/inference.mjs` (the comparison this plan is measured by), `tests/bench/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](done/2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../architecture/webgpu.md) and [cpu-backends.md](../architecture/cpu-backends.md).
 
@@ -141,6 +141,17 @@ Target: depends on decision 1. Without it, a measured gain on `cifar10` and `cif
 
 - Packing the weights once per plan into the order the blocks read them (they do not change between predictions), so the inner loop reads contiguously.
 - For `shakespeare`: the CPU attention kernels against `cpu-attention.mjs`'s measurements, and the products around them through step 6.
+
+Done with decision 1 (2026-12-13): the compile option `accumulate` ("float64", the default, or "float32"). It is an attribute of the products (`ACCUMULATE` of `ops/definitions/linalg.js`: matmul, matmulTransposed, dense), which a new model's graph gives every product made in it (Graph's `accumulate`, set by `model/build/` from the option), the gradients' too, which the decompositions and the rewrite to matmulTransposed pass on, and which a saved model keeps (`model/build/sums.js`; `import()` with the option replaces it). The reference then rounds each product and each addition to float32, for every float dtype but float64; `"js"` does the same (`multiplySingle()`), and `"wasm"` has a module variant that sums four columns to an `f32x4` in blocks of 4 x 16 (`SINGLE_BLOCKS`), bit for bit the reference's on any number of threads (`tests/unit/backends/float32-sums.test.js`). GPUs sum in float32 already and ignore it. `cifar10` on `"wasm"`, per call:
+
+| | float64 sums | float32 sums |
+| --- | ---: | ---: |
+| batch 1, 1 thread | 0.58 | 0.22 |
+| batch 1, 8 threads | 0.23 | 0.15 |
+| batch 128, 1 thread | 35.5 | 12.2 |
+| batch 128, 8 threads | 5.6 | 2.36 |
+
+Against ONNX Runtime (2.99 ms on 1 thread, 0.59 on 12, at batch 128) that is 4× on one thread, short of the 2× target: packing the weights into the order the blocks read them is what remains (and the convolutions, which keep float64 sums, are not in this option yet). The fused GELU of `shakespeare` on the CPU (step 1) is not done either.
 
 ### Step 8: Predictions in flight (decision 3: yes)
 

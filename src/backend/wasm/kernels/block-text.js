@@ -35,21 +35,45 @@ export function rangesOf(count, sizes) {
     return ranges;
 }
 
-// What a dtype's values are loaded, widened and stored with.
-export function numbers(dtype) {
+// What a dtype's values are loaded, widened and stored with; `single`: float32 values summed in
+// float32 (a product's accumulate "float32"), four to a SIMD value ($s<r>_<q>, f32x4), or one f32
+// where C is 1, each product and each addition rounded as the reference's Math.fround() rounds.
+export function numbers(dtype, single = false) {
     const f32 = dtype === "float32";
     return {
         "size": f32 ? 4 : 8,
         "load": (address, offset = 0) => `(${f32 ? "f32" : "f64"}.load offset=${offset} ${address})`,
-        "widen": (value) => (f32 ? `(f64.promote_f32 ${value})` : value),
-        f32
+        "widen": (value) => (f32 && !single ? `(f64.promote_f32 ${value})` : value),
+        f32,
+        "single": f32 && single
     };
 }
 
-// The b values of one k, for C columns, into $bv<g> (pairs of columns) or $bs (one column).
+// The SIMD values (or the one scalar, where C is 1) that hold C columns of a row's sums or of b.
+const groupsOf = (C, n) => (C === 1 ? 1 : (n.single ? Math.ceil(C / 4) : C / 2));
+
+// The b values of one k, for C columns, into $bv<g> (pairs of columns, or quads where they are
+// summed in float32) or $bs (one column).
 export function loadB(C, contiguous, n) {
     if (C === 1) {
         return [`(local.set $bs ${n.widen(n.load("(local.get $bp)"))})`];
+    }
+    if (n.single) {
+        const at = (column) => (contiguous || column === 0 ? "(local.get $bp)" : `(i32.add (local.get $bp) (local.get $o${column}))`);
+        if (contiguous) {
+            return C === 2 ? ["(local.set $bv0 (v128.load64_zero align=4 (local.get $bp)))"] : range(C / 4).map((q) => `(local.set $bv${q} (v128.load offset=${16 * q} align=4 (local.get $bp)))`);
+        }
+        // Column c at bp + o<c>: up to four scalars to a quad.
+        return range(groupsOf(C, n)).map((q) => {
+            const columns = range(Math.min(4, C - 4 * q)).map((lane) => 4 * q + lane);
+            let value = `(f32x4.splat ${n.load(at(columns[0]))})`;
+            for (const [lane, column] of columns.entries()) {
+                if (lane > 0) {
+                    value = `(f32x4.replace_lane ${lane} ${value} ${n.load(at(column))})`;
+                }
+            }
+            return `(local.set $bv${q} ${value})`;
+        });
     }
     if (!contiguous) {
         // Column c at bp + o<c> (o0 = 0): two scalars to a pair.
@@ -75,6 +99,15 @@ export function loadB(C, contiguous, n) {
 // values, added to its sums.
 export function multiplyAdd(r, C, n, address = `(local.get $ap${r})`, offset = 0) {
     const a = n.widen(n.load(address, offset));
+    if (n.single) {
+        if (C === 1) {
+            return [`(local.set $s${r}_0 (f32.add (local.get $s${r}_0) (f32.mul ${a} (local.get $bs))))`];
+        }
+        return [
+            `(local.set $av (f32x4.splat ${a}))`,
+            ...range(groupsOf(C, n)).map((q) => `(local.set $s${r}_${q} (f32x4.add (local.get $s${r}_${q}) (f32x4.mul (local.get $av) (local.get $bv${q}))))`)
+        ];
+    }
     if (C === 1) {
         return [`(local.set $s${r}_0 (f64.add (local.get $s${r}_0) (f64.mul ${a} (local.get $bs))))`];
     }
@@ -94,7 +127,7 @@ export function store(r, C, n, epilogue) {
     const sum = (g) => `(local.get $s${r}_${g})`;
     if (C === 1) {
         const type = n.f32 ? "f32" : "f64";
-        const value = n.f32 ? `(f32.demote_f64 ${sum(0)})` : sum(0);
+        const value = n.f32 && !n.single ? `(f32.demote_f64 ${sum(0)})` : sum(0);
         if (epilogue === null) {
             return [`(${type}.store (local.get $cp) ${value})`];
         }
@@ -106,7 +139,11 @@ export function store(r, C, n, epilogue) {
     // SIMD values to store, each with its byte offset and the bias it adds: float32 sums are
     // rounded and packed four (or two) to a value, float64 ones stored as they are.
     let values;
-    if (!n.f32) {
+    if (n.single) {
+        values = C === 2
+            ? [{ "value": sum(0), "offset": 0, "bias": "(v128.load64_zero align=4 (local.get $bq))", "write": "v128.store64_lane", "align": 4 }]
+            : range(C / 4).map((q) => ({ "value": sum(q), "offset": 16 * q, "bias": `(v128.load offset=${16 * q} align=4 (local.get $bq))`, "write": "v128.store", "align": 4 }));
+    } else if (!n.f32) {
         values = range(C / 2).map((g) => ({ "value": sum(g), "offset": 16 * g, "bias": `(v128.load offset=${16 * g} align=8 (local.get $bq))`, "write": "v128.store", "align": 8 }));
     } else if (C === 2) {
         values = [{ "value": `(f32x4.demote_f64x2_zero ${sum(0)})`, "offset": 0, "bias": "(v128.load64_zero align=4 (local.get $bq))", "write": "v128.store64_lane", "align": 4 }];
@@ -138,17 +175,18 @@ export function store(r, C, n, epilogue) {
 export function blockLocals(R, C, n, addresses) {
     const names = ["bp", "cp", "bq", ...range(R).map((r) => `ap${r}`), ...range(C).slice(1).map((column) => `o${column}`), ...addresses];
     const locals = names.map((name) => `(local $${name} i32)`);
-    const sumType = C === 1 ? "f64" : "v128";
-    locals.push(...range(R).flatMap((r) => range(Math.max(C / 2, 1)).map((g) => `(local $s${r}_${g} ${sumType})`)));
-    locals.push(C === 1 ? "(local $bs f64)" : `(local $av v128) (local $bw v128) (local $e v128) ${range(C / 2).map((g) => `(local $bv${g} v128)`).join(" ")}`);
+    const scalar = n.single ? "f32" : "f64";
+    const sumType = C === 1 ? scalar : "v128";
+    locals.push(...range(R).flatMap((r) => range(groupsOf(C, n)).map((g) => `(local $s${r}_${g} ${sumType})`)));
+    locals.push(C === 1 ? `(local $bs ${scalar})` : `(local $av v128) (local $bw v128) (local $e v128) ${range(groupsOf(C, n)).map((g) => `(local $bv${g} v128)`).join(" ")}`);
     locals.push(`(local $es ${n.f32 ? "f32" : "f64"})`);
     return locals.join(" ");
 }
 
 // Sets every sum of a block to +0.
-export function zeroSums(R, C) {
-    const zero = C === 1 ? "(f64.const 0)" : ZERO;
-    return range(R).flatMap((r) => range(Math.max(C / 2, 1)).map((g) => `(local.set $s${r}_${g} ${zero})`));
+export function zeroSums(R, C, n = { "single": false }) {
+    const zero = C === 1 ? `(${n.single ? "f32" : "f64"}.const 0)` : ZERO;
+    return range(R).flatMap((r) => range(groupsOf(C, n)).map((g) => `(local.set $s${r}_${g} ${zero})`));
 }
 
 // Sets $o<column> = column * stride (bytes) for b's columns read by stride, where C > 1.
