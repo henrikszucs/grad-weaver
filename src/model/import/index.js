@@ -13,7 +13,7 @@ import { grouped } from "./groups.js";
 import { pytorchPlan } from "./pytorch.js";
 import { sourcePlan } from "./source.js";
 
-const LAYOUTS = ["gradweaver", "pytorch", "source"];
+const LAYOUTS = ["gradweaver", "pytorch", "source", "keras"];
 
 /**
  * The options of importWeights(), checked: { strict, layout, names, format, key }; `layout` and
@@ -33,7 +33,7 @@ export function importWeightsOptions(options) {
         throw new TypeError("importWeights(): \"strict\" must be true or false.");
     }
     if (layout !== undefined && !LAYOUTS.includes(layout)) {
-        throw new TypeError("importWeights(): \"layout\" must be \"gradweaver\", \"pytorch\" or \"source\".");
+        throw new TypeError("importWeights(): \"layout\" must be \"gradweaver\", \"pytorch\", \"source\" or \"keras\".");
     }
     if (names !== undefined && (names === null || typeof names !== "object" || Array.isArray(names) || !Object.values(names).every((prefix) => typeof prefix === "string"))) {
         throw new TypeError("importWeights(): \"names\" must be an object that gives a layer's name the prefix of its keys in the file (\"\" for none).");

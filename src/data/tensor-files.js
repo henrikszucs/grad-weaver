@@ -11,9 +11,10 @@ import { Tensor } from "../core/tensor/index.js";
 import { byteReader } from "../model/file/byte-reader.js";
 import { openModelFile } from "../model/file/index.js";
 import { chooseFormat, FIRST_BYTES } from "../model/formats.js";
-import { openTensorFile } from "../model/import-model.js";
+import { openTensorFile, randomSource } from "../model/import-model.js";
+import { kerasTensors } from "../model/keras/import-weights.js";
 
-const READS = ["gradweaver", "safetensors", "pytorch", "sharded", "onnx"];
+const READS = ["gradweaver", "safetensors", "pytorch", "sharded", "onnx", "keras"];
 
 // The `names` option: which keys to read, as a function of the key.
 function wantedOf(names, keys, caller) {
@@ -37,6 +38,13 @@ function wantedOf(names, keys, caller) {
 // An open file as readTensors() reads it: { keys, read(wanted, take), metadata, skipped, close },
 // its tensors by the keys readTensors() gives them, take(key, { dtype, shape, values }).
 async function tensorsOf(source, reader, format, { key, files, caller }) {
+    if (format === "keras") {
+        const random = randomSource(source, reader);
+        if (random !== reader) {
+            reader.cancel();
+        }
+        return kerasTensors(random);
+    }
     if (format !== "gradweaver") {
         const file = await openTensorFile(source, reader, format, { key, files, caller });
         return { "keys": file.entries.map((entry) => entry.key), "read": file.read, "metadata": file.metadata, "skipped": file.skipped, "close": file.close };

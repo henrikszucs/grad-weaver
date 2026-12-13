@@ -94,8 +94,8 @@ test("a file's format is told from its first bytes, or named by `format`, and a 
     const model = await dense();
     const modelFile = await exportBytes(model);
     const weights = await safetensorsOf({ "layer0.bias": [1, 2, 3, 4] });
-    await assert.rejects(gw.model.import(weights), /model\.import\(\) reads a GradWeaver model file or an ONNX file, and this is a safetensors file: it holds weights, which Model\.importWeights\(\) reads/);
-    await assert.rejects(gw.model.import(modelFile, { "format": "keras" }), /model\.import\(\): "format" must be "gradweaver" or "onnx"/);
+    await assert.rejects(gw.model.import(weights), /model\.import\(\) reads a GradWeaver model file, an ONNX file or a Keras file, and this is a safetensors file: it holds weights, which Model\.importWeights\(\) reads/);
+    await assert.rejects(gw.model.import(modelFile, { "format": "tfjs" }), /model\.import\(\): "format" must be "gradweaver", "onnx" or "keras"/);
     await assert.rejects(model.importWeights(modelFile, { "format": "safetensors" }), /The safetensors file is damaged/, "a named format is read as that format");
     await (await gw.model.import(modelFile, { "format": "gradweaver" })).dispose();
     const looks = [
@@ -110,9 +110,9 @@ test("a file's format is told from its first bytes, or named by `format`, and a 
     await assert.rejects(gw.data.readTensors(Uint8Array.from("\u0008\u0008\u0012\u0007pytorch", (character) => character.charCodeAt(0))), /The ONNX file is damaged: it has no IR version or no graph/);
     for (const [text, message] of looks) {
         const bytes = Uint8Array.from(text, (character) => character.charCodeAt(0));
-        await assert.rejects(gw.data.readTensors(bytes), new RegExp(`readTensors\\(\\) reads a GradWeaver model file, a safetensors file, a PyTorch file, the index of a sharded checkpoint or an ONNX file, and this is ${message.source}`));
+        await assert.rejects(gw.data.readTensors(bytes), new RegExp(`readTensors\\(\\) reads a GradWeaver model file, a safetensors file, a PyTorch file, the index of a sharded checkpoint, an ONNX file or a Keras file, and this is ${message.source}`));
     }
-    await assert.rejects(gw.data.readTensors(weights, { "format": "keras" }), /readTensors\(\): "format" must be "gradweaver", "safetensors", "pytorch", "sharded" or "onnx"/);
+    await assert.rejects(gw.data.readTensors(weights, { "format": "tfjs" }), /readTensors\(\): "format" must be "gradweaver", "safetensors", "pytorch", "sharded", "onnx" or "keras"/);
     await assert.rejects(gw.data.readSafetensors(weights, { "format": "gradweaver" }), /"format" can only be "safetensors"/);
     await model.dispose();
 });

@@ -14,7 +14,7 @@ import { looksLikeOnnx } from "./onnx/import/read.js";
 /** How many bytes formatOf() looks at: a zip's first local header, with its name. */
 export const FIRST_BYTES = 1024;
 
-const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file", "sharded": "the index of a sharded checkpoint", "onnx": "an ONNX file" };
+const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file", "sharded": "the index of a sharded checkpoint", "onnx": "an ONNX file", "keras": "a Keras file" };
 
 const startsWith = (bytes, signature) => signature.every((byte, index) => bytes[index] === byte);
 
@@ -42,6 +42,10 @@ export function formatOf(bytes) {
         return "safetensors";
     }
     const entry = firstEntryName(bytes);
+    // A .keras file: a zip of metadata.json, config.json and model.weights.h5 (Keras 3 writes them in that order).
+    if (entry !== null && /^(metadata\.json|config\.json|model\.weights\.h5)$/.test(entry)) {
+        return "keras";
+    }
     if (entry !== null && /(^|\/)(data\.pkl|version|data\/[^/]*|\.format_version)$/.test(entry)) {
         return "pytorch";
     }

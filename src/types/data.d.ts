@@ -292,7 +292,7 @@ export namespace data {
          */
         names?: ((key: string) => boolean) | string[];
         /** The file's format. Default: told from its first bytes. */
-        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded" | "onnx";
+        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded" | "onnx" | "keras";
         /**
          * Of a sharded checkpoint's index (Hugging Face's `model.safetensors.index.json`,
          * `pytorch_model.bin.index.json`), what gives each shard it names: its source, as for the
@@ -348,6 +348,8 @@ export namespace data {
      * - an ONNX file (`model.onnx`): its initializers by name, int64 as int32 where every value
      *   fits; external data through `files`. The file is one protobuf message, read whole (up
      *   to 2 GB, past which ONNX keeps its tensors in external data).
+     * - a Keras 3 file (`model.keras`): each layer's weights at "<layer name>/<index>" in
+     *   Keras's order ("conv/0", "conv/1"; a nested model's "inner/conv/0").
      * - a GradWeaver model file (`model.gw`): its weights by name ("dense/kernel"), in the dtype
      *   each was saved in; a checkpoint's master of a weight where it holds no other (a scaled
      *   weight's), its optimizer state left out.

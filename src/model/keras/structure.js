@@ -1,0 +1,120 @@
+// A Keras model's structure as our layers: a Functional model's layers connected as its inbound
+// nodes say (each node's inputs by [layer, node, tensor] of the layers before it), a Sequential
+// one's in order, a nested model (a Functional or Sequential layer of another) inlined with its
+// inputs those its node is given, a layer called again (a shared one) connected again through
+// share(). Each Keras layer is made once (layers/, by class), named as in Keras (a nested model's
+// layer whose name is taken prefixed with its model's), and kept by its path of names ("inner/dense")
+// for its weights. What we cannot make goes into `problems`, every one, and is passed over.
+
+import { Input } from "../../layers/index.js";
+import { dtypeOf, layerEntry, optionsOf, shapeOf } from "./config.js";
+import { LAYERS } from "./layers/index.js";
+
+const MODELS = new Set(["Functional", "Sequential", "Model"]);
+
+/**
+ * Builds a Keras model configuration ({ class_name, config }): { inputs (our Input layers),
+ * outputs (layers or layer outputs), layers (path -> { layer, entry, weights: our variable names
+ * in Keras's order }) }. `problems` collects what is not made; `custom` maps a registered name to
+ * (config) => a layer of the user's.
+ */
+export function buildStructure(model, problems, custom = {}) {
+    const made = new Map();
+    const taken = new Set();
+    const uses = new Map();
+    const inputs = [];
+
+    // The layer of a path, made the first time; a twin of it (share()) each time after.
+    const layerOf = (entry, path) => {
+        if (!made.has(path)) {
+            const { className, name, config, registeredName } = entry;
+            const own = custom[registeredName] ?? custom[className];
+            const table = LAYERS[className];
+            if (own === undefined && table === undefined) {
+                problems.push(`${className} "${name}"${className === "Lambda" ? " (Python code, which is never run)" : ""}`);
+                made.set(path, null);
+            } else {
+                const unique = taken.has(name) ? path.replaceAll("/", "_") : name;
+                taken.add(unique);
+                const layer = own ? own(config) : table.make(optionsOf(className, unique, config, table.spec, problems));
+                made.set(path, { layer, entry, "weights": own ? null : table.weights(config) });
+            }
+        }
+        const found = made.get(path);
+        if (found === null) {
+            return null;
+        }
+        const count = uses.get(path) ?? 0;
+        uses.set(path, count + 1);
+        return count === 0 ? found.layer : found.layer.share();
+    };
+
+    // The outputs of a model's configuration on `given` inputs (null at the top: made of its InputLayers).
+    const run = (modelEntry, given, prefix) => {
+        const { config } = modelEntry;
+        const outputs = new Map();
+        const pathOf = (name) => (prefix ? `${prefix}/${name}` : name);
+        // A layer made even where its sources failed, so that its own problems are listed too.
+        const call = (entry, sources) => {
+            if (MODELS.has(entry.className)) {
+                return sources.some((source) => source === null) ? [null] : run({ "class_name": entry.className, "config": entry.config }, sources, pathOf(entry.name));
+            }
+            const layer = layerOf(entry, pathOf(entry.name));
+            return [layer === null || sources.some((source) => source === null) ? null : layer.connect(...sources)];
+        };
+        const entries = (config.layers ?? []).map(layerEntry);
+        if (modelEntry.class_name === "Sequential") {
+            let x = given?.[0] ?? null;
+            for (const entry of entries) {
+                if (entry.className === "InputLayer") {
+                    x ??= inputOf(entry, inputs);
+                    continue;
+                }
+                x ??= inputOf({ "name": `${entry.name}_input`, "config": entry.config, "className": "InputLayer" }, inputs);
+                [x] = call(entry, [x]);
+            }
+            return [x];
+        }
+        // Each node computed when asked for, its inputs first: Keras 2 lists a shared layer before
+        // the layers its later nodes read.
+        const inputNames = listOf(config.input_layers).map(([name]) => name);
+        const byName = new Map(entries.map((entry) => [entry.name, entry]));
+        for (const name of inputNames) {
+            const entry = byName.get(name);
+            if (entry !== undefined) {
+                outputs.set(`${name}:0`, [given ? given[inputNames.indexOf(name)] ?? null : inputOf(entry, inputs)]);
+            }
+        }
+        const resolving = new Set();
+        const outputOf = ([name, at, tensor]) => {
+            const key = `${name}:${at}`;
+            if (!outputs.has(key)) {
+                const entry = byName.get(name);
+                if (entry === undefined || resolving.has(key) || entry.inbound[at] === undefined) {
+                    return null;
+                }
+                resolving.add(key);
+                outputs.set(key, call(entry, entry.inbound[at].map(outputOf)));
+            }
+            return outputs.get(key)[tensor] ?? null;
+        };
+        return listOf(config.output_layers).map(outputOf);
+    };
+
+    const outputs = run(model, null, "");
+    return { inputs, outputs, "layers": new Map([...made].filter(([, value]) => value !== null)) };
+}
+
+// [layer, node, tensor] references: one, or a list of them (Keras writes one alone unwrapped).
+const listOf = (value) => (Array.isArray(value?.[0]) ? value : value ? [value] : []);
+
+// An Input of an InputLayer's configuration (or of a first layer's batch_input_shape), added to `inputs`.
+function inputOf(entry, inputs) {
+    const shape = shapeOf(entry.config) ?? entry.config.build_config?.input_shape?.slice(1);
+    if (!shape || shape.some((size) => size === null)) {
+        throw new TypeError(`Importing a Keras model: input "${entry.name}" has ${shape ? `a size that is not fixed (${JSON.stringify([null, ...shape])})` : "no shape"}; GradWeaver's inputs have fixed sizes but for the batch.`);
+    }
+    const input = new Input({ "shape": shape, "name": entry.name, "dtype": dtypeOf(entry.config.dtype) });
+    inputs.push(input);
+    return input;
+}

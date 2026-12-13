@@ -220,6 +220,10 @@ src/
                            what is known at import, layout.js: the layout pass, weights.js: variables and sources, tensor-file.js: the
                            initializers for readTensors(); ops/: the table, a file per family, resize.js:
                            Resize by tables)
+        keras/             Keras 3's .keras files: index.js (openKeras, readKeras), config.js (the dialects,
+                           options), structure.js (the layers made and connected), weights.js (the vars of
+                           model.weights.h5), import-weights.js (importWeights, readTensors); layers/: the
+                           mapping, a file per family
         torch-file/        PyTorch's files (torch.save's): index.js (openTorchFile), records.js (the tensors and the
                            state dict among the pickle's records), modules.js (whole modules, TorchScript, what
                            is skipped), allowlist.js, storages.js, legacy.js (the format before 1.6), dtypes.js,

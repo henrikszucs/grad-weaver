@@ -1,100 +1,120 @@
-// The script of the website's page "Import from TensorFlow" (docs/website/pages/docs/import/
-// tensorflow.html), run as it is written there: a Keras model with random weights, written as
-// safetensors by the script, loaded by importWeights() into the same model built in GradWeaver,
-// must give Keras's outputs within float32 precision. Its layers are those whose names or shapes
-// the script changes: attention, a bidirectional LSTM, a GRU, the normalizations, the depthwise
-// and separable convolutions. Skipped where no Python has Keras and TensorFlow, as on CI, which
-// does not install them.
+// gw.model.import() of Keras 3's .keras files, against Keras: a Sequential network of the
+// convolution, pooling, normalization and activation layers (Conv1D and 2D, DepthwiseConv2D,
+// SeparableConv2D, Conv2DTranspose, the pools, BatchNormalization with trained statistics,
+// LayerNormalization, Dropout, every activation by its Keras name, the activation layers), and a
+// Functional one with a nested model, a shared layer and two outputs; each predicts as Keras does.
+// importWeights() of a .keras into a model of the same layers built here (layout "keras"), and
+// readTensors() of one. Skipped where the TensorFlow environment is missing: a plain skip.
 
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import gw from "../../src/index.js";
-import { assertClose } from "../helpers/helpers.js";
 import { findPython } from "../helpers/python.js";
-import { numbers } from "../helpers/recurrent-reference.js";
 
-const { "python": PYTHON, problem } = findPython(["keras", "tensorflow"], "tensorflow");
+const { "python": PYTHON, problem } = findPython(["tensorflow", "keras"], "tensorflow");
+const skip = problem ?? false;
+const L = gw.layers;
 
-// The page's script, up to the lines that load a model of the reader's: its two functions.
-function documentedScript() {
-    const page = readFileSync(new URL("../../docs/website/pages/docs/import/tensorflow.html", import.meta.url), "utf8");
-    const block = page.match(/<pre><code class="language-python">([\s\S]*?)<\/code><\/pre>/)[1];
-    const text = block.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&");
-    return text.slice(0, text.indexOf("model = keras.saving.load_model"));
-}
+const SCRIPT = `import json, os, sys, warnings
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+warnings.filterwarnings("ignore")
+import numpy as np, keras
+from keras import layers
+folder = sys.argv[1]
+keras.utils.set_random_seed(0)
+activations = ["relu", "gelu", "silu", "hard_sigmoid", "elu", "selu", "softplus", "softsign", "tanh", "sigmoid", "leaky_relu", "mish", "hard_silu", "linear"]
+image = keras.Input((12, 12, 3), name="image")
+x = layers.Conv2D(6, 3, padding="same", activation="relu", name="conv")(image)
+x = layers.BatchNormalization(name="norm")(x)
+x = layers.DepthwiseConv2D(3, depth_multiplier=2, padding="same", activation="gelu", name="depthwise")(x)
+x = layers.SeparableConv2D(5, 3, activation="silu", name="separable")(x)
+x = layers.MaxPooling2D(name="max")(x)
+x = layers.Conv2DTranspose(4, 3, strides=2, padding="same", name="transpose")(x)
+x = layers.AveragePooling2D(2, name="average")(x)
+x = layers.ReLU(max_value=6.0, name="relu6")(x)
+x = layers.LeakyReLU(negative_slope=0.1, name="leaky")(x)
+x = layers.GlobalAveragePooling2D(name="global")(x)
+x = layers.LayerNormalization(name="layernorm")(x)
+x = layers.Dropout(0.3, name="dropout")(x)
+for index, activation in enumerate(activations):
+    x = layers.Dense(6, activation=activation, name=f"dense_{activation}")(x)
+x = layers.ELU(alpha=0.5, name="elu_layer")(x)
+convnet = keras.Model(image, layers.Softmax(name="probabilities")(layers.Dense(3, name="scores")(x)))
+data = np.random.default_rng(1).standard_normal((16, 12, 12, 3)).astype(np.float32)
+convnet.compile(optimizer="sgd", loss="mse")
+convnet.fit(data, np.random.default_rng(2).standard_normal((16, 3)).astype(np.float32), epochs=1, verbose=0)
+convnet.save(f"{folder}/convnet.keras")
+data[:3].tofile(f"{folder}/image.bin")
 
-// Builds the model, gives every weight random values (running variances positive), writes them
-// with the page's functions, and prints the model's outputs.
-const RUN = `
-import os, sys
-os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
-os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
-inputs = json.load(open(sys.argv[1]))
-layers = keras.layers
-x = keras.Input((5, 4))
-attended = layers.MultiHeadAttention(2, 3, name="mha")(x, x)
-both = layers.Bidirectional(layers.LSTM(3, return_sequences=True, name="lstm"), name="both")(attended)
-normalized = layers.BatchNormalization(name="norm")(both)
-last = layers.GRU(2, name="gru")(normalized)
-scores = layers.Dense(2, name="scores")(layers.LayerNormalization(name="layer_norm")(last))
-image = keras.Input((6, 6, 2))
-spread = layers.DepthwiseConv2D(3, depth_multiplier=2, name="depthwise")(image)
-mixed = layers.Conv2D(2, 1, name="conv")(layers.SeparableConv2D(3, 2, name="separable")(spread))
-tokens = keras.Input((4,), dtype="int32")
-embedded = layers.GroupNormalization(groups=1, name="group_norm")(layers.Embedding(10, 3, name="embedding")(tokens))
-model = keras.Model([x, image, tokens], [scores, mixed, embedded])
-random = np.random.default_rng(0)
-for weight in model.weights:
-    low = 0.5 if weight.path.endswith("moving_variance") else None
-    weight.assign(random.uniform(0.5, 2, weight.shape) if low else random.normal(0, 0.5, weight.shape))
-save_safetensors(gradweaver_weights(model), sys.argv[2])
-given = [np.array(inputs[0], dtype="float32").reshape(2, 5, 4), np.array(inputs[1], dtype="float32").reshape(2, 6, 6, 2), np.array(inputs[2], dtype="int32").reshape(2, 4)]
-print(json.dumps([np.asarray(output).flatten().tolist() for output in model(given)]))
+steps = keras.Input((10, 4), name="steps")
+inner_input = keras.Input((8, 6))
+inner = keras.Model(inner_input, layers.Conv1D(5, 3, activation="tanh", name="inner_conv")(inner_input), name="inner")
+y = layers.Conv1D(6, 3, name="outer_conv")(steps)
+y = inner(y)
+shared = layers.Dense(4, activation="relu", name="shared")
+first = shared(layers.GlobalMaxPooling1D(name="global_max")(y))
+second = shared(layers.GlobalAveragePooling1D(name="global_average")(y))
+branches = keras.Model(steps, [layers.Dense(2, name="left")(first), layers.Dense(3, name="right")(second)])
+branches.save(f"{folder}/branches.keras")
+series = np.random.default_rng(3).standard_normal((3, 10, 4)).astype(np.float32)
+series.tofile(f"{folder}/steps.bin")
+left, right = branches.predict(series, verbose=0)
+print(json.dumps({"convnet": convnet.predict(data[:3], verbose=0).ravel().tolist(), "left": left.ravel().tolist(), "right": right.ravel().tolist()}))
 `;
 
-function ourModel() {
-    const L = gw.layers;
-    const x = new L.Input({ "shape": [5, 4] });
-    const attended = new L.MultiHeadAttention({ "heads": 2, "keyDim": 3, "name": "mha" }).connect(x);
-    const both = new L.Bidirectional({ "layer": new L.LSTM({ "units": 3, "returnSequences": true, "name": "lstm" }), "name": "both" }).connect(attended);
-    const last = new L.GRU({ "units": 2, "name": "gru" }).connect(new L.BatchNormalization({ "name": "norm" }).connect(both));
-    const scores = new L.Dense({ "units": 2, "name": "scores" }).connect(new L.LayerNormalization({ "name": "layer_norm" }).connect(last));
-    const image = new L.Input({ "shape": [6, 6, 2] });
-    const spread = new L.DepthwiseConv2D({ "kernelSize": 3, "depthMultiplier": 2, "name": "depthwise" }).connect(image);
-    const mixed = new L.Conv2D({ "filters": 2, "kernelSize": 1, "name": "conv" }).connect(new L.SeparableConv2D({ "filters": 3, "kernelSize": 2, "name": "separable" }).connect(spread));
-    const tokens = new L.Input({ "shape": [4], "dtype": "int32" });
-    const embedded = new L.GroupNormalization({ "groups": 1, "name": "group_norm" }).connect(new L.Embedding({ "inputDim": 10, "outputDim": 3, "name": "embedding" }).connect(tokens));
-    const losses = [0, 1, 2].map(() => new gw.losses.MeanSquaredError());
-    return gw.model.create({ "inputs": [x, image, tokens], "outputs": [scores, mixed, embedded], losses, "optimizer": new gw.optimizers.SGD() });
-}
+const close = (actual, expected, what) => {
+    assert.equal(actual.length, expected.length, `${what}: the number of values`);
+    actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) <= 2e-5 * Math.max(1, Math.abs(expected[index])), `${what}: ${value} for ${expected[index]} at ${index}`));
+};
 
-test("the Keras script of the website writes weights that importWeights() takes as they are", { "skip": problem ?? false }, async () => {
-    const inputs = [numbers(40, 1), numbers(144, 2), numbers(8, 3).map((value) => Math.floor((value + 1) * 5) % 10)];
-    const folder = mkdtempSync(join(tmpdir(), "gradweaver-keras-import-"));
-    let outputs;
-    let file;
+const values = async (tensors) => Promise.all((Array.isArray(tensors) ? tensors : [tensors]).map(async (tensor) => {
+    const data = [...await tensor.data()];
+    tensor.dispose();
+    return data;
+}));
+
+test(".keras files import as our layers and predict as Keras does; importWeights() and readTensors() of them", { skip }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), "gradweaver-keras-"));
     try {
-        writeFileSync(join(folder, "inputs.json"), JSON.stringify(inputs));
-        writeFileSync(join(folder, "run.py"), documentedScript() + RUN);
-        const run = spawnSync(PYTHON, [join(folder, "run.py"), join(folder, "inputs.json"), join(folder, "model.safetensors")], { "encoding": "utf8", "timeout": 300000 });
-        if (run.status !== 0) {
-            throw new Error(`Keras failed:\n${run.stderr}`);
-        }
-        outputs = JSON.parse(run.stdout.trim().split("\n").at(-1));
-        file = new Uint8Array(readFileSync(join(folder, "model.safetensors")));
+        const ran = spawnSync(PYTHON, ["-c", SCRIPT, folder], { "encoding": "utf-8", "env": { ...process.env, "PYTHONIOENCODING": "utf-8" }, "maxBuffer": 64 * 1024 * 1024 });
+        assert.equal(ran.status, 0, ran.stderr);
+        const expected = JSON.parse(ran.stdout.trim().split("\n").at(-1));
+        const file = (name) => readFileSync(join(folder, name));
+        const tensorOf = (name, shape) => new gw.data.Tensor(new Float32Array(Uint8Array.from(file(name)).buffer), shape);
+        const image = tensorOf("image.bin", [3, 12, 12, 3]);
+        const convnet = await gw.model.import(file("convnet.keras"));
+        close((await values(await convnet.predict(image)))[0], expected.convnet, "convnet");
+        const series = tensorOf("steps.bin", [3, 10, 4]);
+        const branches = await gw.model.import(file("branches.keras"));
+        // Several outputs come back as an array where the inputs go in as one.
+        const [left, right] = await values(await branches.predict([series]));
+        close(left, expected.left, "left");
+        close(right, expected.right, "right");
+
+        // The same layers built here take the weights of the file, by their names.
+        const input = new L.Input({ "shape": [10, 4], "name": "steps" });
+        const outer = new L.Conv1D({ "filters": 6, "kernelSize": 3, "name": "outer_conv" }).connect(input);
+        const conv = new L.Conv1D({ "filters": 5, "kernelSize": 3, "activation": "tanh", "name": "inner_conv" }).connect(outer);
+        const shared = new L.Dense({ "units": 4, "activation": "relu", "name": "shared" });
+        const first = shared.connect(new L.GlobalMaxPooling1D().connect(conv));
+        const second = shared.share().connect(new L.GlobalAveragePooling1D().connect(conv));
+        const own = await gw.model.create({
+            "inputs": [input], "outputs": [new L.Dense({ "units": 2, "name": "left" }).connect(first), new L.Dense({ "units": 3, "name": "right" }).connect(second)],
+            "losses": [new gw.losses.MeanSquaredError(), new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD()
+        });
+        await own.importWeights(file("branches.keras"), { "layout": "keras" });
+        const [ownLeft] = await values(await own.predict([series]));
+        close(ownLeft, expected.left, "left, by importWeights()");
+        const { tensors } = await gw.data.readTensors(file("branches.keras"));
+        assert.ok(["outer_conv/0", "outer_conv/1", "inner/inner_conv/0", "shared/0", "left/1"].every((key) => key in tensors), Object.keys(tensors).join(", "));
+        Object.values(tensors).forEach((tensor) => tensor.dispose());
+        [image, series].forEach((tensor) => tensor.dispose());
+        await Promise.all([convnet.dispose(), branches.dispose(), own.dispose()]);
     } finally {
         rmSync(folder, { "recursive": true, "force": true });
     }
-    const model = await ourModel();
-    await model.importWeights(file);
-    const tensors = [new gw.data.Tensor(inputs[0], [2, 5, 4]), new gw.data.Tensor(inputs[1], [2, 6, 6, 2]), new gw.data.Tensor(Int32Array.from(inputs[2]), [2, 4], { "dtype": "int32" })];
-    const predicted = await model.predict(tensors);
-    for (const [index, tensor] of predicted.entries()) {
-        assertClose(Array.from(await tensor.data()), outputs[index], 1e-4);
-    }
-    [...tensors, ...predicted].forEach((tensor) => tensor.dispose());
-    model.dispose();
 });

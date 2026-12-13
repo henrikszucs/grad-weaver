@@ -15,6 +15,8 @@ import { importModelFileWeights, readModel } from "./load.js";
 import { keepNote } from "./notes.js";
 import { importOnnx } from "./onnx/import/index.js";
 import { openOnnxTensors } from "./onnx/import/tensor-file.js";
+import { importKerasWeights } from "./keras/import-weights.js";
+import { readKeras } from "./keras/index.js";
 import { openSafetensors } from "./safetensors/index.js";
 import { openSharded } from "./shards.js";
 import { openTorchFile } from "./torch-file/index.js";
@@ -88,13 +90,25 @@ export async function readImported(source, options, { parallel = false, accumula
     const { format, shapes, trainable, files, channels, ...training } = options;
     const { reader, "format": found } = await opened(source, "model file", format, {
         "caller": "model.import()",
-        "reads": ["gradweaver", "onnx"],
+        "reads": ["gradweaver", "onnx", "keras"],
         "others": {
             "safetensors": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
             "pytorch": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
             "sharded": "it holds weights, which Model.importWeights() reads into a model made with model.create()."
         }
     });
+    if (found === "keras") {
+        if ([shapes, trainable, files, channels].some((option) => option !== undefined)) {
+            reader.cancel();
+            throw new TypeError("model.import(): \"shapes\", \"trainable\", \"files\" and \"channels\" are for ONNX files, and this is a Keras file.");
+        }
+        // A zip is read by its directory: a Uint8Array or a Blob where its parts are, a stream whole.
+        const random = randomSource(source, reader);
+        if (random !== reader) {
+            reader.cancel();
+        }
+        return readKeras(random, training, { parallel, accumulate });
+    }
     if (found === "onnx") {
         return readOnnxModel(await wholeOf(source, reader), training, { shapes, trainable, files, channels }, { parallel, accumulate });
     }
@@ -143,8 +157,19 @@ async function readOnnxModel(bytes, options, onnxOptions, { parallel, accumulate
 export async function importWeights(built, store, source, options) {
     const { strict, layout, names, format, key, files } = importWeightsOptions(options);
     const caller = "importWeights()";
-    const opening = await opened(source, "file of weights", format, { caller, "reads": ["gradweaver", "safetensors", "pytorch", "sharded", "onnx"] });
+    const opening = await opened(source, "file of weights", format, { caller, "reads": ["gradweaver", "safetensors", "pytorch", "sharded", "onnx", "keras"] });
     const { reader } = opening;
+    if (opening.format === "keras") {
+        if ((layout !== undefined && layout !== "keras") || names !== undefined || key !== undefined || files !== undefined) {
+            reader.cancel();
+            throw new TypeError("importWeights(): a Keras file is read in Keras's layout (\"layout\": \"keras\"), by its layers' names; \"names\", \"key\" and \"files\" are for other files.");
+        }
+        const random = randomSource(source, reader);
+        if (random !== reader) {
+            reader.cancel();
+        }
+        return importKerasWeights(built, store, random, { strict });
+    }
     if (opening.format === "gradweaver") {
         if (layout !== undefined || names !== undefined || key !== undefined || files !== undefined) {
             reader.cancel();

@@ -205,7 +205,7 @@ export namespace model {
         /** As for create(). */
         distribution?: DistributionMode | ReplicasOptions | SectionsOptions;
         /** The file's format. Default: told from its first bytes. */
-        format?: "gradweaver" | "onnx";
+        format?: "gradweaver" | "onnx" | "keras";
         /**
          * Of an ONNX file, the sizes of its inputs' named dimensions other than the batch (a
          * sequence length, say), by input: `{ tokens: [null, 128] }`, the batch first as null.
@@ -281,8 +281,10 @@ export namespace model {
          * the same tool's export, or a `.pt` state dict of the module it was exported from (but
          * where the exporter folded BatchNorm into a convolution: those weights hold the folded
          * values, which a state dict does not).
+         * "keras": of a Keras 3 file (.keras), the only layout it is read in: each layer takes the
+         * weights of the Keras layer of its name, in Keras's order (a depthwise kernel reshaped).
          */
-        layout?: "gradweaver" | "pytorch" | "source";
+        layout?: "gradweaver" | "pytorch" | "source" | "keras";
         /**
          * Of a safetensors or PyTorch file, layer name -> the prefix of the keys of its weights, such as
          * `{ conv_1: "features.0" }`; "" for a module saved on its own, whose keys have none.
@@ -294,7 +296,7 @@ export namespace model {
          * read at their names with "." for each "/", as the layouts look for them: those of a
          * model's own ONNX export come back into a model of the same layers.
          */
-        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded" | "onnx";
+        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded" | "onnx" | "keras";
         /** Of a PyTorch checkpoint, where its state dict is; see `data.ReadTensorsOptions.key`. */
         key?: string;
         /**
@@ -752,6 +754,10 @@ export namespace model {
      *   back predicting the same, bit for bit on the CPU, but where the export wrote an op as a
      *   formula (expm1, log1p). An op the import does not read is refused, every such op of the
      *   file listed with its node.
+     * - a Keras 3 file (`model.keras`), whose layers are made as GradWeaver's from its
+     *   configuration (Functional and Sequential models, nested ones, shared layers; the dense,
+     *   convolution, pooling, normalization, dropout and activation layers), its weights read
+     *   into them. A layer or an option not read is refused, every one of the model listed.
      * The file is checked before anything is allocated for it; a damaged one is refused with a
      * message that says what is wrong. A file that holds no losses (a model made to run, not to
      * train, as an ONNX file is) gives a model that predicts, exports and generates, and whose

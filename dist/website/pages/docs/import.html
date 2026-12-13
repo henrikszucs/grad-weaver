@@ -10,7 +10,7 @@ same model built in GradWeaver.
 <thead><tr><th>Framework</th><th>Import</th></tr></thead>
 <tbody>
 <tr><td><a class="link" href="#/docs/import/pytorch">PyTorch</a></td><td>Weights in the file <code>torch.save()</code> writes (<code>.pt</code>, <code>.pth</code>, <code>.bin</code>, read with no Python) or in a safetensors file, in PyTorch's layouts (<code>"layout": "pytorch"</code>)</td></tr>
-<tr><td><a class="link" href="#/docs/import/tensorflow">TensorFlow</a> (Keras)</td><td>Weights, written as safetensors by a short Python script; SavedModel <span class="planned">Not implemented yet</span></td></tr>
+<tr><td><a class="link" href="#/docs/import/tensorflow">TensorFlow</a> (Keras)</td><td>Whole models in <code>.keras</code> files, rebuilt as GradWeaver's layers; weights of other layers written as safetensors by a short Python script; SavedModel <span class="planned">Not implemented yet</span></td></tr>
 <tr><td><a class="link" href="#/docs/import/onnx">ONNX</a></td><td>Whole models (<code>gw.model.import()</code>), which predict and fine-tune; their weights alone too</td></tr>
 </tbody>
 </table>

@@ -1,8 +1,38 @@
 <h1 class="h4">Import from TensorFlow</h1>
 <p class="lead">
-    The weights of a Keras model, written as a safetensors file by a short Python script, loaded
-    into the same model built in GradWeaver.
+    A Keras 3 model saved as <code>.keras</code>, loaded whole: its layers rebuilt as GradWeaver's,
+    with its weights.
 </p>
+
+<h2 class="h6" id="keras">A .keras file</h2>
+<p>
+    <code>gw.model.import()</code> reads the file <code>model.save("model.keras")</code> writes:
+    the configuration names each layer's class and its options, which are GradWeaver's under
+    camel-case names, so the model is made of GradWeaver's layers, as if built in code
+    (<code>summary()</code> shows them), and its weights are read into them.
+</p>
+<pre><code class="language-js">import { readFile } from "node:fs/promises";
+
+const model = await gw.model.import(await readFile("model.keras"));
+const scores = await model.predict(images);</code></pre>
+<p>
+    Without losses the model predicts; with <code>"losses"</code> and an
+    <code>"optimizer"</code> it trains. Functional and Sequential models are read, nested models
+    and shared layers too, and these layers: <code>Dense</code>, the convolutions
+    (<code>Conv1D</code> to <code>Conv3D</code>, their transposes, depthwise and separable), the
+    pools and global pools, <code>BatchNormalization</code>, <code>LayerNormalization</code>,
+    <code>Dropout</code>, <code>Flatten</code>, and the activations, as layers and by their names.
+    A layer or an option GradWeaver does not read is refused, every one of the model listed in
+    one error; a <code>Lambda</code> layer is Python code, which is never run.
+</p>
+<p>
+    <code>model.importWeights(file, { "layout": "keras" })</code> reads a <code>.keras</code>
+    file's weights into a model of your own, each layer taking those of the Keras layer of its
+    name. <code>gw.data.readTensors()</code> gives them by layer, <code>"conv/0"</code>,
+    <code>"conv/1"</code>, in Keras's order.
+</p>
+
+<h2 class="h6" id="layouts">Layouts</h2>
 <p>
     Keras's layouts are GradWeaver's: a <code>Dense</code> kernel is <code>[inputs, units]</code>,
     a <code>Conv2D</code> kernel <code>[height, width, in, out]</code>, a recurrent layer's gates
@@ -11,9 +41,9 @@
     <code>[height, width, channels, multiplier]</code>, is GradWeaver's
     <code>[height, width, 1, channels × multiplier]</code>; attention's projections,
     <code>[features, heads, size]</code> in Keras, are <code>[features, heads × size]</code>.
-    GradWeaver does not read Keras's <code>.keras</code> and <code>.weights.h5</code> files
-    (HDF5), nor a SavedModel, so the script below writes the weights in safetensors, under the
-    names <code>importWeights()</code> looks for.
+    The import converts both. For a model of layers it does not read yet (attention, recurrent
+    layers), or a SavedModel, the script below writes the weights in safetensors, under the names
+    <code>importWeights()</code> looks for.
 </p>
 
 <h2 class="h6" id="script">The weights as safetensors</h2>
