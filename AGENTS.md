@@ -81,6 +81,7 @@ npm run website     # serves docs/website/ at https://localhost:8443/ (self-sign
 - A module that grew into several is a folder of the same name whose `index.js` is its surface: code outside imports that `index.js`, files inside import their siblings. Where an `index.js` registers things as it loads, or is a namespace's public surface, it cannot hand out the folder's helpers, and code outside imports the shared helper file itself: the op definitions' shape and rule helpers (`ops/definitions/rules.js`, `conv.js`, `conv-shapes.js`, `shape.js`, `linalg.js`, `reduce.js`, `random.js`, `composite/attention.js`), `ops/reference/util.js`, what the CPU backends share (`backend/cpu/`: `threads/`, `device.js`, the attention helpers, `conv-work.js`), the `"js"` backend's `kernels/reference.js` and `kernels/dtypes.js` (which `"wasm"` uses too), what the GPU backends share (`backend/gpu/`), the shader text helpers (`backend/webgl/glsl/`, `backend/webgpu/wgsl/`, a device's `textures.js`, the device's own shaders: a `shaders/pixels.js`, WebGL's `shaders/copies.js` and `shaders/sampling.js`), `core/tensor/device.js`, the channel and messages of `backend/remote/`, the model's internals that `precision/` builds on (`model/compile.js`, `checks.js`, `model.js`, `build/saved.js`, `file/format.js`), `layers/layer.js` and `layers/mask.js`, `losses/classes.js` and `losses/loss.js`, `activations/shared.js` and `optimizers/numbers.js`. A new import of this kind names a helper file, never a file that registers.
 - Some `index.js` files register things as they load (ops, reference kernels, backend kernels, dtypes): their import order is deliberate, not alphabetical. Keep it.
 - **Every module loads on its own** (`tests/unit/api/package.test.js`): a module that registers against ops (kernels, rewrite rules) imports the op definitions itself.
+- The codecs of `src/formats/` (zip, pickle: containers that know nothing of models) are reached from outside the folder only through `src/formats/load.js`, a dynamic `import()`, so that they can become a bundle of their own, loaded on demand, by a change of the build (`inlineDynamicImports` in `src/build/library.js`) and not of the code.
 - `src/dependency/`, `src/uninstall.js` and `src/serve.js` (with `src/website/`) import nothing from `node_modules/` (the second removes it; the first checks what needs a package in processes of its own, `src/dependency/probes.js`).
 
 ### Public API
@@ -106,7 +107,7 @@ npm run website     # serves docs/website/ at https://localhost:8443/ (self-sign
 
     | Folder | Holds | Needs | In `npm test` |
     |---|---|---|---|
-    | `unit/` | The library's parts from `src/`, on the CPU, a folder per part: `core/`, `ops/`, `compiler/`, `backends/` (the CPU kernels and threads, what of the GPU backends needs no GPU, remote), `layers/`, `training/` (losses, metrics, optimizers, schedules), `model/` (models, files, precision, data, several resources), `api/` (the package, extensions), `tools/` (the repository's tools, the runner, the datasets' readers) | Node | yes |
+    | `unit/` | The library's parts from `src/`, on the CPU, a folder per part: `core/`, `ops/`, `compiler/`, `backends/` (the CPU kernels and threads, what of the GPU backends needs no GPU, remote), `layers/`, `training/` (losses, metrics, optimizers, schedules), `model/` (models, files, precision, data, several resources), `formats/` (the codecs of other tools' files: zip, pickle), `api/` (the package, extensions), `tools/` (the repository's tools, the runner, the datasets' readers) | Node | yes |
     | `conformance/` | The conformance sweep on the CPU | Node | yes |
     | `gpu/` | The WebGPU cases in Node | a WebGPU adapter | no |
     | `browser/` | The pages Playwright opens (in `browser/pages/`), the built website in each engine | the browsers, `dist/` | no |
@@ -168,12 +169,14 @@ src/
                             generation/ (generate(), decoder(): the decoding pass token by token),
                             remote/ (replicas on another instance), quantize.js, save.js, import-model.js, load.js
     precision/              gw.precision: plans, applying them, suggesting them
+    formats/                the containers of other tools' files, as codecs that know nothing of models: zip/,
+                            pickle/; reached through load.js (a dynamic import, the seam of a second bundle)
     layers/, losses/, metrics/, optimizers/, initializers/, regularizers/, activations/, dtypes/,
     data/, compiler/
                             the namespaces of the same names (compiler/: gw.compiler, the rewrite registry's API)
 tests/                      run.js (npm test), categories.js (the categories, and what --changed runs), runner/;
                             the categories: unit/ (by part: core/, ops/, compiler/, backends/, layers/, training/,
-                            model/, api/, tools/), conformance/, gpu/, browser/ (pages/), reference/, datasets/,
+                            model/, formats/, api/, tools/), conformance/, gpu/, browser/ (pages/), reference/, datasets/,
                             package/, website/; helpers/, cases/ (conformance/, webgpu/, webgl/); bench/ (not tests)
 examples/                   tutorials by category (getting-started/, image/, video/, nlp/, classification/, regression/)
 datasets/                   the datasets' sources, readers and loaders (the files go to datasets/downloads/)

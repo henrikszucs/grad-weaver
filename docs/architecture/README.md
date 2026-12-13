@@ -9,6 +9,7 @@ How GradWeaver is built, one document per part: Moved from AGENTS.md on 2026-12-
 - [webgl.md](webgl.md): the `"webgl2"` and `"webgl"` backends
 - [backend-features.md](backend-features.md): what each backend does and what it lacks: its capabilities, and every dtype and op by backend (those tables generated from the registries, `src/features/`)
 - [model.md](model.md): the model's graph, several resources, remote peers, precision plans, saving and loading, export to PyTorch, layers and default names
+- [formats.md](formats.md): the codecs of other tools' files (zip, pickle), and the seam of a second bundle
 - [api.md](api.md): the public namespaces, as implemented
 
 ## Source layout
@@ -269,6 +270,10 @@ src/
                            outputs), plan.js (checking plans), edit.js (applying one to the saved graph),
                            model.js (a model's parts and values; models made of edited forms), suggest.js with
                            goal.js, candidates.js and search.js; uniform.js (the compile option precision)
+    formats/               the codecs of other tools' files (formats.md): load.js (formats(): the seam), index.js,
+                           limits.js; zip/ (records.js, reader.js: by the directory, stream.js: front to back,
+                           inflate.js, crc32.js, writer.js), pickle/ (reader.js: the machine, text.js: protocol
+                           0's text forms, values.js, writer.js: protocol 2)
     activations/           index.js (gw.activations), shared.js (inDType, onFloats, leakyRelu: what the
                            layers, losses and optimizers use too)
     regularizers/          index.js (gw.regularizers: the base class, L1, L2, L1L2)

@@ -24,7 +24,7 @@ const DIST = path.join(ROOT, "dist");
 // The website's scripts are minified with the same options (website.js).
 export const COMPRESS = { "inline": 2 };
 
-const TARGETS = [
+export const TARGETS = [
     // `module: true` lets UglifyJS treat the input as an ES module (implies strict mode and top-level scope).
     { file: "gradweaver.mjs", format: "es", uglify: { module: true, compress: COMPRESS } },
     // CommonJS keeps Rollup's "use strict" directive; Node wraps the file in a function, so top-level names are local.
@@ -38,17 +38,28 @@ export const lineEnds = {
     "load": async (id) => (await fs.readFile(id, "utf8")).replace(/\r\n?/g, "\n")
 };
 
-// One target's bundle, minified: { file, code, map }, both texts.
-async function minified(bundle, target) {
-    const { output: [chunk] } = await bundle.generate({
+/**
+ * Rollup's output options of a target ({ file, format }): what both bundles are generated with
+ * (tests/unit/tools/build.test.js bundles with them too).
+ */
+export function outputOf(target) {
+    return {
         // Nothing is written by Rollup; `file` only makes source map paths relative to dist/.
         "file": path.join(DIST, target.file),
         "format": target.format,
         // The entry has a default export and named ones. In CommonJS the named ones are the
         // properties of what require() returns, and the default is its "default" property.
         "exports": "named",
-        "sourcemap": true
-    });
+        "sourcemap": true,
+        // The codecs of src/formats/ are imported dynamically (src/formats/load.js), so that they can
+        // become a bundle of their own; until then they stay inside this one.
+        "inlineDynamicImports": true
+    };
+}
+
+// One target's bundle, minified: { file, code, map }, both texts.
+async function minified(bundle, target) {
+    const { output: [chunk] } = await bundle.generate(outputOf(target));
     const result = UglifyJS.minify({ [target.file]: chunk.code }, {
         ...target.uglify,
         "sourceMap": {

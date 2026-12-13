@@ -16,6 +16,7 @@ const BLOB_SLICE = 4 * 1024 * 1024;
  * - peek(count):       resolves to a copy of the next bytes, at most `count`, which stay to read
  * - named(kind):       the reader, its messages now naming the file as `kind` (once the format
  *                      of a file is known from its first bytes)
+ * - rest(limit, why):  everything left, at most `limit` bytes, in one buffer
  * - atEnd(), cancel()
  */
 export function byteReader(source, kind = "model file") {
@@ -154,6 +155,18 @@ export function byteReader(source, kind = "model file") {
                 bytes.set(piece, filled);
                 filled += piece.length;
             }
+            return bytes;
+        },
+        // Everything left of the source, at most `limit` bytes, in one buffer; `why` says, past the
+        // limit, why it was read whole.
+        async rest(limit, why) {
+            await fill(limit + 1);
+            if (buffered > limit) {
+                cancel();
+                throw new RangeError(`The ${label} is over ${limit} bytes, which is as much of a stream as is held to read it ${why}; give a Blob or a Uint8Array.`);
+            }
+            const bytes = new Uint8Array(buffered);
+            take(buffered, (piece, at) => bytes.set(piece, at));
             return bytes;
         },
         async atEnd() {
