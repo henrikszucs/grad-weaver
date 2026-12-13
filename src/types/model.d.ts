@@ -665,7 +665,10 @@ export namespace model {
      * Imports a model saved with `Model.export`, called as `gw.model.import()` (`import` is a
      * reserved word, so it is declared under another name). It trains as the saved model did,
      * and a checkpoint resumes where it stopped. The file is checked before anything is
-     * allocated for it; a damaged one is refused with a message that says what is wrong.
+     * allocated for it; a damaged one is refused with a message that says what is wrong. A file
+     * that holds no losses (a model made to run, not to train) gives a model that predicts,
+     * exports and generates, and whose `fit` and `evaluate` say it needs `losses`: imported with
+     * them, it trains.
      */
     function importModel(source: ModelSource, options?: ImportOptions): Promise<Model>;
     export { importModel as import };

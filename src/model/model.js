@@ -5,7 +5,7 @@
 // and setting them in weights.js, the summary in summary.js, the diagnostics in notes.js, and
 // generation in generation/.
 
-import { requireDataset, requireResourceId, requireTraining, weightsOf } from "./checks.js";
+import { requireDataset, requireLosses, requireResourceId, requireTraining, weightsOf } from "./checks.js";
 import { fit } from "./fit.js";
 import { Decoder, generateOn } from "./generation/index.js";
 import { importWeights } from "./import-model.js";
@@ -69,6 +69,7 @@ export class Model {
     evaluate(dataset, options = {}) {
         return this.#queue.enqueue(async () => {
             requireDataset(dataset, "evaluate()");
+            requireLosses(this.#built, "evaluate()");
             const evaluation = this.#runner.stepFor("evaluate", weightsOf(options, "evaluate()"));
             const result = await this.#runner.pass(dataset, { evaluation, "stopped": () => this.#stopped() });
             if (result === null) {

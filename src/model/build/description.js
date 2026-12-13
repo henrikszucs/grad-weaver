@@ -104,8 +104,12 @@ export function checkDescription(data, model) {
             throw damaged("its predictions");
         }
     }
-    if (targetNames.length !== outputCount || savedLosses.length !== outputCount || model.lossWeights.length !== outputCount
-        || savedMetrics.results.length !== savedMetrics.names.length || savedLosses.some((loss) => (loss.master === null) !== (outputs.master === null))) {
+    // A model that predicts has no targets, losses or metrics at all (decision 15 of the model
+    // formats plan); any other has a target and a loss per output.
+    const predicts = targetNames.length === 0 && savedLosses.length === 0 && model.lossWeights.length === 0 && savedMetrics.names.length === 0
+        && PASSES.every((pass) => savedMetrics.updates[pass].length === 0);
+    const trains = targetNames.length === outputCount && savedLosses.length === outputCount && model.lossWeights.length === outputCount;
+    if (!(predicts || trains) || savedMetrics.results.length !== savedMetrics.names.length || savedLosses.some((loss) => (loss.master === null) !== (outputs.master === null))) {
         throw damaged("its outputs, targets, losses and metrics do not fit together");
     }
     return { inputNames, targetNames, weightName, outputs, savedLosses, savedMetrics };

@@ -78,8 +78,12 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
 
     // Only the nodes that are used: replaced losses and metrics are left out, together with
     // their variables, so that the new ones can take their names. The targets stay unless both
-    // are replaced: then the new losses say what the targets are.
-    const keepTargets = losses === undefined || metrics === undefined;
+    // are replaced, or the model has none (it only predicts): then the new losses say what the
+    // targets are.
+    const keepTargets = (losses === undefined || metrics === undefined) && targetNames.length > 0;
+    if (targetNames.length === 0 && losses === undefined && (metrics !== undefined || lossWeights !== undefined)) {
+        throw new TypeError("model.import(): this model has no losses, it predicts; \"metrics\" and \"lossWeights\" need \"losses\" too.");
+    }
     const decoding = decodingNodes(model.decoding);
     const roots = [
         ...PASSES.flatMap((pass) => outputs[pass] ?? []).map(([index]) => index),
@@ -134,13 +138,16 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
         if (metrics !== undefined) {
             checkTargets(targets, passes.training, metrics.map((owner) => ({ "kind": "Metric", owner, "index": owner.output })), "losses");
         }
+    } else if (losses !== undefined) {
+        targets = targetFormats(passes.training, losses, metrics ?? []).map((format, index) => ops.input(targetNames[index] ?? `target:${index}`, format.shape, format.dtype));
     } else {
-        targets = targetFormats(passes.training, losses, metrics).map((format, index) => ops.input(targetNames[index], format.shape, format.dtype));
+        targets = [];
     }
+    const names = targets.map((target, index) => targetNames[index] ?? `target:${index}`);
     const [sampleWeight = null] = weightName;
     const parts = {
         inputNames,
-        targetNames,
+        "targetNames": names,
         sampleWeight,
         "outputs": passes,
         "predictions": model.predictions === undefined ? null : mapPredictions(model.predictions, value),

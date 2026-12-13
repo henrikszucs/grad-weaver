@@ -65,11 +65,12 @@ export { rebuildModel, saveParts } from "./saved.js";
  * `release()` gives the layers back, so that they can be used for another model; the model
  * calls it when it is disposed. If building fails, the layers are given back at once.
  *
- * `predictions` (not an option of create(), the importers' alone): per output, a layer or
- * layer.output(index) that predict() gives in its place, or null for the output.
+ * The importers' alone, not options of create(): `predictions`, per output a layer or
+ * layer.output(index) that predict() gives in its place, or null for the output; `predictsOnly`,
+ * a model without losses, which predicts (decision 15 of the model formats plan).
  */
-export function buildModel(options, { parallel = false, accumulate, predictions = null } = {}) {
-    const checked = checkOptions(options);
+export function buildModel(options, { parallel = false, accumulate, predictions = null, predictsOnly = false } = {}) {
+    const checked = checkOptions(options, { predictsOnly });
     // The layers this call has taken.
     const taken = [];
     const release = () => {
@@ -157,8 +158,8 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, g
 
     // One graph input per model output, for the values the output should have, in the format
     // that its loss asks for (by default the output's own shape and dtype).
-    const targetNames = outputs.map((_, index) => `target:${index}`);
-    const targets = targetFormats(trainingPass.result.values, losses, metrics).map((format, index) => ops.input(targetNames[index], format.shape, format.dtype));
+    const targetNames = losses.length === 0 ? [] : outputs.map((_, index) => `target:${index}`);
+    const targets = losses.length === 0 ? [] : targetFormats(trainingPass.result.values, losses, metrics).map((format, index) => ops.input(targetNames[index], format.shape, format.dtype));
     const sampleWeight = sampleWeights ? ops.input(SAMPLE_WEIGHT, [BATCH], "float32") : null;
 
     const passes = { "training": trainingPass.result.values, "inference": inferencePass.values, "master": masterPass?.values ?? null };

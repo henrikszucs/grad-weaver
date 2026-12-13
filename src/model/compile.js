@@ -146,7 +146,8 @@ export function stepsOf(built, names) {
         all.evaluateMaster = built.master.evaluate;
         all.predictMaster = built.master.predict;
     }
-    return Object.fromEntries(Object.entries(all).filter(([name]) => names.includes(name)));
+    // A model without losses has no evaluation steps (finish.js).
+    return Object.fromEntries(Object.entries(all).filter(([name, step]) => step && names.includes(name)));
 }
 
 /**

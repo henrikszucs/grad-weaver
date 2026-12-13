@@ -53,14 +53,19 @@ function outputReference(output) {
 
 // Checks the options of model.create() that describe the model, and returns them with their
 // defaults: { inputs, outputs (as references), losses, metrics, lossWeights, sampleWeights,
-// generation, optimizer }.
-export function checkOptions(options) {
+// generation, optimizer }. With `predictsOnly` (an importer's, buildModel()), no losses, metrics or
+// loss weights, and an optimizer only if one is given.
+export function checkOptions(options, { predictsOnly = false } = {}) {
     if (options === null || typeof options !== "object") {
         throw new TypeError("model.create() needs an options object.");
     }
     const inputs = requireArray(options.inputs, "inputs");
     const outputs = requireArray(options.outputs, "outputs").map(outputReference);
-    const losses = requireArray(options.losses, "losses");
+    // An importer's model that predicts (buildModel()'s `predictsOnly`) has no losses or metrics.
+    if (predictsOnly && (options.losses !== undefined || options.metrics !== undefined || options.lossWeights !== undefined)) {
+        throw new TypeError("A model that only predicts has no losses, metrics or loss weights.");
+    }
+    const losses = predictsOnly ? [] : requireArray(options.losses, "losses");
     const metrics = options.metrics ?? [];
     const lossWeights = options.lossWeights ?? losses.map(() => 1);
     const { sampleWeights = false, generation = false } = options;
@@ -76,7 +81,7 @@ export function checkOptions(options) {
             throw new Error(`Layer "${input.name}" is listed in "inputs" but has no "shape". Use gw.layers.Input, or give the layer a "shape".`);
         }
     }
-    if (losses.length !== outputs.length) {
+    if (losses.length !== outputs.length && !predictsOnly) {
         throw new TypeError(`model.create(): "losses" needs one loss per output (${outputs.length}), but got ${losses.length}.`);
     }
     if (!losses.every((loss) => loss instanceof Loss)) {
@@ -93,7 +98,9 @@ export function checkOptions(options) {
     if (generation) {
         generationLength(inputs);
     }
-    requireOptimizer(options.optimizer, "model.create()");
+    if (!predictsOnly || options.optimizer !== undefined) {
+        requireOptimizer(options.optimizer, "model.create()");
+    }
     return { inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, "optimizer": options.optimizer };
 }
 

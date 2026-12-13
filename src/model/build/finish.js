@@ -31,7 +31,8 @@ function divisorOf(graph, ops, { name, weight }) {
  * targetNames, sampleWeight, lossDivisors, train, split, apply, accumulation, evaluate, predict, master, decoding, decode, prefill,
  * masterVariables, manyOps, metricResults, metricVariables }. `decoding` is the part of a model
  * that generates (decoding.js), `decode` and `prefill` its steps; else all three are null. Without an optimizer the model has no training step: `train` and `split`
- * are null. With `parallel` (a model on several resources), its training step is `split` (see
+ * are null; without losses (an import that predicts: decision 15 of the model formats plan) it
+ * has no objective, so neither, and no evaluation step: `evaluate` and `master.evaluate` are null. With `parallel` (a model on several resources), its training step is `split` (see
  * split.js), and `train` is null; otherwise `split` is. With `accumulation`, the optimizer's
  * accumulationSteps, above 1, `train` or the update step only add the gradients up, and `apply`
  * runs the optimizer on them (accumulate.js); else `apply` is null. A step's loss sums are one per loss, then
@@ -50,7 +51,7 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     let apply = null;
     // How many batches make one update of the optimizer (accumulate.js).
     const accumulation = optimizer?.accumulationSteps ?? 1;
-    if (optimizer) {
+    if (optimizer && losses.length > 0) {
         // On several resources, a share divides by the mean weight of the whole batch, which it is
         // fed: averaged by the shares' sizes, the gradients are then the whole batch's.
         const divisors = new Map(weighted.map((loss, index) => {
@@ -112,14 +113,14 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     }
 
     // Emitted after the training step, as they always were.
-    const evaluate = { "fetches": sumsOf("inference"), "assigns": metrics.updates.inference };
+    const evaluate = losses.length === 0 ? null : { "fetches": sumsOf("inference"), "assigns": metrics.updates.inference };
     const master = outputs.master === null ? null : {
-        "evaluate": { "fetches": sumsOf("master"), "assigns": metrics.updates.master },
+        "evaluate": losses.length === 0 ? null : { "fetches": sumsOf("master"), "assigns": metrics.updates.master },
         "predict": { "fetches": predictedOf(parts, "master") }
     };
     // On several resources, what every one but the primary reads: in its gradient step (where
     // the model trains) and in its evaluations.
-    const replicated = parallel ? replicatedVariables([...(split ? [split.gradients] : []), evaluate, ...(master ? [master.evaluate] : [])], metrics.variables) : null;
+    const replicated = parallel ? replicatedVariables([...(split ? [split.gradients] : []), evaluate, master?.evaluate].filter(Boolean), metrics.variables) : null;
     const masterVariables = [...graph.variables.values()].filter((variable) => variable.masterDType !== variable.dtype);
     // With generation: a step of the decoding pass, the model outputs and then the states it
     // leaves; and a prompt's inference pass with what the states start from, where it gives that.

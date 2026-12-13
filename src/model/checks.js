@@ -30,8 +30,19 @@ export function weightsOf(options, what, known = ["weights"]) {
     return weights;
 }
 
+/**
+ * Throws where a model has no losses (`built`: what model/build made of it): an import made to
+ * predict, which `method` ("fit()", "evaluate()") cannot run.
+ */
+export function requireLosses(built, method) {
+    if (built.parts.losses.length === 0) {
+        throw new Error(`${method}: this model has no losses: it was imported to predict. To train or evaluate it, import it with them: gw.model.import(source, { losses }).`);
+    }
+}
+
 /** Throws where a model cannot train (`built`: what model/build made of it), saying why. */
 export function requireTraining(built) {
+    requireLosses(built, "fit()");
     if (!built.train && !built.split) {
         throw new Error("This model cannot train: it was loaded without an optimizer, and its file holds none (an optimizer class of your own, or a learning rate given as a function, cannot be saved). Pass one: gw.model.import(source, { optimizer }).");
     }
