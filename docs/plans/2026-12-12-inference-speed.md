@@ -1,6 +1,6 @@
 # Plan: Inference speed (predict() on WebGPU and on the CPU)
 
-**Status:** proposed (2026-12-12). Nothing implemented. Three decisions wait for the owner (see [Decisions](#decisions)).
+**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 2 (d), the reads' nudges in browsers.
 **Date:** 2026-12-12
 **Related:** `tests/bench/inference.mjs` (the comparison this plan is measured by), `tests/bench/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](done/2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../architecture/webgpu.md) and [cpu-backends.md](../architecture/cpu-backends.md).
 
@@ -45,6 +45,17 @@ What the numbers come from, as far as measured:
 - **The Transformer** is 40 dispatches a call; at batch 64 it takes three times ONNX Runtime's time.
 - **On the CPU, a batch of one runs on one thread:** `cifar10` at batch 1 takes 0.55 ms on one thread and 0.63 on eight. Its products split the work by rows of the result, and a batch of one has one. On one thread the product itself is five times slower than ONNX Runtime's (about 2.9 against 15.6 billion multiply-adds a second): it is a matrix times a vector, which blocks of 4 rows by 8 columns serve badly.
 - **On the CPU at large batches, the products sum in float64** (`f64x2` lanes, [cpu-backends.md](../architecture/cpu-backends.md)), which is what keeps `"wasm"` bit for bit equal to `"js"` and the interpreter, and halves the SIMD width; WebAssembly's SIMD is 128 bits wide where ONNX Runtime uses AVX2 or AVX-VNNI. That accounts for part of the 4× to 10× there, by design.
+- **In browsers** (2026-12-13; Playwright's Firefox 162 and WebKit 27.2, Microsoft Edge 159 in place of Chromium, on the same machine; `predict()` of the same models, untrained, 3 passes of 50 calls), the fixed cost is not Dawn's but GradWeaver's own:
+
+    | Per call, ms | Edge | Firefox (with a window: headless has no adapter on Windows) | WebKit (no WebGPU on Windows) |
+    | --- | ---: | ---: | ---: |
+    | WebGPU, a one-unit model | 1.38 | 1.58 | |
+    | WebGL 2, a one-unit model | 0.33 | 5.9 | 30.3 |
+    | WebGL 1, a one-unit model | 0.26 | 0.58 | 0.27 |
+    | `"wasm"`, `cifar10` at batch 1, 1 thread / 8 | 0.57 / 0.64 | 0.58 / 0.75 | 0.56 / 15.1 |
+    | `"wasm"`, `cifar10` at batch 128, 1 thread / 8 | 33.5 / 5.1 | 33.5 / 5.1 | 34.1 / 30.3 |
+
+    A bare WebGPU round trip (write, one dispatch, copy, map) takes 0.18 ms in Edge un-nudged, 1.07 when nudged by a 1 ms timer as `device/nudges.js` did; in Firefox 100.9 ms un-nudged, 1.70 by the timer, 0.30 nudged in every task. WebGL 2's read waits on a fence, which WebKit signals after about 30 ms and Firefox after 6; WebGL 1 reads at once. In WebKit, the CPU backends' threads cost about 15 ms a call (and `shakespeare` at batch 64 takes 334 ms on 8 threads, 129 on 1). Every engine validates relaxed SIMD; Firefox has no `subgroups`, Chrome has; Firefox's `timestamp-query` needs no flag, Chrome's rounds to 100 µs without its developer features. Safari itself (macOS 26, with WebGPU) needs a Mac to measure.
 - **The first full run overstated GradWeaver's GPU times** (1.27 ms for `mnist-cnn` at batch 1, against 0.32 to 0.35 when run alone): GradWeaver runs in the process that loaded every dataset, the others in fresh ones. Times also vary from run to run by up to 1.5× at these sizes (GPU clocks at light load).
 
 ## The steps
@@ -58,6 +69,7 @@ Before anything is optimized, the measurements have to be trusted and attributab
 - **(a) GradWeaver in a process of its own** in `inference.mjs`, as the other frameworks run, so that the loaded datasets and their garbage do not land in its timings; and the GPU warmed (calls until two passes in a row agree within 5%) before the timed passes, for every framework alike. `inference.mjs` has no baselines yet, so it can still change; afterwards its first results go into `tests/bench/baselines/2026-12-xx-inference-gpu.json` and `-cpu.json`, and from then on it stays as it is.
 - **(b) GPU time per kernel of a step**, through WebGPU's `timestamp-query` (Dawn has it; Chrome behind a flag): a development tool, `tests/bench/webgpu-profile.mjs`, like `browser-profile.mjs` for WebGL, that runs a model's prediction step and prints each dispatch's op, kernel and GPU time. Every later GPU step starts from what it shows.
 - **(c) CPU time per node** of a step on `"js"` and `"wasm"`, in the same tool's CPU mode: the interpreter of a plan, timing each node.
+- **(d) In browsers:** a new benchmark, `tests/bench/browser-inference.mjs`, that times `predict()` as `inference.mjs` does, on each backend of Chromium (or Edge), Firefox and WebKit (Firefox with a window where headless has no WebGPU adapter).
 
 ### Step 2: The GPU's fixed cost per call
 
@@ -66,7 +78,16 @@ Target: the one-layer model from 0.12 to 0.16 ms down to 0.10 ms or less (Dawn's
 - **(a) Error scopes.** Every call pushes and pops two. A scope only catches validation and memory errors of the work recorded under it; a plan that has run once without one records the same work again. Keep the scopes for a plan's first run (and its first run at each batch size), and run later ones without, relying on the device's `uncapturederror` and on the read's own failure to report what is left (a lost device, an out-of-memory). The rule that a step's error reaches its caller must hold; a test that provokes an out-of-memory on a later run checks it.
 - **(b) One submit per step.** Find the `write()` that splits the convolutional networks' steps at batch 128 (`submit` 2 in the counts) and record it before the step's commands, or as a copy from a buffer written ahead. The queue orders a write before later submits anyway.
 - **(c) The input's upload.** Measure `writeBuffer` of a batch against a staging buffer mapped at creation, kept in a ring; keep the faster.
-- **(d) The read.** Measure what resolves a map after its submit (`nudges.js` sends empty submits while reads wait) against Dawn's floor, and remove what the measurement shows to be waiting.
+- **(d) The read.** Done (2026-12-13) for browsers: the nudges (`nudges.js`) waited on a 1 ms timer, which browsers stretch, and that timer was most of a prediction's time there. Now a wait looks in every task for its first 4 ms (`gpu/tasks.js`: a `MessageChannel`, or `setImmediate()` in Node, where a channel held Dawn's answers back: 0.9 ms a call) and nudges at most every 0.1 ms (in every task slowed Chrome to 0.9 ms for `cifar10` at batch 1; every 0.5 ms or more to 0.7 to 1.3). Per call, before → after, batch 1 (and the benchmark's):
+
+    | | Edge | Firefox | Node (Dawn) |
+    | --- | --- | --- | --- |
+    | one unit | 1.38 → 0.26 | 1.60 → 0.42 | 0.16 → 0.15 |
+    | `cifar10` | 1.53 → 0.44 (2.09 → 0.94) | 1.62 → 0.73 (2.26 → 1.74) | 0.33 → 0.35 (0.42 → 0.47) |
+    | `mnist-cnn` | 1.42 → 0.35 (1.47 → 0.69) | 1.65 → 0.72 (3.29 → 1.03) | 0.27 → 0.27 (0.48 → 0.50) |
+    | `shakespeare` | 1.41 → 0.52 (2.90 → 1.95) | 1.77 → 0.76 (4.11 → 2.81) | 0.47 → 0.52 (1.88 → 1.85) |
+
+    Node's are within its run-to-run variation. What remains of Dawn's floor in Node is (a) to (c).
 
 ### Step 3: GPU products of few rows
 
@@ -104,11 +125,21 @@ Target: depends on decision 1. Without it, a measured gain on `cifar10` and `cif
 - Packing the weights once per plan into the order the blocks read them (they do not change between predictions), so the inner loop reads contiguously.
 - For `shakespeare`: the CPU attention kernels against `cpu-attention.mjs`'s measurements, and the products around them through step 6.
 
-### Step 8: Predictions in flight (only with decision 3)
+### Step 8: Predictions in flight (decision 3: yes)
 
 Today the model's queue runs one `predict()` at a time, each waiting for its read. A server that predicts batches in a stream could overlap the next batch's upload and the GPU's work with the last one's read: `predict()` calls that do not wait for each other, their reads resolving in order. It changes no result, only how calls overlap; whether the API should allow it is decision 3.
 
+### Step 9: WebGL reads that wait alone
+
+Target: a prediction on WebGL 2 in Firefox and WebKit as fast as on WebGL 1 there (0.6 and 0.3 ms for a one-unit model, against 5.9 and 30.3). A read that is all a submit waits for (no later work to overlap it, as in `predict()`) waits on its fence for a short while and then reads its pixel buffer at once, which blocks until the GPU is done, as WebGL 1's read does; a read that training overlaps with the next step keeps the fence.
+
+### Step 10: Threads in WebKit
+
+Target: 8 threads no slower than 1 in WebKit at any batch. First find where the 15 ms goes (`Atomics.waitAsync` waking the page late is the suspect: the page waits asynchronously, `threads/pool.js`), then fix the wait or, where it cannot be fixed, give WebKit jobs to threads only above a larger amount of work. Step 6 (b) splits small products across threads, so it is measured in WebKit too.
+
 ## Decisions
+
+Decided by the owner on 2026-12-13: 1 yes, as recommended; 2 no; 3 yes.
 
 1. **Float32 sums on the CPU, as an option.** The CPU's products sum in float64 so that the compiled step equals the interpreter bit for bit; that halves `"wasm"`'s SIMD width and is part of why it trails ONNX Runtime by 4 to 10 times at large batches. An option (for example a compile option `accumulate: "float32"`, default `"float64"`) would let a model trade that equality for speed, the interpreter then summing in float32 too so that the rule still holds for that model. *Recommended:* yes, as an opt-in compile option, with the default unchanged, decided before step 7.
 2. **Relaxed SIMD.** WebAssembly's relaxed SIMD has fused multiply-adds, which round once instead of twice: faster, and not bit for bit `"js"`'s. *Recommended:* no, while `"js"` and `"wasm"` must agree; revisit only together with decision 1, where the interpreter could not use it either.
@@ -116,4 +147,4 @@ Today the model's queue runs one `predict()` at a time, each waiting for its rea
 
 ## Order and size
 
-Step 1 first: (a) and (b) are a session together, (c) a part of one. Then steps 2 and 3 (a session each; they give the largest gain at batch 1, where GradWeaver trails most), step 6 (a session), step 4 and step 5 (a session or two each, sized by what step 1 shows), step 7 after decision 1, step 8 last. The README's benchmark tables and the website's pages that quote speeds change with the steps that move them.
+Step 2 (d) first, done; then steps 9 and 10, the other browser-only costs. Then step 1: (a) and (b) are a session together, (c) a part of one, and (d), a browser inference benchmark beside `inference.mjs` (`browser.mjs` only trains, and only in Chromium), so that every later step is measured in browsers too. Then steps 2 and 3 (a session each; they give the largest gain at batch 1, where GradWeaver trails most), step 6 (a session), step 4 and step 5 (a session or two each, sized by what step 1 shows), step 7 after decision 1, step 8 last. The README's benchmark tables and the website's pages that quote speeds change with the steps that move them.

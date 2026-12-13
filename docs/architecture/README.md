@@ -167,7 +167,8 @@ src/
                            geometry.js (what both write shaders from: a convolution's strides, padding and
                            dilations, attention's sizes, a reduction's kept and reduced axes),
                            math.js (float32 literals, polynomials, the constants of sin, cos, log1p, expm1, pow's log2),
-                           trig.js (the exact reduction of large arguments of sin and cos, for both dialects)
+                           trig.js (the exact reduction of large arguments of sin and cos, for both dialects),
+                           tasks.js (nextTask(): yielding to the event loop without a timer's delay)
         remote/            index.js (the "remote" backend: a device that stands for another instance's
                            resource), channel.js (Channel), create-channel.js (createChannel), messages.js
                            (the wire format), connection.js (the handshake, requests and their answers)

@@ -34,7 +34,7 @@ int32 as indices on `"webgl"` (`indices.js`; step 9 of [the solid-backends plan]
 
 ### Writes, reads and waits
 
-Writes upload with `texSubImage2D`. A read takes the texture as it is when it is asked for and resolves after the next `submit()`: on WebGL 2 through a pixel buffer and a fence, polled, so that the page does not wait while the GPU works (`reads.js`); on WebGL 1 at once. A wait (for a fence, or for programs to compile) looks between tasks (`waiting.js`): for its first few milliseconds through a `MessageChannel`, since browsers delay a nested `setTimeout()` by 4 ms, longer than a small model's step takes on a GPU, then through timers.
+Writes upload with `texSubImage2D`. A read takes the texture as it is when it is asked for and resolves after the next `submit()`: on WebGL 2 through a pixel buffer and a fence, polled, so that the page does not wait while the GPU works (`reads.js`); on WebGL 1 at once. A wait (for a fence, or for programs to compile) looks between tasks (`waiting.js`): for its first few milliseconds through `nextTask()` (`gpu/tasks.js`: a `MessageChannel`), since browsers delay a nested `setTimeout()` by 4 ms, longer than a small model's step takes on a GPU, then through timers.
 
 ### Copies
 
