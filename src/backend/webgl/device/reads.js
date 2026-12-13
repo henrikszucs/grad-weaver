@@ -2,10 +2,15 @@
 // (later draws may write into it again before the step submits), and resolves after the next
 // submit(), as a WebGPU read does, to the values as the texels hold them (textures.js): words or
 // floats. WebGL 2 copies the texture into a pixel buffer and sets a fence, so the page does not
-// wait while the GPU works; the values are taken once the fence has passed. WebGL 1 has neither,
-// and reads at once.
+// wait while the GPU works; the values are taken once the fence has passed. But a read that waits
+// alone (nothing recorded in the task after its submit: a prediction, not a training step whose
+// next step runs meanwhile) takes them at once, which waits for the GPU as WebGL 1's read does:
+// browsers say a fence has passed late, Firefox some 5 ms after the work, Chrome 0.7 ms (a
+// prediction of a one-unit model took 5.9 ms in Firefox and 0.33 in Chrome; the inference-speed
+// plan). WebGL 1 has neither pixel buffers nor fences, and reads at once.
 
 import { readFormatOf, valuesOf } from "./textures.js";
+import { nextTask } from "../../gpu/tasks.js";
 import { waitFor } from "./waiting.js";
 
 export class Reads {
@@ -58,14 +63,26 @@ export class Reads {
 
     // Resolves the reads asked for so far, once the GPU has done the work they wait for. `alive()`
     // tells whether to keep waiting, and `lost()` gives the error of a device that is not, with
-    // which the reads and this reject.
-    async finish(alive, lost) {
+    // which the reads and this reject; `recorded()` counts the device's work, and where it has
+    // not changed in the task after this was called, the reads wait alone and are taken at once.
+    async finish(alive, lost, recorded = () => 0) {
         const reads = this.#pending;
         this.#pending = [];
         try {
+            let alone = false;
+            if (reads.some((read) => read.sync)) {
+                const before = recorded();
+                await nextTask();
+                alone = recorded() === before;
+            }
             for (const read of reads) {
                 if (read.sync) {
-                    await this.#passed(read.sync, alive, lost);
+                    if (!alive()) {
+                        throw lost();
+                    }
+                    if (!alone) {
+                        await this.#passed(read.sync, alive, lost);
+                    }
                     read.values = this.#take(read);
                 }
                 read.resolve(read.values);

@@ -51,6 +51,9 @@ export class WebGlDevice {
     #state;
     #copies;
     #unlisten;
+    // A count of the work recorded (writes, reads, copies, draws): a read that nothing was
+    // recorded after waits alone (reads.js finish()).
+    #recorded = 0;
 
     // `drawBuffers`: the most outputs a draw writes, at most what the context can; `texels`: what
     // a texel holds (textures.js); `programLimit`: the most programs kept (programs.js; for tests).
@@ -142,6 +145,7 @@ export class WebGlDevice {
     write(buffer, values, dtype) {
         this.#requireAlive();
         if (values.length > 0) {
+            this.#recorded += 1;
             const { texels } = this.target;
             this.#state.uploads();
             uploadTexels(this.#gl, texels, buffer, texelData(toTexels(values, dtype, texels), texels), values.length);
@@ -156,6 +160,7 @@ export class WebGlDevice {
             return Promise.resolve(new (getDType(dtype).array)(0));
         }
         this.#state.reads();
+        this.#recorded += 1;
         const values = this.#reads.start(buffer, count).then((texels) => fromTexels(texels, dtype, this.target.texels));
         values.catch(() => {});
         return values;
@@ -165,6 +170,7 @@ export class WebGlDevice {
     // into `targetOffset` (bytes, whole values), texel by texel, by a draw (copies.js).
     copy(source, target, byteLength, sourceOffset = 0, targetOffset = 0) {
         const bytes = bytesPerValue(this.target.texels);
+        this.#recorded += 1;
         this.#copies.copy(source, target, Math.ceil(byteLength / bytes), sourceOffset / bytes, targetOffset / bytes);
     }
 
@@ -189,6 +195,7 @@ export class WebGlDevice {
             this.#programs.setUniforms(handle, uniforms);
         }
         this.#state.draws(inputs.length);
+        this.#recorded += 1;
         this.#draws.draw(inputs, outputs, rows);
     }
 
@@ -215,7 +222,7 @@ export class WebGlDevice {
             this.#reads.fail(failure);
             throw failure;
         }
-        await this.#reads.finish(() => this.alive, () => this.#lostError());
+        await this.#reads.finish(() => this.alive, () => this.#lostError(), () => this.#recorded);
     }
 
     destroy() {

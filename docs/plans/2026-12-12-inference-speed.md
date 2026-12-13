@@ -1,6 +1,6 @@
 # Plan: Inference speed (predict() on WebGPU and on the CPU)
 
-**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 2 (d), the reads' nudges in browsers.
+**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 2 (d), the reads' nudges in browsers; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
 **Date:** 2026-12-12
 **Related:** `tests/bench/inference.mjs` (the comparison this plan is measured by), `tests/bench/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](done/2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../architecture/webgpu.md) and [cpu-backends.md](../architecture/cpu-backends.md).
 
@@ -131,11 +131,15 @@ Today the model's queue runs one `predict()` at a time, each waiting for its rea
 
 ### Step 9: WebGL reads that wait alone
 
-Target: a prediction on WebGL 2 in Firefox and WebKit as fast as on WebGL 1 there (0.6 and 0.3 ms for a one-unit model, against 5.9 and 30.3). A read that is all a submit waits for (no later work to overlap it, as in `predict()`) waits on its fence for a short while and then reads its pixel buffer at once, which blocks until the GPU is done, as WebGL 1's read does; a read that training overlaps with the next step keeps the fence.
+Target: a prediction on WebGL 2 in Firefox and WebKit as fast as on WebGL 1 there (0.6 and 0.3 ms for a one-unit model, against 5.9 and 30.3).
+
+Done (2026-12-13). A bare test (draw, read into a pixel buffer, fence, flushed) showed that polling the fence is slow in every engine, Chrome's too: 0.9 ms in Chrome and 4.6 in Firefox, where reading the pixel buffer at once (which waits for the GPU) took 0.16 and 0.6, with no warning in either console. Now a read waits one task (`nextTask()`) after its submit; where the device recorded nothing meanwhile, the read waits alone and its pixel buffer is read at once; where it did (a training step's next step), the fence is polled as before. Per call, before → after, batch 1 (and the benchmark's): in Firefox, one unit 5.93 → 0.89, `cifar10` 5.98 → 0.59 (7.11 → 2.10), `mnist-cnn` 5.77 → 0.67 (6.08 → 1.97), `shakespeare` 6.20 → 1.08 (8.21 → 4.71); in Edge, one unit 0.33 → 0.28, `cifar10` 0.90 → 0.35 (1.30 → 0.75). Training on WebGL 2 in Edge (`browser.mjs`) is unchanged within its variation: `mnist-cnn` 3.39 ms a step before, 3.04 to 4.06 after. WebKit stays at 30 ms: see step 10.
 
 ### Step 10: Threads in WebKit
 
-Target: 8 threads no slower than 1 in WebKit at any batch. First find where the 15 ms goes (`Atomics.waitAsync` waking the page late is the suspect: the page waits asynchronously, `threads/pool.js`), then fix the wait or, where it cannot be fixed, give WebKit jobs to threads only above a larger amount of work. Step 6 (b) splits small products across threads, so it is measured in WebKit too.
+Target: 8 threads no slower than 1 in WebKit at any batch.
+
+Found (2026-12-13): it is not GradWeaver's. In Playwright's WebKit on Windows every turn of the event loop to a following task is slow: `setTimeout(0)` takes 15 ms (the Windows timer's resolution), a message through a `MessageChannel` 30 ms, a `postMessage` to the window 15 ms, against 0.005 to 0.01 ms in Chrome and Firefox. Every wait that needs a task pays it there: a page waits for its threads in `Atomics.waitAsync` (15 ms a job), WebGL 2's read waits a task (30 ms). Safari on macOS has its own event loop and needs a Mac to measure; nothing is changed for the Windows port. Step 6 (b) is still measured in WebKit, where a job on threads costs a turn of the event loop.
 
 ## Decisions
 

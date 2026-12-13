@@ -357,3 +357,47 @@ add("copies of textures of several sizes share their programs", async ({ backend
         close(gl);
     }
 });
+
+// A read on WebGL 2 waited for its fence, which browsers say has passed late (Firefox some 5 ms
+// after the work), and a prediction of a one-unit model took 5.9 ms in Firefox. A read that waits
+// alone (nothing recorded in the task after its submit) is now taken at once, without looking at
+// its fence; one that the next step's work follows (training) still waits for the fence, so that
+// the page does not wait meanwhile. WebGL 1 has no fences, and reads at once.
+add("a read that waits alone is taken without waiting for its fence, and one that work follows waits for it", async ({ backend, options }) => {
+    if (backend !== "webgl2") {
+        return;
+    }
+    const gl = newCanvas().getContext(backend);
+    let looks = 0;
+    const clientWaitSync = gl.clientWaitSync.bind(gl);
+    gl.clientWaitSync = (...args) => {
+        looks += 1;
+        return clientWaitSync(...args);
+    };
+    const device = await MODULES[backend].createDevice({ "resource": "edge-alone", "device": gl, options });
+    try {
+        const bytes = device.byteLength("float32", 4);
+        const [from, to, other] = [device.allocate(bytes), device.allocate(bytes), device.allocate(bytes)];
+        device.write(from, new Float32Array([1, 2, 3, 4]), "float32");
+        device.copy(from, to, bytes);
+        const alone = device.read(to, "float32", 4);
+        await device.submit();
+        same(Array.from(await alone), [1, 2, 3, 4], "the values read alone");
+        same(looks, 0, "looks at the fence of a read that waits alone");
+        // The next work is recorded while the read waits, as a training step's is; it writes the
+        // texture read, which the read took as it was.
+        const followed = device.read(to, "float32", 4);
+        const sent = device.submit();
+        device.write(to, new Float32Array([5, 6, 7, 8]), "float32");
+        device.copy(to, other, bytes);
+        await sent;
+        same(Array.from(await followed), [1, 2, 3, 4], "the values of a read that work followed");
+        check(looks > 0, "the fence of a read that work followed was never looked at");
+        const after = device.read(other, "float32", 4);
+        await device.submit();
+        same(Array.from(await after), [5, 6, 7, 8], "the values of the work that followed");
+    } finally {
+        device.destroy();
+        close(gl);
+    }
+});
