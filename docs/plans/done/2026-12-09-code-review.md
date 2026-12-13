@@ -1,6 +1,6 @@
 # Plan: The code review of 2026-12-09
 
-**Status:** implemented (2026-12-10), all six steps: the tests by category with their runner, the backend feature list, the dependency tool, and every finding marked *done* below, each bug with its test and each refactoring held by a comparison of what must not change. Open: CPU-8, which waits for the owner, and the few parts of findings that the lines below say were left, with their reasons.
+**Status:** done (2026-12-10), all six steps: the tests by category with their runner, the backend feature list, the dependency tool, and every finding marked *done* below, each bug with its test and each refactoring held by a comparison of what must not change. Open: CPU-8, which waits for the owner, and the few parts of findings that the lines below say were left, with their reasons.
 **Date:** 2026-12-09
 
 ## Goal
@@ -11,8 +11,8 @@ Seven reviewers read `src/` in full, an area each, and confirmed what they suspe
 
 ## What was done outside `src/`
 
-1. **Tests by category** ([testing-and-tools.md](../architecture/testing-and-tools.md)): `tests/unit/` (by part), `conformance/`, `gpu/`, `browser/`, `reference/`, `datasets/`, `package/`, `website/`, with `helpers/` and `cases/` beside them; `tests/run.js` runs them and `tests/categories.js` declares them. `npm test` is the development set (unit and conformance: 1,032 tests in 27 s, no build), `npm run test:changed` what a change can have touched, `npm run test:all` everything. `npm run test:wasm` no longer runs the browser files a second time for nothing. Every file gives the counts it gave before the move.
-2. **The backend feature list**: [backend-features.md](../architecture/backend-features.md), whose tables of dtypes and ops by backend are generated from the registries (`npm run features`; `--check` fails where they are stale). It found the website's Ops page wrong about `argMax` and `argMin` on `"webgl"`, and the README's `"webgl"` row wrong about attention.
+1. **Tests by category** ([testing-and-tools.md](../../architecture/testing-and-tools.md)): `tests/unit/` (by part), `conformance/`, `gpu/`, `browser/`, `reference/`, `datasets/`, `package/`, `website/`, with `helpers/` and `cases/` beside them; `tests/run.js` runs them and `tests/categories.js` declares them. `npm test` is the development set (unit and conformance: 1,032 tests in 27 s, no build), `npm run test:changed` what a change can have touched, `npm run test:all` everything. `npm run test:wasm` no longer runs the browser files a second time for nothing. Every file gives the counts it gave before the move.
+2. **The backend feature list**: [backend-features.md](../../architecture/backend-features.md), whose tables of dtypes and ops by backend are generated from the registries (`npm run features`; `--check` fails where they are stale). It found the website's Ops page wrong about `argMax` and `argMin` on `"webgl"`, and the README's `"webgl"` row wrong about attention.
 3. **The dependency tool** (`npm run dependency`, `src/dependency/`): see step 3 below.
 
 ## Findings

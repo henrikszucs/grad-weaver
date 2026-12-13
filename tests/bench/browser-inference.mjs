@@ -16,7 +16,7 @@
 // It runs the built library (dist/). A benchmark whose dataset is missing is skipped. What the
 // engines lack is said, not failed: Playwright's WebKit has no WebGPU on Windows and Linux, and
 // in its Windows port every turn of the event loop to a following task takes 15 to 30 ms, which
-// any wait for the GPU or for threads pays (docs/plans/2026-12-12-inference-speed.md).
+// any wait for the GPU or for threads pays (docs/plans/done/2026-12-12-inference-speed.md).
 
 import { writeFile } from "node:fs/promises";
 import { isDownloaded } from "../../datasets/index.mjs";
