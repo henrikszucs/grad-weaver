@@ -4,13 +4,28 @@
 // inputs those its node is given, a layer called again (a shared one) connected again through
 // share(). Each Keras layer is made once (layers/, by class), named as in Keras (a nested model's
 // layer whose name is taken prefixed with its model's), and kept by its path of names ("inner/dense")
-// for its weights. What we cannot make goes into `problems`, every one, and is passed over.
+// with the key of its group in Keras's weights file (`key`: its class in snake case, counted within
+// its model, "dense_1"; a nested model's layers below its own, "functional/layers/dense"). What we cannot make goes into `problems`, every one, and is passed over.
 
 import { Input } from "../../layers/index.js";
 import { dtypeOf, layerEntry, optionsOf, shapeOf } from "./config.js";
 import { LAYERS } from "./layers/index.js";
 
 const MODELS = new Set(["Functional", "Sequential", "Model"]);
+
+/** A class name in snake case, as Keras names the groups of its weights file ("MultiHeadAttention" -> "multi_head_attention"). */
+export const snakeCase = (name) => name.replace(/\W+/g, "").replace(/(.)([A-Z][a-z]+)/g, "$1_$2").replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+
+// The keys of a model's layers in Keras's weights file, by name: each class's snake case, counted.
+function keysOf(entries) {
+    const counts = new Map();
+    return new Map(entries.map(({ className, name }) => {
+        const base = snakeCase(className);
+        const count = counts.get(base) ?? 0;
+        counts.set(base, count + 1);
+        return [name, count === 0 ? base : `${base}_${count}`];
+    }));
+}
 
 /**
  * Builds a Keras model configuration ({ class_name, config }): { inputs (our Input layers),
@@ -25,7 +40,7 @@ export function buildStructure(model, problems, custom = {}) {
     const inputs = [];
 
     // The layer of a path, made the first time; a twin of it (share()) each time after.
-    const layerOf = (entry, path) => {
+    const layerOf = (entry, path, key) => {
         if (!made.has(path)) {
             const { className, name, config, registeredName } = entry;
             const own = custom[registeredName] ?? custom[className];
@@ -36,8 +51,11 @@ export function buildStructure(model, problems, custom = {}) {
             } else {
                 const unique = taken.has(name) ? path.replaceAll("/", "_") : name;
                 taken.add(unique);
-                const layer = own ? own(config) : table.make(optionsOf(className, unique, config, table.spec, problems));
-                made.set(path, { layer, entry, "weights": own ? null : table.weights(config) });
+                // A call's own arguments (attention's use_causal_mask), which the entry may take as options.
+                const called = table?.kwargs?.(entry.inbound[0]?.kwargs ?? {}, problems, `${className} "${name}"`) ?? {};
+                const inner = (layerConfig) => innerLayer(layerConfig, problems);
+                const layer = own ? own(config) : table.make({ ...optionsOf(className, unique, config, table.spec, problems), ...called }, config, inner);
+                made.set(path, { layer, entry, key, "weights": own ? null : table.weights(config) });
             }
         }
         const found = made.get(path);
@@ -49,20 +67,23 @@ export function buildStructure(model, problems, custom = {}) {
         return count === 0 ? found.layer : found.layer.share();
     };
 
-    // The outputs of a model's configuration on `given` inputs (null at the top: made of its InputLayers).
-    const run = (modelEntry, given, prefix) => {
+    // The outputs of a model's configuration on `given` inputs (null at the top: made of its
+    // InputLayers); `prefix` its path of names, `keyPrefix` its key in the weights file.
+    const run = (modelEntry, given, prefix, keyPrefix = "") => {
         const { config } = modelEntry;
         const outputs = new Map();
         const pathOf = (name) => (prefix ? `${prefix}/${name}` : name);
+        const entries = (config.layers ?? []).map(layerEntry);
+        const keys = keysOf(entries);
+        const keyOf = (name) => (keyPrefix ? `${keyPrefix}/layers/${keys.get(name)}` : keys.get(name));
         // A layer made even where its sources failed, so that its own problems are listed too.
         const call = (entry, sources) => {
             if (MODELS.has(entry.className)) {
-                return sources.some((source) => source === null) ? [null] : run({ "class_name": entry.className, "config": entry.config }, sources, pathOf(entry.name));
+                return sources.some((source) => source === null) ? [null] : run({ "class_name": entry.className, "config": entry.config }, sources, pathOf(entry.name), keyOf(entry.name));
             }
-            const layer = layerOf(entry, pathOf(entry.name));
+            const layer = layerOf(entry, pathOf(entry.name), keyOf(entry.name));
             return [layer === null || sources.some((source) => source === null) ? null : layer.connect(...sources)];
         };
-        const entries = (config.layers ?? []).map(layerEntry);
         if (modelEntry.class_name === "Sequential") {
             let x = given?.[0] ?? null;
             for (const entry of entries) {
@@ -94,7 +115,7 @@ export function buildStructure(model, problems, custom = {}) {
                     return null;
                 }
                 resolving.add(key);
-                outputs.set(key, call(entry, entry.inbound[at].map(outputOf)));
+                outputs.set(key, call(entry, entry.inbound[at].tensors.map(outputOf)));
             }
             return outputs.get(key)[tensor] ?? null;
         };
@@ -103,6 +124,18 @@ export function buildStructure(model, problems, custom = {}) {
 
     const outputs = run(model, null, "");
     return { inputs, outputs, "layers": new Map([...made].filter(([, value]) => value !== null)) };
+}
+
+// A layer inside another (Bidirectional's, TimeDistributed's), of its { class_name, config }.
+function innerLayer({ class_name: className, config }, problems) {
+    const table = LAYERS[className];
+    if (table === undefined) {
+        problems.push(`${className} "${config?.name}" (inside another layer)`);
+        return null;
+    }
+    const options = optionsOf(className, undefined, config, table.spec, problems);
+    delete options.name;
+    return table.make(options, config, (inner) => innerLayer(inner, problems));
 }
 
 // [layer, node, tensor] references: one, or a list of them (Keras writes one alone unwrapped).

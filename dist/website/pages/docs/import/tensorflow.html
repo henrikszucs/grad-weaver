@@ -19,16 +19,23 @@ Without losses the model predicts; with <code>"losses"</code> and an
 <code>"optimizer"</code> it trains. Functional and Sequential models are read, nested models
 and shared layers too, and these layers: <code>Dense</code>, the convolutions
 (<code>Conv1D</code> to <code>Conv3D</code>, their transposes, depthwise and separable), the
-pools and global pools, <code>BatchNormalization</code>, <code>LayerNormalization</code>,
-<code>Dropout</code>, <code>Flatten</code>, and the activations, as layers and by their names.
+pools and global pools, the normalizations (batch, layer, group, unit, RMS), the recurrent
+layers (<code>SimpleRNN</code>, <code>LSTM</code>, <code>GRU</code>, in
+<code>Bidirectional</code>), <code>TimeDistributed</code>, <code>Embedding</code>, the
+attention layers (<code>MultiHeadAttention</code>, with <code>use_causal_mask</code>,
+<code>Attention</code>, <code>AdditiveAttention</code>), the merging layers, reshaping,
+padding, cropping, upsampling and <code>Resizing</code>, dropout and noise, and the
+activations, as layers and by their names.
 A layer or an option GradWeaver does not read is refused, every one of the model listed in
 one error; a <code>Lambda</code> layer is Python code, which is never run.
 </p>
 <p>
-<code>model.importWeights(file, { "layout": "keras" })</code> reads a <code>.keras</code>
-file's weights into a model of your own, each layer taking those of the Keras layer of its
-name. <code>gw.data.readTensors()</code> gives them by layer, <code>"conv/0"</code>,
-<code>"conv/1"</code>, in Keras's order.
+<code>model.importWeights(file, { "layout": "keras" })</code> reads the weights of a
+<code>.keras</code> file, or of a <code>.weights.h5</code> (what
+<code>model.save_weights()</code> writes), into a model of your own, each layer taking those
+of the Keras layer of its name. <code>gw.data.readTensors()</code> gives them by layer,
+<code>"conv/0"</code>, <code>"conv/1"</code>, in Keras's order, and the weights of a legacy
+<code>.h5</code> by their names, <code>"conv/kernel"</code>.
 </p>
 <h2 class="h6" id="layouts">Layouts</h2>
 <p>
@@ -39,8 +46,8 @@ of two kinds of weight, whose values stay in the same order: a depthwise kernel,
 <code>[height, width, channels, multiplier]</code>, is GradWeaver's
 <code>[height, width, 1, channels × multiplier]</code>; attention's projections,
 <code>[features, heads, size]</code> in Keras, are <code>[features, heads × size]</code>.
-The import converts both. For a model of layers it does not read yet (attention, recurrent
-layers), or a SavedModel, the script below writes the weights in safetensors, under the names
+The import converts both. For a SavedModel, or a model of layers the import does not read,
+the script below writes the weights in safetensors, under the names
 <code>importWeights()</code> looks for.
 </p>
 <h2 class="h6" id="script">The weights as safetensors</h2>

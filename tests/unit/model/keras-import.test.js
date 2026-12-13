@@ -90,3 +90,23 @@ test("Keras 2's dialect, shared layers and nested models; what is not read is li
     buildStructure(refused, listed);
     assert.deepEqual(listed, ["Lambda \"code\" (Python code, which is never run)", "Dense \"odd\": activation \"relu6\"", "Dense \"odd\": kernel_constraint {\"class_name\":\"MaxNorm\"}"]);
 });
+
+test("a .weights.h5 into a model of the same layers (layout \"keras\"); readTensors() of it and of a legacy .h5", async () => {
+    const { KERAS_LEGACY, KERAS_WEIGHTS } = await import("../formats/hdf5-fixtures.js");
+    const decoded = (text) => Uint8Array.from(atob(text), (character) => character.charCodeAt(0));
+    const input = new L.Input({ "shape": [4], "name": "x" });
+    const hidden = new L.Dense({ "units": 3, "activation": "relu", "name": "hidden" }).connect(input);
+    const model = await gw.model.create({ "inputs": [input], "outputs": [new L.Dense({ "units": 2, "name": "out" }).connect(hidden)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD() });
+    await model.importWeights(decoded(KERAS_WEIGHTS), { "layout": "keras" });
+    const fromModel = await model.getWeights();
+    const { tensors } = await gw.data.readTensors(decoded(KERAS_LEGACY));
+    assert.deepEqual(Object.keys(tensors), ["hidden/kernel", "hidden/bias", "out/kernel", "out/bias"]);
+    for (const name of Object.keys(tensors)) {
+        assert.deepEqual([...await fromModel[name].data()], [...await tensors[name].data()], name);
+    }
+    const weightsFile = await gw.data.readTensors(decoded(KERAS_WEIGHTS));
+    assert.deepEqual(Object.keys(weightsFile.tensors).sort(), ["hidden/0", "hidden/1", "out/0", "out/1"]);
+    [...Object.values(fromModel), ...Object.values(tensors), ...Object.values(weightsFile.tensors)].forEach((tensor) => tensor.dispose());
+    await assert.rejects(gw.model.import(decoded(KERAS_WEIGHTS)), /Keras's \.weights\.h5 holds weights, which Model\.importWeights\(\) reads/);
+    await model.dispose();
+});

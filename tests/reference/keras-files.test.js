@@ -118,3 +118,73 @@ test(".keras files import as our layers and predict as Keras does; importWeights
         rmSync(folder, { "recursive": true, "force": true });
     }
 });
+
+const SEQUENCES = `import json, os, sys, warnings
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+warnings.filterwarnings("ignore")
+import numpy as np, keras
+from keras import layers
+folder = sys.argv[1]
+keras.utils.set_random_seed(0)
+tokens = keras.Input((6,), dtype="int32", name="tokens")
+x = layers.Embedding(20, 8, name="embed")(tokens)
+x = layers.LayerNormalization(name="norm")(x + layers.MultiHeadAttention(2, 4, name="mha")(x, x, use_causal_mask=True))
+x = layers.Bidirectional(layers.LSTM(3, return_sequences=True), name="both")(x)
+x = layers.GRU(4, return_sequences=True, name="gru")(x)
+x = layers.TimeDistributed(layers.Dense(5, activation="tanh"), name="each")(x)
+attended = layers.Attention(use_scale=True, name="attend")([x, x])
+x = layers.SimpleRNN(3, name="rnn")(layers.Concatenate(name="join")([x, attended]))
+sequences = keras.Model(tokens, layers.Dense(2, name="head")(x))
+sequences.layers[-1].set_weights([w + 0.1 for w in sequences.layers[-1].get_weights()])
+image = keras.Input((6, 6, 2), name="image")
+a = layers.Conv2D(4, 3, padding="same", name="conv")(image)
+b = layers.ZeroPadding2D(((1, 0), (0, 1)), name="pad")(layers.Cropping2D(((1, 0), (0, 1)), name="crop")(a))
+merged = layers.Average(name="mean")([layers.Add(name="add")([a, b]), layers.Multiply(name="mul")([a, b]), layers.Maximum(name="max")([a, b])])
+merged = layers.GroupNormalization(groups=2, name="groupnorm")(layers.Subtract(name="sub")([merged, layers.Minimum(name="min")([a, b])]))
+up = layers.UpSampling2D(2, interpolation="bilinear", name="up")(merged)
+resized = layers.Resizing(5, 5, interpolation="bilinear", name="resize")(up)
+flat = layers.Reshape((25, 4), name="reshape")(resized)
+flat = layers.Permute((2, 1), name="permute")(flat)
+pooled = layers.GlobalAveragePooling1D(name="pool")(flat)
+repeated = layers.Flatten(name="flatten")(layers.RepeatVector(2, name="repeat")(pooled))
+shapes = keras.Model(image, layers.Dot(axes=1, name="dot")([layers.Dense(3, name="left")(repeated), layers.Dense(3, name="right")(repeated)]))
+ids = np.random.default_rng(4).integers(0, 20, (3, 6)).astype(np.int32)
+images = np.random.default_rng(5).standard_normal((3, 6, 6, 2)).astype(np.float32)
+ids.tofile(f"{folder}/ids.bin")
+images.tofile(f"{folder}/images.bin")
+for name, model in {"sequences": sequences, "shapes": shapes}.items():
+    model.save(f"{folder}/{name}.keras")
+    model.save_weights(f"{folder}/{name}.weights.h5")
+    model.save(f"{folder}/{name}.h5")
+print(json.dumps({"sequences": sequences.predict(ids, verbose=0).ravel().tolist(), "shapes": shapes.predict(images, verbose=0).ravel().tolist()}))
+`;
+
+test("the recurrent, attention, embedding, merging, reshaping and resizing layers; .weights.h5 and legacy .h5", { skip }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), "gradweaver-keras-sequences-"));
+    try {
+        const ran = spawnSync(PYTHON, ["-c", SEQUENCES, folder], { "encoding": "utf-8", "env": { ...process.env, "PYTHONIOENCODING": "utf-8" }, "maxBuffer": 64 * 1024 * 1024 });
+        assert.equal(ran.status, 0, ran.stderr);
+        const expected = JSON.parse(ran.stdout.trim().split("\n").at(-1));
+        const file = (name) => readFileSync(join(folder, name));
+        const ids = new gw.data.Tensor(new Int32Array(Uint8Array.from(file("ids.bin")).buffer), [3, 6], { "dtype": "int32" });
+        const images = new gw.data.Tensor(new Float32Array(Uint8Array.from(file("images.bin")).buffer), [3, 6, 6, 2]);
+        for (const [name, x] of [["sequences", ids], ["shapes", images]]) {
+            const model = await gw.model.import(file(`${name}.keras`));
+            close((await values(await model.predict(x)))[0], expected[name], name);
+            // Its weights again, from the .weights.h5 (zeros first, so that they are read).
+            const weights = await model.getWeights();
+            await model.setWeights(Object.fromEntries(Object.entries(weights).map(([key, tensor]) => [key, new gw.data.Tensor(new Float32Array(tensor.shape.reduce((a, b) => a * b, 1)), tensor.shape)])));
+            await model.importWeights(file(`${name}.weights.h5`), { "layout": "keras" });
+            close((await values(await model.predict(x)))[0], expected[name], `${name}, its .weights.h5`);
+            Object.values(weights).forEach((tensor) => tensor.dispose());
+            await model.dispose();
+        }
+        const fromWeights = await gw.data.readTensors(file("sequences.weights.h5"));
+        assert.ok(["embed/0", "mha/query_dense/0", "both/forward_layer/cell/1", "gru/cell/2", "each/layer/0"].every((key) => key in fromWeights.tensors), Object.keys(fromWeights.tensors).join(", "));
+        const fromLegacy = await gw.data.readTensors(file("shapes.h5"));
+        assert.ok(["conv/kernel", "conv/bias", "groupnorm/gamma", "left/kernel"].every((key) => key in fromLegacy.tensors), Object.keys(fromLegacy.tensors).join(", "));
+        [...Object.values(fromWeights.tensors), ...Object.values(fromLegacy.tensors), ids, images].forEach((tensor) => tensor.dispose());
+    } finally {
+        rmSync(folder, { "recursive": true, "force": true });
+    }
+});

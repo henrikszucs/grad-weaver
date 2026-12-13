@@ -281,8 +281,11 @@ export namespace model {
          * the same tool's export, or a `.pt` state dict of the module it was exported from (but
          * where the exporter folded BatchNorm into a convolution: those weights hold the folded
          * values, which a state dict does not).
-         * "keras": of a Keras 3 file (.keras), the only layout it is read in: each layer takes the
-         * weights of the Keras layer of its name, in Keras's order (a depthwise kernel reshaped).
+         * "keras": of Keras 3's weights (a .keras file's, or a .weights.h5), the only layout they are
+         * read in: each layer takes the weights of the Keras layer of its name (a layer whose weights
+         * are in its parts, a recurrent layer's cell or attention's projections, of the group Keras
+         * keys by its class, counted in the model's order of layers), in Keras's order (a depthwise
+         * kernel and attention's projections reshaped).
          */
         layout?: "gradweaver" | "pytorch" | "source" | "keras";
         /**
@@ -296,7 +299,7 @@ export namespace model {
          * read at their names with "." for each "/", as the layouts look for them: those of a
          * model's own ONNX export come back into a model of the same layers.
          */
-        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded" | "onnx" | "keras";
+        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded" | "onnx" | "keras" | "hdf5";
         /** Of a PyTorch checkpoint, where its state dict is; see `data.ReadTensorsOptions.key`. */
         key?: string;
         /**
@@ -756,8 +759,9 @@ export namespace model {
      *   file listed with its node.
      * - a Keras 3 file (`model.keras`), whose layers are made as GradWeaver's from its
      *   configuration (Functional and Sequential models, nested ones, shared layers; the dense,
-     *   convolution, pooling, normalization, dropout and activation layers), its weights read
-     *   into them. A layer or an option not read is refused, every one of the model listed.
+     *   convolution, pooling, normalization, dropout, activation, recurrent, attention,
+     *   embedding, merging, reshaping and resizing layers), its weights read into them. A layer
+     *   or an option not read is refused, every one of the model listed.
      * The file is checked before anything is allocated for it; a damaged one is refused with a
      * message that says what is wrong. A file that holds no losses (a model made to run, not to
      * train, as an ONNX file is) gives a model that predicts, exports and generates, and whose

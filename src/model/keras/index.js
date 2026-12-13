@@ -7,7 +7,7 @@
 import { formats } from "../../formats/load.js";
 import { buildModel, checkImportOptions } from "../build/index.js";
 import { buildStructure } from "./structure.js";
-import { incomingKeras, kerasPlan, kerasVars } from "./weights.js";
+import { incomingKeras, kerasPlan } from "./weights.js";
 
 /** The parts of a .keras file: { config, metadata, weights (the HDF5 root group of its weights) }. */
 export async function openKeras(source) {
@@ -40,7 +40,7 @@ export async function readKeras(source, training, { parallel = false, accumulate
     const options = { inputs, outputs, ...(losses ? { losses, optimizer } : {}), ...(metrics ? { metrics } : {}), ...(lossWeights ? { lossWeights } : {}) };
     const built = buildModel(options, { parallel, accumulate, "predictsOnly": losses === undefined });
     try {
-        const plan = kerasPlan(layers, await kerasVars(weights));
+        const plan = await kerasPlan(layers, weights, [...built.graph.variables.keys()]);
         return Object.assign(built, { "incoming": incomingKeras(plan, built.graph), "training": null });
     } catch (error) {
         built.release();

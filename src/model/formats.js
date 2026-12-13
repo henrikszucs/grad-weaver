@@ -3,8 +3,8 @@
 // the length of its header and its "{", a PyTorch file (torch.save's zip) by the name of its first
 // entry, which ends in "data.pkl" or lies under "data/" (TorchScript's), or by the pickled magic
 // number of the format before PyTorch 1.6, the index of a sharded checkpoint by its "weight_map",
-// an ONNX file by how its ModelProto starts (it has no magic). The `format` option names one
-// instead. A file that is none of them is refused with what its first bytes look like: the
+// an ONNX file by how its ModelProto starts (it has no magic), a Keras file by its zip's first
+// entry, an HDF5 file (Keras's weights) by its signature. The `format` option names one instead. A file that is none of them is refused with what its first bytes look like: the
 // containers of the formats still to come (docs/plans/2026-12-12-model-formats.md) by name,
 // anything else by its bytes. Each format that a step of that plan adds gets its test here.
 
@@ -14,7 +14,7 @@ import { looksLikeOnnx } from "./onnx/import/read.js";
 /** How many bytes formatOf() looks at: a zip's first local header, with its name. */
 export const FIRST_BYTES = 1024;
 
-const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file", "sharded": "the index of a sharded checkpoint", "onnx": "an ONNX file", "keras": "a Keras file" };
+const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file", "sharded": "the index of a sharded checkpoint", "onnx": "an ONNX file", "keras": "a Keras file", "hdf5": "an HDF5 file (Keras's .weights.h5 or .h5)" };
 
 const startsWith = (bytes, signature) => signature.every((byte, index) => bytes[index] === byte);
 
@@ -53,6 +53,10 @@ export function formatOf(bytes) {
     if (startsWith(bytes, [0x80, 0x02, 0x8a, 0x0a, 0x6c, 0xfc, 0x9c, 0x46, 0xf9, 0x20, 0x6a, 0xa8, 0x50, 0x19])) {
         return "pytorch";
     }
+    // HDF5: Keras's .weights.h5 and legacy .h5 (its superblock at 0; one after a user block is not looked for).
+    if (startsWith(bytes, [0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a])) {
+        return "hdf5";
+    }
     return looksLikeOnnx(bytes) ? "onnx" : null;
 }
 
@@ -61,9 +65,6 @@ function lookOf(bytes) {
     const text = String.fromCharCode(...bytes);
     if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) {
         return "a zip archive (as Keras's .keras files and NumPy's .npz files are)";
-    }
-    if (startsWith(bytes, [0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a])) {
-        return "an HDF5 file (as Keras's .h5 files are)";
     }
     if (text.startsWith("\x93NUMPY")) {
         return "a NumPy .npy file";

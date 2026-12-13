@@ -5,6 +5,7 @@
 // gets its reader here.
 
 import { BUFFER_LIMIT } from "../formats/limits.js";
+import { formats } from "../formats/load.js";
 import { checkImportOptions, rebuildModel } from "./build/index.js";
 import { byteReader } from "./file/byte-reader.js";
 import { isBlob } from "./file/part-reader.js";
@@ -94,7 +95,8 @@ export async function readImported(source, options, { parallel = false, accumula
         "others": {
             "safetensors": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
             "pytorch": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
-            "sharded": "it holds weights, which Model.importWeights() reads into a model made with model.create()."
+            "sharded": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
+            "hdf5": "Keras's .weights.h5 holds weights, which Model.importWeights() reads into a model made with model.create() ({ layout: \"keras\" }); a model saved whole is a .keras."
         }
     });
     if (found === "keras") {
@@ -157,9 +159,9 @@ async function readOnnxModel(bytes, options, onnxOptions, { parallel, accumulate
 export async function importWeights(built, store, source, options) {
     const { strict, layout, names, format, key, files } = importWeightsOptions(options);
     const caller = "importWeights()";
-    const opening = await opened(source, "file of weights", format, { caller, "reads": ["gradweaver", "safetensors", "pytorch", "sharded", "onnx", "keras"] });
+    const opening = await opened(source, "file of weights", format, { caller, "reads": ["gradweaver", "safetensors", "pytorch", "sharded", "onnx", "keras", "hdf5"] });
     const { reader } = opening;
-    if (opening.format === "keras") {
+    if (opening.format === "keras" || opening.format === "hdf5") {
         if ((layout !== undefined && layout !== "keras") || names !== undefined || key !== undefined || files !== undefined) {
             reader.cancel();
             throw new TypeError("importWeights(): a Keras file is read in Keras's layout (\"layout\": \"keras\"), by its layers' names; \"names\", \"key\" and \"files\" are for other files.");
@@ -168,7 +170,7 @@ export async function importWeights(built, store, source, options) {
         if (random !== reader) {
             reader.cancel();
         }
-        return importKerasWeights(built, store, random, { strict });
+        return importKerasWeights(built, store, random, { strict, "format": opening.format, "openHdf5": (await formats()).openHdf5 });
     }
     if (opening.format === "gradweaver") {
         if (layout !== undefined || names !== undefined || key !== undefined || files !== undefined) {

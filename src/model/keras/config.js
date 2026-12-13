@@ -25,16 +25,22 @@ const INITIALIZERS = {
     "he_uniform": "HeUniform", "lecun_normal": "LecunNormal", "lecun_uniform": "LecunUniform", "orthogonal": "Orthogonal"
 };
 
-/** The layer entries of a model's configuration, in either dialect: { className, name, config, inbound, nested }. */
+/**
+ * The layer entries of a model's configuration, in either dialect: { className, name, config,
+ * inbound, registeredName }, inbound [{ tensors: [layer, node, tensor] references, kwargs: the
+ * node's other arguments }].
+ */
 export function layerEntry(entry) {
     const { class_name: className, config = {} } = entry;
     const name = entry.name ?? config.name;
-    // Keras 3: [{ args, kwargs }], each arg a keras tensor (or a list of them); Keras 2: [[[layer, node, tensor, kwargs], ...]].
+    // Keras 3: [{ args, kwargs }], each arg a keras tensor (or a list of them), keras tensors among
+    // the kwargs too (attention's key); Keras 2: [[[layer, node, tensor, kwargs], ...]].
     const inbound = (entry.inbound_nodes ?? []).map((node) => {
         if (Array.isArray(node)) {
-            return node.map(([layer, at, tensor]) => [layer, at, tensor]);
+            return { "tensors": node.map(([layer, at, tensor]) => [layer, at, tensor]), "kwargs": node[0]?.[3] ?? {} };
         }
         const tensors = [];
+        const kwargs = {};
         const collect = (value) => {
             if (Array.isArray(value)) {
                 value.forEach(collect);
@@ -43,7 +49,14 @@ export function layerEntry(entry) {
             }
         };
         collect(node.args);
-        return tensors;
+        for (const [key, value] of Object.entries(node.kwargs ?? {})) {
+            if (value?.class_name === "__keras_tensor__") {
+                collect(value);
+            } else {
+                kwargs[key] = value;
+            }
+        }
+        return { tensors, kwargs };
     });
     return { className, name, config, inbound, "registeredName": entry.registered_name ?? null };
 }
