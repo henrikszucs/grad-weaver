@@ -37,6 +37,7 @@ export const DOCS = [
     {
         "group": "Third-party support",
         "pages": [
+            { "slug": "formats", "title": "Formats", "icon": "description" },
             {
                 "slug": "export",
                 "title": "Model export",

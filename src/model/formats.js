@@ -3,10 +3,11 @@
 // the length of its header and its "{", a PyTorch file (torch.save's zip) by the name of its first
 // entry, which ends in "data.pkl" or lies under "data/" (TorchScript's), or by the pickled magic
 // number of the format before PyTorch 1.6, the index of a sharded checkpoint by its "weight_map",
-// an ONNX file by how its ModelProto starts (it has no magic), a Keras file by its zip's first
-// entry, an HDF5 file (Keras's weights) by its signature. The `format` option names one instead. A file that is none of them is refused with what its first bytes look like: the
-// containers of the formats still to come (docs/plans/2026-12-12-model-formats.md) by name,
-// anything else by its bytes. Each format that a step of that plan adds gets its test here.
+// TensorFlow.js's model.json by its "modelTopology", NumPy's .npy by its magic and an .npz by its
+// zip's first entry (a .npy), a Keras file by its zip's first entry, an HDF5 file (Keras's
+// weights) by its signature, an ONNX file by how its ModelProto starts (it has no magic). The
+// `format` option names one instead. A file of a format a function does not read is refused naming
+// it; a file of none, with what its first bytes look like. Each format gets its test here.
 
 import { MAGIC } from "./file/index.js";
 import { looksLikeOnnx } from "./onnx/import/read.js";

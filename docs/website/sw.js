@@ -109,6 +109,7 @@ const PRECACHE = [
     "pages/docs/training.html",
     "pages/docs/inference.html",
     "pages/docs/comparison.html",
+    "pages/docs/formats.html",
     "pages/docs/export.html",
     "pages/docs/export/pytorch.html",
     "pages/docs/export/onnx.html",

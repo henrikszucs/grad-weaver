@@ -1,9 +1,44 @@
 <h1 class="h4">Export to TensorFlow</h1>
 <p class="lead">
-    A trained model as a Keras model or a TensorFlow SavedModel, for TensorFlow and the tools
-    around it.
+    A trained model as a Keras model (<code>.keras</code>) or a TensorFlow.js model
+    (<code>model.json</code>), for Keras, TensorFlow and the browser.
 </p>
+
+<h2 class="h6" id="keras">Keras</h2>
+<p>
+    <code>model.export(callback, { "format": "keras" })</code> writes one file,
+    <code>model.keras</code>: the model's layers as Keras's configuration (each layer under its Keras
+    class, with its options) and their weights in Keras's layout. Keras 3 loads it:
+</p>
+<pre><code class="language-js">import { createWriteStream } from "node:fs";
+
+const file = createWriteStream("model.keras");
+await model.export((chunk) =&gt; file.write(chunk), { "format": "keras" });
+file.end();</code></pre>
+<pre><code class="language-python">import keras
+
+model = keras.saving.load_model("model.keras")
+scores = model.predict(images)</code></pre>
+<p>
+    It writes the model and its weights, not the compile settings: compile it in Keras to train.
+    It needs the model's layers, so a model built in code, or imported from Keras or
+    TensorFlow.js, exports; one imported from a <code>model.gw</code> or an ONNX file, which has a
+    graph and no layers, is refused. A layer or an activation Keras has no counterpart for (the
+    tanh approximation of GELU, say) is refused by name.
+</p>
+
+<h2 class="h6" id="tfjs">TensorFlow.js</h2>
+<p>
+    <code>"format": "tfjs"</code> writes TensorFlow.js's layers format: <code>model.json</code>,
+    then <code>group1-shard1of1.bin</code>, the weights. Serve the two side by side, and
+    <code>tf.loadLayersModel("model.json")</code> loads the model. The same layers as for Keras,
+    but those whose weights TensorFlow.js keeps in parts: <code>Bidirectional</code>,
+    <code>TimeDistributed</code>, <code>MultiHeadAttention</code>.
+</p>
+
+<h2 class="h6" id="savedmodel">SavedModel</h2>
 <div class="backends"><span class="planned">Not implemented yet</span></div>
 <p>
-    GradWeaver cannot write a Keras model or a TensorFlow SavedModel yet.
+    GradWeaver does not write a TensorFlow SavedModel. Keras turns the exported
+    <code>.keras</code> into one: <code>keras.saving.load_model("model.keras").export("saved_model")</code>.
 </p>

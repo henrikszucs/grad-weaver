@@ -48,7 +48,7 @@ test("the entry point exposes what is implemented", () => {
     assert.ok(new gw.errors.OutOfMemoryError("gpu0", 1024) instanceof gw.errors.GradWeaverError);
 });
 
-// One way in and one way out (docs/plans/2026-12-12-model-formats.md): import() and
+// One way in and one way out (docs/plans/done/2026-12-12-model-formats.md): import() and
 // importWeights() replaced load() and loadWeights(), which are not kept as other names.
 test("models come in through gw.model.import() and model.importWeights(), and the old names are gone", async () => {
     assert.equal(typeof gw.model.import, "function");

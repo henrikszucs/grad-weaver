@@ -1,0 +1,43 @@
+<h1 class="h4">Formats</h1>
+<p class="lead">
+The files of other tools that GradWeaver reads and writes, and what each holds: a format that
+holds a graph or a configuration can be a whole model; one that holds only tensors fills a
+model built in code.
+</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Format</th><th>Holds</th><th>Read</th><th>Written</th></tr></thead>
+<tbody>
+<tr><td>GradWeaver (<code>.gw</code>)</td><td>the graph, the weights, a checkpoint's state</td><td>a whole model (<code>gw.model.import()</code>); weights (<code>importWeights()</code>)</td><td><code>export()</code></td></tr>
+<tr><td><a class="link" href="#/docs/import/onnx">ONNX</a> (<code>.onnx</code>)</td><td>a graph of ONNX ops and its initializers</td><td>a whole model, which trains; its initializers as weights</td><td><code>export({ "format": "onnx" })</code></td></tr>
+<tr><td><a class="link" href="#/docs/import/tensorflow">Keras 3</a> (<code>.keras</code>)</td><td>the configuration, the weights, the compile settings</td><td>a whole model of GradWeaver's layers, its compile settings and Adam's state; weights</td><td><code>export({ "format": "keras" })</code></td></tr>
+<tr><td>Keras weights (<code>.weights.h5</code>), legacy Keras (<code>.h5</code>)</td><td>weights; the legacy file the configuration too</td><td>weights (<code>"layout": "keras"</code>); the legacy file a whole model</td><td>no</td></tr>
+<tr><td><a class="link" href="#/docs/import/tensorflow">TensorFlow.js</a> (<code>model.json</code>, <code>.bin</code>)</td><td>Keras's configuration in JSON, the weights in shards</td><td>a whole model</td><td><code>export({ "format": "tfjs" })</code></td></tr>
+<tr><td><a class="link" href="#/docs/import/pytorch">PyTorch</a> (<code>.pt</code>, <code>.pth</code>, <code>.bin</code>)</td><td>a pickle of a state dict, a checkpoint, a whole module or TorchScript</td><td>tensors (<code>gw.data.readTensors()</code>) and weights, without Python and without running the pickle</td><td>weights (<code>export({ "format": "pytorch", "weights": "pt" })</code>, <code>gw.data.writeTensors()</code>)</td></tr>
+<tr><td>Safetensors</td><td>tensors</td><td>tensors and weights</td><td>with the PyTorch export, and <code>gw.data.writeTensors()</code></td></tr>
+<tr><td>NumPy (<code>.npy</code>, <code>.npz</code>)</td><td>one array; a zip of named arrays</td><td>tensors; an <code>.npz</code> as weights too</td><td><code>.npz</code>, by <code>gw.data.writeTensors()</code></td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="one-way">One way in, one way out</h2>
+<p>
+<code>gw.model.import(source)</code> reads a whole model, and
+<code>model.importWeights(source)</code> weights, from any of these; the format is told from
+the file's first bytes, or named by <code>"format"</code>. <code>model.export(callback,
+{ format })</code> writes each format that is written, giving the callback every chunk with
+the name of its file. <code>gw.data.readTensors(source)</code> reads the tensors of any of them
+with no model, and <code>gw.data.writeTensors(callback, tensors, { format })</code> writes
+safetensors, a <code>.pt</code> or an <code>.npz</code>.
+</p>
+<pre><code class="language-js">import { openAsBlob } from "node:fs";
+
+const model = await gw.model.import(await openAsBlob("model.keras"));
+const { tensors } = await gw.data.readTensors(await openAsBlob("pytorch_model.bin"));</code></pre>
+<p>
+A source is a <code>Uint8Array</code>, a <code>Blob</code> (a browser's <code>File</code>, or
+Node's <code>fs.openAsBlob()</code>), a <code>ReadableStream</code> or an async iterable of
+chunks. A <code>Blob</code> is read where its parts are, so a file of several gigabytes is never
+held whole. A file that other files go with (an ONNX file's external data, TensorFlow.js's
+shards, a sharded checkpoint's parts) gets them through <code>"files"</code>, a function of
+their names.
+</p>

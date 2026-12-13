@@ -9,8 +9,8 @@ framework, export it in that framework's format.
 <thead><tr><th>Framework</th><th>Export</th></tr></thead>
 <tbody>
 <tr><td><a class="link" href="#/docs/export/pytorch">PyTorch</a></td><td><code>model.py</code>, a PyTorch module, and <code>model.safetensors</code> or <code>model.pt</code>, its weights</td></tr>
-<tr><td><a class="link" href="#/docs/export/onnx">ONNX</a></td><td><code>model.onnx</code>: what <code>predict()</code> computes (dense, convolution, pooling, normalization and activation layers so far)</td></tr>
-<tr><td><a class="link" href="#/docs/export/tensorflow">TensorFlow</a> (Keras, SavedModel)</td><td><span class="planned">Not implemented yet</span></td></tr>
+<tr><td><a class="link" href="#/docs/export/onnx">ONNX</a></td><td><code>model.onnx</code>: what <code>predict()</code> computes, every op, quantized weights too</td></tr>
+<tr><td><a class="link" href="#/docs/export/tensorflow">TensorFlow</a></td><td><code>model.keras</code> for Keras 3; <code>model.json</code> and its weights for TensorFlow.js; SavedModel <span class="planned">Not implemented yet</span></td></tr>
 </tbody>
 </table>
 </div>

@@ -1,5 +1,6 @@
 // The containers that the formats of other tools are built from, as codecs that know nothing of
-// models (docs/plans/2026-12-12-model-formats.md, "Codecs"): zip/, pickle/ and protobuf/ so far.
+// models (docs/plans/done/2026-12-12-model-formats.md, "Codecs"): zip/, pickle/, protobuf/, hdf5/
+// (read and written) and npy.js.
 // Code outside src/formats/ reaches them through load.js alone, so that they can move into a
 // bundle of their own, loaded on demand, by a change of the build rather than of the code.
 

@@ -10,7 +10,7 @@ Platform-independent neural network library for training and inference.
 - 🎯 Keras-like API, with Keras's layers: dense, convolution in 1-D, 2-D and 3-D (dilated, grouped, causal, transposed, depthwise and separable too), pooling in 1-D, 2-D and 3-D (with strides and padding, and global), normalization, dropout and noise, embeddings, recurrent (SimpleRNN, LSTM, GRU, Bidirectional), attention (MultiHeadAttention, GroupQueryAttention, Attention, AdditiveAttention), merging, reshaping, resizing (TensorFlow's filters: nearest, bilinear, bicubic, Lanczos and area, antialiased), cropping and zero padding, and TimeDistributed
 - 📉 Trained as in Keras: its optimizers (SGD with momentum, RMSprop, Adagrad, Adadelta, Adam, AdamW, Adamax, Nadam, Lion), with weight decay, gradient clipping and gradient accumulation on each; learning-rate schedules that a saved model keeps; early stopping that keeps the best weights, and a learning rate that falls when training stalls; losses for regression, classification and segmentation, with label smoothing, class weights and sample weights; metrics of classes (precision, recall, F1, AUC, mean IoU, top-k accuracy) ([example](examples/classification/rare-faults/main.mjs)); L1 and L2 regularizers; and its initializers, from a seed, the same on every device ([example](examples/getting-started/10-training-options.mjs))
 - 🧩 Custom layers, losses and metrics, and ops, kernels and compiler rules of your own (plugins)
-- 🔄 PyTorch model export; the weights of PyTorch and Keras models loaded from safetensors files, PyTorch's layouts converted layer by layer ([example](examples/getting-started/12-from-pytorch/main.mjs)); weights read and set by hand (`getWeights()`, `setWeights()`), and a model's layers listed (`summary()`)
+- 🔄 Other tools' files both ways ([formats](docs/website/pages/docs/formats.html)): ONNX models imported (trainable) and exported, Keras models (`.keras`, legacy `.h5`) and TensorFlow.js models imported whole as GradWeaver's layers and exported, PyTorch models exported and their files (`.pt`, `.pth`, `.bin`) read without Python, safetensors and NumPy (`.npy`, `.npz`) read and written; PyTorch's layouts converted layer by layer ([example](examples/getting-started/12-from-pytorch/main.mjs), [formats example](examples/getting-started/13-formats/main.mjs)); weights read and set by hand (`getWeights()`, `setWeights()`), and a model's layers listed (`summary()`)
 - ✍️ Text generation with a key-value cache: a model created with `generation: true` writes a token by one step through its layers, not its whole context (`model.generate()`, with temperature, top-k, top-p and a seed; `model.decoder()` for a choice of tokens of your own) ([example](examples/nlp/shakespeare/main.mjs))
 - 🪶 Smaller models: weights in narrower float dtypes (float16, bfloat16, FP8, FP4), the narrowest that keep the accuracy you ask for found by measuring, and fine-tuned with them ([example](examples/getting-started/08-smaller-models.mjs)); matrices as int8 or int4 codes with a scale per channel, fine-tuned through their rounding ([example](examples/getting-started/09-integer-weights.mjs))
 
@@ -131,9 +131,11 @@ await myModel.export((chunk, file) => {
     console.log(file, chunk);
 });
 
-// Trained weights for a model of the same layers: from a model.gw, or from a safetensors file of
-// PyTorch or Keras, whose torch.nn layouts { "layout": "pytorch" } converts. Shapes must match.
+// Trained weights for a model of the same layers: from a model.gw, a safetensors file, a PyTorch
+// file (.pt), a Keras file or an .npz; torch.nn's layouts { "layout": "pytorch" } converts.
 // await myModel.importWeights(bytes, { "layout": "pytorch", "names": { "conv_1": "features.0" } });
+// A whole model of another tool: an ONNX file, a .keras, TensorFlow.js's model.json.
+// const imported = await gw.model.import(bytes);
 
 // Free the model's memory
 await myModel.dispose();
@@ -188,7 +190,7 @@ On phones and Macs, browsers already give GradWeaver a GPU: Chrome on Android an
 
 Tutorials in [examples/](examples/), grouped by category, one folder per task; [the list of all examples](examples/README.md) says what each one shows. Run one with `node examples/<category>/<task>/main.mjs`.
 
-- [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends (partly planned API), training with a device of another instance, the same model on every platform, ops and kernels of your own, smaller models in narrower dtypes and int8 or int4, the choices of training (optimizers, schedules, losses, initializers) compared
+- [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends (partly planned API), training with a device of another instance, the same model on every platform, ops and kernels of your own, smaller models in narrower dtypes and int8 or int4, the choices of training (optimizers, schedules, losses, initializers) compared, a network from PyTorch, and other tools' files both ways
 - [Image](examples/image/): handwritten digits (MNIST), photos (CIFAR-10), drawn shapes, removing noise
 - [Video](examples/video/): the direction of a movement, making up frames for slow motion, a colour filter run live on video frames
 - [NLP](examples/nlp/): whether a review is positive, writing new text, a small Transformer and an LSTM that write like Shakespeare

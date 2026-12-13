@@ -28,7 +28,7 @@ import { castValues, getDType } from "../../core/dtype/index.js";
 // bytes for a native one, little-endian.
 //
 // Formats: 1, and 2 for a model whose `model` has `predictions` (what predict() gives in place of
-// an output: decision 12 of docs/plans/2026-12-12-model-formats.md), so that a reader that knows
+// an output: decision 12 of docs/plans/done/2026-12-12-model-formats.md), so that a reader that knows
 // format 1 alone refuses such a file rather than predicting the outputs. A file without
 // predictions is still written as format 1, which every reader reads.
 /**
