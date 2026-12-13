@@ -1,7 +1,9 @@
 // Finding WebGL and opening a context for a backend: WebGL 2 for "webgl2", WebGL 1 for "webgl", on
 // an OffscreenCanvas where the runtime has one (also in a worker), else on a canvas element of the
 // page; or taking the application's own (the `device` option). Node has neither, so there both
-// backends say they are not available.
+// backends say they are not available. And the errors a context reports for work (contextError()).
+
+import { OutOfMemoryError } from "../../errors.js";
 
 // What each version needs: float32 in fragment shaders (highp), which WebGL 1 does not promise,
 // and no extension (device/textures.js): WebGL 2's textures hold 32-bit words, which it renders
@@ -47,6 +49,22 @@ export function closeContext(gl) {
 // the function it returns is called. The event's default stays: a device does not restore its
 // context (its textures and programs are gone with it; the resource is added again), and
 // whether the application's is restored is the application's decision.
+/**
+ * The error a context reports for the work of resource `resource` since it was last asked
+ * (gl.getError()), or null: OutOfMemoryError (with `allocated`, the bytes allocated meanwhile), or
+ * an Error with its code; `own` false for the application's context, whose error it may be.
+ */
+export function contextError(gl, resource, own, allocated) {
+    const status = gl.getError();
+    if (status === gl.NO_ERROR) {
+        return null;
+    }
+    if (status === gl.OUT_OF_MEMORY) {
+        return new OutOfMemoryError(resource, allocated);
+    }
+    return new Error(`WebGL reported error 0x${status.toString(16)} for work of resource "${resource}"${own ? "" : ", in the application's context: the error may be the application's"}.`);
+}
+
 export function onContextLost(context, lost) {
     const listener = () => lost();
     context.canvas?.addEventListener?.("webglcontextlost", listener);

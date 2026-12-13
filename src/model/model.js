@@ -2,16 +2,17 @@
 // in its call queue (queue.js), which orders them and frees the model once it is disposed; its
 // runner (runner.js) holds the compiled steps, the variables and the training counters, and runs
 // them. fit() is in fit.js, saving in save.js, copying weights from a file in import-model.js, reading
-// and setting them in weights.js, the summary in summary.js, and generation in generation/.
+// and setting them in weights.js, the summary in summary.js, the diagnostics in notes.js, and
+// generation in generation/.
 
-import { summarize } from "../core/compiler/diagnostics.js";
-import { requireDataset, requireResourceId, weightsOf } from "./checks.js";
+import { requireDataset, requireResourceId, requireTraining, weightsOf } from "./checks.js";
 import { fit } from "./fit.js";
 import { Decoder, generateOn } from "./generation/index.js";
 import { importWeights } from "./import-model.js";
+import { diagnosticsOf } from "./notes.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
-import { exportFiles } from "./save.js";
+import { exportTo } from "./save.js";
 import { summaryOf } from "./summary.js";
 import { getWeights, setWeights } from "./weights.js";
 
@@ -54,9 +55,7 @@ export class Model {
      */
     fit(dataset, options = {}) {
         return this.#queue.enqueue(async () => {
-            if (!this.#built.train && !this.#built.split) {
-                throw new Error("This model cannot train: it was loaded without an optimizer, and its file holds none (an optimizer class of your own, or a learning rate given as a function, cannot be saved). Pass one: gw.model.import(source, { optimizer }).");
-            }
+            requireTraining(this.#built);
             return fit(this.#built, this.#runner, dataset, options, { "stopped": (signal) => this.#stopped(signal), "callback": (each, ...args) => this.#queue.callback(each, ...args) });
         });
     }
@@ -118,14 +117,7 @@ export class Model {
      * (a checkpoint), quantize ("int8", "int4"), format ("gradweaver", "pytorch").
      */
     export(callback, options = {}) {
-        return this.#queue.enqueue(async () => {
-            if (typeof callback !== "function") {
-                throw new TypeError("export() needs a callback, which is given each chunk and the name of its file.");
-            }
-            for await (const { file, chunk } of exportFiles(this.#built, this.#runner.variables, this.#runner.counters, options)) {
-                await callback(chunk, file);
-            }
-        });
+        return this.#queue.enqueue(() => exportTo(callback, this.#built, this.#runner.variables, this.#runner.counters, options));
     }
 
     /**
@@ -202,8 +194,7 @@ export class Model {
     diagnostics(resourceId) {
         this.#requireLive();
         requireResourceId(resourceId, "diagnostics", "");
-        const resource = this.#resourceOf(resourceId);
-        return summarize(this.#runner.notesOf(resource), resource, this.#built.masterVariables, this.#built.manyOps);
+        return diagnosticsOf(this.#built, this.#runner, this.#resourceOf(resourceId));
     }
 
     /**

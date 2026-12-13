@@ -29,3 +29,10 @@ export function weightsOf(options, what, known = ["weights"]) {
     }
     return weights;
 }
+
+/** Throws where a model cannot train (`built`: what model/build made of it), saying why. */
+export function requireTraining(built) {
+    if (!built.train && !built.split) {
+        throw new Error("This model cannot train: it was loaded without an optimizer, and its file holds none (an optimizer class of your own, or a learning rate given as a function, cannot be saved). Pass one: gw.model.import(source, { optimizer }).");
+    }
+}

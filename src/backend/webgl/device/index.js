@@ -8,8 +8,8 @@
 // Its textures are kept by allocations.js.
 
 import { getDType } from "../../../core/dtype/index.js";
-import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
-import { closeContext, onContextLost } from "../context.js";
+import { ResourceLostError } from "../../../errors.js";
+import { closeContext, contextError, onContextLost } from "../context.js";
 import { computeDTypeOf, fromTexels, layoutOf, toTexels } from "../dtypes.js";
 import { holdsIndicesFor } from "../indices.js";
 import { Allocations } from "./allocations.js";
@@ -213,12 +213,8 @@ export class WebGlDevice {
         }
         const gl = this.#gl;
         gl.flush();
-        const status = gl.getError();
-        const allocated = this.#buffers.takeAllocated();
-        if (status !== gl.NO_ERROR) {
-            const failure = status === gl.OUT_OF_MEMORY
-                ? new OutOfMemoryError(this.#resource, allocated)
-                : new Error(`WebGL reported error 0x${status.toString(16)} for work of resource "${this.#resource}"${this.#context.own ? "" : ", in the application's context: the error may be the application's"}.`);
+        const failure = contextError(gl, this.#resource, this.#context.own, this.#buffers.takeAllocated());
+        if (failure !== null) {
             this.#reads.fail(failure);
             throw failure;
         }

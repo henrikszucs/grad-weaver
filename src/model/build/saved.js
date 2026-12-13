@@ -1,47 +1,19 @@
 // The saving half of the build: saveParts() is what a saved model holds of a model's graph
 // (see model/file/), and rebuildModel() builds the model again from it, with the losses,
-// metrics and optimizer it is given.
+// metrics and optimizer it is given. What the description is and its checks are in
+// description.js.
 
 import { createBuilder } from "../../core/graph/builder.js";
 import { deserializeGraph, pruneGraphData, serializeGraph } from "../../core/graph/serialize.js";
 import { damaged } from "../file/format.js";
-import { checkDecoding, decodingNodes, mapDecoding } from "./decoding.js";
+import { decodingNodes, mapDecoding } from "./decoding.js";
+import { checkDescription, mapLoss, moveDescription, PASSES, valuesOf } from "./description.js";
 import { finishModel } from "./finish.js";
 import { checkTargets, emitLosses, emitMetrics, targetFormats } from "./losses-metrics.js";
 import { accumulateOf, withAccumulate } from "./sums.js";
 import { upgradeGraph } from "./upgrade.js";
 
-// The passes through the layers that a model's parts are given for (see index.js).
-export const PASSES = ["training", "inference", "master"];
-
-// A loss of a model's parts or description with each value mapped: its passes', and its weight
-// where it has one. A description without weights has no such key, as files had none before them.
-const mapLoss = ({ name, weight, ...values }, map) => ({
-    name,
-    ...Object.fromEntries(PASSES.map((pass) => [pass, values[pass] ? map(values[pass]) : null])),
-    ...(weight ? { "weight": map(weight) } : {})
-});
-
-// The values of a loss: its passes', and its weight.
-const valuesOf = (loss) => [...PASSES.map((pass) => loss[pass]), loss.weight].filter(Boolean);
-
-/**
- * A saved model's description (what saveParts() makes as `model`) after its graph's nodes moved:
- * `value` gives a value's new [node, output], `position` an assignment's new position, and
- * `output` (default `value`) a model output's, where those read other values than the rest.
- */
-export function moveDescription(model, { value, position, output = value }) {
-    const perPass = (refs, map) => Object.fromEntries(PASSES.map((pass) => [pass, refs[pass]?.map(map) ?? null]));
-    return {
-        ...model,
-        "outputs": perPass(model.outputs, output),
-        "extraLosses": model.extraLosses.map(value),
-        "trainingAssigns": model.trainingAssigns.map(position),
-        "losses": model.losses.map((loss) => mapLoss(loss, value)),
-        "metrics": { ...model.metrics, "updates": perPass(model.metrics.updates, position), "results": model.metrics.results.map(value) },
-        ...(model.decoding === undefined ? {} : { "decoding": mapDecoding(model.decoding, { value, output }) })
-    };
-}
+export { moveDescription, PASSES } from "./description.js";
 
 /**
  * What a saved model holds of a model's graph (see model/file/): `graph`, the serialized
@@ -85,54 +57,6 @@ export function saveParts({ graph, parts }) {
             ...(parts.decoding ? { "decoding": mapDecoding(parts.decoding, { value }) } : {})
         }
     };
-}
-
-
-/**
- * Checks what saveParts() made, read from a file, before it is used: the serialized `data` and
- * the description `model`. Returns the lists that rebuildModel() uses: { inputNames,
- * targetNames, weightName (the samples' weights, in a list: none or one), outputs, savedLosses,
- * savedMetrics }.
- */
-function checkDescription(data, model) {
-    const isIndex = (item) => Number.isInteger(item) && item >= 0;
-    const isRef = (item) => Array.isArray(item) && item.length === 2 && isIndex(item[0]) && isIndex(item[1]);
-    const list = (items, test, what) => {
-        if (!Array.isArray(items) || !items.every(test)) {
-            throw damaged(what);
-        }
-        return items;
-    };
-    if (model === null || typeof model !== "object" || data === null || typeof data !== "object") {
-        throw damaged("it has no graph or no model description");
-    }
-    const inputNames = list(model.inputs, (name) => typeof name === "string", "the model inputs");
-    const targetNames = list(model.targets, (name) => typeof name === "string", "the targets");
-    const weightName = list(model.sampleWeight === undefined ? [] : [model.sampleWeight], (name) => typeof name === "string", "the samples' weights");
-    const outputs = model.outputs ?? {};
-    const outputCount = list(outputs.training, isRef, "the outputs").length;
-    for (const pass of ["inference", "master"]) {
-        if (!(pass === "master" && outputs.master === null) && list(outputs[pass], isRef, "the outputs").length !== outputCount) {
-            throw damaged("the passes have different numbers of outputs");
-        }
-    }
-    list(model.extraLosses, isRef, "the extra losses");
-    list(model.trainingAssigns, isIndex, "the assignments of the training pass");
-    const savedLosses = list(model.losses, (loss) => typeof loss?.name === "string" && isRef(loss.training) && isRef(loss.inference) && (loss.master === null || isRef(loss.master)) && (loss.weight === undefined || isRef(loss.weight)), "the losses");
-    list(model.lossWeights, Number.isFinite, "the loss weights");
-    const savedMetrics = model.metrics ?? {};
-    list(savedMetrics.names, (name) => typeof name === "string", "the metric names");
-    list(savedMetrics.variables, (name) => typeof name === "string", "the metric variables");
-    list(savedMetrics.results, isRef, "the metric results");
-    PASSES.forEach((pass) => list(savedMetrics.updates?.[pass], isIndex, "the metric updates"));
-    if (!checkDecoding(model.decoding, outputCount, isRef)) {
-        throw damaged("the decoding pass");
-    }
-    if (targetNames.length !== outputCount || savedLosses.length !== outputCount || model.lossWeights.length !== outputCount
-        || savedMetrics.results.length !== savedMetrics.names.length || savedLosses.some((loss) => (loss.master === null) !== (outputs.master === null))) {
-        throw damaged("its outputs, targets, losses and metrics do not fit together");
-    }
-    return { inputNames, targetNames, weightName, outputs, savedLosses, savedMetrics };
 }
 
 /**

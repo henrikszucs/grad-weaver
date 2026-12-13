@@ -146,3 +146,16 @@ export async function* exportFiles(built, store, counters, options) {
         yield { "file": MODEL_FILE, chunk };
     }
 }
+
+/**
+ * Model.export(): gives `callback(chunk, file)` every chunk of the files exportFiles() writes, in
+ * order, awaiting a callback that returns a Promise.
+ */
+export async function exportTo(callback, built, store, counters, options) {
+    if (typeof callback !== "function") {
+        throw new TypeError("export() needs a callback, which is given each chunk and the name of its file.");
+    }
+    for await (const { file, chunk } of exportFiles(built, store, counters, options)) {
+        await callback(chunk, file);
+    }
+}

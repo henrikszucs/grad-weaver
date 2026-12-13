@@ -1,19 +1,15 @@
 // Runs a model's steps. A Runner holds the model's replicas (replica.js: on each resource, the
 // compiled steps and the variables) and the training counters, and runs a step (steps.js), a
-// prediction, or a pass over a dataset (pass.js): an epoch of training, or an evaluation. How its
-// resources share the work is the `sharing`'s (sharing.js). The Model (model.js) decides what runs
-// when.
+// prediction, or a pass over a dataset (model-pass.js): an epoch of training, or an evaluation.
+// How its resources share the work is the `sharing`'s (sharing.js). The Model (model.js) decides
+// what runs when.
 
-import { BATCHES } from "../data/dataset.js";
-import { meanLosses, valuesOf, weighBatch } from "./feeds.js";
 import { AGAIN } from "./distribution/balanced.js";
-import { runJobs } from "./distribution/jobs.js";
-import { runPass } from "./pass.js";
-import { cacheTarget, placeBatch } from "./places.js";
+import { passOver } from "./model-pass.js";
 import { dropRemoved } from "./replicas.js";
 import { shareAmong } from "./sharing.js";
 import { Single } from "./single.js";
-import { predictOn, startStep } from "./steps.js";
+import { predictOn } from "./steps.js";
 
 export class Runner {
     #built;
@@ -183,77 +179,37 @@ export class Runner {
     }
 
     /**
-     * One pass over a dataset: an epoch of training, or an evaluation.
-     * Resolves to { losses, metrics } (means over all samples), or null if it was stopped
-     * before all its steps had run.
-     * - training:   true for an epoch of training
-     * - evaluation: the name of the step of an evaluation (default: with the declared weights)
-     * - stopped():  true if the pass is to stop before its next step
-     * - onBatchEnd: a callback of the user's after every batch, which the pass runs as
-     *               callback(onBatchEnd, index, logs): through the call queue, so that calls
-     *               made from it run at once (see CallQueue.callback())
+     * One pass over a dataset: an epoch of training, or an evaluation (model-pass.js, with its
+     * options). Resolves to { losses, metrics } (means over all samples), or null if it was
+     * stopped before all its steps had run. An evaluation that lost a resource with the metrics
+     * it had counted starts again without it.
      */
-    async pass(dataset, { training = false, evaluation = "evaluate", stopped, onBatchEnd, callback }) {
-        // On several resources, the training step is split (build/split.js): its gradient step.
-        const step = training ? (this.#built.split ? "gradients" : "train") : evaluation;
-        if (stopped()) {
-            return null;
-        }
-        const jobs = training ? undefined : this.#sharing.jobs;
-        // Metrics describe one pass, so every pass counts them in accumulators of its own,
-        // which start from zero, on every resource. Passes can overlap: an evaluation started
-        // from a callback of fit() and not awaited goes on while training does.
-        const stores = [];
-        this.#passes++;
-        this.#training ||= training;
-        try {
-            const { metricVariables } = this.#built;
-            stores.push(...this.#sharing.storesOf?.(metricVariables) ?? []);
-            (stores.length > 0 ? [] : this.#replicas).forEach((replica) => stores.push(replica.variables.withOwn(metricVariables)));
-            // A batch stays on the GPU of a model on one resource; on several, it is split on the
-            // host, and a step waits for all of them, and the update, anyway.
-            const keeper = this.#sharing.batchesOn;
-            // The epoch number continues over calls of fit(), so that a shuffled dataset comes
-            // in a new order every epoch, not in the same orders for every call.
-            return await (jobs === undefined ? runPass : runJobs)(dataset[BATCHES](training ? this.#counters.epoch : 0, cacheTarget(keeper)), {
-                "sumCount": training ? (this.#built.split?.losses ?? this.#built.train.fetches.length) : this.#built.evaluate.fetches.length,
-                "width": jobs,
-                "ahead": this.#replicas.some((replica) => replica.onDevice),
-                "overlap": keeper !== null,
-                "means": (sums, samples) => meanLosses(sums, samples, this.#built.lossDivisors),
-                "place": async (batch) => weighBatch(await placeBatch(batch, keeper?.device ?? null), this.#built.sampleWeight),
-                "start": (batch) => startStep(step, batch, { ...this.#parts, stores, training }),
-                "metrics": () => this.#metrics(stores),
-                stopped,
-                onBatchEnd,
-                callback
-            });
-        } catch (error) {
-            if (error !== AGAIN) {
-                throw error;
+    async pass(dataset, options) {
+        const result = await passOver({
+            "built": this.#built,
+            "sharing": this.#sharing,
+            "replicas": this.#replicas,
+            "counters": this.#counters,
+            "parts": this.#parts,
+            "enter": (training) => {
+                this.#passes++;
+                this.#training ||= training;
+            },
+            "leave": (training) => {
+                this.#passes--;
+                this.#training &&= !training;
             }
-        } finally {
-            this.#passes--;
-            this.#training &&= !training;
-            // The pass's own accumulators (also if a replica could not make its): device memory on a GPU.
-            stores.forEach((store) => store.dispose());
+        }, dataset, options);
+        if (result !== AGAIN) {
+            return result;
         }
-        // An evaluation that lost a resource with the metrics it had counted: without it.
         this.requireResource();
-        return this.pass(dataset, { training, evaluation, stopped, onBatchEnd, callback });
+        return this.pass(dataset, options);
     }
 
     // Frees the steps and the variables on every resource.
     dispose() {
         this.#replicas.forEach((replica) => replica.dispose());
-    }
-
-    // The value of every metric now, from the accumulators of a pass (`stores`, one per resource).
-    async #metrics(stores) {
-        if (this.#built.metricResults.length === 0) {
-            return [];
-        }
-        return valuesOf(await this.#sharing.metrics(stores));
     }
 
     // The replica on a resource.

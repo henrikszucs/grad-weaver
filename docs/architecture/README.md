@@ -178,13 +178,14 @@ src/
                            prediction), sharing.js (how the resources share the work), replicas.js (making a model's
                            replicas, dropping removed ones), replica.js (a resource's steps and variables),
                            single.js (one resource), parallel.js (several resources), together.js (steps that
-                           run at the same time), batch-shares.js (splitting a batch, averaging), pass.js (a pass over a
-                           dataset), batches.js (a pass's batches), pause.js (giving the thread back), values.js
+                           run at the same time), batch-shares.js (splitting a batch, averaging), model-pass.js (a pass
+                           of a model over a dataset), pass.js (its steps one after another), batches.js (a pass's batches), pause.js (giving the thread back), values.js
                            (variables on their way between replicas), places.js (where the tensors a step
                            takes are), compile.js, feeds.js, checks.js, save.js (export's files), import-model.js
                            (what import() and importWeights() read, told by the bytes), formats.js (the formats
                            told from a file's first bytes, or named by `format`), load.js (.gw files),
-                           quantize.js, weights.js (getWeights, setWeights), summary.js (the layers and parameters)
+                           quantize.js, weights.js (getWeights, setWeights), summary.js (the layers and parameters),
+                           notes.js (what diagnostics() lists)
         generation/        text generation: index.js (generate()), stepper.js (the decoding pass token by
                            token, the prompt at once, a full context), decoder.js (model.decoder()),
                            generate.js, sampling.js (temperature, topK, topP)
@@ -201,7 +202,8 @@ src/
                            the layers), losses-metrics.js, finish.js (objective, gradients, optimizer update),
                            split.js (the training step of several resources), accumulate.js (gradient
                            accumulation), decoding.js (the decoding pass of generation), saved.js (saveParts,
-                           rebuildModel), upgrade.js (nodes of older op versions upgraded), options.js,
+                           rebuildModel), description.js (a saved model's description: its passes, moving and
+                           checking it), upgrade.js (nodes of older op versions upgraded), options.js,
                            scope.js
         file/              the model.gw format: format.js, writer.js, reader.js; byte-reader.js (any source,
                            front to back), part-reader.js (a Uint8Array or a Blob, at any offset)
