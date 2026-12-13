@@ -10,11 +10,12 @@
 
 import { MAGIC } from "./file/index.js";
 import { looksLikeOnnx } from "./onnx/import/read.js";
+import { looksLikeTfjs } from "./tfjs/read.js";
 
 /** How many bytes formatOf() looks at: a zip's first local header, with its name. */
 export const FIRST_BYTES = 1024;
 
-const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file", "sharded": "the index of a sharded checkpoint", "onnx": "an ONNX file", "keras": "a Keras file", "hdf5": "an HDF5 file (Keras's .weights.h5 or .h5)" };
+const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file", "sharded": "the index of a sharded checkpoint", "onnx": "an ONNX file", "keras": "a Keras file", "hdf5": "an HDF5 file (Keras's .weights.h5 or .h5)", "tfjs": "TensorFlow.js's model.json" };
 
 const startsWith = (bytes, signature) => signature.every((byte, index) => bytes[index] === byte);
 
@@ -36,6 +37,10 @@ export function formatOf(bytes) {
     const text = new TextDecoder("utf-8", { "fatal": false }).decode(bytes);
     if (/^\s*\{/.test(text) && text.includes("\"weight_map\"")) {
         return "sharded";
+    }
+    // TensorFlow.js's model.json: JSON with its modelTopology.
+    if (looksLikeTfjs(text)) {
+        return "tfjs";
     }
     // Safetensors: an 8-byte length, then a JSON header that starts with "{".
     if (bytes.length >= 9 && bytes[8] === 0x7b) {
@@ -98,8 +103,8 @@ export function chooseFormat(bytes, format, { caller, reads, others = {} }) {
     if (found !== null && reads.includes(found)) {
         return found;
     }
-    if (found !== null && others[found] !== undefined) {
-        throw new TypeError(`${caller} reads ${inWords(reads.map((name) => NAMES[name]))}, and this is ${NAMES[found]}: ${others[found]}`);
+    if (found !== null) {
+        throw new TypeError(`${caller} reads ${inWords(reads.map((name) => NAMES[name]))}, and this is ${NAMES[found]}${others[found] ? `: ${others[found]}` : "."}`);
     }
     throw new TypeError(`${caller} reads ${inWords(reads.map((name) => NAMES[name]))}, and this is ${lookOf(bytes)}.`);
 }

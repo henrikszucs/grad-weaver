@@ -15,6 +15,7 @@ import { MODEL_FILE, writeModelFile } from "./file/index.js";
 import { setExportNotes } from "./notes.js";
 import { OPSETS, writeOnnx } from "./onnx/export/index.js";
 import { writeKeras } from "./keras/export/index.js";
+import { writeTfjs } from "./tfjs/export.js";
 import { writePyTorch } from "./pytorch/index.js";
 import { QUANTIZED_DTYPES, quantizedNames, quantizedWeights, quantizeGraph, quantizeValues } from "./quantize.js";
 
@@ -24,7 +25,8 @@ const FORMAT_OPTIONS = {
     "gradweaver": ["optimizer", "quantize"],
     "pytorch": ["quantize", "weights"],
     "onnx": ["opset", "quantize"],
-    "keras": []
+    "keras": [],
+    "tfjs": []
 };
 
 // The options of export(), checked: { format, optimizer, quantize, weights }.
@@ -154,8 +156,8 @@ export async function* exportFiles(built, store, counters, options) {
         yield* writePyTorch(savedModel(built, store, false, quantize), weights);
         return;
     }
-    if (format === "keras") {
-        yield* writeKeras(built, savedModel(built, store, false, null).entries);
+    if (format === "keras" || format === "tfjs") {
+        yield* (format === "keras" ? writeKeras : writeTfjs)(built, savedModel(built, store, false, null).entries);
         return;
     }
     if (format === "onnx") {

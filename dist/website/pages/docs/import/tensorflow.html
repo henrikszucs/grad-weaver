@@ -43,6 +43,20 @@ of the Keras layer of its name. <code>gw.data.readTensors()</code> gives them by
 <code>"conv/0"</code>, <code>"conv/1"</code>, in Keras's order, and the weights of a legacy
 <code>.h5</code> by their names, <code>"conv/kernel"</code>.
 </p>
+<h2 class="h6" id="tfjs">TensorFlow.js</h2>
+<p>
+A model in TensorFlow.js's layers format, <code>model.json</code> with its weights in
+<code>.bin</code> shards (what <code>model.save()</code> writes in TensorFlow.js, or its
+converter from Keras), imports the same way, the shards given by <code>"files"</code>:
+</p>
+<pre><code class="language-js">const model = await gw.model.import(await readFile("model.json"), { "files": (name) =&gt; readFile(name) });</code></pre>
+<p>
+And the other way, <code>model.export(callback, { "format": "tfjs" })</code> writes
+<code>model.json</code> and <code>group1-shard1of1.bin</code>, which
+<code>tf.loadLayersModel()</code> reads; <code>"format": "keras"</code> writes a
+<code>.keras</code>, which Keras's <code>load_model()</code> reads. Both need the model's
+layers (a model built in code, or imported from Keras or TensorFlow.js).
+</p>
 <h2 class="h6" id="layouts">Layouts</h2>
 <p>
 Keras's layouts are GradWeaver's: a <code>Dense</code> kernel is <code>[inputs, units]</code>,

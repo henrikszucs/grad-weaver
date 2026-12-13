@@ -205,7 +205,7 @@ export namespace model {
         /** As for create(). */
         distribution?: DistributionMode | ReplicasOptions | SectionsOptions;
         /** The file's format. Default: told from its first bytes. */
-        format?: "gradweaver" | "onnx" | "keras";
+        format?: "gradweaver" | "onnx" | "keras" | "hdf5" | "tfjs";
         /**
          * Of an ONNX file, the sizes of its inputs' named dimensions other than the batch (a
          * sequence length, say), by input: `{ tokens: [null, 128] }`, the batch first as null.
@@ -222,7 +222,8 @@ export namespace model {
         /**
          * Of an ONNX file whose tensors are in a file beside it (ONNX's external data,
          * `model.onnx.data`, past protobuf's 2 GB), what gives that file by its name: a
-         * Uint8Array or a Blob (read where each tensor is).
+         * Uint8Array or a Blob (read where each tensor is). Of TensorFlow.js's model.json, what
+         * gives each of its weights' shards by name ("group1-shard1of1.bin").
          */
         files?: (name: string) => Uint8Array | Blob | Promise<Uint8Array | Blob>;
         /**
@@ -452,9 +453,13 @@ export namespace model {
          * Keras's configuration (each under its Keras class, with its options), their weights in
          * Keras's layout; no compile settings. It needs the model's layers, so a model imported
          * from a GradWeaver or an ONNX file is refused; a layer or an activation Keras has no
-         * counterpart for, by name. Takes no option.
+         * counterpart for, by name. Takes no option. "tfjs": TensorFlow.js's layers format, which
+         * `tf.loadLayersModel()` reads: "model.json" (the model's Keras configuration and its
+         * weights' manifest), then "group1-shard1of1.bin" (the weights); the same layers as "keras",
+         * but those whose weights TensorFlow.js keeps in parts (Bidirectional, TimeDistributed,
+         * MultiHeadAttention). Takes no option.
          */
-        format?: "gradweaver" | "pytorch" | "onnx" | "keras";
+        format?: "gradweaver" | "pytorch" | "onnx" | "keras" | "tfjs";
         /**
          * Make a checkpoint, from which training resumes exactly: also save the optimizer's
          * state and settings, the float32 masters of narrow weights, and the training
@@ -775,7 +780,10 @@ export namespace model {
      *   and goes on with Adam's (or AdamW's) state and step where the file holds them. A
      *   cross-entropy on probabilities (Keras's default, `from_logits` false) on an output that
      *   ends in softmax or sigmoid sees the scores before it: that output gives the scores in
-     *   training and evaluation, and `predict()` the probabilities, as Keras does
+     *   training and evaluation, and `predict()` the probabilities, as Keras does.
+     * - TensorFlow.js's layers format (`model.json`, its shards through `files`), as a Keras
+     *   model is: its configuration as our layers, in either shape TensorFlow.js writes;
+     *   quantized weights read as float32
      * The file is checked before anything is allocated for it; a damaged one is refused with a
      * message that says what is wrong. A file that holds no losses (a model made to run, not to
      * train, as an ONNX file is) gives a model that predicts, exports and generates, and whose

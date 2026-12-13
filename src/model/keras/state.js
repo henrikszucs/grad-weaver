@@ -36,8 +36,34 @@ async function legacyPlan(layers, root, names) {
     return plan;
 }
 
-/** The plan of a Keras file's weights: [{ variable, dataset }], `legacy` for a legacy .h5's root. */
-export const weightsPlan = (layers, root, names, legacy) => (legacy ? legacyPlan(layers, root, names) : kerasPlan(layers, root, names));
+// The plan of a TensorFlow.js model: its manifest's weights by the name of their layer (the part
+// of their names before the first "/"), in order.
+function tfjsPlan(layers, weights, names) {
+    const plan = [];
+    const missing = [];
+    for (const [path, { layer, weights: ours }] of layers) {
+        const list = flat(ours ?? []);
+        const listed = weights.filter(({ name }) => name.startsWith(`${path}/`));
+        if (list.length === 0) {
+            continue;
+        }
+        if (listed.length !== list.length) {
+            missing.push(`layer "${path}" (${listed.length} in the file, ${list.length} here)`);
+            continue;
+        }
+        list.forEach((name, index) => plan.push({ "variable": variableOf(names, layer.name, name), "dataset": listed[index] }));
+    }
+    if (missing.length > 0) {
+        throw new Error(`Importing a TensorFlow.js model: the file has no weights, or not as many, for ${missing.join(", ")}.`);
+    }
+    return plan;
+}
+
+/**
+ * The plan of a Keras file's weights: [{ variable, dataset }] of `source`: of `kind` "keras" a .keras's
+ * HDF5 root, "legacy" a legacy .h5's, "tfjs" a TensorFlow.js model's weights (read.js).
+ */
+export const weightsPlan = (layers, source, names, kind) => (kind === "legacy" ? legacyPlan(layers, source, names) : kind === "tfjs" ? tfjsPlan(layers, source, names) : kerasPlan(layers, source, names));
 
 /**
  * Adam's or AdamW's state of a Keras file for the model's variables: { plan (more entries), step },

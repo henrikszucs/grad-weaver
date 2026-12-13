@@ -91,13 +91,20 @@ export async function readImported(source, options, { parallel = false, accumula
     const { format, shapes, trainable, files, channels, ...training } = options;
     const { reader, "format": found } = await opened(source, "model file", format, {
         "caller": "model.import()",
-        "reads": ["gradweaver", "onnx", "keras", "hdf5"],
+        "reads": ["gradweaver", "onnx", "keras", "hdf5", "tfjs"],
         "others": {
             "safetensors": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
             "pytorch": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
             "sharded": "it holds weights, which Model.importWeights() reads into a model made with model.create()."
         }
     });
+    if (found === "tfjs") {
+        if ([shapes, trainable, channels].some((option) => option !== undefined)) {
+            reader.cancel();
+            throw new TypeError("model.import(): \"shapes\", \"trainable\" and \"channels\" are for ONNX files, and this is TensorFlow.js's model.json.");
+        }
+        return readKeras(await wholeOf(source, reader), training, { parallel, accumulate, "format": "tfjs", files });
+    }
     if (found === "keras" || found === "hdf5") {
         if ([shapes, trainable, files, channels].some((option) => option !== undefined)) {
             reader.cancel();

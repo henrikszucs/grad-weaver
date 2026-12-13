@@ -225,6 +225,7 @@ src/
                            model.weights.h5), import-weights.js (importWeights, readTensors), compile.js,
                            state.js (weights' plans, Adam's state); layers/: the mapping, a file per family;
                            export/ (index.js: writeKeras, config.js: the configuration, kerasOrder)
+        tfjs/              TensorFlow.js's layers format: read.js (model.json and its shards), export.js
         torch-file/        PyTorch's files (torch.save's): index.js (openTorchFile), records.js (the tensors and the
                            state dict among the pickle's records), modules.js (whole modules, TorchScript, what
                            is skipped), allowlist.js, storages.js, legacy.js (the format before 1.6), dtypes.js,

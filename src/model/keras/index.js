@@ -11,6 +11,7 @@ import { BinaryCrossEntropy, SoftmaxCrossEntropy, SparseSoftmaxCrossEntropy } fr
 import { buildModel, checkImportOptions } from "../build/index.js";
 import { keepNote } from "../notes.js";
 import { compileOf } from "./compile.js";
+import { openTfjs } from "../tfjs/read.js";
 import { adamState, weightsPlan } from "./state.js";
 import { buildStructure, scoresFor } from "./structure.js";
 import { incomingKeras } from "./weights.js";
@@ -30,11 +31,16 @@ export async function openKeras(source) {
     return { "config": await json("config.json"), "metadata": await json("metadata.json"), "weights": await openHdf5(await entry("model.weights.h5"), "Keras file's weights") };
 }
 
-// A file's model: { config, compile (its compile settings, or null), root, legacy }.
-async function openModel(source, format) {
+// A file's model: { config, compile (its compile settings, or null), root (where its weights are),
+// kind ("keras", "legacy" or "tfjs") }.
+async function openModel(source, format, files) {
+    if (format === "tfjs") {
+        const { config, compile, weights } = await openTfjs(source, files);
+        return { config, compile, "root": weights, "kind": "tfjs" };
+    }
     if (format !== "hdf5") {
         const { config, weights } = await openKeras(source);
-        return { config, "compile": config.compile_config ?? null, "root": weights, "legacy": false };
+        return { config, "compile": config.compile_config ?? null, "root": weights, "kind": "keras" };
     }
     const root = await (await formats()).openHdf5(source, "Keras file");
     const attributes = await root.attributes();
@@ -42,7 +48,7 @@ async function openModel(source, format) {
     if (!attributes.model_config) {
         throw new TypeError("model.import(): this HDF5 file holds no model's configuration: it is Keras's weights (.weights.h5), which Model.importWeights() reads into a model made with model.create() ({ layout: \"keras\" }).");
     }
-    return { "config": text("model_config"), "compile": text("training_config"), root, "legacy": true };
+    return { "config": text("model_config"), "compile": text("training_config"), root, "kind": "legacy" };
 }
 
 // The paths of a configuration's layers in its order, a nested model's after its own.
@@ -58,13 +64,14 @@ function orderOf(config, prefix = "") {
 const neededBy = (loss) => (loss instanceof SoftmaxCrossEntropy || loss instanceof SparseSoftmaxCrossEntropy ? "softmax" : loss instanceof BinaryCrossEntropy ? "sigmoid" : null);
 
 /**
- * Reads a Keras model for model.import() (`format`: "keras" for a .keras, "hdf5" for a legacy .h5):
+ * Reads a Keras model for model.import() (`format`: "keras" for a .keras, "hdf5" for a legacy .h5,
+ * "tfjs" for TensorFlow.js's model.json, its shards given by `files`):
  * what buildModel() returns, with `incoming` and `training` as readModel() gives them. `training`:
  * the losses, metrics, lossWeights and optimizer of import(); `custom`: registered name -> (config)
  * => a layer of the user's.
  */
-export async function readKeras(source, training, { parallel = false, accumulate, custom = {}, format = "keras" } = {}) {
-    const { config, compile, root, legacy } = await openModel(source, format);
+export async function readKeras(source, training, { parallel = false, accumulate, custom = {}, format = "keras", files } = {}) {
+    const { config, compile, root, kind } = await openModel(source, format, files);
     const problems = [];
     const structure = buildStructure(config, problems, custom);
     if (problems.length > 0) {
@@ -99,10 +106,10 @@ export async function readKeras(source, training, { parallel = false, accumulate
     const built = buildModel(options, { parallel, accumulate, "predictsOnly": losses === undefined, "predictions": predictions?.some(Boolean) ? predictions : null });
     try {
         const names = [...built.graph.variables.keys()];
-        const plan = await weightsPlan(structure.layers, root, names, legacy);
+        const plan = await weightsPlan(structure.layers, root, names, kind);
         // Adam's state where the model trains with the file's own Adam (or AdamW).
         const fromFile = !checked.optimizer && ["Adam", "AdamW"].includes((compile?.optimizer ?? compile?.optimizer_config)?.class_name);
-        const state = fromFile && losses ? await adamState(root, plan, orderOf(config), structure.layers, built.graph, legacy) : null;
+        const state = fromFile && losses && kind !== "tfjs" ? await adamState(root, plan, orderOf(config), structure.layers, built.graph, kind === "legacy") : null;
         const step = state ? [{ "variable": "optimizer/step", "dataset": { "shape": [], "read": async () => ({ "values": Int32Array.of(state.step) }) } }] : [];
         for (const note of notes) {
             keepNote(built, note);

@@ -427,7 +427,7 @@ test("export() waits for its callback, and checks its options", async () => {
     });
     assert.ok(order.length >= 2);
     await assert.rejects(model.export(), /export\(\) needs a callback/);
-    await assert.rejects(model.export(() => {}, { "format": "tfjs" }), /"format" must be "gradweaver", "pytorch", "onnx" or "keras"/);
+    await assert.rejects(model.export(() => {}, { "format": "savedmodel" }), /"format" must be "gradweaver", "pytorch", "onnx", "keras" or "tfjs"/);
     await assert.rejects(model.export(() => {}, { "format": "pytorch", "optimizer": true }), /a checkpoint \(optimizer: true\) is a GradWeaver file/);
     await assert.rejects(model.export(() => {}, { "optimizer": "yes" }), /"optimizer" must be true or false/);
     // A callback that fails stops the export.
@@ -518,7 +518,7 @@ test("a damaged file is refused with a clear message, before anything is allocat
     const before = gw.memory();
     const cases = [
         [new Uint8Array(0), /ends in its first bytes; it is truncated/],
-        [new TextEncoder().encode("PK\u0003\u0004 not a model at all"), /model\.import\(\) reads a GradWeaver model file, an ONNX file, a Keras file or an HDF5 file \(Keras's \.weights\.h5 or \.h5\), and this is a zip archive \(as Keras's \.keras files/],
+        [new TextEncoder().encode("PK\u0003\u0004 not a model at all"), /model\.import\(\) reads a GradWeaver model file, an ONNX file, a Keras file, an HDF5 file \(Keras's \.weights\.h5 or \.h5\) or TensorFlow\.js's model\.json, and this is a zip archive \(as Keras's \.keras files/],
         [bytes.slice(0, 40), /ends in its header; it is truncated/],
         [bytes.slice(0, bytes.length - 3), /ends in the values of variable "narrow\/weights"; it is truncated/],
         [joinFile(header, new Uint8Array([...data, 1, 2, 3])), /goes on after its last variable/],

@@ -14,8 +14,8 @@ import { layerConfig, modelConfig } from "./config.js";
 
 const encoder = new TextEncoder();
 
-// A weight of ours in the shape Keras gives it.
-function kerasShape(className, name, shape, layer) {
+/** A weight of ours in the shape Keras gives it. */
+export function kerasShape(className, name, shape, layer) {
     if ((className.startsWith("DepthwiseConv") && name === "kernel") || (className.startsWith("SeparableConv") && name === "depthwiseKernel")) {
         return [...shape.slice(0, -2), shape.at(-1) / layer.depthMultiplier, layer.depthMultiplier];
     }

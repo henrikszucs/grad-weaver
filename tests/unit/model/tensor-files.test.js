@@ -94,15 +94,16 @@ test("a file's format is told from its first bytes, or named by `format`, and a 
     const model = await dense();
     const modelFile = await exportBytes(model);
     const weights = await safetensorsOf({ "layer0.bias": [1, 2, 3, 4] });
-    await assert.rejects(gw.model.import(weights), /model\.import\(\) reads a GradWeaver model file, an ONNX file, a Keras file or an HDF5 file \(Keras's \.weights\.h5 or \.h5\), and this is a safetensors file: it holds weights, which Model\.importWeights\(\) reads/);
-    await assert.rejects(gw.model.import(modelFile, { "format": "tfjs" }), /model\.import\(\): "format" must be "gradweaver", "onnx", "keras" or "hdf5"/);
+    await assert.rejects(gw.model.import(weights), /model\.import\(\) reads a GradWeaver model file, an ONNX file, a Keras file, an HDF5 file \(Keras's \.weights\.h5 or \.h5\) or TensorFlow\.js's model\.json, and this is a safetensors file: it holds weights, which Model\.importWeights\(\) reads/);
+    await assert.rejects(gw.model.import(modelFile, { "format": "savedmodel" }), /model\.import\(\): "format" must be "gradweaver", "onnx", "keras", "hdf5" or "tfjs"/);
     await assert.rejects(model.importWeights(modelFile, { "format": "safetensors" }), /The safetensors file is damaged/, "a named format is read as that format");
     await (await gw.model.import(modelFile, { "format": "gradweaver" })).dispose();
     const looks = [
         ["PK\u0003\u0004rest of a zip", /a zip archive \(as Keras's \.keras files and NumPy's \.npz files are\)/],
         ["\u0093NUMPY\u0001\u0000rest", /a NumPy \.npy file/],
         ["\u0080\u0002}q\u0000(rest of a pickle", /a Python pickle \(as PyTorch's files before version 1\.6 are\)/],
-        ["  {\"modelTopology\": 1}", /JSON \(as TensorFlow\.js's model\.json is\)/],
+        // Told as TensorFlow.js's model.json, which readTensors() does not read.
+        ["  {\"modelTopology\": 1}", /TensorFlow\.js's model\.json\./],
         ["\u0001\u0002\u0003\u0004 neither", /none of them: its first bytes are 01 02 03 04 20 6e 65 69/]
     ];
     // HDF5's signature is read as HDF5 (Keras's weights), which the rest of these bytes is not.
@@ -145,7 +146,7 @@ test("export() refuses an option its format does not use", async () => {
     const ignore = () => {};
     await assert.rejects(model.export(ignore, { "format": "pytorch", "optimizer": false }), /export\(\): "optimizer" is not an option of format "pytorch", which takes "quantize" and "weights"/);
     await assert.rejects(model.export(ignore, { "format": "pytorch", "optimizer": true }), /a checkpoint \(optimizer: true\) is a GradWeaver file/);
-    await assert.rejects(model.export(ignore, { "format": "tfjs" }), /export\(\): "format" must be "gradweaver", "pytorch", "onnx" or "keras"/);
+    await assert.rejects(model.export(ignore, { "format": "savedmodel" }), /export\(\): "format" must be "gradweaver", "pytorch", "onnx", "keras" or "tfjs"/);
     await model.export(ignore, { "format": "pytorch", "quantize": "int8" });
     await model.export(ignore, { "optimizer": true });
     await model.dispose();
