@@ -54,7 +54,7 @@ test("writeTensors() refuses what a format cannot hold, and options it does not 
     const narrow = { "q": new gw.data.Tensor([1, -2], [2], { "dtype": "int4" }) };
     await assert.rejects(written(narrow, "pytorch"), /tensor "q" is of int4, which a pytorch file has no dtype for/);
     await assert.rejects(written(narrow, "safetensors"), /tensor "q" is of int4, which a safetensors file has no dtype for/);
-    await assert.rejects(written({}, "numpy"), /"format" must be "safetensors" or "pytorch"/);
+    await assert.rejects(written({}, "numpy"), /"format" must be "safetensors", "pytorch" or "npz"/);
     await assert.rejects(gw.data.writeTensors(() => {}, { "x": [1] }, { "format": "pytorch" }), /an object of tensors by name/);
     await assert.rejects(gw.data.writeTensors(null, {}, { "format": "pytorch" }), /needs a callback/);
     narrow.q.dispose();

@@ -15,6 +15,7 @@ import { importSafetensorsWeights, importWeightsOptions } from "./import/index.j
 import { importModelFileWeights, readModel } from "./load.js";
 import { keepNote } from "./notes.js";
 import { importOnnx } from "./onnx/import/index.js";
+import { openNumpy } from "./npy/index.js";
 import { openOnnxTensors } from "./onnx/import/tensor-file.js";
 import { importKerasWeights } from "./keras/import-weights.js";
 import { readKeras } from "./keras/index.js";
@@ -59,6 +60,13 @@ export async function openTensorFile(source, reader, format, { key, files, calle
             return openTensorFile(shard, opening.reader, opening.format, { key, caller });
         };
         return openSharded(reader, { files, openShard, caller });
+    }
+    if (format === "npz") {
+        const random = randomSource(source, reader);
+        if (random !== reader) {
+            reader.cancel();
+        }
+        return openNumpy(random, "npz");
     }
     if (format === "onnx") {
         if (key !== undefined) {
@@ -165,7 +173,7 @@ async function readOnnxModel(bytes, options, onnxOptions, { parallel, accumulate
 export async function importWeights(built, store, source, options) {
     const { strict, layout, names, format, key, files } = importWeightsOptions(options);
     const caller = "importWeights()";
-    const opening = await opened(source, "file of weights", format, { caller, "reads": ["gradweaver", "safetensors", "pytorch", "sharded", "onnx", "keras", "hdf5"] });
+    const opening = await opened(source, "file of weights", format, { caller, "reads": ["gradweaver", "safetensors", "pytorch", "sharded", "onnx", "keras", "hdf5", "npz"] });
     const { reader } = opening;
     if (opening.format === "keras" || opening.format === "hdf5") {
         if ((layout !== undefined && layout !== "keras") || names !== undefined || key !== undefined || files !== undefined) {

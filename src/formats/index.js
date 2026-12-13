@@ -8,4 +8,5 @@ export { MARK_LIMIT, PickleCall, PickleGlobal, PicklePersistent, PickleTuple, re
 export * as protobuf from "./protobuf/index.js";
 export { openHdf5 } from "./hdf5/index.js";
 export { writeHdf5 } from "./hdf5/writer.js";
+export { descrOf, isNpy, readNpy, writeNpy } from "./npy.js";
 export { BUFFER_LIMIT, STRUCTURE_LIMIT } from "./limits.js";

@@ -226,6 +226,7 @@ src/
                            state.js (weights' plans, Adam's state); layers/: the mapping, a file per family;
                            export/ (index.js: writeKeras, config.js: the configuration, kerasOrder)
         tfjs/              TensorFlow.js's layers format: read.js (model.json and its shards), export.js
+        npy/               NumPy's .npy and .npz as files of tensors (index.js: openNumpy, writeNpz)
         torch-file/        PyTorch's files (torch.save's): index.js (openTorchFile), records.js (the tensors and the
                            state dict among the pickle's records), modules.js (whole modules, TorchScript, what
                            is skipped), allowlist.js, storages.js, legacy.js (the format before 1.6), dtypes.js,
@@ -293,7 +294,7 @@ src/
                            inflate.js, crc32.js, writer.js), pickle/ (reader.js: the machine, text.js: protocol
                            0's text forms, values.js, writer.js: protocol 2), protobuf/ (writer.js, reader.js), hdf5/
                            (index.js: openHdf5, file.js: the superblock, headers.js: object headers,
-                           messages.js, groups.js, values.js: datatypes and chunks, bytes.js, writer.js)
+                           messages.js, groups.js, values.js: datatypes and chunks, bytes.js, writer.js), npy.js
     activations/           index.js (gw.activations), shared.js (inDType, onFloats, leakyRelu: what the
                            layers, losses and optimizers use too)
     regularizers/          index.js (gw.regularizers: the base class, L1, L2, L1L2)

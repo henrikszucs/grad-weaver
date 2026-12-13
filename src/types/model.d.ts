@@ -300,7 +300,7 @@ export namespace model {
          * read at their names with "." for each "/", as the layouts look for them: those of a
          * model's own ONNX export come back into a model of the same layers.
          */
-        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded" | "onnx" | "keras" | "hdf5";
+        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded" | "onnx" | "keras" | "hdf5" | "npz";
         /** Of a PyTorch checkpoint, where its state dict is; see `data.ReadTensorsOptions.key`. */
         key?: string;
         /**

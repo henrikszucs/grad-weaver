@@ -99,22 +99,22 @@ test("a file's format is told from its first bytes, or named by `format`, and a 
     await assert.rejects(model.importWeights(modelFile, { "format": "safetensors" }), /The safetensors file is damaged/, "a named format is read as that format");
     await (await gw.model.import(modelFile, { "format": "gradweaver" })).dispose();
     const looks = [
-        ["PK\u0003\u0004rest of a zip", /a zip archive \(as Keras's \.keras files and NumPy's \.npz files are\)/],
-        ["\u0093NUMPY\u0001\u0000rest", /a NumPy \.npy file/],
+        ["PK\u0003\u0004rest of a zip", /a zip archive of none of them/],
         ["\u0080\u0002}q\u0000(rest of a pickle", /a Python pickle \(as PyTorch's files before version 1\.6 are\)/],
         // Told as TensorFlow.js's model.json, which readTensors() does not read.
         ["  {\"modelTopology\": 1}", /TensorFlow\.js's model\.json\./],
         ["\u0001\u0002\u0003\u0004 neither", /none of them: its first bytes are 01 02 03 04 20 6e 65 69/]
     ];
-    // HDF5's signature is read as HDF5 (Keras's weights), which the rest of these bytes is not.
+    // NumPy's magic is read as a .npy, and HDF5's signature as HDF5 (Keras's weights), which the rest of these bytes is not.
+    await assert.rejects(gw.data.readTensors(Uint8Array.from("\u0093NUMPY\u0001\u0000rest", (character) => character.charCodeAt(0))), /The NumPy \.npy file is damaged/);
     await assert.rejects(gw.data.readTensors(Uint8Array.from("\u0089HDF\r\n\u001a\nrest of it", (character) => character.charCodeAt(0))), /The HDF5 file is damaged|truncated/);
     // An ONNX ModelProto's start (an IR version, a producer) is read as ONNX, whose graph this lacks.
     await assert.rejects(gw.data.readTensors(Uint8Array.from("\u0008\u0008\u0012\u0007pytorch", (character) => character.charCodeAt(0))), /The ONNX file is damaged: it has no IR version or no graph/);
     for (const [text, message] of looks) {
         const bytes = Uint8Array.from(text, (character) => character.charCodeAt(0));
-        await assert.rejects(gw.data.readTensors(bytes), new RegExp(`readTensors\\(\\) reads a GradWeaver model file, a safetensors file, a PyTorch file, the index of a sharded checkpoint, an ONNX file, a Keras file or an HDF5 file \\(Keras's \\.weights\\.h5 or \\.h5\\), and this is ${message.source}`));
+        await assert.rejects(gw.data.readTensors(bytes), new RegExp(`readTensors\\(\\) reads a GradWeaver model file, a safetensors file, a PyTorch file, the index of a sharded checkpoint, an ONNX file, a Keras file, an HDF5 file \\(Keras's \\.weights\\.h5 or \\.h5\\), a NumPy \\.npy file or a NumPy \\.npz file, and this is ${message.source}`));
     }
-    await assert.rejects(gw.data.readTensors(weights, { "format": "tfjs" }), /readTensors\(\): "format" must be "gradweaver", "safetensors", "pytorch", "sharded", "onnx", "keras" or "hdf5"/);
+    await assert.rejects(gw.data.readTensors(weights, { "format": "tfjs" }), /readTensors\(\): "format" must be "gradweaver", "safetensors", "pytorch", "sharded", "onnx", "keras", "hdf5", "npy" or "npz"/);
     await assert.rejects(gw.data.readSafetensors(weights, { "format": "gradweaver" }), /"format" can only be "safetensors"/);
     await model.dispose();
 });

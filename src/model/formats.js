@@ -15,7 +15,7 @@ import { looksLikeTfjs } from "./tfjs/read.js";
 /** How many bytes formatOf() looks at: a zip's first local header, with its name. */
 export const FIRST_BYTES = 1024;
 
-const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file", "sharded": "the index of a sharded checkpoint", "onnx": "an ONNX file", "keras": "a Keras file", "hdf5": "an HDF5 file (Keras's .weights.h5 or .h5)", "tfjs": "TensorFlow.js's model.json" };
+const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file", "sharded": "the index of a sharded checkpoint", "onnx": "an ONNX file", "keras": "a Keras file", "hdf5": "an HDF5 file (Keras's .weights.h5 or .h5)", "tfjs": "TensorFlow.js's model.json", "npy": "a NumPy .npy file", "npz": "a NumPy .npz file" };
 
 const startsWith = (bytes, signature) => signature.every((byte, index) => bytes[index] === byte);
 
@@ -47,6 +47,13 @@ export function formatOf(bytes) {
         return "safetensors";
     }
     const entry = firstEntryName(bytes);
+    // NumPy: a .npy by its magic, an .npz (a zip of .npy files) by its first entry.
+    if (startsWith(bytes, [0x93, 0x4e, 0x55, 0x4d, 0x50, 0x59])) {
+        return "npy";
+    }
+    if (entry !== null && entry.endsWith(".npy")) {
+        return "npz";
+    }
     // A .keras file: a zip of metadata.json, config.json and model.weights.h5 (Keras 3 writes them in that order).
     if (entry !== null && /^(metadata\.json|config\.json|model\.weights\.h5)$/.test(entry)) {
         return "keras";
@@ -69,10 +76,7 @@ export function formatOf(bytes) {
 function lookOf(bytes) {
     const text = String.fromCharCode(...bytes);
     if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) {
-        return "a zip archive (as Keras's .keras files and NumPy's .npz files are)";
-    }
-    if (text.startsWith("\x93NUMPY")) {
-        return "a NumPy .npy file";
+        return "a zip archive of none of them";
     }
     if (bytes[0] === 0x80 && bytes[1] >= 2 && bytes[1] <= 5) {
         return "a Python pickle (as PyTorch's files before version 1.6 are)";
