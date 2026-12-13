@@ -2,7 +2,8 @@
 // computation in plainer ONNX ops (MatMul, Transpose, ReduceSum, Softmax, Where): Einsum's products
 // after transposes (batches, sums, "...", one operand), Trilu, Attention
 // (causal, with a mask, a scale, three dimensions with its heads named), shapes computed at run
-// time from the batch, and what is refused by name.
+// time from the batch; LSTM, GRU and RNN against their equations, forward and reverse; and what is
+// refused by name.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -95,4 +96,72 @@ test("shapes computed from the batch when the model runs: Shape, Gather, Concat,
         graph.node("Add", [graph.node("Add", ["x", ones]), expanded], {}, { "named": "y" });
     }, { "x": [x, [3, 4]] }, ["batch", 4]);
     close(y, [...x].map((value, index) => value + 1 + index % 4), "x + 1 + [0, 1, 2, 3]");
+});
+
+// ONNX's recurrent equations, step by step in float64: the gates of x W^T + h R^T + biases.
+function recurrentReference(kind, x, w, r, b, { steps, batch, width, hidden, linearBeforeReset = 0 }) {
+    const count = { "LSTM": 4, "GRU": 3, "RNN": 1 }[kind];
+    const sigmoid = (v) => 1 / (1 + Math.exp(-v));
+    const product = (row, matrix, gate, columns, offset = 0) => Array.from({ "length": hidden }, (_, unit) => row.reduce((sum, value, k) => sum + value * matrix[(gate * hidden + unit) * columns + k], 0) + b[offset + gate * hidden + unit]);
+    const states = Array.from({ "length": batch }, () => ({ "h": new Array(hidden).fill(0), "c": new Array(hidden).fill(0) }));
+    for (let t = 0; t < steps; t++) {
+        states.forEach((state, sample) => {
+            const xt = Array.from(x.subarray((t * batch + sample) * width, (t * batch + sample + 1) * width));
+            const xs = Array.from({ "length": count }, (_, gate) => product(xt, w, gate, width));
+            const hs = Array.from({ "length": count }, (_, gate) => product(state.h, r, gate, hidden, count * hidden));
+            if (kind === "RNN") {
+                state.h = xs[0].map((value, unit) => Math.tanh(value + hs[0][unit]));
+            } else if (kind === "LSTM") {
+                const [i, o, f, g] = [0, 1, 2, 3].map((gate) => xs[gate].map((value, unit) => value + hs[gate][unit]));
+                state.c = state.c.map((value, unit) => sigmoid(f[unit]) * value + sigmoid(i[unit]) * Math.tanh(g[unit]));
+                state.h = state.c.map((value, unit) => sigmoid(o[unit]) * Math.tanh(value));
+            } else {
+                const z = xs[0].map((value, unit) => sigmoid(value + hs[0][unit]));
+                const reset = xs[1].map((value, unit) => sigmoid(value + hs[1][unit]));
+                const resetState = state.h.map((value, unit) => reset[unit] * value);
+                const candidate = linearBeforeReset ? xs[2].map((value, unit) => Math.tanh(value + reset[unit] * hs[2][unit])) : xs[2].map((value, unit) => Math.tanh(value + product(resetState, r, 2, hidden, 3 * hidden)[unit]));
+                state.h = state.h.map((value, unit) => (1 - z[unit]) * candidate[unit] + z[unit] * value);
+            }
+        });
+    }
+    return states.flatMap((state) => state.h);
+}
+
+test("LSTM, GRU (with linear_before_reset and without) and RNN, forward and reverse, as their equations", async () => {
+    const dims = { "steps": 3, "batch": 2, "width": 3, "hidden": 2 };
+    const x = values(18, 0.9);
+    for (const [kind, extra] of [["RNN", {}], ["LSTM", {}], ["GRU", { "linear_before_reset": attribute.int(1) }], ["GRU", {}]]) {
+        const count = { "LSTM": 4, "GRU": 3, "RNN": 1 }[kind];
+        const [w, r, b] = [values(count * 2 * 3, 0.4), values(count * 2 * 2, 0.6), values(count * 4, 1.3)];
+        // Y_h, forward and reverse (as forward over the steps in reverse order).
+        const reversedSteps = Float32Array.from({ "length": 18 }, (_, index) => x[(2 - Math.floor(index / 6)) * 6 + index % 6]);
+        for (const direction of ["forward", "reverse"]) {
+            const expected = recurrentReference(kind, direction === "forward" ? x : reversedSteps, w, r, b, { ...dims, "linearBeforeReset": extra.linear_before_reset ? 1 : 0 });
+            // The model's input has the batch first, [batch, steps, width]: a Transpose makes it ONNX's [steps, batch, width].
+            const files = await onnxFile({
+                "inputs": [{ "name": "x", "dtype": "float32", "dims": ["batch", 3, 3] }],
+                "outputs": [{ "name": "y", "dtype": "float32", "dims": ["batch", 1, 2] }],
+                "build": (graph) => {
+                    const flipped = graph.node("Transpose", ["x"], { "perm": attribute.ints([1, 0, 2]) });
+                    const [, state] = graph.node(kind, [flipped, graph.variable("w", [1, count * 2, 3], "float32", async () => w), graph.variable("r", [1, count * 2, 2], "float32", async () => r), graph.variable("b", [1, count * 4], "float32", async () => b)],
+                        { "hidden_size": attribute.int(2), "direction": attribute.string(direction), ...extra }, { "outputs": kind === "LSTM" ? 3 : 2 });
+                    graph.node("Transpose", [state], { "perm": attribute.ints([1, 0, 2]) }, { "named": "y" });
+                }
+            });
+            const model = await gw.model.import(files["model.onnx"]);
+            const batchFirst = Float32Array.from({ "length": 18 }, (_, index) => x[(Math.floor(index / 3) % 3 * 2 + Math.floor(index / 9)) * 3 + index % 3]);
+            const input = new gw.data.Tensor(batchFirst, [2, 3, 3]);
+            const result = await model.predict(input);
+            close([...await result.data()], expected, `${kind} ${direction}${extra.linear_before_reset ? ", linear before reset" : ""}`);
+            [input, result].forEach((tensor) => tensor.dispose());
+            await model.dispose();
+        }
+    }
+    const refused = await onnxFile({
+        "inputs": [{ "name": "x", "dtype": "float32", "dims": ["batch", 3, 3] }],
+        "outputs": [{ "name": "y", "dtype": "float32", "dims": ["batch", 3, 1, 2] }],
+        "build": (graph) => graph.node("LSTM", ["x", graph.variable("w", [1, 8, 3], "float32", async () => values(24, 1)), graph.variable("r", [1, 8, 2], "float32", async () => values(16, 1))],
+            { "hidden_size": attribute.int(2), "layout": attribute.int(1), "clip": attribute.float(3) }, { "named": "y" })
+    });
+    await assert.rejects(gw.model.import(refused["model.onnx"]), /clips its cells \(clip\), which is not read/);
 });

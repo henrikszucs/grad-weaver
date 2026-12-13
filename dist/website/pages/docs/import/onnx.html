@@ -40,7 +40,10 @@ A transformer exported with a sequence of any length has it as a named dimension
 of the sequence's length (<code>torch.arange(ids.shape[1])</code>), masks
 (<code>torch.triu</code>, <code>masked_fill</code>), <code>einsum</code>,
 <code>scaled_dot_product_attention</code>, <code>nn.MultiheadAttention</code> (which works
-sequence first inside) and ONNX's <code>Attention</code> (opset 23) are read. One difference
+sequence first inside) and ONNX's <code>Attention</code> (opset 23) are read, and so are
+recurrent layers (ONNX's <code>LSTM</code>, <code>GRU</code> and <code>RNN</code>, as PyTorch
+and tf2onnx write them, over a sequence of fixed length). Keras's GRU becomes a
+<code>Loop</code> in tf2onnx's files, which is control flow, and refused. One difference
 from ONNX Runtime: a step whose every position is masked gets equal weights here, and none
 there.
 </p>
@@ -66,7 +69,8 @@ neither. The weights keep the names of the initializers, a "/" before the last p
 </p>
 <h2 class="h6" id="what">What it reads</h2>
 <p>
-Files of PyTorch's exporters (both), and of opsets 11 to 23 generally: convolutions of any
+Files of PyTorch's exporters (both), of tf2onnx and Keras 3's export (whose models take images
+channels last, which then run without a transpose), and of opsets 11 to 23 generally: convolutions of any
 kind, pools, normalizations, the activations, <code>Resize</code> in every mode PyTorch
 writes (nearest, bilinear, bicubic, with <code>align_corners</code> or not, as a product by a
 table of weights per axis), files of a fixed batch. An older one is refused, with its opset named;

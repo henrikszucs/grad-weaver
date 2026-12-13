@@ -116,9 +116,10 @@ torch.save(plain.state_dict(), f"{folder}/plain.pt")
 print(json.dumps(results))
 `;
 
-// Transformers: a BERT of nn.MultiheadAttention (sequence first inside), positions from arange of
+// Sequences: a BERT of nn.MultiheadAttention (sequence first inside), positions from arange of
 // the sequence's length, LayerNorm, GELU, x[:, 0]; a GPT of einsum, a triu mask, masked_fill and
-// scaled_dot_product_attention, causal. Their sequence a named dimension, the batch another.
+// scaled_dot_product_attention, causal (their sequence a named dimension, the batch another); and
+// recurrent layers, ONNX's LSTM (bidirectional), GRU and RNN over a fixed number of steps.
 const TRANSFORMERS = `import json, sys, warnings
 import numpy as np, onnxruntime, torch, torch.nn as nn, torch.nn.functional as F
 warnings.filterwarnings("ignore")
@@ -172,6 +173,21 @@ for name, model in {"bert": Bert().eval(), "gpt": Gpt().eval()}.items():
         path = export(model, key, dynamo)
         session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
         results[key] = session.run(None, {session.get_inputs()[0].name: ids})[0].ravel().tolist()
+# Recurrent layers: a bidirectional LSTM, a GRU (linear_before_reset, as PyTorch writes it), an RNN.
+class Recurrent(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lstm = nn.LSTM(3, 4, batch_first=True, bidirectional=True); self.gru = nn.GRU(8, 5, batch_first=True)
+        self.rnn = nn.RNN(5, 3, batch_first=True); self.fc = nn.Linear(3, 2)
+    def forward(self, x):
+        return self.fc(self.rnn(self.gru(self.lstm(x)[0])[0])[0][:, -1])
+
+steps = np.random.default_rng(3).standard_normal((3, 6, 3)).astype(np.float32)
+steps.tofile(f"{folder}/steps.bin")
+recurrent = Recurrent().eval()
+torch.onnx.export(recurrent, (torch.from_numpy(steps),), f"{folder}/recurrent.onnx", dynamo=False, input_names=["x"], dynamic_axes={"x": {0: "batch"}})
+session = onnxruntime.InferenceSession(f"{folder}/recurrent.onnx", providers=["CPUExecutionProvider"])
+results["recurrent"] = session.run(None, {"x": steps})[0].ravel().tolist()
 print(json.dumps(results))
 `;
 
@@ -236,7 +252,7 @@ test("files of PyTorch's exporters import, predict as ONNX Runtime does, fine-tu
     }
 });
 
-test("transformers of PyTorch's exporters import with their sequence's length, predict as ONNX Runtime does, and fine-tune", { skip }, async () => {
+test("transformers and recurrent layers of PyTorch's exporters import, predict as ONNX Runtime does, and fine-tune", { skip }, async () => {
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-onnx-transformers-"));
     try {
         const ran = spawnSync(PYTHON, ["-c", TRANSFORMERS, folder], { "encoding": "utf-8", "env": { ...process.env, "PYTHONIOENCODING": "utf-8" }, "maxBuffer": 64 * 1024 * 1024 });
@@ -251,6 +267,12 @@ test("transformers of PyTorch's exporters import with their sequence's length, p
             await model.dispose();
         }
         await assert.rejects(gw.model.import(file("bert-script.onnx")), /input "ids" has the dimension "sequence", whose size the option "shapes" gives/);
+        // LSTM, GRU and RNN, unrolled over the file's six steps.
+        const steps = new gw.data.Tensor(new Float32Array(Uint8Array.from(file("steps.bin")).buffer), [3, 6, 3]);
+        const recurrent = await gw.model.import(file("recurrent.onnx"));
+        close(await predicted(recurrent, steps), expected.recurrent, "recurrent");
+        steps.dispose();
+        await recurrent.dispose();
         // Fine-tuning the BERT: its embeddings, attention and head train.
         const tuned = await gw.model.import(file("bert-dynamo.onnx"), { ...options, "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }) });
         const dataset = new gw.data.Dataset(async (index) => ({
