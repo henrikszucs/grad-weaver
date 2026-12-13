@@ -1,14 +1,22 @@
 // What gw.model.import() and Model.importWeights() read, told from the file's first bytes or named
 // by `format` (formats.js), and the reader of each: a GradWeaver model file (load.js), or for
-// weights a safetensors file too (import/). Each format the plan of model formats adds gets its
-// reader here.
+// weights a safetensors file or a PyTorch file too (import/, torch-file/). Each format the plan of
+// model formats adds gets its reader here.
 
 import { byteReader } from "./file/byte-reader.js";
+import { isBlob } from "./file/part-reader.js";
 import { openModelFile } from "./file/index.js";
 import { chooseFormat, FIRST_BYTES } from "./formats.js";
 import { importSafetensorsWeights, importWeightsOptions } from "./import/index.js";
 import { importModelFileWeights, readModel } from "./load.js";
 import { openSafetensors } from "./safetensors/index.js";
+import { openTorchFile } from "./torch-file/index.js";
+
+/**
+ * The source a format read at any offset is given (a zip's, by its directory): a Uint8Array or a
+ * Blob itself, else the byte reader that looked at its first bytes (the stream is read whole).
+ */
+export const randomSource = (source, reader) => (source instanceof Uint8Array || isBlob(source) ? source : reader);
 
 // A reader of `source` and the format it is read as: { reader, format }, the first bytes looked at
 // only where `format` is not given. The source is given up when the format is refused.
@@ -37,7 +45,10 @@ export async function readImported(source, options, { parallel = false, accumula
     const { reader } = await opened(source, "model file", format, {
         "caller": "model.import()",
         "reads": ["gradweaver"],
-        "others": { "safetensors": "it holds weights, which Model.importWeights() reads into a model made with model.create()." }
+        "others": {
+            "safetensors": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
+            "pytorch": "it holds weights, which Model.importWeights() reads into a model made with model.create()."
+        }
     });
     return readModel(reader, training, { parallel, accumulate });
 }
@@ -49,15 +60,20 @@ export async function readImported(source, options, { parallel = false, accumula
  * options.format.
  */
 export async function importWeights(built, store, source, options) {
-    const { strict, layout, names, format } = importWeightsOptions(options);
-    const opening = await opened(source, "file of weights", format, { "caller": "importWeights()", "reads": ["gradweaver", "safetensors"] });
+    const { strict, layout, names, format, key } = importWeightsOptions(options);
+    const opening = await opened(source, "file of weights", format, { "caller": "importWeights()", "reads": ["gradweaver", "safetensors", "pytorch"] });
     const { reader } = opening;
+    if (key !== undefined && opening.format !== "pytorch") {
+        reader.cancel();
+        throw new TypeError("importWeights(): \"key\" chooses the state dict of a PyTorch checkpoint, and this is not a PyTorch file.");
+    }
     if (opening.format === "gradweaver") {
         if (layout !== undefined || names !== undefined) {
             reader.cancel();
-            throw new TypeError("importWeights(): \"layout\" and \"names\" are for safetensors files, and this is a GradWeaver model file.");
+            throw new TypeError("importWeights(): \"layout\" and \"names\" are for safetensors and PyTorch files, and this is a GradWeaver model file.");
         }
         return importModelFileWeights(built, store, await openModelFile(reader), strict);
     }
-    return importSafetensorsWeights(built, store, await openSafetensors(reader), { strict, layout, names });
+    const file = opening.format === "pytorch" ? await openTorchFile(randomSource(source, reader), { key }) : await openSafetensors(reader);
+    return importSafetensorsWeights(built, store, file, { strict, layout, names });
 }

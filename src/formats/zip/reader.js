@@ -45,12 +45,13 @@ export async function entryBytes(data, entry, where) {
     return bytes;
 }
 
-// A reader of parts of the source: itself where it is a Uint8Array or a Blob, else read whole.
+// A reader of parts of the source: itself where it is a Uint8Array or a Blob, else read whole (a
+// stream, or a byte reader already started, whose first bytes told the format).
 async function partsOf(source, kind) {
     if (source instanceof Uint8Array || isBlob(source)) {
         return partReader(source, kind);
     }
-    const reader = byteReader(source, kind);
+    const reader = typeof source?.rest === "function" ? source.named(kind) : byteReader(source, kind);
     return partReader(await reader.rest(BUFFER_LIMIT, "by its directory, at its end"), kind);
 }
 

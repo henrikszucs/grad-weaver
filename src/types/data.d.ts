@@ -292,7 +292,14 @@ export namespace data {
          */
         names?: ((key: string) => boolean) | string[];
         /** The file's format. Default: told from its first bytes. */
-        format?: "gradweaver" | "safetensors";
+        format?: "gradweaver" | "safetensors" | "pytorch";
+        /**
+         * Of a PyTorch checkpoint (a dict that holds a state dict among other things), where its
+         * state dict is: the keys of the dicts on the way, joined by "." ("model",
+         * "state_dict.encoder"). Default: the one dict in the file that holds tensors (an error
+         * lists them where there are several).
+         */
+        key?: string;
     }
 
     /** What `readTensors` gives. */
@@ -314,6 +321,12 @@ export namespace data {
      *   as int32 and uint32 where every value fits, and refused otherwise; another dtype
      *   GradWeaver lacks is refused for a tensor that is read. Every dtype of the PyTorch export
      *   reads back as it was written.
+     * - a PyTorch file, as `torch.save()` writes one (`.pt`, `.pth`, `.bin`): its state dict's
+     *   tensors by key, in the dtypes above (int64 as int32 where every value fits), views and
+     *   storages shared by several tensors read as PyTorch reads them, big-endian files too. The
+     *   pickle is never run: it is read as data, and only the records that rebuild tensors are
+     *   used. `torch.save` writes each entry's sizes after its data, so a stream is read whole
+     *   first (up to 2 GB); a Blob is read where its parts are, whatever its size.
      * - a GradWeaver model file (`model.gw`): its weights by name ("dense/kernel"), in the dtype
      *   each was saved in; a checkpoint's master of a weight where it holds no other (a scaled
      *   weight's), its optimizer state left out.

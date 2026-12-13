@@ -1,6 +1,7 @@
 // gw.data.readTensors(): the tensors of a file onto the host, with no model, from any format read
 // so far, told from its first bytes (../model/formats.js) or named by `format`: a safetensors file's
-// tensors by key, with its __metadata__; a GradWeaver model file's weights by variable name. And
+// tensors by key, with its __metadata__; a PyTorch file's (torch.save's) state dict by key, a
+// checkpoint's chosen by `key`; a GradWeaver model file's weights by variable name. And
 // gw.data.readSafetensors(), which is readTensors() of a safetensors file. Each format that the
 // model formats plan adds gets its reader here.
 
@@ -9,9 +10,11 @@ import { Tensor } from "../core/tensor/index.js";
 import { byteReader } from "../model/file/byte-reader.js";
 import { openModelFile } from "../model/file/index.js";
 import { chooseFormat, FIRST_BYTES } from "../model/formats.js";
+import { randomSource } from "../model/import-model.js";
 import { openSafetensors } from "../model/safetensors/index.js";
+import { openTorchFile } from "../model/torch-file/index.js";
 
-const READS = ["gradweaver", "safetensors"];
+const READS = ["gradweaver", "safetensors", "pytorch"];
 
 // The `names` option: which keys to read, as a function of the key.
 function wantedOf(names, keys, caller) {
@@ -32,9 +35,16 @@ function wantedOf(names, keys, caller) {
     return (key) => wanted.has(key);
 }
 
-// An open file as readTensors() reads it: { keys, read(wanted, take), metadata, close }, its
-// tensors by the keys readTensors() gives them, take(key, { dtype, shape, values }).
-async function tensorsOf(reader, format) {
+// An open file as readTensors() reads it: { keys, read(wanted, take), metadata, skipped, close },
+// its tensors by the keys readTensors() gives them, take(key, { dtype, shape, values }).
+async function tensorsOf(source, reader, format, key) {
+    if (format === "pytorch") {
+        const file = await openTorchFile(randomSource(source, reader), { key });
+        return { "keys": file.entries.map((entry) => entry.key), "read": file.read, "metadata": file.metadata, "skipped": file.skipped, "close": file.close };
+    }
+    if (key !== undefined) {
+        throw new TypeError("readTensors(): \"key\" chooses the state dict of a PyTorch checkpoint, and this is not a PyTorch file.");
+    }
     if (format === "safetensors") {
         const file = await openSafetensors(reader);
         return { "keys": file.entries.map(({ key }) => key), "read": file.read, "metadata": file.metadata, "close": file.close };
@@ -62,10 +72,12 @@ async function tensorsOf(reader, format) {
  * { tensors, metadata, skipped }, tensors by key, which the caller frees. Made once all are read,
  * so that a read that fails leaves no tensor behind.
  * - options.names:  which to read, a function of the key or an array of keys. Default: all.
- * - options.format: "gradweaver" or "safetensors". Default: told from the file's first bytes.
+ * - options.format: "gradweaver", "safetensors" or "pytorch". Default: told from the file's first
+ *                   bytes.
+ * - options.key:    of a PyTorch checkpoint, the state dict to read (../model/torch-file/).
  */
 export async function readTensors(source, options = {}, caller = "readTensors()") {
-    const { names, format } = requireOptions(options, ["names", "format"], `The options of ${caller}`);
+    const { names, format, key } = requireOptions(options, ["names", "format", "key"], `The options of ${caller}`);
     const reader = byteReader(source, format === "safetensors" ? "safetensors file" : (format === "gradweaver" ? "model file" : "file of tensors"));
     let file;
     try {
@@ -74,7 +86,7 @@ export async function readTensors(source, options = {}, caller = "readTensors()"
         if (start.length < 9 && format === undefined) {
             throw new RangeError("The file of tensors ends in its first bytes; it is truncated.");
         }
-        file = await tensorsOf(reader, chooseFormat(start, format, { caller, "reads": READS }));
+        file = await tensorsOf(source, reader, chooseFormat(start, format, { caller, "reads": READS }), key);
     } catch (error) {
         reader.cancel();
         throw error;
@@ -91,7 +103,7 @@ export async function readTensors(source, options = {}, caller = "readTensors()"
         read.set(key, tensor);
     });
     const tensors = Object.fromEntries([...read].map(([key, { dtype, shape, values }]) => [key, new Tensor(values, shape, { dtype })]));
-    return { tensors, "metadata": file.metadata, "skipped": [] };
+    return { tensors, "metadata": file.metadata, "skipped": file.skipped ?? [] };
 }
 
 /** gw.data.readSafetensors(): readTensors() of a safetensors file. */

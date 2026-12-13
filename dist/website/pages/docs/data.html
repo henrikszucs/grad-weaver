@@ -33,7 +33,8 @@ Besides the usual dtypes (<code>float32</code>, <code>int32</code>, <code>uint8<
 <code>gw.data.readTensors(source)</code> reads the tensors of a file onto the host, with no
 model: <code>{ tensors, metadata, skipped }</code>, tensors by key, which you free. It reads a
 safetensors file, the format PyTorch models are published in (its tensors by key, and its
-metadata), and a <code>model.gw</code> (its weights by name, such as
+metadata), a file <code>torch.save()</code> wrote (its state dict; a checkpoint's chosen by
+<code>key</code>), and a <code>model.gw</code> (its weights by name, such as
 <code>dense/kernel</code>), telling which from the file's first bytes; the option
 <code>format</code> names it instead. <code>source</code> is the file's bytes, a
 <code>Blob</code> or a stream, as for <code>gw.model.import()</code>. Its option

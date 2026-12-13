@@ -1,8 +1,9 @@
 <h1 class="h4">Import from PyTorch</h1>
 <p class="lead">
-    The weights of a PyTorch model, in a safetensors file, loaded into the same model built in
-    GradWeaver: with <code>"layout": "pytorch"</code>, each weight is converted from the layout
-    of the <code>torch.nn</code> module that does its layer's work.
+    The weights of a PyTorch model, in the file <code>torch.save()</code> wrote or in a
+    safetensors file, loaded into the same model built in GradWeaver: with
+    <code>"layout": "pytorch"</code>, each weight is converted from the layout of the
+    <code>torch.nn</code> module that does its layer's work. No Python is needed.
 </p>
 
 <h2 class="h6" id="loading">Loading</h2>
@@ -18,20 +19,27 @@ const scores = new gw.layers.Dense({ "units": 10, "name": "scores" }).connect(po
 const model = await gw.model.create({ "inputs": [image], "outputs": [scores], "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.Adam() });
 
 // The keys of an nn.Sequential are its modules' places: "0.weight", "1.running_mean", "5.bias".
-await model.importWeights(await readFile("model.safetensors"), {
+// torch.save(net.state_dict(), "model.pt") wrote the file; a model.safetensors reads the same way.
+await model.importWeights(await readFile("model.pt"), {
     "layout": "pytorch",
     "names": { "conv": "0", "norm": "1", "scores": "5" }
 });</code></pre>
 <p>
     <code>names</code> gives each layer the prefix of its module's keys; without it, a layer's
     prefix is its own name. A module saved on its own has keys without a prefix
-    (<code>"weight"</code>, <code>"bias"</code>): give its layer <code>""</code>. A state dict
-    saved with <code>torch.save()</code> becomes a safetensors file in two lines of Python:
+    (<code>"weight"</code>, <code>"bias"</code>): give its layer <code>""</code>.
 </p>
-<pre><code class="language-python">import torch
-from safetensors.torch import save_file
-
-save_file({key: value.contiguous() for key, value in torch.load("model.pt", map_location="cpu").items()}, "model.safetensors")</code></pre>
+<p>
+    A <code>.pt</code>, <code>.pth</code> or <code>.bin</code> file is read as data: its pickle is
+    never run, so nothing in it can execute, and only the records that rebuild tensors are used.
+    A training checkpoint (<code>{"model": ..., "optimizer": ..., "epoch": 3}</code>) gives the
+    one dict of tensors it holds; where it holds several, <code>"key"</code> says which, such
+    as <code>{ "key": "model" }</code>. A large file is best given as a <code>Blob</code> (a file
+    the reader picked, <code>openAsBlob()</code> in Node.js): it is read where its parts are,
+    whatever its size, where a stream is read whole first (up to 2 GB), since
+    <code>torch.save</code> writes each entry's size after its data. <code>gw.data.readTensors()</code>
+    reads the file's tensors as they are, without a model.
+</p>
 
 <h2 class="h6" id="modules">The modules</h2>
 <div class="scroll">

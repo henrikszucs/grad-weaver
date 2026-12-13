@@ -99,7 +99,7 @@ test("a file's format is told from its first bytes, or named by `format`, and a 
     await assert.rejects(model.importWeights(modelFile, { "format": "safetensors" }), /The safetensors file is damaged/, "a named format is read as that format");
     await (await gw.model.import(modelFile, { "format": "gradweaver" })).dispose();
     const looks = [
-        ["PK\u0003\u0004rest of a zip", /a zip archive \(as PyTorch's \.pt files, Keras's \.keras files and NumPy's \.npz files are\)/],
+        ["PK\u0003\u0004rest of a zip", /a zip archive \(as Keras's \.keras files and NumPy's \.npz files are\)/],
         ["\u0089HDF\r\n\u001a\nrest of it", /an HDF5 file \(as Keras's \.h5 files are\)/],
         ["\u0093NUMPY\u0001\u0000rest", /a NumPy \.npy file/],
         ["\u0080\u0002}q\u0000(rest of a pickle", /a Python pickle \(as PyTorch's files before version 1\.6 are\)/],
@@ -108,9 +108,9 @@ test("a file's format is told from its first bytes, or named by `format`, and a 
     ];
     for (const [text, message] of looks) {
         const bytes = Uint8Array.from(text, (character) => character.charCodeAt(0));
-        await assert.rejects(gw.data.readTensors(bytes), new RegExp(`readTensors\\(\\) reads a GradWeaver model file or a safetensors file, and this is ${message.source}`));
+        await assert.rejects(gw.data.readTensors(bytes), new RegExp(`readTensors\\(\\) reads a GradWeaver model file, a safetensors file or a PyTorch file, and this is ${message.source}`));
     }
-    await assert.rejects(gw.data.readTensors(weights, { "format": "keras" }), /readTensors\(\): "format" must be "gradweaver" or "safetensors"/);
+    await assert.rejects(gw.data.readTensors(weights, { "format": "keras" }), /readTensors\(\): "format" must be "gradweaver", "safetensors" or "pytorch"/);
     await assert.rejects(gw.data.readSafetensors(weights, { "format": "gradweaver" }), /"format" can only be "safetensors"/);
     await model.dispose();
 });

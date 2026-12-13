@@ -213,6 +213,8 @@ src/
                            dtypes.js
         safetensors/       safetensors files: index.js, reader.js (the header
                            checked before anything is read), writer.js (for the PyTorch export), dtypes.js
+        torch-file/        PyTorch's files (torch.save's): index.js (openTorchFile), records.js (the tensors and the
+                           state dict among the pickle's records), dtypes.js (storages and dtypes as codes)
         import/            importWeights() of a safetensors file: index.js (options, checks, copying),
                            gradweaver.js (keys of GradWeaver's layout), pytorch.js (torch.nn's layouts by
                            layer type), convert.js (permutations, gates, sums), groups.js (each weight placed

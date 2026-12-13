@@ -1,18 +1,28 @@
 // The formats of the files that gw.model.import(), Model.importWeights() and gw.data.readTensors()
 // read, told from a file's first bytes: a GradWeaver model file by its magic, a safetensors file by
-// the length of its header and its "{". The `format` option names one instead. A file that is none
-// of them is refused with what its first bytes look like: the containers of the formats still to
-// come (docs/plans/2026-12-12-model-formats.md) by name, anything else by its bytes. Each format
-// that a step of that plan adds gets its test here.
+// the length of its header and its "{", a PyTorch file (torch.save's zip) by the name of its first
+// entry, which ends in "data.pkl" or lies under "data/" (TorchScript's). The `format` option names
+// one instead. A file that is none of them is refused with what its first bytes look like: the
+// containers of the formats still to come (docs/plans/2026-12-12-model-formats.md) by name,
+// anything else by its bytes. Each format that a step of that plan adds gets its test here.
 
 import { MAGIC } from "./file/index.js";
 
-/** How many bytes formatOf() looks at. */
-export const FIRST_BYTES = 16;
+/** How many bytes formatOf() looks at: a zip's first local header, with its name. */
+export const FIRST_BYTES = 1024;
 
-const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file" };
+const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file" };
 
 const startsWith = (bytes, signature) => signature.every((byte, index) => bytes[index] === byte);
+
+// The name of a zip's first entry, from its local header, or null.
+function firstEntryName(bytes) {
+    if (bytes.length < 30 || !startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) {
+        return null;
+    }
+    const length = bytes[26] | (bytes[27] << 8);
+    return bytes.length < 30 + length ? null : new TextDecoder().decode(bytes.subarray(30, 30 + length));
+}
 
 /** The format of a file by its first bytes (FIRST_BYTES of them, or all it has): a name, or null. */
 export function formatOf(bytes) {
@@ -23,6 +33,10 @@ export function formatOf(bytes) {
     if (bytes.length >= 9 && bytes[8] === 0x7b) {
         return "safetensors";
     }
+    const entry = firstEntryName(bytes);
+    if (entry !== null && /(^|\/)(data\.pkl|version|data\/[^/]*|\.format_version)$/.test(entry)) {
+        return "pytorch";
+    }
     return null;
 }
 
@@ -30,7 +44,7 @@ export function formatOf(bytes) {
 function lookOf(bytes) {
     const text = String.fromCharCode(...bytes);
     if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) {
-        return "a zip archive (as PyTorch's .pt files, Keras's .keras files and NumPy's .npz files are)";
+        return "a zip archive (as Keras's .keras files and NumPy's .npz files are)";
     }
     if (startsWith(bytes, [0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a])) {
         return "an HDF5 file (as Keras's .h5 files are)";
@@ -48,6 +62,9 @@ function lookOf(bytes) {
     return `none of them: its first bytes are ${hex}`;
 }
 
+// A list in words: "a, b or c".
+const inWords = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`);
+
 /**
  * The format a file is read as: `format` where given (one of `reads`), else the one its first bytes
  * tell (`bytes`), which must be one of `reads`. `caller` names the function for the messages,
@@ -56,7 +73,7 @@ function lookOf(bytes) {
 export function chooseFormat(bytes, format, { caller, reads, others = {} }) {
     if (format !== undefined) {
         if (!reads.includes(format)) {
-            throw new TypeError(`${caller}: "format" must be ${reads.map((name) => `"${name}"`).join(" or ")}.`);
+            throw new TypeError(`${caller}: "format" must be ${inWords(reads.map((name) => `"${name}"`))}.`);
         }
         return format;
     }
@@ -65,7 +82,7 @@ export function chooseFormat(bytes, format, { caller, reads, others = {} }) {
         return found;
     }
     if (found !== null && others[found] !== undefined) {
-        throw new TypeError(`${caller} reads ${reads.map((name) => NAMES[name]).join(" or ")}, and this is ${NAMES[found]}: ${others[found]}`);
+        throw new TypeError(`${caller} reads ${inWords(reads.map((name) => NAMES[name]))}, and this is ${NAMES[found]}: ${others[found]}`);
     }
-    throw new TypeError(`${caller} reads ${reads.map((name) => NAMES[name]).join(" or ")}, and this is ${lookOf(bytes)}.`);
+    throw new TypeError(`${caller} reads ${inWords(reads.map((name) => NAMES[name]))}, and this is ${lookOf(bytes)}.`);
 }

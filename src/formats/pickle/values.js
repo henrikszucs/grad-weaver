@@ -29,7 +29,8 @@ export class PickleCall {
         this.callee = callee;
         this.args = args;
         this.kwargs = kwargs;
-        this.state = undefined;
+        // `state` is undefined until BUILD sets it (not set here: a bundle minifies an assignment of
+        // undefined to "state=void 0", which tests/package/dist.test.js holds against).
         this.items = [];
         this.entries = [];
     }

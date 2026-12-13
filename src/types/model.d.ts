@@ -234,7 +234,8 @@ export namespace model {
          */
         strict?: boolean;
         /**
-         * Of a safetensors file, how its tensors are laid out. "gradweaver" (the default): as
+         * Of a safetensors file or a PyTorch file (`torch.save`'s, `.pt`), how its tensors are
+         * laid out. "gradweaver" (the default): as
          * this library and Keras shape weights, which is also how the PyTorch export writes
          * them, at keys "<layer name>.<variable name>" ("." for each "/"; or as Python
          * identifiers, as the export writes names that are not). "pytorch": as the `torch.nn`
@@ -251,13 +252,15 @@ export namespace model {
          */
         layout?: "gradweaver" | "pytorch";
         /**
-         * Of a safetensors file, layer name -> the prefix of the keys of its weights, such as
+         * Of a safetensors or PyTorch file, layer name -> the prefix of the keys of its weights, such as
          * `{ conv_1: "features.0" }`; "" for a module saved on its own, whose keys have none.
          * Default: each layer's own name.
          */
         names?: Record<string, string>;
         /** The file's format. Default: told from its first bytes. */
-        format?: "gradweaver" | "safetensors";
+        format?: "gradweaver" | "safetensors" | "pytorch";
+        /** Of a PyTorch checkpoint, where its state dict is; see `data.ReadTensorsOptions.key`. */
+        key?: string;
     }
 
     export interface GetWeightsOptions extends WeightsOptions {
@@ -550,9 +553,11 @@ export namespace model {
          */
         export(callback: ChunkCallback, options?: ExportOptions): Promise<void>;
         /**
-         * Copies weights from a saved model or a safetensors file into this one, matched by
-         * variable name ("<layer name>/<variable name>"; in a safetensors file see
-         * `ImportWeightsOptions`), to reuse trained layers. The format is told by the file's first
+         * Copies weights from a saved model, a safetensors file or a PyTorch file (`torch.save`'s,
+         * read with no Python) into this one, matched by variable name ("<layer name>/<variable
+         * name>"; in a safetensors or PyTorch file see `ImportWeightsOptions`), to reuse trained
+         * layers. A PyTorch file that does not fit GradWeaver's layout but fits PyTorch's is
+         * refused with a message that says so. The format is told by the file's first
          * bytes. Shapes must be equal; dtypes are converted. A weight that the file holds as int8
          * or int4 codes with scales (a quantized export, or a weight a precision plan made "int8"
          * or "int4") gets the values they stand for. Everything the file says of its weights is
