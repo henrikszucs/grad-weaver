@@ -113,7 +113,7 @@ test("export to PyTorch: model.py and model.safetensors, with one submodule per 
     assert.deepEqual(Object.keys(tensors).sort(), ["eval_.bias", "eval_.kernel", "hidden.bias", "hidden.kernel", "normal.beta", "normal.gamma", "normal.movingMean", "normal.movingVariance"]);
     assert.equal(metadata.format, "pt");
     await assert.rejects(model.export(() => {}, { "format": "pytorch", "optimizer": true }), /a checkpoint \(optimizer: true\) is a GradWeaver file/);
-    await assert.rejects(model.export(() => {}, { "format": "tfjs" }), /"format" must be "gradweaver", "pytorch" or "onnx"/);
+    await assert.rejects(model.export(() => {}, { "format": "tfjs" }), /"format" must be "gradweaver", "pytorch", "onnx" or "keras"/);
     await model.dispose();
 });
 
