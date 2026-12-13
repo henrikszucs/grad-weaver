@@ -12,7 +12,7 @@ import { byLevel, summarize } from "../core/compiler/diagnostics.js";
  */
 export function diagnosticsOf(built, runner, resource) {
     const steps = summarize(runner.notesOf(resource), resource, built.masterVariables, built.manyOps);
-    const kept = (built.notes ?? []).map((note) => ({ ...note, "ops": [...note.ops], "layers": [...note.layers] }));
+    const kept = [...built.notes ?? [], ...built.exportNotes ?? []].map((note) => ({ ...note, "ops": [...note.ops ?? []], "layers": [...note.layers ?? []] }));
     return [...steps, ...kept].sort(byLevel);
 }
 
@@ -30,4 +30,12 @@ export function keepNote(built, { level, code, message, ops = [], layers = [], .
         throw new TypeError("A model's note is about the model, and has no resource.");
     }
     built.notes = [...(built.notes ?? []), { level, code, message, ...details, "ops": [...ops], "layers": [...layers] }];
+}
+
+/**
+ * Keeps what an export had to tell (`notes`, as keepNote() takes them) with a model, in place of
+ * what the export before it told: diagnostics() lists them as the model's own notes.
+ */
+export function setExportNotes(built, notes) {
+    built.exportNotes = notes.map(({ level, code, message, ops = [], layers = [], ...details }) => ({ level, code, message, ...details, "ops": [...ops], "layers": [...layers] }));
 }

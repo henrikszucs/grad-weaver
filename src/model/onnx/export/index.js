@@ -5,6 +5,7 @@
 // predict() takes them; the batch is the symbolic dimension "batch". Opset 18 by default.
 
 import { formats } from "../../../formats/load.js";
+import { castValues } from "../../../core/dtype/index.js";
 import { deserializeGraph } from "../../../core/graph/serialize.js";
 import { isBatch, batchFactor } from "../../../core/graph/batch.js";
 import { neededNodes } from "../../../core/runtime/step.js";
@@ -12,7 +13,7 @@ import { VERSION } from "../../../version.js";
 import { predictedOf } from "../../build/description.js";
 import { DIMENSION, ENTRY, GRAPH, irVersionOf, MODEL, OPSET, SHAPE, TENSOR_TYPE, TYPE, VALUE_INFO } from "../schema.js";
 import { cannotExport, emitNodes } from "./emit.js";
-import { OnnxGraph, onnxDType } from "./graph.js";
+import { EXTERNAL_FILE, OnnxGraph, onnxDType } from "./graph.js";
 
 /** The opsets an export may be written in: from 17 (LayerNormalization's) to 23. */
 export const OPSETS = { "least": 17, "most": 23, "default": 18 };
@@ -28,12 +29,25 @@ function valueInfo(codec, field, name, tensor) {
 }
 
 /**
- * The files of a model exported to ONNX, an async generator of { file, chunk }: model.onnx.
- * `saved` is what a saved model holds: { graph, model, entries }.
+ * The files of a model exported to ONNX, an async generator of { file, chunk }: model.onnx, and
+ * past protobuf's 2 GB model.onnx.data, the tensors' data. `saved` is what a saved model holds:
+ * { graph, model, entries }. `given`: whether the opset was the caller's (int4 codes then widen
+ * rather than raise it); `notes` receives what the export has to tell (notes.js); `limit` the
+ * bytes of tensors past which they go to the external file (protobuf's room by default).
  */
-export async function* writeOnnx({ graph: data, model, entries }, { opset = OPSETS.default } = {}) {
+export async function* writeOnnx({ graph: data, model, entries }, { opset = OPSETS.default, given = false, notes = [], limit = undefined } = {}) {
     const { protobuf: codec } = await formats();
     const graph = deserializeGraph(data);
+    // int4 codes need opset 21: without an opset given, it is raised to 21; with one below given,
+    // the codes are written as int8 (the same values). Either way the model keeps a note.
+    const int4 = [...graph.variables.values()].some((variable) => variable.dtype === "int4");
+    const widen = int4 && opset < 21 && given;
+    if (int4 && opset < 21 && !given) {
+        opset = 21;
+        notes.push({ "level": "info", "code": "export-opset-raised", "message": "The ONNX file is of opset 21, not 18: its int4 weights need it. Give { opset } below 21 to write their codes as int8 instead." });
+    } else if (widen) {
+        notes.push({ "level": "info", "code": "export-codes-widened", "message": `The ONNX file's int4 codes are written as int8, which opset ${opset} has (int4 needs 21): the values are the same, the file larger.` });
+    }
     const outputs = predictedOf(model, "inference").map(([node, index]) => graph.nodes[node].outputs[index]);
     const onnx = new OnnxGraph();
     const values = new Map();
@@ -56,7 +70,8 @@ export async function* writeOnnx({ graph: data, model, entries }, { opset = OPSE
         }
         if (!initializers.has(variable.name)) {
             const entry = byName.get(variable.name);
-            initializers.set(variable.name, onnx.variable(variable.name, [...variable.shape], variable.dtype, () => entry.values()));
+            const kept = widen && variable.dtype === "int4" ? "int8" : variable.dtype;
+            initializers.set(variable.name, onnx.variable(variable.name, [...variable.shape], kept, kept === variable.dtype ? () => entry.values() : async () => castValues(await entry.values(), kept)));
         }
         const name = initializers.get(variable.name);
         return variable.masterDType === variable.dtype || onnxDType(variable.masterDType) === undefined
@@ -81,11 +96,11 @@ export async function* writeOnnx({ graph: data, model, entries }, { opset = OPSE
         return { name, tensor };
     });
     const { message, string, varint, bytesField } = codec;
-    const graphMessage = await onnx.fields(codec, [
+    const { "graph": graphMessage, external } = await onnx.fields(codec, [
         string(GRAPH.name, "GradWeaver"),
         ...inputs.map(({ name, tensor }) => valueInfo(codec, GRAPH.input, name, tensor)),
         ...named.map(({ name, tensor }) => valueInfo(codec, GRAPH.output, name, tensor))
-    ]);
+    ], limit);
     const entry = (key, value) => bytesField(MODEL.metadataProps, message(string(ENTRY.key, key), string(ENTRY.value, value)));
     const modelMessage = message(
         varint(MODEL.irVersion, irVersionOf(opset)),
@@ -97,5 +112,11 @@ export async function* writeOnnx({ graph: data, model, entries }, { opset = OPSE
     );
     for (const chunk of codec.partsOf(modelMessage)) {
         yield { "file": "model.onnx", chunk };
+    }
+    // Past protobuf's 2 GB, the tensors' data: ONNX's external data, beside model.onnx.
+    if (external !== null) {
+        for await (const chunk of external) {
+            yield { "file": EXTERNAL_FILE, chunk };
+        }
     }
 }

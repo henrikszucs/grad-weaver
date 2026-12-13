@@ -403,7 +403,9 @@ export namespace model {
          * of training steps only, is refused. Takes `quantize`, not `optimizer`. "onnx": one
          * file, "model.onnx", of what `predict()` computes, which ONNX Runtime runs: its inputs
          * channels last, as `predict()` takes them, the batch the symbolic dimension "batch". A
-         * weight or value of a dtype ONNX lacks is refused by name. Takes `opset`.
+         * weight or value of a dtype ONNX lacks is refused by name. Past protobuf's 2 GB, the
+         * tensors' data goes to a second file, "model.onnx.data" (ONNX's external data), which
+         * the callback gets after "model.onnx". Takes `opset` and `quantize`.
          */
         format?: "gradweaver" | "pytorch" | "onnx";
         /**
@@ -419,8 +421,13 @@ export namespace model {
          * (symmetric, see `ops.quantize`): a file about 4 ("int8") or 8 ("int4") times
          * smaller, whose model calculates with the values the codes stand for, and trains only
          * its other weights. Biases, normalization parameters and narrow weights are saved as
-         * they are, and scaled weights keep their own codes. Not with `optimizer: true`.
-         * Default: none.
+         * they are, and scaled weights keep their own codes. Not with `optimizer: true`. In an
+         * ONNX file, codes and scales with `DequantizeLinear`; int4 needs opset 21, to which an
+         * export without `opset` is raised, while one with an `opset` below 21 writes the codes
+         * as int8 (the same values): either is noted in `diagnostics()` (a note of the model,
+         * which the next export replaces). ONNX Runtime computes the file exactly at its basic
+         * optimizations; at its highest, the default, it runs a `DequantizeLinear` and a `MatMul`
+         * as integer kernels of its own, which approximate. Default: none.
          */
         quantize?: "int8" | "int4";
         /**
@@ -481,6 +488,7 @@ export namespace model {
     export type DiagnosticCode =
         | "dtype-widened" | "dtype-on-host" | "op-on-host" | "op-on-fallback" | "master-weights" | "many-ops"
         | "kernel-missing" | "kernel-not-found" | "kernel-not-usable" | "kernel-not-applicable"
+        | "export-opset-raised" | "export-codes-widened"
         | (string & {});
 
     /**

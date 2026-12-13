@@ -13,6 +13,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import gw from "../../src/index.js";
+import { saveParts } from "../../src/model/build/index.js";
+import { INTERNALS } from "../../src/model/model.js";
+import { writeOnnx } from "../../src/model/onnx/export/index.js";
 import { findPython } from "../helpers/python.js";
 
 const { "python": PYTHON, problem } = findPython(["onnx", "onnxruntime", "numpy"], "pytorch");
@@ -97,6 +100,78 @@ test("exported models pass onnx.checker, and ONNX Runtime computes what predict(
                 assert.ok(Math.abs(got - value) <= 1e-5 + 1e-4 * Math.abs(value), `${name}[${index}]: ONNX Runtime gives ${got}, predict() ${value}`);
             });
         }
+    } finally {
+        rmSync(folder, { "recursive": true, "force": true });
+    }
+});
+
+const QUANTIZED = `import json, sys
+import numpy as np, onnx, onnxruntime
+folder = sys.argv[1]
+x = np.fromfile(folder + "/x.bin", dtype=np.float32).reshape(2, 8)
+results = {}
+for name in json.load(open(folder + "/names.json")):
+    path = f"{folder}/{name}/model.onnx"
+    onnx.checker.check_model(path, full_check=True)
+    for level in ["basic", "all"]:
+        options = onnxruntime.SessionOptions()
+        options.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_BASIC if level == "basic" else onnxruntime.GraphOptimizationLevel.ORT_ENABLE_ALL
+        session = onnxruntime.InferenceSession(path, options, providers=["CPUExecutionProvider"])
+        results[f"{name}:{level}"] = session.run(None, {session.get_inputs()[0].name: x})[0].ravel().tolist()
+print(json.dumps(results))
+`;
+
+test("quantized weights, int8 and int4, and external data run in ONNX Runtime as the model does", { skip }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), "gradweaver-onnx-"));
+    try {
+        const input = new L.Input({ "shape": [8] });
+        const output = new L.Dense({ "units": 3 }).connect(new L.Dense({ "units": 16, "activation": "relu" }).connect(input));
+        const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD() });
+        const values = Float32Array.from({ "length": 16 }, (_, index) => Math.cos(index));
+        writeFileSync(join(folder, "x.bin"), new Uint8Array(values.buffer));
+        const predicted = async (each) => {
+            const x = new gw.data.Tensor(values, [2, 8]);
+            const y = await each.predict(x);
+            const result = Array.from(await y.data());
+            [x, y].forEach((tensor) => tensor.dispose());
+            return result;
+        };
+        const expected = {};
+        for (const [name, options] of [["int8", { "quantize": "int8" }], ["int4", { "quantize": "int4" }], ["int4-widened", { "quantize": "int4", "opset": 18 }]]) {
+            mkdirSync(join(folder, name));
+            const chunks = [];
+            await model.export((chunk) => chunks.push(chunk), { "format": "onnx", ...options });
+            writeFileSync(join(folder, name, "model.onnx"), new Uint8Array(chunks.flatMap((chunk) => [...chunk])));
+            // What the same quantized model computes here: its own file, quantized, imported.
+            const own = [];
+            await model.export((chunk) => own.push(chunk), { "quantize": options.quantize });
+            const quantized = await gw.model.import(new Uint8Array(own.flatMap((chunk) => [...chunk])));
+            expected[name] = await predicted(quantized);
+            await quantized.dispose();
+        }
+        // External data, as a model past 2 GB has it: here with a limit of 16 bytes.
+        mkdirSync(join(folder, "external"));
+        const { built, runner } = model[INTERNALS]();
+        const saved = saveParts(built);
+        const entries = saved.graph.variables.map(({ name }) => ({ name, "values": () => runner.variables.hostData(name) }));
+        for await (const { file, chunk } of writeOnnx({ ...saved, entries }, { "limit": 16 })) {
+            writeFileSync(join(folder, "external", file), chunk, { "flag": "a" });
+        }
+        expected.external = await predicted(model);
+        writeFileSync(join(folder, "names.json"), JSON.stringify(Object.keys(expected)));
+        writeFileSync(join(folder, "run.py"), QUANTIZED);
+        const run = spawnSync(PYTHON, [join(folder, "run.py"), folder], { "encoding": "utf8", "timeout": 300000 });
+        assert.equal(run.status, 0, run.stderr);
+        const results = JSON.parse(run.stdout);
+        for (const [name, y] of Object.entries(expected)) {
+            // ONNX Runtime's basic optimizations compute the file exactly; its default (all) runs a
+            // DequantizeLinear and MatMul as integer kernels of its own, which approximate.
+            y.forEach((value, index) => {
+                assert.ok(Math.abs(results[`${name}:basic`][index] - value) <= 1e-5 + 1e-4 * Math.abs(value), `${name}[${index}] at the basic level`);
+                assert.ok(Math.abs(results[`${name}:all`][index] - value) <= 1e-2 + 1e-2 * Math.abs(value), `${name}[${index}] at every level`);
+            });
+        }
+        await model.dispose();
     } finally {
         rmSync(folder, { "recursive": true, "force": true });
     }

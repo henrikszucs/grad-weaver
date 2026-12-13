@@ -39,5 +39,21 @@ table of weights GradWeaver uses), padding and cropping, embeddings, attention a
 recurrent layers, each written as ONNX's own op or as its parts. Where ONNX means something
 else than GradWeaver, the file says what GradWeaver means: the remainder has the divisor's sign,
 an index that names no row picks zeros. A model that keeps a weight in a dtype ONNX lacks is
-refused, saying which. Quantized weights and files over 2 GB come with the rest of the export.
+refused, saying which.
+</p>
+<h2 class="h6" id="quantized">Quantized weights and large models</h2>
+<p>
+With <code>"quantize": "int8"</code> or <code>"int4"</code>, matrices and kernels are written as
+integer codes and scales, which <code>DequantizeLinear</code> turns into values: a file 4 or 8
+times smaller. int4 needs opset 21, to which the file is raised unless you give an
+<code>"opset"</code> below it, which writes the codes as int8; <code>model.diagnostics()</code>
+says which happened. ONNX Runtime computes such a file exactly with its basic optimizations
+(<code>GraphOptimizationLevel.ORT_ENABLE_BASIC</code>); at its highest, the default, it runs
+the codes through integer kernels of its own, which differ by about one part in a thousand.
+</p>
+<p>
+A model whose weights take more than 2 GB (protobuf's limit on a file) gets its weights in a
+second file, <code>model.onnx.data</code>, beside <code>model.onnx</code>, as ONNX's external
+data: your callback gets it after <code>model.onnx</code>, by its name. Keep the two side by
+side.
 </p>

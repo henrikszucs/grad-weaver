@@ -23,6 +23,9 @@
 //                     of kernel selection and of the compile option `kernels`
 // - "many-ops":       a layer of more than MANY_OPS ops in a pass (a recurrent layer unrolled
 //                     over long sequences), which is slow to compile and to run (a warning)
+// - "export-opset-raised", "export-codes-widened": what an ONNX export of int4 weights did, the
+//                     opset raised to 21 or the codes written as int8 (infos of the model itself,
+//                     model/notes.js)
 //
 // An executable records raw notes ({ code, dtype, computeDType, storageDType, onHost, op,
 // scope }, one per instruction); summarize() merges those of all steps of a model. A model's own

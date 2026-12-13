@@ -3,9 +3,18 @@
 // are asked for only when the file is written); unique value names; and the GraphProto they make,
 // through the protobuf writer of src/formats/ and the field numbers of ../schema.js.
 
-import { sameDType } from "../../../core/dtype/index.js";
+import { getDType, sameDType } from "../../../core/dtype/index.js";
 import { bytesOf as tensorBytes } from "../../safetensors/dtypes.js";
-import { ATTRIBUTE, ATTRIBUTE_TYPE, DATA_TYPES, GRAPH, INT64, NODE, TENSOR } from "../schema.js";
+import { ATTRIBUTE, ATTRIBUTE_TYPE, DATA_TYPES, ENTRY, GRAPH, INT64, NODE, TENSOR } from "../schema.js";
+
+/** The file the tensors of a model past protobuf's 2 GB go to, as ONNX's external data. */
+export const EXTERNAL_FILE = "model.onnx.data";
+
+// Where a model's tensors would take more than this, they go to EXTERNAL_FILE: protobuf's limit on
+// a message is 2 GB, and the rest of the model needs some of it.
+const PROTOBUF_ROOM = 2 ** 31 - 2 ** 26;
+// Each tensor's data starts at a multiple of this in the external file, as ONNX's tools align it.
+const ALIGN = 64;
 
 /** Attribute values, by type: { name: attribute.ints([...]) }. */
 export const attribute = {
@@ -71,8 +80,13 @@ export class OnnxGraph {
         return new Set(this.#initializers.map(({ dtype }) => dtype));
     }
 
-    /** The fields of a GraphProto of the nodes and initializers, beside `extra` (its inputs, outputs, name). */
-    async fields(codec, extra) {
+    /**
+     * The fields of a GraphProto of the nodes and initializers, beside `extra` (its inputs, outputs,
+     * name): { graph, external }. Where the tensors would pass `limit` bytes (protobuf's room by
+     * default), every tensor's data goes to EXTERNAL_FILE, and `external` is an async generator of
+     * that file's chunks (each tensor's values asked for as it is written); else it is null.
+     */
+    async fields(codec, extra, limit = PROTOBUF_ROOM) {
         const { message, varint, float32, string, bytesField } = codec;
         const attributeOf = (name, { type, value }) => bytesField(NODE.attribute, message(
             string(ATTRIBUTE.name, name),
@@ -89,17 +103,52 @@ export class OnnxGraph {
             string(NODE.opType, op),
             ...Object.entries(attributes).map(([key, value]) => attributeOf(key, value))
         )));
-        const initializers = [];
-        for (const { name, shape, dtype, values } of this.#initializers) {
+        const lengthOf = ({ shape, dtype }) => Math.ceil(shape.reduce((a, b) => a * b, 1) * (dtype === "int64" ? 64 : getDType(dtype).bits) / 8);
+        const bytesOfValues = async ({ dtype, values }) => {
             const data = await values();
-            const raw = dtype === "int64" ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : tensorBytes(data, dtype);
-            initializers.push(bytesField(GRAPH.initializer, message(
-                ...shape.map((size) => varint(TENSOR.dims, size)),
-                varint(TENSOR.dataType, dtype === "int64" ? INT64 : onnxDType(dtype)),
-                string(TENSOR.name, name),
-                bytesField(TENSOR.rawData, raw.slice())
-            )));
+            return dtype === "int64" ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : tensorBytes(data, dtype);
+        };
+        const external = this.#initializers.reduce((sum, each) => sum + lengthOf(each), 0) > limit;
+        const header = ({ name, shape, dtype }) => [
+            ...shape.map((size) => varint(TENSOR.dims, size)),
+            varint(TENSOR.dataType, dtype === "int64" ? INT64 : onnxDType(dtype)),
+            string(TENSOR.name, name)
+        ];
+        const initializers = [];
+        const places = [];
+        let offset = 0;
+        for (const initializer of this.#initializers) {
+            if (!external) {
+                initializers.push(bytesField(GRAPH.initializer, message(...header(initializer), bytesField(TENSOR.rawData, (await bytesOfValues(initializer)).slice()))));
+                continue;
+            }
+            offset = Math.ceil(offset / ALIGN) * ALIGN;
+            const length = lengthOf(initializer);
+            const entry = (key, value) => bytesField(TENSOR.externalData, message(string(ENTRY.key, key), string(ENTRY.value, String(value))));
+            initializers.push(bytesField(GRAPH.initializer, message(...header(initializer), entry("location", EXTERNAL_FILE), entry("offset", offset), entry("length", length), varint(TENSOR.dataLocation, 1))));
+            places.push({ initializer, offset, length });
+            offset += length;
         }
-        return message(...nodes, ...extra, ...initializers);
+        const graph = message(...nodes, ...extra, ...initializers);
+        if (!external) {
+            return { graph, "external": null };
+        }
+        return {
+            graph,
+            "external": (async function* data() {
+                let at = 0;
+                for (const { initializer, "offset": start, length } of places) {
+                    if (start > at) {
+                        yield new Uint8Array(start - at);
+                    }
+                    const bytes = await bytesOfValues(initializer);
+                    if (bytes.length !== length) {
+                        throw new Error(`Tensor "${initializer.name}" came to ${bytes.length} bytes instead of ${length}.`);
+                    }
+                    yield bytes.slice();
+                    at = start + length;
+                }
+            })()
+        };
     }
 }

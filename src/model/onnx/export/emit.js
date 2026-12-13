@@ -40,8 +40,10 @@ export function emitNodes(nodes, values, onnx, { variables, opset, batch }) {
             continue;
         }
         const ctx = contextOf(node, values, onnx, opset, batch);
-        if (OPS[node.op]) {
-            values.set(output, OPS[node.op](node, ctx));
+        // An entry may give null where its op is better written as its decomposition.
+        const written = OPS[node.op]?.(node, ctx) ?? null;
+        if (written !== null) {
+            values.set(output, written);
         } else if (NOT_EXPORTED.has(node.op)) {
             throw cannotExport(`op "${node.op}" belongs to training, not to the inference pass that is exported`, node);
         } else if (getOp(node.op, node.version).decompose) {
@@ -72,6 +74,8 @@ function contextOf(node, values, onnx, opset, batch) {
         "int64": (list, scalar = false) => onnx.int64(list, scalar),
         "dtypeOf": (tensor) => (typeof values.get(tensor) === "string" ? tensor.dtype : values.get(tensor).dtype),
         "ref": (tensor) => ctx.as(tensor, tensor.dtype),
+        // A value's name as it was written, uncast (the codes of a variable kept wider: int4 as int8).
+        "raw": (tensor) => (typeof values.get(tensor) === "string" ? values.get(tensor) : ctx.ref(tensor)),
         "scalar": (number, dtype) => onnx.constant(castValues(new Float64Array([number]), dtype), [], dtype, "scalar"),
         "constant": (list, shape, dtype) => onnx.constant(castValues(list, dtype), shape, dtype),
         // An int64 value of ONNX's (ArgMax's, Shape's) cast to our dtype.

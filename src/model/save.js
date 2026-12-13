@@ -12,6 +12,7 @@ import { optimizerSettings } from "../optimizers/index.js";
 import { VERSION } from "../version.js";
 import { saveParts } from "./build/index.js";
 import { MODEL_FILE, writeModelFile } from "./file/index.js";
+import { setExportNotes } from "./notes.js";
 import { OPSETS, writeOnnx } from "./onnx/export/index.js";
 import { writePyTorch } from "./pytorch/index.js";
 import { QUANTIZED_DTYPES, quantizedNames, quantizedWeights, quantizeGraph, quantizeValues } from "./quantize.js";
@@ -21,7 +22,7 @@ import { QUANTIZED_DTYPES, quantizedNames, quantizedWeights, quantizeGraph, quan
 const FORMAT_OPTIONS = {
     "gradweaver": ["optimizer", "quantize"],
     "pytorch": ["quantize", "weights"],
-    "onnx": ["opset"]
+    "onnx": ["opset", "quantize"]
 };
 
 // The options of export(), checked: { format, optimizer, quantize, weights }.
@@ -152,7 +153,10 @@ export async function* exportFiles(built, store, counters, options) {
         return;
     }
     if (format === "onnx") {
-        yield* writeOnnx(savedModel(built, store, false, null), { opset });
+        const notes = [];
+        yield* writeOnnx(savedModel(built, store, false, quantize), { opset, "given": options.opset !== undefined, notes });
+        // What the export has to tell, in diagnostics(), in place of the last export's.
+        setExportNotes(built, notes);
         return;
     }
     for await (const chunk of writeModel(built, store, counters, optimizer, quantize)) {

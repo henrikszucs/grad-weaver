@@ -96,7 +96,22 @@ function quantize(node, ctx) {
     return ctx.as64(clipped, codes);
 }
 
+// Codes times their scale as ONNX's DequantizeLinear, along the codes' last axis (a scale per
+// channel) or for the whole tensor (one scale): (codes - 0) * scale, in the scale's float dtype, as
+// ours computes it. A scale of another shape, or of a dtype the opset's DequantizeLinear does not
+// give (float16 and bfloat16 from opset 19), is the decomposition's.
+function dequantize(node, ctx) {
+    const [codes, scale] = node.inputs;
+    const dtype = node.outputs[0].dtype;
+    const perChannel = scale.shape.length === 1 && scale.shape[0] === codes.shape.at(-1);
+    if (!(scale.shape.length === 0 || perChannel) || !["int8", "int4", "uint8"].includes(codes.dtype) || (dtype !== "float32" && ctx.opset < 19) || scale.dtype !== dtype) {
+        return null;
+    }
+    return ctx.node("DequantizeLinear", [ctx.raw(codes), ctx.ref(scale)], perChannel ? { "axis": attribute.int(codes.shape.length - 1) } : {});
+}
+
 export const OPS = {
+    dequantize,
     "expm1": expm1,
     "log1p": log1p,
     mod,
