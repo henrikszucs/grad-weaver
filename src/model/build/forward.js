@@ -120,7 +120,7 @@ function regularizerTerm(ops, { variable, regularizer }) {
  * With `prefill` (the inference pass of a model that generates), each layer's context.prefill(name,
  * value) calls prefill(layer, name, value).
  */
-export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, streamNames, taken }, training, prefill = null) {
+export function emitPass(graph, ops, { order, placeholders, outputs, predictions = null, seedNames, streamNames, taken }, training, prefill = null) {
     const extraLosses = [];
     const addLoss = (value) => {
         if (!(value instanceof SymbolicTensor) || value.shape.length !== 0 || getDType(value.dtype).kind !== "float") {
@@ -165,5 +165,7 @@ export function emitPass(graph, ops, { order, placeholders, outputs, seedNames, 
         withScope(graph, layer.name, () => regularized.splice(0).forEach((each) => addLoss(regularizerTerm(ops, each))));
     }
     const values = outputsOf(outputs, results);
-    return { values, extraLosses, "shapes": order.map((layer) => results.get(layer).map((value) => value.shape)) };
+    // Each output's prediction, where it has one (an importer's: see buildModel()).
+    const predicted = predictions?.map((prediction) => (prediction === null ? null : outputsOf([prediction], results)[0])) ?? null;
+    return { values, predicted, extraLosses, "shapes": order.map((layer) => results.get(layer).map((value) => value.shape)) };
 }

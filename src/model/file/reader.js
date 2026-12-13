@@ -6,7 +6,7 @@ import { hasDType } from "../../core/dtype/index.js";
 import { defineGraphDTypes } from "../../core/graph/codebooks.js";
 import { sizeOf, validateShape } from "../../core/graph/shape.js";
 import { byteReader } from "./byte-reader.js";
-import { byteLengthOf, damaged, decodeValues, MAGIC, MODEL_FORMAT, requireLittleEndian, ROLES } from "./format.js";
+import { byteLengthOf, damaged, decodeValues, formatFor, MAGIC, MODEL_FORMAT, requireLittleEndian, ROLES } from "./format.js";
 
 // A header beyond this is not a header: the file is damaged, or not a model file.
 const HEADER_LIMIT = 256 * 1024 * 1024;
@@ -16,8 +16,11 @@ function checkHeader(header) {
     if (header === null || typeof header !== "object" || Array.isArray(header)) {
         throw new TypeError("The header of the model file is not an object; the file is damaged.");
     }
-    if (header.format !== MODEL_FORMAT) {
-        throw new Error(`This model file has format ${String(header.format)}; this version of GradWeaver reads format ${MODEL_FORMAT}.`);
+    if (!Number.isInteger(header.format) || header.format < 1 || header.format > MODEL_FORMAT) {
+        throw new Error(`This model file has format ${String(header.format)}; this version of GradWeaver reads formats 1 to ${MODEL_FORMAT}.`);
+    }
+    if (header.format !== formatFor(header)) {
+        throw damaged(`it is of format ${header.format}, ${header.format === 1 ? "which holds no predictions, but has some" : "but has no predictions, which only it holds"}`);
     }
     defineGraphDTypes(header.graph);
     if (header.training !== undefined) {

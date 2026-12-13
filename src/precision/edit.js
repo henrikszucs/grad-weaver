@@ -41,6 +41,7 @@ function withMasterPass({ graph: data, model }) {
         "model": {
             ...model,
             "outputs": { ...model.outputs, "master": model.outputs.inference.map(value) },
+            ...(model.predictions === undefined ? {} : { "predictions": { ...model.predictions, "master": model.predictions.inference.map((ref) => (ref === null ? null : value(ref))) } }),
             "losses": model.losses.map((loss) => ({ ...loss, "master": value(loss.inference) })),
             "metrics": { ...model.metrics, "updates": { ...model.metrics.updates, "master": model.metrics.updates.inference.map((node) => copies.get(node)) } }
         }

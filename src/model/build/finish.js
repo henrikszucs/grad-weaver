@@ -8,6 +8,7 @@ import { gradients } from "../../core/compiler/autodiff.js";
 import { layersOfManyOps } from "../../core/compiler/diagnostics.js";
 import { getDType } from "../../core/dtype/index.js";
 import { accumulate, applyAccumulated, batchWeight } from "./accumulate.js";
+import { predictedOf } from "./description.js";
 import { optimizerUpdate, withScope } from "./scope.js";
 import { replicatedVariables, splitTraining } from "./split.js";
 
@@ -114,7 +115,7 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     const evaluate = { "fetches": sumsOf("inference"), "assigns": metrics.updates.inference };
     const master = outputs.master === null ? null : {
         "evaluate": { "fetches": sumsOf("master"), "assigns": metrics.updates.master },
-        "predict": { "fetches": outputs.master }
+        "predict": { "fetches": predictedOf(parts, "master") }
     };
     // On several resources, what every one but the primary reads: in its gradient step (where
     // the model trains) and in its evaluations.
@@ -139,14 +140,15 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         accumulation,
         replicated,
         evaluate,
-        "predict": { "fetches": outputs.inference },
+        // An output's prediction where it has one; generation (prefill, decode) reads the outputs.
+        "predict": { "fetches": predictedOf(parts, "inference") },
         master,
         decoding,
         decode,
         prefill,
         masterVariables,
         // Layers of many ops, for a "many-ops" warning in model.diagnostics().
-        "manyOps": layersOfManyOps(outputs.inference),
+        "manyOps": layersOfManyOps(predictedOf(parts, "inference")),
         "metricResults": metrics.results,
         "metricVariables": metrics.variables
     };

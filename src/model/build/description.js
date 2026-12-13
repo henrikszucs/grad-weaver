@@ -1,7 +1,8 @@
 // A saved model's description (what saveParts() of saved.js makes as `model`, beside its graph):
 // the passes it is given for, its losses' values, the description after its graph's nodes moved
-// (moveDescription(), for upgrades, quantizing and precision plans), and the checks of one read
-// from a file (checkDescription()).
+// (moveDescription(), for upgrades, quantizing and precision plans), the checks of one read from a
+// file (checkDescription()), and what predict() fetches of a pass (predictedOf()): an output's
+// prediction where a model has one (decision 12 of the model formats plan), else the output.
 
 import { damaged } from "../file/format.js";
 import { checkDecoding, mapDecoding } from "./decoding.js";
@@ -16,6 +17,21 @@ export const mapLoss = ({ name, weight, ...values }, map) => ({
     ...Object.fromEntries(PASSES.map((pass) => [pass, values[pass] ? map(values[pass]) : null])),
     ...(weight ? { "weight": map(weight) } : {})
 });
+
+/**
+ * What predict() fetches of a pass ("inference" or "master") of a model's parts or saved
+ * description: each output's prediction where it has one, else the output. Null where the model
+ * has no such pass.
+ */
+export function predictedOf(described, pass) {
+    const outputs = described.outputs[pass];
+    return outputs ? outputs.map((output, index) => described.predictions?.[pass]?.[index] ?? output) : null;
+}
+
+// The predictions of a model's parts or description with each value mapped, nulls kept: the
+// inference pass's and the master pass's.
+export const mapPredictions = (predictions, map) => Object.fromEntries(["inference", "master"]
+    .map((pass) => [pass, predictions[pass]?.map((value) => (value === null ? null : map(value))) ?? null]));
 
 // The values of a loss: its passes', and its weight.
 export const valuesOf = (loss) => [...PASSES.map((pass) => loss[pass]), loss.weight].filter(Boolean);
@@ -34,6 +50,7 @@ export function moveDescription(model, { value, position, output = value }) {
         "trainingAssigns": model.trainingAssigns.map(position),
         "losses": model.losses.map((loss) => mapLoss(loss, value)),
         "metrics": { ...model.metrics, "updates": perPass(model.metrics.updates, position), "results": model.metrics.results.map(value) },
+        ...(model.predictions === undefined ? {} : { "predictions": mapPredictions(model.predictions, output) }),
         ...(model.decoding === undefined ? {} : { "decoding": mapDecoding(model.decoding, { value, output }) })
     };
 }
@@ -77,6 +94,15 @@ export function checkDescription(data, model) {
     PASSES.forEach((pass) => list(savedMetrics.updates?.[pass], isIndex, "the metric updates"));
     if (!checkDecoding(model.decoding, outputCount, isRef)) {
         throw damaged("the decoding pass");
+    }
+    // A prediction per output of each pass that predicts, or null where it predicts the output.
+    const { predictions } = model;
+    if (predictions !== undefined) {
+        const fits = (pass) => (outputs[pass] === null && pass === "master" ? predictions?.[pass] === null : Array.isArray(predictions?.[pass])
+            && predictions[pass].length === outputCount && predictions[pass].every((item) => item === null || isRef(item)));
+        if (!fits("inference") || !fits("master")) {
+            throw damaged("its predictions");
+        }
     }
     if (targetNames.length !== outputCount || savedLosses.length !== outputCount || model.lossWeights.length !== outputCount
         || savedMetrics.results.length !== savedMetrics.names.length || savedLosses.some((loss) => (loss.master === null) !== (outputs.master === null))) {

@@ -9,7 +9,7 @@ import { createBuilder } from "../../core/graph/builder.js";
 import { Graph } from "../../core/graph/graph.js";
 import { formatShape } from "../../core/graph/shape.js";
 import { typeNameOf } from "../../core/naming.js";
-import { layerState } from "../../layers/layer.js";
+import { layerState, sourceReference } from "../../layers/layer.js";
 import { finishModel } from "./finish.js";
 import { emitPass } from "./forward.js";
 import { checkLayers, orderLayers, randomStreamNames, requireUnowned } from "./layers.js";
@@ -38,6 +38,10 @@ export { rebuildModel, saveParts } from "./saved.js";
 //     sampleWeight:    the graph input of the samples' weights, or null without `sampleWeights`
 //     outputs:         { training, inference, master }: the model outputs of each pass
 //                      (master: null without master weights)
+//     predictions:     null, or { inference, master }: per output of those passes, what predict()
+//                      gives in its place, or null for the output itself (decision 12 of the
+//                      model formats plan: an import whose losses read scores and predict()
+//                      probabilities; a saved form holds it as `predictions`, MODEL_FORMAT 2)
 //     extraLosses:     what layers added with context.addLoss(), in the training pass
 //     trainingAssigns: the "assign" nodes that layers emitted in the training pass
 //     lossWeights:     one number per loss
@@ -60,8 +64,11 @@ export { rebuildModel, saveParts } from "./saved.js";
  * A layer object belongs to one model at a time: its variables live in that model's graph.
  * `release()` gives the layers back, so that they can be used for another model; the model
  * calls it when it is disposed. If building fails, the layers are given back at once.
+ *
+ * `predictions` (not an option of create(), the importers' alone): per output, a layer or
+ * layer.output(index) that predict() gives in its place, or null for the output.
  */
-export function buildModel(options, { parallel = false, accumulate } = {}) {
+export function buildModel(options, { parallel = false, accumulate, predictions = null } = {}) {
     const checked = checkOptions(options);
     // The layers this call has taken.
     const taken = [];
@@ -74,23 +81,46 @@ export function buildModel(options, { parallel = false, accumulate } = {}) {
         taken.length = 0;
     };
     try {
-        return { ...build(checked, taken, parallel, accumulate), release };
+        return { ...build(checked, predictionReferences(predictions, checked.outputs), taken, parallel, accumulate), release };
     } catch (error) {
         release();
         throw error;
     }
 }
 
+// The references of buildModel()'s `predictions` (as model outputs are given), checked: null where
+// none differs from its output.
+function predictionReferences(predictions, outputs) {
+    if (predictions === null) {
+        return null;
+    }
+    if (!Array.isArray(predictions) || predictions.length !== outputs.length) {
+        throw new TypeError("A model's predictions are one per output: a layer, layer.output(index), or null.");
+    }
+    const references = predictions.map((prediction, index) => {
+        if (prediction === null) {
+            return null;
+        }
+        const reference = sourceReference(prediction);
+        if (!reference) {
+            throw new TypeError("A model's prediction is a layer, layer.output(index), or null.");
+        }
+        const output = outputs[index];
+        return reference.layer === output.layer && reference.index === output.index ? null : reference;
+    });
+    return references.some((reference) => reference !== null) ? references : null;
+}
+
 // Makes the parts of a new model (see above) from the checked options of model.create(), and
 // finishes its graph (with its training step split for several resources: `parallel`). The layers
 // it builds are added to `taken`.
-function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, optimizer }, taken, parallel, accumulate) {
+function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, optimizer }, predictions, taken, parallel, accumulate) {
     const graph = new Graph();
     // The compile option `accumulate` (sums.js): every product of the graph sums so.
     graph.accumulate = accumulate === "float32" ? "float32" : null;
     const ops = createBuilder(graph);
 
-    const order = orderLayers(outputs);
+    const order = orderLayers([...outputs, ...(predictions ?? []).filter((prediction) => prediction !== null)]);
     checkLayers(order, inputs);
     const { seedNames, streamNames } = randomStreamNames(order);
 
@@ -103,7 +133,7 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, g
 
     // Emits the ops of every layer, in order. Returns the model outputs and the extra loss
     // terms that layers added.
-    const layers = { order, placeholders, outputs, seedNames, streamNames, taken };
+    const layers = { order, placeholders, outputs, predictions, seedNames, streamNames, taken };
     const forward = (training, prefill = null) => emitPass(graph, ops, layers, training, prefill);
 
     requireUnowned(order);
@@ -113,7 +143,7 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, g
     const collector = generation ? prefillCollector() : null;
     const inferencePass = forward(false, collector?.prefill ?? null);
 
-    for (const value of trainingPass.result.values) {
+    for (const value of [...trainingPass.result.values, ...(trainingPass.result.predicted ?? []).filter((each) => each !== null)]) {
         if (value.shape[0] !== BATCH) {
             throw new RangeError(`A model output must keep the batch dimension first, but one has shape ${formatShape(value.shape)}.`);
         }
@@ -137,6 +167,7 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, g
         targetNames,
         "sampleWeight": sampleWeights ? SAMPLE_WEIGHT : null,
         "outputs": passes,
+        "predictions": predictions === null ? null : { "inference": inferencePass.predicted, "master": masterPass?.predicted ?? null },
         "extraLosses": trainingPass.result.extraLosses,
         "trainingAssigns": trainingPass.assigns,
         lossWeights,

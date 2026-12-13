@@ -2,7 +2,7 @@
 // variable only when they are written.
 
 import { sizeOf } from "../../core/graph/shape.js";
-import { byteLengthOf, encodeValues, MAGIC, MODEL_FORMAT, requireLittleEndian } from "./format.js";
+import { byteLengthOf, encodeValues, formatFor, MAGIC, requireLittleEndian } from "./format.js";
 
 // Values are written in chunks of at most this many bytes.
 const CHUNK = 16 * 1024 * 1024;
@@ -23,7 +23,7 @@ export async function* writeModelFile(header, entries) {
         offset += byteLength;
         return entry;
     });
-    const text = new TextEncoder().encode(JSON.stringify({ "format": MODEL_FORMAT, ...header, variables }));
+    const text = new TextEncoder().encode(JSON.stringify({ "format": formatFor(header), ...header, variables }));
     const start = new Uint8Array(MAGIC.length + 4 + text.length);
     start.set(MAGIC);
     new DataView(start.buffer).setUint32(MAGIC.length, text.length, true);

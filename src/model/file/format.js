@@ -26,6 +26,11 @@ import { castValues, getDType } from "../../core/dtype/index.js";
 // variables of their own, a checkpoint its master alone.
 // Values are stored as their dtype stores them: packed codes for a packed dtype, typed-array
 // bytes for a native one, little-endian.
+//
+// Formats: 1, and 2 for a model whose `model` has `predictions` (what predict() gives in place of
+// an output: decision 12 of docs/plans/2026-12-12-model-formats.md), so that a reader that knows
+// format 1 alone refuses such a file rather than predicting the outputs. A file without
+// predictions is still written as format 1, which every reader reads.
 /**
  * The error for a model file whose contents are not what they should be: "The model file is
  * damaged: <what>." A TypeError, or `Type` (RangeError for sizes and positions).
@@ -35,7 +40,10 @@ export function damaged(what, Type = TypeError, options = undefined) {
 }
 
 export const MODEL_FILE = "model.gw";
-export const MODEL_FORMAT = 1;
+export const MODEL_FORMAT = 2;
+
+/** The format a file of this header is written as: 2 with predictions, else 1. */
+export const formatFor = (header) => (header.model?.predictions === undefined ? 1 : MODEL_FORMAT);
 
 // "GWMODEL\n"
 export const MAGIC = [0x47, 0x57, 0x4d, 0x4f, 0x44, 0x45, 0x4c, 0x0a];

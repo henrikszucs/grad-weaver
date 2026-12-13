@@ -7,7 +7,7 @@ import { createBuilder } from "../../core/graph/builder.js";
 import { deserializeGraph, pruneGraphData, serializeGraph } from "../../core/graph/serialize.js";
 import { damaged } from "../file/format.js";
 import { decodingNodes, mapDecoding } from "./decoding.js";
-import { checkDescription, mapLoss, moveDescription, PASSES, valuesOf } from "./description.js";
+import { checkDescription, mapLoss, mapPredictions, moveDescription, PASSES, valuesOf } from "./description.js";
 import { finishModel } from "./finish.js";
 import { checkTargets, emitLosses, emitMetrics, targetFormats } from "./losses-metrics.js";
 import { accumulateOf, withAccumulate } from "./sums.js";
@@ -25,9 +25,11 @@ export function saveParts({ graph, parts }) {
     const weightName = parts.sampleWeight === null ? [] : [parts.sampleWeight];
     const decoding = decodingNodes(parts.decoding);
     const inputNodes = [...parts.inputNames, ...parts.targetNames, ...weightName, ...decoding.inputs].map((name) => graph.inputs.get(name).node);
+    const predicted = Object.values(parts.predictions ?? {}).flatMap((list) => list ?? []).filter((each) => each !== null);
     const values = [
         ...decoding.values,
         ...PASSES.flatMap((pass) => parts.outputs[pass] ?? []),
+        ...predicted,
         ...parts.extraLosses,
         ...parts.losses.flatMap(valuesOf),
         ...parts.metrics.results
@@ -43,6 +45,8 @@ export function saveParts({ graph, parts }) {
             "targets": [...parts.targetNames],
             ...(parts.sampleWeight === null ? {} : { "sampleWeight": parts.sampleWeight }),
             "outputs": Object.fromEntries(PASSES.map((pass) => [pass, parts.outputs[pass]?.map(value) ?? null])),
+            // Only where predict() gives another value than an output (MODEL_FORMAT 2).
+            ...(parts.predictions ? { "predictions": mapPredictions(parts.predictions, value) } : {}),
             "extraLosses": parts.extraLosses.map(value),
             "trainingAssigns": parts.trainingAssigns.map(node),
             "lossWeights": [...parts.lossWeights],
@@ -79,6 +83,7 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
     const decoding = decodingNodes(model.decoding);
     const roots = [
         ...PASSES.flatMap((pass) => outputs[pass] ?? []).map(([index]) => index),
+        ...Object.values(model.predictions ?? {}).flatMap((list) => list ?? []).filter((ref) => ref !== null).map(([index]) => index),
         ...decoding.values.map(([index]) => index),
         ...model.extraLosses.map(([index]) => index),
         ...model.trainingAssigns,
@@ -138,6 +143,7 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
         targetNames,
         sampleWeight,
         "outputs": passes,
+        "predictions": model.predictions === undefined ? null : mapPredictions(model.predictions, value),
         "extraLosses": model.extraLosses.map(value),
         "trainingAssigns": model.trainingAssigns.map(assign),
         "lossWeights": lossWeights ?? (losses === undefined ? model.lossWeights : losses.map(() => 1)),

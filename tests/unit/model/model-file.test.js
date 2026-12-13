@@ -523,8 +523,14 @@ test("a damaged file is refused with a clear message, before anything is allocat
         [bytes.slice(0, bytes.length - 3), /ends in the values of variable "narrow\/weights"; it is truncated/],
         [joinFile(header, new Uint8Array([...data, 1, 2, 3])), /goes on after its last variable/],
         [changed((copy) => {
+            copy.format = 3;
+        }), /has format 3; this version of GradWeaver reads formats 1 to 2/],
+        [changed((copy) => {
             copy.format = 2;
-        }), /has format 2; this version of GradWeaver reads format 1/],
+        }), /it is of format 2, but has no predictions, which only it holds/],
+        [changed((copy) => {
+            copy.model.predictions = { "inference": [null], "master": null };
+        }), /it is of format 1, which holds no predictions, but has some/],
         [changed((copy) => {
             copy.variables[0].byteLength += 4;
         }), /does not take the bytes its dtype and shape need/],

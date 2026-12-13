@@ -5,6 +5,7 @@
 
 import { castValues } from "../../core/dtype/index.js";
 import { deserializeGraph } from "../../core/graph/serialize.js";
+import { predictedOf } from "../build/description.js";
 import { VERSION } from "../../version.js";
 import { pythonModule } from "./module.js";
 import { writeSafetensors } from "../safetensors/index.js";
@@ -19,7 +20,8 @@ const PYTORCH_WEIGHTS = "model.safetensors";
  */
 export async function* writePyTorch({ graph: data, model, entries }) {
     const graph = deserializeGraph(data);
-    const outputs = model.outputs.inference.map(([node, index]) => graph.nodes[node].outputs[index]);
+    // What predict() gives: an output's prediction where it has one.
+    const outputs = predictedOf(model, "inference").map(([node, index]) => graph.nodes[node].outputs[index]);
     const { source, tensors } = pythonModule(graph, model.inputs, outputs, VERSION);
     const byName = new Map(entries.map((entry) => [entry.name, entry]));
     const files = tensors.map((tensor) => ({

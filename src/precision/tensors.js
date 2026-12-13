@@ -24,6 +24,8 @@ function isLayerScope(scope) {
 export function rootsOf(model, pass) {
     return [
         ...(model.outputs[pass] ?? []).map(([node]) => node),
+        // A prediction is not an ancestor of the output it is made from.
+        ...(model.predictions?.[pass] ?? []).filter((ref) => ref !== null).map(([node]) => node),
         ...model.losses.map((loss) => loss[pass]).filter(Boolean).map(([node]) => node),
         ...(model.metrics.updates[pass] ?? [])
     ];
@@ -66,8 +68,10 @@ export function tensorsOf({ graph: data, model }, graph = deserializeGraph(data)
             }
         }
     });
-    // The model outputs of every pass, the decoding pass's too (a model that generates).
-    [...PASSES.flatMap((pass) => model.outputs[pass] ?? []), ...(model.decoding?.outputs ?? [])].forEach((ref) => outside.set(keyOf(ref), ref));
+    // The model outputs of every pass and their predictions, the decoding pass's too (a model that
+    // generates).
+    const predicted = Object.values(model.predictions ?? {}).flatMap((list) => list ?? []).filter((ref) => ref !== null);
+    [...PASSES.flatMap((pass) => model.outputs[pass] ?? []), ...predicted, ...(model.decoding?.outputs ?? [])].forEach((ref) => outside.set(keyOf(ref), ref));
     const inference = ancestorsOf(data.nodes, rootsOf(model, "inference"));
     const layers = new Map();
     for (const ref of [...outside.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1])) {

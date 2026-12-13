@@ -12,8 +12,9 @@ import { weightVariables } from "./weights.js";
 const INPUT = "input:";
 
 // The nodes of the passes through the layers, in order.
-function passNodes({ outputs, extraLosses, trainingAssigns }) {
-    const values = [...PASSES.flatMap((pass) => outputs[pass] ?? []), ...extraLosses];
+function passNodes({ outputs, predictions, extraLosses, trainingAssigns }) {
+    const predicted = Object.values(predictions ?? {}).flatMap((list) => list ?? []).filter((value) => value !== null);
+    const values = [...PASSES.flatMap((pass) => outputs[pass] ?? []), ...predicted, ...extraLosses];
     return [...neededNodes(values, trainingAssigns)].sort((a, b) => a.id - b.id);
 }
 
