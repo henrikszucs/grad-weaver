@@ -71,12 +71,21 @@ export function withPrecision(built, precision, { parallel }) {
     const initial = new Map();
     for (const { name, masterDType } of rebuilt.graph.variables.values()) {
         const before = built.graph.variables.get(name);
-        const given = built.initial?.get(name) ?? (before !== undefined && !metrics.has(name) ? initialValues(before) : null);
+        const fromFile = built.incoming?.names.has(name) === true;
+        const given = built.initial?.get(name) ?? (before !== undefined && !metrics.has(name) && !fromFile ? initialValues(before) : null);
         if (given !== null) {
             initial.set(name, castValues(given, masterDType));
         }
     }
     rebuilt.initial = initial;
+    const { incoming } = built;
+    if (incoming) {
+        // A file's values, as they are read, in what each variable is kept in now.
+        rebuilt.incoming = Object.assign((place) => incoming((name, data) => {
+            const variable = rebuilt.graph.variables.get(name);
+            return variable === undefined ? undefined : place(name, castValues(data, variable.masterDType));
+        }), { "names": incoming.names, "close": incoming.close });
+    }
     rebuilt.training = built.training ?? null;
     rebuilt.release = built.release;
     rebuilt.layers = built.layers;

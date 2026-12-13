@@ -9,12 +9,10 @@ export class VariableStore {
     #graph;
     #values = new Map();
 
-    // Every variable (or every one named in `names`) starts from its initial value.
-    constructor(graph, names = graph.variables.keys()) {
+    // Every variable starts from its initial value, made when it is first read, so that one a file
+    // fills (place()) never makes it. (`names` is what withOwn() gives its own store.)
+    constructor(graph) {
         this.#graph = graph;
-        for (const name of names) {
-            this.#values.set(name, initialValues(graph.getVariable(name)));
-        }
     }
 
     /**
@@ -25,14 +23,13 @@ export class VariableStore {
      * fit()) each count only their own batches.
      */
     withOwn(names) {
-        return new LocalVariables(this, new VariableStore(this.#graph, names), names);
+        return new LocalVariables(this, new VariableStore(this.#graph), names);
     }
 
     // The current values, not a copy: they must not be changed.
     get(name) {
         const variable = this.#graph.getVariable(name);
         if (!this.#values.has(name)) {
-            // Declared after the store was created: it starts from its initial value too.
             this.#values.set(name, initialValues(variable));
         }
         return { "data": this.#values.get(name), "shape": variable.shape, "dtype": variable.masterDType };
@@ -42,6 +39,11 @@ export class VariableStore {
     set(name, data) {
         requireFit(this.#graph.getVariable(name), data);
         this.#values.set(name, data);
+    }
+
+    // As set(): host memory is where the values are kept (see DeviceVariableStore.place()).
+    place(name, data) {
+        this.set(name, data);
     }
 
     // The current values on the host, as every kind of store gives them (a device's reads them

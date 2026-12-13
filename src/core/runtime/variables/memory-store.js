@@ -56,6 +56,12 @@ export class MemoryVariableStore {
         this.#arrayOf(name).set(data);
     }
 
+    // As set(): the values are copied into the device's memory, and the caller lets them go
+    // (see DeviceVariableStore.place()).
+    place(name, data) {
+        this.set(name, data);
+    }
+
     // A copy of a variable's current values, which training does not change (for saving).
     hostData(name) {
         return this.get(name).data.slice();

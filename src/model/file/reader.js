@@ -1,5 +1,6 @@
 // Reads a model file (see format.js) from a stream: checks its header before anything is
-// allocated for it, then reads the values of its variables.
+// allocated for it, then reads the values of its variables one after another, handing each over
+// as it is read.
 
 import { hasDType } from "../../core/dtype/index.js";
 import { defineGraphDTypes } from "../../core/graph/codebooks.js";
@@ -60,9 +61,11 @@ function checkHeader(header) {
  * reader of one already started (byteReader() of byte-reader.js). Resolves to
  * { header, read, close }:
  * - header:  the checked header
- * - read():  resolves to the values of every variable: Map `${role}:${name}` -> values in the
- *            typed array of the entry's dtype. A file that ends early, or goes on after its last
- *            variable, is an error.
+ * - read(take, wanted): reads the variables in the order of the file, and for each whose key
+ *            (`${role}:${name}`) wanted(key) is true for (default: every one) awaits
+ *            take(key, values), values in the typed array of the entry's dtype; passes over the
+ *            others without keeping them. Resolves once all are read. A file that ends early, or
+ *            goes on after its last variable, is an error.
  * - close(): gives the source up, for a caller that stops before read()
  * The source is given up when anything fails.
  */
@@ -88,17 +91,20 @@ export async function openModelFile(source) {
         checkHeader(header);
         return {
             header,
-            async read() {
+            async read(take, wanted = () => true) {
                 try {
-                    const values = new Map();
                     for (const { name, role, dtype, shape, byteLength } of header.variables) {
-                        const bytes = await reader.read(byteLength, `the values of variable "${name}"`);
-                        values.set(`${role}:${name}`, decodeValues(bytes, dtype, sizeOf(shape)));
+                        const what = `the values of variable "${name}"`;
+                        const key = `${role}:${name}`;
+                        if (!wanted(key)) {
+                            await reader.skip(byteLength, what);
+                            continue;
+                        }
+                        await take(key, decodeValues(await reader.read(byteLength, what), dtype, sizeOf(shape)));
                     }
                     if (!(await reader.atEnd())) {
                         throw damaged("it goes on after its last variable", RangeError);
                     }
-                    return values;
                 } catch (error) {
                     reader.cancel();
                     throw error;

@@ -23,6 +23,10 @@ export class SectionVariables {
         this.#storeOf(name).set(name, data);
     }
 
+    place(name, data) {
+        this.#storeOf(name).place(name, data);
+    }
+
     hostData(name) {
         return this.#storeOf(name).hostData(name);
     }

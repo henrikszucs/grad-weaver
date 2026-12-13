@@ -100,5 +100,10 @@ export async function importModel(source, options = {}) {
     const resources = await resourcesOf(options.resources, "model.import()");
     const distribution = checkDistribution(options.distribution, resources);
     const built = await readImported(source, options, { "parallel": isParallel(resources, distribution), "accumulate": compile.accumulate });
-    return modelFrom(built, resources, compile, distribution);
+    try {
+        return await modelFrom(built, resources, compile, distribution);
+    } finally {
+        // A model that failed before reading its values gives the file up (once read, it is closed).
+        built.incoming?.close();
+    }
 }

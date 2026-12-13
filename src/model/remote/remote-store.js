@@ -21,6 +21,11 @@ export class RemoteStore {
         this.setAll([name], [data]);
     }
 
+    // As set(): the values are sent, and the caller lets them go.
+    place(name, data) {
+        this.set(name, data);
+    }
+
     // Sets several variables in one message, as set() does one.
     setAll(names, values) {
         this.#replica.setVariables(this.id, names, values);

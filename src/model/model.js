@@ -136,8 +136,13 @@ export class Model {
      */
     importWeights(source, options = {}) {
         return this.#queue.enqueue(async () => {
-            await importWeights(this.#built, this.#runner.variables, source, options);
-            this.#runner.weightsChanged();
+            try {
+                await importWeights(this.#built, this.#runner.variables, source, options);
+            } finally {
+                // Weights are placed as they are read: a file that fails part of the way through
+                // has set those before, which the replicas must have too.
+                this.#runner.weightsChanged();
+            }
         });
     }
 

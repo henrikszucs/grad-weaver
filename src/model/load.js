@@ -1,22 +1,23 @@
-// Reading a GradWeaver model file (.gw): readModel() rebuilds a saved model with the values of
-// its variables (for model.import()), and importModelFileWeights() copies a model file's weights
-// into a model that exists (Model.importWeights()); import-model.js chooses them by the file's
-// bytes. The file format is in file/. What they share with setWeights() is in weights.js.
+// Reading a GradWeaver model file (.gw): readModel() rebuilds a saved model and gives it the
+// reading of its variables' values (for model.import()), and importModelFileWeights() copies a
+// model file's weights into a model that exists (Model.importWeights()); import-model.js chooses
+// them by the file's bytes. The file format is in file/. Values are placed one variable at a time,
+// as they are read. What they share with setWeights() is in weights.js.
 
 import { isScaledWeight } from "../core/dtype/index.js";
 import { formatShape, sameShape } from "../core/graph/shape.js";
 import { optimizerFromSettings } from "../optimizers/index.js";
 import { checkImportOptions, rebuildModel, saveParts } from "./build/index.js";
 import { damaged, openModelFile } from "./file/index.js";
+import { grouped } from "./import/groups.js";
 import { dequantizeValues, quantizedNames } from "./quantize.js";
 import { keptValues, requireWeightShape, weightVariables } from "./weights.js";
 
 /**
- * Reads a model file for model.import(): checks it, rebuilds its model with the training options
- * of import() (`options`), and reads the values of its variables. Resolves to what buildModel()
- * returns, with `initial` (variable name -> values from the file, in the dtype each variable is
- * kept in) and `training` (the counters of a checkpoint, or null). The source is given up when
- * anything fails.
+ * Reads a model file for model.import(): checks it, and rebuilds its model with the training
+ * options of import() (`options`). Resolves to what buildModel() returns, with `incoming` (see
+ * incomingValues()) and `training` (the counters of a checkpoint, or null). The source is given
+ * up when anything fails, and by incoming.close().
  */
 export async function readModel(source, options, { parallel = false, accumulate } = {}) {
     const file = await openModelFile(source);
@@ -29,15 +30,15 @@ export async function readModel(source, options, { parallel = false, accumulate 
         const training = checkImportOptions(options, outputs.length);
         const built = rebuildModel(header, { ...training, "optimizer": training.optimizer ?? optimizerFromSettings(header.optimizer) }, { parallel, accumulate });
         const kept = checkSavedVariables(header.variables, built);
-        const values = await file.read();
-        built.initial = new Map();
+        const fills = new Map();
         for (const { name, role, dtype } of header.variables) {
             const variable = kept.get(`${role}:${name}`);
             // A master replaces the weight it was saved with, wherever the file lists the two.
             if (variable && !(role === "weight" && kept.has(`master:${name}`))) {
-                built.initial.set(name, keptValues(values.get(`${role}:${name}`), dtype, variable.masterDType));
+                fills.set(`${role}:${name}`, { name, dtype, variable });
             }
         }
+        built.incoming = incomingValues(file, fills);
         // An optimizer that replaces the file's has the learning rate it was given, not scaled.
         built.training = training.optimizer && header.optimizer && header.training ? { ...header.training, "rateScale": 1 } : header.training ?? null;
         return built;
@@ -45,6 +46,21 @@ export async function readModel(source, options, { parallel = false, accumulate 
         file.close();
         throw error;
     }
+}
+
+/**
+ * The values a model file holds for a model's variables, read once its variables exist (the
+ * runner's ready()): incoming(place) reads the file and calls place(name, values) for each
+ * variable as its values are read, in the dtype it is kept in; `names` are the variables it
+ * fills, close() gives the file up unread. `fills`: `${role}:${name}` of the file -> { name,
+ * dtype, variable }.
+ */
+function incomingValues(file, fills) {
+    const incoming = (place) => file.read((key, values) => {
+        const { name, dtype, variable } = fills.get(key);
+        return place(name, keptValues(values, dtype, variable.masterDType));
+    }, (key) => fills.has(key));
+    return Object.assign(incoming, { "names": new Set([...fills.values()].map(({ name }) => name)), "close": () => file.close() });
 }
 
 /**
@@ -133,13 +149,16 @@ export async function importModelFileWeights(built, store, file, strict) {
                 throw damaged(`the scale "${scale.name}" has shape ${formatShape(scale.shape)}, not one value per channel of its codes' last axis`);
             }
         }
-        const values = await file.read();
-        for (const variable of matched) {
-            const [key, scale] = sources.get(variable.name);
-            store.set(variable.name, scale === undefined
-                ? keptValues(values.get(key), entries.get(key).dtype, variable.masterDType)
-                : keptValues(dequantizeValues(values.get(key), values.get(scale), "float64"), "float64", variable.masterDType));
-        }
+        const groups = new Map(matched.map((variable) => [variable.name, sources.get(variable.name)]));
+        const variables = new Map(matched.map((variable) => [variable.name, variable]));
+        const wanted = new Set([...groups.values()].flat());
+        await file.read(grouped(groups, (name, [values, scales]) => {
+            const { masterDType } = variables.get(name);
+            const [key] = groups.get(name);
+            store.place(name, scales === undefined
+                ? keptValues(values, entries.get(key).dtype, masterDType)
+                : keptValues(dequantizeValues(values, scales, "float64"), "float64", masterDType));
+        }), (key) => wanted.has(key));
     } catch (error) {
         file.close();
         throw error;

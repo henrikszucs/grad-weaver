@@ -161,7 +161,8 @@ test("a graph with variables needs a variable store", () => {
     const { graph, ops } = newGraph();
     const weights = graph.addVariable("weights", [2]);
     assert.throws(() => run(graph, { "fetches": [ops.read(weights)] }), /no variable store was given/);
-    assert.throws(() => new VariableStore(newGraphWithBadInitialValue()), /initial value has 3 elements/);
+    // Starting values are made when first read, and checked then.
+    assert.throws(() => new VariableStore(newGraphWithBadInitialValue()).get("weights"), /initial value has 3 elements/);
 });
 
 function newGraphWithBadInitialValue() {

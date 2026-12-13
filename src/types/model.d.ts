@@ -545,8 +545,10 @@ export namespace model {
          * `ImportWeightsOptions`), to reuse trained layers. The format is told by the file's first
          * bytes. Shapes must be equal; dtypes are converted. A weight that the file holds as int8
          * or int4 codes with scales (a quantized export, or a weight a precision plan made "int8"
-         * or "int4") gets the values they stand for. Everything is checked before a weight is
-         * set. Optimizer state is not touched.
+         * or "int4") gets the values they stand for. Everything the file says of its weights is
+         * checked before a weight is set; then each is set as soon as it is read, so that the host
+         * holds one at a time (on a GPU none is kept on the host), and a file that ends part of
+         * the way through leaves those before its end set. Optimizer state is not touched.
          */
         importWeights(source: ModelSource, options?: ImportWeightsOptions): Promise<void>;
         /**

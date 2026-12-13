@@ -32,8 +32,10 @@ export class Runner {
     #training = false;
 
     // Compiles the steps on every resource (the first is the primary) and makes the variables,
-    // starting from `built.initial` and `built.training` of a loaded model. `distribution` is the
-    // option, checked, or null. A model in sections is divided and compiled by ready().
+    // starting from `built.initial` (values by name) and `built.training` of a loaded model; an
+    // imported one's `built.incoming` (load.js) is read by ready(), once the variables exist.
+    // `distribution` is the option, checked, or null. A model in sections is divided and compiled
+    // by ready().
     constructor(built, resources, compile, distribution = null) {
         this.#built = built;
         this.#distribution = distribution;
@@ -70,13 +72,20 @@ export class Runner {
     }
 
     // Resolves once every replica can run (those of other instances compiled, else their
-    // CompileError) and a model in sections is divided.
+    // CompileError), a model in sections is divided, and an imported model's values are in its
+    // variables: placed one by one as the file is read, so that on a GPU the host holds one at a
+    // time.
     async ready() {
         if (this.#sharing.ready) {
             await this.#sharing.ready();
             this.#takeInitial();
         }
         await Promise.all(this.#replicas.map((replica) => replica.ready?.()));
+        const incoming = this.#built.incoming;
+        if (incoming) {
+            this.#built.incoming = null;
+            await incoming((name, data) => this.variables.place(name, data));
+        }
     }
 
     // The variable store, for saving and loading weights: the primary's, or of all sections.

@@ -45,7 +45,10 @@ export async function readSafetensors(source, options = {}) {
         file.close();
         throw error;
     }
-    const read = await file.read(wanted);
+    const read = new Map();
+    await file.read(wanted, (key, tensor) => {
+        read.set(key, tensor);
+    });
     const tensors = Object.fromEntries([...read].map(([key, { dtype, shape, values }]) => [key, new Tensor(values, shape, { dtype })]));
     return { tensors, "metadata": file.metadata };
 }

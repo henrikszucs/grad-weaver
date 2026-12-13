@@ -1,12 +1,14 @@
 // Model.importWeights() of a safetensors file: the options (importWeightsOptions()), and the copy of the
 // file's tensors into a model's weights, in GradWeaver's layout (gradweaver.js) or converted from
 // PyTorch's (pytorch.js), each by a conversion (convert.js). Everything is checked before the
-// tensors are read: what is missing or left over (with `strict`), and every shape.
+// tensors are read: what is missing or left over (with `strict`), and every shape. Each weight is
+// placed as soon as the tensors it is made of are read (groups.js).
 
 import { formatShape, sameShape } from "../../core/graph/shape.js";
 import { requireOptions } from "../../core/options.js";
 import { keptValues, weightVariables } from "../weights.js";
 import { gradweaverPlan } from "./gradweaver.js";
+import { grouped } from "./groups.js";
 import { pytorchPlan } from "./pytorch.js";
 
 const LAYOUTS = ["gradweaver", "pytorch"];
@@ -77,12 +79,12 @@ export async function importSafetensorsWeights(built, store, file, { strict, lay
                 }
             });
         }
-        const read = await file.read((key) => used.has(key));
-        for (const [name, conversion] of conversions) {
+        const groups = new Map([...conversions].map(([name, { keys }]) => [name, keys]));
+        await file.read((key) => used.has(key), grouped(groups, (name, tensors) => {
             const variable = weights.get(name);
-            const { values, dtype } = conversion.values(conversion.keys.map((key) => read.get(key)), variable.shape);
-            store.set(name, keptValues(values, dtype, variable.masterDType));
-        }
+            const { values, dtype } = conversions.get(name).values(tensors, variable.shape);
+            store.place(name, keptValues(values, dtype, variable.masterDType));
+        }));
     } catch (error) {
         file.close();
         throw error;

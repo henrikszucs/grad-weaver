@@ -69,7 +69,7 @@ export class RemoteReplica {
         // once the request has copied them, and if anything here throws.
         const initial = [];
         try {
-            const starting = new VariableStore(built.graph, heldNames);
+            const starting = new VariableStore(built.graph);
             heldNames.forEach((name) => initial.push(starting.tensor(name)));
             this.#opened = this.#connection.request({
                 "type": "open", "handle": this.#handle, "resource": this.device.peer.id, "graph": serializeGraph(built.graph),

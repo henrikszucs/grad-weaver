@@ -73,10 +73,12 @@ function checkHeader(header) {
  * - metadata: the strings of its __metadata__
  * - entries:  [{ key, code, shape, begin, end }] in the order of their bytes; `code` is the
  *             file's dtype ("F32")
- * - read(wanted): resolves to Map key -> { dtype, shape, values } of the tensors whose key
- *             wanted(key) is true for: values in the typed array of GradWeaver's dtype. A wanted
- *             tensor of a dtype GradWeaver lacks is refused before anything is read; a file that
- *             ends early, or goes on after its last tensor, is an error.
+ * - read(wanted, take): reads the tensors in the order of their bytes, and for each whose key
+ *             wanted(key) is true for awaits take(key, { dtype, shape, values }), values in the
+ *             typed array of GradWeaver's dtype; passes over the others without keeping them.
+ *             Resolves once all are read. A wanted tensor of a dtype GradWeaver lacks is refused
+ *             before anything is read; a file that ends early, or goes on after its last tensor,
+ *             is an error.
  * - close():  gives the source up, for a caller that stops before read()
  * The source is given up when anything fails.
  */
@@ -100,7 +102,7 @@ export async function openSafetensors(source) {
         return {
             metadata,
             entries,
-            async read(wanted) {
+            async read(wanted, take) {
                 try {
                     const taken = new Set(entries.filter(({ key }) => wanted(key)));
                     for (const { key, code } of taken) {
@@ -108,7 +110,6 @@ export async function openSafetensors(source) {
                             throw new TypeError(`Tensor "${key}" of the safetensors file has dtype ${code}, which GradWeaver does not have.`);
                         }
                     }
-                    const tensors = new Map();
                     for (const entry of entries) {
                         const what = `the bytes of tensor "${entry.key}"`;
                         if (!taken.has(entry)) {
@@ -120,12 +121,11 @@ export async function openSafetensors(source) {
                         if (values === undefined) {
                             throw new RangeError(`Tensor "${key}" of the safetensors file has ${code === "I64" ? "int64" : "uint64"} values beyond ${readDType(code)}, which GradWeaver reads it as.`);
                         }
-                        tensors.set(key, { "dtype": readDType(code), shape, values });
+                        await take(key, { "dtype": readDType(code), shape, values });
                     }
                     if (!(await reader.atEnd())) {
                         throw damagedSafetensors("it goes on after its last tensor", RangeError);
                     }
-                    return tensors;
                 } catch (error) {
                     reader.cancel();
                     throw error;

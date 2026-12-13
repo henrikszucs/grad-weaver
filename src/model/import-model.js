@@ -9,9 +9,9 @@ import { importModelFileWeights, readModel } from "./load.js";
 import { openSafetensors } from "./safetensors/index.js";
 
 /**
- * Reads a whole model for model.import(): resolves to what buildModel() returns, with `initial`
- * and `training`, as readModel() gives them. A GradWeaver model file is the one format that
- * holds a whole model so far.
+ * Reads a whole model for model.import(): resolves to what buildModel() returns, with `incoming`
+ * (the values, read once the model's variables exist) and `training`, as readModel() gives them.
+ * A GradWeaver model file is the one format that holds a whole model so far.
  */
 export function readImported(source, options, { parallel = false, accumulate } = {}) {
     return readModel(source, options, { parallel, accumulate });
