@@ -141,6 +141,7 @@ export const COVERS = [
     { "prefix": "src/dependency/", "run": ["unit/tools/dependency.test.js", "unit/tools/dependency-report.test.js"], "note": "and try it: npm run dependency -- --check" },
     { "prefix": "src/dependency/python/", "run": ["unit/tools/dependency.test.js", "reference"], "note": "and try it: npm run dependency -- --python --check" },
     { "prefix": "docs/website/", "run": ["website", "browser/browser-website.test.js", "browser/browser-website-tools.test.js"] },
+    { "prefix": "docs/website/js/demos/speed-", "run": ["website", "browser/browser-website-tools.test.js", "reference/onnx-website.test.js"] },
     { "prefix": "docs/", "run": [], "note": "documents" },
     { "prefix": "examples/", "run": [], "note": "examples: CI runs those that train in seconds" },
     { "prefix": "datasets/", "run": ["datasets", "unit/tools/dataset-readers.test.js"] },

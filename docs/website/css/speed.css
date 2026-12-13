@@ -1,0 +1,138 @@
+/*
+ * The styles of the speed demo (js/demos/speed.js): the libraries and their backends to tick, and
+ * the results: a bar chart per measure, a bar per library and backend in its library's colour
+ * (three categorical hues, checked for colour blindness in light and dark mode; the names and
+ * values are written beside the bars, and a table has every number), and the table.
+ */
+
+.speed-libraries h3 {
+    margin-block: 0.5rem 0.25rem;
+}
+
+.speed-version,
+.speed-note {
+    color: var(--on-surface-variant);
+}
+
+.speed-choice {
+    display: flex;
+    margin-block: 0.25rem;
+}
+
+.speed-narrow {
+    min-inline-size: 7rem !important;
+}
+
+body {
+    --speed-gradweaver: #257de0;
+    --speed-tfjs: #f47230;
+    --speed-onnx: #00b894;
+}
+
+body.dark {
+    --speed-gradweaver: #338ced;
+    --speed-tfjs: #e76624;
+    --speed-onnx: #00a888;
+}
+
+[data-library="gradweaver"] {
+    --speed-colour: var(--speed-gradweaver);
+}
+
+[data-library="tfjs"] {
+    --speed-colour: var(--speed-tfjs);
+}
+
+[data-library="onnx"] {
+    --speed-colour: var(--speed-onnx);
+}
+
+.speed-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin-block: 1rem 0.5rem;
+    font-size: 0.875rem;
+}
+
+.speed-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.speed-swatch {
+    inline-size: 0.75rem;
+    block-size: 0.75rem;
+    border-radius: 0.25rem;
+    background-color: var(--speed-colour);
+}
+
+.speed-chart {
+    margin: 0 0 1.5rem;
+}
+
+.speed-chart figcaption {
+    margin-block-end: 0.5rem;
+    color: var(--on-surface-variant);
+}
+
+/*
+ * A row: its name, then a bar from the start of the track, its value right after the bar. The
+ * bar's length is a share of the track less the room of the longest value (speed-results.js).
+ */
+.speed-row {
+    display: grid;
+    grid-template-columns: minmax(8rem, 17rem) 1fr;
+    align-items: center;
+    gap: 0.75rem;
+    padding-block: 1px;
+    font-size: 0.875rem;
+}
+
+/* On a phone, the name above its bar. */
+@media (max-width: 600px) {
+    .speed-row {
+        grid-template-columns: 1fr;
+        gap: 0.125rem;
+        padding-block: 0.25rem;
+    }
+}
+
+.speed-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.speed-track {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-inline-size: 0;
+}
+
+.speed-bar {
+    flex: none;
+    min-inline-size: 2px;
+    block-size: 0.875rem;
+    border-radius: 0 0.25rem 0.25rem 0;
+    background-color: var(--speed-colour);
+}
+
+.speed-value {
+    flex: none;
+    color: var(--on-surface-variant);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.speed-table {
+    font-size: 0.875rem;
+}
+
+.speed-table .number {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}

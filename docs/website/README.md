@@ -33,7 +33,7 @@ Every response says `Cache-Control: no-cache`, and the service worker asks the n
 
 ## Deploying
 
-Copy `dist/website/` (or this folder) to any static host, at any path (GitHub Pages, a CDN, a bucket): every address in it is relative, and pages are named in the address's hash (`#/docs/models`), so the host needs no rewrite rules. It has to be served over HTTPS for the service worker.
+Copy `dist/website/` (or this folder) to any static host, at any path (GitHub Pages, a CDN, a bucket): every address in it is relative, and pages are named in the address's hash (`#/docs/models`), so the host needs no rewrite rules. It has to be served over HTTPS for the service worker. The site serves every file it uses but one demo's: the speed demo (`#/demos/speed`) loads TensorFlow.js and ONNX Runtime Web from the jsDelivr CDN when the reader runs them (`js/demos/speed-cdn.js`: fixed versions, each script checked against its hash), since ONNX Runtime's WebAssembly alone is 15 to 29 MB; GradWeaver runs there without them, offline too.
 
 ## How it is built
 
@@ -73,8 +73,12 @@ js/notify.js            short messages (beercss's snackbar)
 js/tools/index.js       the registry of tools; playground.js, the code playground (its examples in snippets.js),
                         which runs a program in a worker of its own (playground-worker.js)
 js/demos/               the demos: index.js (their registry and their groups), library.js (loads lib/ and a resource), data.js,
-                        networks.js and diffusion.js (shared with the scripts that train them), a module per demo
-css/demos.css           the demos' styles: the drawing pad, pictures, chances as bars
+                        networks.js and diffusion.js (shared with the scripts that train them), a module per demo;
+                        speed.js: the speed demo (GradWeaver beside TensorFlow.js and ONNX Runtime Web), with
+                        speed-runs.js (models, data, timing), speed-libraries.js, speed-onnx.js (its ONNX
+                        files), speed-results.js and speed-cdn.js
+css/demos.css           the demos' styles: the drawing pad, pictures, chances as bars; css/speed.css: the speed
+                        demo's (its choices, its charts and table)
 pages/                  the content: home.html, learn.html, demos.html, tools.html, news.html, not-found.html,
                         docs/<page>.html, docs/<page>/<subpage>.html, learn/<lesson>.html, news/<post>.html
 lib/                    gradweaver.mjs: the library, which npm run build copies here from dist/ (without its map)

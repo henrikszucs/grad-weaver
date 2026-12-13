@@ -1,6 +1,6 @@
 # Vendored files
 
-Other projects' built files, which the website loads from here rather than from a CDN, so that it works offline and from any host. They are copied as published; nothing here is edited, linted or built.
+Other projects' built files, which the website loads from here rather than from a CDN, so that it works offline and from any host. They are copied as published; nothing here is edited, linted or built. The one exception is the speed demo's other libraries, TensorFlow.js and ONNX Runtime Web, which it loads from the jsDelivr CDN when the reader runs them (`../js/demos/speed-cdn.js`, pinned versions and subresource integrity): ONNX Runtime's WebAssembly is 15 to 29 MB, too much to commit (twice, with `dist/website/`) for one demo.
 
 | Folder | Package | Version | From | License |
 |---|---|---|---|---|

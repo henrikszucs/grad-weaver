@@ -9,8 +9,9 @@
 // everything on it, and the datasets it read are let go (demo() below).
 //
 // The Demos navigation groups them by task, as the documentation groups its pages: kinds of data
-// first, then kinds of answer, as the examples' categories are. A demo is in every group its
-// `groups` name, so one may show in several (the digits are an image task and a classification).
+// first, then kinds of answer, as the examples' categories are, and last the benchmarks. A demo
+// is in every group its `groups` name, so one may show in several (the digits are an image task
+// and a classification).
 // A group's slug is also the address of its section on the Demos page (#/demos/<group>), so no
 // demo's slug may be one (tests/website/website.test.js checks).
 
@@ -39,6 +40,11 @@ export const DEMO_GROUPS = [
         "slug": "generation",
         "title": "Generation",
         "description": "The network makes something new, here pictures, in the style of what it learned from."
+    },
+    {
+        "slug": "benchmarks",
+        "title": "Benchmarks",
+        "description": "How fast networks train and answer in your browser, with GradWeaver and with other libraries, on each backend your browser has."
     }
 ];
 
@@ -95,6 +101,16 @@ export const DEMOS = [
         "ask": true,
         "download": "about 1.3 MB (GradWeaver itself and the network)",
         "load": demo(() => import("./generate.js"))
+    },
+    {
+        "slug": "speed",
+        "title": "Speed against other libraries",
+        "icon": "speed",
+        "groups": ["benchmarks"],
+        "description": "Time the same network training and evaluating in GradWeaver, TensorFlow.js and ONNX Runtime Web, on each backend of your browser: WebGPU, WebGL, WebAssembly.",
+        "ask": true,
+        "download": "about 0.9 MB (GradWeaver itself); TensorFlow.js and ONNX Runtime Web come from the jsDelivr CDN only if you run them (1.5 to 2 MB, and 15 to 29 MB)",
+        "load": demo(() => import("./speed.js"))
     }
 ];
 

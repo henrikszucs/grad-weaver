@@ -1,6 +1,7 @@
 // The built website's demos and tools as a reader uses them, in a browser of each engine
 // (Chromium, Firefox, WebKit; each skipped without its browser): a demo asks before it loads
-// anything, and frees its resource when its page is left; the code playground runs its examples,
+// anything, and frees its resource when its page is left; the speed demo times GradWeaver without
+// fetching the other libraries from their CDN; the code playground runs its examples,
 // a lesson's program, an error with its line, and Stop. Run alone, nothing is built: it tests
 // dist/website/ as it is, or skips.
 
@@ -117,5 +118,38 @@ for (const engine of ENGINES) {
         await page.waitForFunction(() => /started/.test(document.querySelector("[data-output]").textContent));
         await page.click("[data-stop]");
         assert.equal(await status(), "Stopped.");
+    }));
+}
+
+for (const engine of ENGINES) {
+    test(`the speed demo times GradWeaver alone without the CDN, and frees what it made, in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
+        const outside = [];
+        page.on("request", (request) => {
+            if (/^https?:/.test(request.url()) && !request.url().startsWith(base)) {
+                outside.push(request.url());
+            }
+        });
+        await page.goto(`${base}#/demos/speed`);
+        await page.click(".gate-front [data-load]");
+        await page.waitForSelector("[data-run]:not([disabled])", { "timeout": 60000 });
+        await page.$$eval("[data-choice]", (boxes) => boxes.forEach((box) => {
+            box.checked = box.dataset.choice === "gradweaver:wasm";
+        }));
+        await page.selectOption("[data-model]", "mnist");
+        await page.selectOption("[data-batch]", "16");
+        await page.click("[data-run]");
+        await page.waitForFunction(() => /^(Done|Stopped|The run)/.test(document.querySelector("[data-status]").textContent), null, { "timeout": 120000 });
+        assert.match(await page.textContent("[data-status]"), /^Done/);
+
+        // Library, backend, training ms and samples/s, evaluation ms and samples/s, difference.
+        const cells = await page.$$eval(".speed-table tbody td", (tds) => tds.map((td) => td.textContent.trim()));
+        assert.deepEqual(cells.slice(0, 2), ["GradWeaver", "WebAssembly, float32 sums"]);
+        cells.slice(2, 6).forEach((cell) => assert.match(cell, /^[\d,.]+$/));
+        assert.ok(Number(cells[6]) < 1e-5, `scores as the reference's: ${cells[6]}`);
+        assert.equal(await page.locator(".speed-chart").count(), 2, "a chart for training and one for evaluation");
+        assert.deepEqual(outside, [], "nothing is fetched from outside the site");
+
+        await go(page, "#/demos");
+        await page.waitForFunction(async (url) => (await import(url)).default.backend.listResources().length === 0, `${base}lib/gradweaver.mjs`, { "timeout": 10000 });
     }));
 }
