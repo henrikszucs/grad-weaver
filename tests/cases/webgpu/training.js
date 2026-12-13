@@ -770,9 +770,11 @@ add("the README model trains on the GPU as on the CPU, waiting for the GPU once 
     agree(trained.evaluation.metrics, reference.evaluation.metrics, "float64", 1e-5, "evaluated PSNR");
     agree(trained.prediction, reference.prediction, "float32", 1e-4, "prediction");
     check(gw.memory().bytes[gpu] > 0, "the model holds GPU memory");
-    // The layers' products, and those of their gradients, which read transposes as they are.
+    // The layers' products, and those of their gradients, which read transposes as they are (of
+    // few rows, at this batch size, on the kernel of few rows).
     const products = trained.model.plan().nodes.map((node) => node.kernel);
-    check(products.includes("webgpu.dense.tiled") && products.includes("webgpu.matmulTransposed.tiled"), `products on the GPU: ${products.join(", ")}`);
+    const onGpu = (op) => products.some((name) => name.startsWith(`webgpu.${op}.`));
+    check(onGpu("dense") && onGpu("matmulTransposed"), `products on the GPU: ${products.join(", ")}`);
 
     await reference.model.dispose();
     await trained.model.dispose();

@@ -1,6 +1,6 @@
 # Plan: Inference speed (predict() on WebGPU and on the CPU)
 
-**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 1, the measurements; step 2 (d), the reads' nudges in browsers; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
+**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 1, the measurements; step 2 (b) (found done) and (d), the reads' nudges in browsers; step 3, GPU products of few rows; step 6, CPU products of few rows split by columns; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
 **Date:** 2026-12-12
 **Related:** `tests/bench/inference.mjs` (the comparison this plan is measured by), `tests/bench/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](done/2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../architecture/webgpu.md) and [cpu-backends.md](../architecture/cpu-backends.md).
 
@@ -71,7 +71,7 @@ Before anything is optimized, the measurements have to be trusted and attributab
 - **(c) CPU time per node** of a step on `"js"` and `"wasm"`, in the same tool's CPU mode: the interpreter of a plan, timing each node.
 - **(d) In browsers:** a new benchmark, `tests/bench/browser-inference.mjs`, that times `predict()` as `inference.mjs` does, on each backend of Chromium (or Edge), Firefox and WebKit (Firefox with a window where headless has no WebGPU adapter).
 
-Done (2026-12-13). (a) GradWeaver runs in `inference.mjs --worker`, and every framework (`inference_reference.py`, `inference-tfjs.mjs` too) warms up until two passes agree within 5%, at most 10. (b) and (c) are `tests/bench/webgpu-profile.mjs`: the device's `timing` (set by the tool; `device/commands.js` gives each dispatch a pass of its own with timestamp writes, `device-plan.js` labels each step), and on a CPU backend each step's time on the host (`host-plan.js`). (d) as planned. What the profiles show, per call (Dawn's timestamps come in steps of about 2 µs):
+Done (2026-12-13). (a) GradWeaver runs in `inference.mjs --worker`, and every framework (`inference_reference.py`, `inference-tfjs.mjs` too) warms up until two passes agree within 5%, at most 10. (b) and (c) are `tests/bench/webgpu-profile.mjs`: the device's `timing` (set by the tool; `device/commands.js` gives each dispatch a pass of its own with timestamp writes, `device-plan.js` labels each step), and on a CPU backend each step's time on the host (`host-plan.js`). (d) as planned. The baselines, at commit 25ea956 (after step 2 (d) and step 9, before the kernels): `tests/bench/baselines/2026-12-13-inference-gpu.json` and `-cpu.json` (30 calls a pass). What the profiles show, per call (Dawn's timestamps come in steps of about 2 µs):
 
 - `cifar10` at batch 1: 0.17 ms of GPU time in a call of 0.49; the 3072 × 512 product of one row takes 0.131 of it, on the tiled kernel (step 3). At batch 128: 0.13 ms of GPU time in 0.67, the split kernel.
 - `mnist-cnn` at batch 1: the 3136 × 64 product of one row 0.103 of 0.125 ms. At batch 128: the second convolution 0.142, the first 0.042, of 0.242 ms (step 4).
@@ -84,6 +84,8 @@ Target: the one-layer model from 0.12 to 0.16 ms down to 0.10 ms or less (Dawn's
 
 - **(a) Error scopes.** Every call pushes and pops two. A scope only catches validation and memory errors of the work recorded under it; a plan that has run once without one records the same work again. Keep the scopes for a plan's first run (and its first run at each batch size), and run later ones without, relying on the device's `uncapturederror` and on the read's own failure to report what is left (a lost device, an out-of-memory). The rule that a step's error reaches its caller must hold; a test that provokes an out-of-memory on a later run checks it.
 - **(b) One submit per step.** Find the `write()` that splits the convolutional networks' steps at batch 128 (`submit` 2 in the counts) and record it before the step's commands, or as a copy from a buffer written ahead. The queue orders a write before later submits anyway.
+
+    Found (2026-12-13): there is none. Counted on the queue's prototype over 20 calls after 3, every benchmark's prediction makes 1 submit of work, 1 `writeBuffer`, 1 `mapAsync` and 2 error scopes, at batch 1 and 128; the second submit of the first counts was a nudge (an empty submit), which the counts did not tell apart. The plan's constants are written once, at the first call.
 - **(c) The input's upload.** Measure `writeBuffer` of a batch against a staging buffer mapped at creation, kept in a ring; keep the faster.
 - **(d) The read.** Done (2026-12-13) for browsers: the nudges (`nudges.js`) waited on a 1 ms timer, which browsers stretch, and that timer was most of a prediction's time there. Now a wait looks in every task for its first 4 ms (`gpu/tasks.js`: a `MessageChannel`, or `setImmediate()` in Node, where a channel held Dawn's answers back: 0.9 ms a call) and nudges at most every 0.1 ms (in every task slowed Chrome to 0.9 ms for `cifar10` at batch 1; every 0.5 ms or more to 0.7 to 1.3). Per call, before → after, batch 1 (and the benchmark's):
 
@@ -101,6 +103,8 @@ Target: the one-layer model from 0.12 to 0.16 ms down to 0.10 ms or less (Dawn's
 Target: `cifar10` at batch 1 within 1.5× of ONNX Runtime, and the products of `mnist` and `california-housing` with it.
 
 A kernel for `matmul`, `dense` and `quantizedMatmul` with at most 4 rows (a matrix times a vector, per sample): one workgroup per block of output columns, each invocation summing a run of the shared dimension with `vec4` loads of the weights, the workgroup's partial sums added in workgroup memory. Registered beside the tiled and split kernels; kernel selection takes it by cost for few rows. It also serves generation's decoding pass, whose products are one row each (`generation.mjs` measures that).
+
+Done (2026-12-13): `webgpu.<op>.rows` for matmul, dense, quantizedMatmul and matmulTransposed (`shaders/rows-product.js`, `supports`: at most 4 rows a product, cost 0.25). A workgroup of 256 takes 8 to 64 neighbouring columns (as few as leave 256 workgroups), each column's sums split among its other invocations, which read B a row at a time (neighbouring invocations neighbouring values) and sum all rows of A at once; a tree in workgroup memory adds them. Without `vec4` loads: the loads come from the family's `loadB()`, which reads through transposes and narrow dtypes. GPU time per call (`webgpu-profile.mjs`), before → after: `cifar10` at batch 1 0.166 → 0.044 ms (its first product 0.131 → 0.035), `mnist-cnn` at batch 1 0.125 → 0.039 (its first product 0.103 → 0.024). A call of either is now mostly the fixed cost (step 2).
 
 ### Step 4: GPU kernels at large batches
 
@@ -124,6 +128,8 @@ Target: `cifar10` at batch 1 on 8 threads from 0.6 ms to 0.1 ms or less.
 
 - **(a) A kernel for products of at most 4 rows** in `"wasm"`, SIMD across output columns (`x[k]` times a run of 4 or 8 columns of row k of the weights, which are contiguous), each output's sum in float64 and in the order of k, as the rows kernel sums it. Since every output keeps its order of additions, it is bit for bit the existing kernel's, and `"js"` gets the same loop.
 - **(b) The work split by output columns** across the pool's threads when there are fewer rows than threads. Each output's sum stays on one thread, in its order, so the results stay the same for any number of threads, as the rule requires. `THREAD_WORK` stays the threshold.
+
+Done (2026-12-13), (b): a product of fewer rows than 4 per thread is a job of its own kind (`wasm.productColumns`, `"js"`'s `productColumns`), whose units are runs of columns of each row, a multiple of 8 wide, about 4 per thread (`columnChunks()` of `cpu/products.js`). (a) was not needed: a row left over already runs as blocks of 1 row by 8 columns, x[k] times 8 neighbouring columns of row k of the weights. `cifar10` at batch 1 on 8 threads, `"wasm"`: 0.64 → 0.21 ms; `"js"`: 0.72. The remaining 0.1 ms to the target is the threads' wake-up and the float64 sums (step 7).
 
 ### Step 7: CPU kernels at large batches
 

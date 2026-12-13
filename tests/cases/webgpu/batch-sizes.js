@@ -93,9 +93,9 @@ add("a step at batch sizes after its first runs shaders that serve them all, as 
     const [first, second, ...later] = compiled;
     check(first.sources.length > 0 && general(first.sources) === 0, `the first batch size's shaders are its own: ${general(first.sources)} of ${first.sources.length} read parameters`);
     check(general(second.sources) > 0, `the second size's read parameters: ${general(second.sources)} of ${second.sources.length}`);
-    // 3 and 13 have the structure of 5 (1, whose dimensions of 1 change it, may not); 8 and 5
-    // again have their shaders.
-    for (const { size, sources } of later.filter(({ size }) => size !== 1 && size !== 2)) {
+    // 13 has the structure of 5; 8 and 5 again have their shaders. Up to 4 rows, the products run on
+    // the kernel of few rows (shaders/rows-product.js), whose shaders are their own.
+    for (const { size, sources } of later.filter(({ size }) => size > 4)) {
         check(sources.length === 0, `batch ${size} compiles nothing: ${sources.length} shaders`);
     }
 });

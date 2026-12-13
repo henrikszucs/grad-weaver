@@ -11,7 +11,7 @@ export { attentionPasses } from "./attention.js";
 export { attentionGradPasses } from "./attention-grad.js";
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";
 export { gatherRowsShader, scatterAddShader } from "./gather.js";
-export { matmulShader, matmulSplitPasses, matmulSplitPays } from "./matmul.js";
+export { matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays } from "./matmul.js";
 export { reduceMaxGradShader } from "./max-grad.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
 export { indexAddShader, indexSelectShader } from "./pick.js";

@@ -110,7 +110,7 @@ The 116 ops of the registry, in its order; ops that every backend runs alike sha
 | `transpose`, `broadcastTo` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: generated |
 | `dim` | kernel | `"js"` kernel | from shapes | from shapes | from shapes |
 | `concat`, `slice` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: copy |
-| `matmul` | kernel: reference, rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else host | kernel: direct, packed*, blocked*; host for the packed integers | kernel: tiled, split; host for the packed integers |
+| `matmul` | kernel: reference, rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else host | kernel: direct, packed*, blocked*; host for the packed integers | kernel: tiled, split, rows*; host for the packed integers |
 | `reduceSum` | kernel: reference, rows | kernel: simd* | kernel: direct, split; for the floats, else host | kernel: direct, split; host for the packed integers | kernel: generated, split; host for the packed integers |
 | `reduceMean`, `reduceMax` | kernel: reference, rows | kernel: simd* | kernel: direct, split | kernel: direct, split | kernel: generated, split |
 | `argMax`, `gather` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: rows |
@@ -125,12 +125,12 @@ The 116 ops of the registry, in its order; ops that every backend runs alike sha
 | `sigmoid`° | fused; for the native dtypes, else parts | fused; for the native dtypes, else parts | fused | fused | fused |
 | `less`°, `lessEqual`°, `greaterEqual`°, `notEqual`°, `logicalXor`°, `trunc`°, `square`°, `reciprocal`°, `rsqrt`°, `clip`°, `softplus`°, `softsign`°, `elu`°, `selu`°, `hardSigmoid`°, `hardSilu`°, `mish`°, `logSigmoid`°, `flip`°, `roll`°, `tile`°, `repeat`°, `stack`°, `pad`°, `oneHot`°, `reduceMin`°, `argMin`°, `logSumExp`°, `reduceAny`°, `reduceAll`°, `randomNormal`°, `conv3d`°, `conv3dTranspose`°, `conv3dKernelGradient`°, `maxPool`°, `avgPool`°, `resize`°, `spaceToDepth`°, `depthToSpace`°, `fakeQuantize`°, `dequantize`° | parts | parts | parts | parts | parts |
 | `variance`°, `normalize`°, `normalizeGrad`°, `reduceMaxGrad`° | kernel: groups; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts |
-| `dense`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: tiled, split; for float32, else parts |
+| `dense`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |
 | `conv2dBias`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: packed*, blocked*, direct; for float32, else parts | kernel: packed*, blocked*, direct; for float32, else parts | kernel: tiled*, direct, split*; for float32, else parts |
-| `matmulTransposed`° | kernel: rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else parts | kernel: direct, packed*, blocked*; parts for the packed integers | kernel: tiled, split; parts for the packed integers |
+| `matmulTransposed`° | kernel: rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else parts | kernel: direct, packed*, blocked*; parts for the packed integers | kernel: rows*, tiled, split; parts for the packed integers |
 | `attention`°, `attentionGrad`° | kernel: heads; for float32, float64, else parts | kernel: heads*; for float32, float64, else parts | parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts |
 | `attentionDropout`°, `attentionDropoutGrad`° | kernel: heads; for float32, float64, else parts | kernel: heads*; for float32, float64, else parts | parts | parts | kernel: rows; for float32, else parts |
-| `quantizedMatmul`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | parts | parts | kernel: tiled, split; for float32, else parts |
+| `quantizedMatmul`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | parts | parts | kernel: tiled, split, rows*; for float32, else parts |
 
 ### What a backend runs another way
 

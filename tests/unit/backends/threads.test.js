@@ -85,6 +85,32 @@ test("products on several threads are bit for bit the interpreter's", () => {
     }
 });
 
+// A product of fewer rows than the threads have work for (a prediction of one sample) ran on one
+// thread; its units are runs of columns now (cpu/products.js), each element still summed by one
+// call in order, so the results stay the interpreter's.
+test("products of few rows on several threads, split by runs of columns, are bit for bit the interpreter's", () => {
+    // 1 to 3 rows by 517 columns (runs of 8 and some left over), above the work threads take.
+    assert.ok(2100 * 517 >= THREAD_WORK);
+    for (const dtype of ["float32", "float64"]) {
+        const { graph, ops } = newGraph();
+        const one = ops.input("one", [1, 2100], dtype);
+        const three = ops.input("three", [3, 2100], dtype);
+        const b = ops.input("b", [2100, 517], dtype);
+        const w = ops.input("w", [517, 2100], dtype);
+        const bias = ops.input("bias", [517], dtype);
+        const p = ops.input("p", [2, 1, 2100], dtype);
+        const q = ops.input("q", [2, 2100, 517], dtype);
+        const fetches = [
+            ops.matmul(one, b),
+            ops.matmul(three, ops.transpose(w)),        // the right operand transposed
+            ops.relu(ops.add(ops.matmul(one, b), bias)), // a Dense layer: the bias of each run's columns
+            ops.matmul(p, q)                            // a batch of products of one row
+        ];
+        const feeds = { one, three, b, w, bias, p, q };
+        runBoth(graph, fetches, Object.fromEntries(Object.entries(feeds).map(([name, value]) => [name, [numbers(sizeOf(value.shape)), value.shape, dtype]])));
+    }
+});
+
 test("convolutions on several threads are bit for bit the interpreter's: borders, strides, both paddings, dilations and pads", () => {
     for (const dtype of ["float32", "float64"]) {
         for (const [batch, height, width, kernelHeight, kernelWidth, inChannels, outChannels, ...settings] of [

@@ -99,7 +99,8 @@ src/
                            share), the attention kernels' attention-bounds.js (the terms of ±0 their
                            products leave out), attention-softmax.js (the weights: masks, softmax per
                            dtype; the scores' gradient) and attention-dropout.js (the dropout's draws),
-                           conv-work.js (the convolutions' work, and a kernel gradient's taps);
+                           conv-work.js (the convolutions' work, and a kernel gradient's taps),
+                           products.js (columnChunks(): a product of few rows split by runs of columns);
                            threads/: pool.js (the worker threads of a device), options.js (a pool
                            from a resource's options), start.js (starting them, workerUrl; how the
                            calling thread waits), worker.js (what a worker runs: it loads every kernel

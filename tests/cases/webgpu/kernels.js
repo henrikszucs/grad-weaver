@@ -770,7 +770,8 @@ add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they
                 "bias": [numbers(5), [5]]
             }, { "tolerance": 1e-5, kernels });
             const chosen = kernelsOf(device, graph, { fetches }, 2, kernels).nodes.map((node) => node.kernel);
-            const fused = forced ?? (conv ? "webgpu.conv2dBias.tiled" : "webgpu.dense.tiled");
+            // A product of 2 rows runs on the kernel of few rows.
+            const fused = forced ?? (conv ? "webgpu.conv2dBias.tiled" : "webgpu.dense.rows");
             check(chosen.includes(fused) && !chosen.some((name) => name.startsWith("webgpu.add")), `${fused}: ${chosen.join(", ")}`);
         }
     }
@@ -862,6 +863,65 @@ add("quantization: codes, values and products of codes on the GPU, as on the hos
             "columns": [Array.from({ "length": 19 }, () => random.normal()), [19]]
         }, { "exact": true });
         const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
-        check(kernels.filter((name) => name === "webgpu.quantizedMatmul.tiled").length === fetches.length, `quantizedMatmul runs on the GPU: ${kernels.join(", ")}`);
+        // Products of 2 rows: on the kernel of few rows.
+        check(kernels.filter((name) => name === "webgpu.quantizedMatmul.rows").length === fetches.length, `quantizedMatmul runs on the GPU: ${kernels.join(", ")}`);
+    }
+});
+
+// A product of at most 4 rows a product ran on the tiled kernel, whose blocks of 4 x 4 spent most
+// of their rows on nothing: a 3072 x 512 product of one row took 0.13 ms. Such products now run on
+// a kernel of their own (shaders/rows-product.js), which kernel selection takes for them.
+add("products of few rows in a pass of their own: matmul, dense, quantizedMatmul and transposes, as the interpreter", async ({ device }) => {
+    const random = new Random(36, "rows");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal());
+    const integers = (count, bits) => Array.from({ "length": count }, () => random.below(2 ** bits) - 2 ** (bits - 1));
+    const count = (shape) => shape.reduce((product, size) => product * size, 1);
+    const rows = { "matmul": "webgpu.matmul.rows", "dense": "webgpu.dense.rows", "quantizedMatmul": "webgpu.quantizedMatmul.rows", "matmulTransposed": "webgpu.matmulTransposed.rows" };
+    // One element; a long sum of one row; 4 rows; columns not a multiple of a workgroup's; a batch
+    // of products of 2 rows; no columns; an empty sum.
+    for (const [aShape, bShape] of [[[1, 1], [1, 1]], [[1, 3072], [3072, 512]], [[4, 5], [5, 2]], [[3, 1000], [1000, 700]], [[3, 2, 200], [3, 200, 40]], [[2, 30], [30, 0]], [[4, 0], [0, 3]]]) {
+        const { graph, ops } = newGraph();
+        await compare(device, graph, { "fetches": [ops.matmul(ops.input("a", aShape), ops.input("b", bShape))] }, {
+            "a": [numbers(count(aShape)), aShape],
+            "b": [numbers(count(bShape)), bShape]
+        }, { "tolerance": 1e-4, "kernels": rows });
+    }
+    // int32 products, which wrap exactly in any order; float16, summed in float32 and rounded once;
+    // a Dense layer; products of codes; a product of a transpose, read as it is.
+    {
+        const { graph, ops } = newGraph();
+        const x = ops.mul(ops.input("x", [BATCH, 300]), 1.5);
+        const fetches = [
+            ops.matmul(ops.input("ints", [BATCH, 300], "int32"), ops.input("intKernel", [300, 3], "int32")),
+            ops.matmul(ops.cast(x, "float16"), ops.cast(ops.input("half", [300, 6]), "float16")),
+            ops.relu(ops.add(ops.matmul(x, ops.input("kernel", [300, 40])), ops.input("bias", [40]))),
+            ops.quantizedMatmul(ops.input("codes", [BATCH, 300], "int8"), ops.input("scales", [BATCH, 1]), ops.input("kernelCodes", [300, 19], "int4"), ops.input("columns", [19])),
+            ops.matmul(x, ops.transpose(ops.input("wide", [70, 300])))
+        ];
+        const feeds = {
+            "x": [numbers(3 * 300), [3, 300]],
+            "ints": [integers(3 * 300, 32), [3, 300], "int32"],
+            "intKernel": [integers(300 * 3, 32), [300, 3], "int32"],
+            "half": [numbers(300 * 6), [300, 6]],
+            "kernel": [numbers(300 * 40), [300, 40]],
+            "bias": [numbers(40), [40]],
+            "codes": [integers(3 * 300, 8), [3, 300], "int8"],
+            "scales": [numbers(3), [3, 1]],
+            "kernelCodes": [integers(300 * 19, 4), [300, 19], "int4"],
+            "columns": [numbers(19), [19]],
+            "wide": [numbers(70 * 300), [70, 300]]
+        };
+        await compare(device, graph, { fetches }, feeds, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4) });
+        const chosen = kernelsOf(device, graph, { fetches }, 3).nodes.map((node) => node.kernel);
+        for (const name of [rows.matmul, rows.dense, rows.quantizedMatmul, rows.matmulTransposed]) {
+            check(chosen.includes(name), `${name} among ${chosen.join(", ")}`);
+        }
+    }
+    // Kernel selection takes it for 4 rows, not for 5.
+    for (const [height, rowsKernel] of [[4, true], [5, false]]) {
+        const { graph, ops } = newGraph();
+        const result = ops.matmul(ops.input("a", [height, 64]), ops.input("b", [64, 64]));
+        const kernels = kernelsOf(device, graph, { "fetches": [result] }).nodes.map((node) => node.kernel);
+        check(kernels.includes(rows.matmul) === rowsKernel, `${height} rows: ${kernels.join(", ")}`);
     }
 });

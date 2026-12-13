@@ -3,7 +3,8 @@
 // local variables (blocks.js), on the device's threads where it has several (cpu/threads/), or a row
 // at a time where the dtype wraps at 32 bits (Math.imul).
 // Each result element gets its additions in the order and precision of the reference, so the
-// results are bit for bit those of the reference kernel and decompositions.
+// results are bit for bit those of the reference kernel and decompositions. A product of fewer rows
+// than the threads have work for is split by runs of columns instead (cpu/products.js).
 
 import "../../../ops/definitions/index.js";
 import { productLayout, swapsMatrix } from "../../../ops/definitions/linalg.js";
@@ -12,6 +13,7 @@ import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
 import { generalDTypes } from "./dtypes.js";
+import { columnChunks } from "../../cpu/products.js";
 import { defineJob } from "../../cpu/threads/jobs.js";
 import { runJob } from "../../cpu/threads/run.js";
 import { epilogueFor, epilogueOf, multiplyBlocks } from "./blocks.js";
@@ -36,6 +38,31 @@ defineJob("product", {
         }
     }
 });
+
+// The product job split by columns (cpu/products.js): its units are runs of `width` columns of each
+// row of its products, `chunks` to a row; dense's bias is read from the run's first column.
+defineJob("productColumns", {
+    "units": (job) => job.count * job.rows * job.chunks,
+    "work": (job) => job.count * job.rows * job.inner * job.columns,
+    "run": (job, start, end) => {
+        const epilogue = epilogueOf(job);
+        for (let unit = start; unit < end; unit++) {
+            const row = Math.floor(unit / job.chunks);
+            const p = Math.floor(row / job.rows);
+            const i = row - p * job.rows;
+            const first = job.width * (unit - row * job.chunks);
+            const from = epilogue === null ? null : { ...epilogue, "bias": epilogue.bias.subarray(first) };
+            multiplyBlocks(job.a, job.aStart + p * job.aStep, job.ais, job.aks, job.b, job.bStart + p * job.bStep + first * job.bjs, job.bks, job.bjs,
+                job.result, job.start + p * job.resultStep + first, job.rows, job.inner, Math.min(job.width, job.columns - first), from, i, i + 1, job.columns);
+        }
+    }
+});
+
+// Runs a product job on the device's threads: by rows, or by runs of columns where it has few rows.
+function runProduct(device, job, output) {
+    const split = columnChunks(job.count * job.rows, job.columns, device?.threads ?? 1);
+    return split.chunks > 1 ? runJob(device, "productColumns", { ...job, ...split }, output) : runJob(device, "product", job, output);
+}
 
 // The product of a and b ({ data, shape }) into `result`, one result row at a time, for dtypes
 // that wrap at 32 bits: for each row of a, the rows of b are scaled and added up, wrapping as they
@@ -83,7 +110,7 @@ function multiply(a, b, result, wrapped, device) {
         return multiplyRows(a, b, result);
     }
     const layout = productLayout(a.shape, b.shape);
-    return runJob(device, "product", productJob(a.data, layout.inner, 1, b.data, layout.columns, 1, result, layout), result);
+    return runProduct(device, productJob(a.data, layout.inner, 1, b.data, layout.columns, 1, result, layout), result);
 }
 
 // A kernel of a product: run(inputs, attrs, result, wrapped, device) multiplies into result.
@@ -133,7 +160,7 @@ productKernel("matmulTransposed", "js.matmulTransposed.rows", ([a, b], { axesA, 
     const layout = productLayout(left.shape, right.shape);
     const [ais, aks] = left.swapped ? [1, layout.rows] : [layout.inner, 1];
     const [bks, bjs] = right.swapped ? [1, layout.inner] : [layout.columns, 1];
-    return runJob(device, "product", productJob(left.data, ais, aks, right.data, bks, bjs, result, layout), result);
+    return runProduct(device, productJob(left.data, ais, aks, right.data, bks, bjs, result, layout), result);
 });
 
 // activation(x * kernel + bias): the matrix product in blocks, each element rounded as matmul
@@ -141,7 +168,7 @@ productKernel("matmulTransposed", "js.matmulTransposed.rows", ([a, b], { axesA, 
 // matrix, so x's leading dimensions are all rows.
 compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, { activation }, round, device) => {
     const layout = productLayout(x.shape, kernel.shape);
-    return runJob(device, "product", productJob(x.data, layout.inner, 1, kernel.data, layout.columns, 1, output.data, layout, epilogueFor(bias, output, activation)), output.data);
+    return runProduct(device, productJob(x.data, layout.inner, 1, kernel.data, layout.columns, 1, output.data, layout, epilogueFor(bias, output, activation)), output.data);
 });
 
 // quantizedMatmul, a row at a time: the codes' products added up as int32, as js.matmul.rows adds

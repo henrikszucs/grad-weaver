@@ -7,7 +7,7 @@ import "../../../ops/definitions/index.js";
 import { groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
-import { argMaxShader, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumShader, gatherRowsShader, indexAddShader, indexSelectShader, matmulShader, matmulSplitPasses, matmulSplitPays, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reduceShader, reduceSplitPasses, resampleShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { argMaxShader, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumShader, gatherRowsShader, indexAddShader, indexSelectShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reduceShader, reduceSplitPasses, resampleShader, scatterAddShader, sliceShader, softmaxShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 import { canEmit, elementwiseOps, elementwiseShader } from "../wgsl/index.js";
 import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 
@@ -116,6 +116,14 @@ const splitCost = (node, device) => (matmulSplitPays(node, device.target) ? 0.5 
 registerKernel({ "name": "webgpu.matmul.split", ...passesKernel("matmul", matmulSplitPasses, { "cost": splitCost }) });
 registerKernel({ "name": "webgpu.dense.split", ...passesKernel("dense", matmulSplitPasses, { "cost": splitCost }), "dtypes": ["float32"] });
 registerKernel({ "name": "webgpu.quantizedMatmul.split", ...passesKernel("quantizedMatmul", matmulSplitPasses, { "cost": splitCost }), "dtypes": ["float32"] });
+
+// Products of few rows (at most 4 of A a product: a prediction of a few samples, a token of
+// generation) in a pass of their own (shaders/rows-product.js): chosen over the others by cost.
+const rowsKernel = (op, dtypes) => ({ "name": `webgpu.${op}.rows`, ...shaderKernel(op, matmulRowsShader, { "cost": () => 0.25 }), "supports": matmulFewRows, ...(dtypes ? { dtypes } : {}) });
+registerKernel(rowsKernel("matmul"));
+registerKernel(rowsKernel("dense", ["float32"]));
+registerKernel(rowsKernel("quantizedMatmul", ["float32"]));
+registerKernel(rowsKernel("matmulTransposed"));
 
 // attention and its gradient (shaders/attention.js, attention-grad.js), without dropout and with
 // (attentionDropout: shaders/attention-dropout.js): float32, where the ops' kernelInputs allow;

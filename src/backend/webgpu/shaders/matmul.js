@@ -1,5 +1,6 @@
-// The matrix product shaders: a tiled product (tiled.js), and one whose sums are split into chunks
-// (split-product.js) for few products with long sums. Both also compute dense (with stored() of
+// The matrix product shaders: a tiled product (tiled.js), one whose sums are split into chunks
+// (split-product.js) for few products with long sums, and one for products of few rows
+// (rows-product.js). Both also compute dense (with stored() of
 // stored.js), quantizedMatmul, and matmulTransposed, whose operands they read through the
 // transposes, without copies.
 
@@ -103,3 +104,5 @@ const shaders = productShaders(productOf, sizesOf);
 export const matmulShader = shaders.tiled;
 export const matmulSplitPasses = shaders.split;
 export const matmulSplitPays = shaders.splitPays;
+export const matmulRowsShader = shaders.rows;
+export const matmulFewRows = shaders.fewRows;

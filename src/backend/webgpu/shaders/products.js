@@ -1,8 +1,10 @@
 // The shaders of a family of tiled products, the matrix products' (matmul.js) and the forward and
 // transposed convolutions' (conv-tiled.js): in one pass (tiled.js), or split, their sums cut into
-// chunks that run side by side (split-product.js), with the rule for when splitting pays.
+// chunks that run side by side (split-product.js), with the rule for when splitting pays; and for
+// products of few rows, a pass of its own (rows-product.js).
 
 import { Shader } from "../wgsl/index.js";
+import { MOST_ROWS, rowsProduct } from "./rows-product.js";
 import { splitProduct, splitting } from "./split-product.js";
 import { tiledProduct } from "./tiled.js";
 
@@ -23,6 +25,8 @@ const SPLIT_WORK = 2 ** 21;
  * - split(node, target):     the product split: { passes, scratch }
  * - splitPays(node, target): true if splitting pays, for kernel selection: long sums, in more
  *                            than one chunk
+ * - rows(node, target):      the product of few rows in one pass (rows-product.js)
+ * - fewRows(node):           true if rows() takes the node: at most MOST_ROWS rows a product
  */
 export function productShaders(productOf, sizesOf) {
     // The split of a node's sums for a device: as many workgroups as a product in one pass aims at.
@@ -43,6 +47,14 @@ export function productShaders(productOf, sizesOf) {
             const { product, store } = productOf(shader, node);
             return splitProduct(shader, node.inputs.map((input) => input.dtype), node.output.dtype, { ...product, ...splitOf(node, target) }, store);
         },
+        "rows": (node, target) => {
+            const shader = new Shader(target);
+            const { product, store } = productOf(shader, node);
+            const { lines, workgroups } = rowsProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups });
+            const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype]), "", ...lines]);
+            return { source, workgroups, "count": (product.products ?? 1) * product.M * product.N };
+        },
+        "fewRows": (node) => sizesOf(node).M <= MOST_ROWS,
         "splitPays": (node, target) => {
             const { M, N, K, products = 1 } = sizesOf(node);
             return K >= LONG_SUM && M * N * K * products >= SPLIT_WORK && splitOf(node, target).chunks > 1;

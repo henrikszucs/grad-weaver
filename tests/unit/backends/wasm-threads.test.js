@@ -64,6 +64,24 @@ test("products on several threads: matrices, transposes read in place, dense, an
     check(batch.graph, batch.ops.matmul(a, b), { "a": [3, 45, 97], "b": [3, 97, 83] }, "wasm.matmul.simd");
 });
 
+// A product of fewer rows than the threads have work for ran on one thread: its units are runs of
+// columns now (cpu/products.js), with the same results.
+test("products of few rows on several threads, split by runs of columns: matrices, transposes, dense, a batch", () => {
+    // 1 to 3 rows by 517 columns (runs of 8 and some left over), 2100 terms.
+    assert.ok(2100 * 517 >= THREAD_WORK);
+    const { graph, ops } = newGraph();
+    const one = ops.input("one", [1, 2100]);
+    const three = ops.input("three", [3, 2100]);
+    const b = ops.input("b", [2100, 517]);
+    const wt = ops.input("wt", [517, 2100]);
+    const bias = ops.input("bias", [517]);
+    check(graph, ops.matmul(one, b), { "one": [1, 2100], "b": [2100, 517] }, "wasm.matmul.simd");
+    check(graph, ops.matmul(three, ops.transpose(wt)), { "three": [3, 2100], "wt": [517, 2100] }, "wasm.matmulTransposed.simd");
+    check(graph, ops.relu(ops.add(ops.matmul(one, b), bias)), { "one": [1, 2100], "b": [2100, 517], "bias": [517] }, "wasm.dense.simd");
+    const batch = newGraph();
+    check(batch.graph, batch.ops.matmul(batch.ops.input("p", [2, 1, 2100]), batch.ops.input("q", [2, 2100, 517])), { "p": [2, 1, 2100], "q": [2, 2100, 517] }, "wasm.matmul.simd");
+});
+
 test("convolutions and their gradients on several threads, with strides and borders", () => {
     // Dilated and padded too: [strides, padding, dilations, groups, pads].
     for (const settings of [[[1, 1], "same"], [[2, 1], "valid"], [[1, 1], "valid", [2, 3], 1, [2, 2, 1, 5]]]) {

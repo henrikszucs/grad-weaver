@@ -8,10 +8,14 @@
 // is not), so a kernel passes the byte addresses of its operands to the module's functions. A
 // product is a job (backend/cpu/threads/jobs.js) whose units are the rows of its products, which
 // the device's threads share where it has several: each computes whole rows, on its own instance
-// of the module over the shared memory (../threads.js).
+// of the module over the shared memory (../threads.js). A product of fewer rows than threads have
+// work for (a prediction of one sample) is a job whose units are runs of columns of its rows
+// instead (columnChunks() of cpu/products.js): each result element is still summed by one call,
+// in the same order, so the results are the same for any number of threads.
 
 import "../../../ops/definitions/index.js";
 import { productLayout, swapsMatrix } from "../../../ops/definitions/linalg.js";
+import { columnChunks } from "../../cpu/products.js";
 import { defineJob } from "../../cpu/threads/jobs.js";
 import { runJob } from "../../cpu/threads/run.js";
 import { exportsOf } from "../threads.js";
@@ -61,14 +65,14 @@ function supports(node) {
 // Rows [first, last) of `count` products from product p, the first of them at a, b and c: blocks
 // of 4 rows, then the rows left over, each in blocks of 8, 2 and 1 columns. A block never spans
 // two products, whose rows are not next to each other in a or c.
-function multiplyRows(exports, job, p, count, first, last) {
+function multiplyRows(exports, job, p, count, first, last, columnRanges = job.columnRanges) {
     const fours = first + Math.floor((last - first) / 4) * 4;
     const a = job.a + p * job.aStep;
     const b = job.b + p * job.bStep;
     const c = job.c + p * job.cStep;
     for (const [R, rowStart, rowEnd] of [[4, first, fours], [1, fours, last]]) {
         if (rowStart < rowEnd) {
-            for (const [C, colStart, colEnd] of job.columnRanges) {
+            for (const [C, colStart, colEnd] of columnRanges) {
                 exports[`block${R}x${C}`](a, job.ais, job.aks, b, job.bks, job.bjs, c, job.cs, job.bias, job.inner, rowStart, rowEnd, colStart, colEnd, count, job.aStep, job.bStep, job.cStep);
             }
         }
@@ -115,6 +119,23 @@ defineJob("wasm.product", {
     }
 });
 
+// A product job split by columns (see the top): its units are runs of `width` columns (a multiple
+// of 8) of each row of its products, `chunks` to a row.
+defineJob("wasm.productColumns", {
+    "units": (job) => job.count * job.rows * job.chunks,
+    "work": (job) => job.count * job.rows * job.inner * job.columns,
+    "run": (job, start, end) => {
+        const exports = exportsOf(job.key);
+        for (let unit = start; unit < end; unit++) {
+            const row = Math.floor(unit / job.chunks);
+            const p = Math.floor(row / job.rows);
+            const first = job.width * (unit - row * job.chunks);
+            const ranges = rangesOf(Math.min(job.width, job.columns - first), COLUMNS).map(([size, from, to]) => [size, from + first, to + first]);
+            multiplyRows(exports, job, p, 1, row - p * job.rows, row - p * job.rows + 1, ranges);
+        }
+    }
+});
+
 // The kernel of a node: run(inputs, output) computes the product into output.data, as a job.
 function create(node, device) {
     const { dtype } = node.output;
@@ -125,10 +146,12 @@ function create(node, device) {
     const key = moduleKey(device, productModuleText, { dtype, "contiguous": reading.bjs === 1, epilogue });
     const [ais, aks, bks, bjs] = [reading.ais, reading.aks, reading.bks, reading.bjs].map((stride) => stride * size);
     const [aStep, bStep, cs, cStep] = [reading.aStep, reading.bStep, columns, rows * columns].map((stride) => stride * size);
+    const split = columnChunks(count * rows, columns, device.threads);
     const job = {
         key, "a": 0, "b": 0, "c": 0, "bias": 0, ais, aks, bks, bjs, cs, aStep, bStep, cStep,
-        inner, count, rows, columns, "columnRanges": rangesOf(columns, COLUMNS)
+        inner, count, rows, columns, "columnRanges": rangesOf(columns, COLUMNS), ...split
     };
+    const kind = split.chunks > 1 ? "wasm.productColumns" : "wasm.product";
     return {
         "run": (inputs, output) => {
             const [a, b, bias] = inputs.map((input) => input.data);
@@ -136,7 +159,7 @@ function create(node, device) {
             job.b = b.byteOffset;
             job.c = output.data.byteOffset;
             job.bias = bias === undefined ? 0 : bias.byteOffset;
-            return runJob(device, "wasm.product", job, output.data);
+            return runJob(device, kind, job, output.data);
         }
     };
 }
