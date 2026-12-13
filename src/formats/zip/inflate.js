@@ -7,9 +7,9 @@ import { damagedFile } from "../limits.js";
 
 /**
  * The bytes of `compressed` inflated, which must be `size` bytes long. `what` names the entry, for
- * the messages.
+ * the messages, and `kind` the file (an HDF5 file's chunks are deflated too).
  */
-export async function inflate(compressed, size, what) {
+export async function inflate(compressed, size, what, kind = "zip archive") {
     const stream = new DecompressionStream("deflate-raw");
     const writer = stream.writable.getWriter();
     // Written and closed without waiting: the reading below drives it; a failure shows there.
@@ -24,13 +24,13 @@ export async function inflate(compressed, size, what) {
             try {
                 chunk = await reader.read();
             } catch (error) {
-                throw damagedFile("zip archive", `${what} is not valid deflate data`, TypeError, { "cause": error });
+                throw damagedFile(kind, `${what} is not valid deflate data`, TypeError, { "cause": error });
             }
             if (chunk.done) {
                 break;
             }
             if (filled + chunk.value.length > size) {
-                throw damagedFile("zip archive", `${what} inflates past its declared size of ${size} bytes`, RangeError);
+                throw damagedFile(kind, `${what} inflates past its declared size of ${size} bytes`, RangeError);
             }
             result.set(chunk.value, filled);
             filled += chunk.value.length;
@@ -39,7 +39,7 @@ export async function inflate(compressed, size, what) {
         reader.cancel().catch(() => {});
     }
     if (filled !== size) {
-        throw damagedFile("zip archive", `${what} inflates to ${filled} bytes, not its declared ${size}`, RangeError);
+        throw damagedFile(kind, `${what} inflates to ${filled} bytes, not its declared ${size}`, RangeError);
     }
     return result;
 }

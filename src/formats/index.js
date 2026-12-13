@@ -6,4 +6,5 @@
 export { crc32, openZip, writeZip, zipEntries } from "./zip/index.js";
 export { MARK_LIMIT, PickleCall, PickleGlobal, PicklePersistent, PickleTuple, readPickle, writePickle } from "./pickle/index.js";
 export * as protobuf from "./protobuf/index.js";
+export { openHdf5 } from "./hdf5/index.js";
 export { BUFFER_LIMIT, STRUCTURE_LIMIT } from "./limits.js";

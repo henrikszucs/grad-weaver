@@ -285,7 +285,9 @@ src/
     formats/               the codecs of other tools' files (formats.md): load.js (formats(): the seam), index.js,
                            limits.js; zip/ (records.js, reader.js: by the directory, stream.js: front to back,
                            inflate.js, crc32.js, writer.js), pickle/ (reader.js: the machine, text.js: protocol
-                           0's text forms, values.js, writer.js: protocol 2), protobuf/ (writer.js, reader.js)
+                           0's text forms, values.js, writer.js: protocol 2), protobuf/ (writer.js, reader.js), hdf5/
+                           (index.js: openHdf5, file.js: the superblock, headers.js: object headers,
+                           messages.js, groups.js, values.js: datatypes and chunks, bytes.js)
     activations/           index.js (gw.activations), shared.js (inDType, onFloats, leakyRelu: what the
                            layers, losses and optimizers use too)
     regularizers/          index.js (gw.regularizers: the base class, L1, L2, L1L2)
