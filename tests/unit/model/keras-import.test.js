@@ -107,6 +107,43 @@ test("a .weights.h5 into a model of the same layers (layout \"keras\"); readTens
     const weightsFile = await gw.data.readTensors(decoded(KERAS_WEIGHTS));
     assert.deepEqual(Object.keys(weightsFile.tensors).sort(), ["hidden/0", "hidden/1", "out/0", "out/1"]);
     [...Object.values(fromModel), ...Object.values(tensors), ...Object.values(weightsFile.tensors)].forEach((tensor) => tensor.dispose());
-    await assert.rejects(gw.model.import(decoded(KERAS_WEIGHTS)), /Keras's \.weights\.h5 holds weights, which Model\.importWeights\(\) reads/);
+    await assert.rejects(gw.model.import(decoded(KERAS_WEIGHTS)), /holds no model's configuration: it is Keras's weights \(\.weights\.h5\), which Model\.importWeights\(\) reads/);
     await model.dispose();
+});
+
+test("compile settings: Keras's losses, metrics and optimizer as ours, a cross-entropy on probabilities on the scores", async () => {
+    const { compileOf } = await import("../../../src/model/keras/compile.js");
+    const { scoresFor } = await import("../../../src/model/keras/structure.js");
+    const problems = [];
+    const settings = compileOf({
+        "loss": "categorical_crossentropy", "metrics": ["accuracy"], "loss_weights": null,
+        "optimizer": { "class_name": "Adam", "config": { "name": "adam", "learning_rate": 0.01, "beta_1": 0.8, "beta_2": 0.99, "epsilon": 1e-7, "amsgrad": false, "clipnorm": null, "use_ema": false, "ema_momentum": 0.99 } }
+    }, ["probs"], problems);
+    assert.deepEqual(problems, []);
+    assert.ok(settings.losses[0] instanceof gw.losses.SoftmaxCrossEntropy);
+    assert.ok(settings.metrics[0] instanceof gw.metrics.CategoricalAccuracy);
+    assert.ok(settings.optimizer instanceof gw.optimizers.Adam);
+    assert.deepEqual(settings.needs, ["softmax"]);
+    const refused = [];
+    compileOf({ "loss": { "class_name": "CategoricalCrossentropy", "config": { "label_smoothing": 0.1 } }, "optimizer": { "class_name": "Adam", "config": { "learning_rate": 0.01, "use_ema": true } } }, ["probs"], refused);
+    assert.equal(refused.length, 2, refused.join("; "));
+    // The output's softmax moves into a layer of its own, which predicts; the Dense gives the scores.
+    const config = {
+        "class_name": "Functional",
+        "config": {
+            "layers": [
+                { "class_name": "InputLayer", "name": "x", "config": { "batch_shape": [null, 3], "name": "x" }, "inbound_nodes": [] },
+                { "class_name": "Dense", "name": "probs", "config": { "name": "probs", "units": 2, "activation": "softmax" }, "inbound_nodes": [{ "args": [{ "class_name": "__keras_tensor__", "config": { "keras_history": ["x", 0, 0] } }], "kwargs": {} }] }
+            ],
+            "input_layers": ["x", 0, 0],
+            "output_layers": ["probs", 0, 0]
+        }
+    };
+    const structure = buildStructure(config, []);
+    const { outputs, predictions } = scoresFor(structure, ["softmax"], []);
+    assert.equal(outputs[0].name, "probs");
+    assert.equal(predictions[0].name, "probs_softmax");
+    const notEnding = [];
+    scoresFor(buildStructure({ ...config, "config": { ...config.config, "layers": [config.config.layers[0], { ...config.config.layers[1], "config": { ...config.config.layers[1].config, "activation": "linear" } }] } }, []), ["softmax"], notEnding);
+    assert.match(notEnding[0], /takes probabilities, which the output does not give as a softmax at its end/);
 });

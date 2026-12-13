@@ -530,11 +530,14 @@ export namespace model {
      *   its int4 weights raised the file's opset to 21, or were written as int8 codes.
      * - "import-int64-input" (an info of an imported ONNX model): an input the file declares
      *   int64 takes int32 here, which GradWeaver has in its place.
+     * - "import-compile-skipped" (a warning of an imported Keras model): the file's compile
+     *   settings hold a loss, a metric or an optimizer not read, so the model predicts; import it
+     *   with losses and an optimizer of your own to train it.
      */
     export type DiagnosticCode =
         | "dtype-widened" | "dtype-on-host" | "op-on-host" | "op-on-fallback" | "master-weights" | "many-ops"
         | "kernel-missing" | "kernel-not-found" | "kernel-not-usable" | "kernel-not-applicable"
-        | "export-opset-raised" | "export-codes-widened" | "import-int64-input"
+        | "export-opset-raised" | "export-codes-widened" | "import-int64-input" | "import-compile-skipped"
         | (string & {});
 
     /**
@@ -761,7 +764,13 @@ export namespace model {
      *   configuration (Functional and Sequential models, nested ones, shared layers; the dense,
      *   convolution, pooling, normalization, dropout, activation, recurrent, attention,
      *   embedding, merging, reshaping and resizing layers), its weights read into them. A layer
-     *   or an option not read is refused, every one of the model listed.
+     *   or an option not read is refused, every one of the model listed. A legacy Keras `.h5`
+     *   (its configuration in its attributes) is read so too. The model trains with the file's
+     *   compile settings (losses, metrics, loss weights, optimizer) unless `losses` are given,
+     *   and goes on with Adam's (or AdamW's) state and step where the file holds them. A
+     *   cross-entropy on probabilities (Keras's default, `from_logits` false) on an output that
+     *   ends in softmax or sigmoid sees the scores before it: that output gives the scores in
+     *   training and evaluation, and `predict()` the probabilities, as Keras does
      * The file is checked before anything is allocated for it; a damaged one is refused with a
      * message that says what is wrong. A file that holds no losses (a model made to run, not to
      * train, as an ONNX file is) gives a model that predicts, exports and generates, and whose

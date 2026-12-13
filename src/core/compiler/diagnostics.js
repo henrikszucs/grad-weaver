@@ -28,6 +28,8 @@
 //                     model/notes.js)
 // - "import-int64-input": an input of an imported ONNX file declared int64, which takes int32
 //                     (an info of the model itself)
+// - "import-compile-skipped": a Keras file's compile settings not read, so the imported model
+//                     predicts (a warning of the model itself)
 //
 // An executable records raw notes ({ code, dtype, computeDType, storageDType, onHost, op,
 // scope }, one per instruction); summarize() merges those of all steps of a model. A model's own

@@ -7,7 +7,8 @@
 // with the key of its group in Keras's weights file (`key`: its class in snake case, counted within
 // its model, "dense_1"; a nested model's layers below its own, "functional/layers/dense"). What we cannot make goes into `problems`, every one, and is passed over.
 
-import { Input } from "../../layers/index.js";
+import { resolve as resolveActivation } from "../../activations/index.js";
+import { Activation, Input } from "../../layers/index.js";
 import { dtypeOf, layerEntry, optionsOf, shapeOf } from "./config.js";
 import { LAYERS } from "./layers/index.js";
 
@@ -35,6 +36,8 @@ function keysOf(entries) {
  */
 export function buildStructure(model, problems, custom = {}) {
     const made = new Map();
+    // Each connected layer's Keras entry and sources (for scoresFor()).
+    const connected = new Map();
     const taken = new Set();
     const uses = new Map();
     const inputs = [];
@@ -82,7 +85,11 @@ export function buildStructure(model, problems, custom = {}) {
                 return sources.some((source) => source === null) ? [null] : run({ "class_name": entry.className, "config": entry.config }, sources, pathOf(entry.name), keyOf(entry.name));
             }
             const layer = layerOf(entry, pathOf(entry.name), keyOf(entry.name));
-            return [layer === null || sources.some((source) => source === null) ? null : layer.connect(...sources)];
+            if (layer === null || sources.some((source) => source === null)) {
+                return [null];
+            }
+            connected.set(layer, { entry, sources });
+            return [layer.connect(...sources)];
         };
         if (modelEntry.class_name === "Sequential") {
             let x = given?.[0] ?? null;
@@ -123,7 +130,52 @@ export function buildStructure(model, problems, custom = {}) {
     };
 
     const outputs = run(model, null, "");
-    return { inputs, outputs, "layers": new Map([...made].filter(([, value]) => value !== null)) };
+    return { inputs, outputs, connected, "layers": new Map([...made].filter(([, value]) => value !== null)) };
+}
+
+/**
+ * Where a loss wants the scores of an output that ends in softmax or sigmoid (`needs`, per output,
+ * compile.js; decisions 10 and 12 of the model formats plan): { outputs, predictions }, the
+ * activation's input the output and its result the prediction, a Dense's or a convolution's own
+ * activation moved into an Activation layer after it; null predictions where nothing moves. An
+ * output that does not end in what its loss needs goes into `problems` (and nothing moves), unless
+ * `lenient` (losses of the user's, which take whatever the output is).
+ */
+export function scoresFor({ outputs, connected }, needs, problems, lenient = false) {
+    // What each output's end is: "own" (a layer's activation), "layer" (an activation layer), or null.
+    const ends = outputs.map((output, index) => {
+        const activation = needs[index];
+        const found = connected.get(output);
+        if (!activation || output === null || found === undefined) {
+            return null;
+        }
+        const { entry } = found;
+        if (entry.config.activation === activation && entry.className !== "Activation") {
+            return "own";
+        }
+        if ((entry.className === "Activation" && entry.config.activation === activation) || (entry.className === "Softmax" && activation === "softmax" && [-1, undefined].includes(entry.config.axis))) {
+            return "layer";
+        }
+        if (!lenient) {
+            problems.push(`the loss of output ${index} takes probabilities, which the output does not give as a ${activation} at its end`);
+        }
+        return null;
+    });
+    const predictions = outputs.map(() => null);
+    if (problems.length > 0) {
+        return { outputs, predictions };
+    }
+    const scores = outputs.map((output, index) => {
+        if (ends[index] === "own") {
+            output.activation = resolveActivation("linear");
+            predictions[index] = new Activation({ "activation": needs[index], "name": `${output.name}_${needs[index]}` }).connect(output);
+        } else if (ends[index] === "layer") {
+            predictions[index] = output;
+            return connected.get(output).sources[0];
+        }
+        return output;
+    });
+    return { "outputs": scores, predictions };
 }
 
 // A layer inside another (Bidirectional's, TimeDistributed's), of its { class_name, config }.

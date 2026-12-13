@@ -188,3 +188,78 @@ test("the recurrent, attention, embedding, merging, reshaping and resizing layer
         rmSync(folder, { "recursive": true, "force": true });
     }
 });
+
+const COMPILED = `import json, os, sys, warnings
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+warnings.filterwarnings("ignore")
+import numpy as np, keras
+from keras import layers
+folder = sys.argv[1]
+keras.utils.set_random_seed(0)
+x = np.random.default_rng(6).standard_normal((24, 5)).astype(np.float32)
+labels = (np.abs(x[:, 0] * 3).astype(int) % 3)
+x.tofile(f"{folder}/x.bin")
+labels.astype(np.int32).tofile(f"{folder}/labels.bin")
+def made(output, loss):
+    inputs = keras.Input((5,), name="x")
+    hidden = layers.Dense(8, activation="relu", name="hidden")(inputs)
+    model = keras.Model(inputs, output(hidden))
+    model.compile(optimizer=keras.optimizers.Adam(0.01), loss=loss, metrics=["accuracy"])
+    return model
+models = {
+    "softmax": (made(lambda h: layers.Dense(3, activation="softmax", name="probs")(h), "categorical_crossentropy"), np.eye(3, dtype=np.float32)[labels]),
+    "sparse": (made(lambda h: layers.Softmax(name="probs")(layers.Dense(3, name="scores")(h)), "sparse_categorical_crossentropy"), labels.astype(np.float32)),
+    "binary": (made(lambda h: layers.Dense(1, activation="sigmoid", name="yes")(h), "binary_crossentropy"), (labels == 1).astype(np.float32)[:, None])
+}
+results = {}
+for name, (model, y) in models.items():
+    model.fit(x, y, epochs=2, batch_size=8, shuffle=False, verbose=0)
+    model.save(f"{folder}/{name}.keras")
+    model.save(f"{folder}/{name}.h5")
+    y.tofile(f"{folder}/{name}-y.bin")
+    loss, accuracy = model.evaluate(x, y, batch_size=24, verbose=0)
+    results[name] = {"predictions": model.predict(x[:4], verbose=0).ravel().tolist(), "loss": loss, "accuracy": accuracy}
+    model.fit(x, y, epochs=1, batch_size=8, shuffle=False, verbose=0)
+    results[name]["after"] = model.predict(x[:4], verbose=0).ravel().tolist()
+print(json.dumps(results))
+`;
+
+test("the compile settings: losses on the scores of a softmax or sigmoid, accuracy, and Adam going on where it stopped", { skip }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), "gradweaver-keras-compiled-"));
+    try {
+        const ran = spawnSync(PYTHON, ["-c", COMPILED, folder], { "encoding": "utf-8", "env": { ...process.env, "PYTHONIOENCODING": "utf-8" }, "maxBuffer": 64 * 1024 * 1024 });
+        assert.equal(ran.status, 0, ran.stderr);
+        const expected = JSON.parse(ran.stdout.trim().split("\n").at(-1));
+        const file = (name) => readFileSync(join(folder, name));
+        const floats = (name) => new Float32Array(Uint8Array.from(file(name)).buffer);
+        const x = floats("x.bin");
+        for (const [name, width] of [["softmax", 3], ["sparse", 1], ["binary", 1]]) {
+            const y = floats(`${name}-y.bin`);
+            const dataset = (batch) => {
+                const samples = new gw.data.Dataset(async (index) => ({
+                    "x": new gw.data.Tensor(x.slice(index * 5, index * 5 + 5), [5]),
+                    // Class numbers alone for the sparse loss.
+                    "y": name === "sparse" ? new gw.data.Tensor(Int32Array.of(y[index]), [], { "dtype": "int32" }) : new gw.data.Tensor(y.slice(index * width, (index + 1) * width), [width])
+                }), { batch });
+                samples.add(...Array.from({ "length": 24 }, (_, index) => index));
+                return samples;
+            };
+            for (const extension of ["keras", "h5"]) {
+                const model = await gw.model.import(file(`${name}.${extension}`));
+                const first = new gw.data.Tensor(x.slice(0, 20), [4, 5]);
+                close((await values(await model.predict(first)))[0], expected[name].predictions, `${name}.${extension}: the probabilities`);
+                const logs = await model.evaluate(dataset(24));
+                assert.ok(Math.abs(logs.losses[0] - expected[name].loss) < 1e-5, `${name}.${extension}: loss ${logs.losses[0]}, Keras's ${expected[name].loss}`);
+                assert.ok(Math.abs(logs.metrics[0] - expected[name].accuracy) < 1e-6, `${name}.${extension}: accuracy ${logs.metrics[0]}, Keras's ${expected[name].accuracy}`);
+                // One more epoch, as Keras's: Adam's state and step come from the file.
+                await model.fit(dataset(8), { "epochs": 1 });
+                close((await values(await model.predict(first)))[0], expected[name].after, `${name}.${extension}: after one more epoch`);
+                first.dispose();
+                await model.dispose();
+            }
+        }
+    } finally {
+        rmSync(folder, { "recursive": true, "force": true });
+    }
+});

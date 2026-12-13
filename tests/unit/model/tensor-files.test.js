@@ -94,8 +94,8 @@ test("a file's format is told from its first bytes, or named by `format`, and a 
     const model = await dense();
     const modelFile = await exportBytes(model);
     const weights = await safetensorsOf({ "layer0.bias": [1, 2, 3, 4] });
-    await assert.rejects(gw.model.import(weights), /model\.import\(\) reads a GradWeaver model file, an ONNX file or a Keras file, and this is a safetensors file: it holds weights, which Model\.importWeights\(\) reads/);
-    await assert.rejects(gw.model.import(modelFile, { "format": "tfjs" }), /model\.import\(\): "format" must be "gradweaver", "onnx" or "keras"/);
+    await assert.rejects(gw.model.import(weights), /model\.import\(\) reads a GradWeaver model file, an ONNX file, a Keras file or an HDF5 file \(Keras's \.weights\.h5 or \.h5\), and this is a safetensors file: it holds weights, which Model\.importWeights\(\) reads/);
+    await assert.rejects(gw.model.import(modelFile, { "format": "tfjs" }), /model\.import\(\): "format" must be "gradweaver", "onnx", "keras" or "hdf5"/);
     await assert.rejects(model.importWeights(modelFile, { "format": "safetensors" }), /The safetensors file is damaged/, "a named format is read as that format");
     await (await gw.model.import(modelFile, { "format": "gradweaver" })).dispose();
     const looks = [

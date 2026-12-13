@@ -16,8 +16,14 @@
 const model = await gw.model.import(await readFile("model.keras"));
 const scores = await model.predict(images);</code></pre>
 <p>
-    Without losses the model predicts; with <code>"losses"</code> and an
-    <code>"optimizer"</code> it trains. Functional and Sequential models are read, nested models
+    It trains with the file's compile settings: its losses, metrics, loss weights and optimizer,
+    and goes on from Adam's state where it stopped. A cross-entropy on probabilities, Keras's
+    default, sees the scores before the output's softmax or sigmoid, as Keras computes it:
+    training and <code>evaluate()</code> use the scores, and <code>predict()</code> gives the
+    probabilities. <code>"losses"</code> and <code>"optimizer"</code> of your own replace the
+    file's; a file whose settings GradWeaver does not read gives a model that predicts, with a
+    warning in <code>model.diagnostics()</code>. A legacy <code>.h5</code>
+    (<code>model.save("model.h5")</code>) is read as a <code>.keras</code> is. Functional and Sequential models are read, nested models
     and shared layers too, and these layers: <code>Dense</code>, the convolutions
     (<code>Conv1D</code> to <code>Conv3D</code>, their transposes, depthwise and separable), the
     pools and global pools, the normalizations (batch, layer, group, unit, RMS), the recurrent

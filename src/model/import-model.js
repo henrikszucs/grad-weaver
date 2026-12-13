@@ -91,15 +91,14 @@ export async function readImported(source, options, { parallel = false, accumula
     const { format, shapes, trainable, files, channels, ...training } = options;
     const { reader, "format": found } = await opened(source, "model file", format, {
         "caller": "model.import()",
-        "reads": ["gradweaver", "onnx", "keras"],
+        "reads": ["gradweaver", "onnx", "keras", "hdf5"],
         "others": {
             "safetensors": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
             "pytorch": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
-            "sharded": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
-            "hdf5": "Keras's .weights.h5 holds weights, which Model.importWeights() reads into a model made with model.create() ({ layout: \"keras\" }); a model saved whole is a .keras."
+            "sharded": "it holds weights, which Model.importWeights() reads into a model made with model.create()."
         }
     });
-    if (found === "keras") {
+    if (found === "keras" || found === "hdf5") {
         if ([shapes, trainable, files, channels].some((option) => option !== undefined)) {
             reader.cancel();
             throw new TypeError("model.import(): \"shapes\", \"trainable\", \"files\" and \"channels\" are for ONNX files, and this is a Keras file.");
@@ -109,7 +108,7 @@ export async function readImported(source, options, { parallel = false, accumula
         if (random !== reader) {
             reader.cancel();
         }
-        return readKeras(random, training, { parallel, accumulate });
+        return readKeras(random, training, { parallel, accumulate, "format": found });
     }
     if (found === "onnx") {
         return readOnnxModel(await wholeOf(source, reader), training, { shapes, trainable, files, channels }, { parallel, accumulate });
