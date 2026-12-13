@@ -6,6 +6,7 @@
 // form over channels first (its averages variables that do not train), LayerNormalization.
 
 import { castValues } from "../../../../core/dtype/index.js";
+import { dropAxes } from "../layout.js";
 
 const positive = (axis, rank) => (axis < 0 ? axis + rank : axis);
 
@@ -40,25 +41,29 @@ function gemm(ctx) {
 
 // A reduction of ours by its ONNX form: axes an input from `opset`; none means all (or, with
 // noop_with_empty_axes, x as it is).
+// A permuted input reduces along its own axes, and keeps its perm (less the axes gone).
 const reduction = (op, opset = 18) => (ctx) => {
-    const x = ctx.tensor(0);
+    const { tensor: x, perm } = ctx.layout(0);
     const given = ctx.opset >= opset ? (ctx.has(1) ? ctx.known(1, "axes") : null) : ctx.attr("axes", null);
     if ((given === null || given.length === 0) && ctx.attr("noop_with_empty_axes", 0)) {
-        return x;
+        return [ctx.record(0)];
     }
     const axes = given === null || given.length === 0 ? null : given.map((axis) => positive(axis, x.shape.length));
-    return op(ctx.ops, x, axes, Boolean(ctx.attr("keepdims", 1)));
+    const keep = Boolean(ctx.attr("keepdims", 1));
+    const result = op(ctx.ops, x, axes && perm ? axes.map((axis) => perm[axis]) : axes, keep);
+    return axes === null && !keep ? result : ctx.permuted(result, perm && (keep ? perm : dropAxes(perm, axes)));
 };
 
 // Softmax or LogSoftmax: over `axis` from opset 13; before it over everything from `axis` on.
 const softmax = (op) => (ctx) => {
     const { ops } = ctx;
-    const x = ctx.tensor(0);
-    const rank = x.shape.length;
+    const { tensor, perm } = ctx.layout(0);
+    const rank = tensor.shape.length;
     const axis = positive(ctx.attr("axis", ctx.opset >= 13 ? -1 : 1), rank);
     if (ctx.opset >= 13 || axis === rank - 1) {
-        return ops[op](x, axis);
+        return ctx.permuted(ops[op](tensor, perm ? perm[axis] : axis), perm);
     }
+    const x = ctx.tensor(0);
     const inner = x.shape.slice(axis);
     if (inner.some((size) => typeof size !== "number")) {
         throw ctx.fail("flattens the batch into its softmax");
@@ -93,18 +98,20 @@ function dequantizeLinear(ctx) {
     return ops.mul(shifted, along(scale));
 }
 
-// Inference form: (x - mean) · scale / sqrt(variance + epsilon) + bias, per channel (axis 1).
+// Inference form: (x - mean) · scale / sqrt(variance + epsilon) + bias, per channel (the file's
+// axis 1; of a channels-last value, its last).
 function batchNormalization(ctx) {
     const { ops } = ctx;
-    const x = ctx.tensor(0);
+    const { "tensor": x, perm } = ctx.layout(0);
+    const axis = perm ? perm[1] : 1;
     if (ctx.node.outputs.length > 1 && ctx.node.outputs.slice(1).some((name) => name !== "")) {
         throw ctx.fail("is in training form (it gives its batch's averages), where the inference form is read");
     }
-    const channels = (value) => ops.reshape(value, [value.shape[0], ...x.shape.slice(2).map(() => 1)]);
+    const channels = (value) => ops.reshape(value, x.shape.map((size, each) => (each === axis ? value.shape[0] : 1)));
     const [scale, bias] = [ctx.tensor(1), ctx.tensor(2)];
     const [mean, variance] = [3, 4].map((index) => ctx.laidOut(index, [0], { "state": true }));
     const factor = ops.div(scale, ops.sqrt(ops.add(variance, ctx.attr("epsilon", 1e-5))));
-    return ops.add(ops.mul(ops.sub(x, channels(mean)), channels(factor)), channels(bias));
+    return ctx.permuted(ops.add(ops.mul(ops.sub(x, channels(mean)), channels(factor)), channels(bias)), perm);
 }
 
 function layerNormalization(ctx) {

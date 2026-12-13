@@ -70,6 +70,17 @@ function unsqueeze(ctx) {
     return ctx.ops.reshape(x, shape);
 }
 
+// Values of one perm are joined along their own axis, and keep it; others in the file's layout.
+function concat(ctx) {
+    const parts = Array.from({ "length": ctx.count }, (_, index) => ctx.layout(index));
+    const [{ perm }] = parts;
+    const axis = positive(ctx.attr("axis"), parts[0].tensor.shape.length);
+    if (perm && parts.every((part) => part.perm && part.perm.every((each, at) => each === perm[at]))) {
+        return ctx.permuted(ctx.ops.concat(parts.map((part) => part.tensor), perm[axis]), perm);
+    }
+    return ctx.ops.concat(parts.map((_, index) => ctx.tensor(index)), axis);
+}
+
 function slice(ctx) {
     const { ops } = ctx;
     let x = ctx.tensor(0);
@@ -187,7 +198,7 @@ export const SHAPE = {
     "Transpose": transpose,
     "Squeeze": squeeze,
     "Unsqueeze": unsqueeze,
-    "Concat": (ctx) => ctx.ops.concat(Array.from({ "length": ctx.count }, (_, index) => ctx.tensor(index)), positive(ctx.attr("axis"), ctx.tensor(0).shape.length)),
+    "Concat": concat,
     "Slice": slice,
     "Split": split,
     "Expand": expand,

@@ -21,6 +21,13 @@ is <code>null</code>:
 </p>
 <pre><code class="language-js">const model = await gw.model.import(bytes, { "shapes": { "input_ids": [null, 128] } });</code></pre>
 <p>
+Inside, convolutions and pools compute channels last, as GradWeaver's do, and the
+transposes between them cancel: a model exported from PyTorch runs one, of its input.
+<code>"channels": "last"</code> spares that one too: the model then takes its images
+<code>[batch, height, width, channels]</code>, as GradWeaver's layers and
+<code>gw.data.Tensor.fromPixels()</code> give them.
+</p>
+<p>
 An input the file declares int64 takes int32, which GradWeaver has in its place;
 <code>model.diagnostics()</code> says so. A model exported to ONNX by GradWeaver comes back
 predicting the same values, bit for bit on the CPU, except where the export wrote an op as a

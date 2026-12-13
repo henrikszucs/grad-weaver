@@ -84,7 +84,7 @@ export async function openTensorFile(source, reader, format, { key, files, calle
  * name it.
  */
 export async function readImported(source, options, { parallel = false, accumulate } = {}) {
-    const { format, shapes, trainable, files, ...training } = options;
+    const { format, shapes, trainable, files, channels, ...training } = options;
     const { reader, "format": found } = await opened(source, "model file", format, {
         "caller": "model.import()",
         "reads": ["gradweaver", "onnx"],
@@ -95,11 +95,11 @@ export async function readImported(source, options, { parallel = false, accumula
         }
     });
     if (found === "onnx") {
-        return readOnnxModel(await wholeOf(source, reader), training, { shapes, trainable, files }, { parallel, accumulate });
+        return readOnnxModel(await wholeOf(source, reader), training, { shapes, trainable, files, channels }, { parallel, accumulate });
     }
-    if (shapes !== undefined || trainable !== undefined || files !== undefined) {
+    if ([shapes, trainable, files, channels].some((option) => option !== undefined)) {
         reader.cancel();
-        throw new TypeError("model.import(): \"shapes\", \"trainable\" and \"files\" are for ONNX files, and this is a GradWeaver model file.");
+        throw new TypeError("model.import(): \"shapes\", \"trainable\", \"files\" and \"channels\" are for ONNX files, and this is a GradWeaver model file.");
     }
     return readModel(reader, training, { parallel, accumulate });
 }

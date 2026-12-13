@@ -217,7 +217,7 @@ src/
                            the walk, ops.js, spatial.js: convolutions and pools, picks.js: gathers, resampling,
                            graph.js: nodes, initializers); import/ (index.js: importOnnx, read.js: the
                            ModelProto, tensors.js: a tensor's values, context.js: a pass's translation, fold.js:
-                           what is known at import, weights.js: variables and sources, tensor-file.js: the
+                           what is known at import, layout.js: the layout pass, weights.js: variables and sources, tensor-file.js: the
                            initializers for readTensors(); ops/: the table, a file per family)
         torch-file/        PyTorch's files (torch.save's): index.js (openTorchFile), records.js (the tensors and the
                            state dict among the pickle's records), modules.js (whole modules, TorchScript, what

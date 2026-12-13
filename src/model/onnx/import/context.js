@@ -4,12 +4,14 @@
 // initializer not read yet, so that a Transpose of it costs nothing and a convolution's kernel is
 // made a variable in our layout once (weights.js). A node whose inputs are all known is evaluated
 // at import: by fold.js, else with the reference kernels (run()); any other is put into the graph
-// by its entry in the table (ops/), with what it is given here (contextOf()).
+// by its entry in the table (ops/), with what it is given here (contextOf()); a value may carry
+// the file's layout as a permutation of its own (layout.js), which the element-wise ops keep.
 
 import { batchFactor, isBatch } from "../../../core/graph/batch.js";
 import { run } from "../../../core/runtime/interpreter.js";
 import { VALUES } from "../../../core/tensor/index.js";
 import { constantOf, foldOp } from "./fold.js";
+import { fileShape, LAYOUT_FREE, moved, throughLayout, toFirst, toLast } from "./layout.js";
 import { composed, identity, isIdentity } from "./weights.js";
 
 // int32's range, which a constant of ONNX's int64 is clamped to where it enters the graph.
@@ -53,7 +55,7 @@ export class PassTranslation {
     tensor(record) {
         const { ops } = this;
         if (record.kind === "tensor") {
-            return record.tensor;
+            return record.perm ? moved(this, record.tensor, record.perm) : record.tensor;
         }
         if (record.kind === "weight") {
             return this.weights.read(ops, record.name, record.permutation ?? identity(record.rank));
@@ -106,8 +108,7 @@ export class PassTranslation {
             return null;
         }
         if (SHAPES.has(node.op) && present[0]?.kind !== "constant") {
-            const shape = present[0].kind === "weight" ? present[0].permutation.map((axis) => present[0].dims[axis]) : present[0].tensor.shape;
-            const result = foldOp(node.op, [{ shape }], attr);
+            const result = foldOp(node.op, [{ "shape": fileShape(present[0]) }], attr);
             return result === undefined ? null : [result];
         }
         if (present.length === 0 || !present.every((input) => input.kind === "constant")) {
@@ -139,9 +140,14 @@ export class PassTranslation {
             throw cannotImport(node, "has no translation");
         }
         this.graph.scope = node.name || node.op;
+        // An element-wise node computes in the layout its operands carry, and gives it on.
+        const through = LAYOUT_FREE.has(node.op) ? throughLayout(this, inputs) : null;
         try {
-            const given = entry(contextOf(this, node, inputs, attr));
-            return (Array.isArray(given) ? given : [given]).map((value) => (value?.kind ? value : value === undefined ? undefined : { "kind": "tensor", "tensor": value }));
+            const given = entry(contextOf(this, node, through?.inputs ?? inputs, attr));
+            return (Array.isArray(given) ? given : [given]).map((value) => {
+                const record = value?.kind ? value : value === undefined ? undefined : { "kind": "tensor", "tensor": value };
+                return through && record?.kind === "tensor" && !record.perm ? { ...record, "perm": through.perm } : record;
+            });
         } finally {
             this.graph.scope = null;
         }
@@ -176,6 +182,21 @@ function contextOf(pass, node, inputs, attr) {
         "tensor": (index) => pass.tensor(inputs[index]),
         "fail": (what) => cannotImport(node, what),
         "transpose": (x, permutation) => pass.transpose(x, permutation),
+        // An input as { tensor, perm }: the value as the graph has it, and the permutation that
+        // gives the file's layout (null where it is that already).
+        "layout": (index) => {
+            const record = inputs[index];
+            return record.kind === "tensor" && record.perm ? { "tensor": record.tensor, "perm": record.perm } : { "tensor": pass.tensor(record), "perm": null };
+        },
+        // A result whose file layout is `tensor` transposed by `perm` (none where null).
+        "permuted": (tensor, perm) => (perm ? { "kind": "tensor", tensor, perm } : tensor),
+        // An image input channels last, where the file has it channels first.
+        "channelsLast": (index) => {
+            const record = inputs[index];
+            const rank = fileShape(record).length;
+            const perm = record.kind === "tensor" ? record.perm : null;
+            return perm && perm.every((axis, at) => axis === toFirst(rank)[at]) ? record.tensor : pass.transpose(pass.tensor(record), toLast(rank));
+        },
         "batchSize": () => pass.batchSize(),
         // The numbers of an input that must be known at import (a shape, axes, sizes).
         "known": (index, what) => {

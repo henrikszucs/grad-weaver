@@ -3,9 +3,9 @@
 // ops twice, for the training pass and the inference pass (Dropout differs), into one graph
 // (context.js, the table in ops/), and made the saved form a .gw file holds ({ graph, model }, a
 // model without losses that the caller's losses may complete), which rebuildModel() builds as it
-// builds a .gw. The model's inputs keep the file's names and layout, the batch first; the
-// initializers it computes with are its variables (weights.js), their values read once the
-// model's variables exist (`incoming`).
+// builds a .gw. The model's inputs keep the file's names and layout, the batch first (with
+// `channels: "last"`, its images channels last); the initializers it computes with are its
+// variables (weights.js), their values read once the model's variables exist (`incoming`).
 
 import { createBuilder } from "../../../core/graph/builder.js";
 import { BATCH } from "../../../core/graph/batch.js";
@@ -13,6 +13,7 @@ import { Graph } from "../../../core/graph/graph.js";
 import { serializeGraph } from "../../../core/graph/serialize.js";
 import { getDType } from "../../../core/dtype/index.js";
 import { PassTranslation } from "./context.js";
+import { imageInputs, toFirst } from "./layout.js";
 import { ONNX_OPS } from "./ops/index.js";
 import { readOnnx } from "./read.js";
 import { countOf, DTYPES, dtypeName, tensorValues } from "./tensors.js";
@@ -90,11 +91,15 @@ function modelInputs(model, initializers, shapes, notes) {
  * Reads an ONNX model from `bytes`: { saved: { graph, model }, incoming, notes }, the saved form
  * that rebuildModel() builds (a model without losses), the reading of its variables' values, and
  * what the import has to tell. Options: `shapes` (sizes of named dimensions, by input), `trainable`
- * (true, false or a function of an initializer's name), `files` (external data, by file name).
+ * (true, false or a function of an initializer's name), `files` (external data, by file name),
+ * `channels` ("first", the file's layout, or "last": image inputs channels last).
  */
-export async function importOnnx(bytes, { shapes, trainable = true, files } = {}) {
+export async function importOnnx(bytes, { shapes, trainable = true, files, channels = "first" } = {}) {
     if (typeof trainable !== "boolean" && typeof trainable !== "function") {
         throw new TypeError("model.import(): \"trainable\" must be true, false or a function of an initializer's name.");
+    }
+    if (channels !== "first" && channels !== "last") {
+        throw new TypeError("model.import(): \"channels\" must be \"first\" (the file's layout, the default) or \"last\" (images [batch, ...sizes, channels]).");
     }
     const model = await readOnnx(bytes);
     const opset = opsetOf(model);
@@ -130,8 +135,12 @@ export async function importOnnx(bytes, { shapes, trainable = true, files } = {}
     }
     const graph = new Graph();
     const ops = createBuilder(graph);
-    for (const input of inputs) {
-        records.set(input.name, { "kind": "tensor", "tensor": ops.input(`input:${input.name}`, input.shape, input.dtype) });
+    // An image input channels last takes [batch, ...sizes, channels]; the graph sees the file's layout.
+    const images = channels === "last" ? imageInputs(model.graph.nodes, new Set(inputs.map(({ name }) => name))) : new Set();
+    for (const { name, shape, dtype } of inputs) {
+        const perm = images.has(name) && shape.length >= 3 ? toFirst(shape.length) : null;
+        const tensor = ops.input(`input:${name}`, perm ? [shape[0], ...shape.slice(2), shape[1]] : shape, dtype);
+        records.set(name, perm ? { "kind": "tensor", tensor, perm } : { "kind": "tensor", tensor });
     }
     const weights = new ImportedWeights(graph, initializers, trainable);
     let size = null;

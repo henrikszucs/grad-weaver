@@ -1,6 +1,7 @@
 // ONNX's convolutions and pools, on images channels first ([batch, channels, ...sizes]), as ours,
-// which take them channels last: the image transposed to channels last and the result back (two
-// transposes that meet another pair cancel, context.js), the kernel [out, in, ...sizes] made our
+// which take them channels last: the image channels last (as a convolution before gave it, or
+// transposed), the result channels last with the file's layout as its perm (layout.js), so that
+// the ops after it keep it until one needs the file's; the kernel [out, in, ...sizes] made our
 // [...sizes, in, out] once, as its variable is made (ConvTranspose's [in, out, ...sizes] our
 // [...sizes, out, in]). Padding is explicit pads, ours too; auto_pad worked out as ONNX does. A
 // 1-D convolution is a 2-D one of height 1, as Conv1D's. Our pools take "valid" or "same": pads
@@ -10,9 +11,9 @@
 import { getDType } from "../../../../core/dtype/index.js";
 import { spatialAxes } from "../../../../ops/definitions/conv-shapes.js";
 
+import { toFirst } from "../layout.js";
+
 const range = (from, to) => Array.from({ "length": to - from }, (_, index) => from + index);
-const toLast = (rank) => [0, ...range(2, rank), 1];
-const toFirst = (rank) => [0, rank - 1, ...range(1, rank - 1)];
 
 // Interleaved pads ([before, after] per axis, ours) of an ONNX node over `sizes`.
 function padsOf(ctx, sizes, kernel, strides, dilations) {
@@ -57,7 +58,7 @@ function convolution(transposed) {
         const settings = settingsOf(ctx, x, ctx.attr("kernel_shape", null) ?? kernelDims.slice(2));
         const groups = ctx.attr("group", 1);
         let kernel = ctx.laidOut(1, [...range(2, rank), 1, 0]);
-        const image = asImage(ops, ctx.transpose(x, toLast(rank)), settings);
+        const image = asImage(ops, ctx.channelsLast(0), settings);
         const { strides, dilations, pads } = image.settings;
         if (settings.sizes.length === 1) {
             kernel = ops.reshape(kernel, [1, ...kernel.shape]);
@@ -81,7 +82,7 @@ function convolution(transposed) {
         if (ctx.has(2)) {
             y = ops.add(y, ctx.tensor(2));
         }
-        return ctx.transpose(y, toFirst(rank));
+        return ctx.permuted(y, toFirst(rank));
     };
 }
 
@@ -116,7 +117,7 @@ function pool(op) {
         const counted = op === "maxPool" || ctx.attr("count_include_pad", 0);
         const changed = pads.some((each, index) => each !== settings.pads[index]);
         let padding = pads.every((each) => each === 0) ? "valid" : !changed && pads.every((each, index) => each === samePads(settings)[index]) && !(op === "avgPool" && counted) ? "same" : null;
-        let image = ctx.transpose(x, toLast(rank));
+        let image = ctx.channelsLast(0);
         if (padding === null) {
             if (op === "avgPool" && (!counted || changed)) {
                 throw ctx.fail("averages over pads that our pools do not place (count_include_pad 0, or ceil_mode)");
@@ -125,13 +126,14 @@ function pool(op) {
             image = ops.pad(image, [0, 0, ...pads, 0, 0], "constant", op === "maxPool" ? lowest : 0);
             padding = "valid";
         }
-        return ctx.transpose(ops[op](image, kernel, strides, padding), toFirst(rank));
+        return ctx.permuted(ops[op](image, kernel, strides, padding), toFirst(rank));
     };
 }
 
+// Over every spatial axis, kept: of a channels-last value, its axes between the batch and the channels.
 const globalPool = (op) => (ctx) => {
-    const x = ctx.tensor(0);
-    return ctx.ops[op](x, range(2, x.shape.length), true);
+    const { tensor, perm } = ctx.layout(0);
+    return ctx.permuted(ctx.ops[op](tensor, range(2, tensor.shape.length).map((axis) => (perm ? perm[axis] : axis)), true), perm);
 };
 
 export const SPATIAL = {

@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
 import { INTERNALS } from "../../../src/model/model.js";
+import { neededNodes } from "../../../src/core/runtime/step.js";
 import { arrayDataset } from "../../helpers/models.js";
 import { ONNX_CASES } from "../../helpers/onnx-cases.js";
 import { attribute, onnxFile } from "./onnx-files.js";
@@ -37,6 +38,12 @@ const samples = (count, shape, dtype = "float32") => {
     return new gw.data.Tensor(values, [count, ...shape], { dtype });
 };
 
+// The transposes a model's prediction runs.
+const transposesOf = (model) => {
+    const { built } = model[INTERNALS]();
+    return [...neededNodes(built.predict.fetches, [])].filter((node) => node.op === "transpose").length;
+};
+
 const classifier = () => {
     const input = new L.Input({ "shape": [6, 6, 2], "name": "image" });
     const features = new L.Flatten().connect(new L.Conv2D({ "filters": 3, "kernelSize": 3, "padding": "same", "activation": "relu", "name": "conv" }).connect(input));
@@ -54,6 +61,11 @@ test("a model exported to ONNX and imported again predicts the same, bit for bit
             expected.forEach((value, index) => assert.ok(Math.abs(value - actual[index]) <= 1e-6 * Math.max(1, Math.abs(value)), `${name}: ${actual[index]} for ${value}`));
         } else {
             assert.ok(expected.every((value, index) => Object.is(value, actual[index])), `${name}: not the same values`);
+        }
+        // The transposes the export writes around each convolution and pool cancel on the way back
+        // (a resize is a product between transposes of its own, as the export writes it).
+        if (/^(conv|depthwise|separable|pool|global|batchnorm|transpose-|padding|cnn)/.test(name)) {
+            assert.equal(transposesOf(back), transposesOf(model), `${name}: the transposes`);
         }
         x.dispose();
         await Promise.all([model.dispose(), back.dispose()]);
@@ -236,4 +248,39 @@ test("an ONNX file's initializers: readTensors() and importWeights(), external d
     assert.deepEqual(await valuesOf(await fresh.predict(image)), await valuesOf(await model.predict(image)));
     image.dispose();
     await Promise.all([model.dispose(), fresh.dispose()]);
+});
+
+test("the layout pass: a residual block channels first runs one transpose, channels last none, with the same values", async () => {
+    const values = (count, scale) => Float32Array.from({ "length": count }, (_, index) => Math.cos(index * scale) / 3);
+    const files = await onnxFile({
+        "inputs": [{ "name": "image", "dtype": "float32", "dims": ["batch", 3, 8, 8] }],
+        "outputs": [{ "name": "scores", "dtype": "float32", "dims": ["batch", 2] }],
+        "build": (graph) => {
+            const pads = { "kernel_shape": attribute.ints([3, 3]), "pads": attribute.ints([1, 1, 1, 1]) };
+            const conv1 = graph.node("Conv", ["image", graph.variable("conv1.weight", [4, 3, 3, 3], "float32", async () => values(108, 0.7))], pads);
+            const norm = graph.node("BatchNormalization", [conv1, ...["weight", "bias", "running_mean", "running_var"].map((name, index) => graph.variable(`bn1.${name}`, [4], "float32", async () => values(4, index + 1).map((value) => (index === 3 ? 1 + value * value : value))))]);
+            const pooled = graph.node("MaxPool", [graph.node("Relu", [norm])], { "kernel_shape": attribute.ints([2, 2]), "strides": attribute.ints([2, 2]) });
+            const conv2 = graph.node("Conv", [pooled, graph.variable("conv2.weight", [4, 4, 3, 3], "float32", async () => values(144, 0.3)), graph.variable("conv2.bias", [4], "float32", async () => values(4, 2))], pads);
+            const joined = graph.node("Relu", [graph.node("Add", [conv2, pooled])]);
+            const flat = graph.node("Flatten", [graph.node("GlobalAveragePool", [joined])]);
+            graph.node("Gemm", [flat, graph.variable("fc.weight", [2, 4], "float32", async () => values(8, 1.9)), graph.variable("fc.bias", [2], "float32", async () => values(2, 0.4))], { "transB": attribute.int(1) }, { "named": "scores" });
+        }
+    });
+    const first = await gw.model.import(files["model.onnx"]);
+    const last = await gw.model.import(files["model.onnx"], { "channels": "last" });
+    assert.equal(transposesOf(first), 1, "the input's, to channels last");
+    assert.equal(transposesOf(last), 0);
+    const x = samples(2, [3, 8, 8]);
+    const all = await x.data();
+    // The same images channels last: [2, 8, 8, 3].
+    const moved = new gw.data.Tensor(Float32Array.from({ "length": all.length }, (_, index) => {
+        const [sample, rest] = [Math.floor(index / 192), index % 192];
+        const [position, channel] = [Math.floor(rest / 3), rest % 3];
+        return all[sample * 192 + channel * 64 + position];
+    }), [2, 8, 8, 3]);
+    assert.deepEqual(await valuesOf(await last.predict(moved)), await valuesOf(await first.predict(x)));
+    await assert.rejects(gw.model.import(files["model.onnx"], { "channels": "nhwc" }), /"channels" must be "first"/);
+    x.dispose();
+    moved.dispose();
+    await Promise.all([first.dispose(), last.dispose()]);
 });

@@ -225,6 +225,14 @@ export namespace model {
          * Uint8Array or a Blob (read where each tensor is).
          */
         files?: (name: string) => Uint8Array | Blob | Promise<Uint8Array | Blob>;
+        /**
+         * Of an ONNX file, the layout of its image inputs (those a convolution, a pool or a batch
+         * normalization reads): "first" (the default), the file's, channels first where it has
+         * them so (`[batch, channels, ...sizes]`, PyTorch's); "last", channels last
+         * (`[batch, ...sizes, channels]`), as GradWeaver's layers take images. Either way the
+         * model computes channels last inside, and "last" spares the transpose of the input.
+         */
+        channels?: "first" | "last";
     }
 
     /** A loss is the mean over the epoch's samples: where they or their classes have weights, as the loss's `divideBy` says. */
