@@ -75,7 +75,7 @@ product (<code>resetAfter</code>), the recurrent layers' activations. A layer of
 model has its model's name before its own (<code>"encoder.dense.kernel"</code>), which the
 option <code>names</code> maps: <code>{ "names": { "dense": "encoder.dense" } }</code>. Where
 the weights of the file and of the model differ, <code>importWeights()</code> refuses and lists
-them both. <code>gw.data.readSafetensors()</code> reads the file as it is, for weights to set
+them both. <code>gw.data.readTensors()</code> reads the file as it is, for weights to set
 by hand with <code>setWeights()</code>
 (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
 </p>

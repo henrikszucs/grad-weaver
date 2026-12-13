@@ -283,30 +283,45 @@ export namespace data {
         dispose(): void;
     }
 
-    export interface SafetensorsOptions {
+    /** An option that is none of these is refused with a TypeError. */
+    export interface ReadTensorsOptions {
         /**
          * Which tensors to read: a function of the key that returns true for those, or a list of
          * keys, each of which the file must have. The others are passed over without being held
          * in memory. Default: all.
          */
         names?: ((key: string) => boolean) | string[];
+        /** The file's format. Default: told from its first bytes. */
+        format?: "gradweaver" | "safetensors";
     }
 
-    export interface Safetensors {
-        /** The tensors, on the host, by key in the order of their bytes; the caller frees them. */
+    /** What `readTensors` gives. */
+    export interface TensorFile {
+        /** The tensors, on the host, by key in the order of the file; the caller frees them. */
         tensors: Record<string, Tensor>;
-        /** The strings of the file's `__metadata__`. */
+        /** A safetensors file's `__metadata__`; empty for a GradWeaver model file. */
         metadata: Record<string, string>;
+        /** What the file refers to that no tensor was made of; empty for the formats read so far. */
+        skipped: string[];
     }
 
     /**
-     * Reads the tensors of a safetensors file (Hugging Face's format, which PyTorch models are
-     * published in) onto the host, as they are: to convert weights by hand for
-     * `model.Model.setWeights`, where `importWeights` does not know the layout. The header is
-     * checked before anything is allocated for the tensors: a damaged file is refused. int64 and
-     * uint64, which GradWeaver lacks, are read as int32 and uint32 where every value fits, and
-     * refused otherwise; another dtype GradWeaver lacks is refused for a tensor that is read.
-     * Every dtype of the PyTorch export reads back as it was written.
+     * Reads the tensors of a file onto the host, as they are, with no model: to look into a file,
+     * or to convert weights by hand for `model.Model.setWeights`, where `importWeights` does not
+     * know the layout. The format is told from the file's first bytes, or named by `format`:
+     * - a safetensors file (Hugging Face's format, which PyTorch models are published in): its
+     *   tensors by key, and its `__metadata__`. int64 and uint64, which GradWeaver lacks, are read
+     *   as int32 and uint32 where every value fits, and refused otherwise; another dtype
+     *   GradWeaver lacks is refused for a tensor that is read. Every dtype of the PyTorch export
+     *   reads back as it was written.
+     * - a GradWeaver model file (`model.gw`): its weights by name ("dense/kernel"), in the dtype
+     *   each was saved in; a checkpoint's master of a weight where it holds no other (a scaled
+     *   weight's), its optimizer state left out.
+     * The file's header is checked before anything is allocated for the tensors: a damaged file is
+     * refused, and a file of another format is told by what it looks like.
      */
-    export function readSafetensors(source: ModelSource, options?: SafetensorsOptions): Promise<Safetensors>;
+    export function readTensors(source: ModelSource, options?: ReadTensorsOptions): Promise<TensorFile>;
+
+    /** `readTensors` of a safetensors file (`format`, if given, must be "safetensors"). */
+    export function readSafetensors(source: ModelSource, options?: ReadTensorsOptions): Promise<TensorFile>;
 }

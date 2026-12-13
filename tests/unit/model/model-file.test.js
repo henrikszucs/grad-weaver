@@ -412,7 +412,7 @@ test("a loaded model needs no layer objects, and reads every kind of source", as
         assert.deepEqual(await predictValues(loaded, PROBE), expected);
         await loaded.dispose();
     }
-    await assert.rejects(gw.model.import("model.gw"), /read from a Uint8Array, a ReadableStream or an async iterable/);
+    await assert.rejects(gw.model.import("model.gw"), /read from a Uint8Array, a Blob, a ReadableStream or an async iterable/);
     await assert.rejects(gw.model.import((async function* strings() {
         yield "GWMODEL";
     })()), /read as Uint8Array chunks/);
@@ -518,7 +518,7 @@ test("a damaged file is refused with a clear message, before anything is allocat
     const before = gw.memory();
     const cases = [
         [new Uint8Array(0), /ends in its first bytes; it is truncated/],
-        [new TextEncoder().encode("PK\u0003\u0004 not a model at all"), /not a GradWeaver model file/],
+        [new TextEncoder().encode("PK\u0003\u0004 not a model at all"), /model\.import\(\) reads a GradWeaver model file, and this is a zip archive \(as PyTorch's \.pt files/],
         [bytes.slice(0, 40), /ends in its header; it is truncated/],
         [bytes.slice(0, bytes.length - 3), /ends in the values of variable "narrow\/weights"; it is truncated/],
         [joinFile(header, new Uint8Array([...data, 1, 2, 3])), /goes on after its last variable/],

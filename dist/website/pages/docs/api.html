@@ -26,7 +26,7 @@ and <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/s
 <tr><td><code>gw.initializers</code></td><td>Starting values for weights, and the <code>Initializer</code> base class</td></tr>
 <tr><td><code>gw.regularizers</code></td><td><code>L1</code>, <code>L2</code> and <code>L1L2</code>, which keep weights small, and the <code>Regularizer</code> base class</td></tr>
 <tr><td><code>gw.activations</code></td><td><code>define(name, fn)</code> for your own; the built-in ones go by name</td></tr>
-<tr><td><code>gw.data</code></td><td><code>Tensor</code>, <code>Dataset</code>: your samples, in batches, and <code>readSafetensors()</code>: the tensors of a safetensors file</td></tr>
+<tr><td><code>gw.data</code></td><td><code>Tensor</code>, <code>Dataset</code>: your samples, in batches, and <code>readTensors()</code>: the tensors of a file, with no model</td></tr>
 <tr><td><code>gw.backend</code></td><td>Where the math runs: resources (<code>addResource</code>, <code>removeResource</code>, <code>listResources</code>, <code>listDevices</code>, <code>isAvailable</code>), <code>registerKernel</code>, and another instance's devices (<code>Channel</code>, <code>createChannel</code>, <code>offerResources</code>)</td></tr>
 <tr><td><code>gw.ops</code></td><td>The op builder, whose ops (math steps) make up layers, losses, metrics and activations; <code>define()</code> for ops of your own; <code>BATCH</code>, the batch dimension</td></tr>
 <tr><td><code>gw.compiler</code></td><td><code>registerRewrite()</code>: rules that make models faster, for plugins</td></tr>

@@ -204,6 +204,8 @@ export namespace model {
         compile?: CompileOptions;
         /** As for create(). */
         distribution?: DistributionMode | ReplicasOptions | SectionsOptions;
+        /** The file's format. Default: told from its first bytes. */
+        format?: "gradweaver";
     }
 
     /** A loss is the mean over the epoch's samples: where they or their classes have weights, as the loss's `divideBy` says. */
@@ -243,7 +245,7 @@ export namespace model {
          * both directions under Bidirectional; a GRU with `resetAfter: true`), each also inside
          * TimeDistributed. A layer of another type is missing. The conversion needs the layer
          * types, so a model loaded from a file refuses it: read such a file with
-         * `data.readSafetensors` and set the weights with `setWeights`. Equal weights do not
+         * `data.readTensors` and set the weights with `setWeights`. Equal weights do not
          * mean equal settings: PyTorch's normalizations use an epsilon of 1e-5 where ours default
          * to 0.001, and its padding is a number where ours is "valid" or "same".
          */
@@ -254,6 +256,8 @@ export namespace model {
          * Default: each layer's own name.
          */
         names?: Record<string, string>;
+        /** The file's format. Default: told from its first bytes. */
+        format?: "gradweaver" | "safetensors";
     }
 
     export interface GetWeightsOptions extends WeightsOptions {
@@ -378,6 +382,7 @@ export namespace model {
         };
     }
 
+    /** An option that the chosen `format` does not use is refused with a TypeError. */
     export interface ExportOptions {
         /**
          * Default: "gradweaver", one file "model.gw". "pytorch" writes two files: "model.py", a
@@ -387,7 +392,7 @@ export namespace model {
          * channels last; trained weights are parameters, so it can be trained on in PyTorch.
          * Every dtype that PyTorch has can be exported (int4 codes of a quantized model are
          * kept in int8); a model that calculates in a dtype PyTorch lacks, or that uses an op
-         * of training steps only, is refused. Not with `optimizer: true`.
+         * of training steps only, is refused. Takes `quantize`, not `optimizer`.
          */
         format?: "gradweaver" | "pytorch";
         /**

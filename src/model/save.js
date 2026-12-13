@@ -15,14 +15,26 @@ import { MODEL_FILE, writeModelFile } from "./file/index.js";
 import { writePyTorch } from "./pytorch/index.js";
 import { QUANTIZED_DTYPES, quantizedNames, quantizedWeights, quantizeGraph, quantizeValues } from "./quantize.js";
 
+// The options each format of export() uses beside `format`: one it does not use is refused, so that
+// a mistaken option does not pass unseen.
+const FORMAT_OPTIONS = {
+    "gradweaver": ["optimizer", "quantize"],
+    "pytorch": ["quantize"]
+};
+
 // The options of export(), checked: { format, optimizer, quantize }.
 function checkExportOptions(options) {
     const { format = "gradweaver", optimizer = false, quantize = null } = requireOptions(options, ["format", "optimizer", "quantize"], "The options of export()");
-    if (format !== "gradweaver" && format !== "pytorch") {
-        throw new TypeError("export(): \"format\" must be \"gradweaver\" or \"pytorch\".");
+    const uses = FORMAT_OPTIONS[format];
+    if (uses === undefined) {
+        throw new TypeError(`export(): "format" must be ${Object.keys(FORMAT_OPTIONS).map((name) => `"${name}"`).join(" or ")}.`);
     }
-    if (format === "pytorch" && optimizer) {
+    if (format === "pytorch" && optimizer === true) {
         throw new TypeError("export(): a checkpoint (optimizer: true) is a GradWeaver file; PyTorch gets the model and its weights.");
+    }
+    const unused = Object.keys(options).filter((name) => name !== "format" && options[name] !== undefined && !uses.includes(name));
+    if (unused.length > 0) {
+        throw new TypeError(`export(): ${unused.map((name) => `"${name}"`).join(" and ")} ${unused.length > 1 ? "are" : "is"} not an option of format "${format}", which takes ${uses.map((name) => `"${name}"`).join(" and ")}.`);
     }
     if (typeof optimizer !== "boolean") {
         throw new TypeError("export(): \"optimizer\" must be true or false.");

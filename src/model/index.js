@@ -80,8 +80,9 @@ async function ready(model) {
 }
 
 /**
- * Imports a model saved with Model.export() (gw.model.import: `import` is a reserved word), from a Uint8Array, a ReadableStream or an async
- * iterable of Uint8Arrays (a Node file stream is one). The file holds the graph that the layers,
+ * Imports a model saved with Model.export() (gw.model.import: `import` is a reserved word), from a
+ * Uint8Array, a Blob, a ReadableStream or an async iterable of Uint8Arrays (a Node file stream is
+ * one); its format told from its first bytes, or named by `format`. The file holds the graph that the layers,
  * losses and metrics made; the backward pass and the optimizer's update are built again, so the
  * loaded model trains as the saved one did. It needs none of the layer classes: a model of
  * custom layers loads without them.
@@ -95,7 +96,7 @@ async function ready(model) {
  * is allocated for it.
  */
 export async function importModel(source, options = {}) {
-    requireOptions(options, ["losses", "metrics", "lossWeights", "optimizer", "resources", "compile", "distribution"], "The options of model.import()");
+    requireOptions(options, ["losses", "metrics", "lossWeights", "optimizer", "resources", "compile", "distribution", "format"], "The options of model.import()");
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.import()");
     const distribution = checkDistribution(options.distribution, resources);

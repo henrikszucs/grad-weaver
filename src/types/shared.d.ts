@@ -61,7 +61,11 @@ export type TypedArray =
 export type ChunkCallback = (chunk: Uint8Array, file: string) => void | Promise<void>;
 
 /**
- * Where a saved model is read from: its bytes, a stream (such as `fetch(url).body`), or an
- * async iterable of chunks (such as a Node file stream).
+ * Where a file is read from: its bytes; a Blob, read a slice at a time where its parts are, so
+ * that a file of several GB is never one buffer (a browser's `File`, Node's
+ * `fs.openAsBlob(path)`, Bun's `Bun.file(path)`); a stream (such as `fetch(url).body`); or an
+ * async iterable of chunks (such as a Node file stream). Files are read front to back, each
+ * tensor handed on as it is read; the bytes of tensors no one asked for are passed over (a
+ * Blob's without being read).
  */
-export type ModelSource = Uint8Array | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>;
+export type ModelSource = Uint8Array | Blob | ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>;

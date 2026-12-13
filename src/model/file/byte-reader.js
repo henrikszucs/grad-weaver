@@ -1,6 +1,12 @@
-// Reads a source of bytes chunk by chunk: a Uint8Array, a ReadableStream or an async iterable
-// of Uint8Arrays. The readers of model files (reader.js) and of safetensors files
-// (../safetensors/reader.js) take exactly the bytes of each part of a file from it.
+// Reads a source of bytes chunk by chunk, front to back: a Uint8Array, a Blob (read a slice at a
+// time, and skipped over without reading), a ReadableStream or an async iterable of Uint8Arrays.
+// The readers of model files (reader.js) and of safetensors files (../safetensors/reader.js) take
+// exactly the bytes of each part of a file from it. part-reader.js reads at any offset instead.
+
+import { isBlob } from "./part-reader.js";
+
+// A Blob is read in slices of this many bytes.
+const BLOB_SLICE = 4 * 1024 * 1024;
 
 /**
  * Reads a source chunk by chunk, a file of a kind ("model file", for the messages):
@@ -15,6 +21,9 @@
 export function byteReader(source, kind = "model file") {
     let next;
     let cancel = () => {};
+    // Of a Blob: the bytes not yet read, and passing over some of them without reading them.
+    let unread = null;
+    let jump = null;
     if (source instanceof Uint8Array) {
         let given = false;
         next = async () => {
@@ -23,6 +32,21 @@ export function byteReader(source, kind = "model file") {
             }
             given = true;
             return source;
+        };
+    } else if (isBlob(source)) {
+        let offset = 0;
+        next = async () => {
+            if (offset >= source.size) {
+                return null;
+            }
+            const end = Math.min(source.size, offset + BLOB_SLICE);
+            const bytes = new Uint8Array(await source.slice(offset, end).arrayBuffer());
+            offset = end;
+            return bytes;
+        };
+        unread = () => source.size - offset;
+        jump = (count) => {
+            offset += count;
         };
     } else if (typeof source?.getReader === "function") {
         const reader = source.getReader();
@@ -43,7 +67,7 @@ export function byteReader(source, kind = "model file") {
             Promise.resolve(iterator.return?.()).catch(() => {});
         };
     } else {
-        throw new TypeError(`A ${kind} is read from a Uint8Array, a ReadableStream or an async iterable of Uint8Arrays.`);
+        throw new TypeError(`A ${kind} is read from a Uint8Array, a Blob, a ReadableStream or an async iterable of Uint8Arrays.`);
     }
 
     const chunks = [];
@@ -97,6 +121,17 @@ export function byteReader(source, kind = "model file") {
         },
         async skip(count, what) {
             let left = count;
+            if (jump !== null) {
+                // A Blob's bytes beyond those read are passed over where they are.
+                const held = Math.min(left, buffered);
+                take(held);
+                left -= held;
+                if (left > unread()) {
+                    throw truncated(what);
+                }
+                jump(left);
+                return;
+            }
             while (left > 0) {
                 await fill(1);
                 if (buffered === 0) {

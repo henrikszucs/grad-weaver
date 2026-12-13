@@ -1,0 +1,71 @@
+// The formats of the files that gw.model.import(), Model.importWeights() and gw.data.readTensors()
+// read, told from a file's first bytes: a GradWeaver model file by its magic, a safetensors file by
+// the length of its header and its "{". The `format` option names one instead. A file that is none
+// of them is refused with what its first bytes look like: the containers of the formats still to
+// come (docs/plans/2026-12-12-model-formats.md) by name, anything else by its bytes. Each format
+// that a step of that plan adds gets its test here.
+
+import { MAGIC } from "./file/index.js";
+
+/** How many bytes formatOf() looks at. */
+export const FIRST_BYTES = 16;
+
+const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file" };
+
+const startsWith = (bytes, signature) => signature.every((byte, index) => bytes[index] === byte);
+
+/** The format of a file by its first bytes (FIRST_BYTES of them, or all it has): a name, or null. */
+export function formatOf(bytes) {
+    if (bytes.length >= MAGIC.length && startsWith(bytes, MAGIC)) {
+        return "gradweaver";
+    }
+    // Safetensors: an 8-byte length, then a JSON header that starts with "{".
+    if (bytes.length >= 9 && bytes[8] === 0x7b) {
+        return "safetensors";
+    }
+    return null;
+}
+
+// What a file of no format read here looks like, from its first bytes.
+function lookOf(bytes) {
+    const text = String.fromCharCode(...bytes);
+    if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) {
+        return "a zip archive (as PyTorch's .pt files, Keras's .keras files and NumPy's .npz files are)";
+    }
+    if (startsWith(bytes, [0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a])) {
+        return "an HDF5 file (as Keras's .h5 files are)";
+    }
+    if (text.startsWith("\x93NUMPY")) {
+        return "a NumPy .npy file";
+    }
+    if (bytes[0] === 0x80 && bytes[1] >= 2 && bytes[1] <= 5) {
+        return "a Python pickle (as PyTorch's files before version 1.6 are)";
+    }
+    if (/^\s*[{[]/.test(text)) {
+        return "JSON (as TensorFlow.js's model.json is)";
+    }
+    const hex = Array.from(bytes.subarray(0, 8), (byte) => byte.toString(16).padStart(2, "0")).join(" ");
+    return `none of them: its first bytes are ${hex}`;
+}
+
+/**
+ * The format a file is read as: `format` where given (one of `reads`), else the one its first bytes
+ * tell (`bytes`), which must be one of `reads`. `caller` names the function for the messages,
+ * `others` says where a file of a format it does not read goes, by format.
+ */
+export function chooseFormat(bytes, format, { caller, reads, others = {} }) {
+    if (format !== undefined) {
+        if (!reads.includes(format)) {
+            throw new TypeError(`${caller}: "format" must be ${reads.map((name) => `"${name}"`).join(" or ")}.`);
+        }
+        return format;
+    }
+    const found = formatOf(bytes);
+    if (found !== null && reads.includes(found)) {
+        return found;
+    }
+    if (found !== null && others[found] !== undefined) {
+        throw new TypeError(`${caller} reads ${reads.map((name) => NAMES[name]).join(" or ")}, and this is ${NAMES[found]}: ${others[found]}`);
+    }
+    throw new TypeError(`${caller} reads ${reads.map((name) => NAMES[name]).join(" or ")}, and this is ${lookOf(bytes)}.`);
+}

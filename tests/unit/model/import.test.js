@@ -100,7 +100,7 @@ test("importWeights() of a safetensors file: names, strict, and what it refuses"
     await assert.rejects(renamed.importWeights(bytes, { "names": ["hidden"] }), /"names" must be an object/);
     await assert.rejects(renamed.importWeights(bytes, { "layout": "keras" }), /"layout" must be "gradweaver" or "pytorch"/);
     await assert.rejects(source.importWeights(await exportBytes(source), { "layout": "gradweaver" }), /"layout" and "names" are for safetensors files, and this is a GradWeaver model file/);
-    await assert.rejects(source.importWeights(new TextEncoder().encode("not a file of weights")), /importWeights\(\) reads a GradWeaver model file or a safetensors file, and this is neither/);
+    await assert.rejects(source.importWeights(new TextEncoder().encode("not a file of weights")), /importWeights\(\) reads a GradWeaver model file or a safetensors file, and this is none of them: its first bytes are 6e 6f 74 20/);
     // A file is named by its format once its first bytes tell it.
     await assert.rejects(source.importWeights(bytes.slice(0, bytes.length - 3)), /The safetensors file ends in the bytes of tensor "scores\.bias"; it is truncated/);
     const modelFile = await exportBytes(source);
@@ -108,7 +108,7 @@ test("importWeights() of a safetensors file: names, strict, and what it refuses"
     await assert.rejects(source.importWeights(Uint8Array.of(1, 2)), /The file of weights ends in its first bytes; it is truncated/);
     // PyTorch's layout needs the layer types, which a loaded model does not have.
     const loaded = await gw.model.import(await exportBytes(source));
-    await assert.rejects(loaded.importWeights(bytes, { "layout": "pytorch" }), /PyTorch's layout is converted by layer type, which a loaded model does not know\. Read the file with gw\.data\.readSafetensors\(\) and set the weights with setWeights\(\)/);
+    await assert.rejects(loaded.importWeights(bytes, { "layout": "pytorch" }), /PyTorch's layout is converted by layer type, which a loaded model does not know\. Read the file with gw\.data\.readTensors\(\) and set the weights with setWeights\(\)/);
     await loaded.importWeights(bytes);
     [source, renamed, partly, wider, twins, loaded].forEach((model) => model.dispose());
 });

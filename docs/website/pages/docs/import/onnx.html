@@ -25,6 +25,6 @@ save_file({tensor.name: numpy_helper.to_array(tensor) for tensor in model.graph.
     <code>"layout": "pytorch"</code> converts, and its images are channels first. An exporter may
     rename a weight or store it already transposed, as one that folds constants does
     (<code>onnx::MatMul_12</code>, say): then read the file with
-    <code>gw.data.readSafetensors()</code> and set the weights with <code>setWeights()</code>
+    <code>gw.data.readTensors()</code> and set the weights with <code>setWeights()</code>
     (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>).
 </p>

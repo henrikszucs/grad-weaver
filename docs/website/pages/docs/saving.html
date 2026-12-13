@@ -25,14 +25,19 @@ await finished(file.end());</code></pre>
 <h2 class="h6" id="load">Loading</h2>
 <p>
     <code>gw.model.import()</code> takes the bytes (a <code>Uint8Array</code>), a
-    <code>ReadableStream</code> such as a fetched file's body, or an async iterable of chunks
-    such as a Node.js file stream. You get a model that predicts, evaluates and trains.
+    <code>Blob</code> such as a file the reader picked, a <code>ReadableStream</code> such as a
+    fetched file's body, or an async iterable of chunks such as a Node.js file stream. You get a
+    model that predicts, evaluates and trains. The file is read in pieces, never whole, and each
+    weight goes into the model as soon as it is read: on a GPU, none stays in your page's memory,
+    so a large model loads without needing its size twice.
 </p>
-<pre><code class="language-js">// Node.js (createReadStream comes from "node:fs")
+<pre><code class="language-js">// Node.js (createReadStream and openAsBlob come from "node:fs")
 const model = await gw.model.import(createReadStream("model.gw"));
+const same = await gw.model.import(await openAsBlob("model.gw"));
 
-// A browser
-const model = await gw.model.import((await fetch("models/model.gw")).body);</code></pre>
+// A browser: a fetched file, or one the reader picked (&lt;input type="file"&gt;)
+const model = await gw.model.import((await fetch("models/model.gw")).body);
+const picked = await gw.model.import(input.files[0]);</code></pre>
 <p>
     The optimizer comes back too, with its <a class="link" href="#/docs/optimizers/schedules">schedule</a>,
     unless it could not be saved: a class of your own, or a <code>learningRate</code> given as a

@@ -44,7 +44,7 @@ await model.importWeights(await readFile("model.safetensors"), {
 <h2 class="h6" id="by-hand">Weights by hand</h2>
 <p>
     Where a file names or joins its weights in a way of its own (published models often do),
-    <code>gw.data.readSafetensors()</code> reads its tensors as they are, onto the host, and
+    <code>gw.data.readTensors()</code> reads its tensors as they are, onto the host, and
     <code>model.setWeights()</code> sets them, once you have brought them into GradWeaver's
     layout. Its option <code>names</code> picks tensors, by a function of the key or a list of
     keys; the others are passed over without being held in memory. The header is checked before
@@ -53,7 +53,7 @@ await model.importWeights(await readFile("model.safetensors"), {
 <pre><code class="language-js">// A matrix [rows, columns] of values, transposed.
 const transposed = (values, rows, columns) =&gt; values.map((_, index) =&gt; values[(index % rows) * columns + Math.floor(index / rows)]);
 
-const { tensors } = await gw.data.readSafetensors(await readFile("model.safetensors"), {
+const { tensors } = await gw.data.readTensors(await readFile("model.safetensors"), {
     "names": (key) =&gt; key.startsWith("fc.")
 });
 // nn.Linear(784, 128): its weight [128, 784], transposed to a kernel [784, 128].

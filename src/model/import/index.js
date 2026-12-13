@@ -14,11 +14,12 @@ import { pytorchPlan } from "./pytorch.js";
 const LAYOUTS = ["gradweaver", "pytorch"];
 
 /**
- * The options of importWeights(), checked: { strict, layout, names }; `layout` and `names` are
- * undefined where not given (they are for safetensors files alone).
+ * The options of importWeights(), checked: { strict, layout, names, format }; `layout` and `names`
+ * are undefined where not given (they are for safetensors files alone), and `format` (checked by
+ * ../formats.js) where the file's first bytes tell it.
  */
 export function importWeightsOptions(options) {
-    const { strict = true, layout, names } = requireOptions(options, ["strict", "layout", "names"], "The options of importWeights()");
+    const { strict = true, layout, names, format } = requireOptions(options, ["strict", "layout", "names", "format"], "The options of importWeights()");
     if (typeof strict !== "boolean") {
         throw new TypeError("importWeights(): \"strict\" must be true or false.");
     }
@@ -28,7 +29,7 @@ export function importWeightsOptions(options) {
     if (names !== undefined && (names === null || typeof names !== "object" || Array.isArray(names) || !Object.values(names).every((prefix) => typeof prefix === "string"))) {
         throw new TypeError("importWeights(): \"names\" must be an object that gives a layer's name the prefix of its keys in the file (\"\" for none).");
     }
-    return { strict, layout, names };
+    return { strict, layout, names, format };
 }
 
 // The names of a model's layers that hold weights: those `names` may name.
@@ -52,7 +53,7 @@ export async function importSafetensorsWeights(built, store, file, { strict, lay
             throw new Error(`importWeights(): "names" names ${unknown.map((name) => `"${name}"`).join(", ")}, which this model has no layer of that holds weights.`);
         }
         if (layout === "pytorch" && built.layers === undefined) {
-            throw new Error("importWeights(): PyTorch's layout is converted by layer type, which a loaded model does not know. Read the file with gw.data.readSafetensors() and set the weights with setWeights().");
+            throw new Error("importWeights(): PyTorch's layout is converted by layer type, which a loaded model does not know. Read the file with gw.data.readTensors() and set the weights with setWeights().");
         }
         const { conversions, reasons, consumed } = layout === "pytorch" ? pytorchPlan(built.layers, weights, has, names) : gradweaverPlan(weights, has, names, file.metadata);
         // A conversion whose keys the file lacks leaves its weight missing.

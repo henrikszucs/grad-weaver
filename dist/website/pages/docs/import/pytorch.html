@@ -57,7 +57,7 @@ loaded from a <code>model.gw</code> refuses <code>"layout": "pytorch"</code>; so
 of a type the table lacks (<code>SeparableConv2D</code>, say), whose weights are then missing.
 For those, and for a model that keeps its weights in a way of its own (GPT-2 joins query, key
 and value in one matrix of its own layout), read the file with
-<code>gw.data.readSafetensors()</code> and set the weights with <code>setWeights()</code>
+<code>gw.data.readTensors()</code> and set the weights with <code>setWeights()</code>
 (<a class="link" href="#/docs/import/by-hand">Weights by hand</a>). Recurrent modules of
 more than one layer (<code>num_layers</code>) are several GradWeaver layers, which only that
 way can take the weights of layer <code>_l1</code> on.
