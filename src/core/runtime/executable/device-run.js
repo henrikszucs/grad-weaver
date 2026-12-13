@@ -73,6 +73,9 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
     // this step's place among the steps that ended their turns early.
     let early = null;
     let tail = null;
+    // The values read back in this run into records the plan does not own: fresh arrays, which a
+    // result takes as they are (1 MB of shakespeare's scores at batch 64 was copied once more).
+    const fresh = new Set();
     try {
         // The device compiles the kernels of a new plan side by side (see the webgpu device).
         await device.compiled?.();
@@ -143,6 +146,9 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
                 await tail?.previous;
                 phase.downloads.forEach((index, read) => {
                     host[index].data = arrays[read];
+                    if (!host[index].owned) {
+                        fresh.add(index);
+                    }
                 });
                 if (position === endsTurn?.phase) {
                     for (const index of endsTurn.deferred) {
@@ -157,7 +163,8 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
             if (buffers[position] !== null) {
                 return onResource({ resource, device, "buffer": buffers[position] }, [...shape], dtype);
             }
-            return new Tensor(early?.[position] ?? data.slice(), [...shape], { dtype });
+            // The first result of a value read back takes its array; any other gets a copy.
+            return new Tensor(early?.[position] ?? (fresh.delete(index) ? data : data.slice()), [...shape], { dtype });
         });
         assignOnHost(plan, variables, host, early === null ? () => true : (index) => later.has(index));
         return results;

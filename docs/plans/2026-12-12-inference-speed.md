@@ -1,6 +1,6 @@
 # Plan: Inference speed (predict() on WebGPU and on the CPU)
 
-**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 1, the measurements; step 2 (b) (found done) and (d), the reads' nudges in browsers; step 3, GPU products of few rows; step 6, CPU products of few rows split by columns; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
+**Status:** in progress. Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: step 1, the measurements; step 2 (b) (found done) and (d), the reads' nudges in browsers; step 3, GPU products of few rows; step 5 in part (LayerNormalization in one pass, a copy of the results fewer); step 6, CPU products of few rows split by columns; step 9, WebGL 2 reads that wait alone. Step 10 found to be the WebKit port's, not GradWeaver's.
 **Date:** 2026-12-12
 **Related:** `tests/bench/inference.mjs` (the comparison this plan is measured by), `tests/bench/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](done/2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../architecture/webgpu.md) and [cpu-backends.md](../architecture/cpu-backends.md).
 
@@ -87,6 +87,8 @@ Target: the one-layer model from 0.12 to 0.16 ms down to 0.10 ms or less (Dawn's
 
     Found (2026-12-13): there is none. Counted on the queue's prototype over 20 calls after 3, every benchmark's prediction makes 1 submit of work, 1 `writeBuffer`, 1 `mapAsync` and 2 error scopes, at batch 1 and 128; the second submit of the first counts was a nudge (an empty submit), which the counts did not tell apart. The plan's constants are written once, at the first call.
 - **(c) The input's upload.** Measure `writeBuffer` of a batch against a staging buffer mapped at creation, kept in a ring; keep the faster.
+
+    Measured (2026-12-13), and nothing changed: (a) without error scopes the one-unit model took 0.130 to 0.137 ms against 0.149 to 0.164, and the others no less, which is not worth an error that reaches no caller; (c) `writeBuffer` with its read back took 0.064, 0.072 and 0.195 ms for 16 bytes, 12 KB and 1.5 MB, a buffer mapped at creation and copied 0.085, 0.084 and 0.241. A CPU profile of the one-unit model's calls in Node is mostly Dawn's own calls (the submit and finish 24% alone), GradWeaver's plan run about 3%.
 - **(d) The read.** Done (2026-12-13) for browsers: the nudges (`nudges.js`) waited on a 1 ms timer, which browsers stretch, and that timer was most of a prediction's time there. Now a wait looks in every task for its first 4 ms (`gpu/tasks.js`: a `MessageChannel`, or `setImmediate()` in Node, where a channel held Dawn's answers back: 0.9 ms a call) and nudges at most every 0.1 ms (in every task slowed Chrome to 0.9 ms for `cifar10` at batch 1; every 0.5 ms or more to 0.7 to 1.3). Per call, before → after, batch 1 (and the benchmark's):
 
     | | Edge | Firefox | Node (Dawn) |
@@ -121,6 +123,8 @@ These kernels are training's too, so `compare.mjs` is run with every change of t
 Target: `shakespeare` at batch 64 within 1.5× of ONNX Runtime, at batch 1 level with it.
 
 From step 1 (b): whether the time is in `attention.rows` (an invocation per step of a head, walking the positions a tile at a time) or in the 40 dispatches around it. Candidates: LayerNormalization folded into the product after it (a rewrite of `normalize` then `dense`), the query, key and value projections as one product, and for long rows a split of the positions over a workgroup.
+
+Done in part (2026-12-13). Attention took only 0.05 ms of the 0.68 of GPU time at batch 64; LayerNormalization took 0.18 in 15 dispatches. `variance` and `normalize` of groups of at most 256 now run in one pass, a workgroup of 64 per group (`smallGroupPass()` of `shaders/normalize.js`): 30 dispatches a call, LayerNormalization 0.050 → 0.004 ms at batch 1 and 0.18 → 0.052 at batch 64. And the scores at batch 64 are 1 MB, which a call copied three times on the host, 0.2 ms each in Node: a value read back in the run is now handed to its result as it is (`device-run.js`), and the call went from 1.88 to 1.58 ms. What remains at batch 64: the products, 0.35 ms in 13 dispatches (the query, key and value projections as one product is left for later: a rewrite of three `dense` nodes into one and three slices), the copy out of the mapped buffer and `data()`'s own (0.2 ms each), and the fixed cost.
 
 ### Step 6: CPU products of few rows
 

@@ -673,6 +673,8 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
         ops.normalize(x, scale, offset, [0, 1, 2]),
         ops.normalize(x, scale, offset, [3], 1e-5),
         ops.normalize(x, offset, scale, [1, 2]),
+        // Groups of 128, which one invocation each normalizes in one pass.
+        ops.normalize(x, offset, scale, [2, 3]), ops.variance(x, [2, 3]),
         ops.normalizeGrad(x, scale, g, ...statistics([0, 1, 2]), [0, 1, 2]),
         ops.normalizeGrad(x, offset, g, ...statistics([2, 3]), [2, 3], 1e-2)
     ];

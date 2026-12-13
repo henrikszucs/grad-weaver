@@ -4,8 +4,8 @@
 // decomposition. Other dtypes are lowered to the decomposition by the compiler.
 
 import { sizeOf } from "../../../core/graph/shape.js";
-import { broadcastSteps, exactF32, offsetExpression } from "../wgsl/index.js";
-import { groupLayout, groupSums, perItem } from "./groups.js";
+import { broadcastSteps, exactF32, gridFor, offsetExpression, usesOf } from "../wgsl/index.js";
+import { groupLayout, groupPass, groupSums, namesOf, perItem } from "./groups.js";
 
 // The sums for the mean and the variance of each group of input0: of x into scratch[0 ...], and
 // of the squared distances from the mean into scratch[groups ...]; partial sums after them.
@@ -22,6 +22,52 @@ function statisticsPasses(layout, inputCount, maxWorkgroups) {
     ];
 }
 
+// For groups small enough that one workgroup adds each up (groupLayout()'s one chunk): one pass, a
+// workgroup of GROUP_WIDTH invocations per group, which add up the group, then its squared
+// distances from the mean, each in a tree in workgroup memory, then run `apply` (lines, with `at`
+// the offset of an element and `mean`, `variance`) on the group's elements or once (`each` false,
+// by the first invocation). The three passes of a LayerNormalization took 12 us each at
+// shakespeare's sizes (the inference-speed plan).
+const GROUP_WIDTH = 64;
+
+function smallGroupPass(layout, inputCount, apply, maxWorkgroups, each = true) {
+    const grid = gridFor(layout.groups, 1, maxWorkgroups);
+    const over = (lines) => [
+        "if (valid) {",
+        `    for (var e = local.x; e < ${layout.size}u; e += ${GROUP_WIDTH}u) {`,
+        `        let at = base + ${layout.element};`,
+        ...lines.map((line) => `        ${line}`),
+        "    }",
+        "}"
+    ];
+    const total = (name) => [
+        `partial[local.x] = ${name};`,
+        "workgroupBarrier();",
+        `for (var half = ${GROUP_WIDTH / 2}u; half > 0u; half = half / 2u) {`,
+        "    if (local.x < half) {",
+        "        partial[local.x] += partial[local.x + half];",
+        "    }",
+        "    workgroupBarrier();",
+        "}"
+    ];
+    const head = [`@compute @workgroup_size(${GROUP_WIDTH})`, "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {", ...usesOf(namesOf(inputCount))];
+    return groupPass(inputCount, [`var<workgroup> partial: array<f32, ${GROUP_WIDTH}>;`], head, [
+        `let g = group.x + group.y * ${grid.stride}u;`,
+        `let valid = g < ${layout.groups}u;`,
+        `let base = ${layout.base};`,
+        "var sum = 0.0;",
+        ...over(["sum += input0[at];"]),
+        ...total("sum"),
+        `let mean = partial[0] / ${layout.size}.0;`,
+        "workgroupBarrier();",
+        "var squares = 0.0;",
+        ...over(["let deviation = input0[at] - mean;", "squares += deviation * deviation;"]),
+        ...total("squares"),
+        `let variance = partial[0] / ${layout.size}.0;`,
+        ...(each ? over(apply) : ["if (valid && local.x == 0u) {", ...apply.map((line) => `    ${line}`), "}"])
+    ], grid.workgroups, layout.groups);
+}
+
 // Scratch memory of a group kernel, in bytes: `perGroup` sums of each group, and the partial
 // sums of `terms` terms per chunk.
 const scratchOf = (layout, perGroup, terms) => 4 * (perGroup * layout.groups + (layout.chunks > 1 ? terms * layout.groups * layout.chunks : 0));
@@ -33,6 +79,9 @@ export function variancePasses(node, target) {
     const [x] = node.inputs;
     const layout = groupLayout(x, node.attrs.axes);
     const value = layout.size === 0 ? "bitcast<f32>(0x7fc00000u | (item & 0u))" : `scratch[${layout.groups}u + item] / ${layout.size}.0`;
+    if (layout.chunks === 1 && layout.size > 0) {
+        return { "passes": [smallGroupPass(layout, 1, ["output0[g] = variance;"], target.maxWorkgroups, false)], "scratch": 4 };
+    }
     return {
         "passes": [
             ...statisticsPasses(layout, 1, target.maxWorkgroups),
@@ -48,6 +97,11 @@ export function normalizePasses(node, target) {
     const [x, scale, offset] = node.inputs;
     const layout = groupLayout(x, node.attrs.axes);
     const at = (input) => offsetExpression("i", x.shape, broadcastSteps(input.shape, x.shape));
+    const epsilon = exactF32(node.attrs.epsilon);
+    if (layout.chunks === 1 && layout.size > 0) {
+        const apply = ["let i = at;", `output0[i] = (input0[i] - mean) / sqrt(variance + ${epsilon}) * input1[${at(scale)}] + input2[${at(offset)}];`];
+        return { "passes": [smallGroupPass(layout, 3, apply, target.maxWorkgroups)], "scratch": 4 };
+    }
     return {
         "passes": [
             ...statisticsPasses(layout, 3, target.maxWorkgroups),
@@ -56,7 +110,7 @@ export function normalizePasses(node, target) {
                 `let g = ${layout.groupOf};`,
                 `let mean = scratch[g] / ${layout.size}.0;`,
                 `let variance = scratch[${layout.groups}u + g] / ${layout.size}.0;`,
-                `output0[i] = (input0[i] - mean) / sqrt(variance + ${exactF32(node.attrs.epsilon)}) * input1[${at(scale)}] + input2[${at(offset)}];`
+                `output0[i] = (input0[i] - mean) / sqrt(variance + ${epsilon}) * input1[${at(scale)}] + input2[${at(offset)}];`
             ], target.maxWorkgroups)
         ],
         "scratch": scratchOf(layout, 2, 1)

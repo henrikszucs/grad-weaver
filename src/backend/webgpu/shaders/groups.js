@@ -34,7 +34,7 @@ export function groupLayout(x, axes) {
 }
 
 // The buffers of a group kernel's `inputCount` inputs, its scratch memory and its result.
-const namesOf = (inputCount) => [...Array.from({ "length": inputCount }, (_, index) => `input${index}`), "scratch", "output0"];
+export const namesOf = (inputCount) => [...Array.from({ "length": inputCount }, (_, index) => `input${index}`), "scratch", "output0"];
 
 /**
  * One dispatch of a group kernel. Every dispatch of a kernel binds the same buffers: its float32
@@ -42,7 +42,7 @@ const namesOf = (inputCount) => [...Array.from({ "length": inputCount }, (_, ind
  * (usesOf()), so that the layout WebGPU derives from the shader has them all: `head` holds the
  * lines that open main(), with those names, and `body` the rest of it.
  */
-function groupPass(inputCount, declarations, head, body, workgroups, count) {
+export function groupPass(inputCount, declarations, head, body, workgroups, count) {
     const lines = [
         ...Array.from({ "length": inputCount }, (_, index) => `@group(0) @binding(${index}) var<storage, read> input${index}: array<f32>;`),
         `@group(0) @binding(${inputCount}) var<storage, read_write> scratch: array<f32>;`,
