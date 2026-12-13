@@ -64,7 +64,11 @@ export const workerModule = () => ["node:worker", "threads"].join("_");
  * memory per thread). Each chunk that ends, computed or failed, is counted in FINISHED, which
  * the calling thread waits for. Returns how many chunks it computed.
  */
-export function work(control, { kind, job, chunk, units }, thread) {
+export function work(control, { kind, job, chunk, units }, thread, idle = false) {
+    // A calling thread that leaves every chunk to the workers (leaveToWorkers() of run.js).
+    if (idle) {
+        return 0;
+    }
     const { run } = JOBS[kind];
     let chunks = 0;
     while (Atomics.load(control, FAILED) === 0) {

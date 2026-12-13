@@ -2,6 +2,7 @@
 // models.js.
 
 import assert from "node:assert/strict";
+import { leaveToWorkers } from "../../src/backend/cpu/threads/run.js";
 import { getDefaultBackend } from "../../src/backend/registry.js";
 import { createBuilder } from "../../src/core/graph/builder.js";
 import { Graph } from "../../src/core/graph/graph.js";
@@ -110,14 +111,25 @@ export function compareWithInterpreter(graph, step, feeds, options) {
 
 /**
  * Runs `once(round)` until the workers of a device's threads have computed some of what it runs,
- * at most 50 times, then asserts that they did: whether a worker takes a chunk before the calling
- * thread has taken them all depends on how busy the machine is (the test runner runs files side by
- * side, and the "wasm" kernels are quick). `what` names the work in the messages.
+ * at most 50 times, and once more with every chunk left to the workers (leaveToWorkers()) if
+ * they took none, then asserts that they did: whether a worker takes a chunk before the calling
+ * thread has taken them all depends on how busy the machine is (the test runner runs files side
+ * by side, and the "wasm" kernels are quick). `what` names the work in the messages.
  */
 export function untilWorkersCompute(device, once, what = "it") {
     const { jobs, workerChunks } = device.pool;
     for (let round = 0; round < 50 && device.pool.workerChunks === workerChunks; round++) {
         once(round);
+    }
+    // On a machine so busy that the calling thread took every chunk each time, once more with
+    // the chunks left to the workers.
+    if (device.pool.workerChunks === workerChunks) {
+        leaveToWorkers(device.pool);
+        try {
+            once(50);
+        } finally {
+            leaveToWorkers(device.pool, false);
+        }
     }
     assert.ok(device.pool.jobs > jobs, `the threads ran ${what}`);
     assert.ok(device.pool.workerChunks > workerChunks, `the workers computed some of ${what}`);

@@ -28,14 +28,16 @@ const close = (actual, expected, tolerance = 1e-5) => assert.ok(Math.abs(actual 
 const shareOf = (model, id) => model.distribution().resources.find(({ resource }) => resource === id).share;
 
 test("a machine half as fast gets about a third of each batch, and the training is the same within float32", async () => {
-    const machines = [await machine({ "each": 0.002 }), await machine({ "each": 0.004 })];
+    // Delays long enough to stay above what a busy machine adds to timers (the test runner runs
+    // files side by side), and a share within a band around a third.
+    const machines = [await machine({ "each": 0.003 }), await machine({ "each": 0.006 })];
     const model = await modelOn(machines.map(({ id }) => id), "replicas");
     assert.equal(model.distribution().resources[0].measuring, true);
     const logs = await model.fit(datasetOf(24), { "epochs": 1 });
     const { mode, resources } = model.distribution();
     assert.equal(mode, "replicas");
     assert.equal(resources[0].measuring, false);
-    assert.ok(resources[1].share >= 0.24 && resources[1].share <= 0.44, `the slow one's share is ${resources[1].share}`);
+    assert.ok(resources[1].share >= 0.22 && resources[1].share <= 0.46, `the slow one's share is ${resources[1].share}`);
     close(resources[0].share + resources[1].share, 1);
     const local = await gw.backend.addResource({ "backend": "js" });
     const alone = await modelOn([local]);

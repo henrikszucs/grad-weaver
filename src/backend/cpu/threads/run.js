@@ -15,6 +15,12 @@ export function splitEveryJob(pool) {
     splitting.add(pool);
 }
 
+// Has the calling thread of a pool that blocks leave every chunk of its jobs to the workers, or
+// take its share again (`leave` false): tests make sure that workers compute (untilWorkersCompute()).
+export function leaveToWorkers(pool, leave = true) {
+    pool.leaveToWorkers = leave;
+}
+
 /**
  * Runs a job of `kind` for a kernel of `device`, writing into `output`, and returns `output`; or,
  * where the device's pool waits for its threads asynchronously (pool.js), a Promise of it, which

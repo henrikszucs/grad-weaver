@@ -33,9 +33,10 @@ export class ThreadPool {
     #ended = null;
     // Shared memory for the arrays of a job that are not on shared memory.
     #scratch = new JobScratch();
-    // The jobs run so far, and the chunks of them that workers computed, which tests check.
+    // Jobs run, chunks workers computed (tests check both), and run.js leaveToWorkers() of tests.
     #jobs = 0;
     #workerChunks = 0;
+    leaveToWorkers = false;
 
     /**
      * A pool in which `threads` threads compute: the calling thread and threads - 1 workers, or,
@@ -117,7 +118,7 @@ export class ThreadPool {
         const control = this.#control;
         let failure = null;
         try {
-            work(control, message, 0);
+            work(control, message, 0, this.leaveToWorkers);
         } catch (error) {
             failure = error;
             // The workers take no more chunks.
