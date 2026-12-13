@@ -118,6 +118,8 @@ Target: `cifar10`, `mnist-cnn` and `cifar10-cnn` at batch 128 within 1.5× of ON
 
 These kernels are training's too, so `compare.mjs` is run with every change of them, against `tests/bench/baselines/2026-11-30-gpu.json`.
 
+Done in part (2026-12-13). Blocks of 8 rows gained about 10% on one convolution and were not kept. What was kept: a block of 4 × 4 takes neighbouring rows and columns, held in workgroup memory as `vec4`s, so that a step reads one `vec4` of A and one of B for its 16 multiply-adds instead of 8 values (`tiled.js`). GPU time at batch 128: `cifar10-cnn` 0.428 → 0.350 ms (its second convolution 0.177 → 0.133), `mnist-cnn` 0.229 → 0.179, `cifar10` 0.096 → 0.085; training steps (`compare.mjs`, the same build with and without): `cifar10-cnn` 1.76 to 1.84 → 1.57 to 1.59 ms, `mnist-cnn` 0.96 → 0.90. Max pooling fused into the convolution before it is left: the three poolings of `cifar10-cnn` take 0.033 ms, about 4% of a call.
+
 ### Step 5: Attention at inference
 
 Target: `shakespeare` at batch 64 within 1.5× of ONNX Runtime, at batch 1 level with it.
