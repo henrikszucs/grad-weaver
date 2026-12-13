@@ -292,7 +292,13 @@ export namespace data {
          */
         names?: ((key: string) => boolean) | string[];
         /** The file's format. Default: told from its first bytes. */
-        format?: "gradweaver" | "safetensors" | "pytorch";
+        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded";
+        /**
+         * Of a sharded checkpoint's index (Hugging Face's `model.safetensors.index.json`,
+         * `pytorch_model.bin.index.json`), what gives each shard it names: its source, as for the
+         * index. The shards' headers are read first, then their tensors one shard after another.
+         */
+        files?: (name: string) => ModelSource | Promise<ModelSource>;
         /**
          * Of a PyTorch checkpoint (a dict that holds a state dict among other things), where its
          * state dict is: the keys of the dicts on the way, joined by "." ("model",
@@ -308,7 +314,11 @@ export namespace data {
         tensors: Record<string, Tensor>;
         /** A safetensors file's `__metadata__`; empty for a GradWeaver model file. */
         metadata: Record<string, string>;
-        /** What the file refers to that no tensor was made of; empty for the formats read so far. */
+        /**
+         * Of a PyTorch file, the classes its pickle names that PyTorch's safe loader
+         * (`torch.load(weights_only=True)`) would refuse, which were never built (a whole module's
+         * class, TorchScript's), and kinds of tensor not read (quantized, sparse); else empty.
+         */
         skipped: string[];
     }
 
@@ -326,7 +336,13 @@ export namespace data {
      *   storages shared by several tensors read as PyTorch reads them, big-endian files too. The
      *   pickle is never run: it is read as data, and only the records that rebuild tensors are
      *   used. `torch.save` writes each entry's sizes after its data, so a stream is read whole
-     *   first (up to 2 GB); a Blob is read where its parts are, whatever its size.
+     *   first (up to 2 GB); a Blob is read where its parts are, whatever its size. A whole module
+     *   (`torch.save(model)`) and a TorchScript archive give their tensors as `state_dict()` names
+     *   them (TorchScript's non-persistent buffers too: only its code, never read, tells them),
+     *   their classes listed in `skipped`; files of the format before PyTorch 1.6 are read front
+     *   to back.
+     * - the index of a sharded checkpoint, with its shards (safetensors or PyTorch files) given by
+     *   `files`: their tensors as one file's.
      * - a GradWeaver model file (`model.gw`): its weights by name ("dense/kernel"), in the dtype
      *   each was saved in; a checkpoint's master of a weight where it holds no other (a scaled
      *   weight's), its optimizer state left out.

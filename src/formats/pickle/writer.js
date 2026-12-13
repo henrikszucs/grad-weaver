@@ -100,9 +100,14 @@ export function writePickle(value) {
             out.byte(0x47); // BINFLOAT, big-endian
             out.number((view, n) => view.setFloat64(0, n, false), 8, item);
         } else if (typeof item === "bigint") {
+            // As Python's pickler: LONG1 below 256 bytes (torch.save's magic number is one), LONG4 above.
             const bytes = longBytes(item);
-            out.byte(0x8b); // LONG4
-            out.number((view, n) => view.setUint32(0, n, true), 4, bytes.length);
+            if (bytes.length < 256) {
+                out.byte(0x8a, bytes.length); // LONG1
+            } else {
+                out.byte(0x8b); // LONG4
+                out.number((view, n) => view.setUint32(0, n, true), 4, bytes.length);
+            }
             out.bytes(bytes);
         } else if (typeof item === "string") {
             const bytes = encoder.encode(item);

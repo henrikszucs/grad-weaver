@@ -10,6 +10,7 @@ import { chooseFormat, FIRST_BYTES } from "./formats.js";
 import { importSafetensorsWeights, importWeightsOptions } from "./import/index.js";
 import { importModelFileWeights, readModel } from "./load.js";
 import { openSafetensors } from "./safetensors/index.js";
+import { openSharded } from "./shards.js";
 import { openTorchFile } from "./torch-file/index.js";
 
 /**
@@ -35,6 +36,34 @@ async function opened(source, kind, format, choice) {
 }
 
 /**
+ * Opens a file of tensors of a format told already (`format`: "safetensors", "pytorch" or
+ * "sharded", `reader` the byte reader that told it): the open file of openSafetensors(),
+ * openTorchFile() or openSharded(), whose shards are opened so too. `key` chooses a PyTorch
+ * checkpoint's state dict, `files` gives a sharded checkpoint's shards, `caller` names the function.
+ */
+export async function openTensorFile(source, reader, format, { key, files, caller }) {
+    if (format === "sharded") {
+        const openShard = async (shard, name) => {
+            const opening = await opened(shard, `shard "${name}"`, undefined, { caller, "reads": ["safetensors", "pytorch"] });
+            return openTensorFile(shard, opening.reader, opening.format, { key, caller });
+        };
+        return openSharded(reader, { files, openShard, caller });
+    }
+    if (files !== undefined) {
+        reader.cancel();
+        throw new TypeError(`${caller}: "files" gives the shards of a sharded checkpoint's index, and this is not one.`);
+    }
+    if (format === "pytorch") {
+        return openTorchFile(randomSource(source, reader), { key });
+    }
+    if (key !== undefined) {
+        reader.cancel();
+        throw new TypeError(`${caller}: "key" chooses the state dict of a PyTorch checkpoint, and this is not a PyTorch file.`);
+    }
+    return openSafetensors(reader);
+}
+
+/**
  * Reads a whole model for model.import(): resolves to what buildModel() returns, with `incoming`
  * (the values, read once the model's variables exist) and `training`, as readModel() gives them.
  * A GradWeaver model file is the one format that holds a whole model so far; options.format may
@@ -47,7 +76,8 @@ export async function readImported(source, options, { parallel = false, accumula
         "reads": ["gradweaver"],
         "others": {
             "safetensors": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
-            "pytorch": "it holds weights, which Model.importWeights() reads into a model made with model.create()."
+            "pytorch": "it holds weights, which Model.importWeights() reads into a model made with model.create().",
+            "sharded": "it holds weights, which Model.importWeights() reads into a model made with model.create()."
         }
     });
     return readModel(reader, training, { parallel, accumulate });
@@ -60,20 +90,17 @@ export async function readImported(source, options, { parallel = false, accumula
  * options.format.
  */
 export async function importWeights(built, store, source, options) {
-    const { strict, layout, names, format, key } = importWeightsOptions(options);
-    const opening = await opened(source, "file of weights", format, { "caller": "importWeights()", "reads": ["gradweaver", "safetensors", "pytorch"] });
+    const { strict, layout, names, format, key, files } = importWeightsOptions(options);
+    const caller = "importWeights()";
+    const opening = await opened(source, "file of weights", format, { caller, "reads": ["gradweaver", "safetensors", "pytorch", "sharded"] });
     const { reader } = opening;
-    if (key !== undefined && opening.format !== "pytorch") {
-        reader.cancel();
-        throw new TypeError("importWeights(): \"key\" chooses the state dict of a PyTorch checkpoint, and this is not a PyTorch file.");
-    }
     if (opening.format === "gradweaver") {
-        if (layout !== undefined || names !== undefined) {
+        if (layout !== undefined || names !== undefined || key !== undefined || files !== undefined) {
             reader.cancel();
-            throw new TypeError("importWeights(): \"layout\" and \"names\" are for safetensors and PyTorch files, and this is a GradWeaver model file.");
+            throw new TypeError("importWeights(): \"layout\", \"names\", \"key\" and \"files\" are for safetensors and PyTorch files, and this is a GradWeaver model file.");
         }
         return importModelFileWeights(built, store, await openModelFile(reader), strict);
     }
-    const file = opening.format === "pytorch" ? await openTorchFile(randomSource(source, reader), { key }) : await openSafetensors(reader);
+    const file = await openTensorFile(source, reader, opening.format, { key, files, caller });
     return importSafetensorsWeights(built, store, file, { strict, layout, names });
 }

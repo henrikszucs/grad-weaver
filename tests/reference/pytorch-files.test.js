@@ -2,8 +2,11 @@
 // state dict of every dtype GradWeaver reads, with views and a Parameter, compared with PyTorch's
 // own values; a training checkpoint, whose state dict is found without a `key`; and an nn.Sequential's
 // state dict imported with { layout: "pytorch" } into the same model built here, which then predicts
-// what PyTorch does. From bytes and from a stream (whose format its first entry's name tells).
-// Skipped where no Python has torch (a failure under GRADWEAVER_STRICT, as on CI: strict.js).
+// what PyTorch does. From bytes and from a stream (whose format its first entry's name tells). And
+// a whole module, a TorchScript archive, the format before PyTorch 1.6 and a sharded checkpoint,
+// read as their state_dict(); the allowlist copied from PyTorch against the installed PyTorch's.
+// Skipped where no Python has torch and safetensors (a failure under GRADWEAVER_STRICT, as on CI:
+// strict.js).
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -12,13 +15,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import gw from "../../src/index.js";
+import { ALLOWED } from "../../src/model/torch-file/allowlist.js";
 import { assertClose } from "../helpers/helpers.js";
 import { findPython } from "../helpers/python.js";
 import { requireOnStrict } from "../helpers/strict.js";
 
-const { "python": PYTHON, problem } = findPython(["torch"], "pytorch");
+const { "python": PYTHON, problem } = findPython(["torch", "safetensors"], "pytorch");
 const skip = problem ?? false;
-requireOnStrict("a Python with PyTorch is here", problem);
+requireOnStrict("a Python with PyTorch and safetensors is here", problem);
 
 const SCRIPT = `import json, sys, torch
 folder = sys.argv[1]
@@ -77,6 +81,60 @@ test("what torch.save() writes reads as PyTorch holds it, and a module's weights
         assertClose(Array.from(await y.data()), expected.y, 1e-5);
         [x, y].forEach((tensor) => tensor.dispose());
         await model.dispose();
+    } finally {
+        rmSync(folder, { "recursive": true, "force": true });
+    }
+});
+
+const MODULES = `import json, sys, warnings, torch
+from safetensors.torch import save_file
+warnings.simplefilter("ignore")
+folder = sys.argv[1]
+torch.manual_seed(1)
+class Net(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = torch.nn.Linear(3, 2)
+        self.norm = torch.nn.BatchNorm1d(2)
+        self.register_buffer("cache", torch.ones(1), persistent=False)
+    def forward(self, x):
+        return self.norm(self.fc(x))
+net = Net()
+sd = net.state_dict()
+torch.save(net, folder + "/whole.pt")
+torch.jit.save(torch.jit.script(net), folder + "/scripted.pt")
+torch.save(sd, folder + "/legacy.pt", _use_new_zipfile_serialization=False)
+keys = list(sd.keys())
+save_file({key: sd[key].contiguous() for key in keys[:2]}, folder + "/model-00001-of-00002.safetensors")
+torch.save({key: sd[key] for key in keys[2:]}, folder + "/model-00002-of-00002.bin")
+index = {"metadata": {"total_size": 0}, "weight_map": {key: "model-00001-of-00002.safetensors" if i < 2 else "model-00002-of-00002.bin" for i, key in enumerate(keys)}}
+json.dump(index, open(folder + "/model.index.json", "w"))
+from torch import _weights_only_unpickler as w
+print(json.dumps({"sd": {key: value.double().flatten().tolist() for key, value in sd.items()}, "allowed": sorted(w._get_allowed_globals().keys())}))
+`;
+
+test("a whole module, TorchScript, the format before 1.6 and a sharded checkpoint read as PyTorch's state_dict()", { skip }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), "gradweaver-pt-"));
+    try {
+        writeFileSync(join(folder, "modules.py"), MODULES);
+        const run = spawnSync(PYTHON, [join(folder, "modules.py"), folder], { "encoding": "utf8", "timeout": 300000 });
+        assert.equal(run.status, 0, run.stderr);
+        const { sd, allowed } = JSON.parse(run.stdout);
+        assert.deepEqual(allowed.filter((name) => !ALLOWED.has(name)), [], "the installed PyTorch allows no global the copy lacks");
+        const file = (name) => new Uint8Array(readFileSync(join(folder, name)));
+        // TorchScript keeps which buffers persist in its code, which is never read: its tensor
+        // attributes all come, the non-persistent buffer `cache` too.
+        const cases = [["whole.pt", {}, ["__main__.Net"], []], ["scripted.pt", {}, ["__torch__.Net"], ["cache"]], ["legacy.pt", {}, [], []], ["model.index.json", { "files": async (name) => file(name) }, [], []]];
+        for (const [name, options, skipped, extra] of cases) {
+            const read = await gw.data.readTensors(file(name), options);
+            assert.deepEqual(Object.keys(read.tensors).sort(), [...Object.keys(sd), ...extra].sort(), name);
+            extra.forEach((key) => read.tensors[key].dispose());
+            for (const [key, values] of Object.entries(sd)) {
+                assert.deepEqual(Array.from(await read.tensors[key].data()), values, `${name}: ${key}`);
+                read.tensors[key].dispose();
+            }
+            skipped.forEach((each) => assert.ok(read.skipped.includes(each), `${name} lists ${each} as skipped: ${read.skipped}`));
+        }
     } finally {
         rmSync(folder, { "recursive": true, "force": true });
     }

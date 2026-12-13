@@ -40,6 +40,25 @@ await model.importWeights(await readFile("model.pt"), {
     <code>torch.save</code> writes each entry's size after its data. <code>gw.data.readTensors()</code>
     reads the file's tensors as they are, without a model.
 </p>
+<p>
+    A whole module saved with <code>torch.save(model)</code>, and a TorchScript file
+    (<code>torch.jit.save</code>), give their weights as the module's <code>state_dict()</code>
+    names them; their classes are never built, and are listed in what
+    <code>readTensors()</code> gives as <code>skipped</code>: Python's
+    <code>torch.load(weights_only=True)</code> refuses such a file, since there they would run. A
+    TorchScript file also gives its non-persistent buffers, which only its code, never read, tells
+    apart. Files of the format before PyTorch 1.6 are read too.
+</p>
+<p>
+    A large model published in several files comes with an index
+    (<code>model.safetensors.index.json</code>, <code>pytorch_model.bin.index.json</code>): give
+    the index, and each file it names through <code>files</code>; the model is checked against all
+    of them together.
+</p>
+<pre><code class="language-js">await model.importWeights(await readFile("model.safetensors.index.json"), {
+    "layout": "pytorch",
+    "files": (name) =&gt; readFile(name)
+});</code></pre>
 
 <h2 class="h6" id="modules">The modules</h2>
 <div class="scroll">

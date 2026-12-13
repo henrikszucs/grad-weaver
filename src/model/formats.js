@@ -1,7 +1,9 @@
 // The formats of the files that gw.model.import(), Model.importWeights() and gw.data.readTensors()
 // read, told from a file's first bytes: a GradWeaver model file by its magic, a safetensors file by
 // the length of its header and its "{", a PyTorch file (torch.save's zip) by the name of its first
-// entry, which ends in "data.pkl" or lies under "data/" (TorchScript's). The `format` option names
+// entry, which ends in "data.pkl" or lies under "data/" (TorchScript's), or by the pickled magic
+// number of the format before PyTorch 1.6, the index of a sharded checkpoint by its "weight_map".
+// The `format` option names
 // one instead. A file that is none of them is refused with what its first bytes look like: the
 // containers of the formats still to come (docs/plans/2026-12-12-model-formats.md) by name,
 // anything else by its bytes. Each format that a step of that plan adds gets its test here.
@@ -11,7 +13,7 @@ import { MAGIC } from "./file/index.js";
 /** How many bytes formatOf() looks at: a zip's first local header, with its name. */
 export const FIRST_BYTES = 1024;
 
-const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file" };
+const NAMES = { "gradweaver": "a GradWeaver model file", "safetensors": "a safetensors file", "pytorch": "a PyTorch file", "sharded": "the index of a sharded checkpoint" };
 
 const startsWith = (bytes, signature) => signature.every((byte, index) => bytes[index] === byte);
 
@@ -29,12 +31,21 @@ export function formatOf(bytes) {
     if (bytes.length >= MAGIC.length && startsWith(bytes, MAGIC)) {
         return "gradweaver";
     }
+    // The index of a sharded checkpoint: JSON with a weight_map (Hugging Face's *.index.json).
+    const text = new TextDecoder("utf-8", { "fatal": false }).decode(bytes);
+    if (/^\s*\{/.test(text) && text.includes("\"weight_map\"")) {
+        return "sharded";
+    }
     // Safetensors: an 8-byte length, then a JSON header that starts with "{".
     if (bytes.length >= 9 && bytes[8] === 0x7b) {
         return "safetensors";
     }
     const entry = firstEntryName(bytes);
     if (entry !== null && /(^|\/)(data\.pkl|version|data\/[^/]*|\.format_version)$/.test(entry)) {
+        return "pytorch";
+    }
+    // The format before PyTorch 1.6: a pickle of its magic number, 0x1950a86a20f9469cfc6c.
+    if (startsWith(bytes, [0x80, 0x02, 0x8a, 0x0a, 0x6c, 0xfc, 0x9c, 0x46, 0xf9, 0x20, 0x6a, 0xa8, 0x50, 0x19])) {
         return "pytorch";
     }
     return null;

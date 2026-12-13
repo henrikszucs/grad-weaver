@@ -10,11 +10,9 @@ import { Tensor } from "../core/tensor/index.js";
 import { byteReader } from "../model/file/byte-reader.js";
 import { openModelFile } from "../model/file/index.js";
 import { chooseFormat, FIRST_BYTES } from "../model/formats.js";
-import { randomSource } from "../model/import-model.js";
-import { openSafetensors } from "../model/safetensors/index.js";
-import { openTorchFile } from "../model/torch-file/index.js";
+import { openTensorFile } from "../model/import-model.js";
 
-const READS = ["gradweaver", "safetensors", "pytorch"];
+const READS = ["gradweaver", "safetensors", "pytorch", "sharded"];
 
 // The `names` option: which keys to read, as a function of the key.
 function wantedOf(names, keys, caller) {
@@ -37,17 +35,13 @@ function wantedOf(names, keys, caller) {
 
 // An open file as readTensors() reads it: { keys, read(wanted, take), metadata, skipped, close },
 // its tensors by the keys readTensors() gives them, take(key, { dtype, shape, values }).
-async function tensorsOf(source, reader, format, key) {
-    if (format === "pytorch") {
-        const file = await openTorchFile(randomSource(source, reader), { key });
+async function tensorsOf(source, reader, format, { key, files, caller }) {
+    if (format !== "gradweaver") {
+        const file = await openTensorFile(source, reader, format, { key, files, caller });
         return { "keys": file.entries.map((entry) => entry.key), "read": file.read, "metadata": file.metadata, "skipped": file.skipped, "close": file.close };
     }
-    if (key !== undefined) {
-        throw new TypeError("readTensors(): \"key\" chooses the state dict of a PyTorch checkpoint, and this is not a PyTorch file.");
-    }
-    if (format === "safetensors") {
-        const file = await openSafetensors(reader);
-        return { "keys": file.entries.map(({ key }) => key), "read": file.read, "metadata": file.metadata, "close": file.close };
+    if (key !== undefined || files !== undefined) {
+        throw new TypeError(`${caller}: "key" and "files" are for PyTorch files and sharded checkpoints, and this is a GradWeaver model file.`);
     }
     // A model file's weights by name; a checkpoint's master where it holds no weight of that name
     // (a scaled weight's), its optimizer state left out.
@@ -75,9 +69,10 @@ async function tensorsOf(source, reader, format, key) {
  * - options.format: "gradweaver", "safetensors" or "pytorch". Default: told from the file's first
  *                   bytes.
  * - options.key:    of a PyTorch checkpoint, the state dict to read (../model/torch-file/).
+ * - options.files:  of a sharded checkpoint's index, (name) => the source of a shard (../model/shards.js).
  */
 export async function readTensors(source, options = {}, caller = "readTensors()") {
-    const { names, format, key } = requireOptions(options, ["names", "format", "key"], `The options of ${caller}`);
+    const { names, format, key, files } = requireOptions(options, ["names", "format", "key", "files"], `The options of ${caller}`);
     const reader = byteReader(source, format === "safetensors" ? "safetensors file" : (format === "gradweaver" ? "model file" : "file of tensors"));
     let file;
     try {
@@ -86,7 +81,7 @@ export async function readTensors(source, options = {}, caller = "readTensors()"
         if (start.length < 9 && format === undefined) {
             throw new RangeError("The file of tensors ends in its first bytes; it is truncated.");
         }
-        file = await tensorsOf(source, reader, chooseFormat(start, format, { caller, "reads": READS }), key);
+        file = await tensorsOf(source, reader, chooseFormat(start, format, { caller, "reads": READS }), { key, files, caller });
     } catch (error) {
         reader.cancel();
         throw error;

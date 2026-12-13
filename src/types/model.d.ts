@@ -258,9 +258,14 @@ export namespace model {
          */
         names?: Record<string, string>;
         /** The file's format. Default: told from its first bytes. */
-        format?: "gradweaver" | "safetensors" | "pytorch";
+        format?: "gradweaver" | "safetensors" | "pytorch" | "sharded";
         /** Of a PyTorch checkpoint, where its state dict is; see `data.ReadTensorsOptions.key`. */
         key?: string;
+        /**
+         * Of a sharded checkpoint's index, what gives each shard; see
+         * `data.ReadTensorsOptions.files`. `strict` checks the model against every shard together.
+         */
+        files?: (name: string) => ModelSource | Promise<ModelSource>;
     }
 
     export interface GetWeightsOptions extends WeightsOptions {

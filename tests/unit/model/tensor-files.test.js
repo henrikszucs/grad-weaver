@@ -108,9 +108,9 @@ test("a file's format is told from its first bytes, or named by `format`, and a 
     ];
     for (const [text, message] of looks) {
         const bytes = Uint8Array.from(text, (character) => character.charCodeAt(0));
-        await assert.rejects(gw.data.readTensors(bytes), new RegExp(`readTensors\\(\\) reads a GradWeaver model file, a safetensors file or a PyTorch file, and this is ${message.source}`));
+        await assert.rejects(gw.data.readTensors(bytes), new RegExp(`readTensors\\(\\) reads a GradWeaver model file, a safetensors file, a PyTorch file or the index of a sharded checkpoint, and this is ${message.source}`));
     }
-    await assert.rejects(gw.data.readTensors(weights, { "format": "keras" }), /readTensors\(\): "format" must be "gradweaver", "safetensors" or "pytorch"/);
+    await assert.rejects(gw.data.readTensors(weights, { "format": "keras" }), /readTensors\(\): "format" must be "gradweaver", "safetensors", "pytorch" or "sharded"/);
     await assert.rejects(gw.data.readSafetensors(weights, { "format": "gradweaver" }), /"format" can only be "safetensors"/);
     await model.dispose();
 });

@@ -20,7 +20,10 @@ const LAYOUTS = ["gradweaver", "pytorch"];
  * checkpoint's state dict, ../torch-file/) where the file holds one.
  */
 export function importWeightsOptions(options) {
-    const { strict = true, layout, names, format, key } = requireOptions(options, ["strict", "layout", "names", "format", "key"], "The options of importWeights()");
+    const { strict = true, layout, names, format, key, files } = requireOptions(options, ["strict", "layout", "names", "format", "key", "files"], "The options of importWeights()");
+    if (files !== undefined && typeof files !== "function") {
+        throw new TypeError("importWeights(): \"files\" must be a function of a shard's name that gives its source.");
+    }
     if (key !== undefined && typeof key !== "string") {
         throw new TypeError("importWeights(): \"key\" must be a string: the keys of the dicts on the way to a checkpoint's state dict, joined by \".\".");
     }
@@ -33,7 +36,7 @@ export function importWeightsOptions(options) {
     if (names !== undefined && (names === null || typeof names !== "object" || Array.isArray(names) || !Object.values(names).every((prefix) => typeof prefix === "string"))) {
         throw new TypeError("importWeights(): \"names\" must be an object that gives a layer's name the prefix of its keys in the file (\"\" for none).");
     }
-    return { strict, layout, names, format, key };
+    return { strict, layout, names, format, key, files };
 }
 
 // The names of a model's layers that hold weights: those `names` may name.
