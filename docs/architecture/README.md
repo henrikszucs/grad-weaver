@@ -215,7 +215,8 @@ src/
                            checked before anything is read), writer.js (for the PyTorch export), dtypes.js
         torch-file/        PyTorch's files (torch.save's): index.js (openTorchFile), records.js (the tensors and the
                            state dict among the pickle's records), modules.js (whole modules, TorchScript, what
-                           is skipped), allowlist.js, storages.js, legacy.js (the format before 1.6), dtypes.js;
+                           is skipped), allowlist.js, storages.js, legacy.js (the format before 1.6), dtypes.js,
+                           writer.js (as torch.save writes a state dict);
                            shards.js beside it (sharded checkpoints)
         import/            importWeights() of a safetensors file: index.js (options, checks, copying),
                            gradweaver.js (keys of GradWeaver's layout), pytorch.js (torch.nn's layouts by
@@ -263,7 +264,7 @@ src/
                            CosineDecayRestarts), settings.js (saving built-in schedules)
     data/                  dataset.js (Dataset), sample.js (a loaded sample's life), stack.js (batches),
                            cache.js (the samples kept, on a GPU and the host), memory-size.js ("32MB"),
-                           tensor-files.js (readTensors(), readSafetensors())
+                           tensor-files.js (readTensors(), readSafetensors()), write-tensors.js (writeTensors())
     losses/                index.js (gw.losses), loss.js (Loss, and what the built-in ones share), regression.js,
                            cross-entropy.js (with KLDivergence), focal.js, hinge.js, segmentation.js (Dice,
                            Tversky), classes.js (the axis of classes; class numbers as targets, the class

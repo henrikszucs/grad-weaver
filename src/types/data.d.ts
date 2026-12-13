@@ -3,7 +3,7 @@
 
 /// <reference lib="esnext.disposable" />
 
-import { DType, DTypeLike, ModelSource, Shape, TypedArray } from "./shared.js";
+import { ChunkCallback, DType, DTypeLike, ModelSource, Shape, TypedArray } from "./shared.js";
 
 export namespace data {
     export interface TensorOptions {
@@ -353,4 +353,21 @@ export namespace data {
 
     /** `readTensors` of a safetensors file (`format`, if given, must be "safetensors"). */
     export function readSafetensors(source: ModelSource, options?: ReadTensorsOptions): Promise<TensorFile>;
+
+    export interface WriteTensorsOptions {
+        /**
+         * "safetensors" (the file "tensors.safetensors") or "pytorch" ("tensors.pt", as
+         * `torch.save(state_dict)` writes one, which `torch.load(path, weights_only=True)` reads).
+         */
+        format: "safetensors" | "pytorch";
+    }
+
+    /**
+     * Writes tensors (by name; on the host or a GPU, and still the caller's) as a file of another
+     * tool, with no model: `callback(chunk, file)` gets its chunks in order, and a callback that
+     * returns a Promise is awaited, as `model.Model.export` writes. Each tensor's values are read as
+     * it is written. A dtype the format has none for (int4, a codebook) is refused before anything
+     * is written; the same tensors give the same bytes.
+     */
+    export function writeTensors(callback: ChunkCallback, tensors: Record<string, Tensor>, options: WriteTensorsOptions): Promise<void>;
 }

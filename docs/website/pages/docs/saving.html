@@ -80,9 +80,10 @@ await resumed.fit(dataset, { "epochs": 5 });</code></pre>
 <p>
     To go on in Python, export with <code>{ "format": "pytorch" }</code>. You get two files:
     <code>model.py</code>, a PyTorch module whose <code>forward()</code> computes what
-    <code>predict()</code> does, and <code>model.safetensors</code>, its weights. Images stay
-    channels last. A model that uses a dtype PyTorch does not have is refused, and so is
-    <code>"optimizer": true</code>.
+    <code>predict()</code> does, and <code>model.safetensors</code>, its weights; with
+    <code>"weights": "pt"</code>, <code>model.pt</code> instead, as <code>torch.save()</code> writes
+    a state dict, so that PyTorch alone loads it. Images stay channels last. A model that uses a
+    dtype PyTorch does not have is refused, and so is <code>"optimizer": true</code>.
 </p>
 <pre><code class="language-js">// The callback gets each chunk with its file's name: "model.py" or "model.safetensors".
 const files = new Map();

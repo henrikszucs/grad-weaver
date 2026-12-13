@@ -125,7 +125,7 @@ export const COVERS = [
     { "prefix": "src/precision/", "run": ["unit/model", "unit/compiler", "gpu/webgpu-precision.test.js"] },
     { "prefix": "src/data/", "run": ["unit/model", "unit/core", "gpu/webgpu-tensor-datasets.test.js"] },
     { "prefix": "src/formats/", "run": ["unit/formats", "unit/tools/build.test.js", "reference/formats.test.js", "unit/model/torch-file.test.js", "reference/pytorch-files.test.js"] },
-    { "prefix": "src/model/torch-file/", "run": ["unit/model/torch-file.test.js", "unit/model/torch-modules.test.js", "unit/model/import.test.js", "reference/pytorch-files.test.js", "reference/pytorch-import.test.js"] },
+    { "prefix": "src/model/torch-file/", "run": ["unit/model/torch-file.test.js", "unit/model/torch-modules.test.js", "unit/model/torch-writer.test.js", "reference/pytorch.test.js", "unit/model/import.test.js", "reference/pytorch-files.test.js", "reference/pytorch-import.test.js"] },
     { "prefix": "src/model/shards.js", "run": ["unit/model/torch-modules.test.js", "reference/pytorch-files.test.js"] },
     { "prefix": "src/compiler/", "run": ["unit/compiler", "unit/api"] },
     { "prefix": "src/index.js", "run": ["unit"] },

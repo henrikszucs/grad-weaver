@@ -41,7 +41,10 @@ metadata), a file <code>torch.save()</code> wrote (its state dict; a checkpoint'
 <code>names</code> picks tensors, by a function of the key or a list of keys; the others are
 passed over without being held in memory. int64, which GradWeaver lacks, becomes int32 where
 every value fits. <code>gw.data.readSafetensors()</code> is the same for safetensors files
-alone. To load a model's weights from such a file, see
+alone. <code>gw.data.writeTensors(callback, tensors, { format })</code> writes tensors as a
+safetensors file or a PyTorch file (<code>"pytorch"</code>, which
+<code>torch.load(path, weights_only=True)</code> reads), its chunks given to your callback as
+<code>model.export()</code> gives them. To load a model's weights from such a file, see
 <a class="link" href="#/docs/import">Model import</a>.
 </p>
 <pre><code class="language-js">const { tensors, metadata } = await gw.data.readTensors(await readFile("model.safetensors"), {

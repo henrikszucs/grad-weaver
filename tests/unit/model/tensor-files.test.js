@@ -140,7 +140,7 @@ test("readTensors() gives a safetensors file's tensors and metadata, and a model
 test("export() refuses an option its format does not use", async () => {
     const model = await dense();
     const ignore = () => {};
-    await assert.rejects(model.export(ignore, { "format": "pytorch", "optimizer": false }), /export\(\): "optimizer" is not an option of format "pytorch", which takes "quantize"/);
+    await assert.rejects(model.export(ignore, { "format": "pytorch", "optimizer": false }), /export\(\): "optimizer" is not an option of format "pytorch", which takes "quantize" and "weights"/);
     await assert.rejects(model.export(ignore, { "format": "pytorch", "optimizer": true }), /a checkpoint \(optimizer: true\) is a GradWeaver file/);
     await assert.rejects(model.export(ignore, { "format": "onnx" }), /export\(\): "format" must be "gradweaver" or "pytorch"/);
     await model.export(ignore, { "format": "pytorch", "quantize": "int8" });

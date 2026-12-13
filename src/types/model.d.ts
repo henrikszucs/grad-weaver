@@ -420,6 +420,13 @@ export namespace model {
          * Default: none.
          */
         quantize?: "int8" | "int4";
+        /**
+         * Of "pytorch": the file of the weights. "safetensors" (the default): "model.safetensors",
+         * which model.py's `load()` reads with the safetensors package. "pt": "model.pt", as
+         * `torch.save(state_dict)` writes one, which `load()` reads with
+         * `torch.load(path, weights_only=True)`: PyTorch alone is needed.
+         */
+        weights?: "safetensors" | "pt";
     }
 
     export interface PlanNode {

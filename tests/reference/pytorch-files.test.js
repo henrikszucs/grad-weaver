@@ -139,3 +139,60 @@ test("a whole module, TorchScript, the format before 1.6 and a sharded checkpoin
         rmSync(folder, { "recursive": true, "force": true });
     }
 });
+
+const LOAD = `import json, sys, torch
+sys.path.insert(0, sys.argv[1])
+folder = sys.argv[1]
+sd = torch.load(folder + "/tensors.pt", weights_only=True)
+from model import load
+model = load(folder + "/model.pt")
+x = torch.tensor(json.load(open(folder + "/x.json")), dtype=torch.float32)
+print(json.dumps({"tensors": {key: [str(value.dtype), list(value.shape), value.double().flatten().tolist() if value.is_floating_point() else value.flatten().tolist()] for key, value in sd.items()}, "y": model(x).detach().double().flatten().tolist()}))
+`;
+
+test("PyTorch's safe loader reads what writeTensors() and export({ weights: \"pt\" }) write, bit for bit", { skip }, async () => {
+    const folder = mkdtempSync(join(tmpdir(), "gradweaver-pt-"));
+    try {
+        const tensors = {
+            "f": new gw.data.Tensor([1.5, -2, 0.1], [3]), "d": new gw.data.Tensor([1, -1e300], [2], { "dtype": "float64" }),
+            "h": new gw.data.Tensor([0.5, -1], [2], { "dtype": "float16" }), "b": new gw.data.Tensor([1, -3], [2], { "dtype": "bfloat16" }),
+            "i": new gw.data.Tensor([-7, 8], [2, 1], { "dtype": "int32" }), "u": new gw.data.Tensor([65535, 1], [2], { "dtype": "uint16" }),
+            "e": new gw.data.Tensor([0.5, -448], [2], { "dtype": "fp8_e4m3" }), "k": new gw.data.Tensor([1, 0], [2], { "dtype": "bool" })
+        };
+        const save = async (write, name) => {
+            const chunks = [];
+            await write((chunk, file) => {
+                if (name(file)) {
+                    chunks.push(chunk);
+                } else {
+                    writeFileSync(join(folder, file), chunk, { "flag": "a" });
+                }
+            });
+            return new Uint8Array(chunks.flatMap((chunk) => [...chunk]));
+        };
+        writeFileSync(join(folder, "tensors.pt"), await save((callback) => gw.data.writeTensors(callback, tensors, { "format": "pytorch" }), () => true));
+        const input = new gw.layers.Input({ "shape": [4] });
+        const output = new gw.layers.Dense({ "units": 3, "name": "fc" }).connect(new gw.layers.Dense({ "units": 5, "activation": "tanh", "name": "hidden" }).connect(input));
+        const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD() });
+        await save((callback) => model.export(callback, { "format": "pytorch", "weights": "pt" }), () => false);
+        const xs = [[0.5, -1, 2, 0], [1, 1, -0.25, 3]];
+        writeFileSync(join(folder, "x.json"), JSON.stringify(xs));
+        writeFileSync(join(folder, "load.py"), LOAD);
+        const run = spawnSync(PYTHON, [join(folder, "load.py"), folder], { "encoding": "utf8", "timeout": 300000 });
+        assert.equal(run.status, 0, run.stderr);
+        const read = JSON.parse(run.stdout);
+        const torchNames = { "float32": "torch.float32", "float64": "torch.float64", "float16": "torch.float16", "bfloat16": "torch.bfloat16", "int32": "torch.int32", "uint16": "torch.uint16", "fp8_e4m3": "torch.float8_e4m3fn", "bool": "torch.bool" };
+        for (const [key, tensor] of Object.entries(tensors)) {
+            const values = Array.from(await tensor.data());
+            assert.deepEqual(read.tensors[key], [torchNames[tensor.dtype], tensor.shape, tensor.dtype === "bool" ? values.map(Boolean) : values], key);
+            tensor.dispose();
+        }
+        const x = new gw.data.Tensor(xs.flat(), [2, 4]);
+        const y = await model.predict(x);
+        assertClose(read.y, Array.from(await y.data()), 1e-5);
+        [x, y].forEach((tensor) => tensor.dispose());
+        await model.dispose();
+    } finally {
+        rmSync(folder, { "recursive": true, "force": true });
+    }
+});

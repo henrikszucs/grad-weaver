@@ -19,12 +19,15 @@ import { QUANTIZED_DTYPES, quantizedNames, quantizedWeights, quantizeGraph, quan
 // a mistaken option does not pass unseen.
 const FORMAT_OPTIONS = {
     "gradweaver": ["optimizer", "quantize"],
-    "pytorch": ["quantize"]
+    "pytorch": ["quantize", "weights"]
 };
 
-// The options of export(), checked: { format, optimizer, quantize }.
+// The options of export(), checked: { format, optimizer, quantize, weights }.
 function checkExportOptions(options) {
-    const { format = "gradweaver", optimizer = false, quantize = null } = requireOptions(options, ["format", "optimizer", "quantize"], "The options of export()");
+    const { format = "gradweaver", optimizer = false, quantize = null, weights = "safetensors" } = requireOptions(options, ["format", "optimizer", "quantize", "weights"], "The options of export()");
+    if (weights !== "safetensors" && weights !== "pt") {
+        throw new TypeError("export(): \"weights\" must be \"safetensors\" or \"pt\".");
+    }
     const uses = FORMAT_OPTIONS[format];
     if (uses === undefined) {
         throw new TypeError(`export(): "format" must be ${Object.keys(FORMAT_OPTIONS).map((name) => `"${name}"`).join(" or ")}.`);
@@ -45,7 +48,7 @@ function checkExportOptions(options) {
     if (quantize !== null && optimizer) {
         throw new TypeError("export(): a checkpoint (optimizer: true) cannot be quantized: training resumes from the exact weights.");
     }
-    return { format, optimizer, quantize };
+    return { format, optimizer, quantize, weights };
 }
 
 /**
@@ -137,9 +140,9 @@ function writeModel(built, store, { step, epoch, rateScale }, checkpoint, quanti
  * asked for.
  */
 export async function* exportFiles(built, store, counters, options) {
-    const { format, optimizer, quantize } = checkExportOptions(options);
+    const { format, optimizer, quantize, weights } = checkExportOptions(options);
     if (format === "pytorch") {
-        yield* writePyTorch(savedModel(built, store, false, quantize));
+        yield* writePyTorch(savedModel(built, store, false, quantize), weights);
         return;
     }
     for await (const chunk of writeModel(built, store, counters, optimizer, quantize)) {

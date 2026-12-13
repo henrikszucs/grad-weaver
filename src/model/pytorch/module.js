@@ -21,7 +21,7 @@ const sizes = (shape) => (shape.length === 1 ? `(${shape[0]},)` : `(${shape.join
  * what model.safetensors holds, [{ key, dtype, shape, variable }] for a variable (by name) and
  * [{ key, dtype, shape, values }] for a constant.
  */
-export function pythonModule(graph, inputNames, outputs, version) {
+export function pythonModule(graph, inputNames, outputs, version, weightsFile = "safetensors") {
     const init = [];
     const tensors = [];
     // Submodules and weights, by GradWeaver path: "dense_1" -> { python, names }.
@@ -109,9 +109,9 @@ export function pythonModule(graph, inputNames, outputs, version) {
         `# model.py: a model trained with GradWeaver ${version}, as a PyTorch module. Load it with`,
         "#",
         "#     from model import load",
-        "#     model = load(\"model.safetensors\")",
+        `#     model = load(\"model.${weightsFile === "pt" ? "pt" : "safetensors"}\")`,
         "#",
-        "# which needs PyTorch and the safetensors package.",
+        weightsFile === "pt" ? "# which needs PyTorch alone." : "# which needs PyTorch and the safetensors package.",
         "",
         "import torch",
         "from torch import nn",
@@ -133,12 +133,20 @@ export function pythonModule(graph, inputNames, outputs, version) {
         "",
         "",
         ...[...used.helpers].sort().flatMap((name) => [HELPERS[name], "", ""]),
-        "def load(path=\"model.safetensors\"):",
-        "    \"\"\"A Model with the weights of `path`, in eval mode.\"\"\"",
-        "    from safetensors.torch import load_file",
-        "    model = Model()",
-        "    model.load_state_dict(load_file(path))",
-        "    return model.eval()",
+        ...(weightsFile === "pt" ? [
+            "def load(path=\"model.pt\"):",
+            "    \"\"\"A Model with the weights of `path`, in eval mode.\"\"\"",
+            "    model = Model()",
+            "    model.load_state_dict(torch.load(path, weights_only=True))",
+            "    return model.eval()"
+        ] : [
+            "def load(path=\"model.safetensors\"):",
+            "    \"\"\"A Model with the weights of `path`, in eval mode.\"\"\"",
+            "    from safetensors.torch import load_file",
+            "    model = Model()",
+            "    model.load_state_dict(load_file(path))",
+            "    return model.eval()"
+        ]),
         ""
     ].join("\n");
     return { source, tensors };
