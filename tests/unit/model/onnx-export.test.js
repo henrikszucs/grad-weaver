@@ -1,8 +1,9 @@
 // export({ format: "onnx" }) (src/model/onnx/export/), read back here with the protobuf reader: the
 // ModelProto's opset, IR version and producer, the inputs channels last with the batch the symbolic
 // dimension "batch", the variables as initializers, one Identity per output; what predict() gives
-// (a prediction where a model has one); and what is refused: an opset outside 17 to 23, an op with
-// no ONNX counterpart yet. tests/reference/onnx-export.test.js runs exported models in ONNX Runtime.
+// (a prediction where a model has one); the table of ops complete; and what is refused: an opset
+// outside 17 to 23, a dtype ONNX has none for. tests/reference/onnx-export.test.js runs exported
+// models in ONNX Runtime.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -11,7 +12,9 @@ import { protobuf } from "../../../src/formats/index.js";
 import { buildModel } from "../../../src/model/build/index.js";
 import { checkCompile, resourcesOf } from "../../../src/model/compile.js";
 import { modelFrom } from "../../../src/model/index.js";
+import { NOT_EXPORTED, OPS } from "../../../src/model/onnx/export/ops.js";
 import { DIMENSION, GRAPH, MODEL, NODE, OPSET, SHAPE, TENSOR, TENSOR_TYPE, TYPE, VALUE_INFO } from "../../../src/model/onnx/schema.js";
+import { getOp, listOps } from "../../../src/ops/registry.js";
 
 const L = gw.layers;
 const { fieldsOf, textOf } = protobuf;
@@ -83,9 +86,15 @@ test("what predict() gives is exported: an output's prediction where the model h
     await model.dispose();
 });
 
-test("an op with no ONNX counterpart yet is refused by name, with its layer", async () => {
-    const input = new L.Input({ "shape": [4, 4, 2] });
-    const model = await gw.model.create({ "inputs": [input], "outputs": [new L.Conv2DTranspose({ "filters": 2, "kernelSize": 3, "name": "up" }).connect(input)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD() });
-    await assert.rejects(exported(model), /Exporting to ONNX: op "conv2dTranspose" has no ONNX counterpart yet, and no decomposition \(layer "up"\)/);
-    await model.dispose();
+test("every op is written: by the table, as its decomposition, or not at all as an op of training", () => {
+    const names = listOps().map((op) => (typeof op === "string" ? op : op.name));
+    const missing = names.filter((name) => !OPS[name] && !NOT_EXPORTED.has(name) && !getOp(name).decompose && !["input", "constant", "read"].includes(name));
+    assert.deepEqual(missing, []);
+});
+
+test("a dtype ONNX has none for is refused by name", async () => {
+    const model = await classifier();
+    const narrow = await gw.precision.apply(model, { "weights": { "scores/kernel": "float12_e5m6" } });
+    await assert.rejects(exported(narrow), /Exporting to ONNX: ONNX has no dtype float12_e5m6, which variable "scores\/kernel" is kept in/);
+    await Promise.all([model.dispose(), narrow.dispose()]);
 });

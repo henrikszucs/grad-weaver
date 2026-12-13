@@ -1,7 +1,8 @@
 // export({ format: "onnx" }) against ONNX's own tools: every model here passes onnx.checker's full
 // check, and ONNX Runtime computes what predict() does, within float32 precision: a Dense layer with
 // every built-in activation, the convolutions (strided, dilated, grouped, depthwise, separable, 1-D,
-// 3-D), the pools, global pooling, batch and layer normalization, dropout, a softmax output.
+// 3-D, transposed), the pools, global pooling, batch and layer normalization, dropout, a softmax
+// output, resizing with every filter, padding, the recurrent layers, attention, an embedding.
 // Skipped where no Python has onnx and onnxruntime, which only the benchmarks install
 // (tests/bench/README.md), not CI: a plain skip, not one that GRADWEAVER_STRICT fails.
 
@@ -36,6 +37,18 @@ const CASES = {
     "batchnorm": [[6, 6, 3], (x) => new L.BatchNormalization().connect(x)],
     "layernorm": [[5, 4], (x) => new L.LayerNormalization().connect(x)],
     "dropout": [[6], (x) => new L.Dense({ "units": 3 }).connect(new L.Dropout({ "rate": 0.5 }).connect(x))],
+    "transpose-conv": [[5, 5, 2], (x) => new L.Conv2DTranspose({ "filters": 3, "kernelSize": 3, "strides": 2, "padding": "same" }).connect(x)],
+    "transpose-valid": [[4, 4, 2], (x) => new L.Conv2DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2 }).connect(x)],
+    "resize-linear": [[4, 6, 2], (x) => new L.Resize({ "size": [7, 9] }).connect(x)],
+    "resize-lanczos": [[6, 6, 2], (x) => new L.Resize({ "size": [3, 4], "method": "lanczos3" }).connect(x)],
+    "resize-area": [[6, 6, 1], (x) => new L.Resize({ "size": [4, 4], "method": "area" }).connect(x)],
+    "resize-nearest": [[3, 3, 2], (x) => new L.Resize({ "scale": 2, "method": "nearest" }).connect(x)],
+    "padding": [[4, 4, 2], (x) => new L.ZeroPadding2D({ "padding": [[1, 0], [0, 2]] }).connect(x)],
+    "lstm": [[5, 3], (x) => new L.LSTM({ "units": 4 }).connect(x)],
+    "gru": [[5, 3], (x) => new L.GRU({ "units": 4, "returnSequences": true }).connect(x)],
+    "rnn-bidirectional": [[5, 3], (x) => new L.Bidirectional({ "layer": new L.SimpleRNN({ "units": 2 }) }).connect(x)],
+    "attention": [[6, 8], (x) => new L.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true }).connect(x)],
+    "embedding": [[5], (x) => new L.Dense({ "units": 3 }).connect(new L.Embedding({ "inputDim": 7, "outputDim": 4 }).connect(x)), "int32"],
     "cnn": [[8, 8, 2], (x) => new L.Dense({ "units": 3, "activation": "softmax" }).connect(new L.Flatten().connect(new L.MaxPooling2D().connect(new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(x))))]
 };
 
@@ -47,7 +60,7 @@ for name, case in json.load(open(folder + "/cases.json")).items():
     path = f"{folder}/{name}/model.onnx"
     onnx.checker.check_model(onnx.load(path), full_check=True)
     session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
-    x = np.fromfile(f"{folder}/{name}/x.bin", dtype=np.float32).reshape(case["shape"])
+    x = np.fromfile(f"{folder}/{name}/x.bin", dtype=np.int32 if case["dtype"] == "int32" else np.float32).reshape(case["shape"])
     results[name] = session.run(None, {session.get_inputs()[0].name: x})[0].ravel().tolist()
 print(json.dumps(results))
 `;
@@ -56,18 +69,20 @@ test("exported models pass onnx.checker, and ONNX Runtime computes what predict(
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-onnx-"));
     try {
         const expected = {};
-        for (const [name, [shape, make]] of Object.entries(CASES)) {
-            const input = new L.Input({ shape });
+        for (const [name, [shape, make, dtype = "float32"]] of Object.entries(CASES)) {
+            const input = new L.Input({ shape, dtype });
             const model = await gw.model.create({ "inputs": [input], "outputs": [make(input)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD() });
             const chunks = [];
             await model.export((chunk) => chunks.push(chunk), { "format": "onnx" });
             mkdirSync(join(folder, name));
             writeFileSync(join(folder, name, "model.onnx"), new Uint8Array(chunks.flatMap((chunk) => [...chunk])));
-            const values = Float32Array.from({ "length": 2 * shape.reduce((a, b) => a * b, 1) }, (_, index) => 2 * Math.sin(index * 0.37));
+            // Tokens of 0 to 8, two of which name no row of the embedding's 7 (zeros, in both).
+            const count = 2 * shape.reduce((a, b) => a * b, 1);
+            const values = dtype === "int32" ? Int32Array.from({ "length": count }, (_, index) => (index * 5) % 9) : Float32Array.from({ "length": count }, (_, index) => 2 * Math.sin(index * 0.37));
             writeFileSync(join(folder, name, "x.bin"), new Uint8Array(values.buffer));
-            const x = new gw.data.Tensor(values, [2, ...shape]);
+            const x = new gw.data.Tensor(values, [2, ...shape], { dtype });
             const y = await model.predict(x);
-            expected[name] = { "shape": [2, ...shape], "y": Array.from(await y.data()) };
+            expected[name] = { "shape": [2, ...shape], dtype, "y": Array.from(await y.data()) };
             [x, y].forEach((tensor) => tensor.dispose());
             await model.dispose();
         }

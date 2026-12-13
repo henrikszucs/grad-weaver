@@ -5,6 +5,7 @@
 // operands cast where ONNX needs one dtype. What has no ONNX counterpart is refused by name.
 
 import { castValues, getDType, sameDType } from "../../../core/dtype/index.js";
+import { batchFactor, isBatch } from "../../../core/graph/batch.js";
 import { buildDecomposition } from "../../../core/graph/decomposition.js";
 import { getOp } from "../../../ops/registry.js";
 import { onnxDType } from "./graph.js";
@@ -20,7 +21,7 @@ export function cannotExport(what, node = null) {
  * SymbolicTensor -> its ONNX value name, or { scalar, dtype } of a scalar constant, the graph's
  * inputs in it already. `variables(node)` gives a read variable's value name (an initializer).
  */
-export function emitNodes(nodes, values, onnx, { variables, opset }) {
+export function emitNodes(nodes, values, onnx, { variables, opset, batch }) {
     for (const node of nodes) {
         const [output] = node.outputs;
         if (node.op === "input") {
@@ -38,13 +39,13 @@ export function emitNodes(nodes, values, onnx, { variables, opset }) {
             values.set(output, shape.length === 0 ? { "scalar": value[0], dtype } : onnx.constant(castValues(value, dtype), shape, dtype, "constant"));
             continue;
         }
-        const ctx = contextOf(node, values, onnx, opset);
+        const ctx = contextOf(node, values, onnx, opset, batch);
         if (OPS[node.op]) {
             values.set(output, OPS[node.op](node, ctx));
         } else if (NOT_EXPORTED.has(node.op)) {
             throw cannotExport(`op "${node.op}" belongs to training, not to the inference pass that is exported`, node);
         } else if (getOp(node.op, node.version).decompose) {
-            values.set(output, decomposed(node, values, onnx, { variables, opset }));
+            values.set(output, decomposed(node, values, onnx, { variables, opset, batch }));
         } else {
             throw cannotExport(`op "${node.op}" has no ONNX counterpart yet, and no decomposition`, node);
         }
@@ -52,15 +53,29 @@ export function emitNodes(nodes, values, onnx, { variables, opset }) {
 }
 
 // What an op's entry in OPS writes with: its operands, cast where it needs, its nodes, constants.
-function contextOf(node, values, onnx, opset) {
+// `batch()` gives the batch size as an int64 [1] value (of a model input's shape).
+function contextOf(node, values, onnx, opset, batch) {
     const scope = node.scope;
     const ctx = {
         opset,
+        // A shape with the batch in it, as an int64 value made when the model runs.
+        "shapeOf": (shape) => {
+            const parts = shape.map((size) => {
+                if (!isBatch(size)) {
+                    return onnx.int64([size]);
+                }
+                return batchFactor(size) === 1 ? batch() : onnx.node("Mul", [batch(), onnx.int64([batchFactor(size)])], {}, { scope });
+            });
+            return onnx.node("Concat", parts, { "axis": { "type": "int", "value": 0 } }, { scope });
+        },
         "node": (op, inputs, attributes = {}, options = {}) => onnx.node(op, inputs, attributes, { scope, ...options }),
         "int64": (list, scalar = false) => onnx.int64(list, scalar),
         "dtypeOf": (tensor) => (typeof values.get(tensor) === "string" ? tensor.dtype : values.get(tensor).dtype),
         "ref": (tensor) => ctx.as(tensor, tensor.dtype),
         "scalar": (number, dtype) => onnx.constant(castValues(new Float64Array([number]), dtype), [], dtype, "scalar"),
+        "constant": (list, shape, dtype) => onnx.constant(castValues(list, dtype), shape, dtype),
+        // An int64 value of ONNX's (ArgMax's, Shape's) cast to our dtype.
+        "as64": (name, dtype) => onnx.node("Cast", [name], { "to": { "type": "int", "value": onnxDType(dtype) } }, { scope }),
         // A value in a dtype: as it is, cast, or a scalar constant made in the dtype.
         "as": (tensor, dtype) => {
             const value = values.get(tensor);

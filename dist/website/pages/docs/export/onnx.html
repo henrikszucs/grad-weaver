@@ -32,9 +32,12 @@ The file is of ONNX opset 18 by default, which ONNX Runtime has run since versio
 </p>
 <h2 class="h6" id="what">What it writes</h2>
 <p>
-Dense layers, every built-in activation, the convolutions (strided, dilated, grouped,
-depthwise, separable, of 1 to 3 dimensions), the pools, batch and layer normalization, dropout,
-and what is made of elementwise and shape ops. A layer whose ops ONNX has no counterpart for yet
-(a transposed convolution, attention, recurrent layers) is refused with its name; they come
-with the rest of the export, as do quantized weights and files over 2 GB.
+Every op of GradWeaver: dense layers and every built-in activation, the convolutions (strided,
+dilated, grouped, depthwise, separable, transposed, of 1 to 3 dimensions), the pools, batch and
+layer normalization, resizing with every filter (Lanczos and area as a product by the same
+table of weights GradWeaver uses), padding and cropping, embeddings, attention and the
+recurrent layers, each written as ONNX's own op or as its parts. Where ONNX means something
+else than GradWeaver, the file says what GradWeaver means: the remainder has the divisor's sign,
+an index that names no row picks zeros. A model that keeps a weight in a dtype ONNX lacks is
+refused, saying which. Quantized weights and files over 2 GB come with the rest of the export.
 </p>

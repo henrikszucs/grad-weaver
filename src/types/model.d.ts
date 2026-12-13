@@ -403,7 +403,7 @@ export namespace model {
          * of training steps only, is refused. Takes `quantize`, not `optimizer`. "onnx": one
          * file, "model.onnx", of what `predict()` computes, which ONNX Runtime runs: its inputs
          * channels last, as `predict()` takes them, the batch the symbolic dimension "batch". A
-         * layer of an op ONNX has no counterpart for yet is refused by name. Takes `opset`.
+         * weight or value of a dtype ONNX lacks is refused by name. Takes `opset`.
          */
         format?: "gradweaver" | "pytorch" | "onnx";
         /**

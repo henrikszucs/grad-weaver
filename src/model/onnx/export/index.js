@@ -63,8 +63,14 @@ export async function* writeOnnx({ graph: data, model, entries }, { opset = OPSE
             ? name
             : onnx.node("Cast", [name], { "to": { "type": "int", "value": onnxDType(variable.masterDType) } }, { "scope": node.scope });
     };
+    // The batch size, an int64 [1] of a model input's shape, made where a shape needs it.
+    let size = null;
+    const batch = () => {
+        size ??= onnx.node("Shape", [inputs[0].name], { "start": { "type": "int", "value": 0 }, "end": { "type": "int", "value": 1 } });
+        return size;
+    };
     const nodes = [...neededNodes(outputs, [])].sort((a, b) => a.id - b.id);
-    emitNodes(nodes, values, onnx, { variables, opset });
+    emitNodes(nodes, values, onnx, { variables, opset, batch });
     // Each output named by an Identity of its own, so that no two outputs, and no output and input,
     // share a name.
     const named = outputs.map((tensor, index) => {

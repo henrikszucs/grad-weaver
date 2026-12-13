@@ -56,8 +56,31 @@ function pooling(op) {
     };
 }
 
+// A transposed convolution, ONNX's ConvTranspose: the same geometry, the padding of the convolution
+// it transposes (from its result's sizes back to x's), and the positions left over at the end of the
+// result (output_padding). The kernel [...sizes, out, in] is [in, out, ...sizes] there.
+function transposedConvolution(node, ctx) {
+    const [x, kernel] = node.inputs;
+    const { size, strides, dilations, groups } = node.attrs;
+    const kernelSizes = kernel.shape.slice(0, -2);
+    const axes = spatialAxes(size, kernelSizes, node.attrs);
+    const inputs = x.shape.slice(1, -1);
+    const leftOver = size.map((out, axis) => out - ((inputs[axis] - 1) * strides[axis] + (kernelSizes[axis] - 1) * dilations[axis] + 1 - axes[axis].before - axes[axis].after));
+    const rank = kernel.shape.length;
+    const weights = ctx.node("Transpose", [ctx.as(kernel, node.outputs[0].dtype)], { "perm": attribute.ints([rank - 1, rank - 2, ...Array.from({ "length": rank - 2 }, (_, axis) => axis)]) });
+    return channelsFirst(node, ctx, "ConvTranspose", [weights], {
+        "kernel_shape": attribute.ints(kernelSizes),
+        "strides": attribute.ints(strides),
+        "dilations": attribute.ints(dilations),
+        "group": attribute.int(groups),
+        "pads": attribute.ints(padsOf(axes)),
+        "output_padding": attribute.ints(leftOver)
+    });
+}
+
 export const SPATIAL = {
     "conv2d": convolution,
+    "conv2dTranspose": transposedConvolution,
     "maxPool": pooling("MaxPool"),
     "avgPool": pooling("AveragePool")
 };
