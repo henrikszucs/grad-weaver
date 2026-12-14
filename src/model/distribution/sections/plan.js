@@ -15,6 +15,7 @@ import { replicaOn } from "../../replicas.js";
 import { measureResource } from "../measure.js";
 import { costsOf } from "./costs.js";
 import { cutModel } from "./cut.js";
+import { chooseParts } from "./parts.js";
 import { partition } from "./partition.js";
 import { bytesOfValue, layersOf } from "./place.js";
 
@@ -56,10 +57,11 @@ function memoryIn(replica, section, cut, variables, batch) {
  * Divides a model among `resources` and compiles its sections.
  * - layers: layer name -> the resource it must be on; the others go where they are best
  * - batch:  the batch size its memory is planned for
- * Resolves to { replicas, cut, parts }: the sections' replicas in the order of the model's layers,
- * what cutModel() made, and per section { layers, memory } (the names, and the planned bytes).
+ * Resolves to { replicas, cut, parts, sections }: the sections' replicas in the order of the model's
+ * layers, what cutModel() made, the parts a batch is cut into (`microbatches`, chosen for "auto"),
+ * and per section { layers, memory } (the names, and the planned bytes).
  */
-export async function makeSections(built, resources, compile, { layers: given, batch }) {
+export async function makeSections(built, resources, compile, { layers: given, batch, microbatches = 1 }) {
     const names = layersOf(built);
     const unknown = Object.keys(given).filter((name) => !names.includes(name));
     if (unknown.length > 0) {
@@ -72,7 +74,7 @@ export async function makeSections(built, resources, compile, { layers: given, b
     const limits = resources.map((id, index) => (memoryOf(id, devices[index]) ?? Infinity) - bytesIn(id));
     const variables = devices.map((device) => layers.map((layer) => layer.variables.reduce((sum, variable) => sum + bytesOn(device, variable), 0)));
     const placed = names.every((name) => Object.hasOwn(given, name));
-    const speeds = placed ? [] : await Promise.all(resources.map((id, index) => measureResource(id, devices[index])));
+    const speeds = placed && microbatches !== "auto" ? [] : await Promise.all(resources.map((id, index) => measureResource(id, devices[index])));
     // What the working memory of each resource is of its estimate, and whether a plan has said so.
     let factors = resources.map(() => 1);
     let measured = false;
@@ -109,7 +111,16 @@ export async function makeSections(built, resources, compile, { layers: given, b
             });
             const over = found.filter(({ resource }, section) => needs[section].all > limits[resource]);
             if (over.length === 0 || placed) {
-                return { replicas, cut, "parts": found.map((part, section) => ({ "layers": part.layers, "memory": needs[section].all })) };
+                // With "auto", the parts a batch is cut into: each section's work over its speed, what
+                // comes to it over its link, and a round trip per part (parts.js).
+                const stages = () => found.map(({ resource, "layers": own }, section) => {
+                    const work = layers.filter((layer) => own.includes(layer.name)).reduce((sum, layer) => sum + layer.work, 0);
+                    const coming = section === 0 ? 0 : crossing[names.indexOf(found[section - 1].layers.at(-1))] ?? 0;
+                    const { speed, bandwidth, latency } = speeds[resource];
+                    return { "seconds": work / speed + coming / bandwidth, "overhead": 2 * latency };
+                });
+                const parts = microbatches === "auto" ? chooseParts(stages(), batch) : microbatches;
+                return { replicas, cut, parts, "sections": found.map((part, section) => ({ "layers": part.layers, "memory": needs[section].all })) };
             }
             measured = true;
             found.forEach(({ resource, "layers": own }, section) => {

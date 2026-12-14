@@ -41,6 +41,8 @@ export class Sections {
     #steps = {};
     // The layers' names and the memory of each section, for report().
     #parts = [];
+    // The parts a batch is cut into (microbatches.js): the option's, or the one chosen for "auto".
+    #microbatches = 1;
     #owners = new Map();
     // Generation's states kept on their sections: the generator's stand-in tensor -> { section,
     // kept }, and the latest of each state input.
@@ -63,9 +65,10 @@ export class Sections {
 
     // Divides the model and compiles its sections. Rejects where it does not fit.
     async ready() {
-        const { replicas, cut, parts } = await makeSections(this.#built, this.#resources, this.#compile, this.#options);
+        const { replicas, cut, parts, sections } = await makeSections(this.#built, this.#resources, this.#compile, this.#options);
         this.#replicas.push(...replicas);
-        this.#parts = parts;
+        this.#parts = sections;
+        this.#microbatches = parts;
         this.#owners = cut.owners;
         this.#steps = Object.fromEntries(Object.entries(cut.steps).map(([name, step]) => [name, { ...step, "uses": usesOf(step) }]));
         this.variables = new SectionVariables(this.#replicas, this.#owners);
@@ -73,9 +76,9 @@ export class Sections {
 
     weightsChanged() {}
 
-    // Per section: its layers, and the memory it was planned with.
+    // Per section: its layers, the memory it was planned with, and the parts a batch is cut into.
     report() {
-        return this.#parts.map(({ layers, memory }) => ({ "layers": [...layers], memory }));
+        return this.#parts.map(({ layers, memory }) => ({ "layers": [...layers], memory, "microbatches": this.#microbatches }));
     }
 
     // The stores of a pass: each section's with the metrics' accumulators it owns.
@@ -97,10 +100,10 @@ export class Sections {
         try {
             const run = (stepName, given, at, size, randomStep) => this.#run(stepName, given, at, size, randomStep);
             if (learningRate !== null && this.#built.split) {
-                return await trainInParts(run, this.#built, batch, stores, { "parts": this.#options.microbatches, step, learningRate });
+                return await trainInParts(run, this.#built, batch, stores, { "parts": this.#microbatches, step, learningRate });
             }
-            if (learningRate === null && this.#options.microbatches > 1 && batch.size > 1) {
-                return await evaluateInParts(run, name, this.#built, batch, stores, this.#options.microbatches);
+            if (learningRate === null && this.#microbatches > 1 && batch.size > 1) {
+                return await evaluateInParts(run, name, this.#built, batch, stores, this.#microbatches);
             }
             return valuesOf(await this.#run(name, rate === null ? feeds : { ...feeds, [LEARNING_RATE]: rate }, stores, batch.size, step));
         } catch (error) {
@@ -123,8 +126,8 @@ export class Sections {
         const feedsOf = (given) => Object.fromEntries(this.#built.inputNames.map((input, index) => [input, given[index]]));
         checkFeeds(this.#built.graph, feedsOf(tensors));
         const stores = this.#replicas.map((replica) => replica.variables);
-        if (this.#options.microbatches > 1 && tensors[0].shape[0] > 1) {
-            return predictInParts((stepName, feeds, size, randomStep) => this.#run(stepName, feeds, stores, size, randomStep), name, tensors, feedsOf, this.#options.microbatches, step);
+        if (this.#microbatches > 1 && tensors[0].shape[0] > 1) {
+            return predictInParts((stepName, feeds, size, randomStep) => this.#run(stepName, feeds, stores, size, randomStep), name, tensors, feedsOf, this.#microbatches, step);
         }
         return this.#run(name, feedsOf(tensors), stores, tensors[0].shape[0], step);
     }

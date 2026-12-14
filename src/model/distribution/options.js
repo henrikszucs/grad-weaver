@@ -74,8 +74,8 @@ export function checkDistribution(given, resources) {
     if (microbatches !== "auto" && !(Number.isSafeInteger(microbatches) && microbatches >= 1)) {
         throw new TypeError("\"distribution.microbatches\" must be a whole number above 0, or \"auto\".");
     }
-    // "auto": four parts a section, which keeps each busy for most of a step.
-    return { mode, "layers": checkLayers(layers, resources), batch, "microbatches": microbatches === "auto" ? 4 * resources.length : microbatches };
+    // "auto": chosen as the sections are planned (sections/parts.js).
+    return { mode, "layers": checkLayers(layers, resources), batch, microbatches };
 }
 
 /** True where training on several resources trains each batch on all of them in rounds. */
@@ -85,7 +85,7 @@ export const inRounds = (resources, distribution) => resources.length > 1 && dis
  * resources, but in rounds; in sections, with microbatches. */
 export function isParallel(resources, distribution) {
     if (distribution?.mode === "sections") {
-        return resources.length > 1 && distribution.microbatches > 1;
+        return resources.length > 1 && distribution.microbatches !== 1;
     }
     if (resources.length < 2 || inRounds(resources, distribution)) {
         return false;

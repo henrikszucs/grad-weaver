@@ -212,7 +212,8 @@ export namespace model {
          * parts' gradients are averaged, weighted by their sizes, and the weights updated once.
          * Batches of evaluate() and calls of predict() are cut into parts too. With more than 1
          * the results differ from one resource's by the order of additions, and
-         * BatchNormalization and Dropout work per part. "auto": four parts per section. Default:
+         * BatchNormalization and Dropout work per part. "auto": as many as make the shortest step
+         * by the sections' measured speeds and links (each part costs a round trip). Default:
          * 1 (one section computes at a time, bit for bit as on one resource on the CPU).
          */
         microbatches?: number | "auto";
@@ -241,6 +242,8 @@ export namespace model {
         layers?: string[];
         /** Sections: the bytes it was planned to take, at `SectionsOptions.batch`. */
         memory?: number;
+        /** Sections: the parts a batch is cut into (`SectionsOptions.microbatches`, chosen for "auto"). */
+        microbatches?: number;
     }
 
     export interface Distribution {
