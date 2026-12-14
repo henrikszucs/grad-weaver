@@ -87,14 +87,30 @@ function modelInputs(model, initializers, shapes, notes) {
     });
 }
 
+// The file's outputs the model gives: all of them, or those `names` list, in that order; and the
+// nodes they need, in the file's order (the others are not read: a head the caller leaves out).
+function chosenOutputs(graph, names) {
+    if (names === undefined) {
+        return { "outputs": graph.outputs, "nodes": graph.nodes };
+    }
+    const known = new Map(graph.outputs.map((output) => [output.name, output]));
+    if (!Array.isArray(names) || names.length === 0 || names.some((name) => !known.has(name)) || new Set(names).size !== names.length) {
+        throw new TypeError(`model.import(): "outputs" lists outputs of the ONNX file by name, each once, and the file has ${[...known.keys()].map((name) => `"${name}"`).join(", ")}.`);
+    }
+    const needed = new Set(names);
+    const nodes = graph.nodes.toReversed().filter((node) => node.outputs.some((name) => needed.has(name)) && node.inputs.every((name) => needed.add(name)));
+    return { "outputs": names.map((name) => known.get(name)), "nodes": nodes.reverse() };
+}
+
 /**
  * Reads an ONNX model from `bytes`: { saved: { graph, model }, incoming, notes }, the saved form
  * that rebuildModel() builds (a model without losses), the reading of its variables' values, and
  * what the import has to tell. Options: `shapes` (sizes of named dimensions, by input), `trainable`
  * (true, false or a function of an initializer's name), `files` (external data, by file name),
- * `channels` ("first", the file's layout, or "last": image inputs channels last).
+ * `channels` ("first", the file's layout, or "last": image inputs channels last), `outputs` (the
+ * names of the file's outputs the model gives; all by default).
  */
-export async function importOnnx(bytes, { shapes, trainable = true, files, channels = "first" } = {}) {
+export async function importOnnx(bytes, { shapes, trainable = true, files, channels = "first", "outputs": chosen } = {}) {
     if (typeof trainable !== "boolean" && typeof trainable !== "function") {
         throw new TypeError("model.import(): \"trainable\" must be true, false or a function of an initializer's name.");
     }
@@ -107,7 +123,8 @@ export async function importOnnx(bytes, { shapes, trainable = true, files, chann
     if (model.functions > 0 || model.graph.sparse > 0) {
         throw fail(model.functions > 0 ? "the file has local functions, which are not read yet" : "the file has sparse initializers, which are not read");
     }
-    requireKnownOps(model.graph.nodes);
+    const { "outputs": graphOutputs, nodes } = chosenOutputs(model.graph, chosen);
+    requireKnownOps(nodes);
     const valuesOf = (name) => tensorValues(initializers.get(name).tensor, bytes, files, KIND);
     const initializers = new Map(model.graph.initializers.map((tensor) => [tensor.name, { tensor, "values": null }]));
     const records = new Map();
@@ -122,7 +139,7 @@ export async function importOnnx(bytes, { shapes, trainable = true, files, chann
             ? { "kind": "weight", name, "permutation": identity(tensor.dims.length), "dims": tensor.dims, "values": initializer.values }
             : { "kind": "constant", "values": Array.from(initializer.values), "shape": tensor.dims, "dtype": tensor.dtype, "initializer": name });
     }
-    for (const node of model.graph.nodes) {
+    for (const node of nodes) {
         for (const [key, value] of node.attributes) {
             if (value?.fields instanceof Map) {
                 node.attributes.set(key, { "kind": "constant", "values": Array.from(await tensorValues(value, bytes, files, KIND)), "shape": value.dims, "dtype": value.dtype });
@@ -136,7 +153,7 @@ export async function importOnnx(bytes, { shapes, trainable = true, files, chann
     const graph = new Graph();
     const ops = createBuilder(graph);
     // An image input channels last takes [batch, ...sizes, channels]; the graph sees the file's layout.
-    const images = channels === "last" ? imageInputs(model.graph.nodes, new Set(inputs.map(({ name }) => name))) : new Set();
+    const images = channels === "last" ? imageInputs(nodes, new Set(inputs.map(({ name }) => name))) : new Set();
     for (const { name, shape, dtype } of inputs) {
         const perm = images.has(name) && shape.length >= 3 ? toFirst(shape.length) : null;
         const tensor = ops.input(`input:${name}`, perm ? [shape[0], ...shape.slice(2), shape[1]] : shape, dtype);
@@ -151,10 +168,10 @@ export async function importOnnx(bytes, { shapes, trainable = true, files, chann
     const outputs = {};
     for (const pass of ["training", "inference"]) {
         const translation = new PassTranslation({ graph, ops, weights, records, "training": pass === "training", opset, batchSize, "fixedBatch": inputs[0].fixed, "table": ONNX_OPS });
-        for (const node of model.graph.nodes) {
+        for (const node of nodes) {
             translation.translate(node);
         }
-        outputs[pass] = model.graph.outputs.map(({ name }) => translation.tensor(translation.record(name, { name, "op": "output", "outputs": [name] })));
+        outputs[pass] = graphOutputs.map(({ name }) => translation.tensor(translation.record(name, { name, "op": "output", "outputs": [name] })));
     }
     const data = serializeGraph(graph);
     const ref = (tensor) => [tensor.node.id, tensor.index];

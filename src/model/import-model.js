@@ -96,7 +96,7 @@ export async function openTensorFile(source, reader, format, { key, files, calle
  * name it.
  */
 export async function readImported(source, options, { parallel = false, accumulate } = {}) {
-    const { format, shapes, trainable, files, channels, ...training } = options;
+    const { format, shapes, trainable, files, channels, outputs, ...training } = options;
     const { reader, "format": found } = await opened(source, "model file", format, {
         "caller": "model.import()",
         "reads": ["gradweaver", "onnx", "keras", "hdf5", "tfjs"],
@@ -107,16 +107,16 @@ export async function readImported(source, options, { parallel = false, accumula
         }
     });
     if (found === "tfjs") {
-        if ([shapes, trainable, channels].some((option) => option !== undefined)) {
+        if ([shapes, trainable, channels, outputs].some((option) => option !== undefined)) {
             reader.cancel();
-            throw new TypeError("model.import(): \"shapes\", \"trainable\" and \"channels\" are for ONNX files, and this is TensorFlow.js's model.json.");
+            throw new TypeError("model.import(): \"shapes\", \"trainable\", \"channels\" and \"outputs\" are for ONNX files, and this is TensorFlow.js's model.json.");
         }
         return readKeras(await wholeOf(source, reader), training, { parallel, accumulate, "format": "tfjs", files });
     }
     if (found === "keras" || found === "hdf5") {
-        if ([shapes, trainable, files, channels].some((option) => option !== undefined)) {
+        if ([shapes, trainable, files, channels, outputs].some((option) => option !== undefined)) {
             reader.cancel();
-            throw new TypeError("model.import(): \"shapes\", \"trainable\", \"files\" and \"channels\" are for ONNX files, and this is a Keras file.");
+            throw new TypeError("model.import(): \"shapes\", \"trainable\", \"files\", \"channels\" and \"outputs\" are for ONNX files, and this is a Keras file.");
         }
         // A zip is read by its directory: a Uint8Array or a Blob where its parts are, a stream whole.
         const random = randomSource(source, reader);
@@ -126,11 +126,11 @@ export async function readImported(source, options, { parallel = false, accumula
         return readKeras(random, training, { parallel, accumulate, "format": found });
     }
     if (found === "onnx") {
-        return readOnnxModel(await wholeOf(source, reader), training, { shapes, trainable, files, channels }, { parallel, accumulate });
+        return readOnnxModel(await wholeOf(source, reader), training, { shapes, trainable, files, channels, outputs }, { parallel, accumulate });
     }
-    if ([shapes, trainable, files, channels].some((option) => option !== undefined)) {
+    if ([shapes, trainable, files, channels, outputs].some((option) => option !== undefined)) {
         reader.cancel();
-        throw new TypeError("model.import(): \"shapes\", \"trainable\", \"files\" and \"channels\" are for ONNX files, and this is a GradWeaver model file.");
+        throw new TypeError("model.import(): \"shapes\", \"trainable\", \"files\", \"channels\" and \"outputs\" are for ONNX files, and this is a GradWeaver model file.");
     }
     return readModel(reader, training, { parallel, accumulate });
 }

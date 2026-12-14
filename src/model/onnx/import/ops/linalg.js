@@ -2,10 +2,8 @@
 // and back), Gemm (its transposed operand an initializer laid out as our matrix once), the
 // reductions (axes an attribute before opset 18, ReduceSum's before 13), Softmax and LogSoftmax
 // (before opset 13 over the input flattened to two dimensions at `axis`), ArgMax and ArgMin,
-// CumSum, DequantizeLinear (its codes a variable of their own), BatchNormalization in inference
-// form over channels first (its averages variables that do not train), LayerNormalization.
+// CumSum, DequantizeLinear (its codes a variable of their own). The normalizations: normalize.js.
 
-import { castValues } from "../../../../core/dtype/index.js";
 import { dropAxes } from "../layout.js";
 
 const positive = (axis, rank) => (axis < 0 ? axis + rank : axis);
@@ -117,32 +115,6 @@ function dequantizeLinear(ctx) {
     return ops.mul(shifted, along(scale));
 }
 
-// Inference form: (x - mean) · scale / sqrt(variance + epsilon) + bias, per channel (the file's
-// axis 1; of a channels-last value, its last).
-function batchNormalization(ctx) {
-    const { ops } = ctx;
-    const { "tensor": x, perm } = ctx.layout(0);
-    const axis = perm ? perm[1] : 1;
-    if (ctx.node.outputs.length > 1 && ctx.node.outputs.slice(1).some((name) => name !== "")) {
-        throw ctx.fail("is in training form (it gives its batch's averages), where the inference form is read");
-    }
-    const channels = (value) => ops.reshape(value, x.shape.map((size, each) => (each === axis ? value.shape[0] : 1)));
-    const [scale, bias] = [ctx.tensor(1), ctx.tensor(2)];
-    const [mean, variance] = [3, 4].map((index) => ctx.laidOut(index, [0], { "state": true }));
-    const factor = ops.div(scale, ops.sqrt(ops.add(variance, ctx.attr("epsilon", 1e-5))));
-    return ctx.permuted(ops.add(ops.mul(ops.sub(x, channels(mean)), channels(factor)), channels(bias)), perm);
-}
-
-function layerNormalization(ctx) {
-    const { ops } = ctx;
-    const x = ctx.tensor(0);
-    const axis = positive(ctx.attr("axis", -1), x.shape.length);
-    const scale = ctx.tensor(1);
-    const offset = ctx.has(2) ? ctx.tensor(2) : ops.constant(castValues(new Float64Array(scale.shape.reduce((a, b) => a * b, 1)), scale.dtype), scale.shape, scale.dtype);
-    const axes = x.shape.slice(axis).map((_, index) => axis + index);
-    return ops.normalize(x, scale, offset, axes, ctx.attr("epsilon", 1e-5));
-}
-
 export const LINALG = {
     "MatMul": matmul,
     "Gemm": gemm,
@@ -159,7 +131,5 @@ export const LINALG = {
     "ArgMax": pick("argMax"),
     "ArgMin": pick("argMin"),
     "CumSum": (ctx) => ctx.ops.cumulativeSum(ctx.tensor(0), ctx.known(1, "axis")[0], Boolean(ctx.attr("exclusive", 0)), Boolean(ctx.attr("reverse", 0))),
-    "DequantizeLinear": dequantizeLinear,
-    "BatchNormalization": batchNormalization,
-    "LayerNormalization": layerNormalization
+    "DequantizeLinear": dequantizeLinear
 };
