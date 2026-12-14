@@ -1,6 +1,6 @@
 # Plan: What the first release needs (generative models, larger networks, pretrained language models)
 
-**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: steps 1, 2, 3, 4 and 7 (2026-12-14; step 7 beside step 3, by an agent). Next: step 5; step 8 is with an agent.
+**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: steps 1 to 5 and 7 (2026-12-14; step 7 beside step 3, by an agent). Next: step 6; step 8 is with an agent.
 **Date:** 2026-12-14
 **Related:** [core architecture](2026-11-27-core-architecture.md) (its open questions 2, eager mode, and 3, dynamic shapes, which this plan leaves open); [the training essentials plan](done/2026-12-10-training-essentials.md) (`fit()`'s helpers, importing weights, generation, which this builds on); [the model formats plan](done/2026-12-12-model-formats.md) (ONNX and PyTorch files, which steps 6, 9 and 10 read); [the ops and layers plan](done/2026-12-07-ops-and-layers.md) (the catalog).
 
@@ -15,7 +15,7 @@ The first public release should train and run more than 90% of the feed-forward 
 | Recurrent networks | `examples/nlp/shakespeare/lstm.mjs` | Ready; unrolled at graph build, so an LSTM past about 550 steps gets the `many-ops` warning |
 | Small language models | `examples/nlp/shakespeare/`; GPT-2 small (step 9) | The layers and the tokenizers (step 7) are there; no rotary positions, no tied output weights |
 | VAE | `examples/image/vae/` | Ready (step 1) |
-| Diffusion, trained here | step 5 | Should work; the average of the weights is there (step 4) |
+| Diffusion, trained here | `examples/image/diffusion/` | Ready (step 5) |
 | GANs, ESRGAN | step 6 | Possible since step 3 (`phases`); no example yet |
 | Stable Diffusion, pretrained | step 10 | Not possible: no CLIP tokenizer; nothing of that size has run |
 
@@ -132,6 +132,9 @@ Each step ends with its tests, the documents the change touches ([AGENTS.md](../
    - **Tested** (`tests/unit/model/weight-averages.test.js`): the averages against the formula in float32, bit for bit, on `"js"`; training unchanged by them; a model given the averages as its weights predicts and evaluates the same; a checkpoint resumes them bit for bit; the step agrees with the interpreter in float16, float32 and float64; phases and accumulated gradients. By hand: the same numbers on `"wasm"`, and within float32 on `"webgpu"`.
    - **Not in this step:** reading the averages on several resources or in sections (refused by name: the optimizer's state is the primary's).
 5. **Diffusion** (`examples/image/diffusion/`, a small U-Net on MNIST): timestep embeddings from `sin` and `cos`, noise added in the graph, the average of step 4, a sampler whose arithmetic is JavaScript on values read back. The example reports what the read-back per sampling step costs: the number that decides whether eager ops (the core plan's open question 2) come next.
+   - **Done (2026-12-14), without a change to the library.** A U-Net of residual blocks with `GroupNormalization` and "silu" (377,761 weights), the time (continuous, a cosine schedule) as sines and cosines through a custom layer and added to each block's channels by another, `Resize` and `Concatenate` on the way up, Adam with `ema: { decay: 0.995 }`, DDIM sampling in 40 steps. 12 epochs of MNIST in 127 s on `"webgpu"` (loss 0.046); most of the eight pictures it draws are digits, and visibly cleaner with the averaged weights than with the last ones.
+   - **Changed from the step's text:** the noise is mixed in by the dataset's loader, not in the graph: the model then takes the noisy image and the time and gives the noise, with an ordinary loss, and the same model samples.
+   - **Measured, for eager ops** (the core plan's open question 2): a sampling step of 8 pictures takes 9.3 ms on `"webgpu"`, the prediction and its 6,272 values read back together, against 269 ms for a training step's worth of work per second of training; the sampler's arithmetic in JavaScript costs nothing that shows. At this size nothing asks for eager ops; step 10's latents (4 × 64 × 64 per picture, 16,384 values) are the next measurement.
 6. **GANs:** a small one first (`examples/image/gan/`, MNIST), then super-resolution after ESRGAN (`examples/image/super-resolution/`): residual-in-residual dense blocks, `DepthToSpace`, a relativistic loss, a perceptual loss on a frozen VGG whose weights come from a PyTorch file. Open until tried: whether `importWeights()` can fill only the VGG part of a larger model.
 7. **Tokenizers.**
    - **Done (2026-12-14).** `gw.data.tokenizers.BytePair` (GPT-2's and CLIP's, from `vocab.json` and `merges.txt` or a `tokenizer.json`) and `WordPiece` (BERT's, from `vocab.txt` or a `tokenizer.json`): `encode()` to an Int32Array, `decode()`, and `decoder()`, whose `push(token)` is what `onToken` writes. Special tokens written in a text are found only with `parseSpecial`.

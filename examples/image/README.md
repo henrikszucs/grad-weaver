@@ -7,6 +7,7 @@ Tasks with images as input, one folder each. An image is a tensor of shape `[hei
 | [mnist/](mnist/) | Classification | handwritten digits: a convolutional network, a real dataset, training on the GPU, looking at the mistakes |
 | [cifar10/](cifar10/) | Classification | colour photos of ten classes: a convolutional network, scaling each colour, what convolution layers do better than Dense layers, batch normalization and dropout, overfitting; and the same task with a residual network of 20 layers (`resnet.mjs`) |
 | [vae/](vae/) | | a variational autoencoder on the MNIST digits: each image as two numbers, a layer that draws random numbers and adds a loss term, the decoder used on its own to draw digits that no one wrote |
+| [diffusion/](diffusion/) | | a diffusion model on the MNIST digits: a small U-Net that takes noise out of images, averaged weights, and digits drawn from pure noise in 40 steps |
 | [shapes/](shapes/) | Classification | circles, squares, triangles and crosses that the tutorial draws itself, so it needs no download |
 | [denoising/](denoising/) | Regression | removing noise with a small network slid over the image, new noise in every epoch, PSNR, a blur to beat |
 
