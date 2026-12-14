@@ -3,6 +3,7 @@
 // turn on every batch. Two phases that share nothing train as two models do, bit for bit; a
 // phase leaves another's variables alone though its objective passes through them; the steps
 // agree with the interpreter; a checkpoint resumes; and what does not fit is refused by name.
+// On several resources: phases-resources.test.js; metrics and accumulation: phases-metrics.test.js.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -191,8 +192,8 @@ test("what does not fit a model with phases is refused by name", async () => {
     }, /a model with "phases" takes no "losses"/);
     await refused((options) => {
         options.optimizer = new gw.optimizers.SGD();
-        options.metrics = [];
-    }, /takes no "metrics", "optimizer"/);
+        options.lossWeights = [1];
+    }, /takes no "lossWeights", "optimizer"/);
     await refused((options) => {
         options.phases[1].name = "first";
     }, /phase 1 needs a "name" of its own/);
@@ -211,14 +212,11 @@ test("what does not fit a model with phases is refused by name", async () => {
     }, /"objectiveWeights" of phase "first" need one number per objective \(1\)/);
     await refused((options) => {
         options.phases[0].optimizer = new gw.optimizers.SGD({ "accumulationSteps": 2 });
-    }, /cannot accumulate gradients yet/);
+    }, /The optimizers of a model's phases need the same "accumulationSteps", but have 2, 1/);
     await refused((options) => {
         options.phases[0].every = 2;
     }, /Phase 0 of model\.create\(\)/);
     await refused((options) => {
         options.phases[0].objectives = [new L.Activation({ "activation": (x, ops) => ops.greater(x, 0) }).connect(options.outputs[0])];
     }, /An objective of phase "first" must be floats with the batch dimension first/);
-    const resources = await Promise.all([0, 1].map(() => gw.backend.addResource({ "backend": "js" })));
-    await assert.rejects(gw.model.create({ ...twoNetworks(), resources }), /a model with "phases" runs on one resource of this instance for now/);
-    await Promise.all(resources.map((id) => gw.backend.removeResource(id)));
 });

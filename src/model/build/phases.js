@@ -3,9 +3,9 @@
 // The checks of model.create()'s `phases`; the objectives as losses of the model's parts; and
 // each phase's training step, which finishModel() (finish.js) emits with these.
 //
-// In a model's parts (index.js), a model with phases has no targets and no metrics; its `losses`
-// are the objectives of all phases, in order, `lossWeights` their weights, and
-// `phases` is [{ name, losses: positions in `losses`, variables: the names it trains }].
+// In a model's parts (index.js), a model with phases has targets only for the outputs its metrics
+// measure; its `losses` are the objectives of all phases, in order, `lossWeights` their weights,
+// and `phases` is [{ name, losses: positions in `losses`, variables: the names it trains }].
 
 import { gradients } from "../../core/compiler/autodiff.js";
 import { getDType } from "../../core/dtype/index.js";
@@ -14,7 +14,9 @@ import { formatShape } from "../../core/graph/shape.js";
 import { requireOptions } from "../../core/options.js";
 import { sourceReference } from "../../layers/layer.js";
 import { Optimizer } from "../../optimizers/index.js";
+import { accumulate, applyAccumulated, batchWeight } from "./accumulate.js";
 import { optimizerUpdate, withScope } from "./scope.js";
+import { splitTraining } from "./split.js";
 
 const hasControl = (text) => [...text].some((character) => character.charCodeAt(0) < 32);
 
@@ -27,7 +29,7 @@ export function checkPhases(phases) {
         throw new TypeError("model.create(): \"phases\" must be a non-empty array of { name, objectives, trains, optimizer }.");
     }
     const names = new Set();
-    return phases.map((phase, index) => {
+    const checked = phases.map((phase, index) => {
         const { name, objectives, objectiveWeights, trains, optimizer } = requireOptions(phase, ["name", "objectives", "objectiveWeights", "trains", "optimizer"], `Phase ${index} of model.create()`);
         if (typeof name !== "string" || name === "" || name.includes("/") || hasControl(name) || names.has(name)) {
             throw new TypeError(`model.create(): phase ${index} needs a "name" of its own, without "/" and control characters.`);
@@ -46,11 +48,23 @@ export function checkPhases(phases) {
         if (!(optimizer instanceof Optimizer)) {
             throw new TypeError(`model.create(): phase "${name}" needs an "optimizer", e.g. new gw.optimizers.Adam().`);
         }
-        if ((optimizer.accumulationSteps ?? 1) !== 1) {
-            throw new TypeError(`model.create(): phase "${name}": a model with phases cannot accumulate gradients yet; give its optimizers no "accumulationSteps".`);
-        }
         return { name, "objectives": objectives.map(sourceReference), weights, trains, optimizer };
     });
+    requireOneAccumulation(checked.map((phase) => phase.optimizer));
+    return checked;
+}
+
+/**
+ * Throws unless the optimizers of a model's phases add up the gradients of the same number of
+ * batches (`accumulationSteps`): the phases run in turn on every batch, and update together.
+ * Returns that number.
+ */
+export function requireOneAccumulation(optimizers) {
+    const steps = optimizers.map((optimizer) => optimizer.accumulationSteps ?? 1);
+    if (steps.some((each) => each !== steps[0])) {
+        throw new TypeError(`The optimizers of a model's phases need the same "accumulationSteps", but have ${steps.join(", ")}: the phases update together.`);
+    }
+    return steps[0];
 }
 
 // An objective's value of a pass as one float per sample, [batch]: as it is, or its mean over
@@ -120,12 +134,16 @@ const stateName = (phase) => (name) => (name.startsWith("optimizer/") ? `optimiz
 
 /**
  * Emits the training step of each phase of a model's `parts`, with its optimizer (`optimizers`,
- * in the phases' order): [{ name, losses, optimizer, train: { fetches, assigns } }]. A phase
- * minimises its objectives' weighted means plus the terms layers added; the gradient is taken for
- * its variables alone, and of the training pass's assignments (BatchNormalization's averages) it
- * makes those of its variables. `sumOf(loss, values)` is the loss sum a step fetches.
+ * in the phases' order): [{ name, losses, optimizer, train, split, apply }]. A phase minimises its
+ * objectives' weighted means plus the terms layers added; the gradient is taken for its variables
+ * alone, and of the training pass's assignments (BatchNormalization's averages) it makes those
+ * of its variables; the metrics count in the first phase's step, which sees the weights before
+ * any update of the batch. `train` is { fetches, assigns }; with `parallel` (several resources)
+ * it is null and `split` the phase's own split step (split.js); with `accumulation` above 1 the
+ * step adds the gradients up and `apply` runs the optimizer (accumulate.js). `sumOf(loss,
+ * values)` is the loss sum a step fetches.
  */
-export function emitPhases(graph, ops, parts, optimizers, { sumOf, learningRateInput }) {
+export function emitPhases(graph, ops, parts, optimizers, { sumOf, learningRateInput, parallel = false, accumulation = 1 }) {
     // Every phase's objective and gradients first, then the updates, whose reads are not the passes'.
     const prepared = parts.phases.map((phase) => {
         let objective = null;
@@ -145,21 +163,32 @@ export function emitPhases(graph, ops, parts, optimizers, { sumOf, learningRateI
     });
     return prepared.map(({ phase, trains, byVariable }, index) => {
         const trained = [...byVariable.keys()];
+        const optimizer = optimizers[index];
+        const losses = phase.losses.map((position) => sumOf(parts.losses[position], parts.losses[position].training));
+        // What a phase's step takes of the model's parts, as a model's own step does (split.js).
+        const own = {
+            "trainingAssigns": parts.trainingAssigns.filter((node) => trains.has(node.attrs.variable)),
+            "metrics": { "updates": { "training": index === 0 ? parts.metrics.updates.training : [] } }
+        };
+        const accumulated = accumulation === 1 ? null : {
+            "add": (names, values) => accumulate(graph, ops, names, values, batchWeight(graph, ops, [], true)),
+            "apply": (names) => applyAccumulated(graph, ops, optimizer, names, learningRateInput)
+        };
+        const step = { "name": phase.name, "losses": phase.losses, optimizer, "train": null, "split": null, "apply": null };
         graph.variableName = stateName(phase.name);
-        let updates;
         try {
-            updates = optimizerUpdate(graph, ops, optimizers[index], trained, trained.map((name) => byVariable.get(name)), learningRateInput);
+            if (parallel) {
+                step.split = splitTraining(graph, ops, { "parts": own, optimizer, losses, "divisors": [], byVariable, learningRateInput, accumulated, "gradientDType": parallel?.gradientDType ?? null });
+                step.apply = step.split.apply;
+            } else {
+                const gradients = trained.map((name) => byVariable.get(name));
+                const updates = accumulated ? accumulated.add(trained, gradients) : optimizerUpdate(graph, ops, optimizer, trained, gradients, learningRateInput);
+                step.train = { "fetches": losses, "assigns": [...own.trainingAssigns, ...own.metrics.updates.training, ...updates] };
+                step.apply = accumulated ? accumulated.apply(trained) : null;
+            }
         } finally {
             graph.variableName = null;
         }
-        return {
-            "name": phase.name,
-            "losses": phase.losses,
-            "optimizer": optimizers[index],
-            "train": {
-                "fetches": phase.losses.map((position) => sumOf(parts.losses[position], parts.losses[position].training)),
-                "assigns": [...parts.trainingAssigns.filter((node) => trains.has(node.attrs.variable)), ...updates]
-            }
-        };
+        return step;
     });
 }

@@ -13,7 +13,7 @@ import { layerState, sourceReference } from "../../layers/layer.js";
 import { finishModel } from "./finish.js";
 import { emitPass } from "./forward.js";
 import { checkLayers, orderLayers, randomStreamNames, requireUnowned } from "./layers.js";
-import { emitLosses, emitMetrics, SAMPLE_WEIGHT, targetFormats } from "./losses-metrics.js";
+import { emitLosses, emitMetrics, metricTargets, SAMPLE_WEIGHT, targetFormats } from "./losses-metrics.js";
 import { emitDecodingPass, prefillCollector } from "./decoding.js";
 import { checkOptions } from "./options.js";
 import { phaseParts } from "./phases.js";
@@ -35,7 +35,8 @@ export { rebuildModel, saveParts } from "./saved.js";
 //   the training, inference and (with master weights) master passes through the layers; the
 //   targets; the losses of each pass; the metrics' accumulators, updates and results. `parts`
 //   says which node is what:
-//   { inputNames, targetNames,
+//   { inputNames, targetNames (one per output; of a model with phases, one per output that a
+//                      metric measures, "target:<output>"),
 //     sampleWeight:    the graph input of the samples' weights, or null without `sampleWeights`
 //     outputs:         { training, inference, master }: the model outputs of each pass
 //                      (master: null without master weights)
@@ -170,8 +171,16 @@ function build({ inputs, outputs: modelOutputs, losses, metrics, lossWeights, sa
 
     // One graph input per model output, for the values the output should have, in the format
     // that its loss asks for (by default the output's own shape and dtype).
-    const targetNames = losses.length === 0 ? [] : modelOutputs.map((_, index) => `target:${index}`);
-    const targets = losses.length === 0 ? [] : targetFormats(trainingPass.result.values, losses, metrics).map((format, index) => ops.input(targetNames[index], format.shape, format.dtype));
+    // A model with phases has no losses: it has targets for the outputs its metrics measure.
+    const formats = losses.length === 0
+        ? metricTargets(own(trainingPass.result.values), metrics)
+        : targetFormats(trainingPass.result.values, losses, metrics).map((format, output) => ({ output, ...format }));
+    const targetNames = formats.map(({ output }) => `target:${output}`);
+    // By output.
+    const targets = [];
+    formats.forEach(({ output, shape, dtype }, index) => {
+        targets[output] = ops.input(targetNames[index], shape, dtype);
+    });
     const sampleWeight = sampleWeights ? ops.input(SAMPLE_WEIGHT, [BATCH], "float32") : null;
 
     const all = { "training": trainingPass.result.values, "inference": inferencePass.values, "master": masterPass?.values ?? null };

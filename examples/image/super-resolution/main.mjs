@@ -56,12 +56,13 @@ function smallOf(large) {
     return small;
 }
 
-// A sample has two inputs and no answer: the small photo for the generator, and the large one,
-// which the objectives compare its result with.
+// A sample has two inputs: the small photo for the generator, and the large one, which the
+// objectives compare its result with. The objectives need no answer ("y"); the model's metric
+// does, since a metric measures an output against a target: the large photo once more.
 function makeDataset(part, count, options) {
     const dataset = new gw.data.Dataset(async (index) => {
         const large = largeOf(part, index);
-        return { "x": [new gw.data.Tensor(smallOf(large), [SMALL, SMALL, 3]), new gw.data.Tensor(large, [LARGE, LARGE, 3])] };
+        return { "x": [new gw.data.Tensor(smallOf(large), [SMALL, SMALL, 3]), new gw.data.Tensor(large, [LARGE, LARGE, 3])], "y": [new gw.data.Tensor(large, [LARGE, LARGE, 3])] };
     }, options);
     for (let index = 0; index < count; index++) {
         dataset.add(index);
@@ -189,10 +190,13 @@ if (vggFile) {
 
 // --- The model --------------------------------------------------------------------------------
 
+// The metric measures the model's output, the enlarged photo, against the real one: PSNR, how
+// close the two are pixel by pixel, in decibels (more is closer). fit() reports it with the losses.
 const adam = (options = {}) => new gw.optimizers.Adam({ "learningRate": 0.0002, "beta1": 0.9, ...options });
 const model = await gw.model.create({
     "inputs": [small, large],
     "outputs": [made],
+    "metrics": [new gw.metrics.PSNR()],
     "phases": [
         { "name": "discriminator", "objectives": [new TellingApart().connect(scoreOfReal, scoreOfMade)], "trains": (name) => name.startsWith("d"), "optimizer": adam() },
         { "name": "generator", objectives, objectiveWeights, "trains": (name) => name.startsWith("g"), "optimizer": adam({ "ema": { "decay": 0.999 } }) }
@@ -217,14 +221,14 @@ await model.fit(makeDataset(cifar.train, trainCount, { "batch": batchSize, "shuf
     "callbacks": {
         "onEpochEnd": (epoch, logs) => {
             const [discriminator, pixels, fooling, seen] = logs.losses.train;
-            console.log(`epoch ${epoch + 1}: discriminator ${discriminator.toFixed(3)}; generator: pixels ${pixels.toFixed(4)}, fooling ${fooling.toFixed(3)}${seen === undefined ? "" : `, perceptual ${seen.toFixed(3)}`} (${((performance.now() - start) / 1000).toFixed(1)} s)`);
+            console.log(`epoch ${epoch + 1}: discriminator ${discriminator.toFixed(3)}; generator: pixels ${pixels.toFixed(4)}, fooling ${fooling.toFixed(3)}${seen === undefined ? "" : `, perceptual ${seen.toFixed(3)}`}; PSNR ${logs.metrics.train[0].toFixed(2)} dB (${((performance.now() - start) / 1000).toFixed(1)} s)`);
         }
     }
 });
 
 // --- Measure ----------------------------------------------------------------------------------
 
-// PSNR: how close a picture is to the real one pixel by pixel, in decibels (more is closer).
+// PSNR again, on test photos, with every colour kept between 0 and 1 as a picture's are.
 // The simple way to enlarge, each small pixel as 2 x 2, is the number to beat. A network trained
 // for pixels alone would score higher still than this one: the discriminator and the perceptual
 // loss trade closeness for sharpness, which a blurry average cannot have.

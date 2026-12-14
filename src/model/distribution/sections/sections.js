@@ -81,14 +81,18 @@ export class Sections {
         return this.#parts.map(({ layers, memory }) => ({ "layers": [...layers], memory, "microbatches": this.#microbatches }));
     }
 
-    // The stores of a pass: each section's with the metrics' accumulators it owns.
-    storesOf(names) {
-        return this.#replicas.map((replica, section) => replica.variables.withOwn(names.filter((name) => this.#owners.get(name) === section)));
+    // The section that owns a variable; and each holds the optimizer's state of its own weights.
+    ownerOf(name) {
+        return this.#owners.get(name);
+    }
+
+    get holdsAll() {
+        return true;
     }
 
     // The plan of a section's stages of the training step (or the prediction), as one.
     plan(index, batch) {
-        const { levels } = this.#steps.train ?? this.#steps.gradients ?? this.#steps.predict;
+        const { levels } = this.#steps.train ?? this.#steps["train:0"] ?? this.#steps.gradients ?? this.#steps.predict;
         const plans = levels.flat().filter(({ section }) => section === index).map(({ name }) => this.#replicas[index].plan(name, batch));
         return { "nodes": plans.flatMap((plan) => plan.nodes), "peakMemory": plans.reduce((sum, plan) => sum + plan.peakMemory, 0) };
     }
@@ -96,11 +100,23 @@ export class Sections {
     // As Single's step(); with microbatches, a training step in parts (microbatches.js).
     async step(name, batch, stores, { step, learningRate }) {
         const feeds = batchFeeds(batch, this.#built);
-        const rate = learningRate === null || this.#built.split ? null : new Tensor([learningRate], [], { "dtype": "float64" });
+        const rate = learningRate === null || this.#built.split || this.#built.phases ? null : new Tensor([learningRate], [], { "dtype": "float64" });
         try {
             const run = (stepName, given, at, size, randomStep) => this.#run(stepName, given, at, size, randomStep);
             if (learningRate !== null && this.#built.split) {
                 return await trainInParts(run, this.#built, batch, stores, { "parts": this.#microbatches, step, learningRate });
+            }
+            // Of a model with phases (build/phases.js): each phase's step in turn, a rate each.
+            if (learningRate !== null && this.#built.phases) {
+                const sums = [];
+                for (const [index, phase] of this.#built.phases.entries()) {
+                    const own = new Tensor([learningRate[index]], [], { "dtype": "float64" });
+                    const values = valuesOf(await this.#run(`train:${index}`, { ...feeds, [LEARNING_RATE]: own }, stores, batch.size, step).finally(() => own.dispose()));
+                    phase.losses.forEach((position, at) => {
+                        sums[position] = values[at];
+                    });
+                }
+                return sums;
             }
             if (learningRate === null && this.#microbatches > 1 && batch.size > 1) {
                 return await evaluateInParts(run, name, this.#built, batch, stores, this.#microbatches);
@@ -122,10 +138,9 @@ export class Sections {
 
     // A prediction of the step `name` on tensors on the host, one per model input.
     // With microbatches, in parts (microbatches.js).
-    async predict(name, tensors, step) {
+    async predict(name, tensors, step, stores = this.#replicas.map((replica) => replica.variables)) {
         const feedsOf = (given) => Object.fromEntries(this.#built.inputNames.map((input, index) => [input, given[index]]));
         checkFeeds(this.#built.graph, feedsOf(tensors));
-        const stores = this.#replicas.map((replica) => replica.variables);
         if (this.#microbatches > 1 && tensors[0].shape[0] > 1) {
             return predictInParts((stepName, feeds, size, randomStep) => this.#run(stepName, feeds, stores, size, randomStep), name, tensors, feedsOf, this.#microbatches, step);
         }
@@ -138,7 +153,7 @@ export class Sections {
      * for each, which, fed back, stands for it there; a state is freed once a step has taken it, or
      * once another replaces it untaken. The model outputs come to the host.
      */
-    async decode(name, feeds) {
+    async decode(name, feeds, stores = null) {
         const { decoding } = this.#built;
         const [first] = Object.values(feeds).filter((tensor) => tensor.shape.length > 0);
         const held = new Map(decoding.states.map(({ input }) => [input, this.#kept.get(feeds[input])]).filter(([, state]) => state !== undefined));
@@ -146,7 +161,7 @@ export class Sections {
         const keep = new Set(this.#steps[name].fetches.slice(count));
         let results;
         try {
-            results = await this.#run(name, feeds, this.#replicas.map((replica) => replica.variables), first?.shape[0], 0, { keep, held });
+            results = await this.#run(name, feeds, stores ?? this.#replicas.map((replica) => replica.variables), first?.shape[0], 0, { keep, held });
         } finally {
             held.forEach((state) => this.#forget(state));
         }

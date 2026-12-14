@@ -34,7 +34,9 @@ export function targetFeeds(batch, { targetNames, sampleWeight }) {
 export function batchFeeds(batch, built) {
     const { inputNames, targetNames } = built;
     if (batch.x.length !== inputNames.length || batch.y.length !== targetNames.length) {
-        throw new RangeError(`The model has ${inputNames.length} input(s) and ${targetNames.length} output(s), but a sample has ${batch.x.length} "x" and ${batch.y.length} "y" tensor(s).`);
+        // A model with phases takes targets only for the outputs that its metrics measure.
+        const takes = built.parts?.phases ? `takes ${targetNames.length} target(s), one for each output that a metric measures` : `${targetNames.length} output(s)`;
+        throw new RangeError(`The model has ${inputNames.length} input(s) and ${takes}, but a sample has ${batch.x.length} "x" and ${batch.y.length} "y" tensor(s).`);
     }
     return { ...Object.fromEntries(inputNames.map((name, position) => [name, batch.x[position]])), ...targetFeeds(batch, built) };
 }

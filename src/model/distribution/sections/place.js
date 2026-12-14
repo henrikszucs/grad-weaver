@@ -20,11 +20,13 @@ export function bytesOfValue(value, batch = 1) {
 
 /**
  * The names of a model's layers that calculate, in the order of its passes: those that its
- * outputs, the losses layers add and what they assign depend on. A layer that emits no node (an
+ * outputs (and its phases' objectives), the losses layers add and what they assign depend on. A layer that emits no node (an
  * input) is not among them.
  */
 export function layersOf({ parts }) {
-    const values = [...Object.values(parts.outputs).flatMap((outputs) => outputs ?? []), ...parts.extraLosses];
+    // Of a model with phases (build/phases.js), the layers of its objectives too.
+    const objectives = parts.phases ? parts.losses.flatMap((loss) => [loss.training, loss.inference, loss.master]).filter(Boolean) : [];
+    const values = [...Object.values(parts.outputs).flatMap((outputs) => outputs ?? []), ...objectives, ...parts.extraLosses];
     const nodes = [...neededNodes(values, parts.trainingAssigns)].sort((a, b) => a.id - b.id);
     return [...new Set(nodes.map((node) => node.scope).filter((scope) => scope !== null))];
 }

@@ -116,12 +116,13 @@ export function checkDescription(data, model) {
     const predicts = targetNames.length === 0 && savedLosses.length === 0 && model.lossWeights.length === 0 && savedMetrics.names.length === 0
         && PASSES.every((pass) => savedMetrics.updates[pass].length === 0);
     const trains = targetNames.length === outputCount && savedLosses.length === outputCount && model.lossWeights.length === outputCount;
-    // One with phases (phases.js) has objectives for losses, as many as it likes, and no targets.
+    // One with phases (phases.js) has objectives for losses, as many as it likes, and targets only
+    // for the outputs that its metrics measure.
     const { phases } = model;
     const isPhase = (phase) => typeof phase?.name === "string" && Array.isArray(phase.losses) && phase.losses.every((position) => isIndex(position) && position < savedLosses.length)
         && Array.isArray(phase.variables) && phase.variables.every((name) => typeof name === "string");
-    const phased = phases !== undefined && Array.isArray(phases) && phases.length > 0 && phases.every(isPhase) && targetNames.length === 0 && savedLosses.length > 0
-        && model.lossWeights.length === savedLosses.length && savedMetrics.names.length === 0;
+    const phased = phases !== undefined && Array.isArray(phases) && phases.length > 0 && phases.every(isPhase) && targetNames.length <= outputCount && savedLosses.length > 0
+        && model.lossWeights.length === savedLosses.length && (targetNames.length === 0) === (savedMetrics.names.length === 0);
     if (phases !== undefined && !phased) {
         throw damaged("its phases");
     }

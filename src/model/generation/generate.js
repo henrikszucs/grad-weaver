@@ -24,7 +24,7 @@ function promptsOf(prompt) {
  * prompt. A sequence ends at `length` tokens or at a stop token, which it leaves out.
  */
 export async function generate(stepper, prompt, options = {}) {
-    requireOptions(options, ["length", "temperature", "topK", "topP", "seed", "stop", "onToken", "scores"], "The options of generate()");
+    requireOptions(options, ["length", "temperature", "topK", "topP", "seed", "stop", "onToken", "scores", "weights"], "The options of generate()");
     const { length, stop = [], onToken } = options;
     if (!Number.isInteger(length) || length < 1) {
         throw new TypeError("generate(): \"length\" must be the number of tokens to write, an integer from 1 up.");

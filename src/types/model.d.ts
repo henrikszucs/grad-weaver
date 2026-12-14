@@ -105,21 +105,29 @@ export namespace model {
          * belongs to one phase at most; one that no phase names is never trained.
          */
         trains: (name: string) => boolean;
-        /** The phase's own optimizer, with a state of its own. Without `accumulationSteps`. */
+        /**
+         * The phase's own optimizer, with a state of its own. With `accumulationSteps`, every
+         * phase's optimizer has the same number: each phase adds up its gradients over that many
+         * batches and updates at the end of the group, the phases in their order.
+         */
         optimizer: optimizers.Optimizer;
     }
 
     /**
      * A model that trains in phases: several training steps in one model, run in turn on every
      * batch, each seeing what the one before changed, as a GAN trains its discriminator and its
-     * generator. It has no `losses`, `metrics` and `optimizer`, and its data has no targets: a
-     * sample is `{ x }`, and what a phase compares comes in through the model inputs. `fit`
-     * and `evaluate` report one loss per objective, in the order of the phases (`evaluate`
+     * generator. It has no `losses` and no `optimizer`, and without `metrics` its data has no
+     * targets: a sample is `{ x }`, and what a phase compares comes in through the model inputs.
+     * `fit` and `evaluate` report one loss per objective, in the order of the phases (`evaluate`
      * each as the inference pass gives it); `earlyStopping` and `reduceOnPlateau` watching
      * "loss" watch their weighted sum, and a lowered learning rate is every phase's. It saves,
-     * loads and resumes from a checkpoint as any model; `import` gives it no other losses or
-     * optimizer. For now it runs on one resource of this instance, without `distribution`,
-     * `sampleWeights` and `generation`.
+     * loads and resumes from a checkpoint as any model; `import` gives it no other losses,
+     * metrics or optimizer. It runs on several resources as any model does: on each batch, every
+     * phase's gradients are taken on the batch's shares and its update made on the primary, in
+     * turn, so the results relate to one resource's as any model's do; in sections
+     * (`distribution: "sections"`) it trains whole batches (no `microbatches`). It takes no
+     * `sampleWeights` (an objective can weigh its samples itself: the weights are a model input
+     * then) and no `generation`.
      */
     export interface PhasedModelOptions {
         inputs: layers.Layer[];
@@ -127,9 +135,21 @@ export namespace model {
         outputs: layers.Source[];
         /** The training steps, in the order they run on each batch. */
         phases: Phase[];
-        /** One resource id. Default: a "js" resource, added if needed. */
+        /**
+         * Each measures one of the model's `outputs` (its `output`, default the first) against a
+         * target, as in any model. The dataset's loader then returns `y` beside `x`: one target
+         * for each output that a metric measures, in the outputs' order, in the format the
+         * metric takes (by default the output's shape and dtype); outputs without a metric have
+         * no target. While training, a batch is measured before any phase's update of it. To
+         * measure a value inside the model (a discriminator's score), make it an output.
+         * Default: none, and no targets.
+         */
+        metrics?: metrics.Metric[];
+        /** Resource ids; the first is the primary. Default: a "js" resource, added if needed. */
         resources?: string[];
         compile?: CompileOptions;
+        /** As `ModelOptions.distribution`. */
+        distribution?: ModelOptions["distribution"];
     }
 
     export interface ModelOptions extends TrainingOptions {
@@ -383,7 +403,11 @@ export namespace model {
          * same results either way. "average": the running average of each weight that an
          * optimizer with `ema` trains, in the weight's place (before the first update, the
          * weight itself); `getWeights` gives them as they are kept. A model without such an
-         * optimizer refuses it, and for now one on several resources or in sections does.
+         * optimizer refuses it. On several resources the averages are the primary's, which
+         * updates the weights, and an evaluation gives each other resource a copy of them for
+         * its pass (so does a resource of another instance for itself); in rounds they are
+         * averaged with the weights after each round; in sections each section reads those of
+         * its own weights.
          */
         weights?: "declared" | "master" | "average";
     }
@@ -872,6 +896,12 @@ export namespace model {
          * prompts, with one token per prompt, null for those that have ended.
          */
         onToken?: (written: Written, index: number) => void | Promise<void>;
+        /**
+         * "average": every step reads the running average of each weight that an optimizer with
+         * `ema` trains, in the weight's place, as `predict` does with `{ weights: "average" }`.
+         * Default: "declared".
+         */
+        weights?: "declared" | "average";
     }
 
     /**

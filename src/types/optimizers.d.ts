@@ -42,7 +42,7 @@ export namespace optimizers {
          * Keeps a running average of every weight the optimizer trains (an exponential moving
          * average): after each update, `average = decay · average + (1 - decay) · weight`; the
          * first update makes it the weight. Training does not read the averages; `predict`,
-         * `evaluate` and `getWeights` read them with `{ weights: "average" }`, and `export`
+         * `evaluate`, `generate` and `getWeights` read them with `{ weights: "average" }`, and `export`
          * writes them with `{ average: true }`: a model of the averaged weights often predicts
          * better than the last weights (diffusion models and GANs are sampled so). `decay`: from
          * 0 up to, not including, 1 (0.999, say). The averages take one more copy of the trained
@@ -58,7 +58,8 @@ export namespace optimizers {
          * (BatchNormalization, Dropout), with the memory of a batch of 32 and one more copy of
          * the trained weights. The learning rate and the optimizer's own count go by updates, a
          * group goes on over epochs and calls of `fit`, and a checkpoint keeps its sums. Not in
-         * a model in sections. Default: 1.
+         * a model in sections or in rounds; the optimizers of a model's phases have the same
+         * number. Default: 1.
          */
         accumulationSteps?: number;
     }

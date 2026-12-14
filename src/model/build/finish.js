@@ -9,7 +9,7 @@ import { getDType } from "../../core/dtype/index.js";
 import { accumulate, applyAccumulated, batchWeight } from "./accumulate.js";
 import { averagesOf } from "./average.js";
 import { predictedOf } from "./description.js";
-import { emitPhases, variableGradients } from "./phases.js";
+import { emitPhases, requireOneAccumulation, variableGradients } from "./phases.js";
 import { optimizerUpdate, withScope } from "./scope.js";
 import { replicatedVariables, splitTraining } from "./split.js";
 
@@ -32,7 +32,7 @@ function divisorOf(graph, ops, { name, weight }) {
  * targetNames, sampleWeight, lossDivisors, train, phases, split, apply, accumulation, evaluate, predict, master, decoding, decode, prefill,
  * masterVariables, manyOps, metricResults, metricVariables }. `decoding` is the part of a model
  * that generates (decoding.js), `decode` and `prefill` its steps; else all three are null. Without an optimizer the model has no training step: `train` and `split`
- * are null (a model with phases, phases.js, has `phases`, a training step each, and is given its optimizers as an array); without losses (an import that predicts: decision 15 of the model formats plan) it
+ * are null (a model with phases, phases.js, has `phases`, a training step each, split each on several resources, and is given its optimizers as an array); without losses (an import that predicts: decision 15 of the model formats plan) it
  * has no objective, so neither, and no evaluation step: `evaluate` and `master.evaluate` are null. With `parallel` (a model on several resources), its training step is `split` (see
  * split.js), and `train` is null; otherwise `split` is. With `accumulation`, the optimizer's
  * accumulationSteps, above 1, `train` or the update step only add the gradients up, and `apply`
@@ -56,9 +56,9 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     // A model with phases (phases.js) is given one optimizer per phase, and has a training step per
     // phase in place of `train`.
     const phased = parts.phases ?? null;
-    const phases = phased && optimizer ? emitPhases(graph, ops, parts, optimizer, { sumOf, learningRateInput }) : null;
-    // How many batches make one update of the optimizer (accumulate.js).
-    const accumulation = phased ? 1 : optimizer?.accumulationSteps ?? 1;
+    // How many batches make one update of the optimizer (accumulate.js): of every phase's alike.
+    const accumulation = phased ? (optimizer ? requireOneAccumulation(optimizer) : 1) : optimizer?.accumulationSteps ?? 1;
+    const phases = phased && optimizer ? emitPhases(graph, ops, parts, optimizer, { sumOf, learningRateInput, parallel, accumulation }) : null;
     if (optimizer && losses.length > 0 && !phased) {
         // On several resources, a share divides by the mean weight of the whole batch, which it is
         // fed: averaged by the shares' sizes, the gradients are then the whole batch's.
@@ -116,7 +116,9 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     // On several resources, what every one but the primary reads: in its gradient step (where
     // the model trains) and in its evaluations.
     // Each replica's residuals of gradients that travel narrower are its own, never given it.
-    const replicated = parallel ? replicatedVariables([...(split ? [split.gradients] : []), evaluate, master?.evaluate].filter(Boolean), [...metrics.variables, ...split?.residuals ?? []]) : null;
+    const splits = [split, ...(phases ?? []).map((phase) => phase.split)].filter(Boolean);
+    const residuals = splits.flatMap((each) => each.residuals);
+    const replicated = parallel ? replicatedVariables([...splits.map((each) => each.gradients), evaluate, master?.evaluate].filter(Boolean), [...metrics.variables, ...residuals]) : null;
     const masterVariables = [...graph.variables.values()].filter((variable) => variable.masterDType !== variable.dtype);
     // With generation: a step of the decoding pass, the model outputs and then the states it
     // leaves; and a prompt's inference pass with what the states start from, where it gives that.
@@ -141,6 +143,7 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         apply,
         accumulation,
         replicated,
+        residuals,
         evaluate,
         // An output's prediction where it has one; generation (prefill, decode) reads the outputs.
         "predict": { "fetches": predictedOf(parts, "inference") },

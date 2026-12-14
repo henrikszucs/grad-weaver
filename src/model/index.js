@@ -6,10 +6,9 @@
 import { buildModel } from "./build/index.js";
 import { requireOptions } from "../core/options.js";
 import { withPrecision } from "../precision/uniform.js";
-import { requireOneResource } from "./checks.js";
 import { checkCompile, keptCompile, resourcesOf } from "./compile.js";
 import { chooseDistribution } from "./distribution/auto.js";
-import { checkDistribution, dividedWhereAccumulating, isParallel } from "./distribution/options.js";
+import { checkDistribution, dividedWhereAccumulating, isParallel, wholeBatchesForPhases } from "./distribution/options.js";
 import { readImported } from "./import-model.js";
 import { Model, READY } from "./model.js";
 
@@ -24,7 +23,8 @@ export { Model };
  * - optimizer:   an optimizer
  * - phases:      in place of losses and optimizer: several training steps run in turn on each
  *                batch, [{ name, objectives, objectiveWeights, trains, optimizer }] (build/phases.js)
- * - metrics:     default none
+ * - metrics:     default none; of a model with phases, each measures an output against a target
+ *                that the dataset then gives for it
  * - lossWeights: one weight per loss. Default 1 for each.
  * - sampleWeights: true for a model whose losses weigh each sample by the `weight` its dataset's
  *                loader returns. Default false.
@@ -46,8 +46,9 @@ export async function create(options) {
     requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "sampleWeights", "generation", "optimizer", "phases", "resources", "compile", "distribution"], "The options of model.create()");
     const compile = checkCompile(options.compile);
     let resources = await resourcesOf(options.resources, "model.create()");
-    requireOneResource(options.phases, resources, options.distribution, "model.create()");
-    let distribution = dividedWhereAccumulating(checkDistribution(options.distribution, resources), options.optimizer?.accumulationSteps ?? 1);
+    // Of a model with phases, every optimizer accumulates alike (build/phases.js).
+    const optimizer = Array.isArray(options.phases) ? options.phases[0]?.optimizer : options.optimizer;
+    let distribution = dividedWhereAccumulating(checkDistribution(options.distribution, resources), optimizer?.accumulationSteps ?? 1);
     let built = null;
     if (distribution?.mode === "auto") {
         // Built once to be estimated (auto.js), and again where the mode chosen splits the training step.
@@ -58,6 +59,7 @@ export async function create(options) {
             built.release();
             throw error;
         }
+        distribution = wholeBatchesForPhases(distribution, built);
         if (isParallel(resources, distribution)) {
             built.release();
             built = null;
@@ -136,6 +138,7 @@ export async function importModel(source, options = {}) {
             built.release();
             throw error;
         }
+        distribution = wholeBatchesForPhases(distribution, built);
         const parallel = isParallel(resources, distribution);
         if (parallel) {
             built = rebuiltAs(built, parallel);

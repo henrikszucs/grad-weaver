@@ -9,11 +9,13 @@
 // balanced.js. It is not the same training as one machine's, so it is off by default (syncEvery 1).
 
 import { PLACE, Tensor } from "../../core/tensor/index.js";
+import { averageVariables } from "../averages.js";
 import { addedUp, namedSamples } from "../batch-shares.js";
 import { BATCH_WEIGHT, LEARNING_RATE } from "../build/index.js";
 import { replicatedVariables } from "../build/split.js";
 import { batchFeeds, valuesOf } from "../feeds.js";
-import { copiesOf, giveTo, groupsOf } from "../values.js";
+import { trainPhases } from "../phase-steps.js";
+import { copiesOf, giveTo, groupsOf, meanOfValues } from "../values.js";
 import { RoundJobs } from "./round-jobs.js";
 import { Router } from "./router.js";
 
@@ -22,21 +24,6 @@ import { Router } from "./router.js";
 const EXCHANGE = 0.15;
 const EPOCH_PART = 0.1;
 const FIRST_LIMIT = 16;
-
-// The mean of values (typed arrays of one length) weighted by `weights`, in float64, as the first's
-// type; of values that are not floats (a count), the first's.
-function weightedMean(values, weights) {
-    const [first] = values;
-    if (!(first instanceof Float32Array || first instanceof Float64Array)) {
-        return first.slice();
-    }
-    const total = weights.reduce((sum, weight) => sum + weight, 0);
-    const sum = new Float64Array(first.length);
-    values.forEach((each, index) => each.forEach((value, at) => {
-        sum[at] += value * weights[index];
-    }));
-    return first.constructor.from(sum, (value) => value / total);
-}
 
 export class Rounds {
     #built;
@@ -66,7 +53,8 @@ export class Rounds {
         this.#router = new Router(replicas);
         this.#training = new RoundJobs(replicas);
         this.#syncEvery = syncEvery;
-        this.#weights = replicatedVariables([built.evaluate, { "assigns": [], ...built.predict }].filter((step) => step?.fetches), built.metricVariables);
+        // With the weights' running averages (an optimizer's `ema`), which are read in their place.
+        this.#weights = [...replicatedVariables([built.evaluate, { "assigns": [], ...built.predict }].filter((step) => step?.fetches), built.metricVariables), ...averageVariables(built)];
         this.#bytes = this.#weights.reduce((sum, name) => sum + 4 * built.graph.getVariable(name).shape.reduce((product, size) => product * size, 1), 0);
     }
 
@@ -76,6 +64,11 @@ export class Rounds {
     }
 
     get goesOn() {
+        return true;
+    }
+
+    // Every replica holds its optimizer's state, the weights' averages too (model/averages.js).
+    get holdsAll() {
         return true;
     }
 
@@ -100,6 +93,7 @@ export class Rounds {
     /** A training step on a whole batch, on the replica that is free; an evaluation's batch is a job. */
     async step(name, batch, stores, { step, learningRate }) {
         if (learningRate === null) {
+            await this.#fresh();
             return this.#job(name, batch, stores, 0);
         }
         await this.#turn();
@@ -114,7 +108,9 @@ export class Rounds {
             const made = [];
             const feeds = batchFeeds(batch, this.#built);
             const feed = (input, value) => made.push(feeds[input] = new Tensor([value], [], { "dtype": "float64" }));
-            if (learningRate !== null) {
+            // Of a model with phases, every phase's step in turn (phase-steps.js), a rate each.
+            const phased = learningRate !== null && this.#built.phases;
+            if (learningRate !== null && !phased) {
                 feed(LEARNING_RATE, learningRate);
                 if (this.#built.graph.inputs.has(BATCH_WEIGHT)) {
                     feed(BATCH_WEIGHT, batch.size);
@@ -122,8 +118,11 @@ export class Rounds {
             }
             // On another instance, the samples kept there are named, not sent.
             const samples = replica.rows === undefined ? undefined : namedSamples(batch, this.#built);
+            const variables = stores[this.#replicas.indexOf(replica)];
             try {
-                const sums = valuesOf(await replica.run(name, { feeds, "variables": stores[this.#replicas.indexOf(replica)], samples }, step));
+                const sums = phased
+                    ? await trainPhases(this.#built, learningRate, feeds, (phase, fed) => replica.run(phase, { "feeds": fed, variables, samples }, step))
+                    : valuesOf(await replica.run(name, { feeds, variables, samples }, step));
                 this.#counted.set(stores, (this.#counted.get(stores) ?? new Set()).add(replica));
                 if (learningRate !== null) {
                     this.#samples.set(replica, (this.#samples.get(replica) ?? 0) + batch.size);
@@ -136,8 +135,9 @@ export class Rounds {
         return learningRate === null ? this.#router.run(name, batch.size, task) : this.#training.run(task);
     }
 
-    // Waits until a batch may start in this round: where the round is full, after it is closed.
-    async #turn() {
+    // Waits until every replica holds the primary's weights where they changed outside a step (at
+    // the start, a loaded model's; after setWeights()): an evaluation or a prediction reads them too.
+    async #fresh() {
         while (this.#syncing !== null) {
             await this.#syncing;
         }
@@ -148,6 +148,11 @@ export class Rounds {
             });
             await this.#syncing;
         }
+    }
+
+    // Waits until a batch may start in this round: where the round is full, after it is closed.
+    async #turn() {
+        await this.#fresh();
         while (this.#syncing !== null) {
             await this.#syncing;
         }
@@ -194,7 +199,7 @@ export class Rounds {
         }
         for (const names of groupsOf(this.#built.graph, this.#weights)) {
             const copies = await Promise.all(trained.map((replica) => copiesOf(replica.variables, names)));
-            const means = names.map((_, index) => weightedMean(copies.map((values) => values[index]), sizes));
+            const means = names.map((_, index) => meanOfValues(copies.map((values) => values[index]), sizes));
             this.#live().forEach((replica) => giveTo(replica.variables, names, means));
         }
     }
@@ -233,10 +238,11 @@ export class Rounds {
     }
 
     /** A prediction on the replica that is free; on the primary where an input is on a GPU. */
-    predict(name, inputs, predict) {
+    async predict(name, inputs, predict) {
         if (!inputs.every((tensor) => !(tensor instanceof Tensor) || tensor.disposed || tensor[PLACE] === null)) {
             return predict(this.#replicas[0]);
         }
+        await this.#fresh();
         return this.#router.run(name, inputs[0]?.shape?.[0] ?? 1, predict);
     }
 }
