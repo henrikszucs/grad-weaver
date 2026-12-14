@@ -164,6 +164,8 @@ class Peer {
     async #answer(header, tensors) {
         const none = { "header": { "type": "done" }, "tensors": [] };
         switch (header.type) {
+            case "ping":
+                return { "header": { "type": "pong" }, "tensors": [] };
             case "hello":
                 return { "header": {
                     "type": "welcome",

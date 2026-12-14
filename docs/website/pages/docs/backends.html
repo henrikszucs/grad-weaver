@@ -121,6 +121,13 @@ const model = await gw.model.create({
     (<code>"resource-idle"</code>), and <code>{ mode: "replicas", onLost: "error" }</code> stops
     training when a resource is lost, where by default it goes on without it.
 </p>
+<p>
+    For a small model on fast machines, sharing every batch costs more than it saves. With
+    <code>{ mode: "replicas", syncEvery: "auto" }</code> each resource trains whole batches on its
+    own, and the weights are averaged now and then: one exchange per round instead of one per
+    batch. It is not exactly the training one resource does, so it is off by default; give the
+    dataset a <code>cacheMemory: { remote }</code> so that samples stay where they are trained.
+</p>
 <pre><code class="language-js">const model = await gw.model.create({
     // ...inputs, outputs, losses, optimizer
     "resources": ["gpu", "cpu"],

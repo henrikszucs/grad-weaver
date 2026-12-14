@@ -22,6 +22,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `optimizers.mjs` | the time of a training step of each benchmark with SGD (with momentum), RMSprop and Adagrad beside its own optimizer (Adam), on `"js"`, `"wasm"` and WebGPU |
 | `generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
 | `distributed.mjs` | training on two GradWeaver instances, over a test link of a set bandwidth and latency to a worker thread (`tests/helpers/links.js`) or between two computers over TCP: the other instance's resource alone, both with equal shares and with `distribution: "replicas"`, each beside the distribution plan's cost formula |
+| `rounds-accuracy.mjs` | the accuracy of each benchmark trained in rounds (`syncEvery`) on two resources beside one resource's, from the same starting weights |
 | `quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
 
 In a browser, against TensorFlow.js and ONNX Runtime Web: the website's demo "Speed against other libraries" (`#/demos/speed`, `docs/website/js/demos/speed.js`) times `mnist`, `cifar10`, `mnist-cnn` and `cifar10-cnn` training and predicting in the reader's browser, on each backend it has, with the same starting weights in each library (ONNX Runtime's as an ONNX file written in the page); it loads the other two from the jsDelivr CDN.
@@ -242,6 +243,13 @@ node tests/bench/distributed.mjs                           # mnist and mnist-cnn
 node tests/bench/distributed.mjs cifar10-cnn --networks lan,wifi --steps 10
 node tests/bench/distributed.mjs --serve 8471              # on the computer that offers its resource
 node tests/bench/distributed.mjs --connect desktop.local:8471 --host 400   # on the one that trains
+```
+
+What rounds cost in accuracy (after `npm run build`; the datasets from `npm run dependency`): each benchmark trained for the same epochs on one `"wasm"` resource and on two in rounds, from the same starting weights, measured on its test samples:
+
+```sh
+node tests/bench/rounds-accuracy.mjs                       # mnist, fashion-mnist, cifar10, california-housing; 3 epochs; rounds of 8 and 32
+node tests/bench/rounds-accuracy.mjs mnist --epochs 5 --sync 4,16,64 --seeds 2
 ```
 
 ## Baselines

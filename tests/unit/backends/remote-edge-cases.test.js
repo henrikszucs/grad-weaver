@@ -10,6 +10,7 @@ import { decodeMessage } from "../../../src/backend/remote/messages.js";
 import { Replica } from "../../../src/model/replica.js";
 import { groupsOf } from "../../../src/model/values.js";
 import { CPU } from "../../helpers/helpers.js";
+import { linkedChannels } from "../../helpers/links.js";
 import { arrayDataset, waveSamples } from "../../helpers/models.js";
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
@@ -171,4 +172,23 @@ test("variables travel in groups of a limited size, in order; a larger one alone
     const sized = { "getVariable": (name) => ({ "shape": [sizes[name]] }) };
     assert.deepEqual(groupsOf(sized, Object.keys(sizes), 8), [["a", "b"], ["c"], ["d"], ["e", "f"]]);
     assert.deepEqual(groupsOf(sized, []), []);
+});
+
+test("a link is measured although the handshake waited for the other instance to start", async () => {
+    // The other side offers its resource 300 ms late, as a worker that loads the library does: its
+    // channel holds the handshake until then, whose round trip looks like 300 ms of latency, which
+    // the pings after it correct.
+    const { ends } = linkedChannels(gw, { "bandwidth": 20e6, "latency": 0.002 });
+    const offered = await gw.backend.addResource({ "backend": CPU.name });
+    setTimeout(() => gw.backend.offerResources(ends[1], { "resources": [offered] }), 300);
+    const remote = await gw.backend.addResource({ "backend": "remote", "options": { "channel": ends[0], "resource": offered } });
+    // Samples of 80 KB a batch: every step is a large request.
+    const input = new gw.layers.Input({ "shape": [5000] });
+    const model = await gw.model.create({ "inputs": [input], "outputs": [new gw.layers.Dense({ "units": 2 }).connect(input)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD(), "resources": [remote] });
+    await model.fit(arrayDataset(Array.from({ "length": 16 }, () => ({ "x": new Array(5000).fill(0.1), "y": [0, 1] })), { "batch": 4 }), { "epochs": 2 });
+    const { link } = gw.backend.listResources().find((info) => info.id === remote);
+    assert.ok(link !== undefined && link.latency < 0.01, JSON.stringify(link));
+    await model.dispose();
+    await gw.backend.removeResource(remote);
+    await gw.backend.removeResource(offered);
 });

@@ -36,19 +36,23 @@ export function madeUpSamples(name) {
 /**
  * Trains a benchmark on `resources` (with `distribution`, if given) at `batch`: `warmup` steps,
  * then `steps` timed, `runs` times over (the fastest counts). Calls `before()` before each timed
- * run. { msPerStep, distribution }.
+ * run. With `cacheMemory`, the datasets keep their samples so (the other instance's too), and the
+ * three epochs before the timed ones are over the same samples, which the timed ones find kept.
+ * { msPerStep, distribution }.
  */
-export async function timeSteps(gw, name, resources, { batch = BENCHMARKS[name].batch, steps, warmup, runs = 1, distribution = undefined, before = () => {} }) {
+export async function timeSteps(gw, name, resources, { batch = BENCHMARKS[name].batch, steps, warmup, runs = 1, distribution = undefined, before = () => {}, cacheMemory = 0 }) {
     const benchmark = { ...BENCHMARKS[name], batch };
     const samples = madeUpSamples(name);
     const model = await modelOf(gw, benchmark, samples, resources, undefined, undefined, distribution ? { distribution } : {});
     try {
         const sets = [warmup, steps].map((count) => {
-            const set = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, samples.shape), "y": new gw.data.Tensor(y, [10]) }), { batch });
+            const set = new gw.data.Dataset(async ({ x, y }) => ({ "x": new gw.data.Tensor(x, samples.shape), "y": new gw.data.Tensor(y, [10]) }), { batch, cacheMemory });
             set.add(...samples.train(count * batch));
             return set;
         });
-        await model.fit(sets[0], { "epochs": 1 });
+        // With a cache, three epochs before: another instance keeps the samples it was sent, which
+        // after a few epochs are about all of them.
+        await model.fit(sets[cacheMemory === 0 ? 0 : 1], { "epochs": cacheMemory === 0 ? 1 : 3 });
         let msPerStep = Infinity;
         for (let run = 0; run < runs; run++) {
             before();

@@ -39,7 +39,8 @@ export async function passOver(model, dataset, { training = false, evaluation = 
     if (stopped()) {
         return null;
     }
-    const jobs = training ? undefined : sharing.jobs;
+    // Batches that do not wait for each other: an evaluation's on replicas, training in rounds.
+    const jobs = training ? sharing.trainingJobs : sharing.jobs;
     // Metrics describe one pass, so every pass counts them in accumulators of its own, which
     // start from zero, on every resource. Passes can overlap: an evaluation started from a
     // callback of fit() and not awaited goes on while training does.

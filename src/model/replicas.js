@@ -15,13 +15,14 @@ export function replicaOn(built, resource, compile, names, held) {
 /**
  * The replicas of a model (what model/build made) on `resources`, the first the primary, with
  * the steps compiled. On several resources the others hold only what their steps read, and
- * their metrics' accumulators; with `equal` they predict too. Frees what it made if one fails.
+ * their metrics' accumulators; with `equal` they predict too; with `alone` each holds everything
+ * and trains on its own (distribution/rounds.js). Frees what it made if one fails.
  */
-export function makeReplicas(built, resources, compile, { equal = false } = {}) {
+export function makeReplicas(built, resources, compile, { equal = false, alone = false } = {}) {
     const replicas = [];
     try {
-        if (resources.length === 1) {
-            replicas.push(replicaOn(built, resources[0], compile, STEPS.single));
+        if (resources.length === 1 || alone) {
+            resources.forEach((resource) => replicas.push(replicaOn(built, resource, compile, STEPS.single)));
         } else {
             const held = [...built.replicated, ...built.metricVariables];
             resources.forEach((resource, index) => {

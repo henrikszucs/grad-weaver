@@ -163,6 +163,20 @@ export namespace model {
          * `errors.ResourceLostError`, as a model without `distribution` does, until it is removed.
          */
         onLost?: "continue" | "error";
+        /**
+         * Rounds: with a number above 1, or "auto", each resource trains whole batches alone,
+         * with an optimizer state of its own, and after every round of `syncEvery` batches per
+         * resource their weights (and batch normalization's statistics) are averaged, weighted by
+         * the samples each trained on, and given to all; a batch goes to whichever resource is
+         * free, so a faster one trains on more. A round costs one exchange of the weights instead
+         * of one of gradients and weights per batch, which pays for small models on fast machines.
+         * "auto" makes a round as long as it must be for that exchange to take at most 15% of it,
+         * and at most a tenth of an epoch. It is not the same training as one resource's: the
+         * averaged model differs from the one a single resource would reach (see the distribution
+         * plan for what it costs in accuracy). Not with `shares`, nor with gradient accumulation.
+         * Default: 1 (every batch is divided among the resources).
+         */
+        syncEvery?: number | "auto";
     }
 
     export interface SectionsOptions {
@@ -188,8 +202,13 @@ export namespace model {
         cost?: { fixed: number; each: number } | null;
         /** Replicas: whether the first steps, which measure, still run. */
         measuring?: boolean;
-        /** Replicas: how many batches of evaluations and predictions it has computed. */
+        /**
+         * Replicas: how many batches of evaluations and predictions it has computed; in rounds,
+         * the training batches too.
+         */
         jobs?: number;
+        /** Rounds: the batches per resource in a round now (`ReplicasOptions.syncEvery`). */
+        syncEvery?: number;
         /** Sections: the names of its layers. */
         layers?: string[];
         /** Sections: the bytes it was planned to take, at `SectionsOptions.batch`. */

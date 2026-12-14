@@ -3,18 +3,26 @@
 // the rest of its round trip is transfer, its latency both ways and its bytes both ways over the
 // bandwidth. Small requests (the handshake, reading a value) tell the latency; large ones (a step
 // with its samples, the weights) the bandwidth. A thread that was busy when an answer arrived makes
-// a transfer look longer than it was, so the latency is the shortest seen, and the bandwidth the
-// median of the last large requests.
+// a transfer look longer than it was, so the latency is the shortest of the last small requests,
+// and the bandwidth the median of the last large ones. The first request, the handshake, can
+// also have waited for the other instance to start, which it cannot tell: the connection pings
+// after it, and now and then (connection.js), so that small requests keep coming.
 
 // Requests of fewer bytes (both ways) tell the latency; of more, the bandwidth.
 const SMALL = 16 * 1024;
 const LARGE = 64 * 1024;
-// The large requests the bandwidth is the median of.
+// The large requests the bandwidth is the median of, and the small ones the latency is the
+// shortest of.
 const KEPT = 16;
+const SMALL_KEPT = 8;
 
 export class LinkEstimate {
-    #latency = Infinity;
+    #small = [];
     #rates = [];
+
+    get #latency() {
+        return this.#small.length === 0 ? Infinity : Math.min(...this.#small);
+    }
 
     /** A request of `bytes` both ways whose transfer took `seconds`. */
     observe(bytes, seconds) {
@@ -22,7 +30,8 @@ export class LinkEstimate {
             return;
         }
         if (bytes <= SMALL) {
-            this.#latency = Math.min(this.#latency, seconds / 2);
+            this.#small.push(seconds / 2);
+            this.#small.splice(0, this.#small.length - SMALL_KEPT);
         } else if (bytes >= LARGE && this.#latency < Infinity) {
             // Faster than no time at all is not measured: such a request says little.
             const sending = seconds - 2 * this.#latency;

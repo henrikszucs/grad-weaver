@@ -14,6 +14,8 @@ import { LinkEstimate } from "./link.js";
 import { decodeMessage, encodeMessage, PROTOCOL } from "./messages.js";
 
 const connections = new WeakMap();
+// Every so many requests, one more pings: small requests are rare in training.
+const PING_EVERY = 64;
 
 // True for a diagnostic as a CompileError lists them: the other side may send anything.
 function isDiagnostic(item) {
@@ -37,6 +39,8 @@ export class Connection {
     // Request number -> { resolve, reject, bytes (sent), left (when it started to leave, or null) }.
     #pending = new Map();
     #link = new LinkEstimate();
+    // Requests made so far, for the pings among them (see ping()).
+    #requests = 0;
     #next = 0;
     // Why the connection cannot be used any more, once it cannot: a string.
     #ended = null;
@@ -92,6 +96,8 @@ export class Connection {
             if (header.protocol !== PROTOCOL) {
                 throw new Error(`The other instance (GradWeaver ${String(header.library)}) speaks protocol ${String(header.protocol)}, this one (${VERSION}) protocol ${PROTOCOL}: update one of them.`);
             }
+            this.#ping();
+            this.#ping();
             return header;
         });
         return this.#welcome;
@@ -105,11 +111,19 @@ export class Connection {
         if (this.#ended !== null) {
             return Promise.reject(this.#unusable());
         }
+        if (++this.#requests % PING_EVERY === 0) {
+            this.#ping();
+        }
         const id = ++this.#next;
         const entry = { "bytes": 0, "left": null };
         const answer = new Promise((resolve, reject) => this.#pending.set(id, Object.assign(entry, { resolve, reject })));
         this.#transmit({ ...header, id }, tensors, entry);
         return answer;
+    }
+
+    // A small request that the other instance answers at once: a latency for the link (link.js).
+    #ping() {
+        this.request({ "type": "ping" }).then(({ tensors }) => tensors.forEach((tensor) => tensor.dispose()), () => {});
     }
 
     // Sends a message that needs no answer (as request()).

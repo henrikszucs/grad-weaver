@@ -4,7 +4,7 @@ import { requireOptions } from "../../core/options.js";
 
 const MODES = ["replicas", "sections"];
 // The options of each mode, beside `mode`.
-const OPTIONS = { "replicas": ["shares", "onLost"], "sections": ["layers", "batch"] };
+const OPTIONS = { "replicas": ["shares", "onLost", "syncEvery"], "sections": ["layers", "batch"] };
 
 function checkShares(shares, resources) {
     if (shares === "speed" || shares === "equal") {
@@ -32,8 +32,8 @@ function checkLayers(layers, resources) {
 }
 
 /**
- * The option as given, for a model on `resources`: null without one, else { mode, shares, onLost }
- * or { mode, layers, batch }, with the defaults.
+ * The option as given, for a model on `resources`: null without one, else { mode, shares, onLost,
+ * syncEvery } or { mode, layers, batch }, with the defaults.
  */
 export function checkDistribution(given, resources) {
     if (given === undefined || given === null) {
@@ -45,11 +45,17 @@ export function checkDistribution(given, resources) {
     }
     requireOptions(options, OPTIONS[mode], `"distribution" with the mode "${mode}"`);
     if (mode === "replicas") {
-        const { onLost = "continue" } = options;
+        const { onLost = "continue", syncEvery = 1 } = options;
         if (onLost !== "continue" && onLost !== "error") {
             throw new TypeError("\"distribution.onLost\" must be \"continue\" or \"error\".");
         }
-        return { mode, "shares": checkShares(options.shares ?? "speed", resources), onLost };
+        if (syncEvery !== "auto" && !(Number.isSafeInteger(syncEvery) && syncEvery >= 1)) {
+            throw new TypeError("\"distribution.syncEvery\" must be a whole number above 0, or \"auto\".");
+        }
+        if (syncEvery !== 1 && options.shares !== undefined) {
+            throw new TypeError("\"distribution.shares\" divides a batch, which rounds (\"syncEvery\") do not: each resource trains whole batches.");
+        }
+        return { mode, "shares": checkShares(options.shares ?? "speed", resources), onLost, syncEvery };
     }
     const { layers = {}, batch = 32 } = options;
     if (!Number.isSafeInteger(batch) || batch < 1) {
@@ -58,9 +64,12 @@ export function checkDistribution(given, resources) {
     return { mode, "layers": checkLayers(layers, resources), batch };
 }
 
+/** True where training on several resources trains each batch on all of them in rounds. */
+export const inRounds = (resources, distribution) => resources.length > 1 && distribution?.mode === "replicas" && distribution.syncEvery !== 1;
+
 /** True where a model's training step is split in two (model/build/split.js). */
 export function isParallel(resources, distribution) {
-    return resources.length > 1 && distribution?.mode !== "sections";
+    return resources.length > 1 && distribution?.mode !== "sections" && !inRounds(resources, distribution);
 }
 
 /**

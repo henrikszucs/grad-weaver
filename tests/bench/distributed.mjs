@@ -12,7 +12,9 @@
 //
 // For each benchmark: the compute time of a step on each side alone, at the batch and half of it;
 // then per network the connection measured (echoes of 1 byte and 1 MiB, by their mean), and three runs: the other
-// instance's resource alone, both with equal shares, and both with distribution "replicas". Each
+// instance's resource alone, both with equal shares, both with distribution "replicas", and both in
+// rounds (syncEvery "auto": each trains whole batches alone, the weights averaged now and then; the
+// samples kept on the other instance, cacheMemory.remote). Each
 // beside its time by the formula: a resource's share n costs its compute time c(n) (a line through
 // the two measured), plus a latency there and back per answer, plus the bytes both ways / bandwidth;
 // the step takes as long as its slowest resource, plus the host's work on the bytes exchanged (at a
@@ -155,10 +157,13 @@ async function measureBenchmark(name, local, remote, connection, options, networ
         const runs = [
             ["remote alone", [remote], undefined, 5],
             ["both, equal", [local, remote], undefined, 5],
-            ["both, replicas", [local, remote], "replicas", 30]
+            ["both, replicas", [local, remote], "replicas", 30],
+            // The epoch before is the timed one's ("auto" makes a round at most a tenth of the last),
+            // whose samples then stay on the other instance.
+            ["both, rounds", [local, remote], { "mode": "replicas", "syncEvery": "auto" }, steps, { "remote": "2GB" }]
         ];
-        for (const [mode, resources, distribution, warmup] of runs) {
-            const { msPerStep, "distribution": report } = await timeSteps(gw, name, resources, { steps, warmup, distribution, "before": connection.reset });
+        for (const [mode, resources, distribution, warmup, cacheMemory = 0] of runs) {
+            const { msPerStep, "distribution": report } = await timeSteps(gw, name, resources, { steps, warmup, distribution, cacheMemory, "before": connection.reset });
             const per = (value) => value / steps;
             const traffic = { "out": per(connection.counted.out.bytes), "in": per(connection.counted.in.bytes), "answers": per(connection.counted.in.messages), "sent": per(connection.counted.out.messages) };
             const shares = report.resources.map((each) => each.share ?? 1);
@@ -172,13 +177,15 @@ async function measureBenchmark(name, local, remote, connection, options, networ
                 hostRate = exchanged / Math.max(msPerStep / 1000 - Math.max(cL(sizes[0]), remoteTime), 1e-6);
             }
             const host = resources.length === 1 || hostRate === null ? 0 : exchanged / hostRate;
-            const predicted = (resources.length === 1 ? alone : Math.max(cL(sizes[0]), remoteTime) + host) * 1000;
+            // In rounds each trains whole batches alone, at the rate of both together; what travels shares the link.
+            const rounds = 1 / (1 / cL(batch) + 1 / cR(batch)) + (traffic.out + traffic.in) / link.bandwidth;
+            const predicted = (resources.length === 1 ? alone : typeof distribution === "object" ? rounds : Math.max(cL(sizes[0]), remoteTime) + host) * 1000;
             rows.push({ name, "network": networkName, mode, msPerStep, predicted, calibrates, "link": link, traffic, sizes, "costs": report.resources.map((each) => each.cost ?? null) });
             const off = calibrates ? "calib." : `${((predicted / msPerStep - 1) * 100).toFixed(0)}%`;
             console.log(`${name.padEnd(12)} ${networkName.padEnd(9)} ${mode.padEnd(15)} ${msPerStep.toFixed(1).padStart(8)} ms  formula ${predicted.toFixed(1).padStart(8)} ms (${off.padStart(6)})  ` +
-                `out ${(traffic.out / 1024).toFixed(0).padStart(6)} KB, in ${(traffic.in / 1024).toFixed(0).padStart(6)} KB, ${traffic.sent.toFixed(1)} messages, ${traffic.answers.toFixed(1)} answers  shares ${sizes.join("/")}`);
+                `out ${(traffic.out / 1024).toFixed(0).padStart(6)} KB, in ${(traffic.in / 1024).toFixed(0).padStart(6)} KB, ${traffic.sent.toFixed(1)} messages, ${traffic.answers.toFixed(1)} answers  ${typeof distribution === "object" ? `batches ${report.resources.map((each) => each.jobs).join("/")}, rounds of ${report.resources[0].syncEvery}` : `shares ${sizes.join("/")}`}`);
         }
-        console.log(`${"".padEnd(12)} ${networkName.padEnd(9)} link: ${(link.latency * 1000).toFixed(2)} ms one way, ${(link.bandwidth / 1e6).toFixed(1)} MB/s (at best ${(link.bestBandwidth / 1e6).toFixed(1)}); compute alone: here ${(cL(batch) * 1000).toFixed(1)}, there ${(cR(batch) * 1000).toFixed(1)} ms per batch; host ${hostRate === null ? "not known (--host)" : `${(hostRate / 1e6).toFixed(0)} MB/s`}${options.connect ? `; ${linkSeen(remote)}` : ""}`);
+        console.log(`${"".padEnd(12)} ${networkName.padEnd(9)} link: ${(link.latency * 1000).toFixed(2)} ms one way, ${(link.bandwidth / 1e6).toFixed(1)} MB/s (at best ${(link.bestBandwidth / 1e6).toFixed(1)}); compute alone: here ${(cL(batch) * 1000).toFixed(1)}, there ${(cR(batch) * 1000).toFixed(1)} ms per batch; host ${hostRate === null ? "not known (--host)" : `${(hostRate / 1e6).toFixed(0)} MB/s`}${`; ${linkSeen(remote)}`}`);
     }
     return rows;
 }
