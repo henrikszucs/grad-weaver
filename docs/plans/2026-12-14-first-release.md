@@ -171,8 +171,23 @@ Each step ends with its tests, the documents the change touches ([AGENTS.md](../
     - **Found, the import:** CLIP's pooled output (`Gather` of rows `argmax + Range(batch) · 77` from the states flattened over the batch) is not read: `gather` takes no rows of a value merged with the batch, and nothing gives a `Range` over the batch. Stable Diffusion does not use it; `outputs` leaves it out.
     - **Not in this step:** the U-Net in `tests/bench/large.mjs` (its numbers are here); the VAE's encoder (pictures as input), other schedulers, a negative prompt; a GPU with less memory than 24 GB (untried: about 6 GB are held); browsers (a 3.4 GB file there, and WebGPU's limits in them, untried).
 11. **The release:** CI run in full once (its Vulkan, Bun and Deno parts for the first time); the website's first news post; the tag `v0.1.0`; `npm publish` (the owner's). One run of the browser tests on macOS and Safari if a machine is at hand; otherwise the README keeps saying they are untested.
+    - **Open (2026-12-14).** Run locally on the tree of step 10, in place of CI: `npm run test:all` (5,057 pass, 45 skipped; 2 fail, the timing tests of `rounds.test.js` and `balanced.test.js`, which compare one machine's speed with two and pass alone, three runs of three), `npm run test:wasm` (on the tree of step 9: 1,767 pass), lint, the declarations, the examples against them, and the 25 examples CI runs. CI itself was not started: this machine has no GitHub CLI, so it is the owner's to start (Actions tab), with its Vulkan, Bun and Deno parts still to run for the first time. The tag, the first news post and `npm publish` wait for the owner. macOS and Safari stay untested, as the README says.
 
 Steps 1 and 2 need nothing else and can start at once. 3 precedes 6; 4 precedes 5; 7 precedes 9 and 10; 8 precedes 9.
+
+### What the steps found, for later plans
+
+None of these held a step; each is named where it was found.
+
+- **Speed beside PyTorch:** a training step takes 2.9 times as long on `"webgpu"` and 4 times on `"wasm"` for ResNet-50 (step 2), 3.2 times on `"webgpu"` for GPT-2 small (step 9); Stable Diffusion's step takes 2.2 times ONNX Runtime's on DirectML (step 10).
+- **`"webgpu"` kernels:** `scatterAdd` is 27% of GPT-2's training step (the embedding's gradient over 50,257 rows); `softmax.rows` is 46% of the U-Net's prediction at batch 1 and 73% at batch 2, where it grows 6.4 times for twice the data (not investigated; 65,536 rows is one past WebGPU's 65,535 workgroups in a dimension). An imported MatMul, Softmax, MatMul is not recognised as the `attention` op.
+- **`"wasm"`'s 4 GiB:** GPT-2 at context 1,024 does not train there, and Stable Diffusion's U-Net does not load (3.44 GB of weights): 16-bit weight storage or 64-bit memory would be needed.
+- **`"wasm"` decoding:** attention's products against the cache run a `"js"` kernel (no `"wasm"` kernel takes a batch of products with a transpose): 122 of 189 ms a token at context 1,024. A prompt's pass runs over the whole context however short the prompt is.
+- **Phases** (step 3) run on one resource, without metrics, an `every`, or objective weights that change while training (ESRGAN's two stages, step 6); a discriminator shared by two paths cannot hold a BatchNormalization that trains ([open question 1](#open-questions)).
+- **Averages** (step 4) are read on one resource; `generate()` does not read them.
+- **`create()` asks for losses and an optimizer** of a model that only predicts ([open question 5](#open-questions)); `predict()` asks for every model input, also those its outputs do not depend on (steps 1 and 6).
+- **Weights of other tools:** no layout of `importWeights()` reads GPT-2's `Conv1D` matrices and joined `c_attn` (the example rearranges them and calls `setWeights()`, step 9); CLIP's pooled output is not importable from ONNX (step 10).
+- **Not measured:** ESRGAN at its own size; Stable Diffusion on a GPU of less than 24 GB (about 6 GB are held) and in a browser; a U-Net row in `tests/bench/large.mjs`.
 
 ## Where the code goes
 
