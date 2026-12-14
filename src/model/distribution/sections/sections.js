@@ -136,15 +136,17 @@ export class Sections {
         return this.#run("metrics", {}, stores);
     }
 
-    // A prediction of the step `name` on tensors on the host, one per model input.
-    // With microbatches, in parts (microbatches.js).
-    async predict(name, tensors, step, stores = this.#replicas.map((replica) => replica.variables)) {
-        const feedsOf = (given) => Object.fromEntries(this.#built.inputNames.map((input, index) => [input, given[index]]));
-        checkFeeds(this.#built.graph, feedsOf(tensors));
+    // A prediction of the step `name` on `feeds`: tensors on the host by model input, of those
+    // given (predict-inputs.js). With microbatches, in parts (microbatches.js).
+    async predict(name, feeds, step, stores = this.#replicas.map((replica) => replica.variables)) {
+        const names = Object.keys(feeds);
+        const tensors = Object.values(feeds);
+        const feedsOf = (given) => Object.fromEntries(names.map((input, index) => [input, given[index]]));
+        checkFeeds(this.#built.graph, feeds);
         if (this.#microbatches > 1 && tensors[0].shape[0] > 1) {
-            return predictInParts((stepName, feeds, size, randomStep) => this.#run(stepName, feeds, stores, size, randomStep), name, tensors, feedsOf, this.#microbatches, step);
+            return predictInParts((stepName, fed, size, randomStep) => this.#run(stepName, fed, stores, size, randomStep), name, tensors, feedsOf, this.#microbatches, step);
         }
-        return this.#run(name, feedsOf(tensors), stores, tensors[0].shape[0], step);
+        return this.#run(name, feeds, stores, tensors[0].shape[0], step);
     }
 
     /**

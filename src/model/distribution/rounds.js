@@ -243,6 +243,6 @@ export class Rounds {
             return predict(this.#replicas[0]);
         }
         await this.#fresh();
-        return this.#router.run(name, inputs[0]?.shape?.[0] ?? 1, predict);
+        return this.#router.run(name, inputs.find((tensor) => tensor !== null)?.shape?.[0] ?? 1, predict);
     }
 }

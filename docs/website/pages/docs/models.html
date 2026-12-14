@@ -152,6 +152,14 @@ const scores = await output.data();</code></pre>
     With several inputs or outputs, <code>predict()</code> takes and returns arrays. The outputs
     stay on the model's GPU when every input is on it, so models can pass them on without a copy.
 </p>
+<p>
+    An input that the outputs do not depend on may be <code>null</code>: a GAN's pictures need
+    its random numbers, not the real images that only its objectives read. Where the outputs
+    depend on one input alone, that tensor can be given without an array.
+    <code>fit()</code> and <code>evaluate()</code> take every input.
+</p>
+<pre><code class="language-js">const [drawn] = await gan.predict([numbers, null]);   // inputs: [noise, real]
+using same = await gan.predict(numbers);              // the first output</code></pre>
 
 <h2 class="h6" id="averages">Averaged weights</h2>
 <p>

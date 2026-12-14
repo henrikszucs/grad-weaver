@@ -10,6 +10,7 @@ import { fit } from "./fit.js";
 import { Decoder, generateOn } from "./generation/index.js";
 import { importWeights } from "./import-model.js";
 import { diagnosticsOf } from "./notes.js";
+import { predictInputs } from "./predict-inputs.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
 import { exportTo } from "./save.js";
@@ -84,19 +85,16 @@ export class Model {
 
     /**
      * Runs the model on inputs that include the batch dimension.
-     * Takes a tensor and resolves to a tensor, or takes an array (one tensor per model input)
-     * and resolves to an array (one per model output). The caller owns the results.
+     * Takes a tensor and resolves to a tensor, or takes an array (one tensor per model input,
+     * or null for one the outputs do not depend on: predict-inputs.js) and resolves to an array
+     * (one per model output). The caller owns the results.
      * - options.weights: "declared" (default) or "master"; see evaluate().
      */
     predict(input, options = {}) {
         return this.#queue.enqueue(async () => {
             const weights = weightsOf(options, "predict()");
             const step = this.#runner.stepFor("predict", weights);
-            const { inputNames } = this.#built;
-            const inputs = Array.isArray(input) ? input : [input];
-            if (inputs.length !== inputNames.length) {
-                throw new RangeError(`predict() needs ${inputNames.length} input tensor(s), but got ${inputs.length}.`);
-            }
+            const inputs = predictInputs(this.#built, step, input);
             const outputs = await this.#runner.predict(step, inputs, await this.#runner.averagedFor(weights, "predict()"));
             return Array.isArray(input) ? outputs : outputs[0];
         }, { "beside": this.#runner.beside });

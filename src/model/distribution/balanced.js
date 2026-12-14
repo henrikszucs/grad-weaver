@@ -140,7 +140,7 @@ export class Balanced extends Parallel {
         if (!inputs.every(onHost)) {
             return predict(this.#replicas[0]);
         }
-        const size = inputs[0]?.shape?.[0] ?? 1;
+        const size = inputs.find((tensor) => tensor !== null)?.shape?.[0] ?? 1;
         return this.#router.run(name, size, async (replica) => {
             await this.refresh([replica]);
             return predict(replica);

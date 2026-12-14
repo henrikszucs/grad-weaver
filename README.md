@@ -157,7 +157,7 @@ const gan = await gw.model.create({
 });
 ```
 
-Such a model runs on several resources like any other, and takes `metrics`: each measures one of its outputs against a target, which the samples then give as `y` for the measured outputs.
+Such a model runs on several resources like any other, and takes `metrics`: each measures one of its outputs against a target, which the samples then give as `y` for the measured outputs. `predict()` takes the inputs its outputs depend on, and `null` for the others: `gan.predict([numbers, null])`.
 
 ## Backends and platforms
 

@@ -767,7 +767,12 @@ export namespace model {
         evaluate(dataset: data.Dataset, options?: WeightsOptions): Promise<EvaluationLogs>;
         /**
          * Inputs include the batch dimension. Pass and receive arrays for several inputs or
-         * outputs. `options` as for `evaluate`. The outputs are where the inputs are: on the
+         * outputs. An input that the outputs do not depend on (a GAN's real images, which only
+         * its objectives read) may be `null` in the array, and where the outputs depend on one
+         * input alone, that tensor may be given without an array, which resolves to the first
+         * output; `null` in the place of an input the outputs depend on is a `TypeError` that
+         * names it. (`fit` and `evaluate` take every input: their losses, objectives and metrics
+         * may read them all.) `options` as for `evaluate`. The outputs are where the inputs are: on the
          * primary resource when it is a GPU and every input is on it (`data.Tensor.to()`), with
          * no copy through the host either way; else on the host, and an input on another
          * resource is read back first. Calls made without waiting for each other overlap on a
@@ -775,7 +780,7 @@ export namespace model {
          * results as calls made one by one.
          */
         predict(input: data.Tensor, options?: WeightsOptions): Promise<data.Tensor>;
-        predict(inputs: data.Tensor[], options?: WeightsOptions): Promise<data.Tensor[]>;
+        predict(inputs: (data.Tensor | null)[], options?: WeightsOptions): Promise<data.Tensor[]>;
         /**
          * Writes tokens after a prompt, one at a time, with a model created with `generation:
          * true` whose input is tokens [batch, steps] and whose first output is their scores

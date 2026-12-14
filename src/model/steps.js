@@ -51,16 +51,18 @@ export function startStep(name, batch, { built, sharing, stores, counters, train
 }
 
 /**
- * Runs the prediction step `name` on one tensor per model input: on a replica, or with null
+ * Runs the prediction step `name` on one tensor per model input (or null): on a replica, or with null
  * through the sections (`sharing`). Resolves to one tensor per output. `variables`: the store
  * the step reads (default: the replica's), or `stores`, the sections' (for the weights' averages).
  */
 export async function predictOn(replica, name, inputs, { built, sharing, counters, variables = replica?.variables, stores = undefined }) {
-    const placed = await placeTensors(inputs, replica ?? { "device": {} });
-    const feeds = Object.fromEntries(built.inputNames.map((input, index) => [input, placed.tensors[index]]));
+    // An input the outputs do not depend on may be null (predict-inputs.js): it is not fed.
+    const given = inputs.flatMap((tensor, index) => (tensor === null ? [] : [index]));
+    const placed = await placeTensors(given.map((index) => inputs[index]), replica ?? { "device": {} });
+    const feeds = Object.fromEntries(given.map((index, at) => [built.inputNames[index], placed.tensors[at]]));
     try {
         if (replica === null) {
-            return await sharing.predict(name, placed.tensors, counters.step, stores);
+            return await sharing.predict(name, feeds, counters.step, stores);
         }
         return await replica.run(name, { feeds, variables, "keep": placed.keep }, counters.step);
     } catch (error) {

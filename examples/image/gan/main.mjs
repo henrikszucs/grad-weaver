@@ -145,13 +145,12 @@ await model.fit(makeDataset(trainCount, { "batch": batchSize, "shuffle": true })
 
 // --- Draw -------------------------------------------------------------------------------------
 
-// predict() gives the model's output, the generator's drawing. It takes every model input, so
-// the place of the real images, which the drawing does not depend on, gets zeros.
+// predict() gives the model's output, the generator's drawing. It takes the inputs the output
+// depends on: the random numbers, and null in the place of the real images.
 const COUNT = 8;
 seed = 99;
 using numbers = new gw.data.Tensor(noiseOf(COUNT), [COUNT, NOISE]);
-using unused = new gw.data.Tensor(new Float32Array(COUNT * PIXELS), [COUNT, SIZE, SIZE, 1]);
-const [drawn] = await model.predict([numbers, unused], { "weights": "average" });
+const [drawn] = await model.predict([numbers, null], { "weights": "average" });
 const picture = await drawn.data();
 drawn.dispose();
 

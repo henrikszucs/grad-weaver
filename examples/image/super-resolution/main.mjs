@@ -264,12 +264,11 @@ for (let index = 0; index < testCount; index++) {
         repeated.set(smaller.subarray(from, from + 3), index * real.length + i * 3);
     }
 }
-// predict() takes every model input: the place of the large photos, which the result does not
-// depend on, gets zeros. The generator draws with its averaged weights (on the CPU, after so few
+// predict() takes the inputs the result depends on: the small photos, and null in the place of
+// the large ones. The generator draws with its averaged weights (on the CPU, after so few
 // steps that the average is still mostly the first weights, with the last ones).
 using smallBatch = new gw.data.Tensor(smalls, [testCount, SMALL, SMALL, 3]);
-using unused = new gw.data.Tensor(new Float32Array(reals.length), [testCount, LARGE, LARGE, 3]);
-const [output] = await model.predict([smallBatch, unused], { "weights": onCpu ? "declared" : "average" });
+const [output] = await model.predict([smallBatch, null], { "weights": onCpu ? "declared" : "average" });
 const enlarged = await output.data();
 output.dispose();
 
