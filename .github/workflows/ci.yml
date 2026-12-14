@@ -75,7 +75,7 @@ jobs:
             # The declarations are the spec of the public API; they must at least be valid.
             - run: npx -p typescript tsc --noEmit src/index.d.ts
             # The examples that are meant to run, against the bundles. Left out: image/mnist,
-            # image/cifar10, image/vae, image/diffusion and nlp/shakespeare, which download a dataset or take minutes on a CPU (the dataset tests train
+            # image/cifar10, image/vae, image/diffusion, image/gan and nlp/shakespeare, which download a dataset or take minutes on a CPU (the dataset tests train
             # on MNIST and Tiny Shakespeare, briefly).
             # The benchmark (npm run bench) does not run here: the runner has no GPU, and shared
             # machines time unevenly.

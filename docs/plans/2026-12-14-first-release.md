@@ -16,7 +16,7 @@ The first public release should train and run more than 90% of the feed-forward 
 | Small language models | `examples/nlp/shakespeare/`; GPT-2 small (step 9) | The layers and the tokenizers (step 7) are there; no rotary positions, no tied output weights |
 | VAE | `examples/image/vae/` | Ready (step 1) |
 | Diffusion, trained here | `examples/image/diffusion/` | Ready (step 5) |
-| GANs, ESRGAN | step 6 | Possible since step 3 (`phases`); no example yet |
+| GANs, ESRGAN | `examples/image/gan/`; super-resolution (step 6) | A GAN trains (step 6, first part); super-resolution not yet |
 | Stable Diffusion, pretrained | step 10 | Not possible: no CLIP tokenizer; nothing of that size has run |
 
 "Should work" is a reading of the declarations, not a measurement: the first steps exist to replace it with one.
@@ -136,6 +136,7 @@ Each step ends with its tests, the documents the change touches ([AGENTS.md](../
    - **Changed from the step's text:** the noise is mixed in by the dataset's loader, not in the graph: the model then takes the noisy image and the time and gives the noise, with an ordinary loss, and the same model samples.
    - **Measured, for eager ops** (the core plan's open question 2): a sampling step of 8 pictures takes 9.3 ms on `"webgpu"`, the prediction and its 6,272 values read back together (40 steps: 0.4 s); the sampler's arithmetic in JavaScript was not timed apart from it. At this size nothing asks for eager ops; step 10's latents (4 × 64 × 64 per picture, 16,384 values) are the next measurement.
 6. **GANs:** a small one first (`examples/image/gan/`, MNIST), then super-resolution after ESRGAN (`examples/image/super-resolution/`): residual-in-residual dense blocks, `DepthToSpace`, a relativistic loss, a perceptual loss on a frozen VGG whose weights come from a PyTorch file. Open until tried: whether `importWeights()` can fill only the VGG part of a larger model.
+   - **First part done (2026-12-14), without a change to the library:** `examples/image/gan/`, a generator of transposed convolutions with BatchNormalization and a discriminator without it (its layers shared by the real and the drawn image), as two phases with Adam (0.0002, beta1 0.5), the generator with `ema`. 8 epochs of MNIST in 45 s on `"webgpu"`; many of the pictures it draws are digits. `predict()` asks for every model input, so drawing feeds zeros in the place of the real images.
 7. **Tokenizers.**
    - **Done (2026-12-14).** `gw.data.tokenizers.BytePair` (GPT-2's and CLIP's, from `vocab.json` and `merges.txt` or a `tokenizer.json`) and `WordPiece` (BERT's, from `vocab.txt` or a `tokenizer.json`): `encode()` to an Int32Array, `decode()`, and `decoder()`, whose `push(token)` is what `onToken` writes. Special tokens written in a text are found only with `parseSpecial`.
    - **Tested** against Python's `tokenizers` 0.23.3 on the three real vocabularies: the same ids for 32 fixed texts and 4,000 made-up ones (`tests/reference/tokenizers.test.js`); the fixed texts' ids are stored with the excerpt of each vocabulary they need, so the unit tests pin them without a download. Tiny Shakespeare is 338,025 GPT-2 tokens, as nanoGPT counts them, in 0.1 s.
