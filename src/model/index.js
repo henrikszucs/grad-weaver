@@ -43,9 +43,6 @@ export async function create(options) {
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.create()");
     const distribution = checkDistribution(options.distribution, resources);
-    if (options.generation === true && distribution?.mode === "sections") {
-        throw new TypeError("model.create(): a model in sections does not generate: its layers are on several resources. Use \"generation\" with one resource or replicas.");
-    }
     const parallel = isParallel(resources, distribution);
     const built = buildModel(options, { parallel, "accumulate": compile.accumulate });
     let model;

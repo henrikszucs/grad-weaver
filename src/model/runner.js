@@ -176,10 +176,11 @@ export class Runner {
         return predictOn(this.#sharing.variables ? null : this.#primary, step, inputs, this.#parts);
     }
 
-    // Runs a step of generation (model/generation/) on the primary, its results kept on its GPU.
+    // Runs a step of generation (model/generation/) on the primary, its results kept on its GPU;
+    // of a model in sections, stage by stage on them.
     decodeStep(name, feeds) {
-        if (this.#sharing.variables) {
-            throw new Error("A model in sections does not generate: its layers are on several resources.");
+        if (this.#sharing.decode) {
+            return this.#sharing.decode(name, feeds);
         }
         const primary = this.#primary;
         return primary.run(name, { feeds, "variables": primary.variables, "keep": primary.onDevice }, this.#counters.step);

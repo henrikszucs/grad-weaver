@@ -112,6 +112,15 @@ export class Sections {
         return this.#run(name, feeds, this.#replicas.map((replica) => replica.variables), tensors[0].shape[0], step);
     }
 
+    /**
+     * A step of generation ("decode" or "prefill", model/generation/), stage by stage: each layer's
+     * states go to the section that holds it, and come back with the results, on the host.
+     */
+    decode(name, feeds) {
+        const [first] = Object.values(feeds).filter((tensor) => tensor.shape.length > 0);
+        return this.#run(name, feeds, this.#replicas.map((replica) => replica.variables), first?.shape[0]);
+    }
+
     // Runs a step, stage by stage. Resolves to its results, tensors on the host.
     async #run(name, given, stores, batch, randomStep = 0) {
         const { levels, fetches, uses } = this.#steps[name];

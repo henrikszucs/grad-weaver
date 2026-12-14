@@ -196,9 +196,6 @@ test("model.create() refuses generation with a layer that does not work one step
         await assert.rejects(create(body), message);
     }
     await assert.rejects(create((x) => x, { "generation": "yes" }), /"generation" must be true or false/);
-    const resources = await Promise.all([1, 2].map(() => gw.backend.addResource({ "backend": "js" })));
-    await assert.rejects(create((x) => x, { resources, "distribution": "sections" }), /a model in sections does not generate/);
-    await Promise.all(resources.map((id) => gw.backend.removeResource(id)));
     const [first, second] = [new L.Input({ "shape": [STEPS] }), new L.Input({ "shape": [STEPS] })];
     await assert.rejects(gw.model.create({ "inputs": [first, second], "outputs": [new L.Add({}).connect(first, second)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam(), "generation": true }), /takes one input/);
     // The layers of a refused model are free again.
