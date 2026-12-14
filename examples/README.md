@@ -33,7 +33,7 @@ The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, t
 | [12-from-pytorch/](getting-started/12-from-pytorch/) | Getting started | a network trained in PyTorch: its weights loaded, its predictions checked, fine-tuned on new data |
 | [13-formats/](getting-started/13-formats/) | Getting started | other tools' files both ways: ONNX out and back, Keras and TensorFlow.js out, a `.keras` loaded whole and trained on, a `.pt` read and loaded |
 | [image/mnist/](image/mnist/) | Image, Classification | handwritten digits: a convolutional network, a real dataset, training on the GPU, looking at the mistakes |
-| [image/cifar10/](image/cifar10/) | Image, Classification | colour photos: a convolutional network, scaling each colour, batch normalization and dropout, overfitting |
+| [image/cifar10/](image/cifar10/) | Image, Classification | colour photos: a convolutional network, scaling each colour, batch normalization and dropout, overfitting; and a residual network of 20 layers (`resnet.mjs`): blocks with skip connections, a warm-up, weight decay, augmentation |
 | [image/vae/](image/vae/) | Image | a variational autoencoder on the MNIST digits: a layer that draws random numbers and adds a loss term, the decoder used on its own, digits that no one wrote |
 | [image/shapes/](image/shapes/) | Image, Classification | drawn shapes: images as input, without a download |
 | [image/denoising/](image/denoising/) | Image, Regression | a small network slid over an image, new noise in every epoch, PSNR, a blur to beat |

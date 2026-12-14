@@ -1,6 +1,6 @@
 # Plan: What the first release needs (generative models, larger networks, pretrained language models)
 
-**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: step 1 (2026-12-14). Next: step 2.
+**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: steps 1 and 2 (2026-12-14). Next: step 3.
 **Date:** 2026-12-14
 **Related:** [core architecture](2026-11-27-core-architecture.md) (its open questions 2, eager mode, and 3, dynamic shapes, which this plan leaves open); [the training essentials plan](done/2026-12-10-training-essentials.md) (`fit()`'s helpers, importing weights, generation, which this builds on); [the model formats plan](done/2026-12-12-model-formats.md) (ONNX and PyTorch files, which steps 6, 9 and 10 read); [the ops and layers plan](done/2026-12-07-ops-and-layers.md) (the catalog).
 
@@ -11,7 +11,7 @@ The first public release should train and run more than 90% of the feed-forward 
 | Family | Example that proves it | State today |
 |---|---|---|
 | Dense networks | `examples/classification/`, `examples/regression/` | Ready |
-| Convolutional networks | `examples/image/mnist/`, `cifar10/`; a ResNet (step 2) | Ready; nothing as deep as a ResNet is built or measured |
+| Convolutional networks | `examples/image/mnist/`, `cifar10/` (with `resnet.mjs`, step 2) | Ready; ResNet-50 measured (step 2) |
 | Recurrent networks | `examples/nlp/shakespeare/lstm.mjs` | Ready; unrolled at graph build, so an LSTM past about 550 steps gets the `many-ops` warning |
 | Small language models | `examples/nlp/shakespeare/`; GPT-2 small (step 9) | The layers are there; no tokenizer, no rotary positions, no tied output weights |
 | VAE | `examples/image/vae/` | Ready (step 1) |
@@ -119,6 +119,8 @@ Each step ends with its tests, the documents the change touches ([AGENTS.md](../
    - **Found:** the decoder-only model predicts and never trains, but `create()` requires `losses` and an `optimizer` (the model formats plan's decision 15: "`create()` unchanged"), so the example makes up both. [Open question 5](#open-questions).
    - **Found:** `addLoss()` terms are not reported: `fit()` logs the reconstruction loss alone, so the divergence cannot be watched. Left as it is, and said in the example.
 2. **A ResNet** (`examples/image/resnet/`, ResNet-20 on CIFAR-10), and `tests/bench/large.mjs` with ResNet-50. The first measurement at size.
+   - **Done (2026-12-14), without a change to the library.** The example is `examples/image/cifar10/resnet.mjs`, beside `main.mjs` as the examples' rules place a second network for a task: ResNet-20 (73 layers, 274,042 weights), SGD with Nesterov momentum, `schedules.CosineDecay` with a warm-up, L2 on the kernels, augmentation in the dataset's loader. 86.6% of the test images after 12 epochs, 81 s on `"webgpu"`.
+   - **Measured** (`tests/bench/large.mjs`, `large_reference.py`; RTX 3090, i7-12700KF, 8 threads): ResNet-50 trains and predicts on both backends. `"webgpu"`, batch 16: 108.5 ms a step against PyTorch's 37.1 on CUDA (2.9 times), 21.6 ms a prediction against 12.2 (1.8 times); the first step compiles for 7.7 s; planned peak 3.5 GB, 4.5 GB held. `"wasm"`, batch 2: 967 ms a step against PyTorch's 239 (4 times), 265 ms a prediction against 56.6 (4.7 times). No limit hit: slowness for a later plan, by this plan's rule. [tests/bench/README.md](../../tests/bench/README.md) has the table.
 3. **Training phases:** the design above settled (objectives, the shared BatchNormalization), then `phases` in `create()`, `fit()` and the logs, checkpoints, the model file (`MODEL_FORMAT` raised), replicas. Tests: a two-phase model against the same two updates done by hand in the interpreter, bit for bit.
 4. **The average of the weights**, in the optimizers and the passes that read weights.
 5. **Diffusion** (`examples/image/diffusion/`, a small U-Net on MNIST): timestep embeddings from `sin` and `cos`, noise added in the graph, the average of step 4, a sampler whose arithmetic is JavaScript on values read back. The example reports what the read-back per sampling step costs: the number that decides whether eager ops (the core plan's open question 2) come next.

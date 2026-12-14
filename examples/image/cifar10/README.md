@@ -4,6 +4,7 @@ Tell ten classes of objects apart in small colour photos: aeroplanes, cars, bird
 
 Run it: `node examples/image/cifar10/main.mjs`. On a GPU it trains in about 8 seconds (in Node, the `webgpu` package must be installed: `npm install webgpu`). The CPU is much slower, so there the tutorial trains on 2,000 of the images for 3 epochs and measures on 1,000 test images, which takes about four minutes and gets about 39% right. On so few images, dropout costs a little: it pays off when there is more to learn from.
 
+- [resnet.mjs](resnet.mjs): the same task with a residual network (ResNet-20, 274,042 weights): residual blocks built by a function, global average pooling, SGD with momentum, a learning rate that warms up and falls along a cosine, weight decay, and images moved and mirrored by the dataset's loader. About 86.6% of the test images after 12 epochs, in about 80 seconds on a GPU; on the CPU it trains on 1,000 images for 2 epochs, in under a minute, only to show that it runs
 - [main.mjs](main.mjs): the tutorial: colour images as input, scaling each colour, a convolutional network and what it does better than Dense layers, batch normalization and dropout, overfitting, the accuracy per class, the most common mistakes
 
 The dataset comes from the repository's [datasets/](../../../datasets/) folder, which `npm run dependency` fills; `loadCifar10()` downloads it (163 MB) if it is missing. Its source and license are in [datasets/README.md](../../../datasets/README.md).

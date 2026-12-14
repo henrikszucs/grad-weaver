@@ -9,7 +9,7 @@ The network picks one answer out of a fixed set of classes. It gives one score p
 | [rare-faults/](rare-faults/) | sensor readings, 1 in 50 a fault, 2 or 3 classes | a rare class: precision, recall, F1 and AUC instead of accuracy, class weights, early stopping |
 | [spirals/](spirals/) | points in a square, 3 classes | softmax cross-entropy and accuracy explained, a map of what the network learned |
 | [image/mnist/](../image/mnist/) | handwritten digits, 10 classes | a convolutional network, a real dataset, training on the GPU, looking at the mistakes |
-| [image/cifar10/](../image/cifar10/) | colour photos, 10 classes | a convolutional network for photos, batch normalization and dropout, overfitting |
+| [image/cifar10/](../image/cifar10/) | colour photos, 10 classes | a convolutional network for photos, batch normalization and dropout, overfitting; a residual network (`resnet.mjs`) |
 | [image/shapes/](../image/shapes/) | drawn shapes, 4 classes | images as input, without a download |
 | [video/motion/](../video/motion/) | clips of 4 frames, 5 classes | why one frame is not enough; 3-D convolutions and global pooling |
 | [nlp/sentiment/](../nlp/sentiment/) | short reviews, 2 classes | one score for two classes, binary cross-entropy |

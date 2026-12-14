@@ -386,3 +386,16 @@ It was made before the split kernels of reductions and kernel gradients (`"webgl
 ### CPU attention, 2026-12-07
 
 `2026-12-07-wsl-cpu-attention.json` and `2026-12-07-wsl-cpu-attention-8-threads.json`, from `--devices cpu --steps 30 --runs 3 --frameworks gradweaver` with `shakespeare` alone, on 1 thread and on 8, in WSL: a training step after [the CPU attention plan](../../docs/plans/done/2026-12-06-cpu-attention.md#results), which has the tables (the step before and after, and `cpu-attention.mjs` per kernel). Milliseconds per step: `"wasm"` 408 and 82.6, `"js"` 770 and 145 (893 and 164 before).
+
+### Large networks, 2026-12-14
+
+From `large.mjs` (and `large_reference.py` for PyTorch 2.14.1), under Windows on the machine above, at the commit of step 2 of [the first-release plan](../../docs/plans/2026-12-14-first-release.md): networks far larger than the benchmarks above, on made-up data, to find what size breaks. The networks are in `large-networks.mjs`; a new one is added there. ResNet-50 (25.6 M parameters, 224 × 224 images, 1,157 ops in its training step), a batch of 16 on the GPU and of 2 on the CPU (8 threads); medians of 3 to 5 runs, in milliseconds.
+
+| | Training step | Prediction | First step | Planned peak | Held after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `"webgpu"`, batch 16 | 108.5 | 21.6 | 7.7 s | 3,507 MB | 4,497 MB |
+| PyTorch, CUDA, batch 16 | 37.1 | 12.2 | | | |
+| `"wasm"`, 8 threads, batch 2 | 967 | 265 | 1.4 s | 552 MB | 835 MB |
+| PyTorch, CPU, 8 threads, batch 2 | 239 | 56.6 | | | |
+
+Nothing breaks at this size. A training step takes 2.9 times PyTorch's on the GPU and 4 times on the CPU; a prediction 1.8 and 4.7 times. The first step on the GPU compiles its shaders for 7.7 s.

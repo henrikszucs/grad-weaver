@@ -1,0 +1,105 @@
+# The networks of large.mjs in PyTorch, timed the same way: a later training step and a later
+# prediction (the median), on made-up data, in float32. For reading beside large.mjs's numbers.
+#
+#   .venvs/pytorch/Scripts/python tests/bench/large_reference.py            (bin/python elsewhere)
+#   ... --networks resnet50      these networks (comma-separated)
+#   ... --devices cuda,cpu       these devices (default: cuda where there is one, and cpu)
+#   ... --threads 8              threads on the CPU (default 8)
+#   ... --runs 5                 steps and predictions timed (default 5)
+
+import argparse
+import statistics
+import time
+
+import torch
+from torch import nn
+
+
+def convolution(inputs, filters, size, stride, activation=True):
+    layers = [nn.Conv2d(inputs, filters, size, stride, size // 2, bias=False), nn.BatchNorm2d(filters)]
+    if activation:
+        layers.append(nn.ReLU())
+    return nn.Sequential(*layers)
+
+
+class Bottleneck(nn.Module):
+    def __init__(self, inputs, filters, stride, project):
+        super().__init__()
+        self.body = nn.Sequential(
+            convolution(inputs, filters, 1, 1),
+            convolution(filters, filters, 3, stride),
+            convolution(filters, 4 * filters, 1, 1, False))
+        self.shortcut = convolution(inputs, 4 * filters, 1, stride, False) if project else nn.Identity()
+
+    def forward(self, x):
+        return torch.relu(self.shortcut(x) + self.body(x))
+
+
+def resnet50():
+    layers = [convolution(3, 64, 7, 2), nn.MaxPool2d(3, 2, 1)]
+    inputs = 64
+    for stage, (filters, blocks) in enumerate([(64, 3), (128, 4), (256, 6), (512, 3)]):
+        for block in range(blocks):
+            layers.append(Bottleneck(inputs, filters, 2 if block == 0 and stage > 0 else 1, block == 0))
+            inputs = 4 * filters
+    layers += [nn.AdaptiveAvgPool2d(1), nn.Flatten(), nn.Linear(inputs, 1000)]
+    return nn.Sequential(*layers)
+
+
+# For each network: its module, a batch of inputs and targets, and the batches of large.mjs.
+NETWORKS = {
+    "resnet50": {
+        "create": resnet50,
+        "batch": lambda count: (torch.full((count, 3, 224, 224), 0.5), torch.full((count,), 7)),
+        "sizes": {"cuda": 16, "cpu": 2},
+    },
+}
+
+
+def timed(run, device):
+    start = time.perf_counter()
+    run()
+    if device == "cuda":
+        torch.cuda.synchronize()
+    return (time.perf_counter() - start) * 1000
+
+
+def measure(name, device, runs):
+    network = NETWORKS[name]
+    count = network["sizes"][device]
+    model = network["create"]().to(device)
+    x, y = (tensor.to(device) for tensor in network["batch"](count))
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
+    loss = nn.CrossEntropyLoss()
+
+    def step():
+        optimizer.zero_grad()
+        loss(model(x), y).backward()
+        optimizer.step()
+
+    def predict():
+        with torch.no_grad():
+            model(x)
+
+    model.train()
+    timed(step, device)
+    steps = statistics.median(timed(step, device) for _ in range(runs))
+    model.eval()
+    timed(predict, device)
+    predictions = statistics.median(timed(predict, device) for _ in range(runs))
+    parameters = sum(p.numel() for p in model.parameters()) / 1e6
+    print(f"{name} in PyTorch on {device}: {parameters:.1f} M parameters, batch {count}; "
+          f"{steps:.1f} ms a step ({steps / count:.1f} ms a sample), "
+          f"{predictions:.1f} ms a batch predicted ({predictions / count:.1f} ms a sample)")
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--networks", default=",".join(NETWORKS))
+parser.add_argument("--devices", default="cuda,cpu" if torch.cuda.is_available() else "cpu")
+parser.add_argument("--threads", type=int, default=8)
+parser.add_argument("--runs", type=int, default=5)
+arguments = parser.parse_args()
+torch.set_num_threads(arguments.threads)
+for device in arguments.devices.split(","):
+    for name in arguments.networks.split(","):
+        measure(name, device, arguments.runs)
