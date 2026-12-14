@@ -1,0 +1,173 @@
+# Plan: What the first release needs (generative models, larger networks, pretrained language models)
+
+**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: step 1 (2026-12-14). Next: step 2.
+**Date:** 2026-12-14
+**Related:** [core architecture](2026-11-27-core-architecture.md) (its open questions 2, eager mode, and 3, dynamic shapes, which this plan leaves open); [the training essentials plan](done/2026-12-10-training-essentials.md) (`fit()`'s helpers, importing weights, generation, which this builds on); [the model formats plan](done/2026-12-12-model-formats.md) (ONNX and PyTorch files, which steps 6, 9 and 10 read); [the ops and layers plan](done/2026-12-07-ops-and-layers.md) (the catalog).
+
+## Goal
+
+The first public release should train and run more than 90% of the feed-forward networks a user is likely to bring, and show it with an example of each family:
+
+| Family | Example that proves it | State today |
+|---|---|---|
+| Dense networks | `examples/classification/`, `examples/regression/` | Ready |
+| Convolutional networks | `examples/image/mnist/`, `cifar10/`; a ResNet (step 2) | Ready; nothing as deep as a ResNet is built or measured |
+| Recurrent networks | `examples/nlp/shakespeare/lstm.mjs` | Ready; unrolled at graph build, so an LSTM past about 550 steps gets the `many-ops` warning |
+| Small language models | `examples/nlp/shakespeare/`; GPT-2 small (step 9) | The layers are there; no tokenizer, no rotary positions, no tied output weights |
+| VAE | `examples/image/vae/` | Ready (step 1) |
+| Diffusion, trained here | step 5 | Should work; no average of the weights (EMA) |
+| GANs, ESRGAN | step 6 | Not possible: `fit()` trains one model with one optimizer, and a layer belongs to one model at a time |
+| Stable Diffusion, pretrained | step 10 | Not possible: no CLIP tokenizer; nothing of that size has run |
+
+"Should work" is a reading of the declarations, not a measurement: the first steps exist to replace it with one.
+
+## What exists
+
+Checked in the declarations (`src/types/`) and the sources on 2026-12-14:
+
+- **Training:** `fit()` with callbacks, early stopping, `reduceOnPlateau`, gradient accumulation, `clipNorm` and `clipValue`, schedules with a warmup, several losses with `lossWeights`, sample and class weights. Ten optimizers. `Layer.addLoss()` for a term a layer adds.
+- **Layers:** convolutions in 1-D to 3-D (transposed, depthwise, separable), pooling, `Resize`, `DepthToSpace` (pixel shuffle), padding (`pad` with "reflect", "replicate", "circular"); batch, layer, group (so instance) and RMS normalization; `MultiHeadAttention` (causal, cross, masks), `GroupQueryAttention`; `Embedding`, `PositionEmbedding`; the recurrent layers. Activations include "gelu", "geluExact", "silu" and "mish".
+- **Generation:** `generate()` with `temperature`, `topK`, `topP`, and the decoding pass with cached keys and values.
+- **Files:** import and export of ONNX, Keras, TensorFlow.js, PyTorch's files and safetensors; ONNX's external data past 2 GB.
+
+What is missing, each confirmed by a search that found nothing:
+
+1. **Training two networks in turn.** `Model` has `fit`, `evaluate`, `predict` and no single step; there is no access to gradients; `src/model/build/layers.js` refuses a layer that is "already part of another model". A GAN cannot be written.
+2. **An average of the weights (EMA)**, which diffusion models and most GANs are evaluated with.
+3. **Tokenizers:** no byte-pair or WordPiece encoding anywhere in `src/`.
+4. **Rotary positions** (Llama-style models) and **tied weights** (GPT-2's output layer is its embedding table).
+5. **Size:** the largest models in `tests/bench/` are `cifar10-cnn` and the Shakespeare Transformer of width 64. Memory, compile time and step time of a model of 25 to 900 million parameters are unknown.
+6. **Release mechanics:** not published to npm, no git tag; CI runs by hand, and its Vulkan, Bun and Deno parts (added 2026-12-08) have never run.
+
+## Design
+
+### Training phases: several steps in one model
+
+A GAN is two networks with opposed losses, each updated by its own optimizer while the other stands still. Two ways to offer it:
+
+- **(a) Phases of one model** (proposed). The model's graph already holds the training pass, the inference pass and the optimizer's update. A model with `phases` holds one training step per phase: its own losses, its own optimizer, and the layers it trains. `fit()` runs the phases in turn on each batch.
+- **(b) Layers shared between models, and `model.trainStep(batch)`.** Closer to how PyTorch users write a GAN, but variables would live in two graphs, which saving, replicas, precision plans and the "one model per layer" rule all assume they do not.
+
+(a) keeps one graph, one file and one compile per resource, so saving, checkpoints, distribution and export need no second concept. A sketch, whose exact shape is step 3's first task:
+
+```js
+const model = await gw.model.create({
+    "inputs": [lowRes, highRes],
+    "outputs": [generated],
+    "phases": [
+        {
+            "name": "discriminator",
+            "trains": name => name.startsWith("discriminator/"),
+            "objectives": [discriminatorLoss],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 1e-4 })
+        },
+        {
+            "name": "generator",
+            "trains": name => name.startsWith("generator/"),
+            "objectives": [contentLoss, perceptualLoss, adversarialLoss],
+            "objectiveWeights": [0.01, 1, 0.005],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 1e-4 }),
+            "every": 1
+        }
+    ]
+});
+```
+
+- **Objectives** are values of the graph, one per sample: the output of a layer that calculates a loss from other layers' outputs (a custom layer, written with the op builder as every loss is). A relativistic loss needs the discriminator's scores of the real and the generated batch together, which a `losses` entry (one output against one target) cannot express.
+- **`trains`** picks the variables a phase updates; the gradient is taken for those only. Every other variable is constant in that phase, including the running averages of a BatchNormalization the phase does not train.
+- **The discriminator on two inputs** is `discriminator.share()`. A shared BatchNormalization that trains is refused today, and ESRGAN's discriminator has them: step 3 decides between joining the real and generated batches along the batch dimension (one call, the statistics of both) and allowing a shared one whose averages one of its nodes updates.
+- `losses`, `optimizer` and `phases` exclude each other at `create()`. Logs give each phase's objectives by name. A checkpoint holds each phase's optimizer state.
+- The phases are steps of the same graph, so the rule holds as it is: compiled and interpreted agree bit for bit on the CPU.
+
+### An average of the weights
+
+An optimizer option, as Keras's `use_ema`: `"ema": { "decay": 0.999 }`. The averages are variables of the optimizer's update (not trained, saved in a checkpoint). `evaluate()`, `predict()`, `generate()` and `export()` take `"weights": "average"`; the default stays the trained weights, so nothing changes for a model without the option.
+
+### Tokenizers
+
+`gw.data.tokenizers`, plain JavaScript without dependencies, reading the files models ship with:
+
+- `BytePair`: GPT-2's (`vocab.json` and `merges.txt`, bytes as its 256 symbols) and CLIP's (lowercased, `</w>` at word ends, the start and end tokens, padding to 77), and Hugging Face's `tokenizer.json` where it describes one of these.
+- `WordPiece`: BERT's `vocab.txt`.
+- `encode(text)` to an Int32Array, `decode(ids)` to text; a stream's partial characters are held until whole, for `generate()`'s `onToken`.
+
+Each is tested against the ids the original tokenizer gives for a fixed set of texts (`tests/reference/`, where a Python with `tokenizers` is found, and a stored copy of the ids in `tests/unit/` otherwise).
+
+### Rotary positions and tied weights
+
+- **Rotary positions:** `rotary: true` on `MultiHeadAttention` and `GroupQueryAttention` rotates queries and keys by their positions before the `attention` op, so the op and its kernels do not change. The decoding pass rotates by the position of the step it is at.
+- **Tied weights:** a layer whose kernel is another layer's table, transposed. Proposed: `new gw.layers.Dense({ "units": vocabulary, "tiedTo": embedding, "useBias": false })`; the variable is saved once, and the PyTorch layout reads `lm_head.weight` or the embedding's key for it.
+
+### Proof at size
+
+A new benchmark, `tests/bench/large.mjs` (the existing ones stay as they are), which builds and measures without datasets:
+
+| Model | Parameters | What it stresses |
+|---|---:|---|
+| ResNet-50, 224 × 224 | 26 M | depth, BatchNormalization, residuals |
+| GPT-2 small, context 1024 | 124 M | attention's memory, a large embedding, `scatterAdd` on WebGPU |
+| U-Net of Stable Diffusion 1.5, 64 × 64 latents | 860 M | size, GroupNormalization, cross-attention, float16 storage |
+
+For each, on `"wasm"` and `"webgpu"`: time to build, to compile, per training step (the first two) and per prediction; the planned peak memory against what the device reports; beside PyTorch and ONNX Runtime where `.venvs/` has them. What it finds decides the work: a limit hit (WebGPU's `maxBufferSize`, compile time that grows faster than the graph) becomes a step of this plan before the release; a slowness becomes a line in the release notes and a later plan.
+
+## Steps
+
+Each step ends with its tests, the documents the change touches ([AGENTS.md](../../AGENTS.md#what-to-update-together): declarations, README, `docs/architecture/api.md`, the website's pages, `npm run features`), and a rebuilt `dist/`.
+
+1. **A VAE** (`examples/image/vae/`, MNIST): a sampling layer with `randomNormal`, the KL term through `addLoss`. Expected to need no change to the library; whatever it does need is fixed here, with its test.
+   - **Done (2026-12-14), without a change to the library.** A custom layer of two inputs draws the code with `context.randomNormal()` and adds the divergence with `context.addLoss()`; the decoder alone is a second model of new layers with the same names, filled by `getWeights({ names })` and `setWeights()`. 15 epochs of the 60,000 images in 37 s on `"webgpu"` (reconstruction loss 0.188 on test images), 6 epochs of 20,000 in 27 s on `"wasm"`.
+   - **Found:** the decoder-only model predicts and never trains, but `create()` requires `losses` and an `optimizer` (the model formats plan's decision 15: "`create()` unchanged"), so the example makes up both. [Open question 5](#open-questions).
+   - **Found:** `addLoss()` terms are not reported: `fit()` logs the reconstruction loss alone, so the divergence cannot be watched. Left as it is, and said in the example.
+2. **A ResNet** (`examples/image/resnet/`, ResNet-20 on CIFAR-10), and `tests/bench/large.mjs` with ResNet-50. The first measurement at size.
+3. **Training phases:** the design above settled (objectives, the shared BatchNormalization), then `phases` in `create()`, `fit()` and the logs, checkpoints, the model file (`MODEL_FORMAT` raised), replicas. Tests: a two-phase model against the same two updates done by hand in the interpreter, bit for bit.
+4. **The average of the weights**, in the optimizers and the passes that read weights.
+5. **Diffusion** (`examples/image/diffusion/`, a small U-Net on MNIST): timestep embeddings from `sin` and `cos`, noise added in the graph, the average of step 4, a sampler whose arithmetic is JavaScript on values read back. The example reports what the read-back per sampling step costs: the number that decides whether eager ops (the core plan's open question 2) come next.
+6. **GANs:** a small one first (`examples/image/gan/`, MNIST), then super-resolution after ESRGAN (`examples/image/super-resolution/`): residual-in-residual dense blocks, `DepthToSpace`, a relativistic loss, a perceptual loss on a frozen VGG whose weights come from a PyTorch file. Open until tried: whether `importWeights()` can fill only the VGG part of a larger model.
+7. **Tokenizers.**
+8. **Rotary positions and tied weights.**
+9. **GPT-2 small, pretrained** (`examples/nlp/gpt2/`): built in code, weights from its safetensors file, text in and out through step 7's tokenizer, the same tokens as PyTorch for a fixed seed and prompt; added to `tests/bench/large.mjs`.
+10. **Stable Diffusion 1.5, pretrained, inference only** (`examples/image/stable-diffusion/`): CLIP's text encoder, the U-Net and the VAE's decoder, from their ONNX files first (external data), since that path needs no key mapping; the picture compared with ONNX Runtime's for the same seed. The largest step, and the one most likely to find what steps 2 and 9 did not.
+11. **The release:** CI run in full once (its Vulkan, Bun and Deno parts for the first time); the website's first news post; the tag `v0.1.0`; `npm publish` (the owner's). One run of the browser tests on macOS and Safari if a machine is at hand; otherwise the README keeps saying they are untested.
+
+Steps 1 and 2 need nothing else and can start at once. 3 precedes 6; 4 precedes 5; 7 precedes 9 and 10; 8 precedes 9.
+
+## Where the code goes
+
+- Phases: `src/model/build/` (a file for the phases' steps beside `losses-metrics.js`), `src/model/fit.js`, `src/model/file/format.js`; declarations in `src/types/model.d.ts`.
+- The average: `src/optimizers/` (a file of its own), `src/model/` where a pass picks its weights.
+- Tokenizers: `src/data/tokenizers/` (`index.js`, a file per kind), in `gw.data`.
+- Rotary positions: `src/layers/attention/`; tied weights: `src/layers/core.js`, `src/model/import/pytorch.js`.
+- A new folder of `src/` gets its entry in `COVERS` (`tests/categories.js`).
+
+## Risks
+
+- **Phases reach far:** checkpoints, replicas, sections, precision plans and export all read "the" training step. Sections and precision plans may refuse a model with phases at first, by name, rather than delay the step.
+- **Size finds a wall late.** If the U-Net does not fit or compile on WebGPU, step 10 slips; steps 1 to 9 do not depend on it, and the release can go without it ([decision 3](#decisions)).
+- **Arithmetic in float16** is not done on WebGPU (storage is). At 860 M parameters the weights fit in 16 bits, but intermediate values are 32: the benchmark says whether that is enough.
+- **Fixed shapes:** a super-resolution model has one input size. The example upscales by tiles; any size in one model is the core plan's open question 3.
+
+## Not in this plan
+
+- Dynamic shapes other than the batch, and eager ops: the core plan's open questions, measured by steps 5 and 6 and decided after.
+- Spectral normalization, `einsum`, sorting and top-k ops, a model used as a layer.
+- Layers that augment or preprocess (random flips and crops, rescaling): a dataset's loader does this in JavaScript today.
+- Training Stable Diffusion, and LoRA.
+- The native GPU backends ([their plan](2026-11-27-desktop-gpu-acceleration.md)).
+
+## Decisions
+
+Proposed, for the owner to confirm or change:
+
+1. **GANs as phases of one model**, not as layers shared between models with a public training step.
+2. **The average of the weights is an optimizer option**, and reading it is a choice per call (`"weights": "average"`), not the default.
+3. **Stable Diffusion is in the plan but does not hold the release:** if step 10 is not done when steps 1 to 9 and 11 are, the release goes out and says so.
+4. **Tokenizers live in `gw.data`**, not in a namespace or package of their own.
+5. **Tied weights as a `Dense` option** (`tiedTo`), not a layer of its own.
+
+## Open questions
+
+1. A shared BatchNormalization that trains (step 3): join the batches, or let one node update the averages?
+2. Does a phase need `every` (the discriminator updated *n* times per generator update), or is one update each enough for the release?
+3. Which tokenizer files beyond GPT-2's, CLIP's and BERT's: SentencePiece (Llama, T5) needs a protobuf model and a different algorithm; left out unless asked for.
+4. Is macOS or Safari tested before the release, or named as untested in it?
+5. **`create()` without losses** (from step 1): should `create()` make a model that only predicts when it is given no `losses` and no `optimizer`, as `import()` does since the model formats plan's decision 15? `buildModel()` already builds one (`predictsOnly`), so it is a change of `create()`'s checks, the declarations and one test that pins today's refusal. Steps 9 and 10 build networks in code that only predict, and would otherwise build a training step for them: until answered, examples make up a loss and an optimizer.
