@@ -1,8 +1,8 @@
 // The "wasm" backend's matrix products in WebAssembly SIMD (src/backend/wasm/kernels/products.js):
 // bit for bit the interpreter's results for every form they take (matrices, a matrix applied to
-// the last axis, batches, transposes read in place, dense with and without relu), in float32 and
-// float64, with NaN, infinities and -0, on shapes with whole blocks and leftovers; and the "js"
-// kernels for everything else.
+// the last axis, batches, transposes read in place, also those of a batch of products, dense with
+// and without relu), in float32 and float64, with NaN, infinities and -0, on shapes with whole
+// blocks and leftovers; and the "js" kernels for everything else.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -85,25 +85,61 @@ for (const dtype of ["float32", "float64"]) {
     });
 }
 
-test("other dtypes, mixed dtypes and transposes that are not read in place run on the \"js\" kernels", () => {
+for (const dtype of ["float32", "float64"]) {
+    for (const accumulate of ["float64", "float32"]) {
+        test(`batches of products of transposes in ${dtype}, sums in ${accumulate}: attention's, and every other form`, () => {
+            // [batch, steps, positions, heads, size]: one sample (a head after the other, one call)
+            // and several (each product from a start of its own), with blocks left over.
+            for (const [batch, steps, positions, heads, size] of [[1, 1, 21, 3, 9], [2, 4, 6, 2, 3], [3, 5, 13, 4, 17], [2, 1, 1, 1, 1], [1, 9, 8, 1, 16]]) {
+                const { graph, ops } = newGraph();
+                const q = ops.input("q", [batch, steps, heads, size], dtype);
+                const k = ops.input("k", [batch, positions, heads, size], dtype);
+                const weights = ops.input("weights", [batch, heads, steps, positions], dtype);
+                const table = ops.input("table", [size, 5], dtype);
+                const turned = ops.input("turned", [5, size], dtype);
+                const fetches = [
+                    // The scores, the weights times the values, and the gradients' forms.
+                    ops.matmul(ops.transpose(q, [0, 2, 1, 3]), ops.transpose(k, [0, 2, 3, 1]), accumulate),
+                    ops.matmul(weights, ops.transpose(k, [0, 2, 1, 3]), accumulate),
+                    ops.matmul(ops.transpose(weights, [0, 1, 3, 2]), ops.transpose(q, [0, 2, 1, 3]), accumulate),
+                    ops.matmul(ops.transpose(weights, [1, 0, 3, 2]), ops.transpose(q, [2, 0, 1, 3]), accumulate),
+                    // A matrix applied to a transposed sequence, as it is and transposed.
+                    ops.matmul(ops.transpose(q, [2, 0, 1, 3]), table, accumulate),
+                    ops.matmul(ops.transpose(k, [1, 2, 0, 3]), ops.transpose(turned), accumulate)
+                ];
+                const kernels = compare(graph, fetches, {
+                    "q": [numbers(batch * steps * heads * size), [batch, steps, heads, size], dtype],
+                    "k": [numbers(batch * positions * heads * size), [batch, positions, heads, size], dtype],
+                    "weights": [numbers(batch * heads * steps * positions), [batch, heads, steps, positions], dtype],
+                    "table": [numbers(size * 5), [size, 5], dtype],
+                    "turned": [numbers(size * 5), [5, size], dtype]
+                });
+                assert.deepEqual(kernels, fetches.map(() => "matmulTransposed:wasm.matmulTransposed.simd"), `${batch} x ${steps} x ${positions} x ${heads} x ${size}`);
+            }
+        });
+    }
+}
+
+test("other dtypes and mixed dtypes run on the \"js\" kernels", () => {
     const { graph, ops } = newGraph();
     const ints = ops.input("ints", [3, 5], "int32");
     const halves = ops.input("halves", [5, 4], "float16");
     const x = ops.input("x", [3, 5]);
-    const q = ops.input("q", [2, 4, 2, 3]);
-    const k = ops.input("k", [2, 6, 2, 3]);
+    const q = ops.input("q", [2, 4, 2, 3], "int32");
+    const k = ops.input("k", [2, 6, 2, 3], "int32");
     const fetches = [
         ops.matmul(ints, ops.transpose(ints)),
         ops.matmul(x, ops.cast(halves, "float32")),
         ops.matmul(halves, ops.transpose(halves)),
         ops.matmul(ops.transpose(q, [0, 2, 1, 3]), ops.transpose(k, [0, 2, 3, 1]))
     ];
+    const whole = (count) => Array.from({ "length": count }, () => random.below(2 ** 32) - 2 ** 31);
     const kernels = compare(graph, fetches, {
-        "ints": [Array.from({ "length": 15 }, () => random.below(2 ** 32) - 2 ** 31), [3, 5], "int32"],
+        "ints": [whole(15), [3, 5], "int32"],
         "halves": [numbers(20).map((value) => (Number.isFinite(value) ? value : 1)), [5, 4], "float16"],
         "x": [numbers(15), [3, 5], "float32"],
-        "q": [numbers(48), [2, 4, 2, 3], "float32"],
-        "k": [numbers(72), [2, 6, 2, 3], "float32"]
+        "q": [whole(48), [2, 4, 2, 3], "int32"],
+        "k": [whole(72), [2, 6, 2, 3], "int32"]
     });
     const products = kernels.filter((kernel) => kernel.startsWith("matmul"));
     assert.deepEqual(products, ["matmulTransposed:js.matmulTransposed.rows", "matmul:wasm.matmul.simd", "matmulTransposed:js.matmulTransposed.rows", "matmulTransposed:js.matmulTransposed.rows"]);

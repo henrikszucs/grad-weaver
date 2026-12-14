@@ -2,7 +2,8 @@
 // its pool's workers, and its products and convolutions are jobs whose units the threads share,
 // each result element computed by one thread in the reference's order. So the results are the
 // interpreter's bit for bit, for any number of threads, also where a chunk of a batch of products
-// starts in the middle of one (a block of 4 rows must not run into the next product).
+// starts in the middle of one (a block of 4 rows must not run into the next product), and where
+// the products are of transposes.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -80,6 +81,21 @@ test("products of few rows on several threads, split by runs of columns: matrice
     check(graph, ops.relu(ops.add(ops.matmul(one, b), bias)), { "one": [1, 2100], "b": [2100, 517], "bias": [517] }, "wasm.dense.simd");
     const batch = newGraph();
     check(batch.graph, batch.ops.matmul(batch.ops.input("p", [2, 1, 2100]), batch.ops.input("q", [2, 2100, 517])), { "p": [2, 1, 2100], "q": [2, 2100, 517] }, "wasm.matmul.simd");
+});
+
+// A batch of products of transposes (kernels/transposed-products.js): each product starts at an
+// address of its own, and a chunk of rows may start in the middle of one.
+test("batches of products of transposes on several threads: attention's, split by rows and by runs of columns", () => {
+    // Three samples of 2 heads: 6 products of 45 rows; and a decoding step's: 1 row for each of 5 heads.
+    for (const [batch, steps, positions, heads, size] of [[3, 45, 83, 2, 97], [1, 1, 517, 5, 420]]) {
+        assert.ok(batch * heads * steps * positions * size >= THREAD_WORK);
+        const { graph, ops } = newGraph();
+        const q = ops.input("q", [batch, steps, heads, size]);
+        const k = ops.input("k", [batch, positions, heads, size]);
+        const weights = ops.input("weights", [batch, heads, steps, positions]);
+        check(graph, ops.matmul(ops.transpose(q, [0, 2, 1, 3]), ops.transpose(k, [0, 2, 3, 1])), { "q": q.shape, "k": k.shape }, "wasm.matmulTransposed.simd");
+        check(graph, ops.matmul(weights, ops.transpose(k, [0, 2, 1, 3])), { "weights": weights.shape, "k": k.shape }, "wasm.matmulTransposed.simd");
+    }
 });
 
 test("convolutions and their gradients on several threads, with strides and borders", () => {
