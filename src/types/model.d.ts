@@ -210,7 +210,8 @@ export namespace model {
          * once, and each section takes the parts' stages as they come, so that the sections work
          * at the same time (the first on the second part while the next works on the first). The
          * parts' gradients are averaged, weighted by their sizes, and the weights updated once.
-         * With more than 1 the results differ from one resource's by the order of additions, and
+         * Batches of evaluate() and calls of predict() are cut into parts too. With more than 1
+         * the results differ from one resource's by the order of additions, and
          * BatchNormalization and Dropout work per part. "auto": four parts per section. Default:
          * 1 (one section computes at a time, bit for bit as on one resource on the CPU).
          */

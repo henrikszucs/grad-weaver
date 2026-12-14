@@ -11,7 +11,7 @@ import { LEARNING_RATE } from "../../build/index.js";
 import { batchFeeds, valuesOf } from "../../feeds.js";
 import { withRandomStep } from "../../replica.js";
 import { runTogether } from "../../together.js";
-import { trainInParts } from "./microbatches.js";
+import { evaluateInParts, predictInParts, trainInParts } from "./microbatches.js";
 import { makeSections } from "./plan.js";
 import { runStage } from "./stage.js";
 import { SectionVariables } from "./store.js";
@@ -95,9 +95,12 @@ export class Sections {
         const feeds = batchFeeds(batch, this.#built);
         const rate = learningRate === null || this.#built.split ? null : new Tensor([learningRate], [], { "dtype": "float64" });
         try {
+            const run = (stepName, given, at, size, randomStep) => this.#run(stepName, given, at, size, randomStep);
             if (learningRate !== null && this.#built.split) {
-                const run = (stepName, given, at, size, randomStep) => this.#run(stepName, given, at, size, randomStep);
                 return await trainInParts(run, this.#built, batch, stores, { "parts": this.#options.microbatches, step, learningRate });
+            }
+            if (learningRate === null && this.#options.microbatches > 1 && batch.size > 1) {
+                return await evaluateInParts(run, name, this.#built, batch, stores, this.#options.microbatches);
             }
             return valuesOf(await this.#run(name, rate === null ? feeds : { ...feeds, [LEARNING_RATE]: rate }, stores, batch.size, step));
         } catch (error) {
@@ -115,10 +118,15 @@ export class Sections {
     }
 
     // A prediction of the step `name` on tensors on the host, one per model input.
+    // With microbatches, in parts (microbatches.js).
     async predict(name, tensors, step) {
-        const feeds = Object.fromEntries(this.#built.inputNames.map((input, index) => [input, tensors[index]]));
-        checkFeeds(this.#built.graph, feeds);
-        return this.#run(name, feeds, this.#replicas.map((replica) => replica.variables), tensors[0].shape[0], step);
+        const feedsOf = (given) => Object.fromEntries(this.#built.inputNames.map((input, index) => [input, given[index]]));
+        checkFeeds(this.#built.graph, feedsOf(tensors));
+        const stores = this.#replicas.map((replica) => replica.variables);
+        if (this.#options.microbatches > 1 && tensors[0].shape[0] > 1) {
+            return predictInParts((stepName, feeds, size, randomStep) => this.#run(stepName, feeds, stores, size, randomStep), name, tensors, feedsOf, this.#options.microbatches, step);
+        }
+        return this.#run(name, feedsOf(tensors), stores, tensors[0].shape[0], step);
     }
 
     /**

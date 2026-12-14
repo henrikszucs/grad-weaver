@@ -24,16 +24,18 @@ function chain(resources, distribution) {
 
 const halves = (resources) => Object.fromEntries(NAMES.map((name, index) => [name, resources[index < 2 ? 0 : 1]]));
 
+// Predictions and the evaluation's loss after training: with parts, each in parts too.
 async function predictionsAfter(model) {
     await model.fit(arrayDataset(waveSamples(64), { "batch": 16 }), { "epochs": 3 });
-    const probe = new gw.data.Tensor(waveSamples(4).flatMap((sample) => sample.x), [4, 8]);
+    const probe = new gw.data.Tensor(waveSamples(5).flatMap((sample) => sample.x), [5, 8]);
     const predicted = await model.predict(probe);
     const values = [...await predicted.data()];
     [probe, predicted].forEach((tensor) => tensor.dispose());
-    return values;
+    const { losses } = await model.evaluate(arrayDataset(waveSamples(64), { "batch": 16 }));
+    return [...values, ...losses];
 }
 
-test("in parts, two sections train as one resource does but for the order of additions", async () => {
+test("in parts, two sections train, evaluate and predict as one resource does but for the order of additions", async () => {
     const ids = [await gw.backend.addResource({ "backend": "js" }), await gw.backend.addResource({ "backend": "wasm" })];
     const whole = await chain([ids[0]]);
     const expected = await predictionsAfter(whole);

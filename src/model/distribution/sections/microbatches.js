@@ -4,7 +4,9 @@
 // The parts' gradients (and what the layers assign, batch normalization's statistics) are averaged,
 // weighted by their sizes, in float64, and the update runs once on the sections, so the weights are
 // never out of date. As with replicas, the results then differ from one resource's by the order of
-// additions, and BatchNormalization and Dropout work per part.
+// additions, and BatchNormalization and Dropout work per part. Evaluations and predictions are cut
+// into parts too: an evaluation adds up the parts' loss sums (each part counts its metrics in the
+// pass's accumulators), a prediction joins the parts' outputs along the batch.
 
 import { Tensor, VALUES } from "../../../core/tensor/index.js";
 import { splitBatch, weightedMean } from "../../batch-shares.js";
@@ -20,7 +22,7 @@ import { sharesOf } from "../shares.js";
  */
 export async function trainInParts(run, built, batch, stores, { parts, step, learningRate }) {
     const { split } = built;
-    const shares = splitBatch(batch, sharesOf(batch.size, new Array(Math.min(parts, batch.size)).fill(1)));
+    const shares = splitBatch(batch, partsOf(batch.size, parts));
     const made = [];
     try {
         let divisors = {};
@@ -45,5 +47,42 @@ export async function trainInParts(run, built, batch, stores, { parts, step, lea
     } finally {
         made.forEach((tensor) => tensor.dispose());
         shares.forEach((share) => [...share.x, ...share.y, ...share.weights].forEach((tensor) => tensor.dispose()));
+    }
+}
+
+// The parts of a batch of `size` samples: their sizes, as equal as can be.
+const partsOf = (size, parts) => sharesOf(size, new Array(Math.min(parts, size)).fill(1));
+
+/** An evaluation's step on `batch` in `parts` (as trainInParts()): resolves to its loss sums. */
+export async function evaluateInParts(run, name, built, batch, stores, parts) {
+    const shares = splitBatch(batch, partsOf(batch.size, parts));
+    try {
+        const results = await Promise.all(shares.map((share) => run(name, batchFeeds(share, built), stores, share.size, 0)));
+        const sums = results[0].map((_, position) => results.reduce((sum, fetched) => sum + fetched[position][VALUES][0], 0));
+        results.forEach((fetched) => fetched.forEach((tensor) => tensor.dispose()));
+        return sums;
+    } finally {
+        shares.forEach((share) => [...share.x, ...share.y, ...share.weights].forEach((tensor) => tensor.dispose()));
+    }
+}
+
+/**
+ * A prediction on `tensors` (one per model input, on the host) in `parts`, with `feedsOf(tensors)`
+ * its feeds: resolves to its results, each the parts' joined along the batch.
+ */
+export async function predictInParts(run, name, tensors, feedsOf, parts, step) {
+    const shares = splitBatch({ "x": tensors, "y": [], "weights": [] }, partsOf(tensors[0].shape[0], parts));
+    try {
+        const results = await Promise.all(shares.map((share) => run(name, feedsOf(share.x), share.size, step)));
+        return results[0].map((_, position) => {
+            const pieces = results.map((fetched) => fetched[position]);
+            const values = new pieces[0][VALUES].constructor(pieces.reduce((sum, piece) => sum + piece[VALUES].length, 0));
+            pieces.reduce((at, piece) => (values.set(piece[VALUES], at), at + piece[VALUES].length), 0);
+            const joined = new Tensor(values, [pieces.reduce((sum, piece) => sum + piece.shape[0], 0), ...pieces[0].shape.slice(1)], { "dtype": pieces[0].dtype });
+            pieces.forEach((piece) => piece.dispose());
+            return joined;
+        });
+    } finally {
+        shares.forEach((share) => share.x.forEach((tensor) => tensor.dispose()));
     }
 }
