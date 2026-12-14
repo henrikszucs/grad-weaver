@@ -16,6 +16,7 @@ import { notStepwise, requireBoolean } from "./options.js";
 // creates a node whose prototype is the original layer, and private fields do not follow
 // the prototype chain.
 const STATE = Symbol("gradweaver.layer.state");
+let connections = 0;   // The layer nodes connected so far (see `connected` below).
 
 /**
  * For the built-in layers whose ops draw random numbers themselves (attentionDropout): the
@@ -102,6 +103,8 @@ export class Layer {
             "input": shape === undefined ? null : { "shape": validateShape(shape), "dtype": getDType(dtype).name },
             // What feeds this node: [{ layer, index }].
             "sources": [],
+            // Set by connect(), growing: orders a shared layer's paths (model/build/updates.js).
+            "connected": 0,
             // The layer whose variables this node uses: itself, unless made by share().
             "original": this,
             // Set by the model while build() runs: where addVariable() puts variables and their
@@ -149,6 +152,7 @@ export class Layer {
             return reference;
         });
         state.sources = references;
+        state.connected = ++connections;
         return this;
     }
 
@@ -176,6 +180,7 @@ export class Layer {
             "named": name !== undefined,
             "input": null,
             "sources": [],
+            "connected": 0,
             original
         });
         return twin;

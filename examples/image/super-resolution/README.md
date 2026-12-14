@@ -8,6 +8,6 @@ With the perceptual loss: `node examples/image/super-resolution/main.mjs --vgg p
 
 - [main.mjs](main.mjs): the tutorial: a sample of two inputs and no answer; dense blocks and residual scaling built by functions; `DepthToSpace`; a discriminator shared by the real and the made photo; relativistic objectives as layers (a mean over the batch inside an objective); a phase with several weighted objectives; a pretrained network as a frozen part of a model; PSNR and sharpness against plain enlarging
 
-What differs from ESRGAN: 3 blocks in place of 23, twice the size in place of four times, no training on the pixels alone first (so the pixels keep the largest weight throughout), VGG's features from its third group (these photos are too small for the fifth), and a discriminator without batch normalization, which a layer shared by two paths cannot train.
+What differs from ESRGAN: 3 blocks in place of 23, twice the size in place of four times, no training on the pixels alone first (so the pixels keep the largest weight throughout), VGG's features from its third group (these photos are too small for the fifth), and a discriminator without batch normalization: with it (a shared layer can hold one, each path normalized with its own batch) this short training gave 25.4 dB in place of 25.7, and less sharp photos.
 
 The dataset comes from the repository's [datasets/](../../../datasets/) folder, which `npm run dependency` fills; `loadCifar10()` downloads it (163 MB) if it is missing. Its source and license are in [datasets/README.md](../../../datasets/README.md).

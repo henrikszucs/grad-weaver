@@ -204,7 +204,8 @@ src/
                            split.js (the training step of several resources), accumulate.js (gradient
                            accumulation), decoding.js (the decoding pass of generation), saved.js (saveParts,
                            rebuildModel), description.js (a saved model's description: its passes, moving and
-                           checking it), upgrade.js (nodes of older op versions upgraded), options.js,
+                           checking it), upgrade.js (nodes of older op versions upgraded), updates.js (a shared
+                           layer's state updates, one assignment per variable), options.js,
                            scope.js
         file/              the model.gw format: format.js, writer.js, reader.js; byte-reader.js (any source,
                            front to back), part-reader.js (a Uint8Array or a Blob, at any offset)

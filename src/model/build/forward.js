@@ -109,8 +109,8 @@ function regularizerTerm(ops, { variable, regularizer }) {
 
 /**
  * Emits the ops of every layer, in order: one pass through the layers, for training or not.
- * Returns the model outputs, the extra loss terms that layers added, and each layer's output
- * shapes. The layers are what
+ * Returns the model outputs, the extra loss terms that layers added, the calls that assigned a
+ * variable (`calls`), and each layer's output shapes. The layers are what
  * build() (index.js) knows of them:
  * - order:        the layer nodes, each after the nodes that feed it (orderLayers())
  * - placeholders: model input layer -> its graph input
@@ -129,6 +129,10 @@ export function emitPass(graph, ops, { order, placeholders, outputs, predictions
         extraLosses.push(value);
     };
     const results = new Map();
+    // The layer nodes whose call() assigned a variable (BatchNormalization's averages), each with
+    // the range of its nodes in the graph and its outputs: what chainedAssigns() (updates.js)
+    // orders the updates of a shared layer by.
+    const calls = [];
     // The regularized variables of the layer being built. The first pass, which trains, builds the
     // layers, so each variable gets its term once, also where its layer is shared.
     const regularized = [];
@@ -160,12 +164,16 @@ export function emitPass(graph, ops, { order, placeholders, outputs, predictions
         }
 
         const layerPrefill = prefill === null ? null : (name, value) => prefill(layer, name, value);
+        const start = graph.nodes.length;
         const produced = withScope(graph, layer.name, () => layer.call(layerInputs, ops, contextOf(graph, ops, streamNames.get(layer), training, addLoss, layerPrefill)));
         results.set(layer, producedList(graph, layer, produced, "call()"));
+        if (graph.nodes.slice(start).some((node) => node.op === "assign")) {
+            calls.push({ layer, start, "end": graph.nodes.length, "outputs": results.get(layer) });
+        }
         withScope(graph, layer.name, () => regularized.splice(0).forEach((each) => addLoss(regularizerTerm(ops, each))));
     }
     const values = outputsOf(outputs, results);
     // Each output's prediction, where it has one (an importer's: see buildModel()).
     const predicted = predictions?.map((prediction) => (prediction === null ? null : outputsOf([prediction], results)[0])) ?? null;
-    return { values, predicted, extraLosses, "shapes": order.map((layer) => results.get(layer).map((value) => value.shape)) };
+    return { values, predicted, extraLosses, calls, "shapes": order.map((layer) => results.get(layer).map((value) => value.shape)) };
 }

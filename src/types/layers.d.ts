@@ -113,9 +113,10 @@ export namespace layers {
         /** Refers to one output of a layer with several outputs. */
         output(index: number): LayerOutput;
         /**
-         * A new node in the graph that uses the same variables as this layer. A
-         * BatchNormalization can only be shared if it is frozen (`trainable: false`): the model
-         * refuses a shared one that trains, whose nodes would each update its running averages.
+         * A new node in the graph that uses the same variables as this layer. State that the
+         * layer updates in a training step (`ops.assign()` in `call()`: BatchNormalization's
+         * running averages) is updated once per node, one after the other in the order the nodes
+         * were connected, each from the result of the one before.
          */
         share(options?: { name?: string }): this;
 
@@ -786,8 +787,11 @@ export namespace layers {
      * are saved with the weights. Otherwise the averages are used, so that the result for a
      * sample does not depend on the rest of its batch. A frozen layer (`trainable: false`) uses
      * its averages while the model trains too, and never updates them, as in Keras: this is how
-     * a pretrained part of a model stays fixed. A layer that trains cannot be shared (`share()`
-     * throws a TypeError when the model is created): its nodes would each update the averages.
+     * a pretrained part of a model stays fixed. A layer on several paths (`share()`) normalizes
+     * each with the statistics of its own batch and updates the averages once per path, in the
+     * order the paths were connected, as a PyTorch module called several times in a step does;
+     * in a model with `phases`, the phase that trains the layer does, by the paths its
+     * objectives run through.
      */
     export class BatchNormalization extends Layer {
         constructor(options?: BatchNormalizationOptions);

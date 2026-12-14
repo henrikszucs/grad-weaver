@@ -4,7 +4,7 @@
 
 import { inDType } from "../../activations/shared.js";
 import { Ones, Zeros } from "../../initializers/index.js";
-import { Layer, layerState } from "../layer.js";
+import { Layer } from "../layer.js";
 import { requireBoolean, requireInteger, requirePositive, requireStepsApart } from "../options.js";
 import { featureAxis, normalizable, parameterOf } from "./shared.js";
 
@@ -16,9 +16,12 @@ import { featureAxis, normalizable, parameterOf } from "./shared.js";
  * not depend on the rest of its batch.
  *
  * A frozen layer (`trainable: false`) uses its averages in the training pass too and never
- * updates them, as Keras does: a pretrained part of a model stays what it was. A layer that is
- * not frozen cannot be shared (share()): each of its nodes would update the same averages, and
- * a variable is assigned once in a step.
+ * updates them, as Keras does: a pretrained part of a model stays what it was.
+ *
+ * A layer on several paths (share()) normalizes each path with the statistics of its own batch
+ * and updates its averages once per path, one after the other in the order the paths were
+ * connected, as a PyTorch module called several times in a step does (the model chains the
+ * paths' assignments: model/build/updates.js).
  */
 export class BatchNormalization extends Layer {
     static typeName = "batchNormalization";
@@ -74,9 +77,6 @@ export class BatchNormalization extends Layer {
         const offset = parameterOf(ops, this.beta, 0, dtype, perFeature);
         // A frozen layer keeps its averages: it normalizes with them in both passes.
         if (context.training && this.trainable) {
-            if (layerState(this).original !== this) {
-                throw new TypeError(`Layer "${this.name}" shares the BatchNormalization layer "${layerState(this).original.name}" (share()), which cannot be shared while it trains: each of its nodes would update the same running averages. Use a layer of its own for each place, or freeze the layer ("trainable": false), which then normalizes with its averages.`);
-            }
             const others = x.shape.map((_, axis) => axis).filter((axis) => axis !== along);
             // The running averages of the statistics of the batch, updated when the step ends.
             for (const [variable, value] of [[this.movingMean, ops.reduceMean(input, others)], [this.movingVariance, ops.variance(input, others)]]) {

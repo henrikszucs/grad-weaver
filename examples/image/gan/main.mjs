@@ -77,8 +77,10 @@ const made = new gw.layers.Conv2D({ "filters": 1, "kernelSize": 3, "padding": "s
 
 // From an image to one score: high for "real", low for "drawn". It looks at two images in every
 // step, a real one and the generator's, with the same weights: share() makes a second path
-// through a layer. (It has no batch normalization: a shared one cannot train, since each path
-// would update its averages.) Its layers' names start with "d".
+// through a layer. (DCGAN's has batch normalization after its second convolution, which shared
+// layers can hold too: each path is then normalized with its own batch. Here it only made the
+// discriminator stronger and the pictures no better, so this one has none.) Its layers' names
+// start with "d".
 const dLayers = [
     new gw.layers.Conv2D({ "filters": 32, "kernelSize": 4, "strides": 2, "padding": "same", "activation": "leakyRelu", "name": "dConv0" }),
     new gw.layers.Conv2D({ "filters": 64, "kernelSize": 4, "strides": 2, "padding": "same", "activation": "leakyRelu", "name": "dConv1" }),
