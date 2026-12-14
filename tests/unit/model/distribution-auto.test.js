@@ -63,6 +63,9 @@ test("resources that each lack room for the model take a section each; none with
     const { mode, resources, estimates } = trained.distribution();
     assert.equal(mode, "sections", JSON.stringify(estimates));
     assert.equal(resources.length, 2);
+    // Sections chosen for want of room do not split the training step into parts, which would
+    // keep every gradient beside the weights: on "wasm" they did not fit then.
+    assert.deepEqual(resources.map((each) => each.microbatches), [1, 1]);
     await trains(trained);
     await trained.dispose();
     const small = await gw.backend.addResource({ "backend": CPU.name, "memory": "100KB" });
