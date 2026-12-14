@@ -138,7 +138,7 @@ export namespace model {
      *   how fast it and its connection are. One section computes at a time, unless a batch is
      *   trained in parts (`SectionsOptions.microbatches`): sections give room, and with parts
      *   speed too. On the CPU backends the results are, bit for bit, those of one resource.
-     * - "auto" (model.create() only): the resources are measured (their speed, and their links),
+     * - "auto": the resources are measured (their speed, and their links),
      *   and a training step is estimated on the fastest resource with room for the model, as
      *   replicas (the fastest first) and in sections (where no resource has room), from the work
      *   of the model's layers at a batch of 32; the fastest is taken, and `distribution()` gives

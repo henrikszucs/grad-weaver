@@ -173,6 +173,11 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
         "decoding": mapDecoding(model.decoding, { value }),
         "sources": model.sources === undefined ? null : sourcesOf(model.sources, graph)
     };
-    // A loaded model has no layer objects to give back.
-    return { ...finishModel(graph, ops, parts, optimizer, { parallel }), "release": () => {} };
+    // A loaded model has no layer objects to give back; rebuild() builds it again, its training
+    // step split or not (distribution "auto").
+    return {
+        ...finishModel(graph, ops, parts, optimizer, { parallel }),
+        "release": () => {},
+        "rebuild": (next) => rebuildModel(saved, { losses, lossWeights, metrics, optimizer }, { "parallel": next, accumulate })
+    };
 }

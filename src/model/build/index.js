@@ -82,7 +82,13 @@ export function buildModel(options, { parallel = false, accumulate, predictions 
         taken.length = 0;
     };
     try {
-        return { ...build(checked, predictionReferences(predictions, checked.outputs), taken, parallel, accumulate), release };
+        // rebuild() gives the layers back and builds the model again, its training step split or not
+        // (distribution "auto").
+        const rebuild = (next) => {
+            release();
+            return buildModel(options, { "parallel": next, accumulate, predictions, predictsOnly });
+        };
+        return { ...build(checked, predictionReferences(predictions, checked.outputs), taken, parallel, accumulate), release, rebuild };
     } catch (error) {
         release();
         throw error;

@@ -9,7 +9,7 @@ import { test } from "node:test";
 import gw from "../../../src/index.js";
 import { CPU } from "../../helpers/helpers.js";
 import { machine } from "../../helpers/machines.js";
-import { arrayDataset, waveSamples } from "../../helpers/models.js";
+import { arrayDataset, exportBytes, waveSamples } from "../../helpers/models.js";
 
 const L = gw.layers;
 
@@ -67,8 +67,27 @@ test("resources that each lack room for the model take a section each; none with
     await trained.dispose();
     const small = await gw.backend.addResource({ "backend": CPU.name, "memory": "100KB" });
     await assert.rejects(model([small], 256), /distribution "auto": the model needs about \d+ MB to train, which none of its resources has/);
-    await assert.rejects(gw.model.import(new Uint8Array(8), { "distribution": "auto" }), /distribution "auto" is decided by model.create\(\)/);
     for (const id of [...ids, small]) {
         await gw.backend.removeResource(id);
     }
+});
+
+test("an imported model is distributed by \"auto\" too, built again where replicas split its training step", async () => {
+    const local = await gw.backend.addResource({ "backend": CPU.name });
+    const source = await model([local], 512);
+    const file = await exportBytes(source, { "optimizer": true });
+    const expected = await source.getWeights();
+    await source.dispose();
+    const machines = [await machine({ "madds": 1e-8 }), await machine({ "madds": 1e-8 })];
+    const imported = await gw.model.import(file, { "resources": machines.map((each) => each.id), "distribution": "auto" });
+    assert.equal(imported.distribution().mode, "replicas");
+    const weights = await imported.getWeights();
+    for (const [name, tensor] of Object.entries(expected)) {
+        assert.deepEqual([...await weights[name].data()], [...await tensor.data()], `${name} as the file holds it`);
+    }
+    [...Object.values(expected), ...Object.values(weights)].forEach((tensor) => tensor.dispose());
+    await trains(imported);
+    await imported.dispose();
+    await Promise.all(machines.map((each) => each.remove()));
+    await gw.backend.removeResource(local);
 });

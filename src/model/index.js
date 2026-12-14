@@ -111,12 +111,26 @@ async function ready(model) {
 export async function importModel(source, options = {}) {
     requireOptions(options, ["losses", "metrics", "lossWeights", "optimizer", "resources", "compile", "distribution", "format", "shapes", "trainable", "files", "channels"], "The options of model.import()");
     const compile = checkCompile(options.compile);
-    const resources = await resourcesOf(options.resources, "model.import()");
-    const distribution = checkDistribution(options.distribution, resources);
-    if (distribution?.mode === "auto") {
-        throw new TypeError("model.import(): distribution \"auto\" is decided by model.create(); name the mode here.");
+    let resources = await resourcesOf(options.resources, "model.import()");
+    let distribution = checkDistribution(options.distribution, resources);
+    const auto = distribution?.mode === "auto";
+    let built = await readImported(source, options, { "parallel": auto ? false : isParallel(resources, distribution), "accumulate": compile.accumulate });
+    if (auto) {
+        // As model.create() decides (auto.js); built again where the mode chosen splits the
+        // training step, with what reading the file gave it.
+        try {
+            ({ resources, distribution } = await chooseDistribution(built, resources));
+        } catch (error) {
+            built.incoming?.close();
+            built.release();
+            throw error;
+        }
+        const parallel = isParallel(resources, distribution);
+        if (parallel) {
+            const read = { "incoming": built.incoming, "training": built.training, "notes": built.notes };
+            built = Object.assign(built.rebuild(parallel), read);
+        }
     }
-    const built = await readImported(source, options, { "parallel": isParallel(resources, distribution), "accumulate": compile.accumulate });
     try {
         return await modelFrom(built, resources, compile, distribution);
     } finally {
