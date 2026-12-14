@@ -164,3 +164,21 @@ The repository's
 <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/getting-started/05-distributed">distributed example</a>
 trains on a child process over IPC, and on another machine over a WebSocket.
 </p>
+<p>
+Over a network, add the resource with a <code>timeout</code> in its options: the seconds a
+request may wait for its answer (a step waits behind those before it, so allow a step's time
+and some). Past it, the resource counts as lost, as if its connection had ended. Once a few
+steps have run, <code>gw.backend.listResources()</code> gives the resource's
+<code>link</code>, the connection's bytes per second and latency, measured from the times the
+other instance sends with every answer. For a transport that limits how large a message may
+be, give the channel a <code>partSize</code> (<code>new gw.backend.Channel({ send, partSize })</code>,
+or <code>gw.backend.createChannel(socket, { partSize })</code>): longer messages then go in
+parts, which the other side puts together.
+</p>
+<p>
+The instance that offers decides how much of each resource the other may use:
+<code>offerResources(channel, { resources, memory: "2GB" })</code> (or sizes by resource id).
+A request beyond it fails with an <code>OutOfMemoryError</code>. The other instance sees the
+limit as the resource's <code>memory</code> in <code>listResources()</code>, and
+<code>gw.memory()</code> there shows what its models hold here.
+</p>

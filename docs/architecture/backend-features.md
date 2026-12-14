@@ -36,9 +36,9 @@ For a developer or a user who wants to know, per backend, what works and what do
 | `compile.kernels`, `compile.precision` | yes | yes | yes | yes | yes | yes |
 | `compile.fallback` | nothing to fall back from (13) | as `"js"` | yes: `"resource:<id>"` of any local backend | as `"webgl"` | as `"webgl"` | the other instance's CPU (13) |
 | Kernels of plugins (`gw.backend.registerKernel()`) | yes | yes, and it runs those of `"js"` | yes | yes | yes | no: they are registered in the other instance |
-| What ends a device, after which its steps fail | its removal; a worker thread that ended by itself | as `"js"` | its removal; the context lost (it is not restored) | as `"webgl"` | its removal; the `GPUDevice` lost | its removal; the channel closed |
-| `gw.memory()` counts | its buffers | its buffers, and the model's variables | its textures (four values' memory a value on float texels) | its textures | its buffers, not the staging buffers of reads | nothing here |
-| A limit of its memory (`addResource({ memory })`) | yes, its variables too | yes | yes | yes | yes | that of the resource it stands for |
+| What ends a device, after which its steps fail | its removal; a worker thread that ended by itself | as `"js"` | its removal; the context lost (it is not restored) | as `"webgl"` | its removal; the `GPUDevice` lost | its removal; the channel closed; a request past its `timeout` |
+| `gw.memory()` counts | its buffers | its buffers, and the model's variables | its textures (four values' memory a value on float texels) | its textures | its buffers, not the staging buffers of reads | what this instance's models hold on the other instance, as of its last answer |
+| A limit of its memory (`addResource({ memory })`) | yes, its variables too | yes | yes | yes | yes | that of the resource it stands for, or the offer's (`offerResources({ memory })`), the smaller |
 | Models on several resources by `distribution` (`"replicas"`, `"sections"`) | yes | yes | not tested yet | not tested yet | yes | yes |
 | `model.plan()`, `model.diagnostics()` | yes | yes | yes | yes | yes | the other instance's, for the batch size it last ran |
 
@@ -204,8 +204,9 @@ Everything of `"webgl2"`, and:
 
 - It runs nothing here: no kernels of plugins, no tensors on it (note 8), no choice of GPU; `gw.precision.suggest()` cannot measure a plan's peak memory there.
 - An op of the user's own or of a plugin must be defined in the other instance before it offers its resources, or the model is refused, with the ops named.
-- A request has no time limit: a call waits while the channel stays open. The other instance computes and allocates whatever it is asked for, without a limit.
-- Tested between instances on one machine (a loopback channel, a worker thread, a Web Worker, a child process over IPC); a WebSocket between two machines is not tested.
+- A request has no time limit unless the resource was added with a `timeout`: past it, the resource is lost. The other instance computes and allocates whatever it is asked for, within the `memory` its resource was added with and the `memory` of its offer.
+- `listResources()` gives its `link` once measured (bytes per second and latency), from the times every answer carries (protocol 3). A channel with a `partSize` sends longer messages in parts, for transports that limit a message's size; they follow each other in order, so a small message still waits behind a large one.
+- Tested between instances on one machine (a loopback channel, a test link of a set bandwidth and latency, a worker thread, a Web Worker, a child process over IPC, TCP); a WebSocket between two machines is not tested.
 
 ### The planned backends
 

@@ -9,10 +9,11 @@ import gw from "../../src/index.js";
 
 /**
  * A "remote" resource of a machine that takes `fixed` seconds for a step and `each` more per
- * sample. Resolves to { id, steps, lose(), remove() }: the resource, the steps it ran by name, the
- * end of its connection, and the removal of both sides' resources.
+ * sample, added with `timeout` if given. Resolves to { id, steps, lose(), remove() }: the
+ * resource, the steps it ran by name, the end of its connection, and the removal of both sides'
+ * resources.
  */
-export async function machine({ fixed = 0, each = 0, backend = "js" } = {}) {
+export async function machine({ fixed = 0, each = 0, backend = "js", timeout = undefined } = {}) {
     const ends = [];
     const steps = {};
     // Request number -> the seconds its answer is held back.
@@ -41,7 +42,7 @@ export async function machine({ fixed = 0, each = 0, backend = "js" } = {}) {
     } }));
     const offered = await gw.backend.addResource({ backend });
     gw.backend.offerResources(ends[1], { "resources": [offered] });
-    const id = await gw.backend.addResource({ "backend": "remote", "options": { "channel": ends[0], "resource": offered } });
+    const id = await gw.backend.addResource({ "backend": "remote", "options": { "channel": ends[0], "resource": offered, ...(timeout === undefined ? {} : { timeout }) } });
     return {
         id, steps,
         "lose": () => ends[0].close("unplugged"),

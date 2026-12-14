@@ -1,8 +1,20 @@
 // Counts live tensors and the bytes in use, per resource. "host" is JavaScript memory held by
-// tensors; a resource id counts what a backend device has allocated for models.
+// tensors; a resource id counts what a backend device has allocated for models, and another
+// instance's resource what this instance's models hold there, as its last answer said.
 
 let tensors = 0;
 const bytes = new Map([["host", 0]]);
+// Remote resource id -> bytes held there.
+const elsewhere = new Map();
+
+/** What this instance's models hold on another instance's resource, or undefined when it is gone. */
+export function setRemoteBytes(resource, byteLength) {
+    if (byteLength === undefined) {
+        elsewhere.delete(resource);
+    } else {
+        elsewhere.set(resource, byteLength);
+    }
+}
 
 export function trackBytes(resource, byteLength) {
     bytes.set(resource, (bytes.get(resource) ?? 0) + byteLength);
@@ -35,5 +47,5 @@ export function untrackTensor(resource, byteLength) {
 
 // Public gw.memory(): a snapshot, so callers cannot change the counters.
 export function memory() {
-    return { "tensors": tensors, "bytes": Object.fromEntries(bytes) };
+    return { "tensors": tensors, "bytes": { ...Object.fromEntries(bytes), ...Object.fromEntries(elsewhere) } };
 }

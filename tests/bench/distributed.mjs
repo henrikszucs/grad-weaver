@@ -117,6 +117,14 @@ async function linkOf(connection) {
     return { "latency": small.mean / 2, "bandwidth": bandwidth(small.mean, large.mean), "bestBandwidth": bandwidth(small.best, large.best) };
 }
 
+// The link the library measured from its own requests (ResourceInfo.link), in words: between two
+// computers only, since the test link's network changes under one connection, whose shortest
+// latency the library keeps.
+function linkSeen(remote) {
+    const link = gw.backend.listResources().find((info) => info.id === remote)?.link;
+    return link ? `the library's link ${(link.latency * 1000).toFixed(2)} ms, ${(link.bytesPerSecond / 1e6).toFixed(1)} MB/s` : "no link measured by the library";
+}
+
 // A line through two measured compute times: c(n) in seconds.
 const lineOf = (half, whole, batch) => (n) => (n === 0 ? 0 : half + (whole - half) * (n - batch / 2) / (batch / 2));
 
@@ -170,7 +178,7 @@ async function measureBenchmark(name, local, remote, connection, options, networ
             console.log(`${name.padEnd(12)} ${networkName.padEnd(9)} ${mode.padEnd(15)} ${msPerStep.toFixed(1).padStart(8)} ms  formula ${predicted.toFixed(1).padStart(8)} ms (${off.padStart(6)})  ` +
                 `out ${(traffic.out / 1024).toFixed(0).padStart(6)} KB, in ${(traffic.in / 1024).toFixed(0).padStart(6)} KB, ${traffic.sent.toFixed(1)} messages, ${traffic.answers.toFixed(1)} answers  shares ${sizes.join("/")}`);
         }
-        console.log(`${"".padEnd(12)} ${networkName.padEnd(9)} link: ${(link.latency * 1000).toFixed(2)} ms one way, ${(link.bandwidth / 1e6).toFixed(1)} MB/s (at best ${(link.bestBandwidth / 1e6).toFixed(1)}); compute alone: here ${(cL(batch) * 1000).toFixed(1)}, there ${(cR(batch) * 1000).toFixed(1)} ms per batch; host ${hostRate === null ? "not known (--host)" : `${(hostRate / 1e6).toFixed(0)} MB/s`}`);
+        console.log(`${"".padEnd(12)} ${networkName.padEnd(9)} link: ${(link.latency * 1000).toFixed(2)} ms one way, ${(link.bandwidth / 1e6).toFixed(1)} MB/s (at best ${(link.bestBandwidth / 1e6).toFixed(1)}); compute alone: here ${(cL(batch) * 1000).toFixed(1)}, there ${(cR(batch) * 1000).toFixed(1)} ms per batch; host ${hostRate === null ? "not known (--host)" : `${(hostRate / 1e6).toFixed(0)} MB/s`}${options.connect ? `; ${linkSeen(remote)}` : ""}`);
     }
     return rows;
 }

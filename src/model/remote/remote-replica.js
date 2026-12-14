@@ -12,6 +12,7 @@ import { getResource } from "../../backend/registry.js";
 import { serializeGraph } from "../../core/graph/serialize.js";
 import { checkFeeds } from "../../core/runtime/step.js";
 import { VariableStore } from "../../core/runtime/variables/index.js";
+import { setRemoteBytes } from "../../core/memory.js";
 import { Tensor, VALUES } from "../../core/tensor/index.js";
 import { ResourceLostError } from "../../errors.js";
 import { fallbackResource, stepsOf } from "../compile.js";
@@ -71,10 +72,10 @@ export class RemoteReplica {
         try {
             const starting = new VariableStore(built.graph);
             heldNames.forEach((name) => initial.push(starting.tensor(name)));
-            this.#opened = this.#connection.request({
+            this.#opened = this.#noted(this.#connection.request({
                 "type": "open", "handle": this.#handle, "resource": this.device.peer.id, "graph": serializeGraph(built.graph),
                 "steps": refs, "compile": { kernels, fusion, rewrites, fallback }, "names": heldNames, "batch": built.batch ?? 1
-            }, initial).then(({ header, tensors }) => {
+            }, initial)).then(({ header, tensors }) => {
                 tensors.forEach((tensor) => tensor.dispose());
                 // The other instance's word: checked, so that diagnostics() and plan() can rely on it.
                 if (!Array.isArray(header.notes) || !header.notes.every(isObject) || !isObject(header.plans) || !Object.values(header.plans).every(isObject)) {
@@ -205,13 +206,24 @@ export class RemoteReplica {
         this.#connection.send({ "type": "close", "handle": this.#handle });
     }
 
-    // A request whose failure, where the connection ended, is that the resource was lost.
+    // A request whose failure, where the connection ended or it took too long, is that the
+    // resource was lost.
     async #request(header, tensors) {
         try {
-            return await this.#connection.request(header, tensors);
+            return await this.#noted(this.#connection.request(header, tensors));
         } catch (error) {
             throw this.#lost() ?? error;
         }
+    }
+
+    // A request's answer within the resource's timeout, the bytes it says this instance holds there
+    // noted for gw.memory().
+    async #noted(request) {
+        const answer = await this.device.answer(request);
+        if (Number.isFinite(answer.header.used)) {
+            setRemoteBytes(this.resource, answer.header.used);
+        }
+        return answer;
     }
 
     // The ResourceLostError of this resource, if it was removed or its connection ended.

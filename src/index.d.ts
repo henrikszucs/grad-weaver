@@ -44,7 +44,10 @@ export { activations, backend, compiler, data, dtypes, errors, initializers, lay
 export interface MemoryInfo {
     /** Live tensors owned by user code. */
     tensors: number;
-    /** Bytes in use per resource id; "host" is JavaScript memory. */
+    /**
+     * Bytes in use per resource id; "host" is JavaScript memory. For another instance's resource
+     * ("remote"), what this instance's models hold there, as its last answer said.
+     */
     bytes: Record<string, number>;
 }
 

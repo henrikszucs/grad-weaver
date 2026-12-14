@@ -2,13 +2,17 @@
 // resource, counted as gw.memory() counts it. Every device asks requireRoom() before it allocates.
 // Where there is no room, the plans of compiled steps that were not used last (their buffers,
 // executable/prepared-plans.js) are given up first, the longest unused one first: they are made
-// again when their step runs again, which costs time, not results.
+// again when their step runs again, which costs time, not results. And accounts: what an offer
+// lets another instance use of a resource (offerResources({ memory })), charged with what the
+// resource gains or loses while this instance answers that instance's requests.
 
 import { OutOfMemoryError } from "../errors.js";
 import { bytesIn } from "./memory.js";
 
 // Resource id -> its Limit.
 const limits = new Map();
+// Resource id -> the accounts charged now: Set of { account, start } (bytesIn() when it began).
+const charging = new Map();
 
 class Limit {
     bytes;
@@ -55,13 +59,54 @@ export function limitOf(resource) {
     return limits.get(resource);
 }
 
-/** Throws an OutOfMemoryError where `byteLength` bytes more would be over the resource's limit. */
+/**
+ * Throws an OutOfMemoryError where `byteLength` bytes more would be over the resource's limit, or
+ * over an account charged now.
+ */
 export function requireRoom(resource, byteLength) {
     const limit = limits.get(resource);
     while (limit !== undefined && bytesIn(resource) + byteLength > limit.bytes) {
         if (!limit.freeOne()) {
             throw new OutOfMemoryError(resource, byteLength, { "limit": limit.bytes, "used": bytesIn(resource) });
         }
+    }
+    for (const { account, start } of charging.get(resource) ?? []) {
+        const used = () => account.used + bytesIn(resource) - start;
+        while (used() + byteLength > account.bytes) {
+            if (!limit?.freeOne()) {
+                throw new OutOfMemoryError(resource, byteLength, { "limit": account.bytes, "used": used() });
+            }
+        }
+    }
+}
+
+/** What another instance may use of a resource: `bytes`, and `used` of it so far. */
+export class Account {
+    used = 0;
+
+    constructor(resource, bytes) {
+        this.resource = resource;
+        this.bytes = bytes;
+    }
+}
+
+/**
+ * Runs `work()` (it may return a Promise), charging `account` with what its resource gains or
+ * loses meanwhile, and refusing an allocation beyond it. What other work allocates there at the
+ * same time is charged too: an account is exact where one instance's requests are the only work.
+ */
+export async function charged(account, work) {
+    const entry = { account, "start": bytesIn(account.resource) };
+    const set = charging.get(account.resource) ?? new Set();
+    charging.set(account.resource, set.add(entry));
+    try {
+        return await work();
+    } finally {
+        set.delete(entry);
+        if (set.size === 0) {
+            charging.delete(account.resource);
+        }
+        account.used = Math.max(0, account.used + bytesIn(account.resource) - entry.start);
     }
 }
 

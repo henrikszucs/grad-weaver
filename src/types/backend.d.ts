@@ -57,9 +57,13 @@ export namespace backend {
          */
         memory?: number | string;
         /**
-         * Backend-specific settings. For "remote": `{ channel, resource }`, a `Channel` to the
-         * other instance and the id of a resource it offers there (`offerResources`); addResource()
-         * rejects if it does not offer it, or speaks another protocol. For "webgpu":
+         * Backend-specific settings. For "remote": `{ channel, resource, timeout }`, a `Channel` to
+         * the other instance and the id of a resource it offers there (`offerResources`);
+         * addResource() rejects if it does not offer it, or speaks another protocol. `timeout` is
+         * the seconds a request may wait for its answer (a step's, a read of weights, the
+         * handshake), from when it starts to leave: past it, the resource is lost, as if its
+         * connection had ended (`errors.ResourceLostError`), and addResource() rejects. A request
+         * waits behind those sent before it, so give a step's time and some. Default: no limit. For "webgpu":
          * `{ features }`, the optional WebGPU features to use (default: each one the adapter
          * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU), and
          * `{ api: "opengl" }`, in Node only, which reaches the GPU through OpenGL where it has no
@@ -123,6 +127,14 @@ export namespace backend {
         threads?: number;
         /** The most the library allocates on it, in bytes, where it was added with a `memory`. */
         memory?: number;
+        /**
+         * For a "remote" resource, the connection to the other instance, once measured: the
+         * bytes per second each way, and the latency one way in seconds. Every answer says how
+         * long its request waited and was handled there, and the rest of its round trip is the
+         * link's: the handshake tells the latency, larger requests (a step's samples, the weights)
+         * the bandwidth. Absent until both are known.
+         */
+        link?: { bytesPerSecond: number; latency: number };
     }
 
     export interface ChannelOptions {
@@ -141,6 +153,12 @@ export namespace backend {
         onClose?: (reason?: string) => void;
         /** Called when the other instance sends something the library cannot use. */
         onError?: (error: Error) => void;
+        /**
+         * The most bytes `send` is given at once, for a transport that limits the size of a
+         * message (at least 64): a longer message goes in parts, in order, which the other
+         * instance's channel puts together again (any channel does). Default: no limit.
+         */
+        partSize?: number;
     }
 
     /**
@@ -160,6 +178,8 @@ export namespace backend {
         onClose?: (reason?: string) => void;
         onError?: (error: Error) => void;
         readonly closed: boolean;
+        /** The most bytes `send` is given at once: `ChannelOptions.partSize`, or Infinity. */
+        readonly partSize: number;
         /**
          * The application calls this for every message that arrives: its bytes, or the fragments
          * of one message in order (as the "ws" package delivers them).
@@ -182,9 +202,10 @@ export namespace backend {
      * Shortcut that builds a `Channel` for a common connection type: it sets `send`, forwards
      * incoming messages to `receive`, and closes the channel when the connection ends or
      * reports an error (its "close", "exit" and "error" events).
-     * The connection may still be opening; messages wait until it is open.
+     * The connection may still be opening; messages wait until it is open. `options.partSize`
+     * as `ChannelOptions.partSize`.
      */
-    export function createChannel(source: ChannelSource): Channel;
+    export function createChannel(source: ChannelSource, options?: { partSize?: number }): Channel;
 
     /** True if this runtime can use the backend. */
     export function isAvailable(backend: BackendName): Promise<boolean>;
@@ -377,9 +398,16 @@ export namespace backend {
      * run their steps here, with their variables here. Nothing it sends runs as code (graphs are
      * data, ops are found by name), so an op of a model there that is not built in must be defined
      * here too (`ops.define`) before this is called, or that model is refused. But it computes
-     * and allocates what the other instance asks for, without a limit: a graph of a few bytes can
-     * name variables and results of any size. Who may connect, and with what, is the
-     * application's decision.
+     * and allocates what the other instance asks for: a graph of a few bytes can name variables
+     * and results of any size. `memory` limits that: the most the other instance's models may
+     * allocate on each resource (a size, such as "2GB", for every one, or sizes by resource id),
+     * counted as `gw.memory()` counts while this instance answers that instance's requests
+     * (anything else that allocates there meanwhile counts too); beyond it, the request fails
+     * with an `errors.OutOfMemoryError`. The other instance sees the smaller of it and the
+     * resource's own `memory` as its `ResourceInfo.memory`, and in `gw.memory()` what its models
+     * hold here. On a "js" resource, offering it makes models keep their variables in its
+     * buffers, so that they are counted. Who may connect, and with what, is the application's
+     * decision.
      */
-    export function offerResources(channel: Channel, options: { resources: string[] }): void;
+    export function offerResources(channel: Channel, options: { resources: string[]; memory?: number | string | Record<string, number | string> }): void;
 }

@@ -1,9 +1,13 @@
 // Public gw.backend.Channel: a connection to another GradWeaver instance, independent of the
 // transport (see "Phase 4" in docs/plans/2026-11-27-desktop-gpu-acceleration.md). The library does
 // no networking itself: the application opens the connection, tells the channel how to send
-// (`send`), and hands it every message that arrives (`receive()`), whole and in order. Inside the
-// library, one side of the conversation listens on a channel (connection.js on the side that
-// trains, peer.js on the side that offers resources), through symbols that are not public.
+// (`send`), and hands it every message that arrives (`receive()`), whole and in order. With a
+// `partSize`, a longer message is sent in parts (parts.js), which the other side's channel puts
+// together again. Inside the library, one side of the conversation listens on a channel
+// (connection.js on the side that trains, peer.js on the side that offers resources), through
+// symbols that are not public.
+
+import { cutMessage, isPart, PartJoiner, SMALLEST_PART } from "./parts.js";
 
 // What the library uses a channel with: its messages out, who listens to those that come in,
 // ending it, ending it over something the other side sent that cannot be used, and what
@@ -52,6 +56,11 @@ export class Channel {
     // { message(bytes), closed(reason) } of the library's side, and what arrived before it listened.
     #listener = null;
     #early = [];
+    // The largest message sent whole, or Infinity; the messages sent in parts so far; and the
+    // parts of a message that is arriving.
+    #partSize;
+    #cut = 0;
+    #joiner = new PartJoiner();
     [ENDED] = null;
 
     /**
@@ -62,11 +71,18 @@ export class Channel {
      *                    its connection
      * - onClose(reason): optional: the channel has ended, from either side
      * - onError(error):  optional: the other instance sent something the library cannot use
+     * - partSize:        optional: the most bytes send() is given at once; longer messages go
+     *                    in parts
      */
     constructor(options) {
         if (options === null || typeof options !== "object" || typeof options.send !== "function") {
             throw new TypeError("A Channel needs { send(bytes) }: how to send a message to the other instance.");
         }
+        const { partSize = Infinity } = options;
+        if (partSize !== Infinity && (!Number.isSafeInteger(partSize) || partSize < SMALLEST_PART)) {
+            throw new TypeError(`A Channel's "partSize" must be a whole number of bytes, at least ${SMALLEST_PART}.`);
+        }
+        this.#partSize = partSize;
         this.send = options.send;
         this.onClose = options.onClose;
         this.onError = options.onError;
@@ -75,6 +91,10 @@ export class Channel {
 
     get closed() {
         return this.#closed;
+    }
+
+    get partSize() {
+        return this.#partSize;
     }
 
     /** The application calls this for every message that arrives, whole and in order. */
@@ -88,6 +108,17 @@ export class Channel {
         } catch (error) {
             this[FAIL](error);
             return;
+        }
+        if (isPart(message)) {
+            try {
+                message = this.#joiner.take(message);
+            } catch (error) {
+                this[FAIL](error);
+                return;
+            }
+            if (message === null) {
+                return;
+            }
         }
         if (this.#listener === null) {
             this.#early.push(message);
@@ -139,14 +170,26 @@ export class Channel {
         }
     }
 
-    // Sends a message (its bytes, or a Promise of them) after the ones before it; a message that
-    // cannot be made or sent ends the channel.
-    [TRANSMIT](bytes) {
+    // Sends a message (its bytes, or a Promise of them) after the ones before it, in parts where it
+    // is longer than partSize; `leaving()` is called as it starts to leave. A message that cannot
+    // be made or sent ends the channel.
+    [TRANSMIT](bytes, leaving = undefined) {
         this.#sending = this.#sending.then(async () => {
             try {
                 const message = await bytes;
-                if (!this.#closed) {
+                if (this.#closed) {
+                    return;
+                }
+                leaving?.();
+                if (message.length <= this.#partSize) {
                     await this.send(message);
+                    return;
+                }
+                for (const part of cutMessage(message, this.#partSize, this.#cut++)) {
+                    if (this.#closed) {
+                        return;
+                    }
+                    await this.send(part);
                 }
             } catch (error) {
                 this[END](`sending failed: ${error?.message ?? error}`);

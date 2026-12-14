@@ -5,6 +5,7 @@
 
 import { listDTypes } from "../core/dtype/index.js";
 import { limitMemory, limitOf } from "../core/memory-limit.js";
+import { setRemoteBytes } from "../core/memory.js";
 import { bytesOf } from "../data/memory-size.js";
 import { DeviceRefusedError } from "../errors.js";
 import { requireInterfaceVersion } from "./interface.js";
@@ -145,6 +146,7 @@ export async function removeResource(id) {
     resources.delete(id);
     resource.device.destroy();
     limitMemory(id, undefined);
+    setRemoteBytes(id, undefined);
 }
 
 /**
@@ -169,7 +171,8 @@ export function memoryOf(id, device) {
 }
 
 // `dtypes` are those the device calculates in itself; a step can use others, which then run
-// on the host (see core/compiler/placement.js). `device` is the GPU's name, where it has one.
+// on the host (see core/compiler/placement.js). `device` is the GPU's name, where it has one;
+// `link`, of another instance's resource, the connection to it once measured.
 export function listResources() {
     return [...resources.values()].filter((resource) => resource.device).map(({ id, backend, device }) => ({
         id,
@@ -178,7 +181,8 @@ export function listResources() {
         "features": [...device.features],
         "dtypes": device.dtypes ? [...device.dtypes] : listDTypes(),
         ...(memoryOf(id, device) === undefined ? {} : { "memory": memoryOf(id, device) }),
-        ...(device.threads === undefined ? {} : { "threads": device.threads })
+        ...(device.threads === undefined ? {} : { "threads": device.threads }),
+        ...(device.link ? { "link": { ...device.link } } : {})
     }));
 }
 

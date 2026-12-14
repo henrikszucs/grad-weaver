@@ -4,11 +4,16 @@
 // the other, in order: the handshake (versions, ops, the offered resources), and for each replica
 // it opens on an offered resource (peer-replica.js) its steps, variables and stores. A request
 // that fails is answered with the error; one that needs no answer (setting variables, say) and
-// fails is reported all the same, and the other side fails its next request with it. Nothing the
-// other side sends runs as code: graphs are data, and ops are looked up by name. Whoever may
-// connect is the application's decision.
+// fails is reported all the same, and the other side fails its next request with it. Every answer
+// says how long its request waited here behind the others and how long it was handled, its
+// results read ("waited", "seconds"), so that the other side can tell its link from the round
+// trip. Nothing the other side sends runs as code: graphs are data, and ops are looked up by
+// name. Whoever may connect is the application's decision, and with `memory` how much of a
+// resource it may use (an account, core/memory-limit.js, charged while its requests are answered).
 
 import { getResource, listResources } from "../../backend/registry.js";
+import { Account, charged } from "../../core/memory-limit.js";
+import { bytesOf } from "../../data/memory-size.js";
 import { Channel, END, FAIL, LISTEN, TRANSMIT } from "../../backend/remote/channel.js";
 import { decodeMessage, encodeMessage, PROTOCOL } from "../../backend/remote/messages.js";
 import { listOpVersions } from "../../ops/registry.js";
@@ -32,7 +37,31 @@ export function offerResources(channel, options) {
             throw new TypeError(`Resource "${id}" is another instance's: only local resources can be offered.`);
         }
     }
-    new Peer(channel, resources);
+    new Peer(channel, resources, accountsOf(options.memory, resources));
+}
+
+// The accounts of the offered resources, of `memory` (a size for every one, or sizes by resource
+// id; else no limit): resource id -> Account, which also tells the other side what it uses. A
+// "js" resource then keeps a model's variables in its buffers, so that they are counted.
+function accountsOf(memory = Infinity, resources) {
+    const bySize = typeof memory === "number" || typeof memory === "string";
+    if (!bySize && (memory === null || typeof memory !== "object" || Array.isArray(memory))) {
+        throw new TypeError("The \"memory\" of offerResources() is a size for each resource, or sizes by resource id.");
+    }
+    const sizes = new Map(bySize ? resources.map((id) => [id, memory]) : Object.entries(memory));
+    for (const id of sizes.keys()) {
+        if (!resources.includes(id)) {
+            throw new RangeError(`The "memory" of offerResources() names resource "${id}", which it does not offer.`);
+        }
+    }
+    return new Map(resources.map((id) => {
+        const { device } = getResource(id);
+        if ("holdsVariables" in device) {
+            device.holdsVariables = true;
+        }
+        const size = sizes.get(id) ?? Infinity;
+        return [id, new Account(id, size === Infinity ? Infinity : bytesOf(size, `The "memory" of offerResources() for "${id}"`))];
+    }));
 }
 
 // An error as a message carries it, so that the other side can make it again.
@@ -43,20 +72,25 @@ function errorData(error) {
 class Peer {
     #channel;
     #offered;
-    // Replica handle (the trainer's number) -> PeerReplica.
+    // Resource id -> the Account of what the other side may use of it.
+    #accounts;
+    // Replica handle (the trainer's number) -> PeerReplica, and its resource's id.
     #replicas = new Map();
+    #resources = new Map();
     // The messages, answered one after the other.
     #queue = Promise.resolve();
 
-    constructor(channel, offered) {
+    constructor(channel, offered, accounts) {
         this.#channel = channel;
         this.#offered = new Set(offered);
+        this.#accounts = accounts;
         channel[LISTEN]({
             "message": (bytes) => {
+                const arrived = performance.now();
                 // A message whose handling rejects (the application's onError throwing on bytes
                 // that are no message, say) ends the channel, not the queue: else no message
                 // after it would be answered, and the replicas never freed.
-                this.#queue = this.#queue.then(() => this.#handle(bytes)).catch((error) => this.#end(error));
+                this.#queue = this.#queue.then(() => this.#handle(bytes, arrived)).catch((error) => this.#end(error));
             },
             "closed": () => {
                 this.#queue = this.#queue.then(() => this.#closeAll());
@@ -64,10 +98,13 @@ class Peer {
         });
     }
 
-    async #handle(bytes) {
+    async #handle(bytes, arrived) {
         if (this.#channel.closed) {
             return;
         }
+        const start = performance.now();
+        // The seconds it waited, and those until now; called as the answer's results are read.
+        const times = () => ({ "waited": (start - arrived) / 1000, "seconds": (performance.now() - start) / 1000 });
         let message;
         try {
             message = decodeMessage(bytes);
@@ -77,12 +114,14 @@ class Peer {
         }
         const { header, tensors } = message;
         try {
-            const reply = await this.#answer(header, tensors);
+            const account = this.#accounts.get(header.type === "open" ? header.resource : this.#resources.get(header.handle));
+            const reply = account === undefined ? await this.#answer(header, tensors) : await charged(account, () => this.#answer(header, tensors));
             if (header.id !== undefined) {
-                await this.#send({ ...reply.header, "re": header.id }, reply.tensors);
+                // With what the other side uses of the replica's resource now.
+                await this.#send(() => ({ ...reply.header, "re": header.id, ...times(), ...(account === undefined ? {} : { "used": account.used }) }), reply.tensors);
             }
         } catch (error) {
-            await this.#send({ "type": "error", "re": header.id ?? null, "error": errorData(error) });
+            await this.#send(() => ({ "type": "error", "re": header.id ?? null, "error": errorData(error), ...times() }));
         } finally {
             tensors.forEach((tensor) => tensor.dispose());
         }
@@ -97,6 +136,7 @@ class Peer {
         }
     }
 
+    // `header` as encodeMessage() takes it: an object, or a function that gives it.
     async #send(header, tensors = []) {
         try {
             await this.#channel[TRANSMIT](await encodeMessage(header, tensors));
@@ -115,7 +155,11 @@ class Peer {
                     "protocol": PROTOCOL,
                     "library": VERSION,
                     "ops": listOpVersions(),
-                    "resources": listResources().filter((info) => this.#offered.has(info.id))
+                    // What the other side may use: the smaller of the resource's limit and the offer's.
+                    "resources": listResources().filter((info) => this.#offered.has(info.id)).map((info) => {
+                        const offered = this.#accounts.get(info.id).bytes;
+                        return offered === Infinity ? info : { ...info, "memory": Math.min(info.memory ?? Infinity, offered) };
+                    })
                 }, "tensors": [] };
             case "open": {
                 if (!this.#offered.has(header.resource)) {
@@ -126,6 +170,7 @@ class Peer {
                 }
                 const replica = new PeerReplica(header.resource, header, tensors);
                 this.#replicas.set(header.handle, replica);
+                this.#resources.set(header.handle, header.resource);
                 return { "header": { "type": "opened", "notes": replica.notes, "plans": replica.plans(header.batch) }, "tensors": [] };
             }
             case "run": {
@@ -151,6 +196,7 @@ class Peer {
                 // A replica whose "open" failed is closed too, as its model lets it go: nothing to do.
                 this.#replicas.get(header.handle)?.dispose();
                 this.#replicas.delete(header.handle);
+                this.#resources.delete(header.handle);
                 return none;
             default:
                 throw new TypeError(`Unknown message "${String(header.type)}".`);

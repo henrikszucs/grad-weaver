@@ -10,13 +10,18 @@ import { Tensor } from "../../core/tensor/index.js";
 
 // The version of the protocol: raised whenever a message changes. Both sides must speak the same.
 // 2 (2026-12-10): results of a step that stay on the other instance, for a later one.
-export const PROTOCOL = 2;
+// 3 (2026-12-14): every answer says how long its request waited and was handled ("waited",
+// "seconds"); a channel may send a message in parts (parts.js).
+export const PROTOCOL = 3;
 
-/** The bytes of a message: `header` (an object with a `type`) and `tensors`. */
+/**
+ * The bytes of a message: `header` (an object with a `type`, or a function that gives it once the
+ * tensors' bytes are read, which on a GPU waits for its work) and `tensors`.
+ */
 export async function encodeMessage(header, tensors = []) {
     const bytes = await Promise.all(tensors.map((tensor) => tensor.bytes()));
     const listed = tensors.map((tensor, index) => ({ "dtype": tensor.dtype, "shape": tensor.shape, "length": bytes[index].length }));
-    const text = new TextEncoder().encode(JSON.stringify({ ...header, "tensors": listed }));
+    const text = new TextEncoder().encode(JSON.stringify({ ...(typeof header === "function" ? header() : header), "tensors": listed }));
     const message = new Uint8Array(4 + text.length + bytes.reduce((sum, part) => sum + part.length, 0));
     new DataView(message.buffer).setUint32(0, text.length, true);
     message.set(text, 4);

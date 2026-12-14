@@ -48,7 +48,7 @@ function opened(socket) {
     });
 }
 
-function webSocketChannel(socket) {
+function webSocketChannel(socket, partSize) {
     // Binary messages as ArrayBuffers (a browser's socket, and the "ws" package's; an emitter
     // without addEventListener() gives Buffers, which are Uint8Arrays, or fragments, which the
     // channel joins).
@@ -69,7 +69,8 @@ function webSocketChannel(socket) {
                 socket.send(bytes);
             }
         },
-        "close": () => socket.close()
+        "close": () => socket.close(),
+        partSize
     });
     listen(socket, "message", (data) => channel.receive(data));
     listen(socket, "close", () => channel.close("the WebSocket closed"));
@@ -79,12 +80,13 @@ function webSocketChannel(socket) {
     return channel;
 }
 
-function portChannel(port) {
+function portChannel(port, partSize) {
     // Nothing is closed when the channel ends: closing a worker's own scope (self) would end the
     // worker, and a port may carry other messages. That is the application's decision.
     const channel = new Channel({
         // The message is a new Uint8Array of the library's: its memory moves to the other side.
-        "send": (bytes) => port.postMessage(bytes, [bytes.buffer])
+        "send": (bytes) => port.postMessage(bytes, [bytes.buffer]),
+        partSize
     });
     const heard = [
         listen(port, "message", (data) => channel.receive(data)),
@@ -106,17 +108,17 @@ function portChannel(port) {
 
 /**
  * A Channel over a WebSocket (a browser's, Node's or the "ws" package's), a Worker or a
- * MessagePort. The connection may still be opening.
+ * MessagePort. The connection may still be opening. `options.partSize` as a Channel's.
  */
-export function createChannel(source) {
+export function createChannel(source, options = {}) {
     if (source === null || typeof source !== "object") {
         throw new TypeError("createChannel() needs a WebSocket, a Worker or a MessagePort.");
     }
     if (typeof source.postMessage === "function") {
-        return portChannel(source);
+        return portChannel(source, options?.partSize);
     }
     if (typeof source.send === "function" && "readyState" in source) {
-        return webSocketChannel(source);
+        return webSocketChannel(source, options?.partSize);
     }
     throw new TypeError("createChannel() needs a WebSocket, a Worker or a MessagePort; for another connection, make a gw.backend.Channel with { send } and call its receive().");
 }

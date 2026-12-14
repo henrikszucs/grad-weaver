@@ -1,0 +1,44 @@
+// What the connection to another instance is like, from the requests made on it (connection.js):
+// each answer says how long the request waited there and how long it was handled (protocol 3), and
+// the rest of its round trip is transfer, its latency both ways and its bytes both ways over the
+// bandwidth. Small requests (the handshake, reading a value) tell the latency; large ones (a step
+// with its samples, the weights) the bandwidth. A thread that was busy when an answer arrived makes
+// a transfer look longer than it was, so the latency is the shortest seen, and the bandwidth the
+// median of the last large requests.
+
+// Requests of fewer bytes (both ways) tell the latency; of more, the bandwidth.
+const SMALL = 16 * 1024;
+const LARGE = 64 * 1024;
+// The large requests the bandwidth is the median of.
+const KEPT = 16;
+
+export class LinkEstimate {
+    #latency = Infinity;
+    #rates = [];
+
+    /** A request of `bytes` both ways whose transfer took `seconds`. */
+    observe(bytes, seconds) {
+        if (!Number.isFinite(seconds) || seconds < 0) {
+            return;
+        }
+        if (bytes <= SMALL) {
+            this.#latency = Math.min(this.#latency, seconds / 2);
+        } else if (bytes >= LARGE && this.#latency < Infinity) {
+            // Faster than no time at all is not measured: such a request says little.
+            const sending = seconds - 2 * this.#latency;
+            if (sending > 0) {
+                this.#rates.push(bytes / sending);
+                this.#rates.splice(0, this.#rates.length - KEPT);
+            }
+        }
+    }
+
+    /** { bytesPerSecond, latency } (latency one way, in seconds), or null before both are known. */
+    get link() {
+        if (this.#latency === Infinity || this.#rates.length === 0) {
+            return null;
+        }
+        const sorted = [...this.#rates].sort((a, b) => a - b);
+        return { "bytesPerSecond": sorted[Math.floor(sorted.length / 2)], "latency": this.#latency };
+    }
+}

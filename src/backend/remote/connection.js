@@ -3,11 +3,14 @@
 // (setting variables), all sent in order. One connection per channel, which the remote resources
 // on that channel share. A request fails when the other side reports an error (made again here,
 // a CompileError with its diagnostics), and every request fails once the channel has closed, or
-// once a message that needed no answer failed on the other side.
+// once a message that needed no answer failed on the other side. Each answer says how long its
+// request waited and was handled there; the rest of its round trip tells what the link is like
+// (link.js).
 
 import { CompileError } from "../../errors.js";
 import { VERSION } from "../../version.js";
 import { END, LISTEN, TRANSMIT } from "./channel.js";
+import { LinkEstimate } from "./link.js";
 import { decodeMessage, encodeMessage, PROTOCOL } from "./messages.js";
 
 const connections = new WeakMap();
@@ -31,8 +34,9 @@ function errorOf(data) {
 
 export class Connection {
     #channel;
-    // Request number -> { resolve, reject }.
+    // Request number -> { resolve, reject, bytes (sent), left (when it started to leave, or null) }.
     #pending = new Map();
+    #link = new LinkEstimate();
     #next = 0;
     // Why the connection cannot be used any more, once it cannot: a string.
     #ended = null;
@@ -68,6 +72,11 @@ export class Connection {
         return this.#ended;
     }
 
+    // { bytesPerSecond, latency } of the connection once measured, else null (link.js).
+    get link() {
+        return this.#link.link;
+    }
+
     /**
      * The other instance's answer to the handshake, asked for once: { protocol, library, ops
      * ([name, [versions]]), resources (ResourceInfo of each one it offers) }. Rejects where the
@@ -97,8 +106,9 @@ export class Connection {
             return Promise.reject(this.#unusable());
         }
         const id = ++this.#next;
-        const answer = new Promise((resolve, reject) => this.#pending.set(id, { resolve, reject }));
-        this.#transmit({ ...header, id }, tensors);
+        const entry = { "bytes": 0, "left": null };
+        const answer = new Promise((resolve, reject) => this.#pending.set(id, Object.assign(entry, { resolve, reject })));
+        this.#transmit({ ...header, id }, tensors, entry);
         return answer;
     }
 
@@ -116,12 +126,22 @@ export class Connection {
     }
 
     // Sends a message after the ones before it (the channel puts them in order). Encoding copies
-    // the tensors' bytes before it returns; one that fails ends the channel.
-    #transmit(header, tensors) {
-        this.#sent = this.#channel[TRANSMIT](encodeMessage(header, tensors));
+    // the tensors' bytes before it returns; one that fails ends the channel. A request's `entry`
+    // notes its bytes and when it started to leave.
+    #transmit(header, tensors, entry = undefined) {
+        const bytes = encodeMessage(header, tensors).then((message) => {
+            if (entry) {
+                entry.bytes = message.length;
+            }
+            return message;
+        });
+        this.#sent = this.#channel[TRANSMIT](bytes, entry && (() => {
+            entry.left = performance.now();
+        }));
     }
 
     #receive(bytes) {
+        const arrived = performance.now();
         let message;
         try {
             message = decodeMessage(bytes);
@@ -132,15 +152,15 @@ export class Connection {
         // Whatever the message holds, nothing is thrown into the application's receive(): what
         // cannot be used ends the connection, which fails the request it answered with the others.
         try {
-            this.#settle(message);
+            this.#settle(message, arrived, bytes.length);
         } catch (error) {
             message.tensors.forEach((tensor) => tensor.dispose());
             this.#end(`the other instance sent a message that cannot be used (${error?.message ?? error})`);
         }
     }
 
-    // Settles the request that a decoded message answers.
-    #settle({ header, tensors }) {
+    // Settles the request that a decoded message answers, which `arrived` with `size` bytes.
+    #settle({ header, tensors }, arrived, size) {
         if (header.type === "error" && header.re === null) {
             // A message that needed no answer failed: nothing after it can be trusted.
             tensors.forEach((tensor) => tensor.dispose());
@@ -156,6 +176,10 @@ export class Connection {
         // Made before the request leaves the list, so that it is failed if this throws.
         const failure = header.type === "error" ? errorOf(header.error) : null;
         this.#pending.delete(header.re);
+        const there = [header.waited, header.seconds];
+        if (pending.left !== null && there.every((seconds) => Number.isFinite(seconds) && seconds >= 0)) {
+            this.#link.observe(pending.bytes + size, (arrived - pending.left) / 1000 - there[0] - there[1]);
+        }
         if (failure) {
             tensors.forEach((tensor) => tensor.dispose());
             pending.reject(failure);
