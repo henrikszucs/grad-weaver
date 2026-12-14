@@ -83,6 +83,13 @@ const over = (a, b, integer) => {
     }
     return integer ? Math.trunc(a / b) : a / b;
 };
+// Whether two sizes are equal: the batch is itself, and never a number below 1 (a shape's -1 or 0).
+const equal = (a, b) => {
+    if (!isBatch(a) && !isBatch(b)) {
+        return Number(a === b);
+    }
+    return a === b ? 1 : isBatch(a) && isBatch(b) || (isBatch(a) ? b : a) >= 1 ? undefined : 0;
+};
 const plain = (fn) => (...args) => (args.some(isBatch) ? undefined : fn(...args));
 const isInteger = (dtype) => dtype === "int64" || getDType(dtype).kind !== "float";
 
@@ -201,7 +208,7 @@ export function foldOp(op, inputs, attr) {
         case "Abs": return elementwise(inputs, plain(Math.abs));
         case "Min": return elementwise(inputs, plain(Math.min));
         case "Max": return elementwise(inputs, plain(Math.max));
-        case "Equal": return elementwise(inputs, (a, b) => (isBatch(a) || isBatch(b) ? (a === b ? 1 : undefined) : Number(a === b)), "bool");
+        case "Equal": return elementwise(inputs, equal, "bool");
         case "Less": return elementwise(inputs, plain((a, b) => Number(a < b)), "bool");
         case "Greater": return elementwise(inputs, plain((a, b) => Number(a > b)), "bool");
         case "LessOrEqual": return elementwise(inputs, plain((a, b) => Number(a <= b)), "bool");

@@ -35,6 +35,13 @@ const scores = await model.predict(new gw.data.Tensor(new Float32Array(3 * 224 *
     formula (expm1 and log1p, which ONNX lacks).
 </p>
 
+<p>
+    The model gives the file's outputs. <code>"outputs"</code> names those wanted, in the order
+    wanted; what only the others need is not read, so a part of the file that the import cannot
+    read is left out by not naming its output:
+</p>
+<pre><code class="language-js">const encoder = await gw.model.import(bytes, { "shapes": { "input_ids": [null, 77] }, "outputs": ["last_hidden_state"] });</code></pre>
+
 <h2 class="h6" id="transformers">Transformers</h2>
 <p>
     A transformer exported with a sequence of any length has it as a named dimension, which
@@ -75,7 +82,9 @@ await model.fit(dataset, { "epochs": 3 });</code></pre>
 <p>
     Files of PyTorch's exporters (both), of tf2onnx and Keras 3's export (whose models take images
     channels last, which then run without a transpose), and of opsets 11 to 23 generally: convolutions of any
-    kind, pools, normalizations, the activations, <code>Resize</code> in every mode PyTorch
+    kind, pools, normalizations (batch, layer, instance and group normalization; a
+    <code>GroupNorm</code> as PyTorch writes it, around an <code>InstanceNormalization</code>,
+    is one normalization without a transpose), the activations, <code>Resize</code> in every mode PyTorch
     writes (nearest, bilinear, bicubic, with <code>align_corners</code> or not, as a product by a
     table of weights per axis), files of a fixed batch. An older one is refused, with its opset named;
     <code>onnx.version_converter</code> brings it to 11. Constants and shape computations
@@ -96,6 +105,15 @@ await model.fit(dataset, { "epochs": 3 });</code></pre>
 <pre><code class="language-js">import { openAsBlob } from "node:fs";
 
 const model = await gw.model.import(await openAsBlob("model.onnx"), { "files": (name) =&gt; openAsBlob(name) });</code></pre>
+
+<p>
+    From a <code>Blob</code>, the tensors are read one by one where they are in the file, each
+    given to the device before the next is read, so a model of several gigabytes is never
+    whole in JavaScript's memory: Stable Diffusion 1.5's U-Net (860 million weights, 3.4 GB beside a 1 MB
+    <code>model.onnx</code>), its text encoder and its VAE decoder import this way; the text
+    encoder with <code>"outputs": ["last_hidden_state"]</code>, since its pooled output picks
+    rows across the batch, which is not read.
+</p>
 
 <h2 class="h6" id="weights">The weights alone</h2>
 <p>

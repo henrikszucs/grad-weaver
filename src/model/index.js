@@ -120,7 +120,7 @@ function rebuiltAs(built, parallel) {
  * is allocated for it.
  */
 export async function importModel(source, options = {}) {
-    requireOptions(options, ["losses", "metrics", "lossWeights", "optimizer", "resources", "compile", "distribution", "format", "shapes", "trainable", "files", "channels"], "The options of model.import()");
+    requireOptions(options, ["losses", "metrics", "lossWeights", "optimizer", "resources", "compile", "distribution", "format", "shapes", "trainable", "files", "channels", "outputs"], "The options of model.import()");
     const compile = checkCompile(options.compile);
     let resources = await resourcesOf(options.resources, "model.import()");
     let distribution = checkDistribution(options.distribution, resources);

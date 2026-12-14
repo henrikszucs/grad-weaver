@@ -39,7 +39,14 @@ function reshape(ctx) {
         // A file of a fixed batch: its number where the value's first dimension is the batch.
         return axis === 0 && size === ctx.fixedBatch && isBatch(from[0]) ? from[0] : size;
     });
-    return [reshaped(ctx.ops, x, unknownOf(x.shape, shape))];
+    const target = unknownOf(x.shape, shape);
+    // The result of a grouped normalization (normalize.js) back in the shape of what it normalized.
+    if (record.grouped && target.length === record.grouped.shape.length && target.every((size, axis) => size === record.grouped.shape[axis])) {
+        return [record.grouped.record];
+    }
+    const result = reshaped(ctx.ops, x, target);
+    // A reshape of a value carried in a layout of its own says so, for the normalization after it.
+    return [record.kind === "tensor" && record.perm ? { ...result, "reshapeOf": record } : result];
 }
 
 // A shape's -1 worked out from the elements of `from`, a multiple of the batch where `from` has it

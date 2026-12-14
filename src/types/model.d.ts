@@ -356,6 +356,13 @@ export namespace model {
          * model computes channels last inside, and "last" spares the transpose of the input.
          */
         channels?: "first" | "last";
+        /**
+         * Of an ONNX file, the outputs the model gives, by their names in the file and in this
+         * order. Default: all of them. The nodes that none of them needs are not read, so a part
+         * of the file the import cannot read (a pooled output computed with a `Range` over the
+         * batch, say) is left out by not naming its output.
+         */
+        outputs?: string[];
     }
 
     /** A loss is the mean over the epoch's samples: where they or their classes have weights, as the loss's `divideBy` says. */
@@ -904,6 +911,7 @@ export namespace model {
      *   (named from theirs, `layer1.0.conv1.weight` as `layer1.0.conv1/weight`). Its inputs keep
      *   the file's names and layout (an image channels first, where the file has it so), the
      *   batch first whatever size the file fixed; their other named dimensions need `shapes`.
+     *   Its outputs are the file's, or those `outputs` names.
      *   `Dropout` drops in training at the file's ratio. A model exported to ONNX here comes
      *   back predicting the same, bit for bit on the CPU, but where the export wrote an op as a
      *   formula (expm1, log1p). An op the import does not read is refused, every such op of the

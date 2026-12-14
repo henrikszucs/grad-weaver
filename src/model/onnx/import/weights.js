@@ -87,18 +87,34 @@ export class ImportedWeights {
     }
 }
 
-/** The values of a tensor (an array of its dtype, `shape`) transposed by `permutation`. */
+/**
+ * The values of a tensor (an array of its dtype, `shape`) transposed by `permutation`: row after
+ * row of the result's last axis, each a walk through the values by that axis's stride (a model's
+ * kernels are hundreds of millions of values, so nothing is worked out per value).
+ */
 export function permuted(values, shape, permutation) {
     if (isIdentity(permutation)) {
         return values;
     }
     const strides = shape.map((_, axis) => shape.slice(axis + 1).reduce((product, size) => product * size, 1));
     const target = permutation.map((axis) => shape[axis]);
+    const steps = permutation.map((axis) => strides[axis]);
     const result = new values.constructor(values.length);
-    const index = new Array(target.length).fill(0);
-    for (let position = 0; position < values.length; position++) {
-        result[position] = values[permutation.reduce((sum, axis, at) => sum + index[at] * strides[axis], 0)];
-        for (let axis = target.length - 1; axis >= 0 && ++index[axis] === target[axis]; axis--) {
+    const last = target.length - 1;
+    const [row, step] = [target[last], steps[last]];
+    const index = new Array(last).fill(0);
+    let from = 0;
+    for (let position = 0; position < values.length; position += row) {
+        for (let at = 0, source = from; at < row; at++, source += step) {
+            result[position + at] = values[source];
+        }
+        // The next row: the index before the last axis counted up, the offset moved with it.
+        for (let axis = last - 1; axis >= 0; axis--) {
+            from += steps[axis];
+            if (++index[axis] < target[axis]) {
+                break;
+            }
+            from -= index[axis] * steps[axis];
             index[axis] = 0;
         }
     }
