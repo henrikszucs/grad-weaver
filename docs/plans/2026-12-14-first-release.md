@@ -1,6 +1,6 @@
 # Plan: What the first release needs (generative models, larger networks, pretrained language models)
 
-**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: steps 1 to 10 (2026-12-14; steps 7 to 10 beside the others, by agents). Next: step 11, the release, whose tag, news post and `npm publish` are the owner's to start.
+**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: steps 1 to 10 (2026-12-14; steps 7 to 10 beside the others, by agents), and [the limits they found, lifted](#the-limits-lifted-after-the-steps) (2026-12-14: `create()` without losses, the two `"webgpu"` kernels, `"wasm"` beyond 4 GiB, phases and averages on several resources, a shared BatchNormalization that trains). Next: step 11, the release, whose tag, news post and `npm publish` are the owner's to start.
 **Date:** 2026-12-14
 **Related:** [core architecture](2026-11-27-core-architecture.md) (its open questions 2, eager mode, and 3, dynamic shapes, which this plan leaves open); [the training essentials plan](done/2026-12-10-training-essentials.md) (`fit()`'s helpers, importing weights, generation, which this builds on); [the model formats plan](done/2026-12-12-model-formats.md) (ONNX and PyTorch files, which steps 6, 9 and 10 read); [the ops and layers plan](done/2026-12-07-ops-and-layers.md) (the catalog).
 
@@ -177,15 +177,15 @@ Steps 1 and 2 need nothing else and can start at once. 3 precedes 6; 4 precedes 
 
 ### What the steps found, for later plans
 
-None of these held a step; each is named where it was found.
+None of these held a step; each is named where it was found. Those marked **lifted** were fixed afterwards ([below](#the-limits-lifted-after-the-steps)); the list stays as the record of what was found.
 
 - **Speed beside PyTorch:** a training step takes 2.9 times as long on `"webgpu"` and 4 times on `"wasm"` for ResNet-50 (step 2), 3.2 times on `"webgpu"` for GPT-2 small (step 9); Stable Diffusion's step takes 2.2 times ONNX Runtime's on DirectML (step 10).
-- **`"webgpu"` kernels:** `scatterAdd` is 27% of GPT-2's training step (the embedding's gradient over 50,257 rows); `softmax.rows` is 46% of the U-Net's prediction at batch 1 and 73% at batch 2, where it grows 6.4 times for twice the data (not investigated; 65,536 rows is one past WebGPU's 65,535 workgroups in a dimension). An imported MatMul, Softmax, MatMul is not recognised as the `attention` op.
-- **`"wasm"`'s 4 GiB:** GPT-2 at context 1,024 does not train there, and Stable Diffusion's U-Net does not load (3.44 GB of weights): 16-bit weight storage or 64-bit memory would be needed.
+- **`"webgpu"` kernels (lifted, but for the import's `attention`):** `scatterAdd` is 27% of GPT-2's training step (the embedding's gradient over 50,257 rows); `softmax.rows` is 46% of the U-Net's prediction at batch 1 and 73% at batch 2, where it grows 6.4 times for twice the data (not investigated; 65,536 rows is one past WebGPU's 65,535 workgroups in a dimension). An imported MatMul, Softmax, MatMul is not recognised as the `attention` op.
+- **`"wasm"`'s 4 GiB (lifted):** GPT-2 at context 1,024 does not train there, and Stable Diffusion's U-Net does not load (3.44 GB of weights): 16-bit weight storage or 64-bit memory would be needed.
 - **`"wasm"` decoding:** attention's products against the cache run a `"js"` kernel (no `"wasm"` kernel takes a batch of products with a transpose): 122 of 189 ms a token at context 1,024. A prompt's pass runs over the whole context however short the prompt is.
-- **Phases** (step 3) run on one resource, without metrics, an `every`, or objective weights that change while training (ESRGAN's two stages, step 6); a discriminator shared by two paths cannot hold a BatchNormalization that trains ([open question 1](#open-questions)).
-- **Averages** (step 4) are read on one resource; `generate()` does not read them.
-- **`create()` asks for losses and an optimizer** of a model that only predicts ([open question 5](#open-questions)); `predict()` asks for every model input, also those its outputs do not depend on (steps 1 and 6).
+- **Phases** (lifted: several resources, metrics, the shared BatchNormalization; not `every` or changing objective weights) (step 3) run on one resource, without metrics, an `every`, or objective weights that change while training (ESRGAN's two stages, step 6); a discriminator shared by two paths cannot hold a BatchNormalization that trains ([open question 1](#open-questions)).
+- **Averages** (lifted) (step 4) are read on one resource; `generate()` does not read them.
+- **`create()` asks for losses and an optimizer** (lifted; `predict()`'s inputs not) of a model that only predicts ([open question 5](#open-questions)); `predict()` asks for every model input, also those its outputs do not depend on (steps 1 and 6).
 - **Weights of other tools:** no layout of `importWeights()` reads GPT-2's `Conv1D` matrices and joined `c_attn` (the example rearranges them and calls `setWeights()`, step 9); CLIP's pooled output is not importable from ONNX (step 10).
 - **Not measured:** ESRGAN at its own size; Stable Diffusion on a GPU of less than 24 GB (about 6 GB are held) and in a browser; a U-Net row in `tests/bench/large.mjs`.
 
