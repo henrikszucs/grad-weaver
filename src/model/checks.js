@@ -22,11 +22,11 @@ export function requireResourceId(resourceId, method, note) {
 }
 
 // options.weights of evaluate(), predict() and getWeights() (named by `what`): "declared", the
-// default, or "master". `known` are the options that the method has.
+// default, "master", or "average" (averages.js). `known` are the options that the method has.
 export function weightsOf(options, what, known = ["weights"]) {
     const { weights = "declared" } = requireOptions(options, known, `The options of ${what}`);
-    if (weights !== "declared" && weights !== "master") {
-        throw new TypeError(`${what}: "weights" must be "declared" or "master".`);
+    if (weights !== "declared" && weights !== "master" && weights !== "average") {
+        throw new TypeError(`${what}: "weights" must be "declared", "master" or "average".`);
     }
     return weights;
 }

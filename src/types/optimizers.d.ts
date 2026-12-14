@@ -39,6 +39,18 @@ export namespace optimizers {
          */
         excludeFromWeightDecay?: string[];
         /**
+         * Keeps a running average of every weight the optimizer trains (an exponential moving
+         * average): after each update, `average = decay · average + (1 - decay) · weight`; the
+         * first update makes it the weight. Training does not read the averages; `predict`,
+         * `evaluate` and `getWeights` read them with `{ weights: "average" }`, and `export`
+         * writes them with `{ average: true }`: a model of the averaged weights often predicts
+         * better than the last weights (diffusion models and GANs are sampled so). `decay`: from
+         * 0 up to, not including, 1 (0.999, say). The averages take one more copy of the trained
+         * weights, as the weights are kept; a checkpoint holds them, a model file does not (a
+         * model loaded from one starts its averages from its weights). Default: none.
+         */
+        ema?: { decay: number };
+        /**
          * How many batches make one update: their gradients are added up, each times its number
          * of samples (where its one loss divides by the samples' weights, times their sum), and
          * the optimizer runs on the mean once the last of them has run. So 8 batches of 32 train
@@ -88,6 +100,8 @@ export namespace optimizers {
         readonly weightDecay: number;
         readonly excludeFromWeightDecay: readonly string[];
         readonly accumulationSteps: number;
+        /** The setting of the weights' running averages, or null. */
+        readonly ema: { readonly decay: number } | null;
         /** The learning rate for an update (0 for the first one). */
         learningRateAt(step: number): number;
         /**

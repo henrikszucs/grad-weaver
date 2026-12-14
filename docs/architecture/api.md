@@ -187,7 +187,7 @@ The base (`src/optimizers/optimizer.js`) holds what every update shares, so that
 
 ### Weight decay and clipping
 
-Every optimizer takes `accumulationSteps` (the batches of one update, see model.md) and `weightDecay` (decoupled, as Keras's: `w -= learningRate * weightDecay * w` before the update, the factor one float64 scalar rounded once; nothing is emitted without it) and `excludeFromWeightDecay` (parts of variable names, matched as substrings), and `clipValue` (`ops.clip` of each gradient in its own dtype, before `clipNorm`).
+Every optimizer takes `ema` (`{ decay }`: running averages of the trained weights, read with `weights: "average"`; see **Averages** in model.md), `accumulationSteps` (the batches of one update, see model.md) and `weightDecay` (decoupled, as Keras's: `w -= learningRate * weightDecay * w` before the update, the factor one float64 scalar rounded once; nothing is emitted without it) and `excludeFromWeightDecay` (parts of variable names, matched as substrings), and `clipValue` (`ops.clip` of each gradient in its own dtype, before `clipNorm`).
 
 ### Learning rates and schedules
 

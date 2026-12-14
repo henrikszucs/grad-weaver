@@ -7,6 +7,7 @@
 import { layersOfManyOps } from "../../core/compiler/diagnostics.js";
 import { getDType } from "../../core/dtype/index.js";
 import { accumulate, applyAccumulated, batchWeight } from "./accumulate.js";
+import { averagesOf } from "./average.js";
 import { predictedOf } from "./description.js";
 import { emitPhases, variableGradients } from "./phases.js";
 import { optimizerUpdate, withScope } from "./scope.js";
@@ -129,6 +130,8 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         "optimizer": phased ? null : optimizer,
         "optimizers": phased ? optimizer ?? null : null,
         phases,
+        // The weights' running averages, where an optimizer keeps them (average.js), or null.
+        "averages": averagesOf(graph),
         "inputNames": parts.inputNames,
         "targetNames": parts.targetNames,
         "sampleWeight": parts.sampleWeight,

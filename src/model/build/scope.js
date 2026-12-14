@@ -2,6 +2,8 @@
 // (model.plan(), diagnostics), or reads that give the masters of narrow variables; collects the
 // "assign" nodes that part adds; and emits the optimizer's update with them.
 
+import { emitAverages } from "./average.js";
+
 // Runs `emit` and returns the "assign" nodes it added to the graph.
 export function assignsOf(graph, emit) {
     const start = graph.nodes.length;
@@ -32,7 +34,11 @@ export function optimizerUpdate(graph, ops, optimizer, names, gradients, learnin
     const clipped = optimizer.clip(ops, gradients);
     const updates = names.map((name, index) => ({ "variable": graph.getVariable(name), "gradient": clipped[index] }));
     const learningRate = learningRateInput();
-    return withMasterReads(graph, () => withScope(graph, "optimizer", () => assignsOf(graph, () => optimizer.apply(graph, ops, updates, learningRate)).assigns));
+    return withMasterReads(graph, () => withScope(graph, "optimizer", () => assignsOf(graph, () => {
+        const applied = assignsOf(graph, () => optimizer.apply(graph, ops, updates, learningRate)).assigns;
+        // The running averages of the weights it assigned, where it keeps them (average.js).
+        emitAverages(graph, ops, optimizer, names, applied);
+    }).assigns));
 }
 
 // Runs `emit` with reads that give the masters of narrow variables, not their rounded values.

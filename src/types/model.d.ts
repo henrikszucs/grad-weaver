@@ -373,9 +373,12 @@ export namespace model {
          * its own dtype, as every forward pass uses it and as it is saved; for a variable with
          * master weights, the master rounded to that dtype. "master": the masters themselves
          * (`ops.Variable.masterDType`), unrounded. A model without master weights gives the
-         * same results either way.
+         * same results either way. "average": the running average of each weight that an
+         * optimizer with `ema` trains, in the weight's place (before the first update, the
+         * weight itself); `getWeights` gives them as they are kept. A model without such an
+         * optimizer refuses it, and for now one on several resources or in sections does.
          */
-        weights?: "declared" | "master";
+        weights?: "declared" | "master" | "average";
     }
 
     export interface ImportWeightsOptions {
@@ -614,6 +617,13 @@ export namespace model {
         weights?: "safetensors" | "pt";
         /** Of "onnx": the ONNX opset the file is written in, from 17 to 23. Default: 18. */
         opset?: number;
+        /**
+         * Of every format: true writes each weight as its running average (an optimizer's
+         * `ema`), so that the file's model predicts as `predict` with `{ weights: "average" }`
+         * does. Not in a checkpoint (`optimizer: true`), which holds the weights and their
+         * averages both. Default: false.
+         */
+        average?: boolean;
     }
 
     export interface PlanNode {

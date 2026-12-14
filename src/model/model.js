@@ -70,8 +70,9 @@ export class Model {
         return this.#queue.enqueue(async () => {
             requireDataset(dataset, "evaluate()");
             requireLosses(this.#built, "evaluate()");
-            const evaluation = this.#runner.stepFor("evaluate", weightsOf(options, "evaluate()"));
-            const result = await this.#runner.pass(dataset, { evaluation, "stopped": () => this.#stopped() });
+            const weights = weightsOf(options, "evaluate()");
+            const view = await this.#runner.viewFor(weights, "evaluate()");
+            const result = await this.#runner.pass(dataset, { "evaluation": this.#runner.stepFor("evaluate", weights), view, "stopped": () => this.#stopped() });
             if (result === null) {
                 // Without a signal, only dispose() stops a pass: from a callback of fit(),
                 // while this evaluation was waiting for its data.
@@ -89,13 +90,14 @@ export class Model {
      */
     predict(input, options = {}) {
         return this.#queue.enqueue(async () => {
-            const step = this.#runner.stepFor("predict", weightsOf(options, "predict()"));
+            const weights = weightsOf(options, "predict()");
+            const step = this.#runner.stepFor("predict", weights);
             const { inputNames } = this.#built;
             const inputs = Array.isArray(input) ? input : [input];
             if (inputs.length !== inputNames.length) {
                 throw new RangeError(`predict() needs ${inputNames.length} input tensor(s), but got ${inputs.length}.`);
             }
-            const outputs = await this.#runner.predict(step, inputs);
+            const outputs = await this.#runner.predict(step, inputs, await this.#runner.viewFor(weights, "predict()"));
             return Array.isArray(input) ? outputs : outputs[0];
         }, { "beside": this.#runner.beside });
     }
@@ -118,7 +120,7 @@ export class Model {
      * (a checkpoint), quantize ("int8", "int4"), format ("gradweaver", "pytorch").
      */
     export(callback, options = {}) {
-        return this.#queue.enqueue(() => exportTo(callback, this.#built, this.#runner.variables, this.#runner.counters, options));
+        return this.#queue.enqueue(() => exportTo(callback, this.#built, this.#runner.variables, this.#runner.counters, options, () => this.#runner.viewFor("average", "export()")));
     }
 
     /**
@@ -145,7 +147,7 @@ export class Model {
      * "declared" (default, as passes use them) or "master" (as kept, which setWeights() takes).
      */
     getWeights(options = {}) {
-        return this.#queue.enqueue(() => getWeights(this.#built, this.#runner.variables, options));
+        return this.#queue.enqueue(() => getWeights(this.#built, this.#runner.variables, options, (what) => this.#runner.viewFor("average", what)));
     }
 
     /**

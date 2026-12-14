@@ -31,7 +31,7 @@ const FORMAT_OPTIONS = {
 
 // The options of export(), checked: { format, optimizer, quantize, weights }.
 function checkExportOptions(options) {
-    const { format = "gradweaver", optimizer = false, quantize = null, weights = "safetensors", opset = OPSETS.default } = requireOptions(options, ["format", "optimizer", "quantize", "weights", "opset"], "The options of export()");
+    const { format = "gradweaver", optimizer = false, quantize = null, weights = "safetensors", opset = OPSETS.default, average = false } = requireOptions(options, ["format", "optimizer", "quantize", "weights", "opset", "average"], "The options of export()");
     if (!Number.isInteger(opset) || opset < OPSETS.least || opset > OPSETS.most) {
         throw new TypeError(`export(): "opset" must be an ONNX opset from ${OPSETS.least} to ${OPSETS.most}.`);
     }
@@ -46,7 +46,10 @@ function checkExportOptions(options) {
     if (format === "pytorch" && optimizer === true) {
         throw new TypeError("export(): a checkpoint (optimizer: true) is a GradWeaver file; PyTorch gets the model and its weights.");
     }
-    const unused = Object.keys(options).filter((name) => name !== "format" && options[name] !== undefined && !uses.includes(name));
+    if (typeof average !== "boolean" || (average && optimizer === true)) {
+        throw new TypeError("export(): \"average\" must be true or false, and not true in a checkpoint (optimizer: true), which holds the weights and their averages both.");
+    }
+    const unused = Object.keys(options).filter((name) => name !== "format" && name !== "average" && options[name] !== undefined && !uses.includes(name));
     if (unused.length > 0) {
         throw new TypeError(`export(): ${unused.map((name) => `"${name}"`).join(" and ")} ${unused.length > 1 ? "are" : "is"} not an option of format "${format}", which takes ${uses.map((name) => `"${name}"`).join(" and ")}.`);
     }
@@ -59,7 +62,7 @@ function checkExportOptions(options) {
     if (quantize !== null && optimizer) {
         throw new TypeError("export(): a checkpoint (optimizer: true) cannot be quantized: training resumes from the exact weights.");
     }
-    return { format, optimizer, quantize, weights, opset };
+    return { format, optimizer, quantize, weights, opset, average };
 }
 
 /**
@@ -152,8 +155,10 @@ function writeModel(built, store, { step, epoch, rateScale }, checkpoint, quanti
  * counters { step, epoch, rateScale }, and `options` those of export(), checked when the first chunk is
  * asked for.
  */
-export async function* exportFiles(built, store, counters, options) {
-    const { format, optimizer, quantize, weights, opset } = checkExportOptions(options);
+export async function* exportFiles(built, given, counters, options, averaged) {
+    const { format, optimizer, quantize, weights, opset, average } = checkExportOptions(options);
+    // With `average`: every weight written as its running average (averages.js).
+    const store = average ? (await averaged())(given) : given;
     if (format === "pytorch") {
         yield* writePyTorch(savedModel(built, store, false, quantize), weights);
         return;
@@ -178,11 +183,11 @@ export async function* exportFiles(built, store, counters, options) {
  * Model.export(): gives `callback(chunk, file)` every chunk of the files exportFiles() writes, in
  * order, awaiting a callback that returns a Promise.
  */
-export async function exportTo(callback, built, store, counters, options) {
+export async function exportTo(callback, built, store, counters, options, averaged) {
     if (typeof callback !== "function") {
         throw new TypeError("export() needs a callback, which is given each chunk and the name of its file.");
     }
-    for await (const { file, chunk } of exportFiles(built, store, counters, options)) {
+    for await (const { file, chunk } of exportFiles(built, store, counters, options, averaged)) {
         await callback(chunk, file);
     }
 }

@@ -27,7 +27,7 @@ export const runningAverageOfSquares = (ops, average, value, beta) => ops.add(op
 
 export class Optimizer {
     static className = "Optimizer";
-    static options = ["learningRate", "clipNorm", "clipValue", "weightDecay", "excludeFromWeightDecay", "accumulationSteps"];
+    static options = ["learningRate", "clipNorm", "clipValue", "weightDecay", "excludeFromWeightDecay", "accumulationSteps", "ema"];
     // The learning rate and the weight decay of an optimizer of this class when none is given
     // (SGD's learning rate is 0.01, AdamW's weight decay 0.004).
     static defaultLearningRate = 0.001;
@@ -47,10 +47,13 @@ export class Optimizer {
      *                 decayed. Default: none.
      * - accumulationSteps: the number of batches whose gradients are added up for one update, as
      *                 one batch that many times as large. Default 1.
+     * - ema:          { decay }: keep a running average of every weight it trains (an exponential
+     *                 moving average, model/build/average.js), each update moving it by 1 - decay
+     *                 towards the new weight. Default: none.
      */
     constructor(options = {}) {
         requireClassOptions(options, new.target, "Optimizer options", "optimizers");
-        const { learningRate = new.target.defaultLearningRate, clipNorm, clipValue, weightDecay = new.target.defaultWeightDecay, excludeFromWeightDecay = [], accumulationSteps = 1 } = options;
+        const { learningRate = new.target.defaultLearningRate, clipNorm, clipValue, weightDecay = new.target.defaultWeightDecay, excludeFromWeightDecay = [], accumulationSteps = 1, ema = null } = options;
         if (typeof learningRate !== "function" && !(learningRate instanceof LearningRateSchedule)) {
             requireNumber("learningRate", learningRate, (rate) => rate >= 0, "a non-negative number, a schedule or a function of the step");
         }
@@ -64,6 +67,13 @@ export class Optimizer {
             throw new TypeError("\"excludeFromWeightDecay\" must be an array of non-empty strings, parts of variable names.");
         }
         requireNumber("accumulationSteps", accumulationSteps, (count) => Number.isInteger(count) && count >= 1, "a positive integer");
+        if (ema !== null) {
+            if (typeof ema !== "object" || Object.keys(ema).some((key) => key !== "decay")) {
+                throw new TypeError("\"ema\" must be { decay }, e.g. { \"decay\": 0.999 }.");
+            }
+            requireNumber("ema.decay", ema.decay, (decay) => decay >= 0 && decay < 1, "a number from 0 up to, not including, 1");
+        }
+        this.ema = ema === null ? null : { "decay": ema.decay };
         this.learningRate = learningRate;
         this.accumulationSteps = accumulationSteps;
         this.clipNorm = clipNorm;
@@ -76,8 +86,9 @@ export class Optimizer {
     // left at their defaults are left out, but the weight decay of a class whose default is not 0.
     // Subclasses add their own.
     settings() {
-        const { learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay, accumulationSteps } = this;
+        const { learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay, accumulationSteps, ema } = this;
         return {
+            ...(ema === null ? {} : { "ema": { ...ema } }),
             "learningRate": learningRate instanceof LearningRateSchedule ? scheduleSettings(learningRate) : learningRate,
             ...(clipNorm === undefined ? {} : { clipNorm }),
             ...(clipValue === undefined ? {} : { clipValue }),

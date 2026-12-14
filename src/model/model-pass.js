@@ -27,12 +27,13 @@ async function metricsOf(built, sharing, stores) {
  *               leave(training), which it calls around the pass
  * - training:   true for an epoch of training
  * - evaluation: the name of the step of an evaluation (default: with the declared weights)
+ * - view:       of an evaluation with the weights' averages, the view of a store it reads through
  * - stopped():  true if the pass is to stop before its next step
  * - onBatchEnd: a callback of the user's after every batch, which the pass runs as
  *               callback(onBatchEnd, index, logs): through the call queue, so that calls made from
  *               it run at once (see CallQueue.callback())
  */
-export async function passOver(model, dataset, { training = false, evaluation = "evaluate", stopped, onBatchEnd, callback }) {
+export async function passOver(model, dataset, { training = false, evaluation = "evaluate", view = null, stopped, onBatchEnd, callback }) {
     const { built, sharing, replicas, counters, parts } = model;
     // On several resources, the training step is split (build/split.js): its gradient step.
     const step = training ? (built.split ? "gradients" : "train") : evaluation;
@@ -54,6 +55,10 @@ export async function passOver(model, dataset, { training = false, evaluation = 
         const { metricVariables } = built;
         stores.push(...sharing.storesOf?.(metricVariables) ?? []);
         (stores.length > 0 ? [] : replicas).forEach((replica) => stores.push(replica.variables.withOwn(metricVariables)));
+        // An evaluation with the weights' averages reads the variables through a view (averages.js).
+        if (view !== null) {
+            stores.splice(0, stores.length, ...stores.map(view));
+        }
         // A batch stays on the GPU of a model on one resource; on several, it is split on the
         // host, and a step waits for all of them, and the update, anyway.
         const keeper = sharing.batchesOn;

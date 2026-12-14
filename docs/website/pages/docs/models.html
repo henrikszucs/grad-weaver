@@ -153,6 +153,26 @@ const scores = await output.data();</code></pre>
     stay on the model's GPU when every input is on it, so models can pass them on without a copy.
 </p>
 
+<h2 class="h6" id="averages">Averaged weights</h2>
+<p>
+    The weights jump about from step to step. An optimizer with <code>ema</code> also keeps a
+    running average of each weight it trains, which is steadier and often predicts better than the
+    last weights; diffusion models and GANs are usually sampled with it. Training goes on with the
+    weights themselves; the average is read on request.
+</p>
+<pre><code class="language-js">const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam({ "ema": { "decay": 0.999 } })
+});
+await model.fit(dataset, { "epochs": 10 });
+
+const result = await model.predict(batch, { "weights": "average" });
+const measured = await model.evaluate(testDataset, { "weights": "average" });
+// A file whose weights are the averages:
+await model.export(save, { "average": true });</code></pre>
+
 <h2 class="h6" id="several-outputs">Several inputs and outputs</h2>
 <p>
     Give <code>outputs</code> several layers, and a loss for each. Each sample's <code>y</code> is

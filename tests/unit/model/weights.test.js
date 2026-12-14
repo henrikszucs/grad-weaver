@@ -161,7 +161,7 @@ test("what does not fit is refused, and nothing is set", async () => {
     gone.dispose();
     await assert.rejects(model.getWeights({ "names": ["scores/bias", "head/bias"] }), /getWeights\(\): this model has no weight "head\/bias"\. Its weights: .*hidden\/kernel/);
     await assert.rejects(model.getWeights({ "names": "scores/bias" }), /"names" must be an array of weight names/);
-    await assert.rejects(model.getWeights({ "weights": "codes" }), /getWeights\(\): "weights" must be "declared" or "master"/);
+    await assert.rejects(model.getWeights({ "weights": "codes" }), /getWeights\(\): "weights" must be "declared", "master" or "average"/);
     await assert.rejects(model.getWeights({ "name": [] }), /there is no option "name"\. The options: names, weights/);
     await assert.rejects(model.setWeights(), /setWeights\(\) needs an object of tensors/);
     await assert.rejects(model.setWeights([bias]), /setWeights\(\) needs an object of tensors/);

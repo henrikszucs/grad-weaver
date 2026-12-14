@@ -87,10 +87,13 @@ function declaredValues(values, { shape, dtype, masterDType }) {
 
 /**
  * Copies of a model's weights as tensors on the host, by name (see Model.getWeights()). `store` is
- * the store of its variables, and `options` those of getWeights(), { names, weights }.
+ * the store of its variables, `options` those of getWeights(), { names, weights }, and
+ * `averaged(what)` resolves to the view of a store for the weights' averages (Runner.viewFor()).
  */
-export async function getWeights(built, store, options) {
+export async function getWeights(built, given, options, averaged) {
     const weights = weightsOf(options, "getWeights()", ["names", "weights"]);
+    // "average": each weight's running average, as kept (averages.js).
+    const store = weights === "average" ? (await averaged("getWeights()"))(given) : given;
     const own = weightVariables(built);
     const { names = [...own.keys()] } = options;
     if (!Array.isArray(names) || !names.every((name) => typeof name === "string")) {
@@ -102,7 +105,7 @@ export async function getWeights(built, store, options) {
         const copies = await copiesOf(store, group);
         group.forEach((name, index) => {
             const variable = own.get(name);
-            const made = weights === "master" ? { "values": copies[index], "dtype": variable.masterDType } : declaredValues(copies[index], variable);
+            const made = weights === "declared" ? declaredValues(copies[index], variable) : { "values": copies[index], "dtype": variable.masterDType };
             read.push({ variable, ...made });
         });
     }

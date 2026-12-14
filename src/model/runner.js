@@ -4,6 +4,7 @@
 // How its resources share the work is the `sharing`'s (sharing.js). The Model (model.js) decides
 // what runs when.
 
+import { averagedView } from "./averages.js";
 import { AGAIN } from "./distribution/balanced.js";
 import { passOver } from "./model-pass.js";
 import { dropRemoved } from "./replicas.js";
@@ -167,10 +168,26 @@ export class Runner {
         return weights === "master" && this.#built.master ? `${kind}Master` : kind;
     }
 
+    // The view of a variable store that options.weights "average" reads through (averages.js),
+    // or null for another choice of weights. For now of a model on one resource, where the
+    // optimizer's state is.
+    async viewFor(weights, what) {
+        if (weights !== "average") {
+            return null;
+        }
+        if (!(this.#sharing instanceof Single)) {
+            throw new TypeError(`${what}: the averages of the weights are read on one resource for now; this model has several, or sections.`);
+        }
+        return averagedView(this.#built, this.variables, what);
+    }
+
     // Runs a prediction on one tensor per model input: on the primary, a free replica (balanced.js)
     // or the sections. Resolves to one tensor per output: on the primary's GPU where every input
-    // is there, else on the host (places.js).
-    predict(step, inputs) {
+    // is there, else on the host (places.js). With `view` (viewFor()), through that view of the variables.
+    predict(step, inputs, view = null) {
+        if (view !== null) {
+            return predictOn(this.#primary, step, inputs, { ...this.#parts, "variables": view(this.#primary.variables) });
+        }
         if (this.#sharing.jobs !== undefined && !this.#training) {
             return this.#sharing.predict(step, inputs, (replica) => predictOn(replica, step, inputs, this.#parts));
         }

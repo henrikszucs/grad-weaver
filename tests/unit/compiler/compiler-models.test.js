@@ -542,7 +542,7 @@ test("master weights: a narrow weight trains in float32, and every forward pass 
     assertClose(used.losses, [(1.2 - declared) ** 2]);
     assertClose(masters.losses, [(1.2 - master) ** 2]);
 
-    await assert.rejects(model.evaluate(dataset, { "weights": "fp8" }), /"weights" must be "declared" or "master"/);
+    await assert.rejects(model.evaluate(dataset, { "weights": "fp8" }), /"weights" must be "declared", "master" or "average"/);
     await assert.rejects(model.predict(one, "master"), /The options of predict\(\) must be an object/);
     await model.dispose();
 });

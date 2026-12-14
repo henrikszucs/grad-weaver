@@ -1,6 +1,6 @@
 # Plan: What the first release needs (generative models, larger networks, pretrained language models)
 
-**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: steps 1, 2, 3 and 7 (2026-12-14; step 7 beside step 3, by an agent). Next: step 4.
+**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: steps 1, 2, 3, 4 and 7 (2026-12-14; step 7 beside step 3, by an agent). Next: step 5; step 8 is with an agent.
 **Date:** 2026-12-14
 **Related:** [core architecture](2026-11-27-core-architecture.md) (its open questions 2, eager mode, and 3, dynamic shapes, which this plan leaves open); [the training essentials plan](done/2026-12-10-training-essentials.md) (`fit()`'s helpers, importing weights, generation, which this builds on); [the model formats plan](done/2026-12-12-model-formats.md) (ONNX and PyTorch files, which steps 6, 9 and 10 read); [the ops and layers plan](done/2026-12-07-ops-and-layers.md) (the catalog).
 
@@ -15,7 +15,7 @@ The first public release should train and run more than 90% of the feed-forward 
 | Recurrent networks | `examples/nlp/shakespeare/lstm.mjs` | Ready; unrolled at graph build, so an LSTM past about 550 steps gets the `many-ops` warning |
 | Small language models | `examples/nlp/shakespeare/`; GPT-2 small (step 9) | The layers and the tokenizers (step 7) are there; no rotary positions, no tied output weights |
 | VAE | `examples/image/vae/` | Ready (step 1) |
-| Diffusion, trained here | step 5 | Should work; no average of the weights (EMA) |
+| Diffusion, trained here | step 5 | Should work; the average of the weights is there (step 4) |
 | GANs, ESRGAN | step 6 | Possible since step 3 (`phases`); no example yet |
 | Stable Diffusion, pretrained | step 10 | Not possible: no CLIP tokenizer; nothing of that size has run |
 
@@ -127,6 +127,10 @@ Each step ends with its tests, the documents the change touches ([AGENTS.md](../
    - **Not in this step, refused by name:** more than one resource, a `"remote"` one, `distribution` (so no replicas, as the step's list had them: the split training step is a piece of its own), `metrics`, `sampleWeights`, `generation`, gradient accumulation. Sections and precision plans were expected to refuse at first; precision plans work.
    - **Changed with it:** a dataset's loader may return `{ x }` without `y` (a model with phases has no targets). The shared BatchNormalization ([open question 1](#open-questions)) is not decided: a discriminator applied to real and made samples with `share()` cannot hold a BatchNormalization that trains, so step 6's first GAN uses none there.
 4. **The average of the weights**, in the optimizers and the passes that read weights.
+   - **Done (2026-12-14).** `ema: { decay }` on every optimizer; `{ weights: "average" }` on `predict()`, `evaluate()` and `getWeights()`; `export()` takes `{ average: true }` (its `weights` option was taken, by the PyTorch export's file kind). `generate()` does not read averages yet.
+   - **How:** the averages are optimizer state, updated in the training step after the optimizer's update; the first update makes each the weight, so a model that got its weights from a file or `setWeights()` averages from those. Reading builds no pass: a view of the variable store gives each weight's average under the weight's name ([model.md](../architecture/model.md), **Averages**). One more copy of the trained weights in memory.
+   - **Tested** (`tests/unit/model/weight-averages.test.js`): the averages against the formula in float32, bit for bit, on `"js"`; training unchanged by them; a model given the averages as its weights predicts and evaluates the same; a checkpoint resumes them bit for bit; the step agrees with the interpreter in float16, float32 and float64; phases and accumulated gradients. By hand: the same numbers on `"wasm"`, and within float32 on `"webgpu"`.
+   - **Not in this step:** reading the averages on several resources or in sections (refused by name: the optimizer's state is the primary's).
 5. **Diffusion** (`examples/image/diffusion/`, a small U-Net on MNIST): timestep embeddings from `sin` and `cos`, noise added in the graph, the average of step 4, a sampler whose arithmetic is JavaScript on values read back. The example reports what the read-back per sampling step costs: the number that decides whether eager ops (the core plan's open question 2) come next.
 6. **GANs:** a small one first (`examples/image/gan/`, MNIST), then super-resolution after ESRGAN (`examples/image/super-resolution/`): residual-in-residual dense blocks, `DepthToSpace`, a relativistic loss, a perceptual loss on a frozen VGG whose weights come from a PyTorch file. Open until tried: whether `importWeights()` can fill only the VGG part of a larger model.
 7. **Tokenizers.**
