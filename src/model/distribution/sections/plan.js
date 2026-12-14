@@ -65,8 +65,9 @@ export async function makeSections(built, resources, compile, { layers: given, b
     if (unknown.length > 0) {
         throw new RangeError(`"distribution.layers" names ${unknown.map((name) => `"${name}"`).join(", ")}, but the model's layers that calculate are: ${names.join(", ")}.`);
     }
-    const steps = stepsOf(built, STEPS.single);
-    const { layers, crossing } = costsOf(built.graph, steps.train ?? steps.predict, names, batch);
+    // With microbatches, the training step is split in two (microbatches.js).
+    const steps = stepsOf(built, built.split ? STEPS.primary : STEPS.single);
+    const { layers, crossing } = costsOf(built.graph, steps.train ?? steps.gradients ?? steps.predict, names, batch);
     const devices = resources.map((id) => getResource(id).device);
     const limits = resources.map((id, index) => (memoryOf(id, devices[index]) ?? Infinity) - bytesIn(id));
     const variables = devices.map((device) => layers.map((layer) => layer.variables.reduce((sum, variable) => sum + bytesOn(device, variable), 0)));

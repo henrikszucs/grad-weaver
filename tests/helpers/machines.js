@@ -4,10 +4,22 @@
 // not hold the thread, so several such machines compute at the same time, as real ones do. The
 // answer says it was handled that much longer ("seconds", protocol 3), as a real machine's would.
 
-import { setTimeout as wait } from "node:timers/promises";
+import { setImmediate as yieldTurn, setTimeout as timer } from "node:timers/promises";
 import { decodeMessage } from "../../src/backend/remote/messages.js";
 import gw from "../../src/index.js";
 import { direction } from "./links.js";
+
+// Waits `ms` milliseconds, exactly: timers are coarse (15.6 ms steps on Windows), so a timer waits
+// until shortly before, and the rest is yielding until it is time.
+async function wait(ms) {
+    const until = performance.now() + ms;
+    if (ms > 20) {
+        await timer(ms - 20);
+    }
+    while (performance.now() < until) {
+        await yieldTurn();
+    }
+}
 
 // An answer's bytes with `extra` seconds more in its header's "seconds".
 function slower(bytes, extra) {

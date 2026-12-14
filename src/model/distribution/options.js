@@ -4,7 +4,7 @@ import { requireOptions } from "../../core/options.js";
 
 const MODES = ["replicas", "sections"];
 // The options of each mode, beside `mode`.
-const OPTIONS = { "replicas": ["shares", "onLost", "syncEvery"], "sections": ["layers", "batch"] };
+const OPTIONS = { "replicas": ["shares", "onLost", "syncEvery"], "sections": ["layers", "batch", "microbatches"] };
 
 function checkShares(shares, resources) {
     if (shares === "speed" || shares === "equal") {
@@ -33,7 +33,7 @@ function checkLayers(layers, resources) {
 
 /**
  * The option as given, for a model on `resources`: null without one, else { mode, shares, onLost,
- * syncEvery } or { mode, layers, batch }, with the defaults.
+ * syncEvery } or { mode, layers, batch, microbatches }, with the defaults.
  */
 export function checkDistribution(given, resources) {
     if (given === undefined || given === null) {
@@ -57,19 +57,27 @@ export function checkDistribution(given, resources) {
         }
         return { mode, "shares": checkShares(options.shares ?? "speed", resources), onLost, syncEvery };
     }
-    const { layers = {}, batch = 32 } = options;
+    const { layers = {}, batch = 32, microbatches = 1 } = options;
     if (!Number.isSafeInteger(batch) || batch < 1) {
         throw new TypeError("\"distribution.batch\" must be a whole number above 0.");
     }
-    return { mode, "layers": checkLayers(layers, resources), batch };
+    if (microbatches !== "auto" && !(Number.isSafeInteger(microbatches) && microbatches >= 1)) {
+        throw new TypeError("\"distribution.microbatches\" must be a whole number above 0, or \"auto\".");
+    }
+    // "auto": four parts a section, which keeps each busy for most of a step.
+    return { mode, "layers": checkLayers(layers, resources), batch, "microbatches": microbatches === "auto" ? 4 * resources.length : microbatches };
 }
 
 /** True where training on several resources trains each batch on all of them in rounds. */
 export const inRounds = (resources, distribution) => resources.length > 1 && distribution?.mode === "replicas" && distribution.syncEvery !== 1;
 
-/** True where a model's training step is split in two (model/build/split.js). */
+/** True where a model's training step is split in two (model/build/split.js): on several
+ * resources, but in rounds; in sections, with microbatches. */
 export function isParallel(resources, distribution) {
-    return resources.length > 1 && distribution?.mode !== "sections" && !inRounds(resources, distribution);
+    if (distribution?.mode === "sections") {
+        return resources.length > 1 && distribution.microbatches > 1;
+    }
+    return resources.length > 1 && !inRounds(resources, distribution);
 }
 
 /**

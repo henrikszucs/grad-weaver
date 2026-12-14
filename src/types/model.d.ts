@@ -135,8 +135,9 @@ export namespace model {
      * - "sections": each resource holds a part of the layers, with their weights and optimizer
      *   state, so that a model may be larger than the memory of any one of them. The library
      *   divides the layers by what each resource can hold (the `memory` it was added with) and
-     *   how fast it and its connection are. One section computes at a time: sections give room,
-     *   not speed. On the CPU backends the results are, bit for bit, those of one resource.
+     *   how fast it and its connection are. One section computes at a time, unless a batch is
+     *   trained in parts (`SectionsOptions.microbatches`): sections give room, and with parts
+     *   speed too. On the CPU backends the results are, bit for bit, those of one resource.
      *
      * How a model is distributed is not saved with it: a checkpoint resumes in any mode.
      */
@@ -190,6 +191,16 @@ export namespace model {
          * create() rejects where the sections do not fit on the resources with it.
          */
         batch?: number;
+        /**
+         * The parts a training batch is cut into: every part's forward and backward pass starts at
+         * once, and each section takes the parts' stages as they come, so that the sections work
+         * at the same time (the first on the second part while the next works on the first). The
+         * parts' gradients are averaged, weighted by their sizes, and the weights updated once.
+         * With more than 1 the results differ from one resource's by the order of additions, and
+         * BatchNormalization and Dropout work per part. "auto": four parts per section. Default:
+         * 1 (one section computes at a time, bit for bit as on one resource on the CPU).
+         */
+        microbatches?: number | "auto";
     }
 
     /** What a resource does for a model on several (`Model.distribution`). */

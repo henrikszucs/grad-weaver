@@ -139,7 +139,9 @@ const model = await gw.model.create({
     With <code>"sections"</code>, each resource holds some of the layers, so a model can be larger
     than the memory of any one of them. A browser does not tell how much memory a GPU has: say with
     <code>memory</code> how much each resource may use. The library decides which layers go where.
-    One section computes at a time, so this gives you room, not speed.
+    One section computes at a time, so this gives you room, not speed, unless you cut each batch
+    into parts with <code>microbatches</code> (say <code>"auto"</code>): then the sections work at
+    the same time, each on another part, and the weights are updated once per batch.
 </p>
 <pre><code class="language-js">await gw.backend.addResource({ "id": "card", "backend": "webgpu", "memory": "6GB" });
 await gw.backend.addResource({ "id": "host", "backend": "wasm", "memory": "16GB" });

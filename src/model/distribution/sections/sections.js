@@ -11,6 +11,7 @@ import { LEARNING_RATE } from "../../build/index.js";
 import { batchFeeds, valuesOf } from "../../feeds.js";
 import { withRandomStep } from "../../replica.js";
 import { runTogether } from "../../together.js";
+import { trainInParts } from "./microbatches.js";
 import { makeSections } from "./plan.js";
 import { runStage } from "./stage.js";
 import { SectionVariables } from "./store.js";
@@ -80,16 +81,20 @@ export class Sections {
 
     // The plan of a section's stages of the training step (or the prediction), as one.
     plan(index, batch) {
-        const { levels } = this.#steps.train ?? this.#steps.predict;
+        const { levels } = this.#steps.train ?? this.#steps.gradients ?? this.#steps.predict;
         const plans = levels.flat().filter(({ section }) => section === index).map(({ name }) => this.#replicas[index].plan(name, batch));
         return { "nodes": plans.flatMap((plan) => plan.nodes), "peakMemory": plans.reduce((sum, plan) => sum + plan.peakMemory, 0) };
     }
 
-    // As Single's step().
+    // As Single's step(); with microbatches, a training step in parts (microbatches.js).
     async step(name, batch, stores, { step, learningRate }) {
         const feeds = batchFeeds(batch, this.#built);
-        const rate = learningRate === null ? null : new Tensor([learningRate], [], { "dtype": "float64" });
+        const rate = learningRate === null || this.#built.split ? null : new Tensor([learningRate], [], { "dtype": "float64" });
         try {
+            if (learningRate !== null && this.#built.split) {
+                const run = (stepName, given, at, size, randomStep) => this.#run(stepName, given, at, size, randomStep);
+                return await trainInParts(run, this.#built, batch, stores, { "parts": this.#options.microbatches, step, learningRate });
+            }
             return valuesOf(await this.#run(name, rate === null ? feeds : { ...feeds, [LEARNING_RATE]: rate }, stores, batch.size, step));
         } catch (error) {
             if (error instanceof OutOfMemoryError && batch.size > this.#options.batch) {
