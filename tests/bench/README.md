@@ -23,6 +23,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
 | `distributed.mjs` | training on two GradWeaver instances, over a test link of a set bandwidth and latency to a worker thread (`tests/helpers/links.js`) or between two computers over TCP: the other instance's resource alone, both with equal shares and with `distribution: "replicas"`, each beside the distribution plan's cost formula |
 | `rounds-accuracy.mjs` | the accuracy of each benchmark trained in rounds (`syncEvery`) on two resources beside one resource's, from the same starting weights |
+| `gradient-accuracy.mjs` | the accuracy of each benchmark trained on two replicas whose gradients are rounded to a smaller dtype (`gradientDType`) beside one resource's, from the same starting weights (`accuracy.mjs` holds what the two share) |
 | `quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
 
 In a browser, against TensorFlow.js and ONNX Runtime Web: the website's demo "Speed against other libraries" (`#/demos/speed`, `docs/website/js/demos/speed.js`) times `mnist`, `cifar10`, `mnist-cnn` and `cifar10-cnn` training and predicting in the reader's browser, on each backend it has, with the same starting weights in each library (ONNX Runtime's as an ONNX file written in the page); it loads the other two from the jsDelivr CDN.
@@ -250,6 +251,13 @@ What rounds cost in accuracy (after `npm run build`; the datasets from `npm run 
 ```sh
 node tests/bench/rounds-accuracy.mjs                       # mnist, fashion-mnist, cifar10, california-housing; 3 epochs; rounds of 8 and 32
 node tests/bench/rounds-accuracy.mjs mnist --epochs 5 --sync 4,16,64 --seeds 2
+```
+
+And what smaller gradients cost: the same, on two replicas whose gradients are sent in each dtype:
+
+```sh
+node tests/bench/gradient-accuracy.mjs                     # the same four; 3 epochs; float32, float16, bfloat16 and fp8_e4m3
+node tests/bench/gradient-accuracy.mjs mnist --epochs 5 --dtypes float16,fp8_e5m2 --seeds 2
 ```
 
 ## Baselines
