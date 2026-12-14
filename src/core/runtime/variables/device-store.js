@@ -105,14 +105,15 @@ export class DeviceVariableStore {
 
     // The device buffer that holds the current values, uploading them if only the host has them;
     // of a packed variable, a buffer of its values unpacked (its kernel prepared by unpacking()),
-    // added to `made`, whose owner frees it once the work that reads it is recorded.
-    deviceData(name, made = this.#unpacked) {
+    // added to `made`, whose owner frees it once the work that reads it is recorded; or, where the
+    // kernels unpack it themselves (`packed`), its own buffer.
+    deviceData(name, made = this.#unpacked, packed = false) {
         const entry = this.#entry(name);
         if (!entry.onDevice) {
             this.#write(entry, entry.host);
             entry.onDevice = true;
         }
-        if (!this.#bits(entry)) {
+        if (!this.#bits(entry) || packed) {
             return entry.buffer;
         }
         const { masterDType, shape } = entry.variable;

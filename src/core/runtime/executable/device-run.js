@@ -87,10 +87,11 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
         await readInputsBack(plan, fed, values, device);
         // A step before this one may have yet to give a variable read here its value (its tail).
         await assignedBy(device, plan.readAtStart);
-        // A packed variable is given unpacked, in a buffer of this run's (variables/device-store.js).
-        await variables?.unpacking?.([...plan.variablesOnDevice.map((index) => values[index].name), ...plan.inPlace.map(({ variable }) => variable)]);
+        // A packed variable is given unpacked, in a buffer of this run's (variables/device-store.js),
+        // but to the kernels that unpack it as they load it (packed-reads.js).
+        await variables?.unpacking?.([...plan.variablesOnDevice.filter((index) => !plan.packedReads?.has(index)).map((index) => values[index].name), ...plan.inPlace.map(({ variable }) => variable)]);
         for (const index of plan.variablesOnDevice) {
-            onDevice[index].data = variables.deviceData(values[index].name, unpacked);
+            onDevice[index].data = variables.deviceData(values[index].name, unpacked, plan.packedReads?.has(index) ?? false);
         }
         for (const { variable, index } of plan.inPlace) {
             onDevice[index].data = variables.deviceData(variable, unpacked);

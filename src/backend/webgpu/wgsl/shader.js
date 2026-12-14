@@ -2,6 +2,7 @@
 // type each dtype is stored in, loads and stores, conversions and rounding between dtypes, and
 // the helper functions (rounding.js, functions.js, math.js) that these need.
 
+import { getDType } from "../../../core/dtype/index.js";
 import { layoutOf } from "../dtypes.js";
 import { MAX_F32, MIN_F32, QUANTIZE_F32, RELU_F32, SIGMOID_F32, TANH_F32, WRAP_TO_U32 } from "./functions.js";
 import { MATH } from "./math.js";
@@ -57,13 +58,26 @@ export class Shader {
         return this.layout(dtype).storage === "f16" ? `f32(${expression})` : expression;
     }
 
+    // Element `index` of a packed input (`array`, values of `bits` bits of an integer dtype, packed
+    // into 32-bit words, device/packed.js), as the type the dtype is calculated in.
+    unpacked(array, index, bits, dtype) {
+        const raw = `((${array}[(${index}) / ${32 / bits}u] >> (((${index}) % ${32 / bits}u) * ${bits}u)) & ${2 ** bits - 1}u)`;
+        const compute = this.computeOf(dtype);
+        if (getDType(dtype).signed) {
+            return `(bitcast<i32>(${raw} << ${32 - bits}u) >> ${32 - bits}u)`;
+        }
+        return compute === "i32" ? `i32(${raw})` : raw;
+    }
+
     // A calculated value of a dtype (already rounded to it), as its buffer holds it.
     store(expression, dtype) {
         return this.layout(dtype).storage === "f16" ? `f16(${expression})` : expression;
     }
 
-    buffers(inputs, outputs) {
-        const lines = inputs.map((dtype, position) => `@group(0) @binding(${position}) var<storage, read> input${position}: array<${this.layout(dtype).storage}>;`);
+    // The bindings of inputs and outputs of these dtypes; an input in `packed` (position -> bits)
+    // holds its values packed into 32-bit words (device/packed.js).
+    buffers(inputs, outputs, packed = new Map()) {
+        const lines = inputs.map((dtype, position) => `@group(0) @binding(${position}) var<storage, read> input${position}: array<${packed.has(position) ? "u32" : this.layout(dtype).storage}>;`);
         outputs.forEach((dtype, position) => lines.push(`@group(0) @binding(${inputs.length + position}) var<storage, read_write> output${position}: array<${this.layout(dtype).storage}>;`));
         return lines;
     }

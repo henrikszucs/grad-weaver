@@ -11,6 +11,7 @@ import { finishPhases, planPhases, planTransfers, turnEndOf } from "./device-pha
 import { aliasesOf, inPlaceAssigns } from "./in-place.js";
 import { BufferPool, lastUses } from "./memory.js";
 import { fallbackStep } from "./fallback.js";
+import { packedReads } from "./packed-reads.js";
 import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostStep, outputsOf, passthroughStep, unitKernel, valueRecords } from "./units.js";
 
 /**
@@ -83,6 +84,8 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
     const schedule = planPhases(units, origin, sides);
     const { phases, phaseOf, order, endOf } = schedule;
     const { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept } = planTransfers(program, units, origin, schedule, sides, keepResults);
+    // Variables taken as the device holds them, packed (packed-reads.js).
+    const packed = packedReads(program, units, device, (unit) => sides.locationOf(unit) !== HOST);
 
     let bytes = 0;
     // Memory of the plan on the device, which keeps and counts it.
@@ -171,7 +174,8 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
         } else if (unit.fused) {
             unit.outputs.filter((output) => !assignedInPlace.has(output)).forEach((output) => pool.take(output));
             const aliases = location === HOST ? new Map() : aliasesOf(unit, inPlace);
-            const kernel = generator.emit(aliases.size > 0 || anyBatch ? { ...unit, aliases, anyBatch } : unit, values, shapes, target);
+            const own = new Map(unit.inputs.filter((input) => packed.has(input)).map((input) => [input, packed.get(input)]));
+            const kernel = generator.emit(aliases.size > 0 || anyBatch || own.size > 0 ? { ...unit, aliases, anyBatch, "packed": own } : unit, values, shapes, target);
             const kept = location === HOST ? hostConstants(kernel.constants ?? []) : keepConstants(kernel.constants ?? []);
             steps.push(generatedStep(kernel, unit.inputs.map((input) => records[input]), unit.outputs.map((output) => records[output]), kept));
             const dtype = values[unit.members.at(-1).output].dtype;
@@ -237,5 +241,5 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
     const endsTurn = keepResults ? null : turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, "hostOnly": (index) => !device.canStore(values[index].dtype) });
     // The variables whose values a run takes when it starts (the others: after its submit).
     const readAtStart = [...new Set([...variablesOnDevice, ...variablesOnHost.filter((index) => !endsTurn?.later.has(index))].map((index) => values[index].name).concat(inPlace.map(({ variable }) => variable)))];
-    return { host, "device": onDevice, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice, readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, buffers, bytes, description };
+    return { host, "device": onDevice, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice, "packedReads": new Set(packed.keys()), readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, buffers, bytes, description };
 }

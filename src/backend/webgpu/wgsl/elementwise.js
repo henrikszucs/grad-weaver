@@ -145,7 +145,8 @@ export const canEmit = canEmitWith(EXPRESSION, supports, layoutOf);
 
 /**
  * The compute shader of a fused group for concrete shapes.
- * - group:  a fused unit (see core/compiler/fusion.js)
+ * - group:  a fused unit (see core/compiler/fusion.js); `packed`, its inputs held packed: value
+ *           index -> bits
  * - values: the program's values
  * - shapes: value index -> concrete shape
  * - target: { f16, maxWorkgroups } of the device
@@ -160,7 +161,9 @@ export function elementwiseShader(group, values, shapes, target) {
     // binding of its own: it is read from the output's, before anything is written.
     const aliases = group.aliases ?? new Map();
     const bound = group.inputs.filter((input) => !aliases.has(input));
-    const lines = shader.buffers(bound.map((input) => values[input].dtype), group.outputs.map((output) => values[output].dtype));
+    // Inputs the device holds packed, which are unpacked as they are loaded (executable/packed-reads.js).
+    const packed = group.packed ?? new Map();
+    const lines = shader.buffers(bound.map((input) => values[input].dtype), group.outputs.map((output) => values[output].dtype), new Map(bound.flatMap((input, position) => (packed.has(input) ? [[position, packed.get(input)]] : []))));
     lines.push(
         "",
         ...main.lines
@@ -177,7 +180,7 @@ export function elementwiseShader(group, values, shapes, target) {
         }
         const dtype = values[input].dtype;
         const array = aliases.has(input) ? `output${group.outputs.indexOf(aliases.get(input))}` : `input${bound.indexOf(input)}`;
-        lines.push(`    let r${position} = ${shader.load(`${array}[${index}]`, dtype)};`);
+        lines.push(`    let r${position} = ${packed.has(input) ? shader.unpacked(array, index, packed.get(input), dtype) : shader.load(`${array}[${index}]`, dtype)};`);
         operands.set(input, { "name": `r${position}`, dtype });
     });
     group.members.forEach((member, position) => {

@@ -16,6 +16,12 @@ import { simplify } from "./simplify.js";
  *   kernel for it. `description` is { op, attrs, inputs: [{ shape, dtype }], output: { shape,
  *   dtype } }; shapes may hold BATCH. By default nothing is lowered.
  */
+// What a device needs to know of a variable to hold it packed: whether it is trained, its master dtype.
+function variableFacts(graph, name) {
+    const variable = graph.variables.get(name);
+    return variable === undefined ? {} : { "trainable": variable.trainable, "masterDType": variable.masterDType };
+}
+
 export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = () => false } = {}) {
     const needed = neededNodes(fetches, assigns);
     needed.forEach(requireCurrentVersion);
@@ -55,7 +61,7 @@ export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = ()
                 indexOf.set(output, program.addConstant(node.attrs.value, node.attrs.shape, node.attrs.dtype));
                 continue;
             case "read":
-                indexOf.set(output, program.addLeaf("variable", node.attrs.variable, output.shape, output.dtype));
+                indexOf.set(output, program.addLeaf("variable", node.attrs.variable, output.shape, output.dtype, variableFacts(graph, node.attrs.variable)));
                 continue;
             case "assign":
                 assigned.push({ "variable": node.attrs.variable, "value": indexOf.get(node.inputs[0]) });

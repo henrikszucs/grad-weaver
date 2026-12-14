@@ -65,10 +65,12 @@ export class ProgramBuilder {
 
     // A leaf of kind "input" (a graph input) or "variable": one value, however often the graph
     // uses it. Every read of a variable in a step sees the same value, so they are all one value.
-    addLeaf(kind, name, shape, dtype) {
+    // `more` of a variable: whether it is trained and its master dtype, by which a device may hold
+    // it packed (WebGPU's, device/packed.js).
+    addLeaf(kind, name, shape, dtype, more = {}) {
         const key = `${kind}:${name}`;
         if (!this.#known.has(key)) {
-            this.#known.set(key, this.#addValue({ kind, name, shape, dtype }));
+            this.#known.set(key, this.#addValue({ kind, name, shape, dtype, ...more }));
         }
         return this.#known.get(key);
     }

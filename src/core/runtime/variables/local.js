@@ -37,8 +37,8 @@ export class LocalVariables {
         return this.#storeOf(name).hostData(name);
     }
 
-    deviceData(name, made) {
-        return this.#storeOf(name).deviceData(name, made);
+    deviceData(name, made, packed) {
+        return this.#storeOf(name).deviceData(name, made, packed);
     }
 
     setHost(name, data) {

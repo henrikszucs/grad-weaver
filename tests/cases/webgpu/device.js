@@ -4,6 +4,7 @@
 // device option). Computing on the application's own GPUDevice is in application-device.js.
 
 import gw from "../../../src/index.js";
+import { getResource } from "../../../src/backend/registry.js";
 import { registerKernel } from "../../../src/backend/kernels.js";
 import { getDType } from "../../../src/core/dtype/index.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
@@ -229,7 +230,8 @@ add("a timing of the dispatches gets a pass a dispatch, labelled with its step, 
 
 // Step 10 of the distribution plan (src/backend/webgpu/device/packed.js): int8 and int4 weights that
 // are not trained (a quantized file's codes) take 8 and 4 bits on the GPU, not 32, unpacked for each
-// step; the weights on the GPU take at most 1.1 times the file, and predict as on the CPU.
+// step; the weights on the GPU take at most 1.1 times the file, and predict as on the CPU; the
+// dequantize that reads them unpacks them as it loads them, so a prediction makes no full-width copy.
 add("int8 and int4 weights that are not trained are packed on the GPU: no more memory than the file, and the CPU's predictions", async () => {
     const [gpu, cpu] = [await gw.backend.addResource({ "backend": "webgpu" }), await gw.backend.addResource({ "backend": "js" })];
     try {
@@ -244,7 +246,17 @@ add("int8 and int4 weights that are not trained are packed on the GPU: no more m
             const held = (gw.memory().bytes[gpu] ?? 0) - before;
             check(held <= 1.1 * file.length, `${quantize}: ${held} bytes on the GPU for a file of ${file.length}`);
             const onCpu = await gw.model.import(file, { "resources": [cpu] });
+            // The dequantize that reads the codes unpacks them as it loads them: no unpack pass.
+            const { packed } = getResource(gpu).device;
+            const unpack = packed.unpack.bind(packed);
+            let unpacked = 0;
+            packed.unpack = (...args) => {
+                unpacked++;
+                return unpack(...args);
+            };
             const [a, b] = [await onGpu.predict(x), await onCpu.predict(x)];
+            packed.unpack = unpack;
+            check(unpacked === 0, `${quantize}: ${unpacked} unpack passes in a prediction`);
             agree([...await a.data()], [...await b.data()], "float32", 1e-5, `${quantize} predictions`);
             // The weights read back as they were.
             const [weightsGpu, weightsCpu] = [await onGpu.getWeights(), await onCpu.getWeights()];
