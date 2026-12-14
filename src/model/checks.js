@@ -32,12 +32,12 @@ export function weightsOf(options, what, known = ["weights"]) {
 }
 
 /**
- * Throws where a model has no losses (`built`: what model/build made of it): an import made to
- * predict, which `method` ("fit()", "evaluate()") cannot run.
+ * Throws where a model has no losses (`built`: what model/build made of it): one created or
+ * imported to predict, which `method` ("fit()", "evaluate()") cannot run.
  */
 export function requireLosses(built, method) {
     if (built.parts.losses.length === 0) {
-        throw new Error(`${method}: this model has no losses: it was imported to predict. To train or evaluate it, import it with them: gw.model.import(source, { losses }).`);
+        throw new Error(`${method}: this model has no losses: it only predicts. To train or evaluate it, create it with "losses" and an "optimizer", or import it with them: gw.model.import(source, { losses, optimizer }).`);
     }
 }
 

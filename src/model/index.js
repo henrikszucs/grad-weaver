@@ -20,7 +20,8 @@ export { Model };
  * @param options
  * - inputs:      the input layers
  * - outputs:     the output layers (or layer.output(index))
- * - losses:      one loss per output
+ * - losses:      one loss per output; without them (and without phases) the model only predicts,
+ *                and takes no optimizer, metrics, loss weights or sample weights
  * - optimizer:   an optimizer
  * - phases:      in place of losses and optimizer: several training steps run in turn on each
  *                batch, [{ name, objectives, objectiveWeights, trains, optimizer }] (build/phases.js)

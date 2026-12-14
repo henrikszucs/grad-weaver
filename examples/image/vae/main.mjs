@@ -169,14 +169,11 @@ const shown = [0, 1, 2, 3, 4].map((index) => pixelsOf(mnist.test, index));
 
 // A layer belongs to one model, so the decoder alone is a second model of new layers with the
 // same names, which gets the trained weights: getWeights() reads them by name, and
-// setWeights() sets them. It only predicts; create() asks for a loss and an optimizer all the
-// same, which are never used.
+// setWeights() sets them. Without losses, create() makes a model that only predicts.
 const codeInput = new gw.layers.Input({ "shape": [LATENT] });
 const painter = await gw.model.create({
     "inputs": [codeInput],
     "outputs": [decoder(codeInput)],
-    "losses": [new gw.losses.BinaryCrossEntropy()],
-    "optimizer": new gw.optimizers.SGD(),
     "resources": [resource]
 });
 const names = painter.summary().layers.flatMap((layer) => layer.weights.map((weight) => weight.name));

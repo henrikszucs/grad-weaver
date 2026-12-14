@@ -897,9 +897,21 @@ export namespace model {
         dispose(): Promise<void>;
     }
 
+    /**
+     * A model that only predicts: `create` without `losses`, for a network that is built in code
+     * and filled with weights from elsewhere (`importWeights`, `setWeights`), or that shares its
+     * layers' names with a trained model (a decoder alone). It has no targets, losses, metrics or
+     * optimizer, and no training step is built for it: `predict`, `generate`, `export`, and the
+     * weights' methods work; `fit` and `evaluate` say that it has no losses. Its file imports as
+     * it was, or with `losses` and an `optimizer` as a model that trains.
+     */
+    export type PredictingModelOptions = Omit<ModelOptions, "losses" | "metrics" | "lossWeights" | "optimizer" | "sampleWeights">;
+
     export function create(options: ModelOptions): Promise<Model>;
     /** A model that trains in phases (`PhasedModelOptions`). */
     export function create(options: PhasedModelOptions): Promise<Model>;
+    /** A model without losses, which only predicts (`PredictingModelOptions`). */
+    export function create(options: PredictingModelOptions): Promise<Model>;
 
     /**
      * Imports a model, called as `gw.model.import()` (`import` is a reserved word, so it is

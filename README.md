@@ -142,6 +142,8 @@ await myModel.export((chunk, file) => {
 await myModel.dispose();
 ```
 
+A model that only predicts (a network built in code and filled with published weights, or a trained model's decoder alone) is `create()` without `losses` and `optimizer`: no training step is built, and `fit()` and `evaluate()` say so.
+
 Networks that train against each other (a GAN's generator and discriminator) are one model with `phases` in place of `losses` and `optimizer`: several training steps, run in turn on every batch, each with its objectives (layers that calculate a loss), its optimizer, and the variables it trains.
 
 ```javascript

@@ -55,8 +55,9 @@ function outputReference(output) {
 // Checks the options of model.create() that describe the model, and returns them with their
 // defaults: { inputs, outputs (as references), losses, metrics, lossWeights, sampleWeights,
 // generation, optimizer, phases }. With `predictsOnly` (an importer's, buildModel()), no losses,
-// metrics or loss weights, and an optimizer only if one is given. With `phases` (phases.js: null
-// without), which bring their own objectives and optimizers, none of the other training options.
+// metrics or loss weights, and an optimizer only if one is given; without "losses", create()'s
+// model only predicts too, and takes none of them. With `phases` (phases.js: null without),
+// which bring their own objectives and optimizers, none of the other training options.
 export function checkOptions(options, { predictsOnly = false } = {}) {
     if (options === null || typeof options !== "object") {
         throw new TypeError("model.create() needs an options object.");
@@ -72,6 +73,14 @@ export function checkOptions(options, { predictsOnly = false } = {}) {
         const given = ["losses", "metrics", "lossWeights", "optimizer", "sampleWeights", "generation"].filter((name) => options[name] !== undefined);
         if (given.length > 0 || predictsOnly) {
             throw new TypeError(`model.create(): a model with "phases" takes no ${given.map((name) => `"${name}"`).join(", ") || "importer's options"}: each phase has its objectives and its optimizer.`);
+        }
+        predictsOnly = true;
+    }
+    // Without "losses", create() makes a model that only predicts, as the importers do.
+    if (!predictsOnly && options.losses === undefined) {
+        const given = ["metrics", "lossWeights", "sampleWeights", "optimizer"].filter((name) => options[name] !== undefined);
+        if (given.length > 0) {
+            throw new TypeError(`model.create(): a model without "losses" only predicts, and takes no ${given.map((name) => `"${name}"`).join(", ")}. To train it, give it "losses" (one per output) and an "optimizer".`);
         }
         predictsOnly = true;
     }

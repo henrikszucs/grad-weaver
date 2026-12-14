@@ -32,14 +32,12 @@ export function createGpt2(gw, { context, resource }) {
         x = new L.Add().connect(x, new L.Dense({ "units": width, "name": `projection_${block}` }).connect(hidden));
     }
     const scores = new L.Dense({ "units": vocabulary, "tiedTo": tokens, "useBias": false, "name": "scores" }).connect(normalized("norm", x));
-    // create() asks for a loss and an optimizer also where a model only predicts; these are the
-    // ones to go on training it with (the optimizer's state takes memory only once it trains).
-    // "generation" adds the decoding pass that generate() uses.
+    // Without losses, create() makes a model that only predicts: no training step is built. (To
+    // go on training it: "losses": [new gw.losses.SparseSoftmaxCrossEntropy()] and an optimizer,
+    // AdamW with a small learning rate.) "generation" adds the decoding pass that generate() uses.
     return gw.model.create({
         "inputs": [input],
         "outputs": [scores],
-        "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
-        "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.00003 }),
         "resources": resource === undefined ? undefined : [resource],
         "generation": true
     });

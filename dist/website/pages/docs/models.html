@@ -48,8 +48,8 @@ optimizer. It resolves to the model.
 <thead><tr><th>Option</th><th>What it is</th></tr></thead>
 <tbody>
 <tr><td><code>inputs</code>, <code>outputs</code></td><td>Required: the layers where the model starts and ends.</td></tr>
-<tr><td><code>losses</code></td><td>Required: one per output, in order. Each measures how far its output is from the target.</td></tr>
-<tr><td><code>optimizer</code></td><td>Required: what changes the weights. <code>Adam</code>, <code>AdamW</code> or your own; <code>learningRate</code> (default 0.001) may be a function of the step, <code>clipNorm</code> scales large gradients down.</td></tr>
+<tr><td><code>losses</code></td><td>One per output, in order. Each measures how far its output is from the target. Without <code>losses</code> the model only predicts: it takes no <code>optimizer</code>, <code>metrics</code>, <code>lossWeights</code> or <code>sampleWeights</code>, and <code>fit()</code> and <code>evaluate()</code> refuse it. That is the model for a network built in code and filled with weights from a file (<code>importWeights()</code>, <code>setWeights()</code>).</td></tr>
+<tr><td><code>optimizer</code></td><td>Required with <code>losses</code>: what changes the weights. <code>Adam</code>, <code>AdamW</code> or your own; <code>learningRate</code> (default 0.001) may be a function of the step, <code>clipNorm</code> scales large gradients down.</td></tr>
 <tr><td><code>lossWeights</code></td><td>How much each loss counts in the total. Default: 1 each.</td></tr>
 <tr><td><code>sampleWeights</code></td><td>Weigh each sample by the <code>weight</code> its dataset gives it (<a class="link" href="#/docs/losses/weights">Weights</a>). Default: false.</td></tr>
 <tr><td><code>metrics</code></td><td>Measures such as accuracy. A metric reads output 0, or the one its <code>"output": index</code> names.</td></tr>
