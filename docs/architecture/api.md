@@ -99,7 +99,7 @@ A layer option `axis` counts the batch dimension as axis 0, as in Keras. Images 
 
 ### Normalization (`normalization/`)
 
-- `BatchNormalization` (batch statistics and running averages in the training pass, the averages otherwise; the averages are non-trainable variables, saved with the weights; frozen, `trainable: false`, it normalizes with the averages in the training pass too and never assigns them, as Keras does; a node made by `share()` of one that trains is refused with a TypeError in `call()`, since each node would assign the averages), `LayerNormalization` (over one axis or several).
+- `BatchNormalization` (batch statistics and running averages in the training pass, the averages otherwise; the averages are non-trainable variables, saved with the weights; frozen, `trainable: false`, it normalizes with the averages in the training pass too and never assigns them, as Keras does; shared by several paths with `share()`, each path normalizes with its own batch's statistics and the averages are updated once per path, in the order the paths were connected, the model chaining the paths' assignments: `chainedAssigns()` in `src/model/build/updates.js`), `LayerNormalization` (over one axis or several).
 - Made of existing ops (step 9 of the ops-and-layers plan): `GroupNormalization({ groups })` (a reshape gives the groups an axis, then `normalize`; gamma and beta per channel), `RMSNormalization` (its variable `scale`) and `UnitNormalization` (x · min(rsqrt(Σx²), 1e12), so zeros stay zeros).
 
 ### Dropout and noise

@@ -111,8 +111,10 @@ const made = gConv(3, gConv(WIDTH, widened, "leakyRelu"));
 // --- The discriminator ------------------------------------------------------------------------
 
 // Convolutions that halve the picture three times, and one score. The same layers score the
-// real large photo and the generator's (share()). ESRGAN's has batch normalization; a shared
-// one cannot train here, so this one has none.
+// real large photo and the generator's (share()). ESRGAN's has batch normalization after every
+// convolution but the first, which shared layers can hold too (each path is then normalized
+// with its own batch). In a training as short as this one it made the photos a little less
+// close and less sharp (25.4 dB in place of 25.7), so this one has none.
 const dLayers = [
     ...[32, 64, 128].map((filters, index) => new gw.layers.Conv2D({ filters, "kernelSize": 4, "strides": 2, "padding": "same", "activation": "leakyRelu", "name": `dConv${index}` })),
     new gw.layers.Flatten(),

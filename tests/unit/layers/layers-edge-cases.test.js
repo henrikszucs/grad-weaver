@@ -70,8 +70,9 @@ test("a frozen BatchNormalization normalizes with its averages in both passes an
 });
 
 // A fixed bug: a shared BatchNormalization failed with 'Variable "bn/movingMean" is assigned
-// more than once in one step', which names neither the layer nor share().
-test("a shared BatchNormalization that trains is refused by name; a frozen one is shared", async () => {
+// more than once in one step'; then it was refused by name; now its nodes' updates are one
+// assignment, path after path (layers-norms-shared.test.js has its values).
+test("a shared BatchNormalization trains, each average assigned once in a step; a frozen one assigns nothing", async () => {
     const model = (options) => {
         const left = new gw.layers.Input({ "shape": [2] });
         const right = new gw.layers.Input({ "shape": [2] });
@@ -80,9 +81,18 @@ test("a shared BatchNormalization that trains is refused by name; a frozen one i
         const sum = new gw.layers.Add().connect(norm, twin);
         return gw.model.create({ "inputs": [left, right], "outputs": [sum], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() });
     };
-    await assert.rejects(model({}), (error) => error instanceof TypeError && /Layer "twin" shares the BatchNormalization layer "norm" \(share\(\)\), which cannot be shared while it trains/.test(error.message));
-    const frozen = await model({ "trainable": false });
-    await frozen.dispose();
+    const dataset = new gw.data.Dataset(async (index) => ({ "x": [new gw.data.Tensor([index, 1], [2]), new gw.data.Tensor([4, -index], [2])], "y": new gw.data.Tensor([0, 0], [2]) }), { "batch": 2 });
+    dataset.add(0, 1);
+    for (const options of [{}, { "trainable": false }]) {
+        const trained = await model(options);
+        await trained.fit(dataset, { "epochs": 1 });
+        const weights = await trained.getWeights();
+        const mean = Array.from(await weights["norm/movingMean"].data());
+        // The means of the two paths' batches are [0.5, 1] and [4, -0.5]; momentum 0.99.
+        assertClose(mean, options.trainable === false ? [0, 0] : [0.99 * 0.005 + 0.04, 0.99 * 0.01 - 0.005], 1e-6);
+        Object.values(weights).forEach((tensor) => tensor.dispose());
+        await trained.dispose();
+    }
 });
 
 // A fixed bug: the difference was taken in the output's dtype, where it wraps: uint8 3 - 5 is

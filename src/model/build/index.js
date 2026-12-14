@@ -18,6 +18,7 @@ import { emitDecodingPass, prefillCollector } from "./decoding.js";
 import { checkOptions } from "./options.js";
 import { phaseParts } from "./phases.js";
 import { assignsOf, withMasterReads } from "./scope.js";
+import { chainedAssigns } from "./updates.js";
 
 export { BATCH_WEIGHT } from "./accumulate.js";
 export { DECODE_POSITION } from "./decoding.js";
@@ -44,7 +45,8 @@ export { rebuildModel, saveParts } from "./saved.js";
 //                      model formats plan: an import whose losses read scores and predict()
 //                      probabilities; a saved form holds it as `predictions`, MODEL_FORMAT 2)
 //     extraLosses:     what layers added with context.addLoss(), in the training pass
-//     trainingAssigns: the "assign" nodes that layers emitted in the training pass
+//     trainingAssigns: the "assign" nodes that layers emitted in the training pass, one per
+//                      variable (a shared layer's updates chained: updates.js)
 //     lossWeights:     one number per loss
 //     losses:          [{ name, training, inference, master, weight }]: each loss per sample, per
 //                      pass, and what the samples weigh in its mean (null: each alike)
@@ -184,7 +186,7 @@ function build({ inputs, outputs: modelOutputs, losses, metrics, lossWeights, sa
         "outputs": passes,
         "predictions": predictions === null ? null : { "inference": inferencePass.predicted, "master": masterPass?.predicted ?? null },
         "extraLosses": trainingPass.result.extraLosses,
-        "trainingAssigns": trainingPass.assigns,
+        "trainingAssigns": chainedAssigns(graph, trainingPass.assigns, trainingPass.result.calls, phased),
         "lossWeights": phased?.lossWeights ?? lossWeights,
         "losses": phased?.losses ?? emitLosses(graph, ops, losses, targets, passes, sampleWeight),
         ...(phased ? { "phases": phased.phases } : {}),
