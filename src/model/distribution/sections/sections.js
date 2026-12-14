@@ -42,6 +42,10 @@ export class Sections {
     // The layers' names and the memory of each section, for report().
     #parts = [];
     #owners = new Map();
+    // Generation's states kept on their sections: the generator's stand-in tensor -> { section,
+    // kept }, and the latest of each state input.
+    #kept = new WeakMap();
+    #current = new Map();
     variables = null;
 
     /** `replicas` is filled by ready(); `options`: { layers, batch } (distribution/options.js). */
@@ -118,16 +122,50 @@ export class Sections {
     }
 
     /**
-     * A step of generation ("decode" or "prefill", model/generation/), stage by stage: each layer's
-     * states go to the section that holds it, and come back with the results, on the host.
+     * A step of generation ("decode" or "prefill", model/generation/), stage by stage. The states
+     * each layer leaves stay on the section that holds it: the generator is given an empty tensor
+     * for each, which, fed back, stands for it there; a state is freed once a step has taken it, or
+     * once another replaces it untaken. The model outputs come to the host.
      */
-    decode(name, feeds) {
+    async decode(name, feeds) {
+        const { decoding } = this.#built;
         const [first] = Object.values(feeds).filter((tensor) => tensor.shape.length > 0);
-        return this.#run(name, feeds, this.#replicas.map((replica) => replica.variables), first?.shape[0]);
+        const held = new Map(decoding.states.map(({ input }) => [input, this.#kept.get(feeds[input])]).filter(([, state]) => state !== undefined));
+        const count = decoding.outputs.length;
+        const keep = new Set(this.#steps[name].fetches.slice(count));
+        let results;
+        try {
+            results = await this.#run(name, feeds, this.#replicas.map((replica) => replica.variables), first?.shape[0], 0, { keep, held });
+        } finally {
+            held.forEach((state) => this.#forget(state));
+        }
+        return results.map((result, index) => {
+            if (index < count) {
+                return result;
+            }
+            const { input } = decoding.states[index - count];
+            const standIn = new Tensor(new Float32Array(0), [0]);
+            this.#forget(this.#current.get(input));
+            this.#current.set(input, result);
+            this.#kept.set(standIn, result);
+            return standIn;
+        });
     }
 
-    // Runs a step, stage by stage. Resolves to its results, tensors on the host.
-    async #run(name, given, stores, batch, randomStep = 0) {
+    // Frees a state kept on its section (decode()), once.
+    #forget(state) {
+        if (state !== undefined && !state.freed) {
+            state.freed = true;
+            state.kept.dispose();
+        }
+    }
+
+    /**
+     * Runs a step, stage by stage. Resolves to its results, tensors on the host; with `keep` (names
+     * of results), those stay where they were made, as { section, kept }; `held` (input name ->
+     * such a result) feeds what stayed.
+     */
+    async #run(name, given, stores, batch, randomStep = 0, { keep = new Set(), held = new Map() } = {}) {
         const { levels, fetches, uses } = this.#steps[name];
         const { feeds, step } = withRandomStep(this.#built.graph, given, randomStep);
         // Value name -> { section, host, kept }: where it was made, and what runStage() gave.
@@ -142,12 +180,19 @@ export class Sections {
                 const made = values.get(value);
                 return [value, made.section === section ? made.kept : made.host];
             });
+            const fed = (input) => {
+                const state = held.get(input);
+                if (state !== undefined && state.section !== section) {
+                    throw new Error(`A state of input "${input}" is on section ${state.section}, not on section ${section}, which takes it.`);
+                }
+                return state?.kept ?? feeds[input];
+            };
             const results = await runStage(this.#replicas[section], stage, {
-                "feeds": Object.fromEntries([...inputs.map((input) => [input, feeds[input]]), ...taken]),
+                "feeds": Object.fromEntries([...inputs.map((input) => [input, fed(input)]), ...taken]),
                 "variables": stores[section],
                 batch,
-                "stays": gives.map((value) => uses.get(value).users.has(section)),
-                "leaves": gives.map((value) => uses.get(value).leaves || [...uses.get(value).users].some((user) => user !== section))
+                "stays": gives.map((value) => uses.get(value).users.has(section) || keep.has(value)),
+                "leaves": gives.map((value) => (uses.get(value).leaves && !keep.has(value)) || [...uses.get(value).users].some((user) => user !== section))
             }, randomStep);
             gives.forEach((value, index) => values.set(value, { section, ...results[index] }));
         };
@@ -157,7 +202,16 @@ export class Sections {
                 [...values.keys()].filter((value) => uses.get(value).last <= level && !uses.get(value).leaves).forEach(free);
             }
             return fetches.map((value) => {
-                const { host } = values.get(value);
+                const { host, section, kept } = values.get(value);
+                if (keep.has(value)) {
+                    // What stays is the caller's now: not freed with the step's other values (on a
+                    // CPU, what stays and what came to the host are one tensor).
+                    if (host !== kept) {
+                        host?.dispose();
+                    }
+                    values.delete(value);
+                    return { section, kept };
+                }
                 return new Tensor(host[VALUES].slice(), [...host.shape], { "dtype": host.dtype });
             });
         } finally {

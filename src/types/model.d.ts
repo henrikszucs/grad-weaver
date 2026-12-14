@@ -99,8 +99,8 @@ export namespace model {
          * and GRU with `returnSequences`, reading forwards, without a mask. Anything else
          * (Flatten, a convolution over the steps, attention that is not causal) is refused by
          * name. A saved model keeps it. With `distribution: "sections"`, the decoding pass runs
-         * stage by stage on the sections, each layer's states going to the section that holds
-         * it and back to the primary between tokens. Default: false.
+         * stage by stage on the sections, each layer's states staying on the section that holds
+         * it between tokens. Default: false.
          */
         generation?: boolean;
         /**
