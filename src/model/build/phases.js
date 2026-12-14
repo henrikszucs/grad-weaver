@@ -6,6 +6,9 @@
 // In a model's parts (index.js), a model with phases has targets only for the outputs its metrics
 // measure; its `losses` are the objectives of all phases, in order, `lossWeights` their weights,
 // and `phases` is [{ name, losses: positions in `losses`, variables: the names it trains }].
+// With `sampleWeights`, every objective's value of a sample is multiplied by the sample's weight,
+// and its mean is the weighted mean, the sum over the sum of the weights (a loss's rule,
+// losses-metrics.js): each objective's `weight` is the samples' weights.
 
 import { gradients } from "../../core/compiler/autodiff.js";
 import { getDType } from "../../core/dtype/index.js";
@@ -80,22 +83,24 @@ function perSample(graph, ops, name, value) {
  * The parts of a new model's phases (`phases`: checkPhases()'s) from the objectives' values of
  * each pass (`passes`: { training, inference, master }, each the values of all phases'
  * objectives in order, master null without master weights) and the graph's variables:
- * { losses, lossWeights, phases } as a model's parts hold them.
+ * { losses, lossWeights, phases } as a model's parts hold them. `sampleWeight`: the samples'
+ * weights ([batch], float32), or null.
  */
-export function phaseParts(graph, ops, phases, passes) {
+export function phaseParts(graph, ops, phases, passes, sampleWeight = null) {
     const losses = [];
     const described = [];
     const taken = new Map();
+    const weighed = (lossName, value) => (value === null || sampleWeight === null ? value : withScope(graph, `loss:${lossName}`, () => ops.mul(value, sampleWeight)));
     for (const { name, objectives, trains } of phases) {
         const positions = objectives.map((_, index) => {
             const position = losses.length;
             const lossName = `${name}:${index}`;
             losses.push({
                 "name": lossName,
-                "training": perSample(graph, ops, lossName, passes.training[position]),
-                "inference": perSample(graph, ops, lossName, passes.inference[position]),
-                "master": passes.master === null ? null : perSample(graph, ops, lossName, passes.master[position]),
-                "weight": null
+                "training": weighed(lossName, perSample(graph, ops, lossName, passes.training[position])),
+                "inference": weighed(lossName, perSample(graph, ops, lossName, passes.inference[position])),
+                "master": weighed(lossName, passes.master === null ? null : perSample(graph, ops, lossName, passes.master[position])),
+                "weight": sampleWeight
             });
             return position;
         });
@@ -134,21 +139,25 @@ const stateName = (phase) => (name) => (name.startsWith("optimizer/") ? `optimiz
 
 /**
  * Emits the training step of each phase of a model's `parts`, with its optimizer (`optimizers`,
- * in the phases' order): [{ name, losses, optimizer, train, split, apply }]. A phase minimises its
+ * in the phases' order): [{ name, losses, positions, weightAt, optimizer, train, split, apply }]. A phase minimises its
  * objectives' weighted means plus the terms layers added; the gradient is taken for its variables
  * alone, and of the training pass's assignments (BatchNormalization's averages) it makes those
  * of its variables; the metrics count in the first phase's step, which sees the weights before
  * any update of the batch. `train` is { fetches, assigns }; with `parallel` (several resources)
  * it is null and `split` the phase's own split step (split.js); with `accumulation` above 1 the
  * step adds the gradients up and `apply` runs the optimizer (accumulate.js). `sumOf(loss,
- * values)` is the loss sum a step fetches.
+ * values)` is the loss sum a step fetches. Where the samples have weights, `divisor` is what
+ * every objective's mean is divided by ({ divisor, input, value }, finish.js), a step fetches the
+ * sums of the weights after its loss sums, and `weightAt` is where the first of them is among its
+ * fetches (else null); `positions` says where each of a step's sums goes among the model's.
  */
-export function emitPhases(graph, ops, parts, optimizers, { sumOf, learningRateInput, parallel = false, accumulation = 1 }) {
+export function emitPhases(graph, ops, parts, optimizers, { sumOf, learningRateInput, parallel = false, accumulation = 1, divisor = null }) {
     // Every phase's objective and gradients first, then the updates, whose reads are not the passes'.
     const prepared = parts.phases.map((phase) => {
         let objective = null;
         for (const position of phase.losses) {
-            const term = ops.mul(ops.reduceMean(parts.losses[position].training), parts.lossWeights[position]);
+            const mean = ops.reduceMean(parts.losses[position].training);
+            const term = ops.mul(divisor === null ? mean : ops.div(mean, divisor.value), parts.lossWeights[position]);
             objective = objective ? ops.add(objective, term) : term;
         }
         for (const extra of parts.extraLosses) {
@@ -164,26 +173,31 @@ export function emitPhases(graph, ops, parts, optimizers, { sumOf, learningRateI
     return prepared.map(({ phase, trains, byVariable }, index) => {
         const trained = [...byVariable.keys()];
         const optimizer = optimizers[index];
-        const losses = phase.losses.map((position) => sumOf(parts.losses[position], parts.losses[position].training));
+        const own = phase.losses.map((position) => parts.losses[position]);
+        const weighted = own.filter((loss) => loss.weight !== null);
+        const losses = [...own.map((loss) => sumOf(loss, loss.training)), ...weighted.map((loss) => sumOf(loss, loss.weight))];
+        // As lossDivisors (finish.js): the weights' sums follow all the losses' sums.
+        const positions = [...phase.losses, ...(weighted.length > 0 ? phase.losses.map((position) => parts.losses.length + position) : [])];
         // What a phase's step takes of the model's parts, as a model's own step does (split.js).
-        const own = {
+        const taken = {
             "trainingAssigns": parts.trainingAssigns.filter((node) => trains.has(node.attrs.variable)),
             "metrics": { "updates": { "training": index === 0 ? parts.metrics.updates.training : [] } }
         };
         const accumulated = accumulation === 1 ? null : {
-            "add": (names, values) => accumulate(graph, ops, names, values, batchWeight(graph, ops, [], true)),
+            // A batch weighs its samples, or the sum of their weights (in every objective the same).
+            "add": (names, values) => accumulate(graph, ops, names, values, batchWeight(graph, ops, weighted.slice(0, 1), parallel || weighted.length === 0)),
             "apply": (names) => applyAccumulated(graph, ops, optimizer, names, learningRateInput)
         };
-        const step = { "name": phase.name, "losses": phase.losses, optimizer, "train": null, "split": null, "apply": null };
+        const step = { "name": phase.name, "losses": phase.losses, positions, "weightAt": weighted.length > 0 ? own.length : null, optimizer, "train": null, "split": null, "apply": null };
         graph.variableName = stateName(phase.name);
         try {
             if (parallel) {
-                step.split = splitTraining(graph, ops, { "parts": own, optimizer, losses, "divisors": [], byVariable, learningRateInput, accumulated, "gradientDType": parallel?.gradientDType ?? null });
+                step.split = splitTraining(graph, ops, { "parts": taken, optimizer, losses, "divisors": divisor === null ? [] : [divisor], byVariable, learningRateInput, accumulated, "gradientDType": parallel?.gradientDType ?? null });
                 step.apply = step.split.apply;
             } else {
                 const gradients = trained.map((name) => byVariable.get(name));
                 const updates = accumulated ? accumulated.add(trained, gradients) : optimizerUpdate(graph, ops, optimizer, trained, gradients, learningRateInput);
-                step.train = { "fetches": losses, "assigns": [...own.trainingAssigns, ...own.metrics.updates.training, ...updates] };
+                step.train = { "fetches": losses, "assigns": [...taken.trainingAssigns, ...taken.metrics.updates.training, ...updates] };
                 step.apply = accumulated ? accumulated.apply(trained) : null;
             }
         } finally {

@@ -58,7 +58,12 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     const phased = parts.phases ?? null;
     // How many batches make one update of the optimizer (accumulate.js): of every phase's alike.
     const accumulation = phased ? (optimizer ? requireOneAccumulation(optimizer) : 1) : optimizer?.accumulationSteps ?? 1;
-    const phases = phased && optimizer ? emitPhases(graph, ops, parts, optimizer, { sumOf, learningRateInput, parallel, accumulation }) : null;
+    // Where its samples have weights, every objective's mean is divided by their mean, as a loss's.
+    const phaseDivisor = () => {
+        const divisor = divisorOf(graph, ops, weighted[0]);
+        return { divisor, "input": "divisor:0", "value": parallel ? ops.input("divisor:0", [], divisor.dtype) : divisor };
+    };
+    const phases = phased && optimizer ? emitPhases(graph, ops, parts, optimizer, { sumOf, learningRateInput, parallel, accumulation, "divisor": weighted.length > 0 ? phaseDivisor() : null }) : null;
     if (optimizer && losses.length > 0 && !phased) {
         // On several resources, a share divides by the mean weight of the whole batch, which it is
         // fed: averaged by the shares' sizes, the gradients are then the whole batch's.

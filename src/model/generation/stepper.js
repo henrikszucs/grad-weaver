@@ -9,6 +9,7 @@
 import { BATCH } from "../../core/graph/batch.js";
 import { sizeOf } from "../../core/graph/shape.js";
 import { Tensor } from "../../core/tensor/index.js";
+import { modelInputOf } from "../build/index.js";
 
 // The shape of a graph input with the batch dimension `batch`.
 const shapeOf = (input, batch) => input.shape.map((dimension) => (dimension === BATCH ? batch : dimension));
@@ -37,7 +38,9 @@ export class Stepper {
         }
         this.#built = built;
         this.#runner = runner;
-        this.#modelInput = built.graph.inputs.get(built.inputNames[0]);
+        // The model input that the decoding pass steps through: the one, or of a model with phases
+        // the one its outputs depend on (build/decoding.js).
+        this.#modelInput = built.graph.inputs.get(modelInputOf(built.decoding));
         [, this.#context] = this.#modelInput.shape;
         this.#stepSize = sizeOf(this.#modelInput.shape.slice(2));
     }
@@ -175,7 +178,7 @@ export class Stepper {
         const input = new Tensor(values, shapeOf(this.#modelInput, batch), { "dtype": this.#modelInput.dtype });
         let results;
         try {
-            results = await this.#runner.decodeStep("prefill", { [built.inputNames[0]]: input });
+            results = await this.#runner.decodeStep("prefill", { [this.#modelInput.node.attrs.name]: input });
         } finally {
             input.dispose();
         }

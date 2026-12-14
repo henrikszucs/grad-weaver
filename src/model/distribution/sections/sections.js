@@ -9,6 +9,7 @@ import { Tensor, VALUES } from "../../../core/tensor/index.js";
 import { OutOfMemoryError } from "../../../errors.js";
 import { LEARNING_RATE } from "../../build/index.js";
 import { batchFeeds, valuesOf } from "../../feeds.js";
+import { trainPhases } from "../../phase-steps.js";
 import { withRandomStep } from "../../replica.js";
 import { runTogether } from "../../together.js";
 import { evaluateInParts, predictInParts, trainInParts } from "./microbatches.js";
@@ -92,7 +93,7 @@ export class Sections {
 
     // The plan of a section's stages of the training step (or the prediction), as one.
     plan(index, batch) {
-        const { levels } = this.#steps.train ?? this.#steps["train:0"] ?? this.#steps.gradients ?? this.#steps.predict;
+        const { levels } = this.#steps.train ?? this.#steps["train:0"] ?? this.#steps.gradients ?? this.#steps["gradients:0"] ?? this.#steps.predict;
         const plans = levels.flat().filter(({ section }) => section === index).map(({ name }) => this.#replicas[index].plan(name, batch));
         return { "nodes": plans.flatMap((plan) => plan.nodes), "peakMemory": plans.reduce((sum, plan) => sum + plan.peakMemory, 0) };
     }
@@ -103,20 +104,13 @@ export class Sections {
         const rate = learningRate === null || this.#built.split || this.#built.phases ? null : new Tensor([learningRate], [], { "dtype": "float64" });
         try {
             const run = (stepName, given, at, size, randomStep) => this.#run(stepName, given, at, size, randomStep);
-            if (learningRate !== null && this.#built.split) {
+            // In parts: the split step's stages, of a model with phases each phase's in turn.
+            if (learningRate !== null && (this.#built.split || this.#built.phases?.[0].split)) {
                 return await trainInParts(run, this.#built, batch, stores, { "parts": this.#microbatches, step, learningRate });
             }
             // Of a model with phases (build/phases.js): each phase's step in turn, a rate each.
             if (learningRate !== null && this.#built.phases) {
-                const sums = [];
-                for (const [index, phase] of this.#built.phases.entries()) {
-                    const own = new Tensor([learningRate[index]], [], { "dtype": "float64" });
-                    const values = valuesOf(await this.#run(`train:${index}`, { ...feeds, [LEARNING_RATE]: own }, stores, batch.size, step).finally(() => own.dispose()));
-                    phase.losses.forEach((position, at) => {
-                        sums[position] = values[at];
-                    });
-                }
-                return sums;
+                return await trainPhases(this.#built, learningRate, feeds, (phase, fed) => this.#run(phase, fed, stores, batch.size, step), { "inTurn": true });
             }
             if (learningRate === null && this.#microbatches > 1 && batch.size > 1) {
                 return await evaluateInParts(run, name, this.#built, batch, stores, this.#microbatches);

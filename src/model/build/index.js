@@ -14,14 +14,14 @@ import { finishModel } from "./finish.js";
 import { emitPass } from "./forward.js";
 import { checkLayers, orderLayers, randomStreamNames, requireUnowned } from "./layers.js";
 import { emitLosses, emitMetrics, metricTargets, SAMPLE_WEIGHT, targetFormats } from "./losses-metrics.js";
-import { emitDecodingPass, prefillCollector } from "./decoding.js";
+import { emitDecodingPass, generationLength, prefillCollector } from "./decoding.js";
 import { checkOptions } from "./options.js";
 import { phaseParts } from "./phases.js";
 import { assignsOf, withMasterReads } from "./scope.js";
 import { chainedAssigns } from "./updates.js";
 
 export { BATCH_WEIGHT } from "./accumulate.js";
-export { DECODE_POSITION } from "./decoding.js";
+export { DECODE_POSITION, modelInputOf } from "./decoding.js";
 export { LEARNING_RATE } from "./finish.js";
 export { RANDOM_STEP } from "./forward.js";
 export { checkImportOptions, requireOptimizer } from "./options.js";
@@ -123,6 +123,20 @@ function predictionReferences(predictions, outputs) {
     return references.some((reference) => reference !== null) ? references : null;
 }
 
+// What the decoding pass (decoding.js) goes through: the model's layers; of a model with phases
+// those its outputs depend on, with their one input, since the objectives' layers (a
+// discriminator, a loss) need not work a step at a time, and generation does not read them.
+function decodingLayers(layers, inputs, outputs, phased) {
+    const nameOf = (input) => `input:${input.name}`;
+    if (!phased) {
+        return { ...layers, "inputNames": inputs.map(nameOf) };
+    }
+    const order = orderLayers(outputs);
+    const needed = inputs.filter((input) => order.includes(input));
+    generationLength(needed, true);
+    return { ...layers, order, outputs, "inputNames": needed.map(nameOf), "placeholders": new Map(needed.map((input) => [input, layers.placeholders.get(input)])) };
+}
+
 // Makes the parts of a new model (see above) from the checked options of model.create(), and
 // finishes its graph (with its training step split for several resources: `parallel`). The layers
 // it builds are added to `taken`.
@@ -169,7 +183,7 @@ function build({ inputs, outputs: modelOutputs, losses, metrics, lossWeights, sa
     // masters themselves, not rounded to their variables' dtypes. Only where there are masters.
     const hasMasters = [...graph.variables.values()].some((variable) => variable.masterDType !== variable.dtype);
     const masterPass = hasMasters ? withMasterReads(graph, () => forward(false)) : null;
-    const decoding = generation ? emitDecodingPass(graph, ops, { ...layers, inputNames }, collector.values) : null;
+    const decoding = generation ? emitDecodingPass(graph, ops, decodingLayers(layers, inputs, modelOutputs, phases !== null), collector.values) : null;
 
     // One graph input per model output, for the values the output should have, in the format
     // that its loss asks for (by default the output's own shape and dtype).
@@ -187,7 +201,7 @@ function build({ inputs, outputs: modelOutputs, losses, metrics, lossWeights, sa
 
     const all = { "training": trainingPass.result.values, "inference": inferencePass.values, "master": masterPass?.values ?? null };
     const passes = { "training": own(all.training), "inference": own(all.inference), "master": own(all.master) };
-    const phased = phases === null ? null : phaseParts(graph, ops, phases, { "training": objectives(all.training), "inference": objectives(all.inference), "master": objectives(all.master) });
+    const phased = phases === null ? null : phaseParts(graph, ops, phases, { "training": objectives(all.training), "inference": objectives(all.inference), "master": objectives(all.master) }, sampleWeight);
     const parts = {
         inputNames,
         targetNames,

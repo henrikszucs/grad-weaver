@@ -54,11 +54,12 @@ test("predict() of a GAN takes the noise alone, as with zeros for the real sampl
     await model.dispose();
 });
 
-test("on several resources: divided batches, rounds, sections and another instance", async () => {
+test("on several resources: divided batches, rounds, sections (in parts too) and another instance", async () => {
     await agrees({ "resources": ids, "distribution": { "mode": "replicas", "syncEvery": 1 } }, "divided");
     await agrees({ "resources": ids, "distribution": { "mode": "replicas", "syncEvery": 2 } }, "rounds");
     const layers = { "generatorHidden": ids[0], "generator": ids[1], "critic": ids[1] };
     await agrees({ "resources": ids, "distribution": { "mode": "sections", layers } }, "sections");
+    await agrees({ "resources": ids, "distribution": { "mode": "sections", layers, "microbatches": 2 } }, "sections in parts");
     const remote = await machine();
     try {
         await agrees({ "resources": [remote.id] }, "another instance");

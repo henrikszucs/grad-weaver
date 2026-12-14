@@ -131,6 +131,8 @@ export function stepsOf(built, names) {
     (built.phases ?? []).forEach((phase, index) => {
         Object.assign(all, { [`train:${index}`]: phase.train, [`apply:${index}`]: phase.apply, [`gradients:${index}`]: phase.split?.gradients, [`update:${index}`]: phase.split?.update });
     });
+    // The phases' samples have the same weights: one step gives what their means are divided by.
+    all.divisors = built.phases?.[0].split?.divisors;
     if (built.apply) {
         all.apply = built.apply;
     }

@@ -70,7 +70,7 @@ export function checkOptions(options, { predictsOnly = false } = {}) {
     }
     const phases = options.phases === undefined ? null : checkPhases(options.phases);
     if (phases !== null) {
-        const given = ["losses", "lossWeights", "optimizer", "sampleWeights", "generation"].filter((name) => options[name] !== undefined);
+        const given = ["losses", "lossWeights", "optimizer"].filter((name) => options[name] !== undefined);
         if (given.length > 0 || predictsOnly) {
             throw new TypeError(`model.create(): a model with "phases" takes no ${given.map((name) => `"${name}"`).join(", ") || "importer's options"}: each phase has its objectives and its optimizer.`);
         }
@@ -115,7 +115,8 @@ export function checkOptions(options, { predictsOnly = false } = {}) {
     if (typeof generation !== "boolean") {
         throw new TypeError("model.create(): \"generation\" must be true or false.");
     }
-    if (generation) {
+    // Of a model with phases, the decoding pass is of its outputs' layers: build() checks their input.
+    if (generation && phases === null) {
         generationLength(inputs);
     }
     if (!predictsOnly || options.optimizer !== undefined) {

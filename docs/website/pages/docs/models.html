@@ -290,10 +290,13 @@ const model = await gw.model.create({
 const logs = await model.fit(dataset, { "epochs": 10 });
 console.log(logs.at(-1).metrics.train);              // [how often a real image was seen as real]</code></pre>
 <p>
-    Not for a model with phases: <code>sampleWeights</code> (an objective can weigh its samples
-    itself, with the weights as one more input), <code>generation</code>, and in
-    <a class="link" href="#/docs/backends/sections">sections</a> the parts of a batch
-    (<code>microbatches</code>).
+    With <code>sampleWeights: true</code>, every objective's value of a sample is multiplied by
+    the sample's <code>weight</code>, and the objective's mean is the sum of those over the sum of
+    the weights. With <code>generation: true</code> the model
+    <a class="link" href="#/docs/generation">generates</a>: the decoding pass goes through the
+    layers its outputs depend on, which must read one input, and not through the objectives'
+    layers. In <a class="link" href="#/docs/backends/sections">sections</a> the phases also train
+    on the parts of a batch (<code>microbatches</code>).
 </p>
 
 <h2 class="h6" id="memory">Memory</h2>

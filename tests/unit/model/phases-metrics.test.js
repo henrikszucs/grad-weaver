@@ -132,8 +132,7 @@ test("phases whose optimizers accumulate gradients train as two models that do, 
 test("what a model with phases does not take is refused by name", async () => {
     const refused = (options, pattern) => assert.rejects(gw.model.create(options), pattern);
     await refused(twoNetworks([sgd({ "accumulationSteps": 2 }), adam()]), /The optimizers of a model's phases need the same "accumulationSteps", but have 2, 1/);
-    await refused(twoNetworks(undefined, { "sampleWeights": true }), /a model with "phases" takes no "sampleWeights"/);
-    await refused(twoNetworks(undefined, { "generation": true }), /a model with "phases" takes no "generation"/);
+    await refused(twoNetworks(undefined, { "lossWeights": [1, 1] }), /a model with "phases" takes no "lossWeights"/);
     await refused(twoNetworks(undefined, { "metrics": [new M.MeanAbsoluteError({ "output": 2 })] }), /measures output 2, but the model has 2 output\(s\)/);
     await refused(twoNetworks(undefined, { "metrics": [new M.MeanAbsoluteError({ "name": "error" }), new M.SparseCategoricalAccuracy({ "name": "right" })] }), /Metric "right" takes targets of .* for output 0, but metric "error" takes .*\. The metrics of one output take the same targets/);
     // The dataset gives a target for each measured output, and for those alone.

@@ -125,9 +125,8 @@ export namespace model {
      * metrics or optimizer. It runs on several resources as any model does: on each batch, every
      * phase's gradients are taken on the batch's shares and its update made on the primary, in
      * turn, so the results relate to one resource's as any model's do; in sections
-     * (`distribution: "sections"`) it trains whole batches (no `microbatches`). It takes no
-     * `sampleWeights` (an objective can weigh its samples itself: the weights are a model input
-     * then) and no `generation`.
+     * (`distribution: "sections"`) each phase's step runs through the sections in turn, and with
+     * `microbatches` each on the parts of the batch.
      */
     export interface PhasedModelOptions {
         inputs: layers.Layer[];
@@ -145,6 +144,26 @@ export namespace model {
          * Default: none, and no targets.
          */
         metrics?: metrics.Metric[];
+        /**
+         * true: every objective's value of a sample is multiplied by the `weight` that the
+         * dataset's loader returns beside `x` (1 where it returns none), and the objective's mean
+         * over a batch, in the phase's step and in the logs, is the weighted mean: the sum of
+         * those products over the sum of the batch's weights (0 where every weight is 0), as a
+         * loss with `divideBy: "weights"` has it. One rule for every objective: an objective has
+         * no `divideBy`. An objective of several values per sample is first their mean; one that
+         * itself takes a mean over the batch (a relativistic loss) has each sample's value of it
+         * weighted, not what went into that mean. With accumulated gradients a batch weighs
+         * the sum of its weights. Default: false.
+         */
+        sampleWeights?: boolean;
+        /**
+         * true: as `ModelOptions.generation`, for `generate` and `decoder`. The decoding pass
+         * goes through the layers that the model's `outputs` depend on, and not through those
+         * that only objectives read (a discriminator, a loss's layer), which need not work a
+         * step at a time. The outputs must depend on one model input, sequences
+         * [batch, steps, ...]; the other inputs are the objectives' alone. Default: false.
+         */
+        generation?: boolean;
         /** Resource ids; the first is the primary. Default: a "js" resource, added if needed. */
         resources?: string[];
         compile?: CompileOptions;

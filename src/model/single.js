@@ -50,7 +50,7 @@ export class Single {
         // Of a model with phases (build/phases.js): each phase's step in turn (phase-steps.js).
         if (name === "train" && this.#built.phases) {
             const run = (phase, fed, onBatch) => replica.run(phase, { "feeds": fed, variables, "samples": onBatch ? samples : undefined }, step);
-            return trainPhases(this.#built, learningRate, feeds, run, apply).finally(() => made.forEach((tensor) => tensor.dispose()));
+            return trainPhases(this.#built, learningRate, feeds, run, { apply }).finally(() => made.forEach((tensor) => tensor.dispose()));
         }
         if (learningRate !== null) {
             feed(LEARNING_RATE, learningRate);

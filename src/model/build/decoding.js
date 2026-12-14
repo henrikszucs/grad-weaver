@@ -17,13 +17,19 @@ export const DECODE_POSITION = "decode:position";
 // The graph input of a decoding step's part of the model input `inputName` ("input:<layer>").
 export const decodeInput = (inputName) => `decode:${inputName}`;
 
+/** The name of the model input ("input:<layer>") that a model's `decoding` part steps through. */
+export const modelInputOf = (decoding) => decoding.input.slice("decode:".length);
+
 /**
  * Checks the model inputs of a model that generates: one, of steps (its first dimension). Returns
- * the number of steps, the context.
+ * the number of steps, the context. Of a model with phases (`phased`), `inputs` are those its
+ * outputs depend on: the objectives may read others.
  */
-export function generationLength(inputs) {
+export function generationLength(inputs, phased = false) {
     if (inputs.length !== 1) {
-        throw new TypeError(`model.create(): with "generation", the model takes one input (its sequences), but it takes ${inputs.length}.`);
+        throw new TypeError(phased
+            ? `model.create(): with "generation", the model's outputs depend on one input (its sequences), but they depend on ${inputs.length}${inputs.length > 0 ? `: ${inputs.map((input) => `"${input.name}"`).join(", ")}` : ""}.`
+            : `model.create(): with "generation", the model takes one input (its sequences), but it takes ${inputs.length}.`);
     }
     const { shape } = layerState(inputs[0]).input;
     if (shape.length === 0) {

@@ -84,13 +84,15 @@ export const wantedOf = (index) => [Math.sin(index), -1 + index / 5];
 
 /**
  * `count` samples in batches of `batch`: for a model with phases two inputs and no targets (with
- * `targets(index)`, those as "y"), or with `phased` false an input and a target, for a network alone.
+ * `targets(index)`, those as "y"), or with `phased` false an input and a target, for a network
+ * alone; with `weight(index)`, each sample's weight.
  */
-export function samples({ count = 12, batch = 4, phased = true, targets = null } = {}) {
+export function samples({ count = 12, batch = 4, phased = true, targets = null, weight = null } = {}) {
     const tensor = (values) => new gw.data.Tensor(values, [values.length]);
+    const weighed = (index) => (weight ? { "weight": weight(index) } : {});
     const dataset = new gw.data.Dataset(async (index) => (phased
-        ? { "x": [tensor(xOf(index)), tensor(wantedOf(index))], ...(targets ? { "y": targets(index).map(tensor) } : {}) }
-        : { "x": tensor(xOf(index)), "y": tensor(wantedOf(index)) }), { batch });
+        ? { "x": [tensor(xOf(index)), tensor(wantedOf(index))], ...(targets ? { "y": targets(index).map(tensor) } : {}), ...weighed(index) }
+        : { "x": tensor(xOf(index)), "y": tensor(wantedOf(index)), ...weighed(index) }), { batch });
     dataset.add(...Array.from({ "length": count }, (_, index) => index));
     return dataset;
 }
