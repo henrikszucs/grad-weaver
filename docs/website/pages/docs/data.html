@@ -94,7 +94,7 @@ const validation = dataset.split(0.1);   // moves 10% into a new dataset</code><
             <tr><td><code>seed</code></td><td>0</td><td>The seed of <code>shuffle</code> and <code>split()</code>.</td></tr>
             <tr><td><code>dropRemainder</code></td><td>false</td><td>Skip a last batch smaller than <code>batch</code>.</td></tr>
             <tr><td><code>concurrency</code></td><td>1</td><td>Loader calls that may run at once.</td></tr>
-            <tr><td><code>cacheMemory</code></td><td>0</td><td>Memory that keeps loaded samples for later epochs: a size (<code>"64MB"</code>), or <code>{ "host": "64MB", "gpu": "512MB" }</code>. <code>dataset.dispose()</code> frees it.</td></tr>
+            <tr><td><code>cacheMemory</code></td><td>0</td><td>Memory that keeps loaded samples for later epochs: a size (<code>"64MB"</code>), or <code>{ "host": "64MB", "gpu": "512MB", "remote": "1GB" }</code>; <code>remote</code> is kept on each other instance a model trains on, so that a sample travels there once. <code>dataset.dispose()</code> frees it.</td></tr>
         </tbody>
     </table>
 </div>

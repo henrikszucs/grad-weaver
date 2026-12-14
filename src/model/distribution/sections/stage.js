@@ -8,13 +8,15 @@
  * - variables: the replica's store of the pass
  * - batch:     the batch size, or undefined for a step on no batch
  * - stays, leaves: per result, whether a later stage here needs it, and whether the host does
+ * - samples:   of a replica on another instance, the samples the rows of its batch are
+ *              (remote/rows.js), or undefined
  * Resolves to { host, kept } per result: a tensor on the host (null where nothing needs it), and
  * what to feed a later stage here (the same tensor, on a device whose memory is the host's). Both
  * are the caller's to dispose.
  */
-export async function runStage(replica, name, { feeds, variables, batch, stays, leaves }, randomStep) {
+export async function runStage(replica, name, { feeds, variables, batch, stays, leaves, samples }, randomStep) {
     if (replica.runKept) {
-        return replica.runKept(name, { feeds, variables, batch, stays, leaves }, randomStep);
+        return replica.runKept(name, { feeds, variables, batch, stays, leaves, samples }, randomStep);
     }
     const keep = replica.onDevice && stays.some(Boolean);
     const results = await replica.run(name, { feeds, variables, batch, keep }, randomStep);

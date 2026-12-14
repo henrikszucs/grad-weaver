@@ -11,15 +11,16 @@ import { requireOptions } from "../core/options.js";
 import { BYTES, PLACE } from "../core/tensor/index.js";
 import { bytesOf } from "./memory-size.js";
 
-// `cacheMemory` as { host, gpu } bytes: one size for each place, or each its own.
+// `cacheMemory` as { host, gpu, remote } bytes: one size for each place, or each its own. `remote`
+// is what samples may take on each other instance a model trains on (model/remote/rows.js).
 export function cacheLimits(option) {
     const name = "Dataset option \"cacheMemory\"";
     if (option !== null && typeof option === "object" && !Array.isArray(option)) {
-        requireOptions(option, ["host", "gpu"], name);
-        return { "host": bytesOf(option.host ?? 0, `${name}'s "host"`), "gpu": bytesOf(option.gpu ?? 0, `${name}'s "gpu"`) };
+        requireOptions(option, ["host", "gpu", "remote"], name);
+        return Object.fromEntries(["host", "gpu", "remote"].map((place) => [place, bytesOf(option[place] ?? 0, `${name}'s "${place}"`)]));
     }
     const bytes = bytesOf(option, name);
-    return { "host": bytes, "gpu": bytes };
+    return { "host": bytes, "gpu": bytes, "remote": bytes };
 }
 
 const tensorsOf = (sample) => [...sample.x, ...sample.y];

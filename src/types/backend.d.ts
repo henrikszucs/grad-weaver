@@ -406,8 +406,10 @@ export namespace backend {
      * with an `errors.OutOfMemoryError`. The other instance sees the smaller of it and the
      * resource's own `memory` as its `ResourceInfo.memory`, and in `gw.memory()` what its models
      * hold here. On a "js" resource, offering it makes models keep their variables in its
-     * buffers, so that they are counted. Who may connect, and with what, is the application's
-     * decision.
+     * buffers, so that they are counted. `cacheMemory` (a size, or `{ host }`) limits the samples
+     * a replica of the other instance's models may keep here (`data.DatasetOptions.cacheMemory`'s
+     * `remote`); default: no limit but the dataset's. Who may connect, and with what, is the
+     * application's decision.
      */
-    export function offerResources(channel: Channel, options: { resources: string[]; memory?: number | string | Record<string, number | string> }): void;
+    export function offerResources(channel: Channel, options: { resources: string[]; memory?: number | string | Record<string, number | string>; cacheMemory?: number | string | { host?: number | string } }): void;
 }

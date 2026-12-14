@@ -16,6 +16,8 @@ import { stackAll } from "./stack.js";
 export const BATCHES = Symbol("gradweaver.dataset.batches");
 // For gw.precision: the samples per batch.
 export const BATCH_SIZE = Symbol("gradweaver.dataset.batchSize");
+// Samples numbered so far: a number is unique over all datasets (for other instances' caches).
+let numbered = 0;
 
 function positiveInteger(value, name) {
     if (!Number.isInteger(value) || value < 1) {
@@ -27,11 +29,12 @@ function positiveInteger(value, name) {
 export class Dataset {
     #loader;
     #options;
-    // One entry per definition: { definition, sample, place, bytes, cache }. `sample` is set while
+    // Per definition: { definition, number, sample, place, bytes, cache }. `sample` is set while
     // cached, and `cache` is the cache of the dataset the definition belongs to (split() moves it).
     #entries = [];
-    // The samples kept, and where (cache.js).
+    // The samples kept, and where (cache.js); the bytes they may take on each other instance.
     #cache;
+    #remote;
 
     /**
      * @param loader  async (definition) => { x, y, weight }: one sample, without a batch dimension.
@@ -41,11 +44,10 @@ export class Dataset {
      * @param options
      * - seed:          seed for `shuffle` and `split`. Default 0.
      * - cacheMemory:   the memory loaded samples may take where kept (cache.js): a size (bytes,
-     *                  or a string such as "512MB") for each place, or { host, gpu }. Samples
-     *                  beyond it are loaded again when needed. Default 0 (no caching).
+     *                  or a string such as "512MB") for each place, or { host, gpu, remote } (remote:
+     *                  on each other instance). Beyond it, loaded again when needed. Default 0.
      * - batch:         samples per batch. Default 1.
-     * - shuffle:       reorder the definitions before every epoch. Default false.
-     * - dropRemainder: skip a last batch that is smaller than `batch`. Default false.
+     * - shuffle, dropRemainder: reorder the definitions every epoch; skip a last, smaller batch. Default false.
      * - concurrency:   loader calls that may run at once. Default 1.
      */
     constructor(loader, options = {}) {
@@ -55,7 +57,9 @@ export class Dataset {
         const { seed = 0, cacheMemory = 0, batch = 1, shuffle = false, dropRemainder = false, concurrency = 1 }
             = requireOptions(options, ["seed", "cacheMemory", "batch", "shuffle", "dropRemainder", "concurrency"], "Dataset options");
         requireSeed(seed, "Dataset option \"seed\"");
-        this.#cache = new SampleCache(cacheLimits(cacheMemory));
+        const limits = cacheLimits(cacheMemory);
+        this.#cache = new SampleCache(limits);
+        this.#remote = limits.remote;
         this.#loader = loader;
         this.#options = Object.freeze({
             seed,
@@ -67,7 +71,6 @@ export class Dataset {
         });
     }
 
-    // Number of definitions.
     get size() {
         return this.#entries.length;
     }
@@ -78,7 +81,7 @@ export class Dataset {
 
     add(...definitions) {
         for (const definition of definitions) {
-            this.#entries.push({ definition, "sample": null, "bytes": 0, "place": null, "cache": this.#cache });
+            this.#entries.push({ definition, "number": ++numbered, "sample": null, "bytes": 0, "place": null, "cache": this.#cache });
         }
     }
 
@@ -130,10 +133,10 @@ export class Dataset {
     }
 
     /**
-     * The batches of one epoch: { x, y, weights, size, dispose() }, arrays of tensors with a leading
-     * batch dimension (weights: one tensor, or none where no sample has a weight). The caller disposes each batch. `target`: { resource,
-     * device } of the GPU of the model that runs on them, where the cache keeps samples first
-     * (cache.js), or null.
+     * The batches of one epoch: { x, y, weights, size, numbers, remote, dispose() }: tensors with a
+     * leading batch dimension (weights: none where no sample has one), the samples' numbers, and
+     * the bytes they may take on another instance; the caller disposes each. `target`: the GPU
+     * ({ resource, device }) of the model that runs on them, where the cache keeps samples first.
      */
     async *[BATCHES](epoch = 0, target = null) {
         const { batch, shuffle, seed, dropRemainder } = this.#options;
@@ -159,6 +162,8 @@ export class Dataset {
             yield {
                 ...stacked,
                 "size": samples.length,
+                "numbers": entries.map((entry) => entry.number),
+                "remote": this.#remote,
                 "dispose": () => [...x, ...y, ...weights].forEach((tensor) => tensor.dispose())
             };
         }

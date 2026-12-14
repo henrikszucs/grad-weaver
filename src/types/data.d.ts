@@ -243,9 +243,15 @@ export namespace data {
          * stacked there and not uploaded again), then on the host while that budget lasts; else
          * it is loaded again when next needed. A sample the loader put on a GPU stays there while
          * that GPU's budget lasts, else it is read back to the host's. Samples kept on a resource
-         * that is removed are loaded again. Default: 0 (nothing is kept).
+         * that is removed are loaded again. `remote`: the memory samples may take on each other
+         * instance a model trains on ("remote" resources): a sample a replica there computes
+         * travels once and is kept there while this budget, and the other instance's
+         * `cacheMemory` (`backend.offerResources`), last; later steps name it by number, and give
+         * that replica first the samples it holds (the batch is the same; only which resource
+         * computes which of its samples differs). Nothing kept there is dropped until the model
+         * is disposed. Default: 0 (nothing is kept).
          */
-        cacheMemory?: MemorySize | { host?: MemorySize; gpu?: MemorySize };
+        cacheMemory?: MemorySize | { host?: MemorySize; gpu?: MemorySize; remote?: MemorySize };
         /** Samples per batch. Default: 1. */
         batch?: number;
         /**

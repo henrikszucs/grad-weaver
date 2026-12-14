@@ -12,7 +12,7 @@
 // share divides by it.
 
 import { Tensor, VALUES } from "../core/tensor/index.js";
-import { addedUp, splitBatch, weightedMean } from "./batch-shares.js";
+import { addedUp, sharesOfBatch, weightedMean } from "./batch-shares.js";
 import { BATCH_WEIGHT, LEARNING_RATE } from "./build/index.js";
 import { runStage } from "./distribution/sections/stage.js";
 import { FixedShares } from "./distribution/shares.js";
@@ -109,7 +109,7 @@ export class Parallel {
         }
         const { "sizes": given, alone } = this.#shares.next(batch.size);
         const sizes = this.#replicas.map((_, index) => (this.#live.includes(index) ? given[this.#live.indexOf(index)] : 0));
-        const shares = splitBatch(batch, sizes);
+        const shares = sharesOfBatch(batch, sizes, this.#replicas, this.#built);
         const results = new Array(shares.length).fill(null);
         const seconds = this.#live.map(() => null);
         // With the primary alone, its gradients stay where the update takes them.
@@ -125,10 +125,10 @@ export class Parallel {
                 const replica = this.#replicas[index];
                 const variables = stores[index];
                 if (!only) {
-                    return replica.run(name, { feeds, variables }, randomStep).then((tensors) => tensors.map((tensor) => ({ "host": tensor, "kept": tensor })));
+                    return replica.run(name, { feeds, variables, "samples": share.samples }, randomStep).then((tensors) => tensors.map((tensor) => ({ "host": tensor, "kept": tensor })));
                 }
                 const fetches = this.#built.split.gradients.fetches.map((_, position) => position < count);
-                return runStage(replica, name, { feeds, variables, "batch": share.size, "stays": fetches.map((loss) => !loss), "leaves": fetches }, randomStep);
+                return runStage(replica, name, { feeds, variables, "batch": share.size, "stays": fetches.map((loss) => !loss), "leaves": fetches, "samples": share.samples }, randomStep);
             };
             results[shares.indexOf(share)] = await on(share.index).catch((error) => {
                 if (this.#goesOn && share.index !== 0 && this.#replicas[share.index].device.alive === false) {

@@ -1,5 +1,6 @@
 // A model on one resource: every step runs on its replica (replica.js) with the whole batch, the
-// training step fused (forward pass, gradients and update in one). The surface of Parallel
+// training step fused (forward pass, gradients and update in one). On another instance, the
+// samples it holds there are named by number, not sent (remote/rows.js). The surface of Parallel
 // (parallel.js), so that the runner (runner.js) runs a model on one resource and on several alike.
 
 import { Tensor } from "../core/tensor/index.js";
@@ -45,7 +46,9 @@ export class Single {
                 feed(BATCH_WEIGHT, batch.size);
             }
         }
-        const losses = replica.run(name, { feeds, variables }, step).then(valuesOf);
+        const named = replica.rows !== undefined && batch.numbers !== undefined && batch.remote > 0;
+        const samples = named ? { "numbers": batch.numbers, "inputs": Object.keys(batchFeeds(batch, this.#built)), "budget": batch.remote } : undefined;
+        const losses = replica.run(name, { feeds, variables, samples }, step).then(valuesOf);
         const applied = apply ? replica.run("apply", { "feeds": { [LEARNING_RATE]: feeds[LEARNING_RATE] }, variables }, step) : null;
         return Promise.all([losses, applied]).then(([sums]) => sums).finally(() => made.forEach((tensor) => tensor.dispose()));
     }

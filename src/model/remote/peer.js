@@ -13,12 +13,14 @@
 
 import { getResource, listResources } from "../../backend/registry.js";
 import { Account, charged } from "../../core/memory-limit.js";
+import { requireOptions } from "../../core/options.js";
 import { bytesOf } from "../../data/memory-size.js";
 import { Channel, END, FAIL, LISTEN, TRANSMIT } from "../../backend/remote/channel.js";
 import { decodeMessage, encodeMessage, PROTOCOL } from "../../backend/remote/messages.js";
 import { listOpVersions } from "../../ops/registry.js";
 import { VERSION } from "../../version.js";
 import { PeerReplica } from "./peer-replica.js";
+import { KeptRows } from "./rows.js";
 
 /**
  * Offers local resources (their ids, `options.resources`) to the instance at the other end of
@@ -37,7 +39,17 @@ export function offerResources(channel, options) {
             throw new TypeError(`Resource "${id}" is another instance's: only local resources can be offered.`);
         }
     }
-    new Peer(channel, resources, accountsOf(options.memory, resources));
+    new Peer(channel, resources, accountsOf(options.memory, resources), cacheOf(options.cacheMemory));
+}
+
+// The bytes the other instance's samples may take here (`cacheMemory`: a size, or { host }), per
+// replica: no limit without one.
+function cacheOf(cacheMemory) {
+    if (cacheMemory === undefined) {
+        return Infinity;
+    }
+    const isObject = cacheMemory !== null && typeof cacheMemory === "object" && !Array.isArray(cacheMemory);
+    return bytesOf(isObject ? requireOptions(cacheMemory, ["host"], "The \"cacheMemory\" of offerResources()").host ?? 0 : cacheMemory, "The \"cacheMemory\" of offerResources()");
 }
 
 // The accounts of the offered resources, of `memory` (a size for every one, or sizes by resource
@@ -74,16 +86,19 @@ class Peer {
     #offered;
     // Resource id -> the Account of what the other side may use of it.
     #accounts;
+    // The bytes of samples a replica may keep here (rows.js).
+    #cacheMemory;
     // Replica handle (the trainer's number) -> PeerReplica, and its resource's id.
     #replicas = new Map();
     #resources = new Map();
     // The messages, answered one after the other.
     #queue = Promise.resolve();
 
-    constructor(channel, offered, accounts) {
+    constructor(channel, offered, accounts, cacheMemory) {
         this.#channel = channel;
         this.#offered = new Set(offered);
         this.#accounts = accounts;
+        this.#cacheMemory = cacheMemory;
         channel[LISTEN]({
             "message": (bytes) => {
                 const arrived = performance.now();
@@ -158,7 +173,8 @@ class Peer {
                     // What the other side may use: the smaller of the resource's limit and the offer's.
                     "resources": listResources().filter((info) => this.#offered.has(info.id)).map((info) => {
                         const offered = this.#accounts.get(info.id).bytes;
-                        return offered === Infinity ? info : { ...info, "memory": Math.min(info.memory ?? Infinity, offered) };
+                        const cache = this.#cacheMemory === Infinity ? {} : { "cacheMemory": this.#cacheMemory };
+                        return offered === Infinity ? { ...info, ...cache } : { ...info, "memory": Math.min(info.memory ?? Infinity, offered), ...cache };
                     })
                 }, "tensors": [] };
             case "open": {
@@ -169,14 +185,22 @@ class Peer {
                     throw new RangeError(`Replica ${String(header.handle)} is open already.`);
                 }
                 const replica = new PeerReplica(header.resource, header, tensors);
+                replica.rows = new KeptRows(this.#cacheMemory);
                 this.#replicas.set(header.handle, replica);
                 this.#resources.set(header.handle, header.resource);
                 return { "header": { "type": "opened", "notes": replica.notes, "plans": replica.plans(header.batch) }, "tensors": [] };
             }
             case "run": {
+                const replica = this.#replica(header);
                 const feeds = Object.fromEntries(header.feeds.map((name, index) => [name, tensors[index]]));
-                const { results, plan } = await this.#replica(header).run(header.step, header.store, feeds, header);
-                return { "header": { "type": "result", plan }, "tensors": results };
+                // Samples named by number: put together from what is kept here and what came.
+                const assembled = header.rows === undefined ? {} : replica.rows.assemble(header.rows, feeds);
+                try {
+                    const { results, plan } = await replica.run(header.step, header.store, { ...feeds, ...assembled }, header);
+                    return { "header": { "type": "result", plan }, "tensors": results };
+                } finally {
+                    Object.values(assembled).forEach((tensor) => tensor.dispose());
+                }
             }
             case "set":
                 this.#replica(header).set(header.store, header.names, tensors);

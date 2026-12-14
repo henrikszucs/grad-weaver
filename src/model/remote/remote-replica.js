@@ -18,6 +18,7 @@ import { ResourceLostError } from "../../errors.js";
 import { fallbackResource, stepsOf } from "../compile.js";
 import { withRandomStep } from "../replica.js";
 import { RemoteStore, RemoteValue } from "./remote-store.js";
+import { HeldRows } from "./rows.js";
 
 // Replicas made so far: each one's handle on its channel.
 let handles = 0;
@@ -47,6 +48,8 @@ export class RemoteReplica {
     resource;
     device;
     variables;
+    // The samples the other instance holds for this replica (rows.js).
+    rows;
 
     /** As a local replica (replica.js): the steps `names`, holding the variables `held`. */
     constructor(built, resource, compile, names, held = undefined) {
@@ -90,6 +93,7 @@ export class RemoteReplica {
         // Handled in ready().
         this.#opened.catch(() => {});
         this.variables = new RemoteStore(this, 0);
+        this.rows = new HeldRows(this.device.peer.cacheMemory ?? Infinity);
     }
 
     // Resolves once the other instance has compiled the steps; rejects with its CompileError.
@@ -140,20 +144,26 @@ export class RemoteReplica {
      * what stayed there (a RemoteValue) may be fed. Without `stays` and `leaves`, every result
      * comes here.
      */
-    async runKept(name, { feeds = {}, variables, batch, stays, leaves }, randomStep) {
+    async runKept(name, { feeds = {}, variables, batch, stays, leaves, samples }, randomStep) {
         this.requireResource();
         const given = Object.entries(feeds);
         const held = Object.fromEntries(given.filter(([, value]) => value instanceof RemoteValue).map(([input, { id }]) => [input, id]));
-        const sent = Object.fromEntries(given.filter(([, value]) => !(value instanceof RemoteValue)));
+        let sent = Object.fromEntries(given.filter(([, value]) => !(value instanceof RemoteValue)));
         checkFeeds(this.#built.graph, sent, batch);
+        // Samples named by number (`samples`: { numbers, inputs, budget }): only the rows the other
+        // instance does not hold travel.
+        const planned = samples?.budget > 0 ? this.rows.plan(samples.numbers, Object.fromEntries(samples.inputs.map((input) => [input, sent[input]])), samples.budget) : null;
+        sent = { ...sent, ...planned?.feeds };
         const { "feeds": named, step } = withRandomStep(this.#built.graph, sent, randomStep);
         const inputs = Object.keys(named);
-        const size = batch ?? this.#built.inputNames.map((input) => named[input]?.shape[0]).find((each) => each !== undefined) ?? 1;
+        const size = batch ?? planned?.rows.numbers.length ?? this.#built.inputNames.map((input) => named[input]?.shape[0]).find((each) => each !== undefined) ?? 1;
         const keep = stays?.map((stay) => (stay ? ++this.#values : null));
         const answer = this.#request({
-            "type": "run", "handle": this.#handle, "step": name, "store": variables.id, "feeds": inputs, "batch": size, "known": batch !== undefined, held, keep, leaves
+            "type": "run", "handle": this.#handle, "step": name, "store": variables.id, "feeds": inputs, "batch": size, "known": batch !== undefined, held, keep, leaves,
+            ...(planned ? { "rows": planned.rows } : {})
         }, inputs.map((input) => named[input]));
         step?.dispose();
+        Object.values(planned?.feeds ?? {}).forEach((tensor) => tensor.dispose());
         const { header, tensors } = await answer;
         if (isObject(header.plan)) {
             this.#plans[name] = header.plan;
