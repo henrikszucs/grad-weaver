@@ -101,7 +101,8 @@ export class Runner {
     report() {
         const mode = this.#distribution?.mode === "sections" ? "sections" : (this.#replicas.length > 1 ? "replicas" : "single");
         const each = this.#sharing.report?.() ?? [{}];
-        return { mode, "resources": this.#replicas.map((replica, index) => ({ "resource": replica.resource, ...each[index] })) };
+        const { estimates } = this.#distribution ?? {};
+        return { mode, "resources": this.#replicas.map((replica, index) => ({ "resource": replica.resource, ...each[index] })), ...(estimates ? { estimates } : {}) };
     }
 
     // The training counters: a checkpoint saves `step`, `epoch` and `rateScale`.

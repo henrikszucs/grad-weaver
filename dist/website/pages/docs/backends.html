@@ -126,6 +126,12 @@ dataset a <code>cacheMemory: { remote }</code> so that samples stay where they a
     "resources": ["gpu", "cpu"],
     "distribution": "replicas"
 });</code></pre>
+<p>
+Not sure which suits your resources? With <code>"distribution": "auto"</code>,
+<code>model.create()</code> measures them and estimates a training step on the fastest
+resource alone, as replicas and in sections, and takes the fastest;
+<code>model.distribution().estimates</code> says why.
+</p>
 <h3 class="h6 small" id="sections">Split a model that is too large</h3>
 <p>
 With <code>"sections"</code>, each resource holds some of the layers, so a model can be larger

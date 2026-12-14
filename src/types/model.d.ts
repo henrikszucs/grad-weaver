@@ -138,10 +138,15 @@ export namespace model {
      *   how fast it and its connection are. One section computes at a time, unless a batch is
      *   trained in parts (`SectionsOptions.microbatches`): sections give room, and with parts
      *   speed too. On the CPU backends the results are, bit for bit, those of one resource.
+     * - "auto" (model.create() only): the resources are measured (their speed, and their links),
+     *   and a training step is estimated on the fastest resource with room for the model, as
+     *   replicas (the fastest first) and in sections (where no resource has room), from the work
+     *   of the model's layers at a batch of 32; the fastest is taken, and `distribution()` gives
+     *   the estimates. A model on one resource leaves the others out.
      *
      * How a model is distributed is not saved with it: a checkpoint resumes in any mode.
      */
-    export type DistributionMode = "replicas" | "sections";
+    export type DistributionMode = "replicas" | "sections" | "auto";
 
     export interface ReplicasOptions {
         mode: "replicas";
@@ -230,9 +235,14 @@ export namespace model {
 
     export interface Distribution {
         /** "single" for a model on one resource. */
-        mode: "single" | DistributionMode;
+        mode: "single" | "replicas" | "sections";
         /** The primary first; of a model in sections, in the order of its layers. */
         resources: ResourceWork[];
+        /**
+         * With distribution "auto": the seconds of a training step at a batch of 32 that each
+         * mode was estimated at, Infinity where it does not fit or cannot be.
+         */
+        estimates?: { single: number; replicas: number; sections: number };
     }
 
     /**

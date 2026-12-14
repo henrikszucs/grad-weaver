@@ -37,11 +37,12 @@ function slower(bytes, extra) {
 /**
  * A "remote" resource of a machine that takes `fixed` seconds for a step and `each` more per
  * sample, behind a link of `network` ({ bandwidth, latency }, tests/helpers/links.js; default:
- * none), added with `timeout` if given. Resolves to { id, steps, lose(), remove() }: the
+ * none), added with `timeout` if given. `madds`: the seconds a multiply-add of the products that
+ * measure a resource's speed takes there (distribution/measure.js), for a machine that measures slow. Resolves to { id, steps, lose(), remove() }: the
  * resource, the steps it ran by name, the end of its connection, and the removal of both sides'
  * resources.
  */
-export async function machine({ fixed = 0, each = 0, backend = "js", timeout = undefined, network = { "bandwidth": Infinity, "latency": 0 } } = {}) {
+export async function machine({ fixed = 0, each = 0, backend = "js", timeout = undefined, network = { "bandwidth": Infinity, "latency": 0 }, madds = 0 } = {}) {
     const ends = [];
     const steps = {};
     // Request number -> the seconds its answer is held back.
@@ -58,7 +59,8 @@ export async function machine({ fixed = 0, each = 0, backend = "js", timeout = u
         const { type, id, step, batch } = header(bytes);
         if (type === "run") {
             steps[step] = (steps[step] ?? 0) + 1;
-            held.set(id, step === "update" || step === "metrics" ? 0 : fixed + each * batch);
+            const side = /^product(\d+)$/.exec(step)?.[1];
+            held.set(id, step === "update" || step === "metrics" ? 0 : fixed + each * batch + (side === undefined ? 0 : Number(side) ** 3 * madds));
         }
         const copy = bytes.slice();
         setImmediate(() => toMachine(copy));

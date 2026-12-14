@@ -7,6 +7,7 @@ import { buildModel } from "./build/index.js";
 import { requireOptions } from "../core/options.js";
 import { withPrecision } from "../precision/uniform.js";
 import { checkCompile, keptCompile, resourcesOf } from "./compile.js";
+import { chooseDistribution } from "./distribution/auto.js";
 import { checkDistribution, isParallel } from "./distribution/options.js";
 import { readImported } from "./import-model.js";
 import { Model, READY } from "./model.js";
@@ -41,10 +42,25 @@ export { Model };
 export async function create(options) {
     requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "sampleWeights", "generation", "optimizer", "resources", "compile", "distribution"], "The options of model.create()");
     const compile = checkCompile(options.compile);
-    const resources = await resourcesOf(options.resources, "model.create()");
-    const distribution = checkDistribution(options.distribution, resources);
+    let resources = await resourcesOf(options.resources, "model.create()");
+    let distribution = checkDistribution(options.distribution, resources);
+    let built = null;
+    if (distribution?.mode === "auto") {
+        // Built once to be estimated (auto.js), and again where the mode chosen splits the training step.
+        built = buildModel(options, { "parallel": false, "accumulate": compile.accumulate });
+        try {
+            ({ resources, distribution } = await chooseDistribution(built, resources));
+        } catch (error) {
+            built.release();
+            throw error;
+        }
+        if (isParallel(resources, distribution)) {
+            built.release();
+            built = null;
+        }
+    }
     const parallel = isParallel(resources, distribution);
-    const built = buildModel(options, { parallel, "accumulate": compile.accumulate });
+    built ??= buildModel(options, { parallel, "accumulate": compile.accumulate });
     let model;
     try {
         model = new Model(withPrecision(built, compile.precision, { parallel }), resources, keptCompile(compile), distribution);
@@ -97,6 +113,9 @@ export async function importModel(source, options = {}) {
     const compile = checkCompile(options.compile);
     const resources = await resourcesOf(options.resources, "model.import()");
     const distribution = checkDistribution(options.distribution, resources);
+    if (distribution?.mode === "auto") {
+        throw new TypeError("model.import(): distribution \"auto\" is decided by model.create(); name the mode here.");
+    }
     const built = await readImported(source, options, { "parallel": isParallel(resources, distribution), "accumulate": compile.accumulate });
     try {
         return await modelFrom(built, resources, compile, distribution);

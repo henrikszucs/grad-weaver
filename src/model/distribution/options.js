@@ -2,9 +2,9 @@
 
 import { requireOptions } from "../../core/options.js";
 
-const MODES = ["replicas", "sections"];
+const MODES = ["replicas", "sections", "auto"];
 // The options of each mode, beside `mode`.
-const OPTIONS = { "replicas": ["shares", "onLost", "syncEvery"], "sections": ["layers", "batch", "microbatches"] };
+const OPTIONS = { "replicas": ["shares", "onLost", "syncEvery"], "sections": ["layers", "batch", "microbatches"], "auto": [] };
 
 function checkShares(shares, resources) {
     if (shares === "speed" || shares === "equal") {
@@ -41,9 +41,13 @@ export function checkDistribution(given, resources) {
     }
     const { mode, ...options } = typeof given === "string" ? { "mode": given } : requireOptions(given, ["mode", ...Object.values(OPTIONS).flat()], "\"distribution\"");
     if (!MODES.includes(mode)) {
-        throw new TypeError(`"distribution" must be ${MODES.map((each) => `"${each}"`).join(" or ")}, or an object with that "mode".`);
+        throw new TypeError(`"distribution" must be ${MODES.slice(0, -1).map((each) => `"${each}"`).join(", ")} or "${MODES.at(-1)}", or an object with that "mode".`);
     }
     requireOptions(options, OPTIONS[mode], `"distribution" with the mode "${mode}"`);
+    // Decided by model.create() (auto.js).
+    if (mode === "auto") {
+        return { mode };
+    }
     if (mode === "replicas") {
         const { onLost = "continue", syncEvery = 1 } = options;
         if (onLost !== "continue" && onLost !== "error") {

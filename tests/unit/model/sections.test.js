@@ -223,7 +223,7 @@ test("layers given a resource stay there, the others are placed; wrong ones are 
     await assert.rejects(modelOf(deep(16, 3), ids, { "mode": "sections", "layers": { "layer0": "elsewhere" } }), /elsewhere/);
     await assert.rejects(modelOf(deep(16, 3), ids, { "mode": "sections", "shares": "equal" }), /shares/);
     await assert.rejects(modelOf(deep(16, 3), ids, { "mode": "sections", "batch": 0 }), /batch/);
-    await assert.rejects(modelOf(deep(16, 3), ids, "layers"), /"replicas" or "sections"/);
+    await assert.rejects(modelOf(deep(16, 3), ids, "layers"), /"replicas", "sections" or "auto"/);
     await removeAll(ids);
 });
 
