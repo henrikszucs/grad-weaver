@@ -65,8 +65,8 @@
             <tr><td><code>GroupNormalization</code>, <code>RMSNormalization</code>, <code>UnitNormalization</code></td><td>Normalize groups of channels, divide by the root mean square, or make each vector's length 1</td></tr>
             <tr><td><code>Embedding</code></td><td>Integer indices (word numbers, say) to trained vectors: <code>inputDim</code>, <code>outputDim</code></td></tr>
             <tr><td><code>PositionEmbedding</code></td><td>Adds a trained vector to each position of a sequence</td></tr>
-            <tr><td><code>MultiHeadAttention</code></td><td>Attention as in Keras: <code>heads</code>, <code>keyDim</code>, <code>causal</code>, <code>dropout</code>, a padding <code>mask</code></td></tr>
-            <tr><td><code>GroupQueryAttention</code></td><td>MultiHeadAttention whose query heads share key and value heads: <code>headDim</code>, <code>queryHeads</code>, <code>keyValueHeads</code></td></tr>
+            <tr><td><code>MultiHeadAttention</code></td><td>Attention as in Keras: <code>heads</code>, <code>keyDim</code>, <code>causal</code>, <code>dropout</code>, a padding <code>mask</code>, <code>rotary</code> positions</td></tr>
+            <tr><td><code>GroupQueryAttention</code></td><td>MultiHeadAttention whose query heads share key and value heads: <code>headDim</code>, <code>queryHeads</code>, <code>keyValueHeads</code>, <code>rotary</code></td></tr>
             <tr><td><code>Attention</code>, <code>AdditiveAttention</code></td><td>Attention with one head and no projections: the dot product (or <code>scoreMode: "concat"</code>), or Bahdanau's additive score</td></tr>
             <tr><td><code>PaddingMask</code></td><td>Marks where a sequence is not padding, for the mask of attention and of the recurrent layers</td></tr>
             <tr><td><code>SimpleRNN</code>, <code>LSTM</code>, <code>GRU</code></td><td>Read a sequence step by step and keep a state: <code>units</code>, <code>returnSequences</code>, <code>returnState</code>, <code>goBackwards</code>, a padding <code>mask</code></td></tr>

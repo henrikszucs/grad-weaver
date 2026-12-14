@@ -2,8 +2,11 @@
 // whose work a torch.nn module does, where that module's state_dict keeps each of the layer's
 // weights, and how (convert.js). A layer's module is at a prefix of the keys: its name, or what
 // the option `names` gives for it ("" for a module saved on its own, whose keys have none). The
-// table is in the docs, on the page of models.
+// table is in the docs, on the page of models. A Dense tied to an Embedding (`tiedTo`) has no
+// kernel of its own: its module's `weight` is the Embedding's table, which is read from there
+// where the file has no key of the Embedding's (GPT-2's `lm_head.weight` for `wte.weight`).
 
+import { TIED } from "../../layers/layer.js";
 import { as, at, blocks, kernel, stacked, summed, vectorBlocks } from "./convert.js";
 
 // nn.Linear and the convolutions: a kernel and a bias.
@@ -77,7 +80,7 @@ const COUNTERS = { "batchNormalization": ["num_batches_tracked"] };
 
 /**
  * Where a model's weights are in a file of PyTorch's layouts. `layers` are the model's layer
- * nodes (built.layers: { name, type, prefix, inner }), `weights` its weight variables by name,
+ * nodes (built.layers: { name, type, prefix, inner, layer }), `weights` its weight variables by name,
  * `has(key)` whether the file has a key, and `names` layer name -> module prefix. Returns
  * { conversions: variable name -> conversion, reasons: variable name -> why it has none,
  * consumed(key): true for a key that holds no weight }.
@@ -109,11 +112,27 @@ export function pytorchPlan(layers, weights, has, names) {
         }
         (COUNTERS[type] ?? []).forEach((name) => consumed.add(at(module, name)));
     };
+    const moduleOf = (prefix) => names[prefix] ?? prefix;
     const seen = new Set();
     for (const layer of layers) {
         if (!seen.has(layer.prefix)) {
             seen.add(layer.prefix);
-            walk(layer, names[layer.prefix] ?? layer.prefix, "_l0");
+            walk(layer, moduleOf(layer.prefix), "_l0");
+        }
+    }
+    // A tied Dense's `weight` is its Embedding's table, [units, features] as PyTorch keeps a
+    // Linear's: the table is read from it where the Embedding's own key is not in the file, and
+    // the key holds no weight of its own where it is.
+    for (const { prefix, layer } of layers) {
+        const embedding = layer?.[TIED] ?? null;
+        if (embedding !== null) {
+            const table = `${embedding.name}/embeddings`;
+            const tied = at(moduleOf(prefix), "weight");
+            if (has(tied) && conversions.has(table) && !has(at(moduleOf(embedding.name), "weight"))) {
+                conversions.set(table, as(tied));
+            } else {
+                consumed.add(tied);
+            }
         }
     }
     return { conversions, reasons, "consumed": (key) => consumed.has(key) };

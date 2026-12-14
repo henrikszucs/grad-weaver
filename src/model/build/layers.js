@@ -2,13 +2,11 @@
 // connected and named, the names of their random streams, and the number of inputs a layer
 // class takes. Used by build() (index.js) and the passes (forward.js).
 
-import { Layer, layerState } from "../../layers/layer.js";
+import { Layer, layerState, TIED } from "../../layers/layer.js";
 
-/**
- * The layer nodes that the outputs depend on, each after the nodes that feed it.
- * Rejects cycles and nodes that are neither connected nor an input.
- */
-export function orderLayers(outputs) {
+// The layer nodes that `outputs` depend on, each after the nodes that feed it and after those
+// that `first(layer)` gives.
+function ordered(outputs, first = () => []) {
     const order = [];
     const done = new Set();
     const onPath = new Set();
@@ -24,13 +22,35 @@ export function orderLayers(outputs) {
             throw new Error(`Layer "${layer.name}" is not connected to anything. Connect it, or give it a "shape" to make it a model input.`);
         }
         onPath.add(layer);
-        state.sources.forEach((source) => visit(source.layer));
+        [...state.sources.map((source) => source.layer), ...first(layer)].forEach(visit);
         onPath.delete(layer);
         done.add(layer);
         order.push(layer);
     };
     outputs.forEach((output) => visit(output.layer));
     return order;
+}
+
+/**
+ * The layer nodes that the outputs depend on, each after the nodes that feed it; and a layer that
+ * uses another's variable (a Dense with `tiedTo`) after that layer's nodes, which declare it.
+ * Rejects cycles, nodes that are neither connected nor an input, and a layer tied to one that is
+ * not of the model.
+ */
+export function orderLayers(outputs) {
+    const order = ordered(outputs);
+    const tiedOf = (layer) => layerState(layer).original[TIED] ?? null;
+    if (order.every((layer) => tiedOf(layer) === null)) {
+        return order;
+    }
+    const nodesOf = (original) => order.filter((layer) => layerState(layer).original === original);
+    for (const layer of order) {
+        const tied = tiedOf(layer);
+        if (tied !== null && nodesOf(tied).length === 0) {
+            throw new Error(`Layer "${layer.name}" is tied to layer "${tied.name}", which is not a layer of this model.`);
+        }
+    }
+    return ordered(outputs, (layer) => (tiedOf(layer) === null ? [] : nodesOf(tiedOf(layer))));
 }
 
 // Checks the layer nodes of a model (`order`): their names are unique, and the model inputs

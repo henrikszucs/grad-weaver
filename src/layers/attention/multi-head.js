@@ -34,6 +34,9 @@ export class MultiHeadAttention extends AttentionHeads {
      *                      may see. Default false.
      * - dropout:           the share of attention weights set to zero while training. Default 0.
      * - seed:              of that dropout. Default 0.
+     * - rotary:            true, or { base } (default 10000): rotary positions, which rotate
+     *                      each head's queries and keys by their positions (rotary.js); keyDim
+     *                      must be even. Default false.
      * - useBias:           default true
      * - kernelInitializer: default GlorotUniform
      * - biasInitializer:   default Zeros
@@ -48,5 +51,6 @@ export class MultiHeadAttention extends AttentionHeads {
         this.keyDim = requireCount(this, "keyDim", keyDim);
         this.valueDim = requireCount(this, "valueDim", valueDim);
         this.outputDim = outputDim === null ? null : requireCount(this, "outputDim", outputDim);
+        this.sized(options);
     }
 }

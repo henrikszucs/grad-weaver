@@ -16,7 +16,7 @@ import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { Tensor } from "../../../src/core/tensor/index.js";
 import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
 import { accumulatedTrainingAgrees } from "../../helpers/accumulated-models.js";
-import { generationAgrees } from "../../helpers/generation-models.js";
+import { generationAgrees, rotaryTrainingAgrees } from "../../helpers/generation-models.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { arrayDataset, classSamples, classTarget, CLASSIFICATION_LOSSES, exportBytes, waveSamples } from "../../helpers/models.js";
 import { onnxTrainingAgrees } from "../../helpers/onnx-models.js";
@@ -1327,6 +1327,16 @@ add("a model generates on the GPU: its decoding pass gives predict()'s scores, a
     const gpu = await gw.backend.addResource({ "backend": "webgpu" });
     try {
         await generationAgrees(cpu, gpu);
+    } finally {
+        await Promise.all([cpu, gpu].map((id) => gw.backend.removeResource(id)));
+    }
+});
+
+add("a model with rotary positions and an output layer tied to its embedding trains on the GPU as on the CPU", async () => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        await rotaryTrainingAgrees(cpu, gpu);
     } finally {
         await Promise.all([cpu, gpu].map((id) => gw.backend.removeResource(id)));
     }

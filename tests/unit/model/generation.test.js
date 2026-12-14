@@ -26,7 +26,7 @@ async function bestAfter(model, tokens) {
     return values.indexOf(Math.max(...values));
 }
 
-for (const kind of ["attention", "grouped", "recurrent", "mixed"]) {
+for (const kind of ["attention", "grouped", "rotary", "recurrent", "mixed"]) {
     test(`the decoding pass of ${kind} layers gives predict()'s scores at every position`, async () => {
         const { tensors } = gw.memory();
         const model = await generationModel(kind);
@@ -38,7 +38,7 @@ for (const kind of ["attention", "grouped", "recurrent", "mixed"]) {
 }
 
 test("a prompt runs as one inference pass where every state can start from it, and positions make a context", async () => {
-    const expected = { "attention": [true, STEPS], "grouped": [true, STEPS], "recurrent": [false, null], "mixed": [false, STEPS] };
+    const expected = { "attention": [true, STEPS], "grouped": [true, STEPS], "rotary": [true, STEPS], "recurrent": [false, null], "mixed": [false, STEPS] };
     for (const [kind, [prefill, window]] of Object.entries(expected)) {
         const model = await generationModel(kind);
         const built = builtOf(model);

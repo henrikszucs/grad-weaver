@@ -194,6 +194,19 @@ export namespace layers {
         units: number;
         /** Default: none (linear). */
         activation?: activations.Activation;
+        /**
+         * Tied weights: an Embedding layer of the same model (or a node of one made by `share`),
+         * whose table [inputDim, outputDim], transposed, is this layer's kernel, as GPT-2's
+         * output layer is its token embedding. `units` must be the table's rows (its inputDim),
+         * and the input's last axis its vectors' length (its outputDim). The layer then has no
+         * kernel of its own, and takes no `kernelInitializer` or `kernelRegularizer`: the table
+         * is the Embedding's one variable, trained by the gradients of both uses, saved and
+         * counted once, and trained or frozen as the Embedding's `trainable` says (this layer's
+         * `trainable` freezes its bias alone). Usually with `useBias: false`. `importWeights`
+         * with PyTorch's layout reads the table at the Embedding's key, or at this layer's
+         * `weight` where the file has that alone (GPT-2's `lm_head.weight`). Default: none.
+         */
+        tiedTo?: Embedding | null;
         /** Default: HeNormal. */
         kernelInitializer?: initializers.Initializer;
         /** A term of the kernel that training minimises. Default: none. */
@@ -210,7 +223,7 @@ export namespace layers {
      * A fully connected layer, activation(x * kernel + bias), on the last axis of its input:
      * [batch, features] gives [batch, units], and [batch, steps, features] gives
      * [batch, steps, units], with the same weights for every step. Its kernel is
-     * [features, units].
+     * [features, units]; with `tiedTo`, it is an Embedding layer's table, transposed.
      */
     export class Dense extends Layer {
         constructor(options: DenseOptions);
@@ -960,6 +973,15 @@ export namespace layers {
         constructor(options?: PositionEmbeddingOptions);
     }
 
+    /** The settings of rotary positions (`rotary` of the attention layers). */
+    export interface RotaryOptions {
+        /**
+         * Pair i of a head of `size` numbers is turned by position * base^(-2i / size): the
+         * larger the base, the slower the last pairs turn. A number above 1. Default 10000.
+         */
+        base?: number;
+    }
+
     export interface MultiHeadAttentionOptions extends LayerOptions {
         /** The number of heads. */
         heads: number;
@@ -989,6 +1011,20 @@ export namespace layers {
         dropout?: number;
         /** The seed of that dropout. Default 0. */
         seed?: number;
+        /**
+         * Rotary positions (RoFormer, Su et al. 2021), as Llama has them: true, or
+         * `{ base }` for a base other than 10000. Each head's queries and keys are rotated by
+         * their positions before they are scored, so that a score depends on how far apart a
+         * step and a position are, and the model needs no PositionEmbedding. Feature i of the
+         * first half of a head and feature i of its second half are a pair (as in Hugging
+         * Face's Llama, whose weights fit), turned at position p by the angle
+         * p * base^(-2i / keyDim): (a, b) becomes (a cos - b sin, b cos + a sin). The queries
+         * turn by their steps, counted from 0, and the keys by their own positions, also those
+         * of another sequence. `keyDim` must be even. The values and the weights are not
+         * changed. In the decoding pass of a model with `generation`, a step is turned by its
+         * position in the context. Default false.
+         */
+        rotary?: boolean | RotaryOptions;
         /** Default: true. */
         useBias?: boolean;
         /** Default: GlorotUniform. */
@@ -1034,6 +1070,11 @@ export namespace layers {
         dropout?: number;
         /** The seed of that dropout. Default 0. */
         seed?: number;
+        /**
+         * As MultiHeadAttention's: rotary positions, true or `{ base }`; `headDim` must be even.
+         * Default false.
+         */
+        rotary?: boolean | RotaryOptions;
         /** Default: true. */
         useBias?: boolean;
         /** Default: GlorotUniform. */
