@@ -66,6 +66,11 @@ first output gives the scores of the next token, [batch, steps, tokens].
 </table>
 </div>
 <p>
+For a model of a published tokenizer (GPT-2's, say),
+<a class="link" href="#/docs/data/tokenizers">a tokenizer</a> makes the prompt, and its
+decoder turns each token into text as it is written.
+</p>
+<p>
 Several prompts of one length write side by side, in one batch: pass an array of them, and
 get one array of tokens per prompt (<code>onToken</code> then gets one token per prompt, null
 for those that have stopped). Generation runs on the model's primary resource.

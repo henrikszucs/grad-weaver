@@ -40,6 +40,8 @@ test("gw.version matches package.json", async () => {
 test("the entry point exposes what is implemented", () => {
     assert.equal(typeof gw.memory, "function");
     assert.equal(typeof gw.data.Tensor, "function");
+    assert.equal(typeof gw.data.tokenizers.BytePair, "function");
+    assert.equal(typeof gw.data.tokenizers.WordPiece, "function");
     assert.equal(typeof gw.ops.BATCH, "symbol");
     assert.equal(typeof gw.dtypes.Integer, "function");
     assert.equal(typeof gw.dtypes.Float, "function");

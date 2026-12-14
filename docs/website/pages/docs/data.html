@@ -1,7 +1,7 @@
 <h1 class="h4">Tensors and datasets</h1>
 <p class="lead">
     Tensors hold numbers. Datasets load samples, batch them, and keep them for later epochs
-    (passes over the data).
+    (passes over the data). Tokenizers turn text into the numbers a language model takes.
 </p>
 
 <h2 class="h6" id="tensors">Tensors</h2>
@@ -135,3 +135,58 @@ await result.toPixels(canvas);</code></pre>
 <p>
     8-bit images give values of 0 to 255: scale them in the loader or a custom layer.
 </p>
+
+<h2 class="h6" id="tokenizers">Tokenizers</h2>
+<p>
+    A published language model takes token ids, made from text by the tokenizer it was trained
+    with. <code>gw.data.tokenizers</code> has two, in plain JavaScript, which read the files such
+    models come with. You read the files; the tokenizer takes their text or parsed JSON.
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Class</th><th>Whose</th><th>From</th></tr></thead>
+        <tbody>
+            <tr><td><code>BytePair</code></td><td>GPT-2's byte-pair encoding, and with <code>"kind": "clip"</code> CLIP's (lowercased, <code>&lt;/w&gt;</code> at word ends, a start and an end token)</td><td><code>vocabulary</code> (<code>vocab.json</code>, parsed) and <code>merges</code> (the text of <code>merges.txt</code>), or <code>tokenizer</code> (Hugging Face's <code>tokenizer.json</code>, parsed)</td></tr>
+            <tr><td><code>WordPiece</code></td><td>BERT's: lowercased unless <code>"lowercase": false</code>, pieces after a word's first written with <code>##</code></td><td><code>vocabulary</code> (the text of <code>vocab.txt</code>), or <code>tokenizer</code> (a <code>tokenizer.json</code>, parsed)</td></tr>
+        </tbody>
+    </table>
+</div>
+<pre><code class="language-js">const tokenizer = new gw.data.tokenizers.BytePair({
+    "vocabulary": JSON.parse(await readFile("vocab.json", "utf8")),
+    "merges": await readFile("merges.txt", "utf8")
+});
+const ids = tokenizer.encode("Hello, world!");   // Int32Array [15496, 11, 995, 0]
+tokenizer.decode(ids);                            // "Hello, world!"</code></pre>
+<p>
+    <code>encode(text)</code> gives an <code>Int32Array</code>, <code>decode(ids)</code> the text.
+    The ids are those of the original tokenizers. A <code>tokenizer.json</code> that describes
+    another kind of tokenizer (SentencePiece, say) is refused with an error that says what it
+    holds.
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Option</th><th>Of</th><th>What it does</th></tr></thead>
+        <tbody>
+            <tr><td><code>parseSpecial</code></td><td><code>encode()</code></td><td>Finds special tokens written in the text (<code>&lt;|endoftext|&gt;</code>, <code>[MASK]</code>). Default false: they are text like any other, so text from outside cannot put one in.</td></tr>
+            <tr><td><code>addSpecial</code></td><td><code>encode()</code></td><td>Puts the model's start and end tokens around the text: CLIP's, BERT's <code>[CLS]</code> and <code>[SEP]</code>; GPT-2 has none. Default true.</td></tr>
+            <tr><td><code>length</code></td><td><code>encode()</code></td><td>Cuts or fills the ids to this length, such as CLIP's 77.</td></tr>
+            <tr><td><code>skipSpecial</code></td><td><code>decode()</code>, <code>decoder()</code></td><td>Leaves the special tokens out of the text. Default false.</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    <code>tokenizer.id("&lt;|endoftext|&gt;")</code> gives a token's id, for
+    <code>generate()</code>'s <code>stop</code>, and <code>tokenizer.size</code> the number of ids.
+    For text that is written token by token, <code>tokenizer.decoder()</code> gives a decoder
+    whose <code>push(token)</code> returns the text that became complete with the token. A
+    byte-pair token can end in the middle of a character (an emoji is four bytes, often several
+    tokens); the decoder holds such bytes back until the character is whole.
+    <code>flush()</code> returns what is left at the end.
+</p>
+<pre><code class="language-js">const stream = tokenizer.decoder();
+await model.generate(tokenizer.encode("Once upon a time"), {
+    "length": 100,
+    "stop": tokenizer.id("&lt;|endoftext|&gt;"),
+    "onToken": (token) =&gt; process.stdout.write(stream.push(token))
+});
+process.stdout.write(stream.flush());</code></pre>

@@ -82,6 +82,22 @@ const EXPECTED = {
     "tiny-shakespeare": (data) => {
         assert.equal(data.text.length, 1115394);
         assert.ok(data.text.startsWith("First Citizen:"));
+    },
+    "gpt2-tokenizer": (data) => {
+        assert.equal(Object.keys(data.vocabulary).length, 50257);
+        assert.equal(data.vocabulary["<|endoftext|>"], 50256);
+        assert.equal(data.merges.trimEnd().split("\n").length, 50001);
+        assert.equal(data.tokenizer.model.merges.length, 50000);
+    },
+    "clip-tokenizer": (data) => {
+        assert.equal(Object.keys(data.vocabulary).length, 49408);
+        assert.deepEqual([data.vocabulary["<|startoftext|>"], data.vocabulary["<|endoftext|>"]], [49406, 49407]);
+        assert.equal(data.tokenizer.model.end_of_word_suffix, "</w>");
+    },
+    "bert-tokenizer": (data) => {
+        assert.equal(data.vocabulary.trimEnd().split("\n").length, 30522);
+        assert.ok(data.vocabulary.startsWith("[PAD]\n"));
+        assert.equal(data.tokenizer.normalizer.type, "BertNormalizer");
     }
 };
 

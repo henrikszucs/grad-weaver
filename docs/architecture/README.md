@@ -279,6 +279,11 @@ src/
     data/                  dataset.js (Dataset), sample.js (a loaded sample's life), stack.js (batches),
                            cache.js (the samples kept, on a GPU and the host), memory-size.js ("32MB"),
                            tensor-files.js (readTensors(), readSafetensors()), write-tensors.js (writeTensors())
+        tokenizers/        index.js (gw.data.tokenizers), byte-pair.js (BytePair: GPT-2's and CLIP's), merges.js (the
+                           merges table, merging a word), words.js (how each kind cuts a text into words), bytes.js
+                           (the bytes as GPT-2's characters), word-piece.js (WordPiece: BERT's), basic.js (BERT's
+                           basic tokenization), json.js (a tokenizer.json), special.js (special tokens, the options,
+                           padding), stream.js (the streaming decoders)
     losses/                index.js (gw.losses), loss.js (Loss, and what the built-in ones share), regression.js,
                            cross-entropy.js (with KLDivergence), focal.js, hinge.js, segmentation.js (Dice,
                            Tversky), classes.js (the axis of classes; class numbers as targets, the class

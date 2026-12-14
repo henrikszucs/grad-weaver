@@ -43,6 +43,7 @@ import { create, importModel, Model } from "./model/index.js";
 import { offerResources } from "./model/remote/peer.js";
 import { readSafetensors, readTensors } from "./data/tensor-files.js";
 import { writeTensors } from "./data/write-tensors.js";
+import { BytePair, WordPiece } from "./data/tokenizers/index.js";
 import { define } from "./ops/define.js";
 import {
     Adadelta, Adagrad, Adam, Adamax, AdamW, CosineDecay, CosineDecayRestarts, ExponentialDecay, InverseTimeDecay, LearningRateSchedule, Lion, Nadam,
@@ -55,7 +56,7 @@ import { VERSION } from "./version.js";
 export const version = VERSION;
 export { memory };
 export const backend = { addResource, removeResource, isAvailable, listDevices, listResources, registerKernel, interfaceVersion, Channel, createChannel, offerResources };
-export const data = { Tensor, Dataset, readTensors, readSafetensors, writeTensors };
+export const data = { Tensor, Dataset, readTensors, readSafetensors, writeTensors, "tokenizers": { BytePair, WordPiece } };
 export const dtypes = { DType, Integer, Float, Codebook, "list": listDTypes };
 export const ops = { BATCH, define };
 export const activations = { "define": activationRegistry.define };

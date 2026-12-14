@@ -14,12 +14,14 @@
 //   train and test are { images, labels, count }: `images` holds the pixels of one image after
 //   the other, `labels` the class of each image (both Uint8Array).
 // - Text (sms-spam, tiny-shakespeare): see their loaders.
+// - A tokenizer's files (gpt2-tokenizer, clip-tokenizer, bert-tokenizer): see tokenizers.mjs.
 
 import { fileBytes, isDownloaded } from "./files.mjs";
 import { gunzip, readIdx, readRows, readTar, readZip, textOf } from "./readers.mjs";
 import { DATASETS } from "./sources.mjs";
+import { loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer } from "./tokenizers.mjs";
 
-export { DATASETS, isDownloaded };
+export { DATASETS, isDownloaded, loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer };
 
 // --- Tables -----------------------------------------------------------------------------------
 
@@ -257,7 +259,10 @@ export const LOADERS = {
     "cifar10": loadCifar10,
     "cifar100": loadCifar100,
     "sms-spam": loadSmsSpam,
-    "tiny-shakespeare": loadTinyShakespeare
+    "tiny-shakespeare": loadTinyShakespeare,
+    "gpt2-tokenizer": loadGpt2Tokenizer,
+    "clip-tokenizer": loadClipTokenizer,
+    "bert-tokenizer": loadBertTokenizer
 };
 
 /** Loads a dataset by its name in sources.mjs, such as "mnist". */

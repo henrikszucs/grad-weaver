@@ -1,6 +1,6 @@
 # Plan: What the first release needs (generative models, larger networks, pretrained language models)
 
-**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: steps 1, 2 and 3 (2026-12-14). Next: step 4.
+**Status:** in progress: the owner said to start on 2026-12-14, step by step; the [decisions](#decisions) stand as proposed until changed. Done: steps 1, 2, 3 and 7 (2026-12-14; step 7 beside step 3, by an agent). Next: step 4.
 **Date:** 2026-12-14
 **Related:** [core architecture](2026-11-27-core-architecture.md) (its open questions 2, eager mode, and 3, dynamic shapes, which this plan leaves open); [the training essentials plan](done/2026-12-10-training-essentials.md) (`fit()`'s helpers, importing weights, generation, which this builds on); [the model formats plan](done/2026-12-12-model-formats.md) (ONNX and PyTorch files, which steps 6, 9 and 10 read); [the ops and layers plan](done/2026-12-07-ops-and-layers.md) (the catalog).
 
@@ -13,7 +13,7 @@ The first public release should train and run more than 90% of the feed-forward 
 | Dense networks | `examples/classification/`, `examples/regression/` | Ready |
 | Convolutional networks | `examples/image/mnist/`, `cifar10/` (with `resnet.mjs`, step 2) | Ready; ResNet-50 measured (step 2) |
 | Recurrent networks | `examples/nlp/shakespeare/lstm.mjs` | Ready; unrolled at graph build, so an LSTM past about 550 steps gets the `many-ops` warning |
-| Small language models | `examples/nlp/shakespeare/`; GPT-2 small (step 9) | The layers are there; no tokenizer, no rotary positions, no tied output weights |
+| Small language models | `examples/nlp/shakespeare/`; GPT-2 small (step 9) | The layers and the tokenizers (step 7) are there; no rotary positions, no tied output weights |
 | VAE | `examples/image/vae/` | Ready (step 1) |
 | Diffusion, trained here | step 5 | Should work; no average of the weights (EMA) |
 | GANs, ESRGAN | step 6 | Possible since step 3 (`phases`); no example yet |
@@ -130,6 +130,10 @@ Each step ends with its tests, the documents the change touches ([AGENTS.md](../
 5. **Diffusion** (`examples/image/diffusion/`, a small U-Net on MNIST): timestep embeddings from `sin` and `cos`, noise added in the graph, the average of step 4, a sampler whose arithmetic is JavaScript on values read back. The example reports what the read-back per sampling step costs: the number that decides whether eager ops (the core plan's open question 2) come next.
 6. **GANs:** a small one first (`examples/image/gan/`, MNIST), then super-resolution after ESRGAN (`examples/image/super-resolution/`): residual-in-residual dense blocks, `DepthToSpace`, a relativistic loss, a perceptual loss on a frozen VGG whose weights come from a PyTorch file. Open until tried: whether `importWeights()` can fill only the VGG part of a larger model.
 7. **Tokenizers.**
+   - **Done (2026-12-14).** `gw.data.tokenizers.BytePair` (GPT-2's and CLIP's, from `vocab.json` and `merges.txt` or a `tokenizer.json`) and `WordPiece` (BERT's, from `vocab.txt` or a `tokenizer.json`): `encode()` to an Int32Array, `decode()`, and `decoder()`, whose `push(token)` is what `onToken` writes. Special tokens written in a text are found only with `parseSpecial`.
+   - **Tested** against Python's `tokenizers` 0.23.3 on the three real vocabularies: the same ids for 32 fixed texts and 4,000 made-up ones (`tests/reference/tokenizers.test.js`); the fixed texts' ids are stored with the excerpt of each vocabulary they need, so the unit tests pin them without a download. Tiny Shakespeare is 338,025 GPT-2 tokens, as nanoGPT counts them, in 0.1 s.
+   - **Found:** the ids follow Hugging Face's `tokenizers`, not the first implementations, where the two differ: whitespace is Unicode's White_Space, lowercasing is done character by character (a final capital sigma becomes "σ"), BERT's cleaning keeps unassigned characters, and CLIP's text is not repaired with ftfy. For characters newer than that library's Unicode tables (Unicode 10 and later, in places) the JavaScript engine's tables decide, and ids can differ.
+   - **Left out:** pairs of texts for BERT (`[SEP]` between, segment ids), SentencePiece (open question 3), and the vocabularies themselves, which the caller reads: the examples of steps 9 and 10 download them (`datasets/`: `gpt2-tokenizer`, `clip-tokenizer`, `bert-tokenizer`).
 8. **Rotary positions and tied weights.**
 9. **GPT-2 small, pretrained** (`examples/nlp/gpt2/`): built in code, weights from its safetensors file, text in and out through step 7's tokenizer, the same tokens as PyTorch for a fixed seed and prompt; added to `tests/bench/large.mjs`.
 10. **Stable Diffusion 1.5, pretrained, inference only** (`examples/image/stable-diffusion/`): CLIP's text encoder, the U-Net and the VAE's decoder, from their ONNX files first (external data), since that path needs no key mapping; the picture compared with ONNX Runtime's for the same seed. The largest step, and the one most likely to find what steps 2 and 9 did not.
