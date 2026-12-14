@@ -261,7 +261,7 @@ src/
         attention/         inputs.js (what the attention layers are connected to, their shared options),
                            heads.js (AttentionHeads: projections into heads, attend()), multi-head.js
                            (MultiHeadAttention), grouped.js (GroupQueryAttention), scored.js (Attention,
-                           AdditiveAttention)
+                           AdditiveAttention), rotary.js (rotary positions: the rotation of queries and keys)
         recurrent/         recurrent.js (Recurrent: the variables, unrolling the steps, masks), cells.js
                            (SimpleRNN, LSTM, GRU: one step each), bidirectional.js (Bidirectional)
     metrics/               metric.js (Metric), accuracy.js, top-k.js, class-counts.js (ClassCounts: the counts

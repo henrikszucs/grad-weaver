@@ -23,8 +23,8 @@ MultiHeadAttention and GroupQueryAttention learn projections of the sequences in
 <table class="stripes ops">
 <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>MultiHeadAttention</code></td><td>Each step looks at the sequence and takes in what matters to it, once per head, as in Keras (the <a class="link" href="#/docs/ops/attention/attending">attention</a> op). Options: <code>heads</code>, <code>keyDim</code> (both required), <code>valueDim</code>, <code>outputDim</code>, <code>causal</code> (a step sees only itself and earlier steps), <code>mask</code> (the last input is a mask), <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend parts">webgl2 · as its parts with dropout</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
-<tr><td><code>GroupQueryAttention</code></td><td>MultiHeadAttention in which several query heads share one key and value head: fewer keys and values to compute and keep for long sequences, as in recent language models. Options: <code>headDim</code> (the size of every head), <code>queryHeads</code>, <code>keyValueHeads</code> (which must divide <code>queryHeads</code>; all three required), <code>causal</code>, <code>mask</code>, <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend parts">webgl2 · as its parts with dropout</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
+<tr><td><code>MultiHeadAttention</code></td><td>Each step looks at the sequence and takes in what matters to it, once per head, as in Keras (the <a class="link" href="#/docs/ops/attention/attending">attention</a> op). Options: <code>heads</code>, <code>keyDim</code> (both required), <code>valueDim</code>, <code>outputDim</code>, <code>causal</code> (a step sees only itself and earlier steps), <code>mask</code> (the last input is a mask), <code>dropout</code>, <code>seed</code>, <code>rotary</code> (rotary positions, as in Llama: <code>true</code>, or <code>{ base }</code> for a base other than 10000; each head's queries and keys are rotated by their positions before they are scored, so the model needs no PositionEmbedding; <code>keyDim</code> must be even).<div class="backends"><span class="backend parts">webgl2 · as its parts with dropout</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
+<tr><td><code>GroupQueryAttention</code></td><td>MultiHeadAttention in which several query heads share one key and value head: fewer keys and values to compute and keep for long sequences, as in recent language models. Options: <code>headDim</code> (the size of every head), <code>queryHeads</code>, <code>keyValueHeads</code> (which must divide <code>queryHeads</code>; all three required), <code>causal</code>, <code>mask</code>, <code>dropout</code>, <code>seed</code>, <code>rotary</code> (as MultiHeadAttention's; <code>headDim</code> must be even).<div class="backends"><span class="backend parts">webgl2 · as its parts with dropout</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
 <tr><td><code>Attention</code></td><td>Attention with one head and no projections of its own: each query step weighs the value steps by how well its vector matches the key's there, their dot product (Luong's attention), or with <code>scoreMode: "concat"</code> the sum of tanh of their sum. Options: <code>useScale</code> (a trained number scales the scores), <code>scoreMode</code>, <code>causal</code>, <code>mask</code>, <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend parts">webgl2 · as its parts with dropout</span><span class="backend parts">webgl · as its parts</span><span class="backend host">webgl · host for its dropout</span></div></td></tr>
 <tr><td><code>AdditiveAttention</code></td><td>Attention with one head whose score is the sum over the features of scale · tanh(query + key), the scale a trained vector (Bahdanau's attention). Like Keras's, it has no projections of its own: put Dense layers before it for those. Options: <code>useScale</code> (true by default), <code>causal</code>, <code>mask</code>, <code>dropout</code>, <code>seed</code>.<div class="backends"><span class="backend host">webgl · host for its dropout</span></div></td></tr>
 <tr><td><code>PaddingMask</code></td><td>True for each real token, false for padding (filler that makes sequences the same length): the mask of an attention layer or a recurrent layer with <code>mask: true</code>. Options: <code>padding</code> (its number, 0 by default).</td></tr>
@@ -32,17 +32,25 @@ MultiHeadAttention and GroupQueryAttention learn projections of the sequences in
 </table>
 </div>
 <pre><code class="language-js">// A small language model's attention: each token sees itself and the ones before it, with
-// 8 query heads that share 2 key and value heads.
+// 8 query heads that share 2 key and value heads, and rotary positions.
 const attended = new gw.layers.GroupQueryAttention({
-    "headDim": 16, "queryHeads": 8, "keyValueHeads": 2, "causal": true
+    "headDim": 16, "queryHeads": 8, "keyValueHeads": 2, "causal": true, "rotary": true
 }).connect(vectors);   // [batch, steps, features], as vectors
 
 // A decoder that looks at what an encoder read: [batch, decoderSteps, encoderFeatures].
 const context = new gw.layers.Attention().connect(decoded, encoded);</code></pre>
 <p>
+Rotary positions pair feature i of the first half of each head with feature i of its second
+half, as Hugging Face's Llama does, and turn the pair at position p by the angle
+p · base<sup>−2i / size</sup>: (a, b) becomes (a cos − b sin, b cos + a sin). The queries
+turn by their steps, the keys by their own positions, also those of another sequence; the
+values and the weights are not changed.
+</p>
+<p>
 In a model that writes text a token at a time (<a class="link" href="#/docs/generation">Text generation</a>),
 MultiHeadAttention and GroupQueryAttention with <code>causal: true</code> keep the keys and
-values of the tokens before, and PositionEmbedding adds the vector of each new token's
+values of the tokens before (with <code>rotary</code>, the keys rotated already, and each
+new token rotated by its position), and PositionEmbedding adds the vector of each new token's
 position. SimpleRNN, LSTM and GRU with <code>returnSequences</code> carry their states from
 token to token.
 </p>

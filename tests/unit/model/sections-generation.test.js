@@ -33,7 +33,7 @@ async function decoded(model) {
 
 const spread = (names, resources) => Object.fromEntries(names.map((name, index) => [name, resources[Math.floor(index * resources.length / names.length)]]));
 
-for (const kind of ["attention", "recurrent", "mixed"]) {
+for (const kind of ["attention", "rotary", "recurrent", "mixed"]) {
     test(`a ${kind} model in sections generates bit for bit as on one resource`, async () => {
         const ids = [await gw.backend.addResource({ "backend": "js" }), await gw.backend.addResource({ "backend": "wasm" }), await gw.backend.addResource({ "backend": "js" })];
         const whole = await generationModel(kind, { "resources": [ids[0]] });

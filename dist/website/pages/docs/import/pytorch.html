@@ -64,6 +64,7 @@ of them together.
 <thead><tr><th>PyTorch</th><th>GradWeaver</th><th>Conversion</th></tr></thead>
 <tbody>
 <tr><td><code>nn.Linear</code></td><td><code>Dense</code></td><td><code>weight</code> <code>[out, in]</code> transposed</td></tr>
+<tr><td><code>nn.Linear</code> whose <code>weight</code> is an <code>nn.Embedding</code>'s (GPT-2's <code>lm_head</code>)</td><td><code>Dense</code> with <code>tiedTo</code></td><td>no weight of its own: the Embedding's table is read at the Embedding's key, or at the Linear's <code>weight</code>, as it is, where the file has that alone; the file may hold either or both</td></tr>
 <tr><td><code>nn.Conv1d</code> to <code>nn.Conv3d</code></td><td><code>Conv1D</code> to <code>Conv3D</code>; with <code>groups</code> = channels, <code>DepthwiseConv1D</code> and <code>DepthwiseConv2D</code></td><td><code>weight</code> <code>[out, in / groups, ...size]</code> to <code>[...size, in / groups, out]</code></td></tr>
 <tr><td><code>nn.ConvTranspose1d</code> to <code>nn.ConvTranspose3d</code></td><td><code>Conv1DTranspose</code> to <code>Conv3DTranspose</code></td><td><code>weight</code> <code>[in, out, ...size]</code> to <code>[...size, out, in]</code></td></tr>
 <tr><td><code>nn.BatchNorm1d</code> to <code>nn.BatchNorm3d</code></td><td><code>BatchNormalization</code></td><td><code>weight</code>, <code>bias</code>, <code>running_mean</code>, <code>running_var</code> renamed; <code>num_batches_tracked</code> is passed over</td></tr>

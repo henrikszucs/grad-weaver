@@ -25,6 +25,10 @@ const STATE = Symbol("gradweaver.layer.state");
  */
 export const RANDOM_STREAM = Symbol("gradweaver.context.randomStream");
 
+// The member of a layer that uses a variable of another (a Dense with `tiedTo`) that holds that
+// layer: the model builds it first (orderLayers() in model/build/layers.js).
+export const TIED = Symbol("gradweaver.layer.tied");
+
 // For the model: the wiring of a layer node.
 export function layerState(layer) {
     return layer[STATE];

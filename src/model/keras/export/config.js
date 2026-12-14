@@ -7,7 +7,7 @@
 // What Keras has no counterpart for (a layer, an activation) is refused by name.
 
 import { nameOf } from "../../../activations/index.js";
-import { layerState } from "../../../layers/layer.js";
+import { layerState, TIED } from "../../../layers/layer.js";
 import { L1, L1L2, L2 } from "../../../regularizers/index.js";
 import { LAYERS } from "../layers/index.js";
 
@@ -46,6 +46,13 @@ export function layerConfig(layer, className) {
     const table = LAYERS[className];
     if (table === undefined) {
         throw fail(`layer "${layer.name}" is a ${className}, which this export does not write`);
+    }
+    // What Keras's layer of the class cannot do.
+    if (layer[TIED]) {
+        throw fail(`layer "${layer.name}" is tied to the table of layer "${layer[TIED].name}" ("tiedTo"), which Keras's ${className} has no option for`);
+    }
+    if (layer.rotary) {
+        throw fail(`layer "${layer.name}" has rotary positions ("rotary"), which Keras's ${className} has not`);
     }
     const config = { "name": layer.name, "trainable": layer.trainable ?? true, "dtype": "float32" };
     const written = new Set();

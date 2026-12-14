@@ -32,7 +32,7 @@ const model = await gw.model.create({
 <ul>
     <li>layers that treat each step on its own: Dense, Embedding, activations, Dropout and noise (which do nothing when predicting), Add and the other merging layers, LayerNormalization, RMSNormalization and the others over the features, TimeDistributed;</li>
     <li>PositionEmbedding, which adds the vector of the step's position;</li>
-    <li>MultiHeadAttention and GroupQueryAttention with <code>causal: true</code>, of a sequence with itself and without a mask;</li>
+    <li>MultiHeadAttention and GroupQueryAttention with <code>causal: true</code>, of a sequence with itself and without a mask, with <code>rotary</code> positions or without;</li>
     <li>SimpleRNN, LSTM and GRU with <code>returnSequences</code>, reading forwards, without a mask.</li>
 </ul>
 <p>

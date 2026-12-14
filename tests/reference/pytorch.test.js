@@ -1,8 +1,9 @@
 // Export to PyTorch: the safetensors file read back, the module's names and refusals, and (where
 // a Python with torch and safetensors is found) models of every kind run in PyTorch against
-// predict(). PyTorch is optional: the Python is .venvs/pytorch/'s, which npm run dependency makes,
-// or GRADWEAVER_PYTHON (see python.js), and where none has torch and safetensors those tests are
-// skipped (under GRADWEAVER_STRICT, as on CI, a test fails instead: strict.js).
+// predict(), and rotary positions against Llama's rotation written in PyTorch. PyTorch is
+// optional: the Python is .venvs/pytorch/'s, which npm run dependency makes, or GRADWEAVER_PYTHON
+// (see python.js), and where none has torch and safetensors those tests are skipped (under
+// GRADWEAVER_STRICT, as on CI, a test fails instead: strict.js).
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -18,6 +19,8 @@ import { pythonModule } from "../../src/model/pytorch/module.js";
 import { writeSafetensors } from "../../src/model/safetensors/index.js";
 import { Names } from "../../src/model/pytorch/names.js";
 import { Random } from "../../src/core/random.js";
+import { rotated } from "../../src/layers/attention/rotary.js";
+import { evaluate, newGraph } from "../helpers/helpers.js";
 import { exportBytes } from "../helpers/models.js";
 import { findPython } from "../helpers/python.js";
 import { requireOnStrict } from "../helpers/strict.js";
@@ -780,5 +783,51 @@ test("in PyTorch: Attention scored both ways, AdditiveAttention and GroupQueryAt
         assert.ok(source.includes(line), line);
     }
     await agrees(model, [[[1, 2, 3, 0, 0, 4, 5, 1, 2, 3, 0, 0, 0, 2, 1], [3, 5], "int32"]], { "tolerance": 1e-4 });
+    await model.dispose();
+});
+
+// Hugging Face's Llama (transformers' LlamaRotaryEmbedding and apply_rotary_pos_emb), on values
+// [batch, length, heads, size] of a case { x, shape, base } read from stdin.
+const LLAMA_ROTATION = `import json, sys
+import torch
+case = json.load(sys.stdin)
+x = torch.tensor(case["x"], dtype=torch.float32).reshape(case["shape"]).transpose(1, 2)
+dim = x.shape[-1]
+inv_freq = 1.0 / (case["base"] ** (torch.arange(0, dim, 2, dtype=torch.int64).float() / dim))
+position_ids = torch.arange(x.shape[2])[None, :].float()
+freqs = (inv_freq[None, :, None].float().expand(1, -1, 1) @ position_ids[:, None, :]).transpose(1, 2)
+emb = torch.cat((freqs, freqs), dim=-1)
+cos, sin = emb.cos().unsqueeze(1), emb.sin().unsqueeze(1)
+def rotate_half(x):
+    x1 = x[..., : x.shape[-1] // 2]
+    x2 = x[..., x.shape[-1] // 2 :]
+    return torch.cat((-x2, x1), dim=-1)
+embedded = (x * cos) + (rotate_half(x) * sin)
+print(json.dumps(embedded.transpose(1, 2).double().flatten().tolist()))
+`;
+
+test("in PyTorch: rotary positions are Llama's rotation, and a model with them and a tied output layer runs", { skip }, async () => {
+    for (const [shape, base] of [[[2, 48, 3, 8], 10000], [[1, 5, 2, 2], 100]]) {
+        const x = numbers(shape.reduce((a, b) => a * b), 21);
+        const { graph, ops } = newGraph();
+        const [ours] = await evaluate(graph, [rotated(ops, ops.input("x", shape, "float32"), { base })], { "feeds": { "x": [x, shape] } });
+        const run = spawnSync(PYTHON, ["-c", LLAMA_ROTATION], { "encoding": "utf8", "timeout": 120000, "input": JSON.stringify({ x, shape, base }) });
+        assert.equal(run.status, 0, `PyTorch failed:\n${run.stderr}`);
+        const theirs = JSON.parse(run.stdout);
+        ours.values.forEach((value, index) => assert.ok(Math.abs(value - theirs[index]) <= 1e-4, `[${index}]: Llama's ${theirs[index]}, ours ${value}`));
+    }
+    const L = gw.layers;
+    const tokens = new Input({ "shape": [6], "dtype": "int32" });
+    const table = new L.Embedding({ "name": "wte", "inputDim": 7, "outputDim": 8 });
+    const embedded = table.connect(tokens);
+    const attended = new L.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true, "rotary": true }).connect(embedded);
+    const grouped = new L.GroupQueryAttention({ "headDim": 2, "queryHeads": 4, "keyValueHeads": 2, "causal": true, "rotary": { "base": 50 } }).connect(new L.Add().connect(embedded, attended));
+    const scores = new Dense({ "name": "head", "units": 7, "tiedTo": table, "useBias": false }).connect(new L.RMSNormalization().connect(grouped));
+    const model = await create([tokens], [scores]);
+    await trainBriefly(model, [[6]], [[6, 7]], ["int32"]);
+    const source = (await exported(model))["model.py"];
+    // One parameter for both uses of the table.
+    assert.ok(source.includes("self.wte.embeddings = nn.Parameter") && !source.includes("self.head"), source);
+    await agrees(model, [[[3, 1, 4, 1, 5, 0, 6, 0, 2, 6, 2, 0], [2, 6], "int32"]], { "tolerance": 1e-4 });
     await model.dispose();
 });

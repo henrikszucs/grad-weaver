@@ -4,12 +4,13 @@
 // a layer with dropout attentionDropout (attention-dropout.js), which drops weights as the
 // Dropout layer does. Where the key and the value have fewer heads than the query
 // (GroupQueryAttention), each of theirs serves several query heads in a row, repeated before the
-// op.
+// op. With `rotary`, the queries and keys are rotated by their positions first (rotary.js).
 
 import { GlorotUniform, Zeros } from "../../initializers/index.js";
 import { Layer, RANDOM_STREAM, requireInitializer, requireRegularizer } from "../layer.js";
 import { notStepwise, requireBoolean } from "../options.js";
 import { attentionOptions, sequenceInputs, sequenceShapes } from "./inputs.js";
+import { rotated, rotatedAt, rotaryOption } from "./rotary.js";
 
 /**
  * [batch, steps, heads, valueDim]: attention of queries, keys and values [batch, length, heads,
@@ -36,12 +37,13 @@ export function headsMask(ops, mask, steps, positions) {
 /**
  * The base of the attention layers with heads of their own: it reads the options they share, and
  * a subclass sets the sizes (this.heads, this.keyValueHeads, this.keyDim, this.valueDim and
- * this.outputDim, null for the query's) in its constructor. Its kernels are matrices, query
+ * this.outputDim, null for the query's) in its constructor, and then calls sized(), which checks
+ * what depends on them. Its kernels are matrices, query
  * [features, heads * keyDim], key [features, keyValueHeads * keyDim], value [features,
  * keyValueHeads * valueDim] and output [heads * valueDim, outputDim], each with a bias.
  */
 export class AttentionHeads extends Layer {
-    static options = ["causal", "mask", "dropout", "seed", "useBias", "kernelInitializer", "biasInitializer", "kernelRegularizer", "biasRegularizer"];
+    static options = ["causal", "mask", "dropout", "seed", "rotary", "useBias", "kernelInitializer", "biasInitializer", "kernelRegularizer", "biasRegularizer"];
 
     constructor(options = {}) {
         super(options);
@@ -52,6 +54,11 @@ export class AttentionHeads extends Layer {
         this.biasInitializer = requireInitializer(this, "biasInitializer", biasInitializer, "Zeros");
         this.kernelRegularizer = requireRegularizer(this, "kernelRegularizer", options.kernelRegularizer);
         this.biasRegularizer = requireRegularizer(this, "biasRegularizer", options.biasRegularizer);
+    }
+
+    // For a subclass's constructor, once the sizes are set: the option `rotary`, null or { base }.
+    sized(options) {
+        this.rotary = rotaryOption(this, options.rotary, this.keyDim);
     }
 
     build(shapes) {
@@ -72,9 +79,11 @@ export class AttentionHeads extends Layer {
         const { query, value, key, mask, steps, positions } = sequenceInputs(this, inputs, ops);
         const { heads, keyValueHeads, keyDim, valueDim, projections } = this;
         const { project, perHead, repeated } = helpersOf(this, ops);
+        // With rotary positions, each step and position is rotated by its number in its sequence.
+        const turn = (x) => (this.rotary ? rotated(ops, x, this.rotary) : x);
         // The queries are scaled before the product, as in Keras.
-        const queries = perHead(ops.mul(project(query, projections.query), 1 / Math.sqrt(keyDim)), heads, keyDim);
-        const keys = perHead(project(key, projections.key), keyValueHeads, keyDim);
+        const queries = turn(perHead(ops.mul(project(query, projections.query), 1 / Math.sqrt(keyDim)), heads, keyDim));
+        const keys = turn(perHead(project(key, projections.key), keyValueHeads, keyDim));
         const keyHeads = repeated(keys);
         const values = perHead(project(value, projections.value), keyValueHeads, valueDim);
         const valueHeads = repeated(values);
@@ -91,7 +100,8 @@ export class AttentionHeads extends Layer {
     /**
      * One step of a causal self-attention (see Layer.decode()): the step's key and value go into
      * the caches, [batch, positions, keyValueHeads, size], at context.position, and its query
-     * attends to the positions up to it.
+     * attends to the positions up to it. With rotary positions, the step's query and key are
+     * rotated by that position: the cache holds keys rotated already, as call() prefills it.
      */
     decode(inputs, ops, context) {
         if (!this.causal || this.mask || inputs.some((input) => input !== inputs[0])) {
@@ -104,14 +114,15 @@ export class AttentionHeads extends Layer {
         // [1, positions, 1, 1]: each position's number, and the one of this step.
         const numbers = ops.constant(Int32Array.from({ length }, (_, index) => index), [1, length, 1, 1], "int32");
         const here = ops.equal(numbers, position);
-        const cached = (name, size, projection) => {
-            const step = perHead(project(x, projection), keyValueHeads, size);
+        const turn = (step) => (this.rotary ? rotatedAt(ops, step, position, length, this.rotary) : step);
+        const cached = (name, size, projection, placed = (step) => step) => {
+            const step = placed(perHead(project(x, projection), keyValueHeads, size));
             const cache = ops.select(here, step, context.state(name, [length, keyValueHeads, size], step.dtype));
             context.setState(name, cache);
             return cache;
         };
-        const queries = perHead(ops.mul(project(x, projections.query), 1 / Math.sqrt(keyDim)), heads, keyDim);
-        const keys = cached("key", keyDim, projections.key);
+        const queries = turn(perHead(ops.mul(project(x, projections.query), 1 / Math.sqrt(keyDim)), heads, keyDim));
+        const keys = cached("key", keyDim, projections.key, turn);
         const values = cached("value", valueDim, projections.value);
         // The positions up to this step's: [1, 1, 1, positions].
         const allowed = ops.logicalNot(ops.greater(ops.reshape(numbers, [1, 1, 1, length]), position));
