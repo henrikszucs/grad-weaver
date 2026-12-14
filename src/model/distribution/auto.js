@@ -5,7 +5,8 @@
 // speed. Replicas: the work over their speeds added up (shares by speed: of those whose steps hold
 // this thread, a CPU of this process, only the fastest counts, as they compute one after another),
 // the fastest the primary, plus the exchange of the weights with the one of the slowest link.
-// Sections: only where no resource has room for the whole model, the partitioner then dividing it.
+// Sections: only where no resource has room for the whole model, the partitioner then dividing it
+// and choosing the parts a batch is cut into.
 // model.distribution() gives the estimates.
 
 import { getResource, memoryOf } from "../../backend/registry.js";
@@ -50,7 +51,8 @@ export async function chooseDistribution(built, resources) {
         throw new RangeError(`distribution "auto": the model needs about ${Math.round(memory / 2 ** 20)} MB to train, which none of its resources has, and sections need two or more.`);
     }
     if (sections < Math.min(single, replicas)) {
-        return { resources, "distribution": { "mode": "sections", "layers": {}, "batch": BATCH, "microbatches": 1, estimates }, estimates };
+        // The sections then choose their parts too (sections/parts.js).
+        return { resources, "distribution": { "mode": "sections", "layers": {}, "batch": BATCH, "microbatches": "auto", estimates }, estimates };
     }
     if (replicas < single) {
         return { "resources": order.map((index) => resources[index]), "distribution": { "mode": "replicas", "shares": "speed", "onLost": "continue", "syncEvery": 1, estimates }, estimates };
