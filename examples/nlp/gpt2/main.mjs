@@ -90,12 +90,13 @@ async function write(prompt, options) {
     const decoder = tokenizer.decoder();
     process.stdout.write(prompt);
     const begun = performance.now();
-    let first = null;
+    // When the first token came: 0 until then.
+    let first = 0;
     const written = await model.generate(tokenizer.encode(prompt), {
         ...options,
         "stop": tokenizer.id("<|endoftext|>"),
         "onToken": (token) => {
-            first ??= performance.now();
+            first ||= performance.now();
             process.stdout.write(decoder.push(token));
         }
     });
