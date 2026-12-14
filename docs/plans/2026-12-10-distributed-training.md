@@ -1,6 +1,6 @@
 # Plan: Distributed training, as replicas and as sections
 
-**Status:** in progress. The owner confirmed the design and its [decisions](#decisions) on 2026-12-10. Implemented (2026-12-10): step 1; the core of 3 to 6, 11 and 12, with what each leaves open named in [Steps](#steps). Both modes work on the CPU backends, on WebGPU and over a channel within one machine. Next: step 2, two real machines.
+**Status:** in progress. The owner confirmed the design and its [decisions](#decisions) on 2026-12-10. Implemented (2026-12-10): step 1; the core of 3 to 6, 11 and 12, with what each leaves open named in [Steps](#steps). Both modes work on the CPU backends, on WebGPU and over a channel within one machine. Step 2 partly done (2026-12-14): a test link of a set bandwidth and latency and `tests/bench/distributed.mjs`, by which the cost formula, with two corrections, is within 13% of the measured times on five test networks ([measurements](#measured-over-a-test-link)). Next: the rest of step 2, two real computers.
 **Date:** 2026-12-10
 **Related:** [core architecture](2026-11-27-core-architecture.md#multiple-resources) (milestone 8, whose "Next" this plan takes up), [GPU backends, Phase 4](2026-11-27-desktop-gpu-acceleration.md#phase-4-remote-resource-with-distributed-training) (channels), [the dataset cache](done/2026-12-03-cache-memory.md)
 
@@ -274,7 +274,7 @@ The definition travels as JSON, never code, as ops travel by name. A machine wit
 Each step ends with its tests, declarations and documents. CPU backends first, then WebGPU and WebGL, as usual.
 
 1. **Fix what is there.** *Done (2026-12-10).* Shares on a GPU or another instance have really left before a local CPU step takes the thread (`#runAll()` in `parallel.js`); the next batch loads while a step runs on several resources too; variables travel together, in groups of up to 2^22 values (`src/model/values.js`), so a step sends a remote machine 2 messages (3 to a remote primary), where `cifar10-cnn` took 11 and 12. No change of the protocol was needed. The tests are in `tests/unit/backends/remote-edge-cases.test.js`.
-2. **Two real machines.** Run `examples/getting-started/05-distributed/` over a WebSocket between two computers, which was never done; add `tests/bench/distributed.mjs` and a test channel with a set bandwidth and latency. *Done when* the measured times are in this plan and the cost formula is within 25% of them.
+2. **Two real machines.** Run `examples/getting-started/05-distributed/` over a WebSocket between two computers, which was never done; add `tests/bench/distributed.mjs` and a test channel with a set bandwidth and latency. *Done when* the measured times are in this plan and the cost formula is within 25% of them. *Partly done (2026-12-14):* the test link (`tests/helpers/links.js`, tested in `tests/unit/backends/remote-link.test.js`) and the benchmark, over the link to a worker thread or between two computers over TCP (`--serve`, `--connect`); on the link and over TCP within one computer the formula is within 13% and 16% of every measured time, with two corrections ([measurements](#measured-over-a-test-link)). Open: two real computers, the benchmark's `--serve` and `--connect` and the example over a WebSocket.
 3. **Protocol 2**, with kept values, times, parts, `timeout`, and `link` in `ResourceInfo`. *Partly done (2026-12-10):* protocol 2 keeps values between stages on the other instance and forgets them when told. Open: times, parts, `timeout`, `link`.
 4. **Memory limits:** `memory` on resources and offers, and remote bytes in `gw.memory()`. *Partly done (2026-12-10):* `addResource({ memory })` on every backend, told to another instance (`src/core/memory-limit.js`). What a CPU section keeps between its stages is planned for, but not counted against the limit. Open: `memory` on offers, remote bytes in `gw.memory()`.
 
@@ -318,6 +318,40 @@ On 2026-12-10, in WSL: an RTX 3090 through OpenGL (`options: { api: "opengl" }`)
 With the GPU first, the balancer leaves the CPU out, as it should. With the CPU first, the CPU still updates the weights, and training takes 2.6 times as long: what moving the primary would gain.
 
 Seven hidden Dense layers of 2,048 units with Adam, batch 64, take 437 MB on that GPU. On resources of the same GPU limited to 180 MB each, one fails with an `OutOfMemoryError`, and three of four train it in sections, within their limits and to the same loss, at 41 ms a step where the whole model takes 5.4: every value between sections goes through the host. Limited to 140 MB, the model is refused when it is created: two of its large layers need about 150 MB together, and there are six for four resources.
+
+### Measured over a test link
+
+On 2026-12-14, `tests/bench/distributed.mjs` on an Intel Core i7-12700KF under Windows: the other instance a worker thread of the same process behind the test link (`tests/helpers/links.js`), `"wasm"` on one thread on both sides, batch 128, Adam, the benchmarks' layers on made-up samples, 20 timed steps; ms per step, measured and by the formula. The link's networks: `10gbit` 1.25 GB/s and 0.05 ms each way, `lan` 117 MB/s and 0.25 ms, `wifi` 12.5 MB/s and 2 ms, `internet` 2.5 MB/s and 15 ms; `loopback` adds nothing.
+
+`mnist`: a step sends the other instance 397 KB alone, 597 KB with equal shares and receives 398 KB; 2 messages and 1 answer.
+
+| Network | Other instance alone | Formula | Both, equal shares | Formula | Both, `"replicas"` | Formula | Shares |
+|---|---:|---:|---:|---:|---:|---:|---|
+| loopback | 4.4 | 4.4 | 5.7 | (calibrates) | 4.7 | 4.3 | 128/0 |
+| 10gbit | 4.5 | 4.4 | 6.6 | 6.2 | 5.0 | 4.3 | 128/0 |
+| lan | 4.5 | 4.4 | 14.4 | 14.5 | 4.8 | 4.3 | 128/0 |
+| wifi | 33.0 | 32.6 | 91.6 | 90.8 | 4.6 | 4.3 | 128/0 |
+| internet | 164.5 | 162.8 | 442.9 | 442.6 | 4.2 | 4.3 | 128/0 |
+
+`mnist-cnn`: 397 KB alone; 1,060 KB sent and 861 KB received with equal shares.
+
+| Network | Other instance alone | Formula | Both, equal shares | Formula | Both, `"replicas"` | Formula | Shares |
+|---|---:|---:|---:|---:|---:|---:|---|
+| loopback | 238.1 | 239.0 | 130.7 | (calibrates) | 127.9 | 130.7 | 64/64 |
+| 10gbit | 237.3 | 239.0 | 127.6 | 131.5 | 129.5 | 131.5 | 64/64 |
+| lan | 239.1 | 239.0 | 146.9 | 147.2 | 146.1 | 147.2 | 64/64 |
+| wifi | 242.0 | 239.0 | 287.6 | 291.2 | 235.7 | 238.9 | 88/40 |
+| internet | 247.7 | 239.0 | 942.2 | 946.5 | 234.9 | 239.4 | 128/0 |
+
+Over TCP between two processes of the same computer (`--serve`, `--connect localhost`), the connection measured by its echoes: `mnist` 5.3 alone (formula 4.5), 15.9 with equal shares (17.2), 4.6 with `"replicas"` (4.3, the CPU alone); `mnist-cnn` 258.4 (244.8), 183.3 (154.9), 166.1 (154.9, 64/64).
+
+- **The formula holds, with two corrections.** Every time on the link is within 13% of it (`mnist`'s `"replicas"` on `10gbit`, 5.0 against 4.3; the others within 9%), and over TCP within 16%.
+    - *The host's work on the exchange* is part of a step's fixed time: encoding, decoding and adding up the gradients on the training machine, 160 to 360 MB/s of exchanged bytes here, 2.7 ms for `mnist`'s 1 MB, as much as the other instance's compute. The benchmark measures it once over no delay (the run marked "calibrates") and uses it on the other networks. The balancer measures whole steps and so counts it already; the partitioner's costs (sections) do not.
+    - *A resource alone does not wait for each answer:* the next step leaves before the last one's answer is in, so a step takes the slowest of computing and sending each way, not their sum: `mnist` over `internet`, 164.5 ms where the sum gives 197. The moved primary of step 6 is such a resource.
+- **The balancer chose well everywhere:** the CPU alone for `mnist` on every network, where the exchange costs more than the other half of a step; both halves of `mnist-cnn` on fast networks (1.9 times as fast as one CPU); 88/40 over `wifi` (235.7 ms, where equal shares take 287.6 and the CPU alone 239); the CPU alone over `internet`.
+- **A test link holds a message back on the side that receives it**, from when it was sent. Its first version held it on the sending side, whose thread then computed the CPU's share: at 0.06 ms of latency, `mnist-cnn` on both took 240 ms, as long as one CPU.
+- **A channel's `send()` must resolve once the connection has taken the bytes.** `runTogether()` waits for it before a CPU step takes the thread (`haveLeft()`), and a large message that Node has not written by then waits for the end of that step: over TCP, `mnist-cnn` on both took 188 ms with a `send()` that resolved at once and 147 ms with one that waits for `socket.write()`'s callback. The declarations, the website and `gpu-machine.mjs` say so now; `createChannel()` already waited for the "ws" package's callback.
+- **TCP over localhost on Windows stalls** 20 to 35 ms on some messages of a few hundred KB, Node alone too, so the benchmark measures a connection by the mean of its echoes and gives the best beside it. Two real computers have yet to show what their network does.
 
 ## Where the code goes
 

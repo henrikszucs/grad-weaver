@@ -128,7 +128,11 @@ export namespace backend {
     export interface ChannelOptions {
         /**
          * Sends one message to the other instance. The library waits for a returned Promise
-         * before it sends the next message, so a slow connection is not flooded.
+         * before it sends the next message, so a slow connection is not flooded, and before a
+         * step on a CPU of this instance holds the thread. So resolve it once the connection
+         * has taken the bytes (Node's `socket.write(bytes, callback)`): one that resolves at
+         * once lets that step hold back the rest of a large message, and the other instance
+         * waits for it.
          */
         send: (bytes: Uint8Array) => void | Promise<void>;
         /** Called when the library ends the channel, so the application can close its connection. */

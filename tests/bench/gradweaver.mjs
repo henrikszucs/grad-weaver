@@ -6,8 +6,10 @@ import { WARMUP, resultOf } from "./workloads.mjs";
 
 // The model of a benchmark for `samples` (see samplesOf()), on `resource`; `compile` its compile
 // options, if any (browser-profile.mjs forces kernels with them); `optimizer` in place of the
-// benchmark's own, if given (optimizers.mjs).
-export async function modelOf(gw, benchmark, samples, resource, compile = undefined, optimizer = undefined) {
+// benchmark's own, if given (optimizers.mjs). `resource` may be a list of resources, and `more`
+// holds further options of gw.model.create() (distributed.mjs: `distribution`).
+export async function modelOf(gw, benchmark, samples, resource, compile = undefined, optimizer = undefined, more = {}) {
+    const resources = Array.isArray(resource) ? resource : [resource];
     const { layers } = gw;
     if (benchmark.transformer) {
         const { context, width, heads, blocks } = benchmark.transformer;
@@ -25,8 +27,9 @@ export async function modelOf(gw, benchmark, samples, resource, compile = undefi
             "outputs": [scores],
             "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
             "optimizer": optimizer ?? new gw.optimizers.AdamW({ "learningRate": 0.003 }),
-            "resources": [resource],
-            ...(compile ? { compile } : {})
+            resources,
+            ...(compile ? { compile } : {}),
+            ...more
         });
     }
     const input = new layers.Input({ "shape": samples.shape });
@@ -47,8 +50,9 @@ export async function modelOf(gw, benchmark, samples, resource, compile = undefi
         "outputs": [output],
         "losses": [samples.kind === "regression" ? new gw.losses.MeanSquaredError() : new gw.losses.SoftmaxCrossEntropy()],
         "optimizer": optimizer ?? new gw.optimizers.Adam({ "learningRate": 0.001 }),
-        "resources": [resource],
-        ...(compile ? { compile } : {})
+        resources,
+        ...(compile ? { compile } : {}),
+        ...more
     });
 }
 

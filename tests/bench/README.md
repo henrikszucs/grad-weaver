@@ -21,6 +21,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
 | `optimizers.mjs` | the time of a training step of each benchmark with SGD (with momentum), RMSprop and Adagrad beside its own optimizer (Adam), on `"js"`, `"wasm"` and WebGPU |
 | `generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
+| `distributed.mjs` | training on two GradWeaver instances, over a test link of a set bandwidth and latency to a worker thread (`tests/helpers/links.js`) or between two computers over TCP: the other instance's resource alone, both with equal shares and with `distribution: "replicas"`, each beside the distribution plan's cost formula |
 | `quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
 
 In a browser, against TensorFlow.js and ONNX Runtime Web: the website's demo "Speed against other libraries" (`#/demos/speed`, `docs/website/js/demos/speed.js`) times `mnist`, `cifar10`, `mnist-cnn` and `cifar10-cnn` training and predicting in the reader's browser, on each backend it has, with the same starting weights in each library (ONNX Runtime's as an ONNX file written in the page); it loads the other two from the jsDelivr CDN.
@@ -233,6 +234,15 @@ node tests/bench/quantized.mjs --finetune 2 --rate 1      # at the training's le
 ```
 
 With `--finetune`, each float32 model also gets precision plans (`gw.precision.apply()`): every kernel in int8, every kernel in int4, and "mixed" (the first kernel in int8, the others in int4), and an empty one, `float32`, the control: what the same fine-tuning gives without rounding. Each is measured as applied (the same rounding as the export's), fine-tuned with a new Adam, saved and loaded, and measured again; the time of an epoch is reported beside the float32 training's.
+
+Training on two instances (after `npm run build`; `"wasm"` on one thread on both sides by default): the bytes each step sends and receives, the answers it waits for, the shares `"replicas"` chose, and each time beside the cost formula of [the distribution plan](../../docs/plans/2026-12-10-distributed-training.md#measured-over-a-test-link), whose step 2 has the numbers. In one process, the other instance is a worker thread behind a test link, on networks from none (`loopback`) to `internet` (2.5 MB/s, 15 ms each way); the link holds a message back on the side that receives it, from when it was sent, so a sender that then computes has sent it all the same, as over a socket. Between two computers, one offers its resource over TCP and the other trains, and the connection is measured with echoes:
+
+```sh
+node tests/bench/distributed.mjs                           # mnist and mnist-cnn, every network
+node tests/bench/distributed.mjs cifar10-cnn --networks lan,wifi --steps 10
+node tests/bench/distributed.mjs --serve 8471              # on the computer that offers its resource
+node tests/bench/distributed.mjs --connect desktop.local:8471 --host 400   # on the one that trains
+```
 
 ## Baselines
 

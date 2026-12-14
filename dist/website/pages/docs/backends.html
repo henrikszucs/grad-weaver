@@ -138,7 +138,10 @@ The GradWeaver instance there offers its resources. Yours adds one as a
 <code>"remote"</code> resource and uses it like a local one. GradWeaver does no networking
 itself: both sides talk through a <code>Channel</code> over a connection you open.
 <code>gw.backend.createChannel()</code> makes one for a WebSocket, a Worker or a MessagePort;
-<code>new gw.backend.Channel({ send })</code> for any other connection.
+<code>new gw.backend.Channel({ send })</code> for any other connection. Let your
+<code>send</code> return a Promise that resolves once the connection has taken the bytes:
+GradWeaver waits for it before a step on this computer's CPU holds the thread, which would
+otherwise hold back the rest of a large message.
 </p>
 <pre><code class="language-js">// In the worker (or process, or machine) with the GPU:
 await gw.backend.addResource({ "id": "gpu0", "backend": "auto" });

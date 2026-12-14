@@ -23,8 +23,10 @@ server.on("connection", (socket, request) => {
 
     // A Channel works with any transport: tell it how to send, and hand it what arrives.
     // (For a WebSocket, gw.backend.createChannel(socket) does these steps; see trainer.mjs.)
+    // send() resolves once the socket has taken the bytes: GradWeaver waits for that before it
+    // sends the next message, and before a step on a CPU of this machine would hold the thread.
     const channel = new gw.backend.Channel({
-        "send": (bytes) => socket.send(bytes),
+        "send": (bytes) => new Promise((resolve, reject) => socket.send(bytes, (error) => (error ? reject(error) : resolve()))),
         "close": () => socket.close(),
         "onClose": (reason) => console.log(`peer disconnected: ${reason ?? "connection closed"}`)
     });
