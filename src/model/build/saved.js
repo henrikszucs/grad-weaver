@@ -57,6 +57,8 @@ export function saveParts({ graph, parts }) {
                 "updates": Object.fromEntries(PASSES.map((pass) => [pass, parts.metrics.updates[pass].map(node)])),
                 "results": parts.metrics.results.map(value)
             },
+            // Only in the files of models with phases (phases.js; MODEL_FORMAT 3).
+            ...(parts.phases ? { "phases": parts.phases.map(({ name, losses, variables }) => ({ name, "losses": [...losses], "variables": [...variables] })) } : {}),
             // Only in the files of models that generate.
             ...(parts.decoding ? { "decoding": mapDecoding(parts.decoding, { value }) } : {}),
             // Only in the files of imported models: where each weight came from.
@@ -72,7 +74,8 @@ const sourcesOf = (sources, graph) => Object.fromEntries(Object.entries(sources)
  * Builds a model again from what saveParts() made (read from a file, so it is checked), and
  * returns what buildModel() returns.
  * - losses, lossWeights, metrics: replace the saved ones (checked already, see checkImportOptions)
- * - optimizer: the optimizer to train with, or null for a model that only predicts and evaluates
+ * - optimizer: the optimizer to train with, or null for a model that only predicts and evaluates;
+ *              of a model with phases, one per phase
  */
 export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = null } = {}, { parallel = false, accumulate } = {}) {
     checkDescription(saved.graph, saved.model);
@@ -80,6 +83,10 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
     const upgraded = upgradeGraph(saved.graph);
     const { graph: data, model } = upgraded === null ? saved : { "graph": upgraded.graph, "model": moveDescription(saved.model, upgraded) };
     const { inputNames, targetNames, weightName, outputs, savedLosses, savedMetrics } = checkDescription(data, model);
+    // A model with phases keeps its objectives, and trains with one optimizer per phase or not at all.
+    if (model.phases !== undefined && (losses !== undefined || lossWeights !== undefined || metrics !== undefined || !(optimizer === null || (Array.isArray(optimizer) && optimizer.length === model.phases.length)))) {
+        throw new TypeError("This model trains in phases, each with its objectives and its optimizer: it takes no \"losses\", \"lossWeights\", \"metrics\" or \"optimizer\" of another kind.");
+    }
 
     // Only the nodes that are used: replaced losses and metrics are left out, together with
     // their variables, so that the new ones can take their names. The targets stay unless both
@@ -171,6 +178,7 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
             }
             : emitMetrics(graph, ops, metrics, targets, passes),
         "decoding": mapDecoding(model.decoding, { value }),
+        ...(model.phases === undefined ? {} : { "phases": model.phases.map(({ name, losses: positions, variables }) => ({ name, "losses": positions, "variables": variables.filter((variable) => graph.variables.has(variable)) })) }),
         "sources": model.sources === undefined ? null : sourcesOf(model.sources, graph)
     };
     // A loaded model has no layer objects to give back; rebuild() builds it again, its training

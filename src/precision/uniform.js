@@ -66,7 +66,7 @@ export function withPrecision(built, precision, { parallel }) {
         return built;
     }
     const edited = applyPlan(saved, plan);
-    const rebuilt = rebuildModel(edited, { "optimizer": built.optimizer ?? null }, { parallel });
+    const rebuilt = rebuildModel(edited, { "optimizer": built.optimizers ?? built.optimizer ?? null }, { parallel });
     const metrics = new Set(built.metricVariables);
     const initial = new Map();
     for (const { name, masterDType } of rebuilt.graph.variables.values()) {

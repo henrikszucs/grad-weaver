@@ -73,11 +73,15 @@ export class Graph {
     // master rounded to the variable's dtype, which is what layers calculate with; true for
     // the master itself, which is what an optimizer updates.
     masterReads = false;
+    // Renames the variables declared while it is set, (name) => the name declared: for the
+    // optimizers of a model's phases, which each keep a state of their own (model/build/phases.js).
+    variableName = null;
 
-    addVariable(name, shape, options) {
-        if (typeof name !== "string" || name === "") {
+    addVariable(given, shape, options) {
+        if (typeof given !== "string" || given === "") {
             throw new TypeError("A variable needs a non-empty name.");
         }
+        const name = this.variableName === null ? given : this.variableName(given);
         if (this.variables.has(name)) {
             throw new Error(`Variable "${name}" already exists.`);
         }

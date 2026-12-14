@@ -22,7 +22,9 @@ export function startStep(name, batch, { built, sharing, stores, counters, train
         // last of them runs it.
         const every = training ? built.accumulation : 1;
         if (training) {
-            learningRate = built.optimizer.learningRateAt(Math.floor(counters.step / every)) * counters.rateScale;
+            // Of a model with phases: one rate per phase, each its optimizer's.
+            const rateOf = (optimizer) => optimizer.learningRateAt(Math.floor(counters.step / every)) * counters.rateScale;
+            learningRate = built.phases ? built.phases.map((phase) => rateOf(phase.optimizer)) : rateOf(built.optimizer);
         }
         running = sharing.step(name, batch, stores, { "step": counters.step, learningRate, "apply": every > 1 && (counters.step + 1) % every === 0 });
     } catch (error) {
@@ -32,7 +34,7 @@ export function startStep(name, batch, { built, sharing, stores, counters, train
     if (training) {
         counters.step++;
         counters.lastBatch = batch.size;
-        counters.learningRate = learningRate;
+        counters.learningRate = Array.isArray(learningRate) ? learningRate[0] : learningRate;
     }
     const started = { "size": batch.size, "failed": false };
     started.losses = running.catch((error) => {

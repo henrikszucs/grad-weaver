@@ -94,7 +94,7 @@ test("an option that is none is refused where it is given, not ignored", async (
     const options = { "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() };
     const unknown = (name) => (error) => error instanceof TypeError && error.message.includes(`there is no option "${name}"`);
 
-    await assert.rejects(gw.model.create({ ...options, "metric": [] }), /The options of model\.create\(\): there is no option "metric"\. The options: inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, optimizer, resources, compile, distribution\./);
+    await assert.rejects(gw.model.create({ ...options, "metric": [] }), /The options of model\.create\(\): there is no option "metric"\. The options: inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, optimizer, phases, resources, compile, distribution\./);
     // A compile option that is not one is unknown; one that is takes only what it takes.
     await assert.rejects(gw.model.create({ ...options, "compile": { "fuson": false } }), (error) => error instanceof TypeError && /"compile": there is no option "fuson"\. The options: kernels, fusion, rewrites, fallback, precision, accumulate\./.test(error.message));
     await assert.rejects(gw.model.create({ ...options, "compile": { "accumulate": "float16" } }), /"compile\.accumulate" must be "float64" or "float32"\./);

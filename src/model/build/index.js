@@ -16,6 +16,7 @@ import { checkLayers, orderLayers, randomStreamNames, requireUnowned } from "./l
 import { emitLosses, emitMetrics, SAMPLE_WEIGHT, targetFormats } from "./losses-metrics.js";
 import { emitDecodingPass, prefillCollector } from "./decoding.js";
 import { checkOptions } from "./options.js";
+import { phaseParts } from "./phases.js";
 import { assignsOf, withMasterReads } from "./scope.js";
 
 export { BATCH_WEIGHT } from "./accumulate.js";
@@ -48,7 +49,8 @@ export { rebuildModel, saveParts } from "./saved.js";
 //     losses:          [{ name, training, inference, master, weight }]: each loss per sample, per
 //                      pass, and what the samples weigh in its mean (null: each alike)
 //     metrics:         { names, variables, updates: { training, inference, master }, results }
-//     decoding:        with `generation`, the decoding pass (decoding.js), else null }
+//     decoding:        with `generation`, the decoding pass (decoding.js), else null
+//     phases:          only of a model with phases (phases.js): [{ name, losses, variables }] }
 //   build() below makes them for a new model, rebuildModel() (saved.js) for a loaded one.
 // - What follows from those and an optimizer: the loss sums that steps fetch, the objective,
 //   its gradients and the optimizer's update. finishModel() (finish.js) emits it for a new
@@ -121,12 +123,16 @@ function predictionReferences(predictions, outputs) {
 // Makes the parts of a new model (see above) from the checked options of model.create(), and
 // finishes its graph (with its training step split for several resources: `parallel`). The layers
 // it builds are added to `taken`.
-function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, optimizer }, predictions, taken, parallel, accumulate) {
+function build({ inputs, outputs: modelOutputs, losses, metrics, lossWeights, sampleWeights, generation, optimizer, phases }, predictions, taken, parallel, accumulate) {
     const graph = new Graph();
     // The compile option `accumulate` (sums.js): every product of the graph sums so.
     graph.accumulate = accumulate === "float32" ? "float32" : null;
     const ops = createBuilder(graph);
 
+    // The objectives of a model's phases (phases.js) are emitted as outputs after the model's own.
+    const outputs = [...modelOutputs, ...(phases ?? []).flatMap((phase) => phase.objectives)];
+    const own = (values) => values?.slice(0, modelOutputs.length) ?? null;
+    const objectives = (values) => values?.slice(modelOutputs.length) ?? null;
     const order = orderLayers([...outputs, ...(predictions ?? []).filter((prediction) => prediction !== null)]);
     checkLayers(order, inputs);
     const { seedNames, streamNames } = randomStreamNames(order);
@@ -150,7 +156,7 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, g
     const collector = generation ? prefillCollector() : null;
     const inferencePass = forward(false, collector?.prefill ?? null);
 
-    for (const value of [...trainingPass.result.values, ...(trainingPass.result.predicted ?? []).filter((each) => each !== null)]) {
+    for (const value of [...own(trainingPass.result.values), ...(trainingPass.result.predicted ?? []).filter((each) => each !== null)]) {
         if (value.shape[0] !== BATCH) {
             throw new RangeError(`A model output must keep the batch dimension first, but one has shape ${formatShape(value.shape)}.`);
         }
@@ -164,11 +170,13 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, g
 
     // One graph input per model output, for the values the output should have, in the format
     // that its loss asks for (by default the output's own shape and dtype).
-    const targetNames = losses.length === 0 ? [] : outputs.map((_, index) => `target:${index}`);
+    const targetNames = losses.length === 0 ? [] : modelOutputs.map((_, index) => `target:${index}`);
     const targets = losses.length === 0 ? [] : targetFormats(trainingPass.result.values, losses, metrics).map((format, index) => ops.input(targetNames[index], format.shape, format.dtype));
     const sampleWeight = sampleWeights ? ops.input(SAMPLE_WEIGHT, [BATCH], "float32") : null;
 
-    const passes = { "training": trainingPass.result.values, "inference": inferencePass.values, "master": masterPass?.values ?? null };
+    const all = { "training": trainingPass.result.values, "inference": inferencePass.values, "master": masterPass?.values ?? null };
+    const passes = { "training": own(all.training), "inference": own(all.inference), "master": own(all.master) };
+    const phased = phases === null ? null : phaseParts(graph, ops, phases, { "training": objectives(all.training), "inference": objectives(all.inference), "master": objectives(all.master) });
     const parts = {
         inputNames,
         targetNames,
@@ -177,8 +185,9 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, g
         "predictions": predictions === null ? null : { "inference": inferencePass.predicted, "master": masterPass?.predicted ?? null },
         "extraLosses": trainingPass.result.extraLosses,
         "trainingAssigns": trainingPass.assigns,
-        lossWeights,
-        "losses": emitLosses(graph, ops, losses, targets, passes, sampleWeight),
+        "lossWeights": phased?.lossWeights ?? lossWeights,
+        "losses": phased?.losses ?? emitLosses(graph, ops, losses, targets, passes, sampleWeight),
+        ...(phased ? { "phases": phased.phases } : {}),
         "metrics": emitMetrics(graph, ops, metrics, targets, passes),
         decoding
     };
@@ -193,6 +202,6 @@ function build({ inputs, outputs, losses, metrics, lossWeights, sampleWeights, g
     });
     // What predict() reads, as layers or layer outputs (an output's prediction where it has one):
     // the outputs of an export that writes layers (Keras's).
-    const outputLayers = outputs.map((output, index) => predictions?.[index] ?? output);
-    return { ...finishModel(graph, ops, parts, optimizer, { parallel }), "layers": described, outputLayers };
+    const outputLayers = modelOutputs.map((output, index) => predictions?.[index] ?? output);
+    return { ...finishModel(graph, ops, parts, phases?.map((phase) => phase.optimizer) ?? optimizer, { parallel }), "layers": described, outputLayers };
 }

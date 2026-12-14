@@ -21,7 +21,8 @@ function weightOf({ weight = null }, definition) {
 }
 
 /**
- * The sample of what a loader returned for a definition: { x, y, weight, pins: 1, cached: false }. The
+ * The sample of what a loader returned for a definition: { x, y, weight, pins: 1, cached: false }
+ * (`y` empty where the loader gave none: a model with phases has no targets). The
  * dataset owns what the loader returned, also when it cannot use it: its tensors are then freed.
  */
 export function sampleOf(raw, definition) {
@@ -29,7 +30,7 @@ export function sampleOf(raw, definition) {
         throw new TypeError(`The loader must return { x, y }, but returned ${String(raw)} (definition: ${describe(definition)}).`);
     }
     try {
-        return { "x": tensorList(raw.x, "x", definition), "y": tensorList(raw.y, "y", definition), "weight": weightOf(raw, definition), "pins": 1, "cached": false };
+        return { "x": tensorList(raw.x, "x", definition), "y": raw.y === undefined ? [] : tensorList(raw.y, "y", definition), "weight": weightOf(raw, definition), "pins": 1, "cached": false };
     } catch (error) {
         [raw.x, raw.y].flat().forEach((item) => {
             if (item instanceof Tensor) {

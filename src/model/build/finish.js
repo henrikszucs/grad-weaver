@@ -4,11 +4,11 @@
 // checkpoint trains bit for bit like the uninterrupted model. A model on several resources gets
 // its training step split in two (split.js), and the same objective and gradients.
 
-import { gradients } from "../../core/compiler/autodiff.js";
 import { layersOfManyOps } from "../../core/compiler/diagnostics.js";
 import { getDType } from "../../core/dtype/index.js";
 import { accumulate, applyAccumulated, batchWeight } from "./accumulate.js";
 import { predictedOf } from "./description.js";
+import { emitPhases, variableGradients } from "./phases.js";
 import { optimizerUpdate, withScope } from "./scope.js";
 import { replicatedVariables, splitTraining } from "./split.js";
 
@@ -28,10 +28,10 @@ function divisorOf(graph, ops, { name, weight }) {
 /**
  * Emits the part of a model that follows from `parts` and an optimizer (see the parts of a
  * model in index.js), and returns what the model runs: { graph, parts, optimizer, inputNames,
- * targetNames, sampleWeight, lossDivisors, train, split, apply, accumulation, evaluate, predict, master, decoding, decode, prefill,
+ * targetNames, sampleWeight, lossDivisors, train, phases, split, apply, accumulation, evaluate, predict, master, decoding, decode, prefill,
  * masterVariables, manyOps, metricResults, metricVariables }. `decoding` is the part of a model
  * that generates (decoding.js), `decode` and `prefill` its steps; else all three are null. Without an optimizer the model has no training step: `train` and `split`
- * are null; without losses (an import that predicts: decision 15 of the model formats plan) it
+ * are null (a model with phases, phases.js, has `phases`, a training step each, and is given its optimizers as an array); without losses (an import that predicts: decision 15 of the model formats plan) it
  * has no objective, so neither, and no evaluation step: `evaluate` and `master.evaluate` are null. With `parallel` (a model on several resources), its training step is `split` (see
  * split.js), and `train` is null; otherwise `split` is. With `accumulation`, the optimizer's
  * accumulationSteps, above 1, `train` or the update step only add the gradients up, and `apply`
@@ -49,9 +49,16 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     let train = null;
     let split = null;
     let apply = null;
+    // The learning rate is fed in float64, so that an optimizer can use it at the precision
+    // of its variables. One graph input, made where the first update asks for it.
+    const learningRateInput = () => graph.inputs.get(LEARNING_RATE) ?? ops.input(LEARNING_RATE, [], "float64");
+    // A model with phases (phases.js) is given one optimizer per phase, and has a training step per
+    // phase in place of `train`.
+    const phased = parts.phases ?? null;
+    const phases = phased && optimizer ? emitPhases(graph, ops, parts, optimizer, { sumOf, learningRateInput }) : null;
     // How many batches make one update of the optimizer (accumulate.js).
-    const accumulation = optimizer?.accumulationSteps ?? 1;
-    if (optimizer && losses.length > 0) {
+    const accumulation = phased ? 1 : optimizer?.accumulationSteps ?? 1;
+    if (optimizer && losses.length > 0 && !phased) {
         // On several resources, a share divides by the mean weight of the whole batch, which it is
         // fed: averaged by the shares' sizes, the gradients are then the whole batch's.
         const divisors = new Map(weighted.map((loss, index) => {
@@ -73,21 +80,8 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
             throw new TypeError("The losses must be float values.");
         }
 
-        // Gradients with respect to every read of a trainable variable. A variable that is
-        // read in several places (a shared layer) gets the sum.
-        const reads = graph.nodes.filter((node) => node.op === "read" && node.id < objective.node.id && graph.getVariable(node.attrs.variable).trainable);
-        const readGradients = gradients(graph, ops, objective, reads.map((node) => node.outputs[0]));
-        const byVariable = new Map();
-        reads.forEach((node, index) => {
-            const gradient = readGradients[index];
-            if (gradient) {
-                const previous = byVariable.get(node.attrs.variable);
-                byVariable.set(node.attrs.variable, previous ? ops.add(previous, gradient) : gradient);
-            }
-        });
-        // The learning rate is fed in float64, so that an optimizer can use it at the precision
-        // of its variables.
-        const learningRateInput = () => ops.input(LEARNING_RATE, [], "float64");
+        // Gradients with respect to every read of a trainable variable.
+        const byVariable = variableGradients(graph, ops, objective);
         const accumulated = accumulation === 1 ? null : {
             "add": (names, values) => accumulate(graph, ops, names, values, batchWeight(graph, ops, losses, parallel)),
             "apply": (names) => applyAccumulated(graph, ops, optimizer, names, learningRateInput)
@@ -131,7 +125,10 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     return {
         graph,
         parts,
-        optimizer,
+        // Of a model with phases: null, and `optimizers` one per phase (null where it cannot train).
+        "optimizer": phased ? null : optimizer,
+        "optimizers": phased ? optimizer ?? null : null,
+        phases,
         "inputNames": parts.inputNames,
         "targetNames": parts.targetNames,
         "sampleWeight": parts.sampleWeight,

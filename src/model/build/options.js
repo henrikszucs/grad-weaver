@@ -7,6 +7,7 @@ import { Loss } from "../../losses/index.js";
 import { Metric } from "../../metrics/index.js";
 import { Optimizer } from "../../optimizers/index.js";
 import { generationLength } from "./decoding.js";
+import { checkPhases } from "./phases.js";
 
 // Loss weights, as model.create() and import() (`method`) take them: one finite number per loss.
 function checkLossWeights(lossWeights, count, method) {
@@ -53,8 +54,9 @@ function outputReference(output) {
 
 // Checks the options of model.create() that describe the model, and returns them with their
 // defaults: { inputs, outputs (as references), losses, metrics, lossWeights, sampleWeights,
-// generation, optimizer }. With `predictsOnly` (an importer's, buildModel()), no losses, metrics or
-// loss weights, and an optimizer only if one is given.
+// generation, optimizer, phases }. With `predictsOnly` (an importer's, buildModel()), no losses,
+// metrics or loss weights, and an optimizer only if one is given. With `phases` (phases.js: null
+// without), which bring their own objectives and optimizers, none of the other training options.
 export function checkOptions(options, { predictsOnly = false } = {}) {
     if (options === null || typeof options !== "object") {
         throw new TypeError("model.create() needs an options object.");
@@ -64,6 +66,14 @@ export function checkOptions(options, { predictsOnly = false } = {}) {
     // An importer's model that predicts (buildModel()'s `predictsOnly`) has no losses or metrics.
     if (predictsOnly && (options.losses !== undefined || options.metrics !== undefined || options.lossWeights !== undefined)) {
         throw new TypeError("A model that only predicts has no losses, metrics or loss weights.");
+    }
+    const phases = options.phases === undefined ? null : checkPhases(options.phases);
+    if (phases !== null) {
+        const given = ["losses", "metrics", "lossWeights", "optimizer", "sampleWeights", "generation"].filter((name) => options[name] !== undefined);
+        if (given.length > 0 || predictsOnly) {
+            throw new TypeError(`model.create(): a model with "phases" takes no ${given.map((name) => `"${name}"`).join(", ") || "importer's options"}: each phase has its objectives and its optimizer.`);
+        }
+        predictsOnly = true;
     }
     const losses = predictsOnly ? [] : requireArray(options.losses, "losses");
     const metrics = options.metrics ?? [];
@@ -101,7 +111,7 @@ export function checkOptions(options, { predictsOnly = false } = {}) {
     if (!predictsOnly || options.optimizer !== undefined) {
         requireOptimizer(options.optimizer, "model.create()");
     }
-    return { inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, "optimizer": options.optimizer };
+    return { inputs, outputs, losses, metrics, lossWeights, sampleWeights, generation, "optimizer": options.optimizer, phases };
 }
 
 /**

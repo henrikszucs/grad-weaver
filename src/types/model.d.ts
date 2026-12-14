@@ -79,6 +79,59 @@ export namespace model {
         optimizer: optimizers.Optimizer;
     }
 
+    /**
+     * One training step of a model with `phases`: what it minimises, what it trains, and with
+     * which optimizer.
+     */
+    export interface Phase {
+        /** Names the phase in messages and in the optimizer's saved state. Its own, without "/". */
+        name: string;
+        /**
+         * What the phase minimises: layers (or `layer.output(index)`) of the model's graph whose
+         * outputs are floats with the batch dimension first, one value per sample or more (their
+         * mean): a custom layer that calculates a loss from other layers' outputs with the op
+         * builder, as a `losses.Loss` does from an output and a target. The phase minimises the
+         * mean over the batch of each, times its weight, added up, plus the terms that layers add
+         * (`addLoss`, regularizers).
+         */
+        objectives: layers.Source[];
+        /** One weight per objective. Default: 1 for each. */
+        objectiveWeights?: number[];
+        /**
+         * Whether the phase trains a variable, by its name ("<layer name>/<variable name>"): the
+         * gradient is taken for those alone, and every other variable is constant in this phase,
+         * though the objectives may depend on it. Of the values a layer keeps while training
+         * (BatchNormalization's running averages), the phase updates those it names. A variable
+         * belongs to one phase at most; one that no phase names is never trained.
+         */
+        trains: (name: string) => boolean;
+        /** The phase's own optimizer, with a state of its own. Without `accumulationSteps`. */
+        optimizer: optimizers.Optimizer;
+    }
+
+    /**
+     * A model that trains in phases: several training steps in one model, run in turn on every
+     * batch, each seeing what the one before changed, as a GAN trains its discriminator and its
+     * generator. It has no `losses`, `metrics` and `optimizer`, and its data has no targets: a
+     * sample is `{ x }`, and what a phase compares comes in through the model inputs. `fit`
+     * and `evaluate` report one loss per objective, in the order of the phases (`evaluate`
+     * each as the inference pass gives it); `earlyStopping` and `reduceOnPlateau` watching
+     * "loss" watch their weighted sum, and a lowered learning rate is every phase's. It saves,
+     * loads and resumes from a checkpoint as any model; `import` gives it no other losses or
+     * optimizer. For now it runs on one resource of this instance, without `distribution`,
+     * `sampleWeights` and `generation`.
+     */
+    export interface PhasedModelOptions {
+        inputs: layers.Layer[];
+        /** What `predict` gives. */
+        outputs: layers.Source[];
+        /** The training steps, in the order they run on each batch. */
+        phases: Phase[];
+        /** One resource id. Default: a "js" resource, added if needed. */
+        resources?: string[];
+        compile?: CompileOptions;
+    }
+
     export interface ModelOptions extends TrainingOptions {
         inputs: layers.Layer[];
         outputs: layers.Source[];
@@ -307,9 +360,10 @@ export namespace model {
 
     /** A loss is the mean over the epoch's samples: where they or their classes have weights, as the loss's `divideBy` says. */
     export interface Logs {
+        /** One per loss; of a model with phases, one per objective, in the phases' order. */
         losses: { train: number[]; val: number[] };
         metrics: { train: number[]; val: number[] };
-        /** The learning rate of the epoch's last step. */
+        /** The learning rate of the epoch's last step (of a model with phases, its first phase's). */
         learningRate: number;
     }
 
@@ -827,6 +881,8 @@ export namespace model {
     }
 
     export function create(options: ModelOptions): Promise<Model>;
+    /** A model that trains in phases (`PhasedModelOptions`). */
+    export function create(options: PhasedModelOptions): Promise<Model>;
 
     /**
      * Imports a model, called as `gw.model.import()` (`import` is a reserved word, so it is

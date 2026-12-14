@@ -28,7 +28,9 @@ export async function readModel(source, options, { parallel = false, accumulate 
             throw damaged("it does not say what the model's outputs are");
         }
         const training = checkImportOptions(options, outputs.length);
-        const built = rebuildModel(header, { ...training, "optimizer": training.optimizer ?? optimizerFromSettings(header.optimizer) }, { parallel, accumulate });
+        // A model with phases trains with its file's optimizers, one per phase (build/phases.js).
+        const saved = header.model.phases === undefined ? header.optimizer : header.optimizers;
+        const built = rebuildModel(header, { ...training, "optimizer": training.optimizer ?? optimizerFromSettings(saved) }, { parallel, accumulate });
         const kept = checkSavedVariables(header.variables, built);
         const fills = new Map();
         for (const { name, role, dtype } of header.variables) {

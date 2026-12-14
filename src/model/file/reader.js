@@ -20,6 +20,9 @@ function checkHeader(header) {
         throw new Error(`This model file has format ${String(header.format)}; this version of GradWeaver reads formats 1 to ${MODEL_FORMAT}.`);
     }
     if (header.format !== formatFor(header)) {
+        if (header.format === 3 || formatFor(header) === 3) {
+            throw damaged(`it is of format ${header.format}, ${header.format === 3 ? "but has no phases, which only it holds" : "which holds no phases, but has some"}`);
+        }
         throw damaged(`it is of format ${header.format}, ${header.format === 1 ? "which holds no predictions, but has some" : "but has no predictions, which only it holds"}`);
     }
     defineGraphDTypes(header.graph);

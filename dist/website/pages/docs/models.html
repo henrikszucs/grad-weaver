@@ -168,6 +168,67 @@ const dataset = new gw.data.Dataset(async (item) =&gt; ({
     "x": new gw.data.Tensor(item.features, [64]),
     "y": [new gw.data.Tensor(item.classes, [10]), new gw.data.Tensor([item.quality], [1])]
 }), { "batch": 16 });</code></pre>
+<h2 class="h6" id="phases">Training in phases</h2>
+<p>
+Some networks are trained as two that work against each other: a GAN's generator makes
+samples, and its discriminator tells them from real ones. Each has its own objective and its own
+optimizer, and while one learns, the other stands still. Such a model takes
+<code>phases</code> in place of <code>losses</code> and <code>optimizer</code>: several training
+steps, run in turn on every batch, each seeing what the one before changed.
+</p>
+<p>
+A phase's <code>objectives</code> are layers of the graph: a custom layer that calculates a
+loss from other layers' outputs, one value per sample. <code>trains</code> says, by a
+variable's name, what the phase trains; everything else is constant in that phase, though the
+objective may pass through it. The data has no targets: a sample is <code>{ x }</code>, and
+what a phase compares comes in through the model inputs.
+</p>
+<pre><code class="language-js">// The discriminator's layers are named "d...", the generator's "g...".
+const made = new gw.layers.Dense({ "units": 2, "name": "gOut" }).connect(
+    new gw.layers.Dense({ "units": 64, "activation": "relu", "name": "gHidden" }).connect(noise));
+const hidden = new gw.layers.Dense({ "units": 64, "activation": "leakyRelu", "name": "dHidden" });
+const score = new gw.layers.Dense({ "units": 1, "name": "dScore" });
+const ofReal = score.connect(hidden.connect(real));
+// share(): the same weights, on what the generator made.
+const ofMade = score.share().connect(hidden.share().connect(made));
+
+// Objectives, written with the op builder: one value per sample.
+class Telling extends gw.layers.Layer {             // real scored high, made scored low
+    call([realScore, madeScore], ops) {
+        return ops.reduceMean(ops.add(ops.softplus(ops.neg(realScore)), ops.softplus(madeScore)), [1]);
+    }
+}
+class Fooling extends gw.layers.Layer {             // made scored high
+    call([madeScore], ops) {
+        return ops.reduceMean(ops.softplus(ops.neg(madeScore)), [1]);
+    }
+}
+
+const model = await gw.model.create({
+    "inputs": [noise, real],
+    "outputs": [made],
+    "phases": [
+        {
+            "name": "discriminator",
+            "objectives": [new Telling().connect(ofReal, ofMade)],
+            "trains": (name) =&gt; name.startsWith("d"),
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.0002, "beta1": 0.5 })
+        },
+        {
+            "name": "generator",
+            "objectives": [new Fooling().connect(ofMade)],
+            "trains": (name) =&gt; name.startsWith("g"),
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.0002, "beta1": 0.5 })
+        }
+    ]
+});</code></pre>
+<p>
+<code>fit()</code> and <code>evaluate()</code> report one loss per objective, in the order of
+the phases. A phase may have several objectives, with <code>objectiveWeights</code>. The model
+saves, loads and resumes from a checkpoint like any other, each phase's optimizer with its own
+state. For now a model with phases runs on one resource, and has no <code>metrics</code>,
+<code>sampleWeights</code> or <code>generation</code>.
+</p>
 <h2 class="h6" id="memory">Memory</h2>
 <p>
 Models and tensors hold memory that JavaScript's garbage collector does not see. Free a tensor

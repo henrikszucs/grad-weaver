@@ -106,6 +106,10 @@ const validation = dataset.split(0.1);   // moves 10% into a new dataset</code><
     positions.
 </p>
 <p>
+    A model that trains in phases (<a class="link" href="#/docs/models/phases">Training in phases</a>)
+    has no targets: its loader returns <code>{ x }</code> alone.
+</p>
+<p>
     A loader may also return a <code>weight</code>, a number that says how much the sample counts in
     the losses, for a model created with <code>sampleWeights</code>
     (<a class="link" href="#/docs/losses/weights">Weights</a>).

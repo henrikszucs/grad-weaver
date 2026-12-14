@@ -30,7 +30,8 @@ import { castValues, getDType } from "../../core/dtype/index.js";
 // Formats: 1, and 2 for a model whose `model` has `predictions` (what predict() gives in place of
 // an output: decision 12 of docs/plans/done/2026-12-12-model-formats.md), so that a reader that knows
 // format 1 alone refuses such a file rather than predicting the outputs. A file without
-// predictions is still written as format 1, which every reader reads.
+// predictions is still written as format 1, which every reader reads. 3 for a model whose `model`
+// has `phases` (several training steps, build/phases.js; its header has `optimizers`, one per phase).
 /**
  * The error for a model file whose contents are not what they should be: "The model file is
  * damaged: <what>." A TypeError, or `Type` (RangeError for sizes and positions).
@@ -40,10 +41,10 @@ export function damaged(what, Type = TypeError, options = undefined) {
 }
 
 export const MODEL_FILE = "model.gw";
-export const MODEL_FORMAT = 2;
+export const MODEL_FORMAT = 3;
 
-/** The format a file of this header is written as: 2 with predictions, else 1. */
-export const formatFor = (header) => (header.model?.predictions === undefined ? 1 : MODEL_FORMAT);
+/** The format a file of this header is written as: 3 with phases, 2 with predictions, else 1. */
+export const formatFor = (header) => (header.model?.phases !== undefined ? 3 : (header.model?.predictions === undefined ? 1 : 2));
 
 // "GWMODEL\n"
 export const MAGIC = [0x47, 0x57, 0x4d, 0x4f, 0x44, 0x45, 0x4c, 0x0a];

@@ -6,6 +6,7 @@
 import { buildModel } from "./build/index.js";
 import { requireOptions } from "../core/options.js";
 import { withPrecision } from "../precision/uniform.js";
+import { requireOneResource } from "./checks.js";
 import { checkCompile, keptCompile, resourcesOf } from "./compile.js";
 import { chooseDistribution } from "./distribution/auto.js";
 import { checkDistribution, dividedWhereAccumulating, isParallel } from "./distribution/options.js";
@@ -21,6 +22,8 @@ export { Model };
  * - outputs:     the output layers (or layer.output(index))
  * - losses:      one loss per output
  * - optimizer:   an optimizer
+ * - phases:      in place of losses and optimizer: several training steps run in turn on each
+ *                batch, [{ name, objectives, objectiveWeights, trains, optimizer }] (build/phases.js)
  * - metrics:     default none
  * - lossWeights: one weight per loss. Default 1 for each.
  * - sampleWeights: true for a model whose losses weigh each sample by the `weight` its dataset's
@@ -40,9 +43,10 @@ export { Model };
  *                options (distribution/options.js). Default: equal shares of every batch.
  */
 export async function create(options) {
-    requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "sampleWeights", "generation", "optimizer", "resources", "compile", "distribution"], "The options of model.create()");
+    requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "sampleWeights", "generation", "optimizer", "phases", "resources", "compile", "distribution"], "The options of model.create()");
     const compile = checkCompile(options.compile);
     let resources = await resourcesOf(options.resources, "model.create()");
+    requireOneResource(options.phases, resources, options.distribution, "model.create()");
     let distribution = dividedWhereAccumulating(checkDistribution(options.distribution, resources), options.optimizer?.accumulationSteps ?? 1);
     let built = null;
     if (distribution?.mode === "auto") {

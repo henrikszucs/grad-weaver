@@ -28,6 +28,11 @@ const savable = (rate) => typeof rate === "number" || (rate instanceof LearningR
  * train if it is given one.
  */
 export function optimizerSettings(optimizer) {
+    // Of a model's phases: one per phase, or null where one of them cannot be saved.
+    if (Array.isArray(optimizer)) {
+        const each = optimizer.map(optimizerSettings);
+        return each.includes(null) ? null : each;
+    }
     const type = optimizer?.constructor;
     if (!type || !Object.hasOwn(type, "typeName") || BUILT_IN.get(type.typeName) !== type || !savable(optimizer.learningRate)) {
         return null;
@@ -40,6 +45,9 @@ export function optimizerSettings(optimizer) {
 export function optimizerFromSettings(settings) {
     if (settings === null || settings === undefined) {
         return null;
+    }
+    if (Array.isArray(settings)) {
+        return settings.map(optimizerFromSettings);
     }
     const type = BUILT_IN.get(settings.type);
     if (!type) {

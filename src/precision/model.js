@@ -47,7 +47,7 @@ export async function currentOf({ built, variables, resources, compile, distribu
             values.set(name, (await variables.hostData(name)).slice());
         }
     }
-    return { resources, compile, distribution, values, "settings": built.optimizer ? optimizerSettings(built.optimizer) : null, "notes": built.notes };
+    return { resources, compile, distribution, values, "settings": built.optimizers ?? built.optimizer ? optimizerSettings(built.optimizers ?? built.optimizer) : null, "notes": built.notes };
 }
 
 /**

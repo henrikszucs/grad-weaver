@@ -92,7 +92,8 @@ export async function resourcesOf(given, what) {
 
 /**
  * Compiles the steps of a model (`built`, what model/build makes) with the checked compile
- * options: those of `names` that the model has, of train (only with an optimizer), gradients
+ * options: those of `names` that the model has, of train (only with an optimizer; of a model with
+ * phases "train:0", "train:1", ..., one per phase), gradients
  * update and divisors (its split training step, on several resources), apply (with gradient
  * accumulation), evaluate, predict and metrics, with master weights evaluateMaster and
  * predictMaster, and with generation decode and prefill. `target` is where they run:
@@ -125,6 +126,12 @@ export function stepsOf(built, names) {
     if (built.train) {
         all.train = built.train;
     }
+    // A model with phases (build/phases.js): a training step per phase, "train:0", "train:1", ...
+    if (names.includes("train")) {
+        (built.phases ?? []).forEach((phase, index) => {
+            all[`train:${index}`] = phase.train;
+        });
+    }
     if (built.apply) {
         all.apply = built.apply;
     }
@@ -147,7 +154,7 @@ export function stepsOf(built, names) {
         all.predictMaster = built.master.predict;
     }
     // A model without losses has no evaluation steps (finish.js).
-    return Object.fromEntries(Object.entries(all).filter(([name, step]) => step && names.includes(name)));
+    return Object.fromEntries(Object.entries(all).filter(([name, step]) => step && names.includes(name.split(":")[0])));
 }
 
 /**

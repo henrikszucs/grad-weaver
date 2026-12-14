@@ -138,6 +138,8 @@ function writeModel(built, store, { step, epoch, rateScale }, checkpoint, quanti
         graph,
         model,
         "optimizer": built.optimizer ? optimizerSettings(built.optimizer) : null,
+        // Of a model with phases: its optimizers, one per phase, or null where one cannot be saved.
+        ...(built.parts.phases ? { "optimizers": built.optimizers ? optimizerSettings(built.optimizers) : null } : {}),
         ...(checkpoint ? { "training": { step, epoch, ...(rateScale === 1 ? {} : { rateScale }) } } : {})
     };
     return writeModelFile(header, entries);
