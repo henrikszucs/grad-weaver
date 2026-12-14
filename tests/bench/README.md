@@ -9,6 +9,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `inference.mjs` | the same models predicting in GradWeaver, PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js (`inference_reference.py`, `inference-tfjs.mjs`), at batch sizes of 1 and the benchmark's |
 | `webgpu-profile.mjs` | where a prediction's (or training step's) time goes on WebGPU in Node: the GPU time of each dispatch, by `timestamp-query`, per step of the plan and per kernel; with `--backend wasm` or `js`, each step's time on the CPU |
 | `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
+| `large-kernels.mjs` | the GPU time of single WebGPU kernels at the shapes of the large networks: `scatterAdd` into GPT-2 small's table of tokens, `softmax` over the scores of Stable Diffusion's largest attention for one sample and more, `logSoftmax` over GPT-2's scores |
 | `cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
 | `attention-dropout.mjs` | the time of attention with dropout and its gradient on `"js"` and `"wasm"` (and with `--backends webgpu`, the GPU's): as its parts, as the fused op, and without dropout, with the draws alone, at the shapes of `shakespeare` and others |
 | `depthwise.mjs` | the time of depthwise convolutions, their input and kernel gradients, and the pointwise convolution after each, at the sizes of MobileNet's layers, on `"js"`, `"wasm"` and WebGPU |
@@ -418,6 +419,18 @@ What breaks, and what is slow:
 - **`"wasm"` cannot train it at this context.** Its memory is one 32-bit WebAssembly memory, 4 GiB at most; the step needs 3.5 GB (the plan on `"js"`) beside the weights and AdamW's two moments (1.5 GB): `Resource "wasm_1" could not allocate 154389504 bytes.` It predicts, and `"js"` trains, at 40 s a step (16 times PyTorch's).
 - **`"webgpu"` at a batch of 12:** `Resource "webgpu_1" could not allocate 2470232064 bytes.` (the scores, 12 × 1,024 × 50,257 float32, in one buffer) on a card of 24 GB; a batch of 8 holds 18.5 GB.
 - **The embedding's gradient on `"webgpu"`** (`scatterAdd` over 50,257 rows, which looks at each of the batch's 4,096 tokens for every element of the result): 166 ms of the 611 ms that the GPU works on a step of batch 4 (27%, by timestamp queries); the products take 195 ms, attention's gradient 75 ms, the loss's `logSoftmax` 49 ms. A step takes 3.2 times PyTorch's; without that one op it would be 2.3 times.
+- **Since then** (2026-12-14, `webgpu.scatterAdd.listed` and `webgpu.logSoftmax.shared`, [webgpu.md](../../docs/architecture/webgpu.md)): a training step of batch 4 takes 398 to 405 ms (3 runs of `large.mjs`, medians of 5 steps) where the commit before took 612 on the same day, 2.1 times PyTorch's. The kernels alone, by `large-kernels.mjs` (10 runs each, a step that reads a small sum taken off; other work ran on the machine, and the numbers held within about 15% from run to run):
+
+    | Kernel, in ms | Before | After |
+    | --- | ---: | ---: |
+    | `scatterAdd` of 4,096 rows of 768 into 50,257 (GPT-2's embedding gradient, batch 4) | 163 | 0.6 |
+    | `scatterAdd` of 16,384 rows of 768 into 50,257 | 663 | 1.6 |
+    | `logSoftmax` of [4096, 50257] (GPT-2's loss, batch 4) | 48.1 | 4.6 |
+    | `softmax` of [1, 8, 4096, 4096] (Stable Diffusion's largest attention, one sample) | 15.8 | 2.4 |
+    | `softmax` of [2, 8, 4096, 4096] | 101 | 5.0 |
+    | `softmax` of [4, 8, 4096, 4096] | 297 | 9.5 |
+    | `softmax` of [1, 50257] (a token's scores) | 10.3 | 0.1 |
+    | `softmax` of [8, 4096, 4096] along axis 1, of [65536, 64] (the kernel of an invocation per row, as before) | 4.4, 0.7 | 4.4, 0.7 |
 - **A prediction on `"webgpu"`** reads its scores back to the host, 823 MB for a batch of 4, which PyTorch's number does not include.
 - **A prediction on `"wasm"`** takes 6.9 times PyTorch's: by kernel, `dense` 56% of it, the product with the tokens' table 26%, attention 15%.
 - **Writing a token** (the decoding pass of `generation: true`, measured with the real weights by `examples/nlp/gpt2/`): 8 ms on `"webgpu"` at a context of 1,024. On `"wasm"`, 1 thread, 145 ms at a context of 256 and 330 ms at 1,024 (8 threads: 90 and 225 ms). At 1,024 and 8 threads, 122 ms of a token's 189 ms on the kernels are attention's two products against the cached keys and values, which run on a `"js"` kernel (`js.matmulTransposed.rows`: `"wasm"` has no kernel for a batch of products with a transpose), and 11 ms are the `select`s that write the caches. The prompt runs as one pass over the whole context, however short it is: 40 s on 1 thread at 1,024 (11 s on 8), 8 s at 256.
