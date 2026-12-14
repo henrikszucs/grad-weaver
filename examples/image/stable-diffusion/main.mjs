@@ -16,8 +16,8 @@
 //     vae_decoder/model.onnx
 //
 // It needs a GPU with about 8 GB of memory ("webgpu"; in Node, npm install webgpu), where a
-// picture takes half a minute. On the CPU the U-Net does not fit "wasm", and takes hours on
-// "js": README.md has the numbers.
+// picture takes half a minute. On the CPU a picture takes hours: the U-Net predicts in about two
+// minutes on "wasm" with 8 threads, and a picture asks it 50 times. README.md has the numbers.
 
 import { openAsBlob, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

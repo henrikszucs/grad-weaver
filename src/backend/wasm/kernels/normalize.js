@@ -171,6 +171,7 @@ function create(node, device) {
         // multiple of STATE_ALIGNMENT.
         "scratch": kind === "columns" ? groups * groupStateBytes(op, dtype) + STATE_ALIGNMENT : 0,
         "run": (inputs, output, scratch) => {
+            job.key = device.keyFor(key, output.data);
             job.state = Math.ceil((scratch?.byteOffset ?? 0) / STATE_ALIGNMENT) * STATE_ALIGNMENT;
             inputs.forEach((input, index) => {
                 job.operands[3 * index] = input.data.byteOffset;

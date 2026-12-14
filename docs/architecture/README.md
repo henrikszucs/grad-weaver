@@ -118,6 +118,8 @@ src/
                            resample.js, composite.js; dtypes.js (what they declare of
                            their dtypes; "wasm"'s too)
         wasm/              index.js (the backend), device.js (WasmDevice), memory.js (WasmMemory: the arena),
+                           memories.js (WasmMemories: a device's memories, beyond the 4 GiB of one),
+                           together.js (a kernel's operands in one memory, for its call),
                            threads.js (each thread's instances of the modules);
                            emit.js (the generator: fused element-wise groups as WebAssembly), its text in
                            elementwise-text.js (the ops, the function) and elementwise-operands.js (loads

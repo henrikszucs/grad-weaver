@@ -12,6 +12,7 @@ import { registerGenerator } from "../kernels.js";
 import { compileModule } from "./assembler/index.js";
 import { elementwiseText } from "./elementwise-text.js";
 import { exportsOf } from "./threads.js";
+import { generatedTogether } from "./together.js";
 
 // What an element costs, in the multiply-adds that THREAD_WORK (cpu/threads/run.js) counts: an op
 // in f32x4 lanes, and a call of a Math function (on one lane: an element's own).
@@ -45,8 +46,9 @@ export function emitElementwise(group, values, shapes, device = null) {
     const job = { key, "addresses": new Array(group.inputs.length + group.outputs.length).fill(0), count, "work": count * (OP_WORK * group.members.length + CALL_WORK * calls) };
     return {
         // Its operands are in the device's memory, as every kernel's of it (see
-        // core/runtime/executable/host-memory.js).
-        "run": (inputs, outputs) => {
+        // core/runtime/executable/host-memory.js), and in one memory of it (together.js).
+        "run": generatedTogether(device, (inputs, outputs) => {
+            job.key = device.keyFor(key, outputs[0]);
             inputs.forEach((array, k) => {
                 job.addresses[k] = array.byteOffset;
             });
@@ -56,7 +58,7 @@ export function emitElementwise(group, values, shapes, device = null) {
             // A Promise where the device's threads are waited for asynchronously (threads/pool.js).
             const done = runJob(device, "wasm.elementwise", job, outputs[0]);
             return done instanceof Promise ? done : undefined;
-        },
+        }),
         "source": text,
         "name": "wasm.generated"
     };

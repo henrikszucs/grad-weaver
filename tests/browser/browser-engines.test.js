@@ -9,7 +9,7 @@
 import { pageTest } from "./browser-pages.js";
 
 for (const engine of ["firefox", "webkit"]) {
-    for (const page of ["threads", "remote", "webgpu", "webgl"]) {
+    for (const page of ["threads", "remote", "memories", "webgpu", "webgl"]) {
         pageTest(page, { engine, "optional": page === "webgpu" });
     }
 }

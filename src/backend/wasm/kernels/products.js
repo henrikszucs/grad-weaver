@@ -157,6 +157,7 @@ export function create(node, device) {
     return {
         "run": (inputs, output) => {
             const [a, b, bias] = inputs.map((input) => input.data);
+            job.key = device.keyFor(key, output.data);
             job.a = a.byteOffset;
             job.b = b.byteOffset;
             job.c = output.data.byteOffset;

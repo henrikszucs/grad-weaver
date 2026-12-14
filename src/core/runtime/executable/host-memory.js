@@ -57,10 +57,12 @@ function staged(plan, index, value, device) {
  * arrays again if the memory has grown. A variable store that allocates a variable when it is
  * first read, or a first copy, may grow the memory, which makes the arrays taken before stale:
  * then they are all taken again. `reserve()`, if given, runs first: it has the store give the
- * variables that the run assigns their memory now, for the same reason.
+ * variables that the run assigns their memory now, for the same reason. Before all that, a device
+ * that put something off until no step runs does it (`settle()`: "wasm" grows its memories).
  */
 export function takeExternal(plan, outside, device, reserve = null) {
     const copies = plan.staging !== null;
+    device.settle?.();
     let generation;
     do {
         generation = device.generation;

@@ -29,8 +29,9 @@ export const INTERFACE_VERSION = 1;
 // A device of host memory also has arrayOf(buffer, type, length), the typed array over a buffer,
 // and `asynchronous`, true where a step's run returns a Promise (threads on a page's main thread).
 // It holds every dtype, in the dtype's host array, so it has none of what follows.
-// One whose memory is a single region that can grow ("wasm") adds contains(array), whether an
-// array is in it; `generation`, raised each time it grows (arrays over it are made again); and
+// One whose memory is a region that can grow, or several ("wasm"), adds contains(array), whether
+// an array is in it; `generation`, raised each time it grows (arrays over it are made again);
+// settle(), called before a step runs, for what it put off while one ran (growing a memory); and
 // holdsVariables, which keeps a model's variables in it.
 //
 // A device with memory of its own also has byteLength(dtype,
