@@ -30,7 +30,7 @@ const BATCH = 32;
  */
 export async function chooseDistribution(built, resources) {
     const steps = stepsOf(built, STEPS.single);
-    const { layers } = costsOf(built.graph, steps.train ?? steps.predict, layersOf(built), BATCH);
+    const { layers } = costsOf(built.graph, steps.train ?? steps["train:0"] ?? steps.predict, layersOf(built), BATCH);
     const work = layers.reduce((sum, layer) => sum + layer.work, 0);
     const devices = resources.map((id) => getResource(id).device);
     const measured = await Promise.all(resources.map((id, index) => measureResource(id, devices[index])));

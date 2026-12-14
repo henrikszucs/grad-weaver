@@ -2,7 +2,8 @@
 // and reading them in the place of the weights (src/model/averages.js): options.weights "average"
 // of predict(), evaluate() and getWeights(), and export()'s `average`. The averages follow their
 // formula bit for bit and leave training as it was; a checkpoint keeps them; the training step
-// agrees with the interpreter; phases and accumulated gradients keep them too.
+// agrees with the interpreter; phases and accumulated gradients keep them too. On several
+// resources, in sections and in generate(): averages-resources.test.js.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -187,10 +188,4 @@ test("what does not fit the averages is refused by name", async () => {
     const model = await gw.model.create(network(averaging()));
     await assert.rejects(exportBytes(model, { "average": true, "optimizer": true }), /"average" must be true or false, and not true in a checkpoint/);
     await model.dispose();
-
-    const resources = await Promise.all([0, 1].map(() => gw.backend.addResource({ "backend": "js" })));
-    const shared = await gw.model.create({ ...network(averaging()), resources });
-    await assert.rejects(predicted(shared, { "weights": "average" }), /the averages of the weights are read on one resource for now/);
-    await shared.dispose();
-    await Promise.all(resources.map((id) => gw.backend.removeResource(id)));
 });

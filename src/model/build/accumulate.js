@@ -14,6 +14,8 @@ export const BATCH_WEIGHT = "optimizer:batchWeight";
 // The variable of a gradient's sum, and that of what the batches added to the sums weigh.
 const sumOf = (name) => `optimizer/${name}/gradientSum`;
 const WEIGHT_SUM = "optimizer/gradientWeight";
+// A variable declared under `name`: under the name a phase's optimizer gave it (Graph.variableName).
+const declared = (graph, name) => graph.getVariable(graph.variableName === null ? name : graph.variableName(name));
 
 /**
  * What a batch weighs in its group, a float64 scalar of the graph: with one loss whose samples
@@ -26,7 +28,7 @@ export function batchWeight(graph, ops, losses, parallel) {
     if (losses.length === 1 && only.weight !== null && !parallel) {
         return withScope(graph, `loss:${only.name}`, () => ops.reduceSum(ops.cast(only.weight, "float64")));
     }
-    return ops.input(BATCH_WEIGHT, [], "float64");
+    return graph.inputs.get(BATCH_WEIGHT) ?? ops.input(BATCH_WEIGHT, [], "float64");
 }
 
 /**
@@ -52,8 +54,8 @@ export function accumulate(graph, ops, names, gradients, weight) {
  * can be), and the sums set to zero. { fetches, assigns }.
  */
 export function applyAccumulated(graph, ops, optimizer, names, learningRateInput) {
-    const sums = names.map((name) => graph.getVariable(sumOf(name)));
-    const total = graph.getVariable(WEIGHT_SUM);
+    const sums = names.map((name) => declared(graph, sumOf(name)));
+    const total = declared(graph, WEIGHT_SUM);
     const means = withScope(graph, "optimizer", () => {
         const weight = ops.read(total);
         const divisor = ops.select(ops.greater(weight, 0), weight, 1);

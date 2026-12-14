@@ -4,7 +4,7 @@
 // How its resources share the work is the `sharing`'s (sharing.js). The Model (model.js) decides
 // what runs when.
 
-import { averagedView } from "./averages.js";
+import { averagedNames, averagedStores, averagedView } from "./averages.js";
 import { AGAIN } from "./distribution/balanced.js";
 import { passOver } from "./model-pass.js";
 import { dropRemoved } from "./replicas.js";
@@ -91,9 +91,9 @@ export class Runner {
     }
 
     // Whether predictions may run beside each other: each on a replica of its own, or one after
-    // another on one resource with memory of its own (a GPU), where a prediction's turn on the
-    // device ends at its submit, so that the next one is sent while the results of the one before
-    // come back (the device's turns keep their order; decision 3 of the inference-speed plan).
+    // another on one resource with memory of its own (a GPU), where a prediction's turn ends at its
+    // submit, so that the next is sent while the results of the one before come back (the device's
+    // turns keep their order; decision 3 of the inference-speed plan).
     get beside() {
         return this.#sharing.jobs !== undefined || (this.#sharing instanceof Single && this.#primary.device?.hostMemory === false);
     }
@@ -168,25 +168,30 @@ export class Runner {
         return weights === "master" && this.#built.master ? `${kind}Master` : kind;
     }
 
-    // The view of a variable store that options.weights "average" reads through (averages.js),
-    // or null for another choice of weights. For now of a model on one resource, where the
-    // optimizer's state is.
-    async viewFor(weights, what) {
-        if (weights !== "average") {
-            return null;
-        }
-        if (!(this.#sharing instanceof Single)) {
-            throw new TypeError(`${what}: the averages of the weights are read on one resource for now; this model has several, or sections.`);
-        }
+    // The view of the model's store that getWeights() and export() read the weights' averages through.
+    viewFor(what) {
         return averagedView(this.#built, this.variables, what);
+    }
+
+    // What options.weights "average" reads (averages.js), or null: another choice, or no update yet.
+    async averagedFor(weights, what) {
+        const names = weights === "average" ? await averagedNames(this.#built, this.variables, what) : null;
+        return names?.size > 0 ? names : null;
+    }
+
+    // The stores a prediction or generation reads the averages `names` through: the primary's, or the sections'.
+    averagedStores(names) {
+        return averagedStores({ "built": this.#built, "replicas": this.#replicas, "sharing": this.#sharing }, names, { "all": Boolean(this.#sharing.variables) });
     }
 
     // Runs a prediction on one tensor per model input: on the primary, a free replica (balanced.js)
     // or the sections. Resolves to one tensor per output: on the primary's GPU where every input
-    // is there, else on the host (places.js). With `view` (viewFor()), through that view of the variables.
-    predict(step, inputs, view = null) {
-        if (view !== null) {
-            return predictOn(this.#primary, step, inputs, { ...this.#parts, "variables": view(this.#primary.variables) });
+    // is there, else on the host (places.js). With `averaged` (averagedFor()), with the averages.
+    async predict(step, inputs, averaged = null) {
+        if (averaged !== null) {
+            const read = await this.averagedStores(averaged);
+            const options = this.#sharing.variables ? { "stores": read.stores } : { "variables": read.stores[0] };
+            return predictOn(this.#sharing.variables ? null : this.#primary, step, inputs, { ...this.#parts, ...options }).finally(() => read.dispose());
         }
         if (this.#sharing.jobs !== undefined && !this.#training) {
             return this.#sharing.predict(step, inputs, (replica) => predictOn(replica, step, inputs, this.#parts));
@@ -195,13 +200,13 @@ export class Runner {
     }
 
     // Runs a step of generation (model/generation/) on the primary, its results kept on its GPU;
-    // of a model in sections, stage by stage on them.
-    decodeStep(name, feeds) {
+    // of a model in sections, stage by stage on them. `stores`: averagedStores()'s, or null.
+    decodeStep(name, feeds, stores = null) {
         if (this.#sharing.decode) {
-            return this.#sharing.decode(name, feeds);
+            return this.#sharing.decode(name, feeds, stores);
         }
         const primary = this.#primary;
-        return primary.run(name, { feeds, "variables": primary.variables, "keep": primary.onDevice }, this.#counters.step);
+        return primary.run(name, { feeds, "variables": stores?.[0] ?? primary.variables, "keep": primary.onDevice }, this.#counters.step);
     }
 
     /**

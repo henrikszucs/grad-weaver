@@ -165,6 +165,13 @@ const result = await model.predict(batch, { "weights": "average" });
 const measured = await model.evaluate(testDataset, { "weights": "average" });
 // A file whose weights are the averages:
 await model.export(save, { "average": true });</code></pre>
+<p>
+<code>getWeights()</code> and <code>generate()</code> take the same option. It works on
+several resources too: the averages are kept where the weights are updated, on the first
+resource, and an evaluation hands the others a copy for its pass. With rounds
+(<code>"replicas"</code>), the averages are averaged with the weights; in sections, each
+section keeps those of its own weights.
+</p>
 <h2 class="h6" id="several-outputs">Several inputs and outputs</h2>
 <p>
 Give <code>outputs</code> several layers, and a loss for each. Each sample's <code>y</code> is
@@ -245,8 +252,31 @@ const model = await gw.model.create({
 <code>fit()</code> and <code>evaluate()</code> report one loss per objective, in the order of
 the phases. A phase may have several objectives, with <code>objectiveWeights</code>. The model
 saves, loads and resumes from a checkpoint like any other, each phase's optimizer with its own
-state. For now a model with phases runs on one resource, and has no <code>metrics</code>,
-<code>sampleWeights</code> or <code>generation</code>.
+state. It runs on <a class="link" href="#/docs/backends/several">several resources</a> as any
+model does: each phase's gradients are taken on the parts of a batch, and its update made on
+the first resource, in turn. Its optimizers may add up the gradients of several batches
+(<code>accumulationSteps</code>, the same number in every phase).
+</p>
+<p>
+A model with phases takes <code>metrics</code> as any model: each measures one of the model's
+<code>outputs</code> against a target. Its samples then have a <code>y</code> after all: one
+target for each output that a metric measures, in the outputs' order, and none for the others.
+To measure a value inside the model, such as the discriminator's scores, make it an output.
+</p>
+<pre><code class="language-js">const model = await gw.model.create({
+    "inputs": [noise, real],
+    "outputs": [made, ofReal],                      // predict() gives both
+    "metrics": [new gw.metrics.BinaryAccuracy({ "output": 1, "name": "realSeen" })],
+    "phases": phases                                // the two phases above
+});
+// A sample: { "x": [noise, real], "y": [one] }, the target of output 1: "real".
+const logs = await model.fit(dataset, { "epochs": 10 });
+console.log(logs.at(-1).metrics.train);              // [how often a real image was seen as real]</code></pre>
+<p>
+Not for a model with phases: <code>sampleWeights</code> (an objective can weigh its samples
+itself, with the weights as one more input), <code>generation</code>, and in
+<a class="link" href="#/docs/backends/sections">sections</a> the parts of a batch
+(<code>microbatches</code>).
 </p>
 <h2 class="h6" id="memory">Memory</h2>
 <p>

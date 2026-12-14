@@ -126,12 +126,11 @@ export function stepsOf(built, names) {
     if (built.train) {
         all.train = built.train;
     }
-    // A model with phases (build/phases.js): a training step per phase, "train:0", "train:1", ...
-    if (names.includes("train")) {
-        (built.phases ?? []).forEach((phase, index) => {
-            all[`train:${index}`] = phase.train;
-        });
-    }
+    // A model with phases (build/phases.js): its training steps per phase, "train:0", "train:1",
+    // ...; on several resources "gradients:0", "update:0", ...; with accumulation "apply:0", ...
+    (built.phases ?? []).forEach((phase, index) => {
+        Object.assign(all, { [`train:${index}`]: phase.train, [`apply:${index}`]: phase.apply, [`gradients:${index}`]: phase.split?.gradients, [`update:${index}`]: phase.split?.update });
+    });
     if (built.apply) {
         all.apply = built.apply;
     }

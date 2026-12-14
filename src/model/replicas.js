@@ -24,7 +24,7 @@ export function makeReplicas(built, resources, compile, { equal = false, alone =
         if (resources.length === 1 || alone) {
             resources.forEach((resource) => replicas.push(replicaOn(built, resource, compile, STEPS.single)));
         } else {
-            const held = [...built.replicated, ...built.metricVariables, ...built.split?.residuals ?? []];
+            const held = [...built.replicated, ...built.metricVariables, ...built.residuals ?? []];
             resources.forEach((resource, index) => {
                 replicas.push(index === 0 ? replicaOn(built, resource, compile, STEPS.primary) : replicaOn(built, resource, compile, equal ? STEPS.equal : STEPS.other, held));
             });

@@ -48,3 +48,20 @@ export function giveTo(store, names, values) {
         names.forEach((name, index) => store.set(name, values[index].slice()));
     }
 }
+
+/**
+ * The mean of values (typed arrays of one length) weighted by `weights`, in float64, as the first's
+ * type; of values that are not floats (a count), the first's (rounds, distribution/rounds.js).
+ */
+export function meanOfValues(values, weights) {
+    const [first] = values;
+    if (!(first instanceof Float32Array || first instanceof Float64Array)) {
+        return first.slice();
+    }
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    const sum = new Float64Array(first.length);
+    values.forEach((each, index) => each.forEach((value, at) => {
+        sum[at] += value * weights[index];
+    }));
+    return first.constructor.from(sum, (value) => value / total);
+}

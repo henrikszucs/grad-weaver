@@ -580,3 +580,35 @@ test("names that would break a model later are refused where they are given", ()
     assert.throws(() => new gw.metrics.MeanAbsoluteError({ "name": "" }), /A metric's name must be a non-empty string/);
     assert.equal(new Dense({ "name": "optimizer2", "units": 1 }).name, "optimizer2");
 });
+
+// The names of a model's weights, as an object of them.
+async function namesOf(model) {
+    const tensors = await model.getWeights();
+    Object.values(tensors).forEach((tensor) => tensor.dispose());
+    return tensors;
+}
+
+test("in rounds, an evaluation before any training reads the primary's weights on every resource: a loaded model's, and set ones", async () => {
+    const trained = (await lineModel()).model;
+    const data = arrayDataset(line(64), { "batch": 8 });
+    await trained.fit(data, { "epochs": 2 });
+    const expected = await trained.evaluate(data);
+    const chunks = [];
+    await trained.export((chunk) => chunks.push(chunk));
+    const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
+    const resources = [await gw.backend.addResource({ "backend": CPU.name }), await gw.backend.addResource({ "backend": CPU.name })];
+    // The other resource's replica starts from the layers' own values, until it is given the file's.
+    const loaded = await gw.model.import(bytes, { resources, "distribution": "replicas" });
+    assert.deepEqual(await loaded.evaluate(data), expected);
+    const fresh = (await lineModel({ resources, "distribution": "replicas" })).model;
+    const weights = Object.values(await trained.getWeights());
+    await fresh.setWeights(Object.fromEntries(Object.keys(await namesOf(fresh)).map((name, index) => [name, weights[index]])));
+    weights.forEach((tensor) => tensor.dispose());
+    assert.deepEqual(await fresh.evaluate(data), expected);
+    using x = new Tensor([0.25, 0.5, 0.75, 1], [4, 1]);
+    const [here, there] = [await trained.predict(x), await fresh.predict(x)];
+    assert.deepEqual(await there.data(), await here.data());
+    [here, there].forEach((tensor) => tensor.dispose());
+    await Promise.all([trained, loaded, fresh].map((model) => model.dispose()));
+    await Promise.all(resources.map((id) => gw.backend.removeResource(id)));
+});

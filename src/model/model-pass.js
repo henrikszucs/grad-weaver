@@ -4,6 +4,7 @@
 // to whichever replica is free).
 
 import { BATCHES } from "../data/dataset.js";
+import { averagedStores } from "./averages.js";
 import { AGAIN } from "./distribution/balanced.js";
 import { runJobs } from "./distribution/jobs.js";
 import { meanLosses, valuesOf, weighBatch } from "./feeds.js";
@@ -27,16 +28,16 @@ async function metricsOf(built, sharing, stores) {
  *               leave(training), which it calls around the pass
  * - training:   true for an epoch of training
  * - evaluation: the name of the step of an evaluation (default: with the declared weights)
- * - view:       of an evaluation with the weights' averages, the view of a store it reads through
+ * - averaged:   of an evaluation with the weights' averages, what it reads (averagedNames())
  * - stopped():  true if the pass is to stop before its next step
  * - onBatchEnd: a callback of the user's after every batch, which the pass runs as
  *               callback(onBatchEnd, index, logs): through the call queue, so that calls made from
  *               it run at once (see CallQueue.callback())
  */
-export async function passOver(model, dataset, { training = false, evaluation = "evaluate", view = null, stopped, onBatchEnd, callback }) {
+export async function passOver(model, dataset, { training = false, evaluation = "evaluate", averaged = null, stopped, onBatchEnd, callback }) {
     const { built, sharing, replicas, counters, parts } = model;
     // On several resources, the training step is split (build/split.js): its gradient step.
-    const step = training ? (built.split ? "gradients" : "train") : evaluation;
+    const step = training ? (built.split || built.phases?.[0].split ? "gradients" : "train") : evaluation;
     if (stopped()) {
         return null;
     }
@@ -46,6 +47,7 @@ export async function passOver(model, dataset, { training = false, evaluation = 
     // start from zero, on every resource. Passes can overlap: an evaluation started from a
     // callback of fit() and not awaited goes on while training does.
     const stores = [];
+    let read = null;
     model.enter(training);
     try {
         // A primary that is to move moves now, between passes (distribution/balanced.js).
@@ -53,11 +55,14 @@ export async function passOver(model, dataset, { training = false, evaluation = 
             await sharing.beforePass?.();
         }
         const { metricVariables } = built;
-        stores.push(...sharing.storesOf?.(metricVariables) ?? []);
-        (stores.length > 0 ? [] : replicas).forEach((replica) => stores.push(replica.variables.withOwn(metricVariables)));
-        // An evaluation with the weights' averages reads the variables through a view (averages.js).
-        if (view !== null) {
-            stores.splice(0, stores.length, ...stores.map(view));
+        // In sections, each section counts the metrics it owns.
+        const ownOf = (index) => (sharing.ownerOf ? metricVariables.filter((name) => sharing.ownerOf(name) === index) : metricVariables);
+        if (averaged !== null) {
+            // An evaluation with the weights' averages reads them in the weights' place (averages.js).
+            read = await averagedStores(model, averaged, { ownOf });
+            stores.push(...read.stores);
+        } else {
+            replicas.forEach((replica, index) => stores.push(replica.variables.withOwn(ownOf(index))));
         }
         // A batch stays on the GPU of a model on one resource; on several, it is split on the
         // host, and a step waits for all of them, and the update, anyway.
@@ -88,7 +93,7 @@ export async function passOver(model, dataset, { training = false, evaluation = 
     } finally {
         model.leave(training);
         // The pass's own accumulators (also if a replica could not make its): device memory on a GPU.
-        stores.forEach((store) => store.dispose());
+        (read ?? { "dispose": () => stores.forEach((store) => store.dispose()) }).dispose();
     }
     return AGAIN;
 }

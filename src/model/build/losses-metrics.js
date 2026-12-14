@@ -48,6 +48,26 @@ export function targetFormats(outputs, losses, metrics) {
 }
 
 /**
+ * The targets of a model with phases (phases.js), which has no losses: one for each output that
+ * a metric measures, in the format its metrics ask for. [{ output, shape, dtype }], in the
+ * outputs' order.
+ */
+export function metricTargets(outputs, metrics) {
+    const measured = [...new Set(metrics.map((metric) => metric.output))].sort((a, b) => a - b);
+    return measured.map((output) => {
+        const [first, ...others] = metrics.filter((metric) => metric.output === output);
+        const format = targetFormat(first, `Metric "${first.name}"`, outputs[output]);
+        for (const metric of others) {
+            const wanted = targetFormat(metric, `Metric "${metric.name}"`, outputs[output]);
+            if (!sameFormat(wanted, format)) {
+                throw new TypeError(`Metric "${metric.name}" takes targets of ${describe(wanted)} for output ${output}, but metric "${first.name}" takes ${describe(format)}. The metrics of one output take the same targets.`);
+            }
+        }
+        return { output, ...format };
+    });
+}
+
+/**
  * Checks that the losses or metrics that replace a loaded model's take the targets it keeps
  * (graph inputs, one per output). `replacing` is [{ kind: "Loss" or "Metric", owner, index }],
  * and `kept` names what the kept targets were made for: "losses" or "metrics".
@@ -109,6 +129,7 @@ export function emitLosses(graph, ops, losses, targets, passes, sampleWeight) {
 }
 
 // The metrics: their accumulators, declared once; their updates, per pass; their results.
+// `targets` are by output (of a model with phases, only of the outputs that metrics measure).
 export function emitMetrics(graph, ops, metrics, targets, passes) {
     const variables = [];
     metrics.forEach((metric, index) => {

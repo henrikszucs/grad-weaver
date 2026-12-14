@@ -7,6 +7,7 @@ import { Tensor } from "../core/tensor/index.js";
 import { BATCH_WEIGHT, LEARNING_RATE } from "./build/index.js";
 import { namedSamples } from "./batch-shares.js";
 import { batchFeeds, valuesOf } from "./feeds.js";
+import { trainPhases } from "./phase-steps.js";
 
 export class Single {
     #built;
@@ -42,37 +43,21 @@ export class Single {
         const feeds = batchFeeds(batch, this.#built);
         const made = [];
         const feed = (input, value) => made.push(feeds[input] = new Tensor([value], [], { "dtype": "float64" }));
-        if (learningRate !== null && !Array.isArray(learningRate)) {
-            feed(LEARNING_RATE, learningRate);
-            if (this.#built.graph.inputs.has(BATCH_WEIGHT)) {
-                feed(BATCH_WEIGHT, batch.size);
-            }
+        if (learningRate !== null && this.#built.graph.inputs.has(BATCH_WEIGHT)) {
+            feed(BATCH_WEIGHT, batch.size);
         }
         const samples = replica.rows === undefined ? undefined : namedSamples(batch, this.#built);
+        // Of a model with phases (build/phases.js): each phase's step in turn (phase-steps.js).
         if (name === "train" && this.#built.phases) {
-            return this.#phases(batch, { feeds, variables, samples }, step, learningRate).finally(() => made.forEach((tensor) => tensor.dispose()));
+            const run = (phase, fed, onBatch) => replica.run(phase, { "feeds": fed, variables, "samples": onBatch ? samples : undefined }, step);
+            return trainPhases(this.#built, learningRate, feeds, run, apply).finally(() => made.forEach((tensor) => tensor.dispose()));
+        }
+        if (learningRate !== null) {
+            feed(LEARNING_RATE, learningRate);
         }
         const losses = replica.run(name, { feeds, variables, samples }, step).then(valuesOf);
         const applied = apply ? replica.run("apply", { "feeds": { [LEARNING_RATE]: feeds[LEARNING_RATE] }, variables }, step) : null;
         return Promise.all([losses, applied]).then(([sums]) => sums).finally(() => made.forEach((tensor) => tensor.dispose()));
-    }
-
-    // A training step of a model with phases (build/phases.js): each phase's step in turn on the
-    // batch, with its optimizer's learning rate (`rates`, one per phase), the next phase seeing
-    // what the one before changed. Resolves to the loss sums of all phases, in the losses' order.
-    async #phases(batch, { feeds, variables, samples }, step, rates) {
-        const [replica] = this.#replicas;
-        const sums = [];
-        const runs = this.#built.phases.map((phase, index) => {
-            const rate = new Tensor([rates[index]], [], { "dtype": "float64" });
-            return replica.run(`train:${index}`, { "feeds": { ...feeds, [LEARNING_RATE]: rate }, variables, samples }, step).then(valuesOf).then((values) => {
-                phase.losses.forEach((position, at) => {
-                    sums[position] = values[at];
-                });
-            }).finally(() => rate.dispose());
-        });
-        await Promise.all(runs);
-        return sums;
     }
 
     // The current value of every metric from the accumulators of a pass (`stores`, one): its

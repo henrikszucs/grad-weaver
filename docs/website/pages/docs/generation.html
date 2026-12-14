@@ -64,6 +64,7 @@ const model = await gw.model.create({
             <tr><td><code>stop</code></td><td>A token, or a list of them, that ends the text; it is not part of what is written.</td></tr>
             <tr><td><code>scores</code></td><td><code>"logits"</code> (the default), or <code>"probabilities"</code> for a model whose last layer is a softmax.</td></tr>
             <tr><td><code>onToken</code></td><td>Called with each token as it is written, and its index; awaited.</td></tr>
+            <tr><td><code>weights</code></td><td><code>"average"</code> writes with the <a class="link" href="#/docs/models/averages">averaged weights</a> of a model whose optimizer keeps them (<code>ema</code>). Default: <code>"declared"</code>, the weights themselves.</td></tr>
         </tbody>
     </table>
 </div>

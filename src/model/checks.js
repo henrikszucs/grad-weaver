@@ -2,7 +2,6 @@
 // modules of model/: options objects, datasets, resource ids, and which weights an evaluation or
 // a prediction uses, or getWeights() gives.
 
-import { getResource } from "../backend/registry.js";
 import { Dataset } from "../data/dataset.js";
 import { requireOptions } from "../core/options.js";
 
@@ -46,15 +45,5 @@ export function requireTraining(built) {
     requireLosses(built, "fit()");
     if (!built.train && !built.split && !built.phases) {
         throw new Error("This model cannot train: it was loaded without an optimizer, and its file holds none (an optimizer class of your own, or a learning rate given as a function, cannot be saved). Pass one: gw.model.import(source, { optimizer }).");
-    }
-}
-
-/**
- * Throws where a model with phases (`phases`: create()'s option, or undefined) is given more than
- * one resource of this instance, or a distribution: its phases run in turn on one resource for now.
- */
-export function requireOneResource(phases, resources, distribution, method) {
-    if (phases !== undefined && (resources.length > 1 || distribution !== undefined || getResource(resources[0]).backend === "remote")) {
-        throw new TypeError(`${method}: a model with "phases" runs on one resource of this instance for now: give it one resource, not a "remote" one, and no "distribution".`);
     }
 }

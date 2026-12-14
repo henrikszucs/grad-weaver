@@ -103,7 +103,8 @@ positions.
 </p>
 <p>
 A model that trains in phases (<a class="link" href="#/docs/models/phases">Training in phases</a>)
-has no targets: its loader returns <code>{ x }</code> alone.
+has no targets: its loader returns <code>{ x }</code> alone. Only where it has metrics does
+it return a <code>y</code>: a target for each output that a metric measures.
 </p>
 <p>
 A loader may also return a <code>weight</code>, a number that says how much the sample counts in

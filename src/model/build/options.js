@@ -57,7 +57,7 @@ function outputReference(output) {
 // generation, optimizer, phases }. With `predictsOnly` (an importer's, buildModel()), no losses,
 // metrics or loss weights, and an optimizer only if one is given; without "losses", create()'s
 // model only predicts too, and takes none of them. With `phases` (phases.js: null without),
-// which bring their own objectives and optimizers, none of the other training options.
+// which bring their own objectives and optimizers, of the other training options only `metrics`.
 export function checkOptions(options, { predictsOnly = false } = {}) {
     if (options === null || typeof options !== "object") {
         throw new TypeError("model.create() needs an options object.");
@@ -70,7 +70,7 @@ export function checkOptions(options, { predictsOnly = false } = {}) {
     }
     const phases = options.phases === undefined ? null : checkPhases(options.phases);
     if (phases !== null) {
-        const given = ["losses", "metrics", "lossWeights", "optimizer", "sampleWeights", "generation"].filter((name) => options[name] !== undefined);
+        const given = ["losses", "lossWeights", "optimizer", "sampleWeights", "generation"].filter((name) => options[name] !== undefined);
         if (given.length > 0 || predictsOnly) {
             throw new TypeError(`model.create(): a model with "phases" takes no ${given.map((name) => `"${name}"`).join(", ") || "importer's options"}: each phase has its objectives and its optimizer.`);
         }
@@ -85,6 +85,7 @@ export function checkOptions(options, { predictsOnly = false } = {}) {
         predictsOnly = true;
     }
     const losses = predictsOnly ? [] : requireArray(options.losses, "losses");
+    // (A model with phases keeps its metrics: `predictsOnly` above only stands for "no losses".)
     const metrics = options.metrics ?? [];
     const lossWeights = options.lossWeights ?? losses.map(() => 1);
     const { sampleWeights = false, generation = false } = options;
