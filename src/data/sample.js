@@ -68,3 +68,34 @@ export function unpin(sample) {
         disposeSample(sample);
     }
 }
+
+/**
+ * Loads the samples of `entries` with `load(entry)`, at most `concurrency` at a time, in their
+ * order; each is pinned for the caller, who unpins it when done. After a failure the loader is not
+ * called for the entries left, and what was loaded is unpinned once the calls running have ended.
+ */
+export async function loadAll(entries, concurrency, load) {
+    const results = new Array(entries.length);
+    let next = 0;
+    let failed = false;
+    const worker = async () => {
+        while (next < entries.length && !failed) {
+            const index = next++;
+            try {
+                results[index] = await load(entries[index]);
+            } catch (error) {
+                failed = true;
+                throw error;
+            }
+        }
+    };
+    const workers = Array.from({ "length": Math.min(concurrency, entries.length) }, worker);
+    try {
+        await Promise.all(workers);
+    } catch (error) {
+        await Promise.allSettled(workers);
+        results.filter(Boolean).forEach(unpin);
+        throw error;
+    }
+    return results;
+}

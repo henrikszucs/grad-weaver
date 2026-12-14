@@ -264,6 +264,15 @@ export namespace data {
         dropRemainder?: boolean;
         /** Loader calls that may run at once. Default: 1. */
         concurrency?: number;
+        /**
+         * The name of a loader that other instances offer (`backend.offerResources`' `loaders`):
+         * a sample that a model's resource there trains on is not sent, but its definition, as
+         * JSON, which that loader turns into the sample there (where the definition is not JSON,
+         * or the other instance has no loader of that name, the sample is sent). Kept there as a
+         * sample sent is (`cacheMemory`'s `remote`). This instance still loads every batch.
+         * Default: none.
+         */
+        remoteLoader?: string;
     }
 
     export class Dataset<Definition = any> {

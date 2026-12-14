@@ -4,7 +4,6 @@
 
 import { getDType } from "../core/dtype/index.js";
 import { Tensor, VALUES } from "../core/tensor/index.js";
-import { batchFeeds } from "./feeds.js";
 
 // Rows [start, start + size) of a tensor along its first axis, as a new tensor.
 function rows(tensor, start, size) {
@@ -23,14 +22,35 @@ export function gatherRows(tensor, positions) {
 }
 
 /**
+ * What a run on another instance names of a batch's samples (remote/rows.js), of the rows
+ * `positions` (default: all), or undefined for a batch without numbers: { numbers, inputs (the
+ * batch's feeds, in order), counts (of x and y), budget, definitions, loader }.
+ */
+export function namedSamples(batch, built, positions = null) {
+    if (batch.numbers === undefined) {
+        return undefined;
+    }
+    const pick = (list) => (positions === null ? list : positions.map((position) => list[position]));
+    return {
+        "numbers": pick(batch.numbers),
+        "inputs": [...built.inputNames, ...built.targetNames, ...(built.sampleWeight === null ? [] : [built.sampleWeight])],
+        "counts": { "x": built.inputNames.length, "y": built.targetNames.length },
+        "budget": batch.remote ?? 0,
+        "definitions": batch.loader ? pick(batch.definitions) : undefined,
+        "loader": batch.loader ?? null
+    };
+}
+
+/**
  * The shares of a batch for `replicas`, of `sizes` samples, as splitBatch() makes them; where its
  * samples have numbers and may stay on other instances (`batch.remote` bytes, data/dataset.js),
  * a replica there gets first the samples it holds, up to its size, and the rest follow in order.
  * The batch is the same; only which replica computes which sample differs. A share for a replica
- * on another instance then has `samples` ({ numbers, inputs, budget }), what its run names.
+ * on another instance then has `samples` (namedSamples()), what its run names; with the dataset's
+ * `remoteLoader` too.
  */
 export function sharesOfBatch(batch, sizes, replicas, built) {
-    if (batch.numbers === undefined || !(batch.remote > 0) || !replicas.some((replica) => replica.rows)) {
+    if (batch.numbers === undefined || !(batch.remote > 0 || batch.loader) || !replicas.some((replica) => replica.rows)) {
         return splitBatch(batch, sizes);
     }
     const taken = new Array(batch.size).fill(false);
@@ -57,8 +77,7 @@ export function sharesOfBatch(batch, sizes, replicas, built) {
             return [];
         }
         const share = { index, "size": rows.length, ...Object.fromEntries(["x", "y", "weights"].map((key) => [key, batch[key].map((tensor) => gatherRows(tensor, rows))])) };
-        const numbers = rows.map((position) => batch.numbers[position]);
-        return [replicas[index].rows ? { ...share, "samples": { numbers, "inputs": Object.keys(batchFeeds(share, built)), "budget": batch.remote } } : share];
+        return [replicas[index].rows ? { ...share, "samples": namedSamples(batch, built, rows) } : share];
     });
 }
 

@@ -12,13 +12,12 @@
 // resource it may use (an account, core/memory-limit.js, charged while its requests are answered).
 
 import { getResource, listResources } from "../../backend/registry.js";
-import { Account, charged } from "../../core/memory-limit.js";
-import { requireOptions } from "../../core/options.js";
-import { bytesOf } from "../../data/memory-size.js";
+import { charged } from "../../core/memory-limit.js";
 import { Channel, END, FAIL, LISTEN, TRANSMIT } from "../../backend/remote/channel.js";
 import { decodeMessage, encodeMessage, PROTOCOL } from "../../backend/remote/messages.js";
 import { listOpVersions } from "../../ops/registry.js";
 import { VERSION } from "../../version.js";
+import { accountsOf, cacheOf, loadersOf } from "./offer-options.js";
 import { PeerReplica } from "./peer-replica.js";
 import { KeptRows } from "./rows.js";
 
@@ -39,41 +38,7 @@ export function offerResources(channel, options) {
             throw new TypeError(`Resource "${id}" is another instance's: only local resources can be offered.`);
         }
     }
-    new Peer(channel, resources, accountsOf(options.memory, resources), cacheOf(options.cacheMemory));
-}
-
-// The bytes the other instance's samples may take here (`cacheMemory`: a size, or { host }), per
-// replica: no limit without one.
-function cacheOf(cacheMemory) {
-    if (cacheMemory === undefined) {
-        return Infinity;
-    }
-    const isObject = cacheMemory !== null && typeof cacheMemory === "object" && !Array.isArray(cacheMemory);
-    return bytesOf(isObject ? requireOptions(cacheMemory, ["host"], "The \"cacheMemory\" of offerResources()").host ?? 0 : cacheMemory, "The \"cacheMemory\" of offerResources()");
-}
-
-// The accounts of the offered resources, of `memory` (a size for every one, or sizes by resource
-// id; else no limit): resource id -> Account, which also tells the other side what it uses. A
-// "js" resource then keeps a model's variables in its buffers, so that they are counted.
-function accountsOf(memory = Infinity, resources) {
-    const bySize = typeof memory === "number" || typeof memory === "string";
-    if (!bySize && (memory === null || typeof memory !== "object" || Array.isArray(memory))) {
-        throw new TypeError("The \"memory\" of offerResources() is a size for each resource, or sizes by resource id.");
-    }
-    const sizes = new Map(bySize ? resources.map((id) => [id, memory]) : Object.entries(memory));
-    for (const id of sizes.keys()) {
-        if (!resources.includes(id)) {
-            throw new RangeError(`The "memory" of offerResources() names resource "${id}", which it does not offer.`);
-        }
-    }
-    return new Map(resources.map((id) => {
-        const { device } = getResource(id);
-        if ("holdsVariables" in device) {
-            device.holdsVariables = true;
-        }
-        const size = sizes.get(id) ?? Infinity;
-        return [id, new Account(id, size === Infinity ? Infinity : bytesOf(size, `The "memory" of offerResources() for "${id}"`))];
-    }));
+    new Peer(channel, resources, { "accounts": accountsOf(options.memory, resources), "cacheMemory": cacheOf(options.cacheMemory), "loaders": loadersOf(options.loaders) });
 }
 
 // An error as a message carries it, so that the other side can make it again.
@@ -86,19 +51,21 @@ class Peer {
     #offered;
     // Resource id -> the Account of what the other side may use of it.
     #accounts;
-    // The bytes of samples a replica may keep here (rows.js).
+    // The bytes of samples a replica may keep here, and the loaders the other side may name (rows.js).
     #cacheMemory;
+    #loaders;
     // Replica handle (the trainer's number) -> PeerReplica, and its resource's id.
     #replicas = new Map();
     #resources = new Map();
     // The messages, answered one after the other.
     #queue = Promise.resolve();
 
-    constructor(channel, offered, accounts, cacheMemory) {
+    constructor(channel, offered, { accounts, cacheMemory, loaders }) {
         this.#channel = channel;
         this.#offered = new Set(offered);
         this.#accounts = accounts;
         this.#cacheMemory = cacheMemory;
+        this.#loaders = loaders;
         channel[LISTEN]({
             "message": (bytes) => {
                 const arrived = performance.now();
@@ -172,6 +139,7 @@ class Peer {
                     "protocol": PROTOCOL,
                     "library": VERSION,
                     "ops": listOpVersions(),
+                    "loaders": [...this.#loaders.keys()],
                     // What the other side may use: the smaller of the resource's limit and the offer's.
                     "resources": listResources().filter((info) => this.#offered.has(info.id)).map((info) => {
                         const offered = this.#accounts.get(info.id).bytes;
@@ -187,7 +155,7 @@ class Peer {
                     throw new RangeError(`Replica ${String(header.handle)} is open already.`);
                 }
                 const replica = new PeerReplica(header.resource, header, tensors);
-                replica.rows = new KeptRows(this.#cacheMemory);
+                replica.rows = new KeptRows(this.#cacheMemory, this.#loaders);
                 this.#replicas.set(header.handle, replica);
                 this.#resources.set(header.handle, header.resource);
                 return { "header": { "type": "opened", "notes": replica.notes, "plans": replica.plans(header.batch) }, "tensors": [] };
@@ -196,7 +164,7 @@ class Peer {
                 const replica = this.#replica(header);
                 const feeds = Object.fromEntries(header.feeds.map((name, index) => [name, tensors[index]]));
                 // Samples named by number: put together from what is kept here and what came.
-                const assembled = header.rows === undefined ? {} : replica.rows.assemble(header.rows, feeds);
+                const assembled = header.rows === undefined ? {} : await replica.rows.assemble(header.rows, feeds, header.rows.counts ?? { "x": 0, "y": 0 });
                 try {
                     const { results, plan } = await replica.run(header.step, header.store, { ...feeds, ...assembled }, header);
                     return { "header": { "type": "result", plan }, "tensors": results };

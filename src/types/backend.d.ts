@@ -408,8 +408,10 @@ export namespace backend {
      * hold here. On a "js" resource, offering it makes models keep their variables in its
      * buffers, so that they are counted. `cacheMemory` (a size, or `{ host }`) limits the samples
      * a replica of the other instance's models may keep here (`data.DatasetOptions.cacheMemory`'s
-     * `remote`); default: no limit but the dataset's. Who may connect, and with what, is the
-     * application's decision.
+     * `remote`); default: no limit but the dataset's. `loaders`, by name, load samples here
+     * from the definitions the other instance sends (a dataset's `remoteLoader`), as a
+     * dataset's loader does: a definition comes from the other side, so a loader that takes a
+     * file path must check it. Who may connect, and with what, is the application's decision.
      */
-    export function offerResources(channel: Channel, options: { resources: string[]; memory?: number | string | Record<string, number | string>; cacheMemory?: number | string | { host?: number | string } }): void;
+    export function offerResources(channel: Channel, options: { resources: string[]; memory?: number | string | Record<string, number | string>; cacheMemory?: number | string | { host?: number | string }; loaders?: Record<string, (definition: any) => Promise<{ x: any; y: any; weight?: number }> | { x: any; y: any; weight?: number }> }): void;
 }

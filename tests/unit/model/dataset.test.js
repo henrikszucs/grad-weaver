@@ -198,7 +198,7 @@ test("options are validated", () => {
     assert.throws(() => new Dataset(numberLoader(), { "cacheMemory": -1 }), /"cacheMemory"/);
     assert.throws(() => new Dataset(numberLoader(), { "seed": 0.5 }), /"seed" must be an integer/);
     // An option that is none is refused, not ignored.
-    assert.throws(() => new Dataset(numberLoader(), { "batchSize": 4 }), /Dataset options: there is no option "batchSize"\. The options: seed, cacheMemory, batch, shuffle, dropRemainder, concurrency\./);
+    assert.throws(() => new Dataset(numberLoader(), { "batchSize": 4 }), /Dataset options: there is no option "batchSize"\. The options: seed, cacheMemory, batch, shuffle, dropRemainder, concurrency, remoteLoader\./);
     assert.throws(() => new Dataset(numberLoader(), null), /Dataset options must be an object/);
 });
 

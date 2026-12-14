@@ -93,7 +93,7 @@ export class RemoteReplica {
         // Handled in ready().
         this.#opened.catch(() => {});
         this.variables = new RemoteStore(this, 0);
-        this.rows = new HeldRows(this.device.peer.cacheMemory ?? Infinity);
+        this.rows = new HeldRows(this.device.peer.cacheMemory ?? Infinity, this.device.welcome.loaders ?? []);
     }
 
     // Resolves once the other instance has compiled the steps; rejects with its CompileError.
@@ -150,9 +150,9 @@ export class RemoteReplica {
         const held = Object.fromEntries(given.filter(([, value]) => value instanceof RemoteValue).map(([input, { id }]) => [input, id]));
         let sent = Object.fromEntries(given.filter(([, value]) => !(value instanceof RemoteValue)));
         checkFeeds(this.#built.graph, sent, batch);
-        // Samples named by number (`samples`: { numbers, inputs, budget }): only the rows the other
-        // instance does not hold travel.
-        const planned = samples?.budget > 0 ? this.rows.plan(samples.numbers, Object.fromEntries(samples.inputs.map((input) => [input, sent[input]])), samples.budget) : null;
+        // Samples named by number (batch-shares.js, namedSamples()): only the rows the other
+        // instance neither holds nor loads travel.
+        const planned = samples !== undefined && this.rows.names(samples) ? this.rows.plan(samples.numbers, Object.fromEntries(samples.inputs.map((input) => [input, sent[input]])), samples) : null;
         sent = { ...sent, ...planned?.feeds };
         const { "feeds": named, step } = withRandomStep(this.#built.graph, sent, randomStep);
         const inputs = Object.keys(named);
@@ -160,7 +160,7 @@ export class RemoteReplica {
         const keep = stays?.map((stay) => (stay ? ++this.#values : null));
         const answer = this.#request({
             "type": "run", "handle": this.#handle, "step": name, "store": variables.id, "feeds": inputs, "batch": size, "known": batch !== undefined, held, keep, leaves,
-            ...(planned ? { "rows": planned.rows } : {})
+            ...(planned ? { "rows": { ...planned.rows, "counts": samples.counts } } : {})
         }, inputs.map((input) => named[input]));
         step?.dispose();
         Object.values(planned?.feeds ?? {}).forEach((tensor) => tensor.dispose());

@@ -9,7 +9,7 @@
 // balanced.js. It is not the same training as one machine's, so it is off by default (syncEvery 1).
 
 import { PLACE, Tensor } from "../../core/tensor/index.js";
-import { addedUp } from "../batch-shares.js";
+import { addedUp, namedSamples } from "../batch-shares.js";
 import { BATCH_WEIGHT, LEARNING_RATE } from "../build/index.js";
 import { replicatedVariables } from "../build/split.js";
 import { batchFeeds, valuesOf } from "../feeds.js";
@@ -121,8 +121,7 @@ export class Rounds {
                 }
             }
             // On another instance, the samples kept there are named, not sent.
-            const named = replica.rows !== undefined && batch.numbers !== undefined && batch.remote > 0;
-            const samples = named ? { "numbers": batch.numbers, "inputs": Object.keys(batchFeeds(batch, this.#built)), "budget": batch.remote } : undefined;
+            const samples = replica.rows === undefined ? undefined : namedSamples(batch, this.#built);
             try {
                 const sums = valuesOf(await replica.run(name, { feeds, "variables": stores[this.#replicas.indexOf(replica)], samples }, step));
                 this.#counted.set(stores, (this.#counted.get(stores) ?? new Set()).add(replica));

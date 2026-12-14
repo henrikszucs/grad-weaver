@@ -5,6 +5,7 @@
 
 import { Tensor } from "../core/tensor/index.js";
 import { BATCH_WEIGHT, LEARNING_RATE } from "./build/index.js";
+import { namedSamples } from "./batch-shares.js";
 import { batchFeeds, valuesOf } from "./feeds.js";
 
 export class Single {
@@ -46,8 +47,7 @@ export class Single {
                 feed(BATCH_WEIGHT, batch.size);
             }
         }
-        const named = replica.rows !== undefined && batch.numbers !== undefined && batch.remote > 0;
-        const samples = named ? { "numbers": batch.numbers, "inputs": Object.keys(batchFeeds(batch, this.#built)), "budget": batch.remote } : undefined;
+        const samples = replica.rows === undefined ? undefined : namedSamples(batch, this.#built);
         const losses = replica.run(name, { feeds, variables, samples }, step).then(valuesOf);
         const applied = apply ? replica.run("apply", { "feeds": { [LEARNING_RATE]: feeds[LEARNING_RATE] }, variables }, step) : null;
         return Promise.all([losses, applied]).then(([sums]) => sums).finally(() => made.forEach((tensor) => tensor.dispose()));

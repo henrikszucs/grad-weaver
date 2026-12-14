@@ -9,7 +9,7 @@
 import { Random, requireSeed } from "../core/random.js";
 import { cacheLimits, SampleCache } from "./cache.js";
 import { requireOptions } from "../core/options.js";
-import { describe, disposeSample, sampleOf, unpin } from "./sample.js";
+import { describe, disposeSample, loadAll, sampleOf, unpin } from "./sample.js";
 import { stackAll } from "./stack.js";
 
 // For the model: an async iterator over the batches of one epoch.
@@ -49,13 +49,18 @@ export class Dataset {
      * - batch:         samples per batch. Default 1.
      * - shuffle, dropRemainder: reorder the definitions every epoch; skip a last, smaller batch. Default false.
      * - concurrency:   loader calls that may run at once. Default 1.
+     * - remoteLoader:  the name of a loader that other instances offer (offerResources' `loaders`):
+     *                  there a sample's definition is sent, as JSON, and loaded, not its values.
      */
     constructor(loader, options = {}) {
         if (typeof loader !== "function") {
             throw new TypeError("A Dataset needs a loader function: async (definition) => ({ x, y }).");
         }
-        const { seed = 0, cacheMemory = 0, batch = 1, shuffle = false, dropRemainder = false, concurrency = 1 }
-            = requireOptions(options, ["seed", "cacheMemory", "batch", "shuffle", "dropRemainder", "concurrency"], "Dataset options");
+        const { seed = 0, cacheMemory = 0, batch = 1, shuffle = false, dropRemainder = false, concurrency = 1, remoteLoader = null }
+            = requireOptions(options, ["seed", "cacheMemory", "batch", "shuffle", "dropRemainder", "concurrency", "remoteLoader"], "Dataset options");
+        if (remoteLoader !== null && (typeof remoteLoader !== "string" || remoteLoader === "")) {
+            throw new TypeError("Dataset option \"remoteLoader\" must be the name of a loader, a string.");
+        }
         requireSeed(seed, "Dataset option \"seed\"");
         const limits = cacheLimits(cacheMemory);
         this.#cache = new SampleCache(limits);
@@ -67,7 +72,8 @@ export class Dataset {
             "batch": positiveInteger(batch, "batch"),
             "shuffle": Boolean(shuffle),
             "dropRemainder": Boolean(dropRemainder),
-            "concurrency": positiveInteger(concurrency, "concurrency")
+            "concurrency": positiveInteger(concurrency, "concurrency"),
+            remoteLoader
         });
     }
 
@@ -133,9 +139,10 @@ export class Dataset {
     }
 
     /**
-     * The batches of one epoch: { x, y, weights, size, numbers, remote, dispose() }: tensors with a
-     * leading batch dimension (weights: none where no sample has one), the samples' numbers, and
-     * the bytes they may take on another instance; the caller disposes each. `target`: the GPU
+     * The batches of one epoch: { x, y, weights, size, numbers, remote, definitions, loader,
+     * dispose() }: tensors with a leading batch dimension (weights: none where no sample has one),
+     * the samples' numbers, the bytes they may take on another instance, their definitions and
+     * `remoteLoader`, for other instances; the caller disposes each. `target`: the GPU
      * ({ resource, device }) of the model that runs on them, where the cache keeps samples first.
      */
     async *[BATCHES](epoch = 0, target = null) {
@@ -150,7 +157,7 @@ export class Dataset {
             if (entries.length < batch && dropRemainder) {
                 return;
             }
-            const samples = await this.#loadAll(entries, target);
+            const samples = await loadAll(entries, this.#options.concurrency, (entry) => this.#load(entry, target));
             let stacked;
             try {
                 stacked = await stackAll(samples);
@@ -164,39 +171,11 @@ export class Dataset {
                 "size": samples.length,
                 "numbers": entries.map((entry) => entry.number),
                 "remote": this.#remote,
+                "definitions": entries.map((entry) => entry.definition),
+                "loader": this.#options.remoteLoader,
                 "dispose": () => [...x, ...y, ...weights].forEach((tensor) => tensor.dispose())
             };
         }
-    }
-
-    // Loads the samples of some entries, at most `concurrency` at a time, in their order.
-    // Each sample is pinned for the caller, who unpins it when done.
-    async #loadAll(entries, target) {
-        const results = new Array(entries.length);
-        let next = 0;
-        let failed = false;
-        const worker = async () => {
-            // After a failure, the loader is not called for the entries that are left.
-            while (next < entries.length && !failed) {
-                const index = next++;
-                try {
-                    results[index] = await this.#load(entries[index], target);
-                } catch (error) {
-                    failed = true;
-                    throw error;
-                }
-            }
-        };
-        const workers = Array.from({ "length": Math.min(this.#options.concurrency, entries.length) }, worker);
-        try {
-            await Promise.all(workers);
-        } catch (error) {
-            // Wait for the loader calls that are still running, then free what was produced.
-            await Promise.allSettled(workers);
-            results.filter(Boolean).forEach(unpin);
-            throw error;
-        }
-        return results;
     }
 
     async #load(entry, target) {
