@@ -1,14 +1,15 @@
 // Downloads the datasets into datasets/downloads/. It runs as part of `npm run dependency`
 // (src/dependency/), which passes on its options:
 //
-//   npm run dependency -- --datasets           every dataset that is missing
+//   npm run dependency -- --datasets           every dataset that is missing (but gpt2, the
+//                                              weights of 548 MB, which come only when named)
 //   npm run dependency -- mnist iris           only these
 //   npm run dependency -- --datasets --check   checks the hash of every downloaded file instead
 //
 // `npm install` does not run it: the datasets are downloaded only when asked for. The tests that
 // need a missing dataset are skipped, and the examples' loaders download what they use.
 
-import { DATASETS } from "./sources.mjs";
+import { DATASETS, USUAL } from "./sources.mjs";
 import { downloadFile, fileBytes, isDownloaded, urlOf } from "./files.mjs";
 import { stat } from "node:fs/promises";
 
@@ -24,7 +25,7 @@ for (const name of names) {
 
 // A size for people: 6 KB, 4.2 MB, 162 MB.
 const sizeText = (bytes) => (bytes < 1048576 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0)} MB`);
-const chosen = names.length > 0 ? names : Object.keys(DATASETS);
+const chosen = names.length > 0 ? names : USUAL;
 const failed = [];
 
 if (check) {

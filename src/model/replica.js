@@ -41,7 +41,7 @@ export function storeFor(graph, device, names = undefined) {
     if (device.hostMemory === false) {
         return new DeviceVariableStore(graph, device, names);
     }
-    return device.holdsVariables ? new MemoryVariableStore(graph, device, names) : new VariableStore(graph);
+    return device.holdsVariables ? new MemoryVariableStore(graph, device) : new VariableStore(graph);
 }
 
 export class Replica {

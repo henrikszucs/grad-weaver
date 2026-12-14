@@ -41,11 +41,39 @@ function resnet50(resource) {
     });
 }
 
+// GPT-2 small (Radford et al., 2019) for 1024 tokens: 12 blocks of width 768 with 12 heads, the
+// scores from the table of the 50,257 tokens (tied): 124.4 million parameters. No dropout.
+function gpt2(resource) {
+    const [context, width, heads, vocabulary] = [1024, 768, 12, 50257];
+    const normalized = (x) => new L.LayerNormalization({ "epsilon": 1e-5 }).connect(x);
+    const input = new L.Input({ "shape": [context], "dtype": "int32" });
+    const tokens = new L.Embedding({ "inputDim": vocabulary, "outputDim": width });
+    let x = new L.PositionEmbedding().connect(tokens.connect(input));
+    for (let block = 0; block < 12; block++) {
+        const attended = new L.MultiHeadAttention({ heads, "keyDim": width / heads, "causal": true }).connect(normalized(x));
+        x = new L.Add().connect(x, attended);
+        const hidden = new L.Dense({ "units": 4 * width, "activation": "gelu" }).connect(normalized(x));
+        x = new L.Add().connect(x, new L.Dense({ "units": width }).connect(hidden));
+    }
+    const scores = new L.Dense({ "units": vocabulary, "tiedTo": tokens, "useBias": false }).connect(normalized(x));
+    return gw.model.create({
+        "inputs": [input], "outputs": [scores], "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+        "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.0001 }), "resources": [resource]
+    });
+}
+
+// Made-up tokens: 1024 of them, and the same moved on by one as the targets.
+function tokens() {
+    const made = Int32Array.from({ "length": 1025 }, (_, index) => (index * 7919 + 13) % 50257);
+    return { "x": new gw.data.Tensor(made.slice(0, 1024), [1024], { "dtype": "int32" }), "y": new gw.data.Tensor(made.slice(1), [1024], { "dtype": "int32" }) };
+}
+
 export const NETWORKS = {
     "resnet50": {
         "create": resnet50,
         "sample": () => ({ "x": new gw.data.Tensor(new Float32Array(224 * 224 * 3).fill(0.5), [224, 224, 3]), "y": new gw.data.Tensor([7], [], { "dtype": "int32" }) }),
         "batch": 16,
         "cpuBatch": 2
-    }
+    },
+    "gpt2": { "create": gpt2, "sample": tokens, "batch": 4, "cpuBatch": 1 }
 };

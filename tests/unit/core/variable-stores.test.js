@@ -2,12 +2,14 @@
 // is first used, so that one a file fills never makes them, and on a device with memory of its own
 // place() puts values on the device and keeps no host copy (what import() and importWeights()
 // give a file's weights with). The GPU's store is tried on a device of plain memory that records
-// what it is asked to do.
+// what it is asked to do; "wasm"'s, which keeps variables in the device's memory, on its device.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import gw from "../../../src/index.js";
+import wasm from "../../../src/backend/wasm/index.js";
 import { Graph } from "../../../src/core/graph/graph.js";
-import { DeviceVariableStore, VariableStore } from "../../../src/core/runtime/variables/index.js";
+import { DeviceVariableStore, MemoryVariableStore, VariableStore } from "../../../src/core/runtime/variables/index.js";
 
 // A graph of two variables whose initializer counts the times it runs.
 function countingGraph() {
@@ -90,4 +92,30 @@ test("the host store makes starting values when first read too, and place() is s
     own.place("b", new Float32Array(4).fill(3));
     assert.deepEqual(own.get("b").data, new Float32Array(4).fill(3), "a store with variables of its own places its own");
     assert.deepEqual(store.get("b").data, new Float32Array(4).fill(0.5), "and leaves the shared store's");
+});
+
+test("the store in a device's own memory (\"wasm\") makes no starting values and takes no memory until a variable is used", async () => {
+    const { graph, counts } = countingGraph();
+    const device = await wasm.createDevice({ "resource": "wasm-lazy-store" });
+    const store = new MemoryVariableStore(graph, device);
+    assert.equal(counts.made, 0, "nothing is made with the store");
+    assert.equal(gw.memory().bytes["wasm-lazy-store"], undefined, "and no memory is taken");
+
+    store.place("a", new Float32Array(6).fill(2));
+    assert.equal(counts.made, 0, "a placed variable never makes its starting values");
+    assert.deepEqual(Array.from(store.get("a").data), new Array(6).fill(2));
+    assert.equal(gw.memory().bytes["wasm-lazy-store"], 6 * 4, "memory for the placed variable alone");
+
+    assert.deepEqual(Array.from(store.get("b").data), new Array(4).fill(0.5));
+    assert.equal(counts.made, 1, "the other one's when it is first read");
+    store.get("b");
+    assert.equal(counts.made, 1, "and once");
+    const own = store.withOwn(["b"]);
+    assert.equal(counts.made, 1, "a store with variables of its own makes them when they are read too");
+    assert.deepEqual(Array.from(own.get("b").data), new Array(4).fill(0.5));
+    assert.equal(counts.made, 2);
+    own.dispose();
+    store.dispose();
+    assert.equal(gw.memory().bytes["wasm-lazy-store"], undefined);
+    device.destroy();
 });

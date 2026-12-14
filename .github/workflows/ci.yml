@@ -76,7 +76,8 @@ jobs:
             - run: npx -p typescript tsc --noEmit src/index.d.ts
             # The examples that are meant to run, against the bundles. Left out: image/mnist,
             # image/cifar10, image/vae, image/diffusion, image/gan and nlp/shakespeare, which download a dataset or take minutes on a CPU (the dataset tests train
-            # on MNIST and Tiny Shakespeare, briefly).
+            # on MNIST and Tiny Shakespeare, briefly), and nlp/gpt2, which downloads 548 MB of weights
+            # (not among the datasets fetched above: datasets/sources.mjs marks them onRequest).
             # The benchmark (npm run bench) does not run here: the runner has no GPU, and shared
             # machines time unevenly.
             - run: node examples/getting-started/01-first-model.mjs

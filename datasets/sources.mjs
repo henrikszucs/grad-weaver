@@ -8,6 +8,8 @@
 //
 // The tokenizers' files (the vocabularies that language models are published with) are no
 // datasets, but are downloaded, checked and kept the same way; each address names a revision.
+// So are a published model's weights (gpt2), which are large: an entry with `onRequest` is
+// downloaded only when it is named or when its loader asks for it, never with "all".
 //
 // CI caches the downloads under a key made from this file, so changing it downloads again.
 
@@ -162,6 +164,17 @@ export const DATASETS = {
             { "name": "tokenizer.json", "bytes": 1355256, "sha256": "8414cab924d8b9b33013f0d221c5862f365ee9be39c5c2bfae8a5a9e970478a6", "urls": [`${GPT2}tokenizer.json`] }
         ]
     },
+    "gpt2": {
+        "title": "GPT-2 small's weights",
+        "description": "The trained weights of GPT-2 small, 124 million parameters in float32, as a safetensors file",
+        "page": "https://huggingface.co/openai-community/gpt2",
+        "license": "MIT",
+        "cite": "Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., & Sutskever, I. (2019). Language Models are Unsupervised Multitask Learners. OpenAI. https://github.com/openai/gpt-2",
+        "onRequest": true,
+        "files": [
+            { "name": "model.safetensors", "bytes": 548105171, "sha256": "248dfc3911869ec493c76e65bf2fcf7f615828b0254c12b473182f0f81d3a707", "urls": [`${GPT2}model.safetensors`] }
+        ]
+    },
     "clip-tokenizer": {
         "title": "CLIP's tokenizer",
         "description": "The vocabulary and merges of CLIP's byte-pair encoding, 49,408 tokens, and its tokenizer.json",
@@ -186,3 +199,6 @@ export const DATASETS = {
         ]
     }
 };
+
+/** The names that "all the datasets" means: every entry but those kept for when they are asked for. */
+export const USUAL = Object.keys(DATASETS).filter((name) => !DATASETS[name].onRequest);

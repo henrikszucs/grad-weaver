@@ -176,7 +176,9 @@ export async function downloadFile(name, fileName, log = console.log) {
 export async function fileBytes(name, fileName, { download = true } = {}) {
     const file = fileOf(name, fileName);
     try {
-        const bytes = new Uint8Array(await readFile(urlOf(name, fileName)));
+        // The bytes where readFile() put them, not a copy: a file of weights is hundreds of MB.
+        const read = await readFile(urlOf(name, fileName));
+        const bytes = new Uint8Array(read.buffer, read.byteOffset, read.byteLength);
         if (bytes.length === file.bytes && sha256(bytes) === file.sha256) {
             return bytes;
         }
