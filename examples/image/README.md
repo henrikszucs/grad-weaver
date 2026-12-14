@@ -9,6 +9,7 @@ Tasks with images as input, one folder each. An image is a tensor of shape `[hei
 | [vae/](vae/) | | a variational autoencoder on the MNIST digits: each image as two numbers, a layer that draws random numbers and adds a loss term, the decoder used on its own to draw digits that no one wrote |
 | [diffusion/](diffusion/) | | a diffusion model on the MNIST digits: a small U-Net that takes noise out of images, averaged weights, and digits drawn from pure noise in 40 steps |
 | [gan/](gan/) | | a GAN on the MNIST digits: a generator and a discriminator trained against each other, as two phases of one model |
+| [super-resolution/](super-resolution/) | Regression | photos made twice as large, after ESRGAN: a generator trained for the pixels, against a discriminator, and for what a pretrained VGG19 sees |
 | [shapes/](shapes/) | Classification | circles, squares, triangles and crosses that the tutorial draws itself, so it needs no download |
 | [denoising/](denoising/) | Regression | removing noise with a small network slid over the image, new noise in every epoch, PSNR, a blur to beat |
 
