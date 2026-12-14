@@ -130,7 +130,7 @@ export const COVERS = [
     { "prefix": "src/model/keras/", "run": ["unit/model/keras-import.test.js", "reference/keras-files.test.js", "reference/keras-export.test.js", "unit/model/tensor-files.test.js"] },
     { "prefix": "src/model/npy/", "run": ["unit/formats/npy.test.js", "reference/numpy.test.js", "unit/model/tensor-files.test.js"] },
     { "prefix": "src/model/tfjs/", "run": ["unit/model/tfjs.test.js", "reference/tfjs-files.test.js"] },
-    { "prefix": "src/model/onnx/", "run": ["unit/model/onnx-export.test.js", "unit/model/onnx-import.test.js", "unit/model/onnx-import-ops.test.js", "unit/model/import-edge-cases.test.js", "reference/onnx-export.test.js", "reference/onnx-import.test.js", "reference/onnx-import-keras.test.js", "reference/onnx-website.test.js", "gpu/webgpu-training.test.js"] },
+    { "prefix": "src/model/onnx/", "run": ["unit/model/onnx-export.test.js", "unit/model/onnx-import.test.js", "unit/model/onnx-import-ops.test.js", "unit/model/onnx-import-normalize.test.js", "unit/model/import-edge-cases.test.js", "reference/onnx-export.test.js", "reference/onnx-import.test.js", "reference/onnx-import-keras.test.js", "reference/onnx-import-diffusion.test.js", "reference/onnx-website.test.js", "gpu/webgpu-training.test.js"] },
     { "prefix": "src/model/shards.js", "run": ["unit/model/torch-modules.test.js", "reference/pytorch-files.test.js"] },
     { "prefix": "src/compiler/", "run": ["unit/compiler", "unit/api"] },
     { "prefix": "src/index.js", "run": ["unit"] },

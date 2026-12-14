@@ -149,7 +149,7 @@ test("a denoiser and a text encoder of PyTorch's exporters, as a latent diffusio
         // The text encoder: its pooled output is not read; its states are, on a batch of 3.
         await assert.rejects(gw.model.import(file("text.onnx"), { "shapes": { "ids": [null, 6] } }), /Importing ONNX: node/);
         const text = await gw.model.import(file("text.onnx"), { "shapes": { "ids": [null, 6] }, "outputs": ["states"] });
-        const ids = new gw.data.Tensor(new Int32Array(Uint8Array.from(file("ids.bin")).buffer), [3, 6], "int32");
+        const ids = new gw.data.Tensor(new Int32Array(Uint8Array.from(file("ids.bin")).buffer), [3, 6], { "dtype": "int32" });
         const states = await text.predict(ids);
         close([...await states.data()], expected["text.onnx"], "text.onnx");
         [...inputs, ids, states].forEach((tensor) => tensor.dispose());
