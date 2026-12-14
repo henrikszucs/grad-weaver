@@ -4,6 +4,7 @@
 import { compileModule } from "../assembler/index.js";
 import { FLOAT_DTYPES } from "../../js/kernels/dtypes.js";
 import { registerKernel } from "../../kernels.js";
+import { kernelTogether } from "../together.js";
 
 const DTYPES = ["float32", "float64"];
 // The bytes of a value of each of DTYPES.
@@ -29,14 +30,21 @@ export function knownShapes(node) {
  * It costs 0.1, less than the "js" kernels (0.25), on one thread or several, so that kernel
  * selection prefers it where supports() takes the node. What it declares of the dtypes
  * (backend/kernel-dtypes.js) is what the "js" kernels of floats declare, sums in doubles: so a
- * packed float that the host holds in float32 runs on it too, cast around.
+ * packed float that the host holds in float32 runs on it too, cast around. Its run() is given
+ * its operands in one memory of the device (../together.js), whichever they are in, and gives
+ * its job the key of the module's instances there (device.keyFor()).
  */
 export function registerWasmKernel(op, variant, { supports, create }) {
-    registerKernel({ op, "backend": "wasm", "name": `wasm.${op}.${variant}`, "dtypes": FLOAT_DTYPES, supports, "cost": () => 0.1, create });
+    const made = (node, device) => {
+        const kernel = create(node, device);
+        return { ...kernel, "run": kernelTogether(device, kernel.run) };
+    };
+    registerKernel({ op, "backend": "wasm", "name": `wasm.${op}.${variant}`, "dtypes": FLOAT_DTYPES, supports, "cost": () => 0.1, "create": made });
 }
 
 /**
  * The key of a device's instances (device.instanceKey()) of the module whose text `makeText`
- * gives for `variant`, on the device's memory, shared or not.
+ * gives for `variant`, on the device's first memory, shared or not; a kernel that runs takes
+ * the key for the memory of its operands from it (device.keyFor()).
  */
 export const moduleKey = (device, makeText, variant) => device.instanceKey(compileModule(makeText({ ...variant, "shared": device.shared })));

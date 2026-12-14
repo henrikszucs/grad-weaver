@@ -48,6 +48,7 @@ node tests/bench/browser-kernels.mjs   # GPU time of single WebGL kernels at mni
 node tests/bench/optimizers.mjs   # a training step of each benchmark with SGD, RMSprop and Adagrad beside its own (Adam); --backend, --threads 8, --runs 3
 node tests/bench/generation.mjs   # a token by predict() and by a step of the decoding pass (generation: true), at contexts 64 and 256; --backends, --threads, --api opengl
 node tests/bench/large.mjs   # networks far larger than the benchmarks' (ResNet-50, GPT-2 small): build, first and later training step and prediction, planned and held memory; --networks, --backends, --threads, --batch, --runs, --predict; large_reference.py: the same in PyTorch
+node tests/bench/wasm-memory.mjs   # "wasm" beyond one WebAssembly memory (4 GiB): a network of 5 GiB of weights predicts, and what the copies between a device's memories cost a training step; --only large|cost, --threads 8, --weights 5, --megabytes 128
 node tests/bench/quantized.mjs   # accuracy of trained models and of their int8 and int4 files (export quantize); --seeds 3; --finetune 2 (int8 and int4 plans, fine-tuned)
 npm run features    # rewrites the generated tables of docs/architecture/backend-features.md (dtypes and ops by backend, from the registries); --check fails where they are stale
 npm run uninstall   # removes every file git does not track (node_modules, datasets, .venvs, ...); lists them and asks first; --yes, --dry-run

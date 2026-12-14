@@ -121,6 +121,7 @@ function create(node, device) {
     return {
         "run": (inputs, output) => {
             const [xData, y, g] = inputs.map((input) => input.data);
+            job.key = device.keyFor(key, output.data);
             job.args[0] = xData.byteOffset;
             job.args[1] = output.data.byteOffset;
             job.args[2] = y?.byteOffset ?? 0;

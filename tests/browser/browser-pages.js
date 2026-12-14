@@ -166,7 +166,8 @@ export async function checkPage(context, file, failure, engine = "chromium") {
 // What the conformance pages ran on: each configuration's adapter or renderer.
 const ranOn = (outcome) => `ran on: ${Object.entries(outcome.ran).map(([label, renderer]) => `${label} ${renderer}`).join(", ") || "nothing"}`;
 
-// The pages of tests/browser/pages/, each a test: the CPU backends (threads.html, remote.html), and the
+// The pages of tests/browser/pages/, each a test: the CPU backends (threads.html, remote.html,
+// memories.html: "wasm" beyond one memory, from the sources), and the
 // cases of the GPU backends (webgpu.html, webgl.html) and their conformance sweep
 // (conformance.html), which say what they ran on. A page is `file` where it is not its key's, and
 // has `minutes` where it needs more than the limit of its kind.
@@ -178,6 +179,10 @@ const PAGES = {
     "remote": {
         "name": "a page trains on a resource that a Web Worker offers, as on its own, in a browser",
         "failure": "The worker's resource trained differently from the page's."
+    },
+    "memories": {
+        "name": "a \"wasm\" resource of several WebAssembly memories trains as one of one memory, on one thread and several in a browser",
+        "failure": "The resources of several memories trained differently from that of one."
     },
     "webgpu": {
         "name": "the WebGPU cases in a browser",
@@ -202,7 +207,7 @@ const PAGES = {
 };
 
 /**
- * Registers the test of a page (a key of PAGES: "threads", "remote", "webgpu", "webgl",
+ * Registers the test of a page (a key of PAGES: "threads", "remote", "memories", "webgpu", "webgl",
  * "conformance-webgpu", "conformance-webgl") in an
  * engine ("chromium", "firefox", "webkit"), with Chromium's `args`; `label` (say "SwiftShader")
  * follows its name, and the engine's name where it is not Chromium. `optional` is true for a

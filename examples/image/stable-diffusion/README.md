@@ -26,7 +26,7 @@ A GPU, in practice. In Node, the `webgpu` package must be installed (`npm instal
 | Backend | What happens |
 |---|---|
 | `"webgpu"` | A picture in 24 s on an RTX 3090 (25 steps): the U-Net imported in 10 s, the first step 2.7 s (it compiles the shaders), then 0.37 s a step, the decoder 0.9 s. The device holds 5.5 GB during the loop (3.4 GB of weights), the process 1 GB (4 GB for a moment, while the weights are imported). Tried on this one GPU, with 24 GB |
-| `"wasm"` | The text encoder (0.5 s) and the decoder (43 s, 8 threads) run. The U-Net does not: WebAssembly's memory ends at 4 GB, the weights take 3.4 of them, and the first step fails with `OutOfMemoryError: Resource "wasm_1" could not allocate 536870912 bytes` |
+| `"wasm"` | The text encoder (0.5 s) and the decoder (43 s, 8 threads) run. The U-Net did not when this was measured: one WebAssembly memory ends at 4 GB, the weights take 3.4 of them, and the first step failed with `OutOfMemoryError: Resource "wasm_1" could not allocate 536870912 bytes`. A `"wasm"` resource has several memories since then (a made-up network of 5 GiB of weights predicts there, `tests/bench/wasm-memory.mjs`); the U-Net has not been tried on it again |
 | `"js"` | Everything runs, on one thread: a prediction of the U-Net takes four to six minutes, so a picture of 25 steps takes about four hours |
 
 The backend is `"auto"`: the GPU where there is one. Without one it picks `"wasm"`, and the example stops at the U-Net with the error above.

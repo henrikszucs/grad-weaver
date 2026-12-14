@@ -42,8 +42,9 @@ function create(node, device, gradient, dropout) {
         offsets[name] = scratchBytes;
         scratchBytes += Math.ceil((elements * size) / 16) * 16;
     }
+    const instances = moduleKey(device, productModuleText, { dtype, "contiguous": true, "epilogue": null });
     const job = {
-        "key": moduleKey(device, productModuleText, { dtype, "contiguous": true, "epilogue": null }),
+        "key": instances,
         dtype, batch, steps, positions, "heads": count, keyDim, valueDim, "causal": node.attrs.causal,
         "maskStrides": maskStrides(mask), "sampleSizes": gradientSizes(query, key, value),
         offsets, scratchBytes, "q": 0, "k": 0, "v": 0, "mask": 0, "o": 0, "g": 0, "out": 0, "scratch": 0, "memoryBytes": 0, "dropout": null
@@ -53,12 +54,13 @@ function create(node, device, gradient, dropout) {
         "scratch": device.slots * scratchBytes,
         "run": (inputs, output, scratch) => {
             const sequences = dropout ? [...inputs.slice(0, 4), ...inputs.slice(5)] : inputs;
+            job.key = device.keyFor(instances, output.data);
             [job.q, job.k, job.v, job.mask, job.o, job.g] = sequences.map((input) => input.data.byteOffset);
             job.dropout = dropout ? { rate, seed, stream, "counter": inputs[4].data[0] } : null;
             job.out = output.data.byteOffset;
             job.scratch = scratch.byteOffset;
-            // What the memory holds now, which every thread's view of it must cover.
-            job.memoryBytes = device.memory.buffer.byteLength;
+            // What the operands' memory holds now, which every thread's view of it must cover.
+            job.memoryBytes = device.bytesAround(output.data);
             return runJob(device, gradient ? "wasm.attentionGrad" : "wasm.attention", job, output.data);
         }
     };

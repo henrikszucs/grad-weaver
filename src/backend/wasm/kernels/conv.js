@@ -76,6 +76,7 @@ function convolution(node, device, epilogue, transpose) {
             if (transpose) {
                 weights = swapChannels(weights, kernel, new FLOAT_ARRAYS[dtype](scratch.buffer, scratch.byteOffset, weights.length));
             }
+            job.key = device.keyFor(key, output.data);
             job.x = inputs[0].data.byteOffset;
             job.w = weights.byteOffset;
             job.out = output.data.byteOffset;
@@ -154,6 +155,7 @@ function kernelGradient(node, device) {
     };
     return {
         "run": (inputs, output) => {
+            job.key = device.keyFor(key, output.data);
             [job.x, job.g] = inputs.map((input) => input.data.byteOffset);
             job.out = output.data.byteOffset;
             return runJob(device, "wasm.kernelGradient", job, output.data);

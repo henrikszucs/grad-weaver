@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>GradWeaver: a "wasm" resource of several WebAssembly memories in a browser</title>
+    <!-- Opened by tests/browser/browser.test.js, whose server makes the page cross-origin isolated
+         (SharedArrayBuffer needs it); a static server without those headers gets an error. -->
+    <script type="module" src="./memories.js"></script>
+</head>
+<body>
+    <pre id="log"></pre>
+</body>
+</html>

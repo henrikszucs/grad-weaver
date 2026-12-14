@@ -104,7 +104,7 @@ export const COVERS = [
     { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu"] },
     { "prefix": "src/backend/cpu/", "run": ["unit", "conformance"] },
     { "prefix": "src/backend/js/", "run": ["unit", "conformance"] },
-    { "prefix": "src/backend/wasm/", "run": ["unit", "conformance"] },
+    { "prefix": "src/backend/wasm/", "run": ["unit", "conformance", "browser/browser.test.js"] },
     { "prefix": "src/backend/gpu/", "run": ["gpu", "unit/backends", "unit/api", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
     { "prefix": "src/backend/webgpu/", "run": ["gpu", "unit/backends", "unit/api", "browser/browser-webgpu.test.js"] },
     { "prefix": "src/backend/webgl/", "run": ["unit/backends", "unit/api", "browser/browser-webgl.test.js"] },

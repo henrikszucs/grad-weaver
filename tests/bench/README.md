@@ -415,10 +415,57 @@ Added with step 9 of the plan: GPT-2 small (124.4 M parameters: 12 blocks of wid
 
 What breaks, and what is slow:
 
-- **`"wasm"` cannot train it at this context.** Its memory is one 32-bit WebAssembly memory, 4 GiB at most; the step needs 3.5 GB (the plan on `"js"`) beside the weights and AdamW's two moments (1.5 GB): `Resource "wasm_1" could not allocate 154389504 bytes.` It predicts, and `"js"` trains, at 40 s a step (16 times PyTorch's).
+- **`"wasm"` cannot train it at this context.** Its memory is one 32-bit WebAssembly memory, 4 GiB at most; the step needs 3.5 GB (the plan on `"js"`) beside the weights and AdamW's two moments (1.5 GB): `Resource "wasm_1" could not allocate 154389504 bytes.` It predicts, and `"js"` trains, at 40 s a step (16 times PyTorch's). (It trains since a resource has several memories: [below](#wasm-beyond-4-gib-2026-12-14).)
 - **`"webgpu"` at a batch of 12:** `Resource "webgpu_1" could not allocate 2470232064 bytes.` (the scores, 12 × 1,024 × 50,257 float32, in one buffer) on a card of 24 GB; a batch of 8 holds 18.5 GB.
 - **The embedding's gradient on `"webgpu"`** (`scatterAdd` over 50,257 rows, which looks at each of the batch's 4,096 tokens for every element of the result): 166 ms of the 611 ms that the GPU works on a step of batch 4 (27%, by timestamp queries); the products take 195 ms, attention's gradient 75 ms, the loss's `logSoftmax` 49 ms. A step takes 3.2 times PyTorch's; without that one op it would be 2.3 times.
 - **A prediction on `"webgpu"`** reads its scores back to the host, 823 MB for a batch of 4, which PyTorch's number does not include.
 - **A prediction on `"wasm"`** takes 6.9 times PyTorch's: by kernel, `dense` 56% of it, the product with the tokens' table 26%, attention 15%.
 - **Writing a token** (the decoding pass of `generation: true`, measured with the real weights by `examples/nlp/gpt2/`): 8 ms on `"webgpu"` at a context of 1,024. On `"wasm"`, 1 thread, 145 ms at a context of 256 and 330 ms at 1,024 (8 threads: 90 and 225 ms). At 1,024 and 8 threads, 122 ms of a token's 189 ms on the kernels are attention's two products against the cached keys and values, which run on a `"js"` kernel (`js.matmulTransposed.rows`: `"wasm"` has no kernel for a batch of products with a transpose), and 11 ms are the `select`s that write the caches. The prompt runs as one pass over the whole context, however short it is: 40 s on 1 thread at 1,024 (11 s on 8), 8 s at 256.
 - Found and fixed with this step: `"wasm"` drew every variable's starting values and took its memory when a model was created (5 s here, and 1 GB for the moments of an optimizer that never ran); now when a variable is first read, as on the other backends.
+
+#### "wasm" beyond 4 GiB, 2026-12-14
+
+A `"wasm"` resource kept everything in one 32-bit WebAssembly memory, which ends at 4 GiB; it now has several where one does not hold its values, and a kernel in WebAssembly whose operands are in more than one has the smaller part of them copied together for its call ([cpu-backends.md](../../docs/architecture/cpu-backends.md), "Beyond 4 GiB"). Under Windows on the machine above (Node 26.13), 8 threads; other test runs and benchmarks shared the machine, so the numbers of one table were measured in turns, in one sitting.
+
+GPT-2 small at a context of 1,024 (`node tests/bench/large.mjs --networks gpt2 --backends wasm`), a batch of 1, medians of 5, in milliseconds:
+
+| | Training step | Prediction | First step | Planned peak | Held after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| before | `could not allocate 154389504 bytes` | 4,446 (alone: `--predict`) | | | 776 MB (predicting) |
+| `"wasm"`, 8 threads, batch 1 | 16,223 | 3,948 | 25.1 s | 3,667 MB | 5,393 MB |
+
+The resource holds its values in two memories; a training step copies 2,949 MB between them for 287 of its 1,311 ops (about a quarter of a second), a prediction 23 MB for 86. A step takes 6.4 times PyTorch's on the CPU (2,525 ms above), and 0.41 of `"js"`'s (39,762 ms above).
+
+Below 4 GiB nothing changes: a model that fits one memory runs the code it ran. In turns with the commit before (`large.mjs`; three rounds, each a median of 5; milliseconds):
+
+| | before | after |
+| --- | ---: | ---: |
+| ResNet-50, training step (batch 2) | 842, 830, 806 | 804, 819, 813 |
+| ResNet-50, prediction | 228, 224, 226 | 224, 225, 226 |
+| GPT-2 small, prediction (one memory, `--predict`) | 3,867, 3,850, 3,910 | 3,827, 4,028, 3,871 |
+
+`wasm-memory.mjs`, a benchmark of its own:
+
+| `large`: Dense layers of 16,384 units (1 GiB of weights each), predicting a batch of 4 | Prediction | First prediction (makes the weights) | Memories | Copied a prediction |
+| --- | ---: | ---: | ---: | ---: |
+| 5 layers (5,120 MB), 8 threads | 1,714 ms | 6.1 s | 2 | 1 MB, 2 kernels |
+| 9 layers (9,217 MB), 8 threads (`--weights 9`) | 3,014 ms | 11.1 s | 3 | 3 MB, 6 kernels |
+| 5 layers, 1 thread (`--threads 1`) | 4,753 ms | 9.3 s | 2 | 1 MB, 2 kernels |
+
+| `cost`: a language model (4 blocks, width 256, 256 tokens of 8,000, batch 4; 368 MB), a training step | In one memory | In 3 memories of 128 MB | Copied a step |
+| --- | ---: | ---: | ---: |
+| 8 threads, three rounds | 860, 810, 790 ms | 837, 858, 840 ms | 406 MB, 189 kernels |
+| 1 thread (`--threads 1 --runs 3`) | 3,876, 3,822, 3,839 ms | 3,936, 3,918, 3,949 ms | 406 MB, 189 kernels |
+
+The copies of `cost` took 38 ms a step, timed inside them (about 12 GB a second): 4 to 6% of a step on 8 threads, 2 to 3% on one. A memory keeps its last 64th for the operands copied in; before it did, the 9 layers' prediction copied 4,099 MB (four weights of 1 GiB that filled a memory, each moved to its layer's other operands) and took 3,533 to 4,087 ms, and the 5 layers' on one thread 2,049 MB and 5,459 ms.
+
+**64-bit memory instead** (WebAssembly's memory64) was measured and not taken: the product kernel of `"wasm"` (256 × 768 × 1,024, float32) and a loop of loads and stores (a · b + c in f32x4 over 12 MB), each on a 32-bit and on a 64-bit memory, unshared and shared, the addresses widened at each load and store; medians in milliseconds, two rounds each:
+
+| | product, 32-bit | product, 64-bit | loop, 32-bit | loop, 64-bit |
+| --- | ---: | ---: | ---: | ---: |
+| Node 26.13 (V8 14.6) | 30.3, 30.9 | 31.0, 30.5 | 14.8, 14.9 | 15.4, 16.1 |
+| Edge 159 | 31.2, 30.2 | 30.8, 31.7 | 14.9, 14.6 | 16.0, 15.8 |
+| Firefox 162 | 42.2, 31.0 | 32.7, 31.5 | 18.9, 15.3 | 18.6, 16.0 |
+| WebKit 27.2 | 39.7, 30.8 | 36.2, 31.3 | 18.0, 14.9 | 16.6, 15.9 |
+
+(Shared memories gave the same within the noise; the first round in Firefox and WebKit warms up.) All four have memory64, also shared, growing past 4 GiB, and multi-memory. So 64 bits cost nothing that shows on products (between 1% less and 5% more) and 4 to 9% on loads and stores, less than expected; but one such memory ends at 16 GiB, every kernel's text would exist twice, and a runtime without it would keep the limit, where several 32-bit memories need nothing new.
