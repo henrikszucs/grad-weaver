@@ -37,9 +37,10 @@ function operandOf(input, axes) {
     return { "shape": order.map((axis) => input.shape[axis]), "steps": order.map((axis) => strides[axis]) };
 }
 
-// The matrices of a matmul, dense, quantizedMatmul or matmulTransposed node (quantizedMatmul takes
-// [a, aScale, b, bScale]), as the product reads them, and its sizes: `products` products of
-// [M, K] and [K, N] (see productLayout()).
+// The matrices of a matmul, dense, quantizedMatmul, matmulTransposed, dequantizedMatmul or
+// dequantizedDense node (quantizedMatmul takes [a, aScale, b, bScale], the dequantized products b
+// as codes and a scale), as the product reads them, and its sizes: `products` products of [M, K]
+// and [K, N] (see productLayout()).
 function sizesOf(node) {
     const quantized = node.op === "quantizedMatmul";
     const [a, b] = quantized ? [node.inputs[0], node.inputs[2]] : node.inputs;
@@ -54,17 +55,36 @@ function sizesOf(node) {
 // dimensions but the last, at `last` along the last: from those, not from its index in the shape,
 // which would be divided by the last dimension again, a size that may be a parameter
 // (kernels/batch-sizes.js).
-function loadOf(shader, array, input, read, { row, last, plain }, type) {
+function loadOf(shader, array, input, read, { row, last, plain }, type, bits = null) {
     const lastStep = read.shape.at(-1) === 1 ? 0 : read.steps?.at(-1);
     const terms = read.steps === null ? [] : [
         offsetExpression(`(${row})`, read.shape.slice(0, -1), read.steps.slice(0, -1)),
         ...(lastStep === 0 ? [] : [lastStep === 1 ? last : `${last} * ${lastStep}u`])
     ].filter((term) => term !== "0u");
     const at = read.steps === null ? plain : (terms.join(" + ") || "0u");
+    const value = bits === null ? shader.load(`${array}[${at}]`, input.dtype) : shader.unpacked(array, at, bits, input.dtype);
     return {
-        "lines": [`let value = ${shader.load(`${array}[${at}]`, input.dtype)};`, `return ${shader.widen("value", input.dtype, type)};`],
+        "lines": [`let value = ${value};`, `return ${shader.widen("value", input.dtype, type)};`],
         "contiguous": read.steps === null || read.steps.at(-1) === 1
     };
+}
+
+// The products of a quantized weight, whose b is a matrix of codes, and a scale (input 2) that
+// broadcasts to it.
+const DEQUANTIZED = new Set(["dequantizedMatmul", "dequantizedDense"]);
+
+// The lines that load element (k, n) of a dequantized product's weight: its code, as the product's
+// type, times its scale, rounded as dequantize's decomposition rounds it.
+function scaledLoad(shader, node, codeLines) {
+    const scale = node.inputs[2];
+    const { dtype } = node.output;
+    const [rows, columns] = [1, 1, ...scale.shape].slice(-2);
+    const at = [rows === 1 ? null : `k * ${columns}u`, columns === 1 ? null : "n"].filter((term) => term !== null).join(" + ") || "0u";
+    return [
+        ...codeLines.slice(0, -1),
+        `let code = ${codeLines.at(-1).slice("return ".length, -1)};`,
+        `return ${shader.round(`${shader.round("code", dtype)} * ${shader.load(`input2[${at}]`, scale.dtype)}`, dtype)};`
+    ];
 }
 
 /**
@@ -81,7 +101,7 @@ function productOf(shader, node) {
     // is one for all products unless the product is batched.
     const loadA = loadOf(shader, "input0", a, readA, { "row": `p * ${rows}u + m`, "last": "k", "plain": `p * ${rows * inner}u + m * ${inner}u + k` }, type);
     const rowB = batched ? `p * ${inner}u + k` : "k";
-    const loadB = loadOf(shader, bInput, b, readB, { "row": rowB, "last": "n", "plain": `(${rowB}) * ${columns}u + n` }, type);
+    const loadB = loadOf(shader, bInput, b, readB, { "row": rowB, "last": "n", "plain": `(${rowB}) * ${columns}u + n` }, type, node.packed?.get(1) ?? null);
     return {
         "product": {
             "M": rows,
@@ -90,7 +110,7 @@ function productOf(shader, node) {
             type,
             "loadA": loadA.lines,
             "aAlongK": loadA.contiguous,
-            "loadB": loadB.lines,
+            "loadB": DEQUANTIZED.has(node.op) ? scaledLoad(shader, node, loadB.lines) : loadB.lines,
             "bAlongN": loadB.contiguous,
             products
         },

@@ -1,15 +1,18 @@
 // The variables of a step that a device plan takes as the device holds them, packed (WebGPU's int8
 // and int4 weights that are not trained, backend/webgpu/device/packed.js): where every unit that
 // reads one on the device is a fused group of element-wise instructions, whose generator unpacks
-// such an input as it loads it (wgsl/elementwise.js), and the step neither fetches nor assigns it.
-// A quantized file's codes are read so: each by a dequantize. Others are given unpacked, in a
-// buffer of the run's (variables/device-store.js).
+// such an input as it loads it (wgsl/elementwise.js), or an op whose kernel reads that input
+// packed (a kernel's `packed`: the products of a quantized weight), and the step neither fetches
+// nor assigns it. A quantized file's codes are read so: each by a dequantize, or by the product
+// that took its place (ops/rewrites.js). Others are given unpacked, in a buffer of the run's
+// (variables/device-store.js).
 
 /**
  * Value index -> bits, of the variables of `program` that `device` holds packed and every unit of
- * `units` on it (`onDevice(unit)`) that reads takes packed.
+ * `units` on it (`onDevice(unit)`) that reads takes packed: a fused one, or one whose kernel
+ * (`kernelOf(unit)`) reads packed the inputs at those positions.
  */
-export function packedReads({ values, fetches, assigns }, units, device, onDevice) {
+export function packedReads({ values, fetches, assigns }, units, device, onDevice, kernelOf = () => null) {
     const found = new Map();
     if (!device.packed) {
         return found;
@@ -21,7 +24,13 @@ export function packedReads({ values, fetches, assigns }, units, device, onDevic
         }
     });
     for (const unit of units) {
-        unit.inputs.filter((input) => found.has(input) && !(unit.fused && onDevice(unit))).forEach((input) => found.delete(input));
+        const reads = unit.inputs.some((input) => found.has(input));
+        const kernel = reads && !unit.fused && !unit.passthrough && onDevice(unit) ? kernelOf(unit) : null;
+        unit.inputs.forEach((input, position) => {
+            if (found.has(input) && !(onDevice(unit) && (unit.fused || kernel?.packed.includes(position)))) {
+                found.delete(input);
+            }
+        });
     }
     [...fetches, ...assigns.map((assign) => assign.value)].forEach((index) => found.delete(index));
     return found;

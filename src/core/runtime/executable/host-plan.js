@@ -17,10 +17,12 @@ import { describe, generatedStep, hostArrayKey, hostConstants, hostStep, passthr
  * - side:      { backend, device, generator }, which runs every unit (see sides.js)
  * - overrides: op -> kernel name, forced
  * - buffers:   collects the buffers that the plan allocates on the device
- * A kernel may ask for scratch memory: create() returns `scratch` (bytes) next to run(), which the
- * plan allocates and run(inputs, output, scratch) is given, as a Uint8Array.
+ * A kernel may ask for scratch memory: create() returns `scratch` (bytes) next to run(), which
+ * run(inputs, output, scratch) is given, as a Uint8Array. It is memory for the length of a run:
+ * the steps run one after another, so the plan allocates one region, as large as the largest
+ * request, which every kernel is given.
  * Returns { data, scratch, steps, external, buffers, arrays, generation, staging, bytes,
- * description }: a record per value, and one per kernel's scratch memory, the steps that run the
+ * description }: a record per value, and one of the scratch memory if any, the steps that run the
  * units, the values that come from outside the step, the plan's memory, the typed arrays over it,
  * the device generation they were made in, the regions that values from outside are copied into
  * (null where nothing is), the plan's memory size, and a line per unit for plan().
@@ -69,8 +71,10 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
 
     const steps = [];
     const description = [];
-    // Records of the kernels' scratch memory: { data, owned }.
-    const scratch = [];
+    // The kernels' scratch memory, { data, owned }: one region, its data allocated once every
+    // kernel has said how much it needs.
+    const shared = { "data": null, "owned": true };
+    let most = 0;
     instructions.forEach((unit, position) => {
         const layer = unit.scopes.join(", ");
         if (unit.passthrough) {
@@ -89,11 +93,8 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
         } else {
             pool.take(unit.output);
             const { run, "scratch": size, constants, line } = unitKernel(unit, values, shapeOf, { backend, device, overrides, layer });
-            const own = size > 0 ? { "data": newArray(Uint8Array, size).array, "owned": true } : null;
-            if (own !== null) {
-                scratch.push(own);
-            }
-            steps.push(hostStep(run, unit.inputs.map((input) => data[input]), data[unit.output], own, hostConstants(constants)));
+            most = Math.max(most, size);
+            steps.push(hostStep(run, unit.inputs.map((input) => data[input]), data[unit.output], size > 0 ? shared : null, hostConstants(constants)));
             description.push(line);
         }
         // A tool that times each step (its device's `timing`: tests/bench/webgpu-profile.mjs) is
@@ -106,6 +107,10 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
         pool.release(position);
     });
 
+    if (most > 0) {
+        shared.data = newArray(Uint8Array, most).array;
+    }
+    const scratch = most > 0 ? [shared] : [];
     // The arrays are made again at the first run: the plan's own allocations may have grown the
     // device's memory after some of them were made.
     return { data, scratch, steps, external, buffers, arrays, "generation": null, staging, bytes, description };

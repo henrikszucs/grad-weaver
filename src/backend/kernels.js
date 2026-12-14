@@ -80,7 +80,7 @@ export function getGenerator(backend) {
  *             its own's numbers from a constant (backend/webgpu/kernels/batch-sizes.js).
  */
 export function registerKernel(definition) {
-    const { op, backend, name, version = 1, dtypes, requires = [], supports = null, cost = () => 1, create } = definition;
+    const { op, backend, name, version = 1, dtypes, requires = [], supports = null, cost = () => 1, packed = [], create } = definition;
     getOp(op);
     if (typeof backend !== "string" || backend === "") {
         throw new TypeError("A kernel needs a \"backend\".");
@@ -120,6 +120,9 @@ export function registerKernel(definition) {
         "requires": Object.freeze([...requires]),
         supports,
         cost,
+        // The inputs (positions) it reads packed where the device holds them so: the node then
+        // has `packed`, position -> bits (core/runtime/executable/packed-reads.js).
+        "packed": Object.freeze([...packed]),
         create
     });
     names.add(name);

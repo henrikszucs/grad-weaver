@@ -173,11 +173,15 @@ productKernel("matmulTransposed", "js.matmulTransposed.rows", ([a, b], { axesA, 
 // activation(x * kernel + bias): the matrix product in blocks, each element rounded as matmul
 // stores it, then the bias added and rounded as add stores it, then relu. The kernel is a
 // matrix, so x's leading dimensions are all rows.
-compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, attrs, round, device) => {
+export function denseInto(x, kernel, bias, output, attrs, device) {
     const layout = productLayout(x.shape, kernel.shape);
     const epilogue = epilogueFor(bias, output, attrs.activation);
     return runProduct(device, productJob(x.data, layout.inner, 1, kernel.data, layout.columns, 1, output.data, layout, epilogue, sumsSingle(attrs, output.dtype)), output.data);
-});
+}
+compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, attrs, round, device) => denseInto(x, kernel, bias, output, attrs, device));
+
+// matmul of floats into `output` (dequantized.js).
+export const matmulInto = (a, b, output, attrs, device) => multiply(a, b, output.data, false, device, sumsSingle(attrs, output.dtype));
 
 // quantizedMatmul, a row at a time: the codes' products added up as int32, as js.matmul.rows adds
 // an int32 product (wrapping, in the same order); the sum converted to the result's dtype, times

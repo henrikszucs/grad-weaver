@@ -16,7 +16,8 @@ const LONG_SUM = 512;
 const SPLIT_WORK = 2 ** 21;
 
 /**
- * The shaders of a family of products. `productOf(shader, node)` returns { product, store }: the
+ * The shaders of a family of products, of a node whose `packed` (position -> bits), where it has
+ * one, names inputs held packed into 32-bit words (device/packed.js), which loadA and loadB unpack. `productOf(shader, node)` returns { product, store }: the
  * options of tiledProduct() (M, N, K, type, loadA, loadB, aAlongK, bAlongN, products) and the
  * lines that store `sum`, element (m, n) of product p; `sizesOf(node)` returns { M, N, K,
  * products } (products: default 1) without building any. Returns
@@ -39,19 +40,19 @@ export function productShaders(productOf, sizesOf) {
             const shader = new Shader(target);
             const { product, store } = productOf(shader, node);
             const { lines, workgroups } = tiledProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups });
-            const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype]), "", ...lines]);
+            const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype], node.packed), "", ...lines]);
             return { source, workgroups, "count": (product.products ?? 1) * product.M * product.N };
         },
         "split": (node, target) => {
             const shader = new Shader(target);
             const { product, store } = productOf(shader, node);
-            return splitProduct(shader, node.inputs.map((input) => input.dtype), node.output.dtype, { ...product, ...splitOf(node, target) }, store);
+            return splitProduct(shader, node.inputs.map((input) => input.dtype), node.output.dtype, { ...product, ...splitOf(node, target) }, store, node.packed);
         },
         "rows": (node, target) => {
             const shader = new Shader(target);
             const { product, store } = productOf(shader, node);
             const { lines, workgroups } = rowsProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups });
-            const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype]), "", ...lines]);
+            const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype], node.packed), "", ...lines]);
             return { source, workgroups, "count": (product.products ?? 1) * product.M * product.N };
         },
         "fewRows": (node) => sizesOf(node).M <= MOST_ROWS,

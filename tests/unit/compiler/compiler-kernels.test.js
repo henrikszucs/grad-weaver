@@ -752,6 +752,31 @@ test("a Dense layer on a sequence becomes one dense op; a batch of products plus
     assert.ok(opsOf(graph, fetches).some((entry) => entry === `matmul:${cpuKernel("matmul")}`));
 });
 
+test("a product of a dequantized weight becomes one op, bit for bit as the ops it replaces", () => {
+    const random = new Random(31, "dequantized");
+    const numbers = (count, scale = 1) => Array.from({ "length": count }, () => random.normal() * scale);
+    const codes = Array.from({ "length": 24 }, (_, index) => ((index * 37) % 255) - 127);
+    for (const [layer, op] of [["relu", "dequantizedDense"], ["linear", "dequantizedDense"], ["none", "dequantizedMatmul"]]) {
+        const { graph, ops } = newGraph();
+        const weight = ops.dequantize(ops.input("codes", [6, 4], "int8"), ops.input("scale", [4]));
+        const product = ops.matmul(ops.input("x", [BATCH, 6]), weight);
+        const sum = layer === "none" ? product : ops.add(product, ops.input("bias", [4]));
+        const fetches = [layer === "relu" ? ops.relu(sum) : sum];
+        const feeds = { "x": [numbers(18), [3, 6]], "codes": [codes, [6, 4], "int8"], "scale": [numbers(4, 0.01), [4]], ...(layer === "none" ? {} : { "bias": [numbers(4), [4]] }) };
+        runBoth(graph, { fetches }, feeds);
+        const plan = opsOf(graph, fetches);
+        assert.equal(plan.length, 1, plan.join(", "));
+        assert.ok(plan[0].startsWith(`${op}:`), plan[0]);
+    }
+    // Where the weight is used elsewhere too, the dequantize stays for that, and the product still
+    // reads the codes.
+    const { graph, ops } = newGraph();
+    const weight = ops.dequantize(ops.input("codes", [6, 4], "int8"), ops.constant(0.5, []));
+    const fetches = [ops.matmul(ops.input("x", [BATCH, 6]), weight), weight];
+    runBoth(graph, { fetches }, { "x": [numbers(12), [2, 6]], "codes": [codes, [6, 4], "int8"] });
+    assert.ok(opsOf(graph, fetches).some((entry) => entry.startsWith("dequantizedMatmul:")));
+});
+
 test("rewrite rules are checked when they are registered, and when they match", () => {
     assert.throws(() => registerRewrite({ "name": "dense", "replacement": "dense", "match": () => null }), /"dense" is already registered/);
     assert.throws(() => registerRewrite({ "name": "test-primitive", "replacement": "add", "match": () => null }), /must be a composite op/);

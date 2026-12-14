@@ -32,9 +32,14 @@ export function outputsOf(unit) {
 // symbolic shape of each value (with BATCH), from which a kernel can tell what follows the batch
 // size; and `anyBatch` where it is made for a plan of any batch size, for which a kernel serves
 // any where it can (backend/webgpu/kernels/batch-sizes.js).
-function unitNode(unit, values, shapeOf, anyBatch = false) {
+function unitNode(unit, values, shapeOf, anyBatch = false, packed = null) {
     const record = (index) => ({ "shape": shapeOf(index), "dtype": values[index].dtype, "symbolic": values[index].shape });
-    return { "op": unit.op, "attrs": unit.attrs, "inputs": unit.inputs.map(record), "output": record(unit.output), ...(anyBatch ? { anyBatch } : {}) };
+    return { "op": unit.op, "attrs": unit.attrs, "inputs": unit.inputs.map(record), "output": record(unit.output), ...(anyBatch ? { anyBatch } : {}), ...(packed?.size > 0 ? { packed } : {}) };
+}
+
+/** The kernel chosen for a unit (neither fused nor a passthrough), as unitKernel() chooses it. */
+export function kernelOfUnit(unit, values, shapeOf, { backend, device, overrides }) {
+    return selectKernel(unitNode(unit, values, shapeOf), backend, device, overrides);
 }
 
 // The kernel of a unit that is neither fused nor a passthrough, on `backend` and `device`: chosen
@@ -42,8 +47,8 @@ function unitNode(unit, values, shapeOf, anyBatch = false) {
 // makes its scratch memory as, or undefined), constants ([{ values, dtype }], arrays the kernel
 // reads, which a plan puts on the device once: a table of weights, say), as (the dtype the kernel
 // is made for: the result's, or the one it is cast around in), line (its line in plan()) }.
-export function unitKernel(unit, values, shapeOf, { backend, device, overrides, layer, anyBatch }) {
-    const node = unitNode(unit, values, shapeOf, anyBatch);
+export function unitKernel(unit, values, shapeOf, { backend, device, overrides, layer, anyBatch, packed = null }) {
+    const node = unitNode(unit, values, shapeOf, anyBatch, packed);
     const kernel = selectKernel(node, backend, device, overrides);
     // Made for the node as the kernel sees it: cast around, the step rounds its result.
     const { run, scratch = 0, scratchLayout, constants = [] } = kernel.create(kernelNode(kernel, node, device), device);

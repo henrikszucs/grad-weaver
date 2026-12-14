@@ -17,3 +17,5 @@ import "./resample.js";
 import "./random.js";
 import "./composite/index.js";
 import "./quantize.js";
+// Products of a quantized weight, composite, after the dense and dequantize they are made of.
+import "./composite/dequantized.js";

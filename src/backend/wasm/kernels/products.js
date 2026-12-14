@@ -137,7 +137,8 @@ defineJob("wasm.productColumns", {
 });
 
 // The kernel of a node: run(inputs, output) computes the product into output.data, as a job.
-function create(node, device) {
+// (dequantized.js makes a dense or matmul node's of its own.)
+export function create(node, device) {
     const { dtype } = node.output;
     const size = SIZES[dtype];
     const reading = readingOf(node);

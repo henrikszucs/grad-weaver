@@ -2,6 +2,7 @@
 // other op runs on the "js" kernels, which the backend inherits (see ../index.js).
 
 import "./products.js";
+import "./dequantized.js";
 import "./conv.js";
 import "./attention.js";
 import "./normalize.js";

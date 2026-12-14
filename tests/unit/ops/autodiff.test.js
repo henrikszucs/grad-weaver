@@ -614,6 +614,12 @@ test("quantization: gradients reach the scales, never the codes", async () => {
         const product = ops.quantizedMatmul(codes(ops), rows, ops.constant([1, -2, 3, 4, -5, 6], [3, 2], "int4"), columns);
         return ops.reduceSum(ops.mul(product, ops.constant([1, 2, -1, 0.5], [2, 2], "float64")));
     });
+    // The products of a quantized weight: to x, to the scale and to the bias.
+    await checkGradients([[[0.5, -1, 2, 0.25, 1.5, -0.75], [2, 3]], [[2, -0.75], [2]], [[0.1, -0.2], [2]]], (ops, x, columns, bias) => {
+        const weight = ops.constant([1, -2, 3, 4, -5, 6], [3, 2], "int4");
+        const layer = ops.dequantizedDense(x, weight, columns, bias, "linear");
+        return ops.reduceSum(ops.mul(ops.add(layer, ops.dequantizedMatmul(x, weight, columns)), ops.constant([1, 2, -1, 0.5], [2, 2], "float64")));
+    });
     // Codes are integers: nothing flows back through quantize, to x or to its scale.
     const { "graph": graph2, "ops": ops2 } = newGraph();
     const x = ops2.input("x", [3], "float64");

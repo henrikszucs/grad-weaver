@@ -23,6 +23,8 @@ Transformer attention, and quantization: numbers kept as small integer codes wit
 <tr><td><code>dequantize(codes, scale)</code> <span class="op-kind">composite</span></td><td>The values the codes stand for: codes × scale</td></tr>
 <tr><td><code>fakeQuantize(x, dtype)</code> <span class="op-kind">composite</span></td><td>x rounded to what its integer codes stand for, with a scale per channel; the gradient passes through unchanged</td></tr>
 <tr><td><code>quantizedMatmul(a, aScale, b, bScale)</code> <span class="op-kind">composite</span></td><td>The product of two quantized matrices<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
+<tr><td><code>dequantizedMatmul(a, codes, scale)</code> <span class="op-kind">composite</span></td><td>matmul of a and the matrix that codes and scale stand for, which is never written out in floats; the compiler uses it for you<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
+<tr><td><code>dequantizedDense(x, codes, scale, bias, activation)</code> <span class="op-kind">composite</span></td><td>dense of a quantized kernel, the same way; the compiler uses it for you<div class="backends"><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
 </tbody>
 </table>
 </div>

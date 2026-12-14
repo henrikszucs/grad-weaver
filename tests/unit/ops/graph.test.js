@@ -862,6 +862,27 @@ test("quantize, dequantize and quantizedMatmul: their shapes and dtypes, and wha
     assert.throws(() => ops.quantizedMatmul(a, ops.constant(1, []), ops.input("short", [4, 3], "int8"), scale), /matmul/);
 });
 
+test("dequantizedMatmul and dequantizedDense: the shapes and dtypes of their decompositions, and what they refuse", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3, 5]);
+    const codes = ops.input("codes", [5, 4], "int4");
+    const scale = ops.input("scale", [4]);
+    const product = ops.dequantizedMatmul(x, codes, scale);
+    assert.deepEqual(product.shape, [BATCH, 3, 4]);
+    assert.equal(product.dtype, "float32");
+    const layer = ops.dequantizedDense(x, codes, ops.constant(0.5, []), ops.input("bias", [4]), "relu");
+    assert.deepEqual(layer.shape, [BATCH, 3, 4]);
+    assert.deepEqual(layer.node.attrs, { "activation": "relu", "accumulate": "float64" });
+    for (const name of ["dequantizedMatmul", "dequantizedDense"]) {
+        assert.equal(typeof getOp(name).decompose, "function", name);
+        assert.equal(hasReferenceKernel(name), false, name);
+    }
+    assert.throws(() => ops.dequantizedMatmul(x, ops.input("batched", [2, 5, 4], "int8"), scale), /dequantizedMatmul takes codes of a matrix, \[inner, columns\], but got \[2, 5, 4\]/);
+    assert.throws(() => ops.dequantizedMatmul(x, ops.cast(codes, "float32"), scale), /dequantize: the codes must be of an integer dtype, not float32/);
+    assert.throws(() => ops.dequantizedMatmul(x, codes, ops.input("rows", [5])), /dequantize: the scale, \[5\], does not broadcast to \[5, 4\]/);
+    assert.throws(() => ops.dequantizedDense(x, codes, scale, ops.input("short", [3])), /dense takes a bias of one value per unit, \[4\]/);
+});
+
 test("fakeQuantize and scaled weights: shapes, dtypes, reads, and what they refuse", () => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [4, 3]);

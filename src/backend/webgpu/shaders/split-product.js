@@ -39,12 +39,13 @@ export function splitting(M, N, K, products, { workgroups, shortest }) {
  * - product: the options of tiledProduct() but the store: M, N, K, type, loadA, loadB, aAlongK,
  *            bAlongN, products, and blocks, chunks and chunk (see splitting())
  * - store:   the lines that store `sum`, the whole sum of element (m, n) of product p
+ * - packed:  the inputs (position -> bits) held packed into 32-bit words (device/packed.js)
  */
-export function splitProduct(shader, inputs, dtype, product, store) {
+export function splitProduct(shader, inputs, dtype, product, store, packed = new Map()) {
     const { M, N, type, products = 1, chunks } = product;
     const count = products * M * N;
     const declarations = [
-        ...inputs.map((input, index) => `@group(0) @binding(${index}) var<storage, read> input${index}: array<${shader.layout(input).storage}>;`),
+        ...inputs.map((input, index) => `@group(0) @binding(${index}) var<storage, read> input${index}: array<${packed.has(index) ? "u32" : shader.layout(input).storage}>;`),
         `@group(0) @binding(${inputs.length}) var<storage, read_write> scratch: array<${type}>;`,
         `@group(0) @binding(${inputs.length + 1}) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`
     ];

@@ -388,8 +388,11 @@ function everyOp() {
     // Quantization.
     const quarter = ops.constant(0.25, []);
     const codes = ops.quantize(flat, quarter, "int8");
-    const quantized = ops.add(ops.reduceSum(ops.dequantize(codes, quarter)),
-        ops.add(ops.reduceSum(ops.quantizedMatmul(codes, quarter, ops.constant([1, -2, 3, 4, -5, 6, 7, -8, 0, 2, -1, 5], [6, 2], "int4"), ops.constant([0.5, 2], [2]))),
+    const weight = ops.constant([1, -2, 3, 4, -5, 6, 7, -8, 0, 2, -1, 5], [6, 2], "int4");
+    const columns = ops.constant([0.5, 2], [2]);
+    const dequantizedProducts = ops.add(ops.reduceSum(ops.dequantizedMatmul(flat, weight, columns)), ops.reduceSum(ops.dequantizedDense(flat, weight, quarter, columns, "relu")));
+    const quantized = ops.add(ops.add(ops.reduceSum(ops.dequantize(codes, quarter)), dequantizedProducts),
+        ops.add(ops.reduceSum(ops.quantizedMatmul(codes, quarter, weight, columns)),
             ops.reduceSum(ops.fakeQuantize(flat, "int4"))));
     // The element-wise math, the bools and the activations.
     const positive = ops.add(ops.abs(flat), 1);

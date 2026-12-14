@@ -125,6 +125,16 @@ registerKernel(rowsKernel("dense", ["float32"]));
 registerKernel(rowsKernel("quantizedMatmul", ["float32"]));
 registerKernel(rowsKernel("matmulTransposed"));
 
+// The products of a quantized weight (ops/definitions/composite/dequantized.js): the tiled,
+// split and few-rows products with the weight's codes scaled as they are loaded, read packed where
+// the device holds them so (`packed`, the codes' position: executable/packed-reads.js).
+for (const op of ["dequantizedMatmul", "dequantizedDense"]) {
+    const reads = { "dtypes": ["float32"], "packed": [1] };
+    registerKernel({ "name": `webgpu.${op}.tiled`, ...shaderKernel(op, matmulShader), ...reads });
+    registerKernel({ "name": `webgpu.${op}.split`, ...passesKernel(op, matmulSplitPasses, { "cost": splitCost }), ...reads });
+    registerKernel({ ...rowsKernel(op), ...reads });
+}
+
 // attention and its gradient (shaders/attention.js, attention-grad.js), without dropout and with
 // (attentionDropout: shaders/attention-dropout.js): float32, where the ops' kernelInputs allow;
 // elsewhere they are lowered. Not every pass reads all inputs, and the first pass of a gradient

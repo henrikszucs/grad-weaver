@@ -1115,6 +1115,16 @@ test("dequantize and quantizedMatmul: the values the codes stand for, and their 
     assert.deepEqual(wrapped.values, [0]);
 });
 
+test("dequantizedMatmul and dequantizedDense: products of the values the codes stand for", async () => {
+    // Codes [[1, -2], [3, 4]] times the columns' scales [0.5, 2] stand for [[0.5, -4], [1.5, 8]].
+    const codes = [[1, -2, 3, 4], [2, 2], "int8"];
+    const x = [[1, 2, -1, 0.5], [2, 2]];
+    const product = await compute([x, codes, [[0.5, 2], [2]]], (ops, a, c, s) => ops.dequantizedMatmul(a, c, s));
+    assert.deepEqual(product.values, [3.5, 12, 0.25, 8]);
+    const layer = await compute([x, codes, [[0.5, 2], [2]], [[-1, -20], [2]]], (ops, a, c, s, b) => ops.dequantizedDense(a, c, s, b, "relu"));
+    assert.deepEqual(layer.values, [2.5, 0, 0, 0]);
+});
+
 test("fakeQuantize: the values of a quantized export, channel by channel", async () => {
     // int4, a scale per column. Column 0: the largest magnitude is 7, so the scale is 1, and
     // -3.5 and 0.5 are ties, to the even codes. Column 1: 3.5 over 7, a scale of 0.5; -1.25,

@@ -12,7 +12,7 @@ import { aliasesOf, inPlaceAssigns } from "./in-place.js";
 import { BufferPool, lastUses } from "./memory.js";
 import { fallbackStep } from "./fallback.js";
 import { packedReads } from "./packed-reads.js";
-import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostStep, outputsOf, passthroughStep, unitKernel, valueRecords } from "./units.js";
+import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostStep, kernelOfUnit, outputsOf, passthroughStep, unitKernel, valueRecords } from "./units.js";
 
 /**
  * Prepares a step for one batch size (undefined for a step without a batch dimension).
@@ -85,7 +85,10 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
     const { phases, phaseOf, order, endOf } = schedule;
     const { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept } = planTransfers(program, units, origin, schedule, sides, keepResults);
     // Variables taken as the device holds them, packed (packed-reads.js).
-    const packed = packedReads(program, units, device, (unit) => sides.locationOf(unit) !== HOST);
+    const packed = packedReads(program, units, device, (unit) => sides.locationOf(unit) !== HOST, (unit) => {
+        const { backend, "device": target } = sides.of(sides.locationOf(unit));
+        return kernelOfUnit(unit, values, shapeOf, { backend, "device": target, overrides });
+    });
 
     let bytes = 0;
     // Memory of the plan on the device, which keeps and counts it.
@@ -183,7 +186,9 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
         } else {
             const output = unit.output;
             pool.take(output);
-            const { run, scratch, scratchLayout, constants, as, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer, anyBatch });
+            // Inputs its kernel reads packed (packed-reads.js): position -> bits.
+            const reads = location === HOST ? null : new Map(unit.inputs.flatMap((input, position) => (packed.has(input) ? [[position, packed.get(input)]] : [])));
+            const { run, scratch, scratchLayout, constants, as, line } = unitKernel(unit, values, shapeOf, { backend, "device": target, overrides, layer, anyBatch, "packed": reads });
             const inputs = unit.inputs.map((input) => records[input]);
             if (location === HOST) {
                 // A host kernel's scratch memory and constants, as host plans give them (host-plan.js).

@@ -8,6 +8,7 @@
 import "./reference.js";
 import "./reduce.js";
 import "./matmul.js";
+import "./dequantized.js";
 import "./conv.js";
 import "./softmax.js";
 import "./normalize.js";

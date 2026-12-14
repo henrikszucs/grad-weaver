@@ -1,4 +1,5 @@
-// The conformance cases of gathering and scattering, one-hot rows, random numbers and quantization:
+// The conformance cases of gathering and scattering, one-hot rows, random numbers and quantization
+// (with the products of a quantized weight):
 // indices that name nothing (-1, and one past the end) among the others, codes at their limits,
 // and scales per tensor and per channel. Free of Node.
 
@@ -9,6 +10,9 @@ const indices = (shape, below) => ({ shape, "dtype": "int32", "values": "indices
 const anyIndices = (shape, below) => ({ shape, "dtype": "y", "values": "indices", below });
 // A scale: float32, and differentiated in the gradient check (`grad`).
 const scale = (shape, values = [0.75, 0.5, 2.25, 1e-3]) => ({ shape, "dtype": "float32", values, "grad": true });
+
+// A float32 input of a product of codes, differentiated in the gradient check.
+const floats = (shape) => ({ shape, "dtype": "float32", "grad": true });
 
 // The integer dtypes of codes.
 const CODES = ["int8", "int4", "int5", "uint8", "int32"];
@@ -65,5 +69,13 @@ export const INDEXING_CASES = [
             "inputs": [x([2, 5]), scale([], [0.5]), x([5, 3]), scale([], [0.125])],
             "dtypes": CODES
         }
+    ]],
+    ["dequantizedMatmul", [
+        { "name": "per column", "inputs": [floats([3, 4]), x([4, 2], { "values": "edges" }), scale([2])], "dtypes": CODES },
+        { "name": "one scale, a batch of rows", "inputs": [floats([2, 3, 5]), x([5, 3]), scale([], [0.25])], "dtypes": CODES }
+    ]],
+    ["dequantizedDense", [
+        { "name": "per column", "inputs": [floats([3, 4]), x([4, 2], { "values": "edges" }), scale([1, 2]), floats([2])], "dtypes": CODES },
+        { "name": "relu", "inputs": [floats([3, 5]), x([5, 3]), scale([], [0.25]), floats([3])], "attrs": { "activation": "relu" }, "dtypes": CODES }
     ]]
 ];
