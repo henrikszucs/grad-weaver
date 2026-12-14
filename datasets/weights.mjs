@@ -1,0 +1,11 @@
+// The loaders of published models' weights: files far larger than the datasets, kept and
+// checked the same way (sources.mjs marks them `onRequest`: "all the datasets" leaves them out,
+// and a loader downloads its file when it is missing, unless { download: false }).
+
+import { fileBytes } from "./files.mjs";
+
+/**
+ * GPT-2 small's trained weights: { safetensors }, the bytes of its model.safetensors (548 MB,
+ * 124 million parameters in float32), as gw.data.readSafetensors() and importWeights() read them.
+ */
+export const loadGpt2Weights = async (options) => ({ "safetensors": await fileBytes("gpt2", "model.safetensors", options) });

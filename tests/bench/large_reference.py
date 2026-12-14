@@ -46,12 +46,57 @@ def resnet50():
     return nn.Sequential(*layers)
 
 
-# For each network: its module, a batch of inputs and targets, and the batches of large.mjs.
+class Block(nn.Module):
+    def __init__(self, width, heads):
+        super().__init__()
+        self.heads = heads
+        self.norm1, self.norm2 = nn.LayerNorm(width), nn.LayerNorm(width)
+        self.joined, self.output = nn.Linear(width, 3 * width), nn.Linear(width, width)
+        self.hidden, self.projection = nn.Linear(width, 4 * width), nn.Linear(4 * width, width)
+
+    def forward(self, x):
+        batch, steps, width = x.shape
+        heads = lambda part: part.view(batch, steps, self.heads, width // self.heads).transpose(1, 2)
+        query, key, value = (heads(part) for part in self.joined(self.norm1(x)).split(width, dim=2))
+        attended = nn.functional.scaled_dot_product_attention(query, key, value, is_causal=True)
+        x = x + self.output(attended.transpose(1, 2).reshape(batch, steps, width))
+        return x + self.projection(nn.functional.gelu(self.hidden(self.norm2(x)), approximate="tanh"))
+
+
+# GPT-2 small as large-networks.mjs builds it: 1024 tokens, the scores from the tokens' table.
+class Gpt2(nn.Module):
+    def __init__(self, context=1024, width=768, heads=12, vocabulary=50257):
+        super().__init__()
+        self.tokens, self.positions = nn.Embedding(vocabulary, width), nn.Embedding(context, width)
+        self.blocks = nn.Sequential(*(Block(width, heads) for _ in range(12)))
+        self.norm = nn.LayerNorm(width)
+
+    def forward(self, x):
+        x = self.tokens(x) + self.positions(torch.arange(x.shape[1], device=x.device))
+        return self.norm(self.blocks(x)) @ self.tokens.weight.T
+
+
+def tokens(count):
+    made = (torch.arange(1025) * 7919 + 13) % 50257
+    return made[:1024].repeat(count, 1), made[1:].repeat(count, 1)
+
+
+sgd = lambda model: torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
+
+# For each network: its module, a batch of inputs and targets, its optimizer, and the batches
+# of large.mjs.
 NETWORKS = {
     "resnet50": {
         "create": resnet50,
         "batch": lambda count: (torch.full((count, 3, 224, 224), 0.5), torch.full((count,), 7)),
+        "optimizer": sgd,
         "sizes": {"cuda": 16, "cpu": 2},
+    },
+    "gpt2": {
+        "create": Gpt2,
+        "batch": tokens,
+        "optimizer": lambda model: torch.optim.AdamW(model.parameters(), lr=0.0001),
+        "sizes": {"cuda": 4, "cpu": 1},
     },
 }
 
@@ -69,8 +114,9 @@ def measure(name, device, runs):
     count = network["sizes"][device]
     model = network["create"]().to(device)
     x, y = (tensor.to(device) for tensor in network["batch"](count))
-    optimizer = torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
-    loss = nn.CrossEntropyLoss()
+    optimizer = network["optimizer"](model)
+    # Scores of several positions per sample ([batch, steps, classes]) count one by one.
+    loss = lambda scores, targets: nn.functional.cross_entropy(scores.flatten(0, -2), targets.flatten())
 
     def step():
         optimizer.zero_grad()

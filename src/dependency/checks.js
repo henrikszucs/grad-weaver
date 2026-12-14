@@ -6,7 +6,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { DATASETS } from "../../datasets/sources.mjs";
+import { DATASETS, USUAL } from "../../datasets/sources.mjs";
 import { fileBytes, isDownloaded } from "../../datasets/files.mjs";
 import { npmCommand, quiet, ROOT, versionOf } from "./facts.js";
 import { planBrowsers, planGit, planGpu, planNode, planNpm, planPackages, planRuntime } from "./plans.js";
@@ -100,9 +100,9 @@ export function checkGpu(platform) {
 // A size for people: 6 KB, 4.2 MB, 162 MB.
 const sizeText = (bytes) => (bytes < 1048576 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0)} MB`);
 
-/** The datasets (`names`, or all): which are downloaded, and with `hashes`, which are intact. */
+/** The datasets (`names`, or all but those downloaded only on request): which are downloaded, and with `hashes`, which are intact. */
 export async function checkDatasets(names, { hashes = false } = {}) {
-    const chosen = names.length > 0 ? names : Object.keys(DATASETS);
+    const chosen = names.length > 0 ? names : USUAL;
     const there = [];
     const damaged = [];
     for (const name of chosen) {

@@ -19,24 +19,17 @@ export class MemoryVariableStore {
     // ../executable/host-run.js).
     copiesOnSet = true;
 
-    // Every variable (or every one named in `names`) starts from its initial value.
-    constructor(graph, device, names = graph.variables.keys()) {
+    // Every variable starts from its initial value, made (with its memory) when it is first
+    // read, as in the other stores: one a file fills (place()) never makes it, and the state of
+    // an optimizer that never runs takes no memory.
+    constructor(graph, device) {
         this.#graph = graph;
         this.#device = device;
-        try {
-            for (const name of names) {
-                this.#arrayOf(name).set(initialValues(graph.getVariable(name)));
-            }
-        } catch (error) {
-            // Out of memory, say: what was allocated goes back.
-            this.dispose();
-            throw error;
-        }
     }
 
     /** A store in which the named variables have values of their own (see VariableStore). */
     withOwn(names) {
-        return new LocalVariables(this, new MemoryVariableStore(this.#graph, this.#device, names), names);
+        return new LocalVariables(this, new MemoryVariableStore(this.#graph, this.#device), names);
     }
 
     // The current values, not a copy: they must not be changed, and they are valid only until the
@@ -44,8 +37,9 @@ export class MemoryVariableStore {
     get(name) {
         const variable = this.#graph.getVariable(name);
         if (!this.#entries.has(name)) {
-            // Declared after the store was created: it starts from its initial value too.
-            this.#arrayOf(name).set(initialValues(variable));
+            // Made before its memory is taken, so that a variable never has memory without values.
+            const values = initialValues(variable);
+            this.#arrayOf(name).set(values);
         }
         return { "data": this.#arrayOf(name), "shape": variable.shape, "dtype": variable.masterDType };
     }

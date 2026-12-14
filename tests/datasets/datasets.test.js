@@ -89,6 +89,12 @@ const EXPECTED = {
         assert.equal(data.merges.trimEnd().split("\n").length, 50001);
         assert.equal(data.tokenizer.model.merges.length, 50000);
     },
+    "gpt2": (data) => {
+        // A safetensors file: the length of its header, then the header, which names the tensors.
+        assert.equal(data.safetensors.length, 548105171);
+        const header = Number(new DataView(data.safetensors.buffer, data.safetensors.byteOffset).getBigUint64(0, true));
+        assert.deepEqual(JSON.parse(new TextDecoder().decode(data.safetensors.subarray(8, 8 + header)))["wte.weight"].shape, [50257, 768]);
+    },
     "clip-tokenizer": (data) => {
         assert.equal(Object.keys(data.vocabulary).length, 49408);
         assert.deepEqual([data.vocabulary["<|startoftext|>"], data.vocabulary["<|endoftext|>"]], [49406, 49407]);

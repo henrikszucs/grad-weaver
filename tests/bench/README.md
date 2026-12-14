@@ -399,3 +399,26 @@ From `large.mjs` (and `large_reference.py` for PyTorch 2.14.1), under Windows on
 | PyTorch, CPU, 8 threads, batch 2 | 239 | 56.6 | | | |
 
 Nothing breaks at this size. A training step takes 2.9 times PyTorch's on the GPU and 4 times on the CPU; a prediction 1.8 and 4.7 times. The first step on the GPU compiles its shaders for 7.7 s.
+
+#### GPT-2 small, 2026-12-14
+
+Added with step 9 of the plan: GPT-2 small (124.4 M parameters: 12 blocks of width 768 with 12 heads, a context of 1,024 tokens, the scores from the table of the 50,257 tokens; 1,312 ops in its training step), with AdamW, made-up tokens and random weights; a batch of 4 on the GPU and of 1 on the CPU (8 threads); medians of 3 to 5 runs, in milliseconds.
+
+| | Training step | Prediction | First step | Planned peak | Held after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `"webgpu"`, batch 4 | 620 | 399 | 9.6 s | 8,091 MB | 10,456 MB |
+| `"webgpu"`, batch 8 (`--batch 8`) | 1,137 | 677 | 8.9 s | 15,197 MB | 18,503 MB |
+| PyTorch, CUDA, batch 4 | 195 | 60.2 | | | |
+| `"wasm"`, 8 threads, batch 1 | does not fit | 4,718 | | | 776 MB (predicting) |
+| `"js"`, 8 threads, batch 1 (`--backends js`, 1 run) | 39,762 | 10,674 | 58.2 s | 3,535 MB | 3,770 MB |
+| PyTorch, CPU, 8 threads, batch 1 | 2,525 | 687 | | | |
+
+What breaks, and what is slow:
+
+- **`"wasm"` cannot train it at this context.** Its memory is one 32-bit WebAssembly memory, 4 GiB at most; the step needs 3.5 GB (the plan on `"js"`) beside the weights and AdamW's two moments (1.5 GB): `Resource "wasm_1" could not allocate 154389504 bytes.` It predicts, and `"js"` trains, at 40 s a step (16 times PyTorch's).
+- **`"webgpu"` at a batch of 12:** `Resource "webgpu_1" could not allocate 2470232064 bytes.` (the scores, 12 × 1,024 × 50,257 float32, in one buffer) on a card of 24 GB; a batch of 8 holds 18.5 GB.
+- **The embedding's gradient on `"webgpu"`** (`scatterAdd` over 50,257 rows, which looks at each of the batch's 4,096 tokens for every element of the result): 166 ms of the 611 ms that the GPU works on a step of batch 4 (27%, by timestamp queries); the products take 195 ms, attention's gradient 75 ms, the loss's `logSoftmax` 49 ms. A step takes 3.2 times PyTorch's; without that one op it would be 2.3 times.
+- **A prediction on `"webgpu"`** reads its scores back to the host, 823 MB for a batch of 4, which PyTorch's number does not include.
+- **A prediction on `"wasm"`** takes 6.9 times PyTorch's: by kernel, `dense` 56% of it, the product with the tokens' table 26%, attention 15%.
+- **Writing a token** (the decoding pass of `generation: true`, measured with the real weights by `examples/nlp/gpt2/`): 8 ms on `"webgpu"` at a context of 1,024. On `"wasm"`, 1 thread, 145 ms at a context of 256 and 330 ms at 1,024 (8 threads: 90 and 225 ms). At 1,024 and 8 threads, 122 ms of a token's 189 ms on the kernels are attention's two products against the cached keys and values, which run on a `"js"` kernel (`js.matmulTransposed.rows`: `"wasm"` has no kernel for a batch of products with a transpose), and 11 ms are the `select`s that write the caches. The prompt runs as one pass over the whole context, however short it is: 40 s on 1 thread at 1,024 (11 s on 8), 8 s at 256.
+- Found and fixed with this step: `"wasm"` drew every variable's starting values and took its memory when a model was created (5 s here, and 1 GB for the moments of an optimizer that never ran); now when a variable is first read, as on the other backends.

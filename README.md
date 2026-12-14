@@ -208,7 +208,7 @@ Tutorials in [examples/](examples/), grouped by category, one folder per task; [
 - [Getting started](examples/getting-started/): the general usage: a first model, custom layers and losses, saving and loading, backends (partly planned API), training with a device of another instance, the same model on every platform, ops and kernels of your own, smaller models in narrower dtypes and int8 or int4, the choices of training (optimizers, schedules, losses, initializers) compared, a network from PyTorch, and other tools' files both ways
 - [Image](examples/image/): handwritten digits (MNIST), photos (CIFAR-10, with a small network and a ResNet), drawn shapes, removing noise, and networks that make images: a variational autoencoder, a GAN, a diffusion model, super-resolution
 - [Video](examples/video/): the direction of a movement, making up frames for slow motion, a colour filter run live on video frames
-- [NLP](examples/nlp/): whether a review is positive, writing new text, a small Transformer and an LSTM that write like Shakespeare
+- [NLP](examples/nlp/): whether a review is positive, writing new text, a small Transformer and an LSTM that write like Shakespeare, GPT-2 with its published weights
 - [Classification](examples/classification/): flowers (Iris), penguins (Palmer penguins), spirals, and the image, video and NLP tasks that pick a class
 - [Regression](examples/regression/): house prices, and the image and video tasks that calculate pixels
 

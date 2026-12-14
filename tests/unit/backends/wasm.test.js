@@ -176,7 +176,8 @@ test("the variable store copies values in and out, and gives each pass accumulat
     own.set("a", new Float32Array(32).fill(2));
     assert.equal(store.get("a").data[0], 2, "the others are shared");
     own.dispose();
-    const bytes = (64 * 32 + 32 + 32) * 4;
+    // The memory of the two variables used: one never read has none (variable-stores.test.js).
+    const bytes = (32 + 32) * 4;
     assert.equal(gw.memory().bytes["wasm-store"], bytes);
     store.dispose();
     assert.equal(gw.memory().bytes["wasm-store"], undefined);

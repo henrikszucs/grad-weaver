@@ -56,7 +56,7 @@ export const CATEGORIES = [
     },
     {
         "name": "reference",
-        "summary": "comparisons with Keras (keras-*.test.js) and PyTorch (pytorch*.test.js)",
+        "summary": "comparisons with Keras (keras-*.test.js) and PyTorch (pytorch*.test.js; gpt2.test.js with GPT-2's downloaded weights)",
         "needs": ["python:pytorch", "python:tensorflow"],
         "requires": "a Python with PyTorch and safetensors, and one with TensorFlow and Keras (npm run dependency -- --python)",
         "default": false,
@@ -151,6 +151,7 @@ export const COVERS = [
     { "prefix": "docs/website/", "run": ["website", "browser/browser-website.test.js", "browser/browser-website-tools.test.js"] },
     { "prefix": "docs/website/js/demos/speed-", "run": ["website", "browser/browser-website-tools.test.js", "reference/onnx-website.test.js"] },
     { "prefix": "docs/", "run": [], "note": "documents" },
+    { "prefix": "examples/nlp/gpt2/", "run": ["reference/gpt2.test.js"], "note": "and run it: node examples/nlp/gpt2/main.mjs" },
     { "prefix": "examples/", "run": [], "note": "examples: CI runs those that train in seconds" },
     { "prefix": "datasets/", "run": ["datasets", "unit/tools/dataset-readers.test.js"] },
     { "prefix": "dist/", "run": ["package", "website", "browser"] },

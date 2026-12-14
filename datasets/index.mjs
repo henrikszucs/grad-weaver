@@ -15,13 +15,15 @@
 //   the other, `labels` the class of each image (both Uint8Array).
 // - Text (sms-spam, tiny-shakespeare): see their loaders.
 // - A tokenizer's files (gpt2-tokenizer, clip-tokenizer, bert-tokenizer): see tokenizers.mjs.
+// - A published model's weights (gpt2): see weights.mjs.
 
 import { fileBytes, isDownloaded } from "./files.mjs";
 import { gunzip, readIdx, readRows, readTar, readZip, textOf } from "./readers.mjs";
 import { DATASETS } from "./sources.mjs";
 import { loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer } from "./tokenizers.mjs";
+import { loadGpt2Weights } from "./weights.mjs";
 
-export { DATASETS, isDownloaded, loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer };
+export { DATASETS, isDownloaded, loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer, loadGpt2Weights };
 
 // --- Tables -----------------------------------------------------------------------------------
 
@@ -261,6 +263,7 @@ export const LOADERS = {
     "sms-spam": loadSmsSpam,
     "tiny-shakespeare": loadTinyShakespeare,
     "gpt2-tokenizer": loadGpt2Tokenizer,
+    "gpt2": loadGpt2Weights,
     "clip-tokenizer": loadClipTokenizer,
     "bert-tokenizer": loadBertTokenizer
 };

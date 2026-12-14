@@ -32,8 +32,11 @@ Every file is checked against the SHA-256 hash in [sources.mjs](sources.mjs) whe
 | `gpt2-tokenizer` | [GPT-2's tokenizer](https://huggingface.co/openai-community/gpt2) | `vocab.json`, `merges.txt` and `tokenizer.json` of GPT-2's byte-pair encoding, 50,257 tokens | 2.7 MB | MIT |
 | `clip-tokenizer` | [CLIP's tokenizer](https://huggingface.co/openai/clip-vit-base-patch32) | The same files of CLIP's byte-pair encoding, 49,408 tokens | 3.4 MB | MIT |
 | `bert-tokenizer` | [BERT's tokenizer](https://huggingface.co/google-bert/bert-base-uncased) | `vocab.txt` and `tokenizer.json` of BERT (base, uncased), 30,522 tokens | 681 KB | Apache-2.0 |
+| `gpt2` | [GPT-2 small's weights](https://huggingface.co/openai-community/gpt2) | `model.safetensors`: the trained weights of GPT-2 small, 124 million parameters in float32; only on request | 523 MB | MIT |
 
-The last three are no datasets: they are the vocabulary files that language models are published with, which `gw.data.tokenizers` reads, downloaded and checked the same way (each address names a revision of its repository on the Hugging Face Hub). The tests of the tokenizers on the whole vocabularies need them (`tests/datasets/tokenizers.test.js`, `tests/reference/tokenizers.test.js`).
+The last four are no datasets. Three are the vocabulary files that language models are published with, which `gw.data.tokenizers` reads, downloaded and checked the same way (each address names a revision of its repository on the Hugging Face Hub). The tests of the tokenizers on the whole vocabularies need them (`tests/datasets/tokenizers.test.js`, `tests/reference/tokenizers.test.js`).
+
+`gpt2` is a published model's weights, for [examples/nlp/gpt2/](../examples/nlp/gpt2/) and its test against PyTorch (`tests/reference/gpt2.test.js`). At 548 MB (523 MiB) it is larger than everything else together, so it is marked `onRequest` in [sources.mjs](sources.mjs): `npm run dependency -- --datasets` and its `--check` leave it out, the 370 MB above do not count it, and CI does not fetch it. It comes when it is named (`npm run dependency -- gpt2`) or when `loadGpt2Weights()` is called without it, in 8 pieces at once, each tried again where its connection breaks; the whole file is held in memory while it is checked and saved, and a download that is stopped starts over.
 
 Iris, digits, MNIST, Fashion-MNIST, CIFAR-10 and CIFAR-100 come with a fixed split into training and test data, which the loaders keep. For the others, a test set is the user's choice.
 
@@ -52,6 +55,7 @@ const mnist = await loadMnist();
 - Tables (`iris`, `penguins`, `wine`, `breast-cancer`, `california-housing`) are `{ columns, rows }`: one object per row, with a number, a string, or null (a missing value) per column.
 - Images (`digits`, `mnist`, `fashion-mnist`, `cifar10`, `cifar100`) are `{ shape, maxValue, classes, train, test }`, with `{ images, labels, count }` for each part. Colour images are `[32, 32, 3]`, channels last as everywhere in GradWeaver: each pixel's red, green and blue next to each other, the pixels row by row. CIFAR-100 also has `coarseClasses` and `coarseLabels` for its superclasses.
 - `sms-spam` is `{ messages }`, each `{ label, text }` with the label `"spam"` or `"ham"`; `tiny-shakespeare` is `{ text }`.
+- `gpt2` ([weights.mjs](weights.mjs)) is `{ safetensors }`: the bytes of the file, as `gw.data.readSafetensors()` and `importWeights()` take them.
 - A tokenizer's files ([tokenizers.mjs](tokenizers.mjs)) are what `gw.data.tokenizers` takes: `gpt2-tokenizer` and `clip-tokenizer` are `{ vocabulary, merges, tokenizer }` (`vocab.json` parsed, the text of `merges.txt`, `tokenizer.json` parsed), `bert-tokenizer` is `{ vocabulary, tokenizer }` (the text of `vocab.txt`, `tokenizer.json` parsed).
 
 A loader downloads its dataset if it is missing; `{ download: false }` makes it reject instead, with a message that says how to download it. `isDownloaded(name)` tells whether a dataset is there, which is how the tests decide to skip.
@@ -78,5 +82,6 @@ CI caches `datasets/downloads/` under a key made from [sources.mjs](sources.mjs)
 - SMS Spam Collection: Almeida, T. & Hidalgo, J. (2011). SMS Spam Collection [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5CC84
 - Tiny Shakespeare: collected by Andrej Karpathy for char-rnn, https://github.com/karpathy/char-rnn
 - GPT-2's tokenizer: Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., & Sutskever, I. (2019). Language Models are Unsupervised Multitask Learners. OpenAI. https://github.com/openai/gpt-2
+- GPT-2 small's weights: the same paper and repository as its tokenizer; the file is `model.safetensors` of https://huggingface.co/openai-community/gpt2
 - CLIP's tokenizer: Radford, A., Kim, J. W., Hallacy, C., et al. (2021). Learning Transferable Visual Models From Natural Language Supervision. arXiv:2103.00020. https://github.com/openai/CLIP
 - BERT's tokenizer: Devlin, J., Chang, M.-W., Lee, K., & Toutanova, K. (2018). BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. arXiv:1810.04805
