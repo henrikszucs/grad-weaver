@@ -678,8 +678,10 @@ export namespace ops {
         inputs?: string[];
         /**
          * Names of the outputs (default one, "output"); with several, the builder returns an array.
-         * Several are not implemented yet: `ops.define` throws for them, so what is said of
-         * several outputs below is for when they are.
+         * Such an op is held as an op per output, named "<name>:<output>" (the name a kernel of
+         * `backend.registerKernel` is registered for), each computing the whole op and giving its
+         * output: a composite op's equal work is merged where a program uses several outputs; a
+         * primitive op's kernel runs once for each output used.
          */
         outputs?: string[];
         attrs?: Record<string, AttributeSpec>;
@@ -706,9 +708,10 @@ export namespace ops {
          * A primitive op: computes the output from the inputs, which it does not change. `output`
          * has the shape and dtype, and usually `data`, an array of the right type and length to
          * write into (its old contents are garbage); the kernel returns it, or another array,
-         * which is copied.
+         * which is copied. With several outputs, `output` is an array, one per output, of which
+         * one has `data`, and the kernel returns an array of results, one per output.
          */
-        reference?(inputs: KernelValue[], attrs: Record<string, any>, output: { shape: number[]; dtype: DType; data?: TypedArray }): TypedArray;
+        reference?(inputs: KernelValue[], attrs: Record<string, any>, output: any): TypedArray | TypedArray[];
     }
 
     /**

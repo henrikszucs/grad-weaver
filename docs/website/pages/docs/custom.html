@@ -171,6 +171,14 @@ gw.ops.define({
         <code>"js"</code> or <code>"wasm"</code> resource on the CPU, or another GPU with a kernel
         for it, the values passing through the CPU. Otherwise the model is refused.
     </li>
+    <li>
+        An op may have several outputs (<code>"outputs": ["low", "high"]</code>): its
+        <code>shape</code> and <code>dtype</code> rules return an array, one per output, and so do
+        <code>decompose</code> and <code>reference</code> (whose <code>output</code> is then an array
+        too); <code>ops.&lt;name&gt;()</code> returns the outputs as an array. It is held as an op
+        per output, <code>"&lt;name&gt;:&lt;output&gt;"</code>, the name a kernel of yours is
+        registered for.
+    </li>
     <li>In TypeScript, declare the op on <code>ops.OpBuilder</code> by module augmentation.</li>
 </ul>
 

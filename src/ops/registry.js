@@ -150,7 +150,20 @@ export function requireCurrentVersion(node) {
 
 // True if an op of this name is defined (in any version).
 export function hasOp(name) {
-    return registry.has(name);
+    return registry.has(name) || severals.has(name);
+}
+
+// Ops of several outputs (ops/several.js): name -> the names of their parts, an op per output.
+const severals = new Map();
+
+/** Records an op of several outputs, whose parts are ops of the registry already. */
+export function defineSeveral(name, parts) {
+    severals.set(name, Object.freeze([...parts]));
+}
+
+/** The ops of several outputs: [name, parts]. */
+export function listSeverals() {
+    return [...severals];
 }
 
 // Every op's name and versions: [name, [versions]], for a remote peer's handshake.

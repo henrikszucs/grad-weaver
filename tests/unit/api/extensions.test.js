@@ -128,6 +128,54 @@ test("a primitive op of one's own runs its reference kernel on \"js\" and \"wasm
     await assert.rejects(train(CPU.name, (x, ops) => ops.cube(x)), /Op "cube" has no gradient/);
 });
 
+// Ops of several outputs: a composite one, and a primitive one with a gradient rule, whose kernel
+// gives every output.
+gw.ops.define({
+    "name": "signParts", "inputs": ["x"], "outputs": ["positive", "negative"],
+    "shape": ([x]) => [x, x], "dtype": ([x]) => [x, x],
+    "decompose": (ops, [x]) => [ops.relu(x), ops.neg(ops.relu(ops.neg(x)))]
+});
+gw.ops.define({
+    "name": "twiceAndNext", "inputs": ["x"], "outputs": ["twice", "next"],
+    "shape": ([x]) => [x, x], "dtype": ([x]) => [x, x],
+    "reference": ([x], attrs, [twice, next]) => [
+        (twice.data ?? new Float32Array(x.data.length)).map((_, index) => x.data[index] * 2),
+        (next.data ?? new Float32Array(x.data.length)).map((_, index) => x.data[index] + 1)
+    ],
+    // Each output's gradient, where one reaches it.
+    "grad": (ops, inputs, outputs, [toTwice, toNext]) => {
+        const parts = [toTwice === null ? null : ops.mul(toTwice, 2), toNext];
+        const [first, second] = parts;
+        return [first === null ? second : second === null ? first : ops.add(first, second)];
+    }
+});
+
+test("an op of one's own with several outputs gives them all, and trains as the ops it stands for", async () => {
+    const parts = await train(CPU.name, (x, ops) => {
+        const [positive, negative] = ops.signParts(x);
+        return ops.add(ops.mul(positive, 2), ops.mul(negative, 0.5));
+    });
+    const builtIn = await train(CPU.name, (x, ops) => ops.add(ops.mul(ops.relu(x), 2), ops.mul(ops.neg(ops.relu(ops.neg(x))), 0.5)));
+    assert.deepEqual(parts.losses, builtIn.losses);
+    assert.deepEqual(parts.predictions, builtIn.predictions);
+    for (const backend of ["js", "wasm"]) {
+        const own = await train(backend, (x, ops) => {
+            const [twice, next] = ops.twiceAndNext(x);
+            return ops.mul(twice, next);
+        });
+        const plain = await train(backend, (x, ops) => ops.mul(ops.mul(x, 2), ops.add(x, 1)));
+        assert.deepEqual(own.losses, plain.losses, backend);
+        assert.deepEqual(own.predictions, plain.predictions, backend);
+    }
+    // Only one output used: the other's gradient is null in the rule.
+    const one = await train(CPU.name, (x, ops) => ops.twiceAndNext(x)[1]);
+    const plainOne = await train(CPU.name, (x, ops) => ops.add(x, 1));
+    assert.deepEqual(one.losses, plainOne.losses);
+    gw.ops.define({ "name": "badKernel", "inputs": ["x"], "outputs": ["a", "b"], "shape": ([x]) => [x, x], "dtype": ([x]) => [x, x], "reference": ([x]) => x.data, "grad": (ops, inputs, outputs, gradients) => [gradients.find((gradient) => gradient !== null)] });
+    await assert.rejects(train(CPU.name, (x, ops) => ops.badKernel(x)[0]), /must return an array of 2 results, one per output/);
+    assert.throws(() => gw.ops.define({ "name": "signParts", "inputs": ["x"], "outputs": ["a", "b"], "shape": ([x]) => [x, x], "dtype": ([x]) => [x, x], "decompose": (ops, [x]) => [x, x] }), /There is already an op named "signParts"/);
+});
+
 test("ops.define() checks what it is given", () => {
     const op = (fields) => ({ "inputs": ["x"], "shape": ([x]) => x, "dtype": ([x]) => x, "decompose": (ops, [x]) => x, ...fields });
     assert.throws(() => gw.ops.define(op({ "name": "2fast" })), /must be an identifier/);
@@ -135,8 +183,6 @@ test("ops.define() checks what it is given", () => {
     assert.throws(() => gw.ops.define(op({ "name": "input" })), /the op builder has a method of that name/);
     // The builder's split() is no op: an op of that name would be hidden by it.
     assert.throws(() => gw.ops.define(op({ "name": "split" })), /the op builder has a method of that name/);
-    // Several outputs are declared, but no kernel or decomposition gives a second one yet.
-    assert.throws(() => gw.ops.define(op({ "name": "halves", "outputs": ["low", "high"], "shape": ([x]) => [x, x], "dtype": ([x]) => [x, x], "decompose": (ops, [x]) => [ops.neg(x), ops.abs(x)] })), /An op with several outputs is not implemented yet/);
     assert.throws(() => gw.ops.define(op({ "name": "add" })), /There is already an op named "add"/);
     assert.throws(() => gw.ops.define(op({ "name": "isru" })), /There is already an op named "isru"/);
     assert.throws(() => gw.ops.define(op({ "name": "both", "reference": () => null })), /and not both/);

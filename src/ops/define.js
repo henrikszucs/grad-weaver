@@ -10,9 +10,9 @@
 // Built-in ops go through the same registry (registry.js), with options that stay internal.
 
 import { registerReferenceKernel } from "../backend/js/kernels/reference.js";
-import { notImplemented } from "../errors.js";
 import { defineOp, hasOp } from "./registry.js";
 import { defineReferenceKernel } from "./reference/index.js";
+import { defineOfSeveral } from "./several.js";
 
 // What a definition may hold. Everything else of the registry (variadic inputs, element-wise and
 // pass-through ops, scalars, kernel inputs) stays internal.
@@ -58,11 +58,6 @@ export function define(definition) {
     }
     requireNames(name, "inputs", inputs);
     requireNames(name, "outputs", outputs);
-    // Declared (ops.OpDefinition), and the graph holds them, but a kernel has one result and a
-    // decomposition one value: the interpreter and the compiled steps run the first output only.
-    if (outputs.length > 1) {
-        throw notImplemented("An op with several outputs");
-    }
     if ((decompose === null) === (reference === null)) {
         throw new TypeError(`Op "${name}" needs "decompose" (a composite op, made of other ops) or "reference" (a primitive op, computed by a kernel in JavaScript), and not both.`);
     }
@@ -72,6 +67,14 @@ export function define(definition) {
         }
     }
     const fields = Object.fromEntries(FIELDS.filter((field) => field !== "reference" && definition[field] !== undefined).map((field) => [field, definition[field]]));
+    // Several outputs: an op per output (several.js).
+    if (outputs.length > 1) {
+        const parts = defineOfSeveral({ ...fields, outputs }, reference);
+        if (reference !== null) {
+            parts.forEach((part) => registerReferenceKernel(part));
+        }
+        return;
+    }
     defineOp(fields);
     if (reference !== null) {
         defineReferenceKernel(name, reference);

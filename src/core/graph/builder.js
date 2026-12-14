@@ -3,7 +3,7 @@
 
 import "../../ops/definitions/index.js";
 import { getDType, inferDType, integerRange, isScaledWeight, isTypedArray, requireNumbers, valuesFrom } from "../dtype/index.js";
-import { listOps } from "../../ops/registry.js";
+import { listOps, listSeverals } from "../../ops/registry.js";
 import { SymbolicTensor, Variable } from "./graph.js";
 import { isBatch } from "./batch.js";
 import { formatShape, inferShape, normalizeAxis, sizeOf, validateShape } from "./shape.js";
@@ -12,6 +12,10 @@ export function createBuilder(graph) {
     const builder = {};
     for (const op of listOps()) {
         builder[op.name] = (...args) => emit(graph, builder, op, args);
+    }
+    // An op of several outputs is an op per output (ops/several.js): its method gives them all.
+    for (const [name, parts] of listSeverals()) {
+        builder[name] = (...args) => parts.map((part) => builder[part](...args));
     }
 
     // These take something other than "inputs, then attributes".

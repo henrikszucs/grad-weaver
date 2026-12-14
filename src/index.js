@@ -1,8 +1,7 @@
 // Public entry point. The API is declared in index.d.ts: one object, `gw`, the default export,
 // whose namespaces are named exports too (`import gw from "gradweaver"`, `import { layers } from
 // "gradweaver"` and `require("gradweaver")` all work). What is declared but not implemented yet
-// throws an error that says so (notImplemented() in errors.js): an op of one's own with several
-// outputs (ops/define.js).
+// throws an error that says so (notImplemented() in errors.js); at present nothing is.
 
 import * as activationRegistry from "./activations/index.js";
 import { interfaceVersion, registerKernel } from "./backend/plugins.js";
