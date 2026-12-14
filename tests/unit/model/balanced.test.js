@@ -10,6 +10,9 @@ import gw from "../../../src/index.js";
 import { arrayDataset, exportBytes, waveSamples } from "../../helpers/models.js";
 import { machine } from "../../helpers/machines.js";
 
+// Replicas that divide every batch (balanced training): rounds are the default of "replicas".
+const BALANCED = { "mode": "replicas", "syncEvery": 1 };
+
 const samples = waveSamples(64);
 // `batches` batches of 32 samples.
 const datasetOf = (batches) => arrayDataset(Array.from({ "length": 32 * batches }, (_, index) => samples[index % 64]), { "batch": 32 });
@@ -31,7 +34,7 @@ test("a machine half as fast gets about a third of each batch, and the training 
     // Delays long enough to stay above what a busy machine adds to timers (the test runner runs
     // files side by side), and a share within a band around a third.
     const machines = [await machine({ "each": 0.003 }), await machine({ "each": 0.006 })];
-    const model = await modelOn(machines.map(({ id }) => id), "replicas");
+    const model = await modelOn(machines.map(({ id }) => id), BALANCED);
     assert.equal(model.distribution().resources[0].measuring, true);
     const logs = await model.fit(datasetOf(24), { "epochs": 1 });
     const { mode, resources } = model.distribution();
@@ -52,7 +55,7 @@ test("a machine half as fast gets about a third of each batch, and the training 
 
 test("a machine whose exchange takes longer than the whole batch elsewhere gets nothing, and no weights", async () => {
     const machines = [await machine({ "each": 0.0003 }), await machine({ "fixed": 0.04, "each": 0.0003 })];
-    const model = await modelOn(machines.map(({ id }) => id), "replicas");
+    const model = await modelOn(machines.map(({ id }) => id), BALANCED);
     await model.fit(datasetOf(14), { "epochs": 1 });
     assert.equal(shareOf(model, machines[0].id), 1);
     assert.equal(shareOf(model, machines[1].id), 0);
@@ -74,7 +77,7 @@ test("a machine whose exchange takes longer than the whole batch elsewhere gets 
 test("the batches of an evaluation go to whichever machine is free: the faster does more of them", async () => {
     const machines = [await machine({ "fixed": 0.01 }), await machine({ "fixed": 0.02 })];
     const ids = machines.map(({ id }) => id);
-    const model = await modelOn(ids, "replicas");
+    const model = await modelOn(ids, BALANCED);
     const { losses, metrics } = await model.evaluate(datasetOf(45));
     const [fast, slow] = machines.map(({ steps }) => steps.evaluate);
     assert.equal(fast + slow, 45);
@@ -94,7 +97,7 @@ test("two equal machines evaluate and predict nearly twice as fast as one", asyn
     const ids = machines.map(({ id }) => id);
     const seconds = [];
     for (const resources of [[ids[0]], ids]) {
-        const model = await modelOn(resources, "replicas");
+        const model = await modelOn(resources, BALANCED);
         using probe = new gw.data.Tensor(samples.slice(0, 4).flatMap(({ x }) => x), [4, 8]);
         const start = performance.now();
         await model.evaluate(datasetOf(20));
@@ -114,7 +117,7 @@ test("two equal machines evaluate and predict nearly twice as fast as one", asyn
 
 test("predictions see the weights of the training before them, and training waits for them", async () => {
     const machines = [await machine({ "fixed": 0.003 }), await machine({ "fixed": 0.003 })];
-    const model = await modelOn(machines.map(({ id }) => id), "replicas");
+    const model = await modelOn(machines.map(({ id }) => id), BALANCED);
     using probe = new gw.data.Tensor(samples.slice(0, 4).flatMap(({ x }) => x), [4, 8]);
     const many = () => Promise.all(Array.from({ "length": 6 }, async () => {
         const output = await model.predict(probe);
@@ -136,7 +139,7 @@ test("a machine that is lost is done without: in training, an evaluation and a p
         const machines = [await machine({ "fixed": 0.004 }), await machine({ "fixed": 0.004 })];
         const ids = machines.map(({ id }) => id);
         const model = await modelOn(ids, { "mode": "replicas", "shares": "equal" });
-        const alone = await modelOn([ids[0]], "replicas");
+        const alone = await modelOn([ids[0]], BALANCED);
         using probe = new gw.data.Tensor(samples.slice(0, 4).flatMap(({ x }) => x), [4, 8]);
         // Unplugged while it computes.
         const unplug = () => setTimeout(() => machines[1].lose(), 22);
@@ -196,7 +199,7 @@ test("shares that are given are the same in every run; equal ones are those of a
 test("a local CPU beside a faster machine does not hold it up", async () => {
     const fast = await machine({ "fixed": 0.002 });
     const local = await gw.backend.addResource({ "backend": "js" });
-    const model = await modelOn([fast.id, local], "replicas");
+    const model = await modelOn([fast.id, local], BALANCED);
     const { losses } = await model.evaluate(datasetOf(30));
     const { resources } = model.distribution();
     assert.equal(resources[0].jobs + resources[1].jobs, 30);

@@ -11,10 +11,13 @@ import { CPU } from "../../helpers/helpers.js";
 import { machine } from "../../helpers/machines.js";
 import { arrayDataset } from "../../helpers/models.js";
 
+// Replicas that divide every batch (balanced training): rounds are the default of "replicas".
+const BALANCED = { "mode": "replicas", "syncEvery": 1 };
+
 const L = gw.layers;
 
 // 100 x 200 weights (80 KB: enough for a machine's link to be measured).
-function wide(resources, distribution = "replicas") {
+function wide(resources, distribution = BALANCED) {
     const input = new L.Input({ "shape": [100] });
     return gw.model.create({
         "inputs": [input], "outputs": [new L.Dense({ "units": 2, "name": "out" }).connect(new L.Dense({ "units": 200, "activation": "tanh", "name": "hidden" }).connect(input))],

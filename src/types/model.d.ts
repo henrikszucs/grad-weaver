@@ -182,7 +182,9 @@ export namespace model {
          * and at most a tenth of an epoch. It is not the same training as one resource's: the
          * averaged model differs from the one a single resource would reach (see the distribution
          * plan for what it costs in accuracy). Not with `shares`, nor with gradient accumulation.
-         * Default: 1 (every batch is divided among the resources).
+         * 1 divides every batch among the resources, as one resource would train it. Default:
+         * "auto", but 1 where `shares` or `gradientDType` is given, or the optimizer accumulates
+         * gradients (`accumulationSteps` above 1), which all divide a batch.
          */
         syncEvery?: number | "auto";
         /**

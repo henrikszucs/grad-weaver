@@ -8,7 +8,7 @@ import { requireOptions } from "../core/options.js";
 import { withPrecision } from "../precision/uniform.js";
 import { checkCompile, keptCompile, resourcesOf } from "./compile.js";
 import { chooseDistribution } from "./distribution/auto.js";
-import { checkDistribution, isParallel } from "./distribution/options.js";
+import { checkDistribution, dividedWhereAccumulating, isParallel } from "./distribution/options.js";
 import { readImported } from "./import-model.js";
 import { Model, READY } from "./model.js";
 
@@ -43,7 +43,7 @@ export async function create(options) {
     requireOptions(options, ["inputs", "outputs", "losses", "metrics", "lossWeights", "sampleWeights", "generation", "optimizer", "resources", "compile", "distribution"], "The options of model.create()");
     const compile = checkCompile(options.compile);
     let resources = await resourcesOf(options.resources, "model.create()");
-    let distribution = checkDistribution(options.distribution, resources);
+    let distribution = dividedWhereAccumulating(checkDistribution(options.distribution, resources), options.optimizer?.accumulationSteps ?? 1);
     let built = null;
     if (distribution?.mode === "auto") {
         // Built once to be estimated (auto.js), and again where the mode chosen splits the training step.
@@ -92,6 +92,13 @@ async function ready(model) {
     return model;
 }
 
+// An imported model built again, its training step split (`parallel`) or not, with what reading
+// the file gave it.
+function rebuiltAs(built, parallel) {
+    const read = { "incoming": built.incoming, "training": built.training, "notes": built.notes };
+    return Object.assign(built.rebuild(parallel), read);
+}
+
 /**
  * Imports a model saved with Model.export() (gw.model.import: `import` is a reserved word), from a
  * Uint8Array, a Blob, a ReadableStream or an async iterable of Uint8Arrays (a Node file stream is
@@ -127,8 +134,18 @@ export async function importModel(source, options = {}) {
         }
         const parallel = isParallel(resources, distribution);
         if (parallel) {
-            const read = { "incoming": built.incoming, "training": built.training, "notes": built.notes };
-            built = Object.assign(built.rebuild(parallel), read);
+            built = rebuiltAs(built, parallel);
+        }
+    } else {
+        // Rounds by default, but for an optimizer that accumulates gradients, which the file may
+        // have given: every batch divided, as the split training step does (options.js).
+        const divided = dividedWhereAccumulating(distribution, built.accumulation);
+        if (divided !== distribution) {
+            distribution = divided;
+            const parallel = isParallel(resources, distribution);
+            if (parallel) {
+                built = rebuiltAs(built, parallel);
+            }
         }
     }
     try {

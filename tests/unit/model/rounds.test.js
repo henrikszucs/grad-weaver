@@ -8,7 +8,7 @@ import { test } from "node:test";
 import gw from "../../../src/index.js";
 import { CPU } from "../../helpers/helpers.js";
 import { machine } from "../../helpers/machines.js";
-import { arrayDataset } from "../../helpers/models.js";
+import { arrayDataset, exportBytes } from "../../helpers/models.js";
 
 const L = gw.layers;
 
@@ -87,5 +87,27 @@ test("syncEvery \"auto\" makes a round longer where the exchange of the weights 
         await assert.rejects(model(resources, distribution), message);
     }
     await assert.rejects(model(resources, { "mode": "replicas", "syncEvery": 2 }, new gw.optimizers.SGD({ "accumulationSteps": 2 })), /cannot accumulate gradients/);
+    await Promise.all(resources.map((id) => gw.backend.removeResource(id)));
+});
+
+test("rounds are the default of \"replicas\", but where a batch is divided: shares, gradientDType, or an optimizer that accumulates", async () => {
+    const resources = [await gw.backend.addResource({ "backend": CPU.name }), await gw.backend.addResource({ "backend": CPU.name })];
+    // What each model does: rounds report the batches of a round, a divided batch none.
+    const roundsOf = async (made) => {
+        await made.fit(samples(32), { "epochs": 1 });
+        const work = made.distribution().resources;
+        await made.dispose();
+        return work.every((each) => each.syncEvery !== undefined);
+    };
+    assert.equal(await roundsOf(await model(resources, "replicas")), true, "rounds by default");
+    assert.equal(await roundsOf(await model(resources, { "mode": "replicas", "shares": "equal" })), false, "shares divide a batch");
+    assert.equal(await roundsOf(await model(resources, { "mode": "replicas", "gradientDType": "float16" })), false, "so do smaller gradients");
+    const accumulating = () => new gw.optimizers.SGD({ "accumulationSteps": 2 });
+    assert.equal(await roundsOf(await model(resources, "replicas", accumulating())), false, "an optimizer that accumulates");
+    // An imported model whose file gives such an optimizer: built again with the split step.
+    const source = await model([resources[0]], undefined, accumulating());
+    const file = await exportBytes(source, { "optimizer": true });
+    await source.dispose();
+    assert.equal(await roundsOf(await gw.model.import(file, { resources, "distribution": "replicas" })), false, "imported");
     await Promise.all(resources.map((id) => gw.backend.removeResource(id)));
 });

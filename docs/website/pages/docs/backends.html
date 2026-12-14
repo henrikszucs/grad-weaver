@@ -112,7 +112,7 @@ const model = await gw.model.create({
 <h3 class="h6 small" id="replicas">Balance the load</h3>
 <p>
     With <code>"replicas"</code>, the first training steps measure how fast each resource is. A
-    slower one then gets less of each batch, and one that would only hold the others up gets
+    slower one then gets less of the work, and one that would only hold the others up gets
     nothing. The batches of <code>evaluate()</code>, and predictions you start without waiting for
     each other, go to whichever resource is free. The first resource updates the weights; where
     another alone would train faster, so that gradients and weights need not travel to it, it
@@ -122,14 +122,16 @@ const model = await gw.model.create({
     training when a resource is lost, where by default it goes on without it.
 </p>
 <p>
-    For a small model on fast machines, sharing every batch costs more than it saves. With
-    <code>{ mode: "replicas", syncEvery: "auto" }</code> each resource trains whole batches on its
-    own, and the weights are averaged now and then: one exchange per round instead of one per
-    batch. It is not exactly the training one resource does, so it is off by default; give the
-    dataset a <code>cacheMemory: { remote }</code> so that samples stay where they are trained.
-    Where batches are shared, <code>gradientDType: "float16"</code> (or <code>"fp8_e4m3"</code>)
-    sends gradients in half (or a quarter) of the bytes, each resource carrying its rounding error
-    over to its next gradients.
+    By default each resource trains whole batches on its own, a faster one more of them, and the
+    weights are averaged now and then (in rounds, <code>syncEvery: "auto"</code>): one exchange per
+    round instead of one per batch. It is not exactly the training one resource does, though as
+    accurate on the benchmarks; give the dataset a <code>cacheMemory: { remote }</code> so that
+    samples stay where they are trained. <code>{ mode: "replicas", syncEvery: 1 }</code> shares
+    every batch instead, as one resource would train it: a slower resource gets less of each, and
+    so does one with <code>shares</code>, or with an optimizer that accumulates gradients. Where
+    batches are shared, <code>gradientDType: "float16"</code> (or <code>"fp8_e4m3"</code>) sends
+    gradients in half (or a quarter) of the bytes, each resource carrying its rounding error over
+    to its next gradients.
 </p>
 <pre><code class="language-js">const model = await gw.model.create({
     // ...inputs, outputs, losses, optimizer

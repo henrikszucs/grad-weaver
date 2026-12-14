@@ -1,5 +1,5 @@
 // Three ways to use several devices for one model:
-//   1. replicas, training: each holds the whole model, and a slower one works on less data
+//   1. replicas, training: each holds the whole model, and a slower one trains on fewer batches
 //   2. replicas, evaluation: each batch goes to a device that is free
 //   3. sections: each holds a part of a model that is too large for any one of them
 // The devices here are the CPU, twice, so that this runs anywhere. A GPU ("webgpu") or another
@@ -38,15 +38,15 @@ function createModel(resources, distribution) {
     });
 }
 
-// 1. The first steps measure how fast each device is. The first resource also updates the weights:
-// name the fastest first. Two devices on one thread cannot help each other, so here the library
-// finds that one does better alone, and leaves the other out of the training.
+// 1. Each device trains whole batches on its own, whichever is free taking the next, and the
+// weights are averaged after every round of them (syncEvery "auto": as many batches as the
+// exchange of the weights allows). { mode: "replicas", syncEvery: 1 } shares every batch instead.
 await gw.backend.addResource({ "id": "fast", "backend": "wasm" });
 await gw.backend.addResource({ "id": "slow", "backend": "js" });
 const replicas = await createModel(["fast", "slow"], "replicas");
 await replicas.fit(dataset, { "epochs": 2 });
-for (const { resource, share = 0 } of replicas.distribution().resources) {
-    console.log(`${resource}: ${Math.round(100 * share)}% of each training batch`);
+for (const { resource, jobs = 0, syncEvery } of replicas.distribution().resources) {
+    console.log(`${resource}: trained ${jobs} batches, in rounds of ${syncEvery} per device`);
 }
 
 // 2. The same model evaluates: whichever device is free gets the next batch.

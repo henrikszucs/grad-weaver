@@ -52,7 +52,12 @@ export function checkDistribution(given, resources) {
         return { mode };
     }
     if (mode === "replicas") {
-        const { onLost = "continue", syncEvery = 1, gradientDType = null } = options;
+        // Rounds by default (rounds.js), but where an option of a divided batch is given: shares,
+        // or the dtype its gradients travel in (and an optimizer that accumulates gradients:
+        // dividedWhereAccumulating()).
+        const divided = options.shares !== undefined || (options.gradientDType ?? null) !== null;
+        const { onLost = "continue", syncEvery = divided ? 1 : "auto", gradientDType = null } = options;
+        const byDefault = options.syncEvery === undefined && !divided;
         if (gradientDType !== null && !GRADIENT_DTYPES.includes(gradientDType)) {
             throw new TypeError(`"distribution.gradientDType" must be ${GRADIENT_DTYPES.map((dtype) => `"${dtype}"`).join(", ")}.`);
         }
@@ -65,7 +70,7 @@ export function checkDistribution(given, resources) {
         if (syncEvery !== 1 && options.shares !== undefined) {
             throw new TypeError("\"distribution.shares\" divides a batch, which rounds (\"syncEvery\") do not: each resource trains whole batches.");
         }
-        return { mode, "shares": checkShares(options.shares ?? "speed", resources), onLost, syncEvery, gradientDType };
+        return { mode, "shares": checkShares(options.shares ?? "speed", resources), onLost, syncEvery, gradientDType, ...(byDefault ? { [ROUNDS_BY_DEFAULT]: true } : {}) };
     }
     const { layers = {}, batch = 32, microbatches = 1 } = options;
     if (!Number.isSafeInteger(batch) || batch < 1) {
@@ -76,6 +81,23 @@ export function checkDistribution(given, resources) {
     }
     // "auto": chosen as the sections are planned (sections/parts.js).
     return { mode, "layers": checkLayers(layers, resources), batch, microbatches };
+}
+
+// Marks replicas in rounds because the option left `syncEvery` to its default.
+const ROUNDS_BY_DEFAULT = Symbol("rounds by default");
+
+/**
+ * The checked option for a model whose optimizer adds up the gradients of `accumulation` batches:
+ * rounds cannot (each replica would accumulate alone), so replicas in rounds by default divide
+ * every batch instead; anything else as it is.
+ */
+export function dividedWhereAccumulating(distribution, accumulation) {
+    if (!distribution?.[ROUNDS_BY_DEFAULT] || accumulation <= 1) {
+        return distribution;
+    }
+    const divided = { ...distribution, "syncEvery": 1 };
+    delete divided[ROUNDS_BY_DEFAULT];
+    return divided;
 }
 
 /** True where training on several resources trains each batch on all of them in rounds. */
