@@ -7,6 +7,7 @@
 
 import "../../../ops/definitions/index.js";
 import { sizeOf } from "../../../core/graph/shape.js";
+import { broadcastMap } from "../../../ops/reference/util.js";
 import { weightInto } from "../../js/kernels/dequantized.js";
 import { create as productOf } from "./products.js";
 import { registerWasmKernel, sameDType, SIZES } from "./register.js";
@@ -23,13 +24,14 @@ function create(node, device) {
     const { dtype } = node.output;
     const product = productOf(productNode(node), device);
     const count = sizeOf(node.inputs[1].shape);
+    const map = broadcastMap(node.inputs[2].shape, node.inputs[1].shape);
     return {
         "scratch": Math.ceil((count * SIZES[dtype]) / 16) * 16,
         "run": (inputs, output, scratch) => {
             const [x, codes, scale, bias] = inputs;
             // A view of the scratch memory, made again each time: the memory may have grown.
             const weight = { "data": new (dtype === "float64" ? Float64Array : Float32Array)(device.memory.buffer, scratch.byteOffset, count), "shape": codes.shape };
-            weightInto(codes, scale, weight.data, dtype);
+            weightInto(codes, scale, weight.data, dtype, map);
             return product.run(bias === undefined ? [x, weight] : [x, weight, bias], output);
         }
     };

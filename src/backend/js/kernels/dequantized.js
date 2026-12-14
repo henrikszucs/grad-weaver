@@ -13,10 +13,12 @@ import { registerKernel } from "../../kernels.js";
 import { FLOAT_DTYPES, roundingOf } from "./dtypes.js";
 import { denseInto, matmulInto } from "./matmul.js";
 
-/** Writes into `data` the weight that codes and a scale stand for, rounded to `dtype` as dequantize rounds it. */
-export function weightInto(codes, scale, data, dtype) {
+/**
+ * Writes into `data` the weight that codes and a scale stand for, rounded to `dtype` as dequantize
+ * rounds it. `map` is broadcastMap() of the scale's shape to the codes', which a kernel makes once.
+ */
+export function weightInto(codes, scale, data, dtype, map = broadcastMap(scale.shape, codes.shape)) {
     const round = roundingOf(dtype);
-    const map = broadcastMap(scale.shape, codes.shape);
     for (let index = 0; index < data.length; index++) {
         data[index] = round(round(codes.data[index]) * scale.data[map === null ? index : map[index]]);
     }
@@ -34,12 +36,13 @@ for (const op of ["dequantizedMatmul", "dequantizedDense"]) {
             const { dtype } = node.output;
             const count = sizeOf(node.inputs[1].shape);
             const Values = getDType(dtype).array;
+            const map = broadcastMap(node.inputs[2].shape, node.inputs[1].shape);
             return {
                 // The weight's memory, which the plan gives: shared with the device's threads.
                 "scratch": count * Values.BYTES_PER_ELEMENT,
                 "run": ([x, codes, scale, bias], output, scratch) => {
                     const weight = { "data": new Values(scratch.buffer, scratch.byteOffset, count), "shape": codes.shape, dtype };
-                    weightInto(codes, scale, weight.data, dtype);
+                    weightInto(codes, scale, weight.data, dtype, map);
                     return op === "dequantizedDense" ? denseInto(x, weight, bias, output, node.attrs, device) : matmulInto(x, weight, output, node.attrs, device);
                 }
             };

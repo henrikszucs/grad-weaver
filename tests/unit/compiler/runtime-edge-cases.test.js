@@ -489,3 +489,13 @@ test("a reduction of a codebook runs on several threads: the job names no dtype 
         tensors.x.dispose();
     }
 });
+
+test("an integer product of cast codes times an integer scale is no dequantized product, and compiles", () => {
+    // mul(cast(codes), scale) with an int32 scale looks like dequantize's decomposition, but
+    // dequantize takes a float scale: the rewrite to dequantizedMatmul threw for it.
+    const { graph, ops } = newGraph();
+    const weight = ops.mul(ops.cast(ops.input("codes", [2, 2], "int8"), "int32"), ops.input("scale", [2], "int32"));
+    const fetches = [ops.matmul(ops.input("x", [2, 2], "int32"), weight)];
+    const values = runEveryWay(graph, fetches, { "x": [[1, 2, 3, 4], [2, 2], "int32"], "codes": [[1, -2, 3, 4], [2, 2], "int8"], "scale": [[3, 5], [2], "int32"] });
+    assert.deepEqual(values, [[21, 30, 45, 50]]);
+});

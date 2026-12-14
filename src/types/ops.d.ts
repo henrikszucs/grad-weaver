@@ -101,10 +101,11 @@ export namespace ops {
      * compiler runs the decomposition instead. Their kernels give the decomposition's results:
      * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
      * sigmoid, variance, normalize, normalizeGrad, reduceMaxGrad, attention, attentionGrad,
-     * attentionDropout, attentionDropoutGrad, dense, conv2dBias, matmulTransposed, dequantize and
-     * quantizedMatmul; the comparisons less, lessEqual, greaterEqual and notEqual, logicalXor,
-     * trunc, square, reciprocal, rsqrt and clip; the activations softplus, softsign, elu, selu,
-     * hardSigmoid, hardSilu, mish and logSigmoid; flip, roll, pad, tile, repeat, stack and oneHot;
+     * attentionDropout, attentionDropoutGrad, dense, conv2dBias, matmulTransposed, dequantize,
+     * quantizedMatmul, dequantizedMatmul and dequantizedDense; the comparisons less, lessEqual,
+     * greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and clip; the
+     * activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish and logSigmoid; flip,
+     * roll, pad, tile, repeat, stack and oneHot;
      * reduceMin, argMin, logSumExp, reduceAny and reduceAll; randomNormal; conv3d,
      * conv3dTranspose and conv3dKernelGradient; maxPool and avgPool; and resize, spaceToDepth
      * and depthToSpace.
@@ -597,6 +598,19 @@ export namespace ops {
          * one for all), which are floats of one dtype, the result's. Composite.
          */
         quantizedMatmul(a: SymbolicTensor, aScale: SymbolicTensor, b: SymbolicTensor, bScale: SymbolicTensor): SymbolicTensor;
+        /**
+         * matmul(a, dequantize(codes, scale)): a product with a weight [inner, columns] of integer
+         * codes and its scale (one for all, or one per column), whose kernel scales each code as
+         * it loads it, so that the weight is never written out in floats. Composite; the compiler
+         * puts it where a backend has a kernel for it, so a model need not use it.
+         */
+        dequantizedMatmul(a: SymbolicTensor, codes: SymbolicTensor, scale: SymbolicTensor): SymbolicTensor;
+        /**
+         * dense(x, dequantize(codes, scale), bias, activation): a Dense layer of a quantized
+         * kernel, as one op (see dequantizedMatmul). Composite; the compiler puts it where a
+         * backend has a kernel for it, so a model need not use it.
+         */
+        dequantizedDense(x: SymbolicTensor, codes: SymbolicTensor, scale: SymbolicTensor, bias: SymbolicTensor, activation?: "linear" | "relu"): SymbolicTensor;
         /**
          * Attention, as in the Transformer: for every step of the query and every head, the
          * values of all positions weighed by softmax over the positions of query . key. query

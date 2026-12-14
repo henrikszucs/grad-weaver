@@ -10,7 +10,7 @@
 // Built-in ops go through the same registry (registry.js), with options that stay internal.
 
 import { registerReferenceKernel } from "../backend/js/kernels/reference.js";
-import { defineOp, hasOp } from "./registry.js";
+import { defineOp, hasOp, hasSeveral } from "./registry.js";
 import { defineReferenceKernel } from "./reference/index.js";
 import { defineOfSeveral } from "./several.js";
 
@@ -53,7 +53,7 @@ export function define(definition) {
             throw new TypeError(`Op "${name}": unknown field "${field}". An op's definition has ${FIELDS.join(", ")}.`);
         }
     }
-    if (hasOp(name)) {
+    if (hasOp(name) || hasSeveral(name)) {
         throw new Error(`There is already an op named "${name}". An op is defined once: where what it computes changes, raise its version.`);
     }
     requireNames(name, "inputs", inputs);

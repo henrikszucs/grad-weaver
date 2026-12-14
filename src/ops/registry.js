@@ -148,9 +148,10 @@ export function requireCurrentVersion(node) {
     }
 }
 
-// True if an op of this name is defined (in any version).
+// True if an op of this name is defined (in any version): one that getOp() gives, not an op of
+// several outputs, whose parts are the ops (hasSeveral()).
 export function hasOp(name) {
-    return registry.has(name) || severals.has(name);
+    return registry.has(name);
 }
 
 // Ops of several outputs (ops/several.js): name -> the names of their parts, an op per output.
@@ -159,6 +160,11 @@ const severals = new Map();
 /** Records an op of several outputs, whose parts are ops of the registry already. */
 export function defineSeveral(name, parts) {
     severals.set(name, Object.freeze([...parts]));
+}
+
+/** True if an op of several outputs has this name. */
+export function hasSeveral(name) {
+    return severals.has(name);
 }
 
 /** The ops of several outputs: [name, parts]. */

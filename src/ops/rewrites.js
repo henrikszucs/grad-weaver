@@ -99,7 +99,9 @@ const dequantizedOf = (index, view) => {
     const cast = view.producer(made.inputs[0]);
     const codes = cast?.op === "cast" ? view.values[cast.inputs[0]] : null;
     const scaleValue = view.values[made.inputs[1]];
-    if (codes === null || getDType(codes.dtype).kind !== "int" || view.values[cast.output].dtype !== scaleValue.dtype || !sameShape(codes.shape, view.values[index].shape)) {
+    // dequantize takes a float scale: integer arithmetic on codes is no dequantize.
+    if (codes === null || getDType(codes.dtype).kind !== "int" || getDType(scaleValue.dtype).kind !== "float"
+        || view.values[cast.output].dtype !== scaleValue.dtype || !sameShape(codes.shape, view.values[index].shape)) {
         return null;
     }
     return { "inputs": [cast.inputs[0], made.inputs[1]] };
