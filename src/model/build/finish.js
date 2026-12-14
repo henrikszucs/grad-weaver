@@ -93,7 +93,7 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
             "apply": (names) => applyAccumulated(graph, ops, optimizer, names, learningRateInput)
         };
         if (parallel) {
-            split = splitTraining(graph, ops, { parts, optimizer, "losses": sumsOf("training"), "divisors": [...divisors.values()], byVariable, learningRateInput, accumulated });
+            split = splitTraining(graph, ops, { parts, optimizer, "losses": sumsOf("training"), "divisors": [...divisors.values()], byVariable, learningRateInput, accumulated, "gradientDType": parallel?.gradientDType ?? null });
             apply = split.apply;
         } else if (accumulated) {
             const trained = [...byVariable.keys()];
@@ -120,7 +120,8 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     };
     // On several resources, what every one but the primary reads: in its gradient step (where
     // the model trains) and in its evaluations.
-    const replicated = parallel ? replicatedVariables([...(split ? [split.gradients] : []), evaluate, master?.evaluate].filter(Boolean), metrics.variables) : null;
+    // Each replica's residuals of gradients that travel narrower are its own, never given it.
+    const replicated = parallel ? replicatedVariables([...(split ? [split.gradients] : []), evaluate, master?.evaluate].filter(Boolean), [...metrics.variables, ...split?.residuals ?? []]) : null;
     const masterVariables = [...graph.variables.values()].filter((variable) => variable.masterDType !== variable.dtype);
     // With generation: a step of the decoding pass, the model outputs and then the states it
     // leaves; and a prompt's inference pass with what the states start from, where it gives that.

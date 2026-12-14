@@ -206,8 +206,8 @@ export class Parallel {
         const { trained, assigned, losses } = this.#built.split;
         const changed = [...trained, ...assigned];
         const sizes = shares.map((share) => share.size);
-        const alone = shares.length === 1 ? results[0] : null;
-        const means = alone === null ? changed.map((_, position) => weightedMean(results.map((fetched) => fetched[losses + position].host), sizes)) : [];
+        const alone = shares.length === 1 && this.#built.split.residuals.length === 0 ? results[0] : null;
+        const means = alone === null ? changed.map(({ input }, position) => weightedMean(results.map((fetched) => fetched[losses + position].host), sizes, this.#built.graph.inputs.get(input).dtype)) : [];
         const rate = new Tensor([learningRate], [], { "dtype": "float64" });
         const accumulating = this.#built.apply !== null;
         const weighs = accumulating ? new Tensor([weight], [], { "dtype": "float64" }) : null;

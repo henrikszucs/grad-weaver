@@ -2,9 +2,12 @@
 
 import { requireOptions } from "../../core/options.js";
 
+// The dtypes gradients may travel in (distribution { gradientDType }).
+const GRADIENT_DTYPES = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2"];
+
 const MODES = ["replicas", "sections", "auto"];
 // The options of each mode, beside `mode`.
-const OPTIONS = { "replicas": ["shares", "onLost", "syncEvery"], "sections": ["layers", "batch", "microbatches"], "auto": [] };
+const OPTIONS = { "replicas": ["shares", "onLost", "syncEvery", "gradientDType"], "sections": ["layers", "batch", "microbatches"], "auto": [] };
 
 function checkShares(shares, resources) {
     if (shares === "speed" || shares === "equal") {
@@ -49,7 +52,10 @@ export function checkDistribution(given, resources) {
         return { mode };
     }
     if (mode === "replicas") {
-        const { onLost = "continue", syncEvery = 1 } = options;
+        const { onLost = "continue", syncEvery = 1, gradientDType = null } = options;
+        if (gradientDType !== null && !GRADIENT_DTYPES.includes(gradientDType)) {
+            throw new TypeError(`"distribution.gradientDType" must be ${GRADIENT_DTYPES.map((dtype) => `"${dtype}"`).join(", ")}.`);
+        }
         if (onLost !== "continue" && onLost !== "error") {
             throw new TypeError("\"distribution.onLost\" must be \"continue\" or \"error\".");
         }
@@ -59,7 +65,7 @@ export function checkDistribution(given, resources) {
         if (syncEvery !== 1 && options.shares !== undefined) {
             throw new TypeError("\"distribution.shares\" divides a batch, which rounds (\"syncEvery\") do not: each resource trains whole batches.");
         }
-        return { mode, "shares": checkShares(options.shares ?? "speed", resources), onLost, syncEvery };
+        return { mode, "shares": checkShares(options.shares ?? "speed", resources), onLost, syncEvery, gradientDType };
     }
     const { layers = {}, batch = 32, microbatches = 1 } = options;
     if (!Number.isSafeInteger(batch) || batch < 1) {
@@ -81,7 +87,11 @@ export function isParallel(resources, distribution) {
     if (distribution?.mode === "sections") {
         return resources.length > 1 && distribution.microbatches > 1;
     }
-    return resources.length > 1 && !inRounds(resources, distribution);
+    if (resources.length < 2 || inRounds(resources, distribution)) {
+        return false;
+    }
+    // Carried through the build to the split step (build/split.js), which rounds them.
+    return distribution?.gradientDType ? { "gradientDType": distribution.gradientDType } : true;
 }
 
 /**

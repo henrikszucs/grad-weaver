@@ -36,7 +36,7 @@ export async function trainInParts(run, built, batch, stores, { parts, step, lea
         const sums = new Array(count).fill(0).map((_, position) => results.reduce((sum, fetched) => sum + fetched[position][VALUES][0], 0));
         const changed = [...split.trained, ...split.assigned];
         const sizes = shares.map((share) => share.size);
-        const means = changed.map((_, position) => weightedMean(results.map((fetched) => fetched[count + position]), sizes));
+        const means = changed.map(({ input }, position) => weightedMean(results.map((fetched) => fetched[count + position]), sizes, built.graph.inputs.get(input).dtype));
         made.push(...means);
         const rate = new Tensor([learningRate], [], { "dtype": "float64" });
         made.push(rate);

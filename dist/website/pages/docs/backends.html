@@ -120,6 +120,9 @@ For a small model on fast machines, sharing every batch costs more than it saves
 own, and the weights are averaged now and then: one exchange per round instead of one per
 batch. It is not exactly the training one resource does, so it is off by default; give the
 dataset a <code>cacheMemory: { remote }</code> so that samples stay where they are trained.
+Where batches are shared, <code>gradientDType: "float16"</code> (or <code>"fp8_e4m3"</code>)
+sends gradients in half (or a quarter) of the bytes, each resource carrying its rounding error
+over to its next gradients.
 </p>
 <pre><code class="language-js">const model = await gw.model.create({
     // ...inputs, outputs, losses, optimizer

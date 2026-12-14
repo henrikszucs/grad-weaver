@@ -13,7 +13,7 @@
 // the same weights although their arithmetic differs.
 
 import { neededNodes } from "../../core/runtime/step.js";
-import { assignsOf, optimizerUpdate } from "./scope.js";
+import { assignsOf, optimizerUpdate, withScope } from "./scope.js";
 
 // The graph inputs of the update step: a trained variable's averaged gradient, and the averaged
 // value of a variable that the training pass assigns.
@@ -42,12 +42,13 @@ export function replicatedVariables(steps, metricNames) {
  * many loss sums come first in the gradient step's fetches; and the trained variables and the
  * assigned ones, in the order of the fetches after those ({ variable, input }).
  */
-export function splitTraining(graph, ops, { parts, optimizer, losses, divisors, byVariable, learningRateInput, accumulated = null }) {
+export function splitTraining(graph, ops, { parts, optimizer, losses, divisors, byVariable, learningRateInput, accumulated = null, gradientDType = null }) {
     const trained = [...byVariable.keys()].map((name) => ({ "variable": name, "input": `${GRADIENT}${name}` }));
     const assigned = parts.trainingAssigns.map((node) => ({ "variable": node.attrs.variable, "input": `${ASSIGNED}${node.attrs.variable}` }));
+    const { sent, residuals, assigns } = smaller(graph, ops, trained.map(({ variable }) => [variable, byVariable.get(variable)]), gradientDType);
     const gradients = {
-        "fetches": [...losses, ...trained.map(({ variable }) => byVariable.get(variable)), ...parts.trainingAssigns.map((node) => node.inputs[0])],
-        "assigns": parts.metrics.updates.training
+        "fetches": [...losses, ...sent, ...parts.trainingAssigns.map((node) => node.inputs[0])],
+        "assigns": [...parts.metrics.updates.training, ...assigns]
     };
 
     // The update step's inputs, of the gradients' and assigned values' shapes and dtypes.
@@ -69,6 +70,30 @@ export function splitTraining(graph, ops, { parts, optimizer, losses, divisors, 
         "divisorInputs": divisors.map(({ input }) => input),
         "losses": losses.length,
         trained,
-        assigned
+        assigned,
+        residuals
     };
+}
+
+/**
+ * The gradients a replica sends (`gradients`: [variable name, gradient]), in `gradientDType` where
+ * given (distribution { gradientDType }): each plus what rounding the ones before it left (a
+ * residual, optimizer state of each replica's own) rounded to the dtype, the residual then what
+ * this rounding leaves, so that rounding errors do not add up over the steps. { sent, residuals:
+ * their variables' names, assigns }.
+ */
+function smaller(graph, ops, gradients, gradientDType) {
+    if (gradientDType === null) {
+        return { "sent": gradients.map(([, gradient]) => gradient), "residuals": [], "assigns": [] };
+    }
+    const residuals = [];
+    const made = withScope(graph, "optimizer", () => assignsOf(graph, () => gradients.map(([name, gradient]) => {
+        const residual = graph.addVariable(`optimizer/${name}/residual`, gradient.shape, { "dtype": gradient.dtype, "trainable": false });
+        residuals.push(residual.name);
+        const corrected = ops.add(gradient, ops.read(residual));
+        const rounded = ops.cast(corrected, gradientDType);
+        ops.assign(residual, ops.sub(corrected, ops.cast(rounded, gradient.dtype)));
+        return rounded;
+    })));
+    return { "sent": made.result, residuals, "assigns": made.assigns };
 }

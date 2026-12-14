@@ -185,6 +185,15 @@ export namespace model {
          * Default: 1 (every batch is divided among the resources).
          */
         syncEvery?: number | "auto";
+        /**
+         * The dtype gradients travel in, where a batch is divided (`syncEvery` 1): "float16",
+         * "bfloat16", "fp8_e4m3" or "fp8_e5m2". Each resource rounds its gradients to it before
+         * they go to the primary, half or a quarter of float32's bytes, and adds what the rounding
+         * left to its next gradients, so that rounding errors do not add up (each keeps those
+         * residuals, as optimizer state). Weights still travel as they are. It changes the
+         * results a little. Default: none (gradients in their own dtype).
+         */
+        gradientDType?: "float16" | "bfloat16" | "fp8_e4m3" | "fp8_e5m2";
     }
 
     export interface SectionsOptions {

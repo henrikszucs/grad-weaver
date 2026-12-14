@@ -101,10 +101,11 @@ export function splitBatch(batch, sizes) {
 
 /**
  * The mean of the shares' values (tensors of one shape and dtype), weighted by their sizes, in
- * float64, rounded to the dtype once. Values that are not floats (a count, say) cannot be
- * averaged: the first share's, the primary's, are taken.
+ * float64, rounded to `dtype` once (default: theirs; gradients that travelled narrower are
+ * averaged into the update's). Values that are not floats (a count, say) cannot be averaged: the
+ * first share's, the primary's, are taken.
  */
-export function weightedMean(tensors, sizes) {
+export function weightedMean(tensors, sizes, dtype = tensors[0].dtype) {
     const [first] = tensors;
     if (getDType(first.dtype).kind !== "float") {
         return new Tensor(first[VALUES].slice(), [...first.shape], { "dtype": first.dtype });
@@ -120,7 +121,7 @@ export function weightedMean(tensors, sizes) {
     for (let i = 0; i < sums.length; i++) {
         sums[i] /= total;
     }
-    return new Tensor(sums, [...first.shape], { "dtype": first.dtype });
+    return new Tensor(sums, [...first.shape], { dtype });
 }
 
 /** The element-wise sum of arrays of one length and type (the replicas' metric accumulators). */
