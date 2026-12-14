@@ -38,11 +38,13 @@ function joined(layers, count) {
  * - resources: per resource { speed, limit, bandwidth, latency }: work per second; the bytes it can
  *              hold (Infinity for no limit); and the bytes per second and the seconds it takes to
  *              reach it
+ * - bound:     the most seconds a part may take: its work, and what comes to it over its link
+ *              (parts.js lowers it, to divide a model whose batch is cut into parts)
  * Returns the parts in order, [{ resource, from, to }] with the layers [from, to), or null if no
  * division fits. The search is exact (dynamic programming over the layers placed, the resources
  * used and the last of them), for as many layers as SEARCH_LIMIT allows.
  */
-export function partition(layers, resources) {
+export function partition(layers, resources, { bound = Infinity } = {}) {
     const masks = 2 ** resources.length;
     const states = masks * resources.length;
     const most = Math.max(2 * resources.length, Math.floor(Math.sqrt(SEARCH_LIMIT / (states * resources.length))));
@@ -58,8 +60,9 @@ export function partition(layers, resources) {
             if (mask & (1 << resource)) {
                 continue;
             }
-            const { speed, limit } = resources[resource];
+            const { speed, limit, bandwidth } = resources[resource];
             const before = time + (last === null ? 0 : transfer(start - 1, last, resource));
+            const coming = last === null ? 0 : layers[groups[start - 1].to - 1].crossing / bandwidth;
             let work = 0;
             let bytes = 0;
             let largest = 0;
@@ -73,7 +76,7 @@ export function partition(layers, resources) {
                     bytes += layers[layer].bytes[resource];
                     largest = Math.max(largest, layers[layer].largest[resource]);
                 }
-                if (bytes + largest > limit) {
+                if (bytes + largest > limit || coming + work / speed > bound) {
                     break;
                 }
                 const key = (mask | (1 << resource)) * resources.length + resource;

@@ -1,11 +1,12 @@
 // The parts a batch of a model in sections is cut into with `microbatches: "auto"` (step 15 of the
 // distribution plan, src/model/distribution/sections/parts.js): the plan's formula, the choice it
-// makes, and a model that chooses its parts as its sections are planned.
+// makes, the division chosen with it, and a model that chooses its parts as its sections are planned.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
-import { chooseParts, stepSeconds } from "../../../src/model/distribution/sections/parts.js";
+import { chooseParts, partitionInParts, stagesOf, stepSeconds } from "../../../src/model/distribution/sections/parts.js";
+import { partition } from "../../../src/model/distribution/sections/partition.js";
 import { arrayDataset, waveSamples } from "../../helpers/models.js";
 
 test("a step in M parts takes every stage once and the slowest M - 1 times more; the choice weighs the work against a round trip a part", () => {
@@ -43,4 +44,21 @@ test("a model with microbatches \"auto\" chooses its parts as its sections are p
     for (const id of ids) {
         await gw.backend.removeResource(id);
     }
+});
+
+test("with parts, where the model is cut is chosen with them: a division of equal sections beats the least sum", () => {
+    // Four layers of equal work, two equal resources that nothing separates: in one section a step
+    // takes 4 s, the least sum; in two, cut in the middle, much less once the batch is in parts.
+    const layers = Array.from({ "length": 4 }, () => ({ "work": 1, "bytes": [0, 0], "largest": [0, 0], "crossing": 0, "on": null }));
+    const resources = [0, 1].map(() => ({ "speed": 1, "limit": Infinity, "bandwidth": Infinity, "latency": 0.001 }));
+    assert.equal(partition(layers, resources).length, 1);
+    const { parts, microbatches } = partitionInParts(layers, resources, 64);
+    assert.deepEqual(parts.map(({ from, to }) => [from, to]), [[0, 2], [2, 4]]);
+    assert.ok(microbatches > 8, String(microbatches));
+    assert.ok(stepSeconds(stagesOf(layers, resources, parts), microbatches) < 0.6 * 4);
+    // A part's round trip of a second: nothing gained by parts, so one section, whole.
+    const far = resources.map((resource) => ({ ...resource, "latency": 1 }));
+    assert.deepEqual(partitionInParts(layers, far, 64), { "parts": [{ "resource": 0, "from": 0, "to": 4 }], "microbatches": 1 });
+    // A bound no part can meet: no division.
+    assert.equal(partition(layers, resources, { "bound": 0.5 }), null);
 });

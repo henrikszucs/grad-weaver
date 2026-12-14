@@ -15,7 +15,7 @@ import { replicaOn } from "../../replicas.js";
 import { measureResource } from "../measure.js";
 import { costsOf } from "./costs.js";
 import { cutModel } from "./cut.js";
-import { chooseParts } from "./parts.js";
+import { chooseParts, partitionInParts } from "./parts.js";
 import { partition } from "./partition.js";
 import { bytesOfValue, layersOf } from "./place.js";
 
@@ -79,13 +79,18 @@ export async function makeSections(built, resources, compile, { layers: given, b
     let factors = resources.map(() => 1);
     let measured = false;
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-        const found = placed ? givenParts(names, given, resources) : partition(layers.map((layer, index) => ({
+        // With "auto", where the model is cut is chosen with the parts of a batch (parts.js).
+        const costs = layers.map((layer, index) => ({
             "work": layer.work,
             "bytes": resources.map((_, resource) => variables[resource][index] + factors[resource] * layer.held),
             "largest": resources.map((_, resource) => factors[resource] * layer.largest),
             "crossing": crossing[index],
             "on": Object.hasOwn(given, layer.name) ? resources.indexOf(given[layer.name]) : null
-        })), resources.map((_, index) => ({ ...speeds[index], "limit": limits[index] })))?.map(({ resource, from, to }) => ({ resource, "layers": names.slice(from, to) }));
+        }));
+        const limited = resources.map((_, index) => ({ ...speeds[index], "limit": limits[index] }));
+        const joint = !placed && microbatches === "auto" ? partitionInParts(costs, limited, batch) : null;
+        const found = placed ? givenParts(names, given, resources) : (microbatches === "auto" ? joint?.parts : partition(costs, limited))
+            ?.map(({ resource, from, to }) => ({ resource, "layers": names.slice(from, to) }));
         if (!found && !measured) {
             // Only the estimate says that it does not fit: divided by the variables alone, the
             // plans of the sections say what they need.
@@ -119,7 +124,7 @@ export async function makeSections(built, resources, compile, { layers: given, b
                     const { speed, bandwidth, latency } = speeds[resource];
                     return { "seconds": work / speed + coming / bandwidth, "overhead": 2 * latency };
                 });
-                const parts = microbatches === "auto" ? chooseParts(stages(), batch) : microbatches;
+                const parts = joint?.microbatches ?? (microbatches === "auto" ? chooseParts(stages(), batch) : microbatches);
                 return { replicas, cut, parts, "sections": found.map((part, section) => ({ "layers": part.layers, "memory": needs[section].all })) };
             }
             measured = true;
