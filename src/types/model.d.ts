@@ -148,9 +148,21 @@ export namespace model {
          * and then; what it chooses depends on timing, so a training is then not repeatable to the
          * last bit. "equal" gives each the same, and numbers, one per resource, their proportions
          * (0: no training, only evaluation and predictions).
-         * The primary, the first resource, always updates the weights: name the fastest first.
+         * The primary, the first resource, updates the weights. With "speed", where another
+         * resource alone would train faster as the primary (the exchange of gradients and weights
+         * with it, as its measured `link` prices, no longer needed), the primary moves there
+         * before the next epoch, with every variable and the optimizer's state, and
+         * `distribution()` lists it first. The first resource then keeps a copy of them after
+         * every epoch: if the moved primary is lost, it takes over from that copy, and the epoch
+         * that was running starts again (its steps count again in the step count).
          */
         shares?: "speed" | "equal" | number[];
+        /**
+         * What a lost resource other than the primary does to training: "continue" (the default)
+         * goes on without it, its share computed by the others; "error" rejects with an
+         * `errors.ResourceLostError`, as a model without `distribution` does, until it is removed.
+         */
+        onLost?: "continue" | "error";
     }
 
     export interface SectionsOptions {
@@ -543,11 +555,14 @@ export namespace model {
      * - "import-compile-skipped" (a warning of an imported Keras model): the file's compile
      *   settings hold a loss, a metric or an optimizer not read, so the model predicts; import it
      *   with losses and an optimizer of your own to train it.
+     * - "resource-idle" (an info of a model with `distribution: "replicas"`): the resource gets
+     *   no part of a training batch, since a part there would make a step longer; the message
+     *   says what a part costs there, as measured.
      */
     export type DiagnosticCode =
         | "dtype-widened" | "dtype-on-host" | "op-on-host" | "op-on-fallback" | "master-weights" | "many-ops"
         | "kernel-missing" | "kernel-not-found" | "kernel-not-usable" | "kernel-not-applicable"
-        | "export-opset-raised" | "export-codes-widened" | "import-int64-input" | "import-compile-skipped"
+        | "export-opset-raised" | "export-codes-widened" | "import-int64-input" | "import-compile-skipped" | "resource-idle"
         | (string & {});
 
     /**

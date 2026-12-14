@@ -6,6 +6,9 @@
 // (balance()) is tried against the primary alone, whole steps with all they exchange, and the
 // faster one stays. Now and then a step measures again, and the shares move if that gains enough;
 // where the primary alone was faster, which a busy moment can feign, the division is tried again.
+// Each other replica is weighed as the primary too: alone, without the exchange of gradients and
+// weights that its share costs now (`exchange`); where that would be the fastest by GAIN, `move`
+// names it (distribution/balanced.js moves the primary there).
 
 import { balance, costFrom, PARTS, sharesOf, stepTime } from "./shares.js";
 
@@ -35,10 +38,18 @@ export class SpeedShares {
     #since = 0;
     // The steps until the next measurement: twice as many after each trial the primary won alone.
     #between = STEPS_BETWEEN;
+    #exchange;
+    // The replica that would be the fastest primary, or null.
+    #move = null;
 
-    /** `blocks`: per replica, whether its steps hold the host's thread (blocks() in together.js). */
-    constructor(blocks) {
+    /**
+     * `blocks`: per replica, whether its steps hold the host's thread (blocks() in together.js).
+     * `exchange(index)`: the seconds a step of that replica spends exchanging gradients and
+     * weights with the primary (0 for one of this process).
+     */
+    constructor(blocks, exchange = () => 0) {
         this.#blocks = blocks;
+        this.#exchange = exchange;
         this.#measured = blocks.map(() => []);
         this.#current = blocks.map(() => Infinity);
         this.#parts = blocks.map(() => 1);
@@ -107,6 +118,11 @@ export class SpeedShares {
         }
     }
 
+    /** The replica the primary would be fastest on, by GAIN, or null. */
+    get move() {
+        return this.#move;
+    }
+
     /** For model.distribution(): { shares, costs, measuring }: each replica's part of a batch, and
      * what a share costs there, { fixed, each } in seconds, or null before it is known. */
     report() {
@@ -126,7 +142,27 @@ export class SpeedShares {
     #choose() {
         this.#costs = this.#measured.map((measurements, index) => ({ ...(measurements.length > 0 ? costFrom(measurements) : { "fixed": Infinity, "each": Infinity }), "blocks": this.#blocks[index] }));
         this.#parts = balance(this.#costs, this.#size);
+        this.#weighMove();
         this.#try(this.#parts);
+    }
+
+    // Whether another replica alone, as the primary, would beat both the best division (with the
+    // weights it then sends out) and the primary alone: `move` names the fastest such one.
+    #weighMove() {
+        const size = this.#size;
+        const alone = (index) => this.#costs[index].fixed + this.#costs[index].each * size;
+        const parts = balance(this.#costs, size);
+        const sizes = sharesOf(size, parts);
+        const sending = Math.max(0, ...sizes.map((count, index) => (index > 0 && count > 0 ? this.#exchange(index) : 0)));
+        const now = Math.min(alone(0), stepTime(this.#costs, sizes) + sending);
+        let best = null;
+        for (let index = 1; index < this.#costs.length; index++) {
+            const there = alone(index) - this.#exchange(index);
+            if (there < (1 - GAIN) * now && (best === null || there < best.there)) {
+                best = { index, there };
+            }
+        }
+        this.#move = best?.index ?? null;
     }
 
     // Tries a division against the primary alone, unless it is that.
@@ -164,6 +200,7 @@ export class SpeedShares {
             }
         });
         const better = balance(this.#costs, this.#size);
+        this.#weighMove();
         // The primary alone was the faster whole step: only a trial shows otherwise.
         if (sizes[0] === this.#size) {
             this.#try(better);

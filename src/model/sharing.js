@@ -27,7 +27,7 @@ export function shareAmong(built, resources, compile, distribution) {
     const balanced = several && distribution?.mode === "replicas";
     const replicas = makeReplicas(built, resources, compile, { "equal": balanced });
     if (balanced) {
-        return { replicas, "sharing": new Balanced(built, replicas, distribution) };
+        return { replicas, "sharing": new Balanced(built, replicas, distribution, compile) };
     }
     return { replicas, "sharing": several ? new Parallel(built, replicas) : new Single(built, replicas) };
 }

@@ -13,7 +13,7 @@ import { byLevel, summarize } from "../core/compiler/diagnostics.js";
 export function diagnosticsOf(built, runner, resource) {
     const steps = summarize(runner.notesOf(resource), resource, built.masterVariables, built.manyOps);
     const kept = [...built.notes ?? [], ...built.exportNotes ?? []].map((note) => ({ ...note, "ops": [...note.ops ?? []], "layers": [...note.layers ?? []] }));
-    return [...steps, ...kept].sort(byLevel);
+    return [...steps, ...runner.distributionNotes(resource), ...kept].sort(byLevel);
 }
 
 /**

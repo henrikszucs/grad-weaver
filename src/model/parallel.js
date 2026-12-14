@@ -12,7 +12,7 @@
 // share divides by it.
 
 import { Tensor, VALUES } from "../core/tensor/index.js";
-import { splitBatch, weightedMean } from "./batch-shares.js";
+import { addedUp, splitBatch, weightedMean } from "./batch-shares.js";
 import { BATCH_WEIGHT, LEARNING_RATE } from "./build/index.js";
 import { runStage } from "./distribution/sections/stage.js";
 import { FixedShares } from "./distribution/shares.js";
@@ -70,6 +70,15 @@ export class Parallel {
     // them before their next step.
     weightsChanged() {
         this.#stale = new Set(this.#replicas.slice(1));
+    }
+
+    // The replicas were put in another order (a primary that moved, distribution/balanced.js): from
+    // now on batches are divided by `shares` among all of them, and all but the primary get its
+    // weights before their next step.
+    reorder(shares) {
+        this.#shares = shares;
+        this.#live = this.#replicas.map((_, index) => index);
+        this.weightsChanged();
     }
 
     // Replicas were dropped (dropRemoved()): `stay` are the indices of those that did not go.
@@ -178,16 +187,7 @@ export class Parallel {
             const names = this.#built.metricVariables;
             const counted = this.#goesOn ? stores.filter((_, index) => index === 0 || this.#replicas[index].device.alive !== false) : stores;
             const copies = await Promise.all(counted.map((store) => copiesOf(store, names)));
-            for (const [index, name] of names.entries()) {
-                const parts = copies.map((values) => values[index]);
-                const sum = new parts[0].constructor(parts[0].length);
-                for (const part of parts) {
-                    part.forEach((value, i) => {
-                        sum[i] += value;
-                    });
-                }
-                merged.set(name, sum);
-            }
+            names.forEach((name, index) => merged.set(name, addedUp(copies.map((values) => values[index]))));
             return await primary.run("metrics", { "variables": merged });
         } finally {
             merged.dispose();

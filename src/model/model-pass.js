@@ -22,7 +22,7 @@ async function metricsOf(built, sharing, stores) {
 /**
  * One pass over a dataset. Resolves to { losses, metrics } (means over all samples), null if it
  * was stopped before all its steps had run, or AGAIN where an evaluation lost a resource with the
- * metrics it had counted (the runner starts it again without it).
+ * metrics it had counted, or a pass its moved primary (the runner starts it again without it).
  * - model:      the runner's { built, sharing, replicas, counters, parts }, and enter(training) and
  *               leave(training), which it calls around the pass
  * - training:   true for an epoch of training
@@ -46,6 +46,10 @@ export async function passOver(model, dataset, { training = false, evaluation = 
     const stores = [];
     model.enter(training);
     try {
+        // A primary that is to move moves now, between passes (distribution/balanced.js).
+        if (training) {
+            await sharing.beforePass?.();
+        }
         const { metricVariables } = built;
         stores.push(...sharing.storesOf?.(metricVariables) ?? []);
         (stores.length > 0 ? [] : replicas).forEach((replica) => stores.push(replica.variables.withOwn(metricVariables)));
@@ -54,7 +58,7 @@ export async function passOver(model, dataset, { training = false, evaluation = 
         const keeper = sharing.batchesOn;
         // The epoch number continues over calls of fit(), so that a shuffled dataset comes in a
         // new order every epoch, not in the same orders for every call.
-        return await (jobs === undefined ? runPass : runJobs)(dataset[BATCHES](training ? counters.epoch : 0, cacheTarget(keeper)), {
+        const result = await (jobs === undefined ? runPass : runJobs)(dataset[BATCHES](training ? counters.epoch : 0, cacheTarget(keeper)), {
             "sumCount": training ? (built.split?.losses ?? built.train.fetches.length) : built.evaluate.fetches.length,
             "width": jobs,
             "ahead": replicas.some((replica) => replica.onDevice),
@@ -67,6 +71,10 @@ export async function passOver(model, dataset, { training = false, evaluation = 
             onBatchEnd,
             callback
         });
+        if (training && result !== null) {
+            await sharing.afterPass?.(training);
+        }
+        return result;
     } catch (error) {
         if (error !== AGAIN) {
             throw error;

@@ -114,6 +114,11 @@ export class Runner {
         return this.#replicaOn(resource).notes;
     }
 
+    // What the distribution has to tell about a resource: diagnostics, "resource-idle".
+    distributionNotes(resource) {
+        return this.#sharing.notesOf?.(this.#replicas.findIndex((replica) => replica.resource === resource)) ?? [];
+    }
+
     // The plan of the training (or gradient) step on a resource, else its prediction or evaluation
     // step, for its share of the batch size of the last training step.
     plan(resource) {
@@ -141,6 +146,8 @@ export class Runner {
     // the model goes on without it at the next call outside a pass. With "replicas" it goes on
     // without asking; in sections every resource holds weights of its own, and none can go.
     requireResource() {
+        // A primary that moved and was lost: the first one takes over (distribution/balanced.js).
+        this.#sharing.recover?.();
         const { goesOn = false } = this.#sharing;
         if (this.#passes === 0 && this.#sharing.dropped) {
             this.#sharing.dropped(dropRemoved(this.#replicas, { "lost": goesOn }));

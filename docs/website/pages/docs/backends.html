@@ -114,8 +114,12 @@ const model = await gw.model.create({
     With <code>"replicas"</code>, the first training steps measure how fast each resource is. A
     slower one then gets less of each batch, and one that would only hold the others up gets
     nothing. The batches of <code>evaluate()</code>, and predictions you start without waiting for
-    each other, go to whichever resource is free. Name the fastest resource first: it also updates
-    the weights.
+    each other, go to whichever resource is free. The first resource updates the weights; where
+    another alone would train faster, so that gradients and weights need not travel to it, it
+    takes over before the next epoch, and the first keeps a copy of its weights after every epoch,
+    to go on from if it is lost. <code>model.diagnostics(id)</code> says why a resource gets no work
+    (<code>"resource-idle"</code>), and <code>{ mode: "replicas", onLost: "error" }</code> stops
+    training when a resource is lost, where by default it goes on without it.
 </p>
 <pre><code class="language-js">const model = await gw.model.create({
     // ...inputs, outputs, losses, optimizer

@@ -4,7 +4,7 @@ import { requireOptions } from "../../core/options.js";
 
 const MODES = ["replicas", "sections"];
 // The options of each mode, beside `mode`.
-const OPTIONS = { "replicas": ["shares"], "sections": ["layers", "batch"] };
+const OPTIONS = { "replicas": ["shares", "onLost"], "sections": ["layers", "batch"] };
 
 function checkShares(shares, resources) {
     if (shares === "speed" || shares === "equal") {
@@ -32,8 +32,8 @@ function checkLayers(layers, resources) {
 }
 
 /**
- * The option as given, for a model on `resources`: null without one, else { mode, shares } or
- * { mode, layers, batch }, with the defaults.
+ * The option as given, for a model on `resources`: null without one, else { mode, shares, onLost }
+ * or { mode, layers, batch }, with the defaults.
  */
 export function checkDistribution(given, resources) {
     if (given === undefined || given === null) {
@@ -45,7 +45,11 @@ export function checkDistribution(given, resources) {
     }
     requireOptions(options, OPTIONS[mode], `"distribution" with the mode "${mode}"`);
     if (mode === "replicas") {
-        return { mode, "shares": checkShares(options.shares ?? "speed", resources) };
+        const { onLost = "continue" } = options;
+        if (onLost !== "continue" && onLost !== "error") {
+            throw new TypeError("\"distribution.onLost\" must be \"continue\" or \"error\".");
+        }
+        return { mode, "shares": checkShares(options.shares ?? "speed", resources), onLost };
     }
     const { layers = {}, batch = 32 } = options;
     if (!Number.isSafeInteger(batch) || batch < 1) {

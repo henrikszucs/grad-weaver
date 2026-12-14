@@ -52,3 +52,14 @@ export function weightedMean(tensors, sizes) {
     }
     return new Tensor(sums, [...first.shape], { "dtype": first.dtype });
 }
+
+/** The element-wise sum of arrays of one length and type (the replicas' metric accumulators). */
+export function addedUp(parts) {
+    const sum = new parts[0].constructor(parts[0].length);
+    for (const part of parts) {
+        part.forEach((value, index) => {
+            sum[index] += value;
+        });
+    }
+    return sum;
+}

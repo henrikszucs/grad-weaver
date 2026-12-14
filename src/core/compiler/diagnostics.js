@@ -30,6 +30,8 @@
 //                     (an info of the model itself)
 // - "import-compile-skipped": a Keras file's compile settings not read, so the imported model
 //                     predicts (a warning of the model itself)
+// - "resource-idle":  a resource of a model with distribution "replicas" that gets no part of a
+//                     training batch (an info, model/distribution/balanced.js)
 //
 // An executable records raw notes ({ code, dtype, computeDType, storageDType, onHost, op,
 // scope }, one per instruction); summarize() merges those of all steps of a model. A model's own
