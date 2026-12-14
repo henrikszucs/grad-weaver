@@ -19,7 +19,7 @@ For a developer or a user who wants to know, per backend, what works and what do
 | Threads (`options.threads`) | yes (2) | yes (2) | no | no | no | the other resource's |
 | Results | the reference: the interpreter's, bit for bit, for any number of threads | those of `"js"`, bit for bit | within float32 precision; integers exactly (3) | as `"webgl"` | as `"webgl"` | its backend's |
 | NaN, infinities, -0 | as the reference (which NaN, its payload, is not promised) | as `"js"` | not promised (4) | kept (5) | kept (5) | its backend's |
-| Dtypes | every dtype, in its host array | as `"js"` | what float32 holds exactly, as float32 values; int32 only as indices (6) | in 32-bit words | in 32 bits, narrow floats in 16 with `shader-f16` | the other resource's |
+| Dtypes | every dtype, in its host array | as `"js"` | what float32 holds exactly, as float32 values; int32 only as indices (6) | in 32-bit words | in 32 bits, narrow floats in 16 with `shader-f16`; int8 and int4 variables that are not trained (a quantized file's codes) packed in 8 and 4 bits | the other resource's |
 | A probe refuses a device that calculates wrongly | no device to probe | — | yes (7) | yes (7) | yes (7) | — |
 | Choosing a GPU (`listDevices()`, `device`) | — | — | by power preference, which a browser may ignore | as `"webgl"` | by index or name; in Node.js any GPU Dawn sees, by name | — |
 | The application's own device | — | — | its WebGL 1 context, or a canvas | its WebGL 2 context, or a canvas | its `GPUDevice` | — |

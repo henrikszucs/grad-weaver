@@ -1,7 +1,7 @@
 // GPU cases: what runs where and how the device behaves. Ops without a GPU kernel and the
 // fallback to the host, host kernels with scratch memory, errors the device reports, float64
-// on the host, variables and assignments, and choosing a GPU (the device option). Computing on the
-// application's own GPUDevice is in application-device.js.
+// on the host, variables and assignments, packed int8 and int4 weights, and choosing a GPU (the
+// device option). Computing on the application's own GPUDevice is in application-device.js.
 
 import gw from "../../../src/index.js";
 import { registerKernel } from "../../../src/backend/kernels.js";
@@ -10,8 +10,8 @@ import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { defineReferenceKernel, getReferenceKernel } from "../../../src/ops/reference/index.js";
 import { defineOp } from "../../../src/ops/registry.js";
-import { caseList, check, same, rejects, throws, newGraph, compare, kernelsOf } from "./checks.js";
-import { arrayDataset, waveSamples } from "../../helpers/models.js";
+import { caseList, check, same, rejects, throws, newGraph, compare, kernelsOf, agree } from "./checks.js";
+import { arrayDataset, exportBytes, waveSamples } from "../../helpers/models.js";
 
 export const { cases, add } = caseList();
 
@@ -224,5 +224,39 @@ add("a timing of the dispatches gets a pass a dispatch, labelled with its step, 
         check(resolved >= 2, `the timing resolved ${resolved} submits`);
     } finally {
         device.timing = null;
+    }
+});
+
+// Step 10 of the distribution plan (src/backend/webgpu/device/packed.js): int8 and int4 weights that
+// are not trained (a quantized file's codes) take 8 and 4 bits on the GPU, not 32, unpacked for each
+// step; the weights on the GPU take at most 1.1 times the file, and predict as on the CPU.
+add("int8 and int4 weights that are not trained are packed on the GPU: no more memory than the file, and the CPU's predictions", async () => {
+    const [gpu, cpu] = [await gw.backend.addResource({ "backend": "webgpu" }), await gw.backend.addResource({ "backend": "js" })];
+    try {
+        const input = new gw.layers.Input({ "shape": [64] });
+        const hidden = new gw.layers.Dense({ "units": 512, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 4 }) }).connect(input);
+        const source = await gw.model.create({ "inputs": [input], "outputs": [new gw.layers.Dense({ "units": 4, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 5 }) }).connect(hidden)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD(), "resources": [cpu] });
+        const x = new gw.data.Tensor(Float32Array.from({ "length": 3 * 64 }, (_, index) => Math.sin(index * 0.7)), [3, 64]);
+        for (const quantize of ["int8", "int4"]) {
+            const file = await exportBytes(source, { quantize });
+            const before = gw.memory().bytes[gpu] ?? 0;
+            const onGpu = await gw.model.import(file, { "resources": [gpu] });
+            const held = (gw.memory().bytes[gpu] ?? 0) - before;
+            check(held <= 1.1 * file.length, `${quantize}: ${held} bytes on the GPU for a file of ${file.length}`);
+            const onCpu = await gw.model.import(file, { "resources": [cpu] });
+            const [a, b] = [await onGpu.predict(x), await onCpu.predict(x)];
+            agree([...await a.data()], [...await b.data()], "float32", 1e-5, `${quantize} predictions`);
+            // The weights read back as they were.
+            const [weightsGpu, weightsCpu] = [await onGpu.getWeights(), await onCpu.getWeights()];
+            for (const name of Object.keys(weightsCpu)) {
+                same([...await weightsGpu[name].data()], [...await weightsCpu[name].data()], `${quantize} ${name}`);
+            }
+            [a, b, ...Object.values(weightsGpu), ...Object.values(weightsCpu)].forEach((tensor) => tensor.dispose());
+            await Promise.all([onGpu.dispose(), onCpu.dispose()]);
+        }
+        x.dispose();
+        await source.dispose();
+    } finally {
+        await Promise.all([gw.backend.removeResource(gpu), gw.backend.removeResource(cpu)]);
     }
 });

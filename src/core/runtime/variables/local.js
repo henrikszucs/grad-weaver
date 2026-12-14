@@ -37,8 +37,8 @@ export class LocalVariables {
         return this.#storeOf(name).hostData(name);
     }
 
-    deviceData(name) {
-        return this.#storeOf(name).deviceData(name);
+    deviceData(name, made) {
+        return this.#storeOf(name).deviceData(name, made);
     }
 
     setHost(name, data) {
@@ -47,6 +47,17 @@ export class LocalVariables {
 
     setDevice(name, buffer) {
         this.#storeOf(name).setDevice(name, buffer);
+    }
+
+    // See DeviceVariableStore.unpacking() and releaseUnpacked().
+    async unpacking(names) {
+        await this.#shared.unpacking?.(names.filter((name) => !this.#names.has(name)));
+        await this.#own.unpacking?.(names.filter((name) => this.#names.has(name)));
+    }
+
+    releaseUnpacked() {
+        this.#shared.releaseUnpacked?.();
+        this.#own.releaseUnpacked?.();
     }
 
     // Frees only what this store holds of its own: the shared variables stay.

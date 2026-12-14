@@ -10,6 +10,7 @@ import "../../ops/definitions/index.js";
 import "../js/index.js";
 import { adapterFor, findGPU, listAdapters, nameOf, openGlAdapter } from "./adapters.js";
 import { WebGpuDevice } from "./device/index.js";
+import { PackedVariables } from "./device/packed.js";
 import "./kernels/index.js";
 import { requireCapable } from "./probe.js";
 
@@ -72,6 +73,7 @@ export default {
             }
             const name = device.adapterInfo ? nameOf(device.adapterInfo) : "GPU";
             const given = new WebGpuDevice(resource, device, wanted.filter((feature) => device.features.has(feature)), name, { "own": false });
+            given.packed = new PackedVariables(given);
             await requireCapable(given, resource, false);
             return given;
         }
@@ -83,6 +85,7 @@ export default {
             "requiredLimits": Object.fromEntries(limits.map((limit) => [limit, adapter.limits[limit]]))
         });
         const created = new WebGpuDevice(resource, gpuDevice, features, name);
+        created.packed = new PackedVariables(created);
         await requireCapable(created, resource, true);
         return created;
     }

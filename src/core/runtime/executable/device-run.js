@@ -76,6 +76,8 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
     // The values read back in this run into records the plan does not own: fresh arrays, which a
     // result takes as they are (1 MB of shakespeare's scores at batch 64 was copied once more).
     const fresh = new Set();
+    // The buffers of packed variables' values given to this run, freed as it ends.
+    const unpacked = [];
     try {
         // The device compiles the kernels of a new plan side by side (see the webgpu device).
         await device.compiled?.();
@@ -85,11 +87,13 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
         await readInputsBack(plan, fed, values, device);
         // A step before this one may have yet to give a variable read here its value (its tail).
         await assignedBy(device, plan.readAtStart);
+        // A packed variable is given unpacked, in a buffer of this run's (variables/device-store.js).
+        await variables?.unpacking?.([...plan.variablesOnDevice.map((index) => values[index].name), ...plan.inPlace.map(({ variable }) => variable)]);
         for (const index of plan.variablesOnDevice) {
-            onDevice[index].data = variables.deviceData(values[index].name);
+            onDevice[index].data = variables.deviceData(values[index].name, unpacked);
         }
         for (const { variable, index } of plan.inPlace) {
-            onDevice[index].data = variables.deviceData(variable);
+            onDevice[index].data = variables.deviceData(variable, unpacked);
         }
         for (const index of plan.variablesOnHost) {
             if (!later.has(index)) {
@@ -171,6 +175,7 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
     } finally {
         letGo(early === null ? () => true : (index) => index !== null && later.has(index));
         tail?.done();
+        unpacked.forEach((buffer) => device.free(buffer));
     }
 }
 
