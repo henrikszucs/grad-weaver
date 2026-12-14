@@ -551,6 +551,47 @@ add("gathering and joining: gather, scatterAdd, concat and slice, over dtypes an
     check(kernelsOf(device, graph, { "fetches": [ops.concat(many, 1)] }).nodes.some((node) => node.kernel === "webgpu.concat.copy"), "the concat runs on the GPU");
 });
 
+add("scatterAdd along lists of each row's indices: the direct kernel's results, over dtypes, bad indices and rows named often", async ({ device, plain }) => {
+    const random = new Random(101, "listed");
+    const listed = { "scatterAdd": "webgpu.scatterAdd.listed" };
+    const direct = { "scatterAdd": "webgpu.scatterAdd.direct" };
+    const [rows, width, positions] = [300, 5, 700];
+    // Rows named many times, some never, and indices that name no row (-1, -2, rows, rows + 1).
+    const indices = Array.from({ "length": positions }, (_, p) => (p % 9 === 0 ? 7 : random.below(rows + 4) - 2));
+    const small = indices.map((index) => Math.max(index, 0));
+    for (const target of [device, plain]) {
+        // Every dtype whose sums the GPU adds up (a saturating packed integer's are the host's).
+        for (const dtype of ["float32", "int32", "uint8", "int8", "float16", "fp8_e4m3", "bool"]) {
+            const { graph, ops } = newGraph();
+            const values = ops.input("values", [BATCH, positions / 2, width], dtype);
+            const fetches = [
+                ops.scatterAdd(ops.input("indices", [BATCH, positions / 2], "int32"), values, rows),
+                ops.scatterAdd(ops.input("small", [BATCH, positions / 2], "uint16"), values, rows)
+            ];
+            const feeds = {
+                "indices": [indices, [2, positions / 2], "int32"],
+                "small": [small, [2, positions / 2], "uint16"],
+                "values": [Array.from({ "length": positions * width }, () => random.normal() * 4), [2, positions / 2, width], dtype]
+            };
+            const along = await compare(target, graph, { fetches }, feeds, { "tolerance": (type) => 40 * stepOf(type), "kernels": listed });
+            // The additions of a row are those of the direct kernel, in its order: the same bits.
+            const directly = await compare(target, graph, { fetches }, feeds, { "tolerance": (type) => 40 * stepOf(type), "kernels": direct });
+            same(along, directly, `${dtype}: the listed kernel's results are the direct kernel's`);
+        }
+    }
+    // Kernel selection takes the lists where the direct kernel would look at many indices, and not for a small table.
+    for (const [tableRows, count, name] of [[rows, positions, "webgpu.scatterAdd.listed"], [6, 8, "webgpu.scatterAdd.direct"]]) {
+        const { graph, ops } = newGraph();
+        const result = ops.scatterAdd(ops.input("indices", [count], "int32"), ops.input("values", [count, width]), tableRows);
+        const kernels = kernelsOf(device, graph, { "fetches": [result] }).nodes.map((node) => node.kernel);
+        check(kernels.includes(name), `${tableRows} rows of ${count} indices: ${kernels.join(", ")}`);
+    }
+    // No indices at all: a table of zeros.
+    const { graph, ops } = newGraph();
+    const empty = ops.scatterAdd(ops.input("indices", [0], "int32"), ops.input("values", [0, 3]), 4);
+    await compare(device, graph, { "fetches": [empty] }, { "indices": [[], [0], "int32"], "values": [[], [0, 3]] }, { "exact": true, "kernels": listed });
+});
+
 add("picking along an axis and the ops made of it: indexSelect, indexAdd, flip, roll, pad, tile, repeat, stack, oneHot, over dtypes and bad indices", async ({ device, plain }) => {
     const random = new Random(11, "picking");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 4);
@@ -697,6 +738,41 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
     const lowered = kernelsOf(plain, half.graph, { "fetches": narrowFetches }).nodes;
     check(!lowered.some((node) => node.op === "softmax" || node.op === "variance"), "the float16 ops are lowered");
     check(lowered.some((node) => node.kernel === "webgpu.reduceMax.generated"), "their parts run on the GPU");
+});
+
+add("softmax and logSoftmax of long rows, a workgroup per row: as the decomposition, for any length, axis and number of rows", async ({ device }) => {
+    const random = new Random(102, "shared softmax");
+    const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 3);
+    const shared = { "softmax": "webgpu.softmax.shared", "logSoftmax": "webgpu.logSoftmax.shared" };
+    const count = (shape) => shape.reduce((product, size) => product * size, 1);
+    // Rows shorter than a workgroup, as long, not a multiple of it, along an inner axis, of one
+    // element, and more rows than a grid dimension allows (65535).
+    for (const [shape, axis] of [[[3, 5], 1], [[2, 256], 1], [[3, 700], 1], [[2, 300, 3], 1], [[2, 2, 513], -1], [[4, 1], 1], [[70000, 2], 1]]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", shape);
+        await compare(device, graph, { "fetches": [ops.softmax(x, axis), ops.logSoftmax(x, axis)] }, { "x": [numbers(count(shape)), shape] }, { "tolerance": 2e-4, "kernels": shared });
+    }
+    // With the batch dimension, values far apart, infinities, and a row that holds NaN, which is NaN.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 600]);
+    const fetches = [ops.softmax(x), ops.logSoftmax(x)];
+    const values = numbers(4 * 600).map((value) => value * 30);
+    values[5] = -Infinity;
+    values[700] = Infinity;
+    values[1300] = NaN;
+    values[1900] = 1e30;
+    const results = await compare(device, graph, { fetches }, { "x": [values, [4, 600]] }, { "tolerance": 2e-4, "kernels": shared });
+    check(results[0].slice(1200, 1800).every(Number.isNaN), "a row that holds NaN is NaN");
+    check(results[0].slice(0, 600).every(Number.isFinite), "a row beside it is not");
+    // Kernel selection takes it for long rows whose values are neighbours, or few; not for short rows, nor for many rows far apart.
+    for (const [shape, axis, long] of [[[BATCH, 600], 1, true], [[BATCH, 255], 1, false], [[BATCH, 600, 4], 1, true], [[BATCH, 600, 64], 1, true], [[BATCH, 600, 2048], 1, false]]) {
+        const chosen = newGraph();
+        const input = chosen.ops.input("x", shape);
+        const kernels = kernelsOf(device, chosen.graph, { "fetches": [chosen.ops.softmax(input, axis), chosen.ops.logSoftmax(input, axis)] }).nodes.map((node) => node.kernel);
+        for (const op of ["softmax", "logSoftmax"]) {
+            check(kernels.includes(`webgpu.${op}.${long ? "shared" : "rows"}`), `${shape.slice(1)}: ${kernels.join(", ")}`);
+        }
+    }
 });
 
 add("reductions of few long sums are split into chunks, with the same results", async ({ device }) => {

@@ -10,7 +10,7 @@ export { conv2dKernelGradientTiledPasses, convSplitPasses, convSplitPays, convTi
 export { attentionPasses } from "./attention.js";
 export { attentionGradPasses } from "./attention-grad.js";
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";
-export { gatherRowsShader, scatterAddShader } from "./gather.js";
+export { gatherRowsShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader } from "./gather.js";
 export { matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays } from "./matmul.js";
 export { reduceMaxGradShader } from "./max-grad.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
@@ -21,4 +21,4 @@ export { reduceShader } from "./reduce.js";
 export { resampleShader } from "./resample.js";
 export { argMaxShader, cumulativeSumShader } from "./scan.js";
 export { broadcastShader, concatPasses, sliceShader, transposeShader } from "./shape.js";
-export { softmaxShader } from "./softmax.js";
+export { softmaxShader, softmaxSharedPays, softmaxSharedShader } from "./softmax.js";
