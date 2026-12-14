@@ -124,6 +124,7 @@ export const COVERS = [
     { "prefix": "src/model/generation/", "run": ["unit/model", "gpu/webgpu-training.test.js", "browser/browser-webgl.test.js"] },
     { "prefix": "src/precision/", "run": ["unit/model", "unit/compiler", "gpu/webgpu-precision.test.js"] },
     { "prefix": "src/data/", "run": ["unit/model", "unit/core", "gpu/webgpu-tensor-datasets.test.js"] },
+    { "prefix": "src/data/tokenizers/", "run": ["unit/model/tokenizers.test.js", "unit/model/tokenizers-wordpiece.test.js", "unit/model/tokenizer-fixtures.test.js", "unit/api", "datasets/tokenizers.test.js", "reference/tokenizers.test.js"] },
     { "prefix": "src/formats/", "run": ["unit/formats", "unit/tools/build.test.js", "reference/formats.test.js", "reference/hdf5.test.js", "reference/numpy.test.js", "unit/model/torch-file.test.js", "reference/pytorch-files.test.js", "unit/model/onnx-export.test.js", "unit/model/onnx-import.test.js", "reference/onnx-export.test.js"] },
     { "prefix": "src/model/torch-file/", "run": ["unit/model/torch-file.test.js", "unit/model/torch-modules.test.js", "unit/model/torch-writer.test.js", "reference/pytorch.test.js", "unit/model/import.test.js", "reference/pytorch-files.test.js", "reference/pytorch-import.test.js"] },
     { "prefix": "src/model/keras/", "run": ["unit/model/keras-import.test.js", "reference/keras-files.test.js", "reference/keras-export.test.js", "unit/model/tensor-files.test.js"] },

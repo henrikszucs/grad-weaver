@@ -1,5 +1,5 @@
-// The `data` namespace: tensors, the samples that a dataset's loader returns, datasets, and
-// reading safetensors files.
+// The `data` namespace: tensors, the samples that a dataset's loader returns, datasets, reading
+// and writing tensor files, and the tokenizers.
 
 /// <reference lib="esnext.disposable" />
 
@@ -401,4 +401,178 @@ export namespace data {
      * is written; the same tensors give the same bytes.
      */
     export function writeTensors(callback: ChunkCallback, tensors: Record<string, Tensor>, options: WriteTensorsOptions): Promise<void>;
+
+    /**
+     * Tokenizers: a text to the token ids that a language model takes, and back, from the files
+     * models are published with. Plain JavaScript, alike in Node, browsers, Bun and Deno: the
+     * caller reads the files and gives their text or parsed JSON. The ids are those of the
+     * original tokenizers (compared with Hugging Face's `tokenizers`), but for characters newer
+     * than that library's Unicode tables, which the JavaScript engine's tables decide.
+     */
+    export namespace tokenizers {
+        /** The options of `encode()`. An option that is none of these is refused with a TypeError. */
+        export interface EncodeOptions {
+            /**
+             * Find the special tokens written in the text ("<|endoftext|>", "[MASK]") and give
+             * each its id. Default: false, they are text like any other, so that a text from
+             * outside cannot put one in.
+             */
+            parseSpecial?: boolean;
+            /**
+             * Put the tokens around the text that the model's inputs start and end with: CLIP's
+             * start and end tokens, BERT's "[CLS]" and "[SEP]"; GPT-2 has none. Default: true.
+             */
+            addSpecial?: boolean;
+            /**
+             * Bring the ids to this length (CLIP's context is 77): a longer text is cut, its last
+             * id then the end token where one is added; a shorter one is filled with the padding
+             * token, and refused where the tokenizer has none. Default: as long as the text is.
+             */
+            length?: number;
+        }
+
+        /** The options of `decode()` and `decoder()`. */
+        export interface DecodeOptions {
+            /** Leave out the special tokens (start, end, padding). Default: false. */
+            skipSpecial?: boolean;
+        }
+
+        /**
+         * A decoder for text that is written token by token, as `Model.generate`'s `onToken`
+         * gets it: `onToken: (token) => write(stream.push(token))`.
+         */
+        export interface StreamDecoder {
+            /**
+             * The text that became complete with this token: a token, several of one text, or
+             * null (a prompt that has ended: nothing); with several prompts, a decoder each.
+             * Byte-pair tokens are bytes, and a character's bytes can be spread over tokens: they
+             * are held back until the character is whole, so a push may give "".
+             */
+            push(token: number | null | ArrayLike<number | null>): string;
+            /**
+             * The text still held at the end (U+FFFD for a character that never became whole).
+             * The decoder then starts a new text.
+             */
+            flush(): string;
+        }
+
+        /** What the tokenizers share. */
+        export interface Tokenizer {
+            /** The number of ids: one more than the largest, the size of a model's embedding. */
+            readonly size: number;
+            /** The id of a token as the vocabulary writes it ("<|endoftext|>", "##ing"), or undefined. */
+            id(token: string): number | undefined;
+            /** The ids of a text. */
+            encode(text: string, options?: EncodeOptions): Int32Array;
+            /** The text of ids; a RangeError for an id that is no token's. */
+            decode(ids: ArrayLike<number>, options?: DecodeOptions): string;
+            /** A decoder for ids that come one by one. */
+            decoder(options?: DecodeOptions): StreamDecoder;
+        }
+
+        /** An option that is none of these is refused with a TypeError. */
+        export interface BytePairOptions {
+            /** The tokens with their ids: a `vocab.json`, parsed. With `merges`. */
+            vocabulary?: Record<string, number>;
+            /**
+             * The merges in their order: the text of a `merges.txt` (a first line "#version" is
+             * passed over), its lines ("a b"), or pairs (["a", "b"]).
+             */
+            merges?: string | string[] | [string, string][];
+            /**
+             * Instead of `vocabulary` and `merges` (and without `kind` and `special`): Hugging
+             * Face's `tokenizer.json`, parsed, where it describes byte-pair encoding over bytes as
+             * GPT-2's (a ByteLevel pre-tokenizer and no normalizer; RoBERTa's too, with its start
+             * and end tokens) or CLIP's. Any other is refused with a TypeError that says what the
+             * file holds. Its added tokens are the special ones.
+             */
+            tokenizer?: object;
+            /**
+             * "gpt2" (the default): the text is cut into words by GPT-2's pattern, a space with
+             * the word behind it, and nothing is added. "clip": the text is normalized (NFC),
+             * lowercased and its whitespace collapsed, cut by CLIP's pattern, each word ended by
+             * "</w>", and "<|startoftext|>" and "<|endoftext|>" are put around it (CLIP's own code
+             * also repairs broken encodings and HTML entities first, with ftfy: not done here,
+             * as Hugging Face's tokenizer does not).
+             */
+            kind?: "gpt2" | "clip";
+            /**
+             * The tokens of the vocabulary that are special: found in a text with `parseSpecial`,
+             * left out with `skipSpecial`. Default: "<|endoftext|>", and for "clip" also
+             * "<|startoftext|>", where the vocabulary has them.
+             */
+            special?: string[];
+            /** The token that `length` fills with. Default: for "clip" its end token, else none. */
+            pad?: string;
+        }
+
+        /**
+         * Byte-pair encoding over bytes, as GPT-2 and CLIP use it: a word is its UTF-8 bytes, and
+         * the pairs of the merges file are joined in its order, so every text has ids, and GPT-2's
+         * decode to the text exactly. A word's tokens are remembered, and a long word (a megabyte
+         * without a space) takes no longer than its length times its logarithm. `decode()` of CLIP's ids gives the cleaned text's words with
+         * a space between them.
+         */
+        export class BytePair implements Tokenizer {
+            constructor(options: BytePairOptions);
+            readonly size: number;
+            id(token: string): number | undefined;
+            encode(text: string, options?: EncodeOptions): Int32Array;
+            decode(ids: ArrayLike<number>, options?: DecodeOptions): string;
+            decoder(options?: DecodeOptions): StreamDecoder;
+        }
+
+        /** An option that is none of these is refused with a TypeError. */
+        export interface WordPieceOptions {
+            /**
+             * The tokens: the text of a `vocab.txt` (a token a line, its line its id), its lines,
+             * or tokens with their ids.
+             */
+            vocabulary?: string | string[] | Record<string, number>;
+            /**
+             * Instead of `vocabulary` (and with no other option but `pad`): Hugging Face's
+             * `tokenizer.json`, parsed, where it describes BERT's tokenizer (a WordPiece model, a
+             * BertNormalizer, a BertPreTokenizer). Any other is refused with a TypeError that says
+             * what the file holds.
+             */
+            tokenizer?: object;
+            /** Lowercase the text, for an uncased model. Default: true. */
+            lowercase?: boolean;
+            /** Strip accents ("é" as "e"). Default: as `lowercase`. */
+            stripAccents?: boolean;
+            /** Make every Chinese character a word of its own. Default: true. */
+            splitChinese?: boolean;
+            /** The token of a word that the vocabulary cannot make up. Default: "[UNK]". */
+            unknown?: string;
+            /** The tokens put before and after a text. Default: "[CLS]" and "[SEP]", where the vocabulary has them. */
+            start?: string;
+            end?: string;
+            /** The token that `length` fills with. Default: "[PAD]", where the vocabulary has it. */
+            pad?: string;
+            /**
+             * The tokens of the vocabulary that are special. Default: the four above and "[MASK]",
+             * where the vocabulary has them.
+             */
+            special?: string[];
+        }
+
+        /**
+         * BERT's tokenizer. The text is cleaned (control characters dropped, every whitespace a
+         * space), lowercased and stripped of accents where asked, and cut at whitespace and
+         * around each punctuation and Chinese character; each word is then the longest pieces of
+         * the vocabulary that make it up, from its start, the pieces after the first written
+         * with "##", or the unknown token where that fails or the word has more than 100
+         * characters. `decode()` joins the pieces and puts spaces between words as BERT's decoder
+         * does (none before ".", ",", "!", "?" and a contraction's ending); the text's case,
+         * accents and spacing are not kept. One text at a time: no pairs of texts.
+         */
+        export class WordPiece implements Tokenizer {
+            constructor(options: WordPieceOptions);
+            readonly size: number;
+            id(token: string): number | undefined;
+            encode(text: string, options?: EncodeOptions): Int32Array;
+            decode(ids: ArrayLike<number>, options?: DecodeOptions): string;
+            decoder(options?: DecodeOptions): StreamDecoder;
+        }
+    }
 }

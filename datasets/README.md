@@ -29,6 +29,12 @@ Every file is checked against the SHA-256 hash in [sources.mjs](sources.mjs) whe
 | `sms-spam` | [SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) | 5,574 text messages in English, each spam or not | 199 KB | CC BY 4.0 |
 | `tiny-shakespeare` | [Tiny Shakespeare](https://github.com/karpathy/char-rnn) | 1.1 million characters of plays by Shakespeare | 1.1 MB | public domain (the plays) |
 
+| `gpt2-tokenizer` | [GPT-2's tokenizer](https://huggingface.co/openai-community/gpt2) | `vocab.json`, `merges.txt` and `tokenizer.json` of GPT-2's byte-pair encoding, 50,257 tokens | 2.7 MB | MIT |
+| `clip-tokenizer` | [CLIP's tokenizer](https://huggingface.co/openai/clip-vit-base-patch32) | The same files of CLIP's byte-pair encoding, 49,408 tokens | 3.4 MB | MIT |
+| `bert-tokenizer` | [BERT's tokenizer](https://huggingface.co/google-bert/bert-base-uncased) | `vocab.txt` and `tokenizer.json` of BERT (base, uncased), 30,522 tokens | 681 KB | Apache-2.0 |
+
+The last three are no datasets: they are the vocabulary files that language models are published with, which `gw.data.tokenizers` reads, downloaded and checked the same way (each address names a revision of its repository on the Hugging Face Hub). The tests of the tokenizers on the whole vocabularies need them (`tests/datasets/tokenizers.test.js`, `tests/reference/tokenizers.test.js`).
+
 Iris, digits, MNIST, Fashion-MNIST, CIFAR-10 and CIFAR-100 come with a fixed split into training and test data, which the loaders keep. For the others, a test set is the user's choice.
 
 ## Using them
@@ -46,6 +52,7 @@ const mnist = await loadMnist();
 - Tables (`iris`, `penguins`, `wine`, `breast-cancer`, `california-housing`) are `{ columns, rows }`: one object per row, with a number, a string, or null (a missing value) per column.
 - Images (`digits`, `mnist`, `fashion-mnist`, `cifar10`, `cifar100`) are `{ shape, maxValue, classes, train, test }`, with `{ images, labels, count }` for each part. Colour images are `[32, 32, 3]`, channels last as everywhere in GradWeaver: each pixel's red, green and blue next to each other, the pixels row by row. CIFAR-100 also has `coarseClasses` and `coarseLabels` for its superclasses.
 - `sms-spam` is `{ messages }`, each `{ label, text }` with the label `"spam"` or `"ham"`; `tiny-shakespeare` is `{ text }`.
+- A tokenizer's files ([tokenizers.mjs](tokenizers.mjs)) are what `gw.data.tokenizers` takes: `gpt2-tokenizer` and `clip-tokenizer` are `{ vocabulary, merges, tokenizer }` (`vocab.json` parsed, the text of `merges.txt`, `tokenizer.json` parsed), `bert-tokenizer` is `{ vocabulary, tokenizer }` (the text of `vocab.txt`, `tokenizer.json` parsed).
 
 A loader downloads its dataset if it is missing; `{ download: false }` makes it reject instead, with a message that says how to download it. `isDownloaded(name)` tells whether a dataset is there, which is how the tests decide to skip.
 
@@ -70,3 +77,6 @@ CI caches `datasets/downloads/` under a key made from [sources.mjs](sources.mjs)
 - CIFAR-10 and CIFAR-100: Krizhevsky, A. (2009). *Learning Multiple Layers of Features from Tiny Images*. University of Toronto.
 - SMS Spam Collection: Almeida, T. & Hidalgo, J. (2011). SMS Spam Collection [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5CC84
 - Tiny Shakespeare: collected by Andrej Karpathy for char-rnn, https://github.com/karpathy/char-rnn
+- GPT-2's tokenizer: Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., & Sutskever, I. (2019). Language Models are Unsupervised Multitask Learners. OpenAI. https://github.com/openai/gpt-2
+- CLIP's tokenizer: Radford, A., Kim, J. W., Hallacy, C., et al. (2021). Learning Transferable Visual Models From Natural Language Supervision. arXiv:2103.00020. https://github.com/openai/CLIP
+- BERT's tokenizer: Devlin, J., Chang, M.-W., Lee, K., & Toutanova, K. (2018). BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. arXiv:1810.04805

@@ -6,10 +6,17 @@
 // CIFAR-10 and CIFAR-100 (their page), and scikit-learn's SHA-256 of California Housing. The
 // other hashes are of the files as downloaded from their official source.
 //
+// The tokenizers' files (the vocabularies that language models are published with) are no
+// datasets, but are downloaded, checked and kept the same way; each address names a revision.
+//
 // CI caches the downloads under a key made from this file, so changing it downloads again.
 
 const UCI = "https://archive.ics.uci.edu/ml/machine-learning-databases";
 const MNIST_MIRRORS = ["https://storage.googleapis.com/cvdf-datasets/mnist/", "https://ossci-datasets.s3.amazonaws.com/mnist/"];
+const HUB = "https://huggingface.co";
+const GPT2 = `${HUB}/openai-community/gpt2/resolve/607a30d783dfa663caf39e06633721c8d4cfcd7e/`;
+const CLIP = `${HUB}/openai/clip-vit-base-patch32/resolve/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268/`;
+const BERT = `${HUB}/google-bert/bert-base-uncased/resolve/86b5e0934494bd15c9632b12f734a8a67f723594/`;
 const FASHION_MIRRORS = [
     "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/b2617bb6d3ffa2e429640350f613e3291e10b141/data/fashion/",
     "http://fashion-mnist.s3-website.eu-central-1.amazonaws.com/"
@@ -141,6 +148,41 @@ export const DATASETS = {
         "cite": "Karpathy, A. (2015). char-rnn. https://github.com/karpathy/char-rnn",
         "files": [
             { "name": "input.txt", "bytes": 1115394, "sha256": "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed", "urls": ["https://raw.githubusercontent.com/karpathy/char-rnn/6f9487a6fe5b420b7ca9afb0d7c078e37c1d1b4e/data/tinyshakespeare/input.txt"] }
+        ]
+    },
+    "gpt2-tokenizer": {
+        "title": "GPT-2's tokenizer",
+        "description": "The vocabulary and merges of GPT-2's byte-pair encoding, 50,257 tokens, and its tokenizer.json",
+        "page": "https://huggingface.co/openai-community/gpt2",
+        "license": "MIT",
+        "cite": "Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., & Sutskever, I. (2019). Language Models are Unsupervised Multitask Learners. OpenAI. https://github.com/openai/gpt-2",
+        "files": [
+            { "name": "vocab.json", "bytes": 1042301, "sha256": "196139668be63f3b5d6574427317ae82f612a97c5d1cdaf36ed2256dbf636783", "urls": [`${GPT2}vocab.json`] },
+            { "name": "merges.txt", "bytes": 456318, "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5", "urls": [`${GPT2}merges.txt`] },
+            { "name": "tokenizer.json", "bytes": 1355256, "sha256": "8414cab924d8b9b33013f0d221c5862f365ee9be39c5c2bfae8a5a9e970478a6", "urls": [`${GPT2}tokenizer.json`] }
+        ]
+    },
+    "clip-tokenizer": {
+        "title": "CLIP's tokenizer",
+        "description": "The vocabulary and merges of CLIP's byte-pair encoding, 49,408 tokens, and its tokenizer.json",
+        "page": "https://huggingface.co/openai/clip-vit-base-patch32",
+        "license": "MIT",
+        "cite": "Radford, A., Kim, J. W., Hallacy, C., et al. (2021). Learning Transferable Visual Models From Natural Language Supervision. arXiv:2103.00020. https://github.com/openai/CLIP",
+        "files": [
+            { "name": "vocab.json", "bytes": 862328, "sha256": "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363", "urls": [`${CLIP}vocab.json`] },
+            { "name": "merges.txt", "bytes": 524657, "sha256": "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85", "urls": [`${CLIP}merges.txt`] },
+            { "name": "tokenizer.json", "bytes": 2224041, "sha256": "b556ac8c99757ffb677208af34bc8c6721572114111a6e0aaf5fa69ff0b8d842", "urls": [`${CLIP}tokenizer.json`] }
+        ]
+    },
+    "bert-tokenizer": {
+        "title": "BERT's tokenizer",
+        "description": "The WordPiece vocabulary of BERT (base, uncased), 30,522 tokens, and its tokenizer.json",
+        "page": "https://huggingface.co/google-bert/bert-base-uncased",
+        "license": "Apache-2.0",
+        "cite": "Devlin, J., Chang, M.-W., Lee, K., & Toutanova, K. (2018). BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. arXiv:1810.04805",
+        "files": [
+            { "name": "vocab.txt", "bytes": 231508, "sha256": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", "urls": [`${BERT}vocab.txt`] },
+            { "name": "tokenizer.json", "bytes": 466062, "sha256": "ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98", "urls": [`${BERT}tokenizer.json`] }
         ]
     }
 };
