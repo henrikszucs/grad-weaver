@@ -175,7 +175,7 @@ What each backend does with every dtype and op, and what each still lacks, is li
 | `"directx"` | ★★★★★ (expected) | GPUs | DirectX 12 compute shaders | Windows | Planned, not designed yet |
 | `"vulkan"` | ★★★★★ (expected) | GPUs | Vulkan compute | Linux, Windows, Android | Planned, not designed yet |
 | `"metal"` | ★★★★★ (expected) | Apple GPUs | Metal | macOS, iOS, iPadOS | Planned, not designed yet |
-| `"cuda"` | ★★★★★ (expected) | NVIDIA GPUs | CUDA, with kernels of our own | Node.js, Deno | Planned ([plan](docs/plans/2026-11-27-desktop-gpu-acceleration.md)) |
+| `"cuda"` | ★★★★★ (expected) | NVIDIA GPUs | CUDA, with kernels of our own | Node.js, Deno, Bun | Planned ([plan](docs/plans/2026-12-15-cuda-backend.md)) |
 | `"rocm"` | ★★★★★ (expected) | AMD GPUs | ROCm (HIP), with kernels of our own | Node.js, Deno | Planned ([plan](docs/plans/2026-11-27-desktop-gpu-acceleration.md)) |
 | `"oneapi"` | ★★★★★ (expected) | Intel GPUs (Arc and others) | oneAPI (Level Zero), with kernels of our own | Node.js, Deno | Planned ([plan](docs/plans/2026-11-27-desktop-gpu-acceleration.md)) |
 

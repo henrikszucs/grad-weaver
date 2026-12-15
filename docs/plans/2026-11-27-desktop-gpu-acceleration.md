@@ -152,6 +152,8 @@ WebGL is two backends of their own: the fast fallbacks for browsers and devices 
 
 ## Phase 3: Native CUDA / ROCm with our own kernels
 
+**For NVIDIA:** [the `"cuda"` backend plan](2026-12-15-cuda-backend.md) (2026-12-15) carries this phase out, and proposes one change: the driver reached through FFI (`node:ffi` in Node 26, Deno's and Bun's), not an addon, so that nothing native is built or shipped.
+
 **Start when** profiling on Phase 2 shows that the GPU backend, not data loading, limits target workloads, and that the gap to PyTorch on the same hardware is large enough to matter.
 
 **Approach: option D, with no vendor math libraries.** Every kernel is ours; we do not use cuBLAS, cuDNN, hipBLAS, rocBLAS or MIOpen. Reasons:
