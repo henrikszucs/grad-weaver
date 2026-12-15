@@ -12,7 +12,7 @@ import { buildModel } from "../../../src/model/build/index.js";
 import { assertSameValues, compareWithInterpreter, CPU } from "../../helpers/helpers.js";
 import { machine } from "../../helpers/machines.js";
 import { exportBytes } from "../../helpers/models.js";
-import { adam, adversaries, assertSameWeights, assertWeightsClose, oneNetwork, resourcesOf, samples, sgd, twoNetworks, wantedOf, weightsOf, xOf } from "./phase-models.js";
+import { adam, adversaries, assertSameWeights, assertWeightsClose, oneNetwork, resourcesOf, samples, sgd, twoNetworks, wantedOf, weightFeeds, weightsOf, xOf } from "./phase-models.js";
 
 const ids = await resourcesOf(2);
 const [wasm] = await resourcesOf(1, "wasm");
@@ -63,7 +63,7 @@ test("a generator and a critic on two resources train as on one, but for the ord
 
 test("each phase's gradient step agrees with the interpreter bit for bit, and the update steps keep each optimizer's state", () => {
     const built = buildModel(adversaries(), { "parallel": true });
-    const feeds = { [built.inputNames[0]]: [[0, 1, 2, 3].flatMap(xOf), [4, 3]], [built.inputNames[1]]: [[0, 1, 2, 3].flatMap(wantedOf), [4, 2]] };
+    const feeds = { [built.inputNames[0]]: [[0, 1, 2, 3].flatMap(xOf), [4, 3]], [built.inputNames[1]]: [[0, 1, 2, 3].flatMap(wantedOf), [4, 2]], ...weightFeeds(built) };
     for (const phase of built.phases) {
         assert.equal(phase.train, null);
         compareWithInterpreter(built.graph, phase.split.gradients, feeds, { "backend": CPU.name, device });

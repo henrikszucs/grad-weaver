@@ -21,6 +21,11 @@ import { accumulate, applyAccumulated, batchWeight } from "./accumulate.js";
 import { optimizerUpdate, withScope } from "./scope.js";
 import { splitTraining } from "./split.js";
 
+// The graph input that a training step is fed the weight of the objective at `position` (among the
+// model's losses) with, in float64: fed, not a constant of the graph, so that it can change
+// while the model trains (Model.setObjectiveWeights()) and the steps stay as they were compiled.
+export const objectiveWeightInput = (position) => `objective:weight:${position}`;
+
 const hasControl = (text) => [...text].some((character) => character.charCodeAt(0) < 32);
 
 /**
@@ -140,7 +145,7 @@ const stateName = (phase) => (name) => (name.startsWith("optimizer/") ? `optimiz
 /**
  * Emits the training step of each phase of a model's `parts`, with its optimizer (`optimizers`,
  * in the phases' order): [{ name, losses, positions, weightAt, optimizer, train, split, apply }]. A phase minimises its
- * objectives' weighted means plus the terms layers added; the gradient is taken for its variables
+ * objectives' means, each times its weight (a graph input, objectiveWeightInput()), plus the terms layers added; the gradient is taken for its variables
  * alone, and of the training pass's assignments (BatchNormalization's averages) it makes those
  * of its variables; the metrics count in the first phase's step, which sees the weights before
  * any update of the batch. `train` is { fetches, assigns }; with `parallel` (several resources)
@@ -152,12 +157,15 @@ const stateName = (phase) => (name) => (name.startsWith("optimizer/") ? `optimiz
  * fetches (else null); `positions` says where each of a step's sums goes among the model's.
  */
 export function emitPhases(graph, ops, parts, optimizers, { sumOf, learningRateInput, parallel = false, accumulation = 1, divisor = null }) {
+    // Inputs of the model, not of a layer; an objective's weight in the dtype of its mean.
+    const weights = withScope(graph, null, () => parts.losses.map((_, position) => ops.input(objectiveWeightInput(position), [], "float64")));
     // Every phase's objective and gradients first, then the updates, whose reads are not the passes'.
     const prepared = parts.phases.map((phase) => {
         let objective = null;
         for (const position of phase.losses) {
             const mean = ops.reduceMean(parts.losses[position].training);
-            const term = ops.mul(divisor === null ? mean : ops.div(mean, divisor.value), parts.lossWeights[position]);
+            const scaled = divisor === null ? mean : ops.div(mean, divisor.value);
+            const term = ops.mul(scaled, ops.cast(weights[position], scaled.dtype));
             objective = objective ? ops.add(objective, term) : term;
         }
         for (const extra of parts.extraLosses) {

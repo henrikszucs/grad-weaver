@@ -267,7 +267,11 @@ const model = await gw.model.create({
 });</code></pre>
 <p>
     <code>fit()</code> and <code>evaluate()</code> report one loss per objective, in the order of
-    the phases. A phase may have several objectives, with <code>objectiveWeights</code>. The model
+    the phases. A phase may have several objectives, with <code>objectiveWeights</code>, which
+    <code>await model.setObjectiveWeights({ "generator": [0.01, 0.005] })</code> changes for the
+    training steps that follow, between calls of <code>fit()</code> or from a callback: to train
+    on one objective first and on all of them later. An objective that weighs 0 is still
+    computed and reported. The model
     saves, loads and resumes from a checkpoint like any other, each phase's optimizer with its own
     state. It runs on <a class="link" href="#/docs/backends/several">several resources</a> as any
     model does: each phase's gradients are taken on the parts of a batch, and its update made on

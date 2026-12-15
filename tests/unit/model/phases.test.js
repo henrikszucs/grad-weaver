@@ -146,7 +146,9 @@ test("each phase's step agrees with the interpreter bit for bit, and each optimi
     const feeds = {
         [built.inputNames[0]]: [rows.flatMap(xOf), [6, 3]],
         [built.inputNames[1]]: [rows.flatMap(wantedOf), [6, 2]],
-        "optimizer:learningRate": [[0.1], [], "float64"]
+        "optimizer:learningRate": [[0.1], [], "float64"],
+        "objective:weight:0": [[1], [], "float64"],
+        "objective:weight:1": [[1], [], "float64"]
     };
     for (const phase of built.phases) {
         compareWithInterpreter(built.graph, phase.train, feeds, { "backend": CPU.name, device });

@@ -12,7 +12,7 @@ import { buildModel } from "../../../src/model/build/index.js";
 import { compareWithInterpreter, CPU } from "../../helpers/helpers.js";
 import { machine } from "../../helpers/machines.js";
 import { exportBytes } from "../../helpers/models.js";
-import { adam, adversaries, assertSameWeights, assertWeightsClose, oneNetwork, resourcesOf, samples, sgd, twoNetworks, wantedOf, weightsOf, xOf } from "./phase-models.js";
+import { adam, adversaries, assertSameWeights, assertWeightsClose, oneNetwork, resourcesOf, samples, sgd, twoNetworks, wantedOf, weightFeeds, weightsOf, xOf } from "./phase-models.js";
 
 const ids = await resourcesOf(2);
 const device = await CPU.module.createDevice({ "resource": "test-device" });
@@ -76,7 +76,8 @@ test("each weighted phase's step agrees with the interpreter bit for bit, fused,
     const feedsOf = (built) => ({
         [built.inputNames[0]]: [rows.flatMap(xOf), [6, 3]],
         [built.inputNames[1]]: [rows.flatMap(wantedOf), [6, 2]],
-        [built.sampleWeight]: [rows.map(weight), [6]]
+        [built.sampleWeight]: [rows.map(weight), [6]],
+        ...weightFeeds(built)
     });
     const rate = { "optimizer:learningRate": [[0.1], [], "float64"] };
     const options = { "backend": CPU.name, device };

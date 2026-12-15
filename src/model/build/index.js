@@ -23,6 +23,7 @@ import { chainedAssigns } from "./updates.js";
 export { BATCH_WEIGHT } from "./accumulate.js";
 export { DECODE_POSITION, modelInputOf } from "./decoding.js";
 export { LEARNING_RATE } from "./finish.js";
+export { objectiveWeightInput } from "./phases.js";
 export { RANDOM_STEP } from "./forward.js";
 export { checkImportOptions, requireOptimizer } from "./options.js";
 export { rebuildModel, saveParts } from "./saved.js";

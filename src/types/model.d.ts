@@ -95,7 +95,10 @@ export namespace model {
          * (`addLoss`, regularizers).
          */
         objectives: layers.Source[];
-        /** One weight per objective. Default: 1 for each. */
+        /**
+         * One weight per objective. Default: 1 for each. They can change while the model lives:
+         * `Model.setObjectiveWeights`.
+         */
         objectiveWeights?: number[];
         /**
          * Whether the phase trains a variable, by its name ("<layer name>/<variable name>"): the
@@ -596,7 +599,7 @@ export namespace model {
         /**
          * `fit` waits for a callback that returns a Promise. Calls on the model are queued,
          * except while `fit` waits for a callback: then they run at once, so a callback can
-         * `evaluate`, `predict`, `getWeights`, `setWeights` or `dispose` (which stops the training like the signal).
+         * `evaluate`, `predict`, `getWeights`, `setWeights`, `setObjectiveWeights` or `dispose` (which stops the training like the signal).
          *
          * `onBatchEnd` gets the losses of that batch, and the metrics of the epoch so far,
          * and sees the model as that batch left it. On a GPU it therefore makes every step wait
@@ -859,6 +862,20 @@ export namespace model {
          * requires every weight to be given. Optimizer state is not touched.
          */
         setWeights(values: Record<string, data.Tensor>, options?: { strict?: boolean }): Promise<void>;
+        /**
+         * Of a model with `phases`: sets the weights of the objectives of the phases named, one
+         * number per objective of each (`{ generator: [0.01, 0.005, 1] }`); the other phases keep
+         * theirs. Every training step after it uses them: between calls of `fit`, or from one of
+         * its callbacks (ESRGAN trains on the pixels alone first, then on all its objectives).
+         * Nothing is built or compiled again, since a step is fed the weights; the optimizers
+         * keep their state; a saved model and a checkpoint hold the weights as they are, and
+         * `earlyStopping` watching "loss" sums with them. A weight of 0 costs what any weight
+         * costs: the objective is still computed, differentiated and reported, its gradient
+         * times 0 (so a value that is not finite there still reaches the weights). A phase or a
+         * count that does not fit is an error, and then nothing is set. A model with `losses`
+         * has none to set: its `lossWeights` are constants of its training step.
+         */
+        setObjectiveWeights(weights: Record<string, number[]>): Promise<void>;
         /** The layers, their output shapes and weights, and the number of parameters. */
         summary(): Summary;
         /**

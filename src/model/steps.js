@@ -2,7 +2,7 @@
 // on tensors. Both name data that does not fit by the model's inputs and targets.
 
 import { checkFeeds } from "../core/runtime/step.js";
-import { batchFeeds, describeFeedError } from "./feeds.js";
+import { batchFeeds, describeFeedError, objectiveWeightFeeds } from "./feeds.js";
 import { placeTensors } from "./places.js";
 
 /**
@@ -14,7 +14,11 @@ import { placeTensors } from "./places.js";
 export function startStep(name, batch, { built, sharing, stores, counters, training }) {
     let running;
     let learningRate = null;
+    // Of a model with phases, a training step is fed its objectives' weights as they are now.
+    const fed = training ? objectiveWeightFeeds(built) : {};
+    const free = () => [...Object.values(fed), batch].forEach((each) => each.dispose());
     try {
+        batch.fed = fed;
         // Data that does not fit fails here, as the step starts, not later when it runs: on a
         // device, a pass starts the next step without waiting for this one, and must not.
         checkFeeds(built.graph, batchFeeds(batch, built));
@@ -28,7 +32,7 @@ export function startStep(name, batch, { built, sharing, stores, counters, train
         }
         running = sharing.step(name, batch, stores, { "step": counters.step, learningRate, "apply": every > 1 && (counters.step + 1) % every === 0 });
     } catch (error) {
-        batch.dispose();
+        free();
         throw describeFeedError(error);
     }
     if (training) {
@@ -43,7 +47,7 @@ export function startStep(name, batch, { built, sharing, stores, counters, train
             counters.step--;
         }
         throw describeFeedError(error);
-    }).finally(() => batch.dispose());
+    }).finally(free);
     // Handled here as well, so that a step failing while the next one starts is no unhandled
     // rejection: the pass throws its error where it reads its losses.
     started.losses.catch(() => {});
