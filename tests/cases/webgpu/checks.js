@@ -57,6 +57,17 @@ export async function openDevices() {
 
 // --- Checks -----------------------------------------------------------------------------------
 
+/** What a case throws where the device lacks what it needs (a limit, not a fault): see skipCase(). */
+export class CaseSkipped extends Error {}
+
+/**
+ * Ends a case that cannot run on this device (a buffer larger than it holds, say) with `reason`:
+ * the Vulkan runner (tests/vulkan/vulkan-node.js) skips it, strict runs too.
+ */
+export function skipCase(reason) {
+    throw new CaseSkipped(reason);
+}
+
 export function check(condition, message) {
     if (!condition) {
         throw new Error(message);

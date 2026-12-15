@@ -1,10 +1,11 @@
 // Strict runs: with the environment variable GRADWEAVER_STRICT set (to anything but "" or "0"), as CI
 // sets it, the tests fail where they would skip for something that CI is meant to have: a
 // browser that Playwright installs (Chromium, Firefox, WebKit), WebGPU on SwiftShader and WebGL
-// in them, WebGPU in Node (on a software Vulkan driver, lavapipe, on CI), the built dist/, and a
-// Python with PyTorch. Without it, as on a developer's machine, what the machine lacks is
-// skipped. What CI's runner lacks too stays a skip either way: a GPU (the browser pages on the
-// machine's GPU, WebGPU in Firefox and WebKit), and a dataset that is not downloaded.
+// in them, WebGPU in Node (on a software Vulkan driver, lavapipe, on CI), the built dist/, a
+// Python with PyTorch, and a Vulkan device in a Node that has node:ffi (tests/vulkan/
+// vulkan-node.js). Without it, as on a developer's machine, what the machine lacks is skipped.
+// What CI's runner lacks too stays a skip either way: a GPU (the browser pages on the machine's
+// GPU, WebGPU in Firefox and WebKit), and a dataset that is not downloaded.
 
 import { test } from "node:test";
 

@@ -1,15 +1,15 @@
 // What of the "vulkan" backend needs no GPU: the structures' layouts against the Vulkan headers'
 // sizes and offsets (vulkan_core.h, on 64-bit Windows and Linux), structures written and read by
-// name, the memory type a block takes, how each dtype is held, where "auto" takes the backend,
-// and the SPIR-V builder's words (checked by spirv-val too where the Vulkan SDK has put it on the
-// PATH). The GPU cases are in tests/vulkan/.
+// name, the memory type a block takes, how each dtype is held, where "auto" takes the backend and
+// what a system without a GPU is told, and the SPIR-V builder's words (checked by spirv-val too
+// where the Vulkan SDK has put it on the PATH). The GPU cases are in tests/vulkan/.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cString, layoutOf, memberOf, owned, Structure } from "../../../src/backend/vulkan/driver/layouts.js";
 import { check, resultName, VulkanError } from "../../../src/backend/vulkan/driver/results.js";
 import { STRUCTURES } from "../../../src/backend/vulkan/driver/structures.js";
-import { takenByAuto } from "../../../src/backend/vulkan/device/instance.js";
+import { driverHint, takenByAuto } from "../../../src/backend/vulkan/device/instance.js";
 import { memoryTypeFor } from "../../../src/backend/vulkan/device/memory.js";
 import { layoutOf as dtypeLayout, nativeDTypes, storageDTypeOf } from "../../../src/backend/vulkan/dtypes.js";
 import { probeShader } from "../../../src/backend/vulkan/probe.js";
@@ -158,6 +158,12 @@ test("\"auto\" takes the backend where the GPU it opens, the first listed, is NV
     assert.equal(takenByAuto([gpu("mesa", 4)]), false);
     assert.equal(takenByAuto([gpu("nvidia", 4)]), false);
     assert.equal(takenByAuto([]), false);
+});
+
+test("where Vulkan finds no GPU, it says what the system needs: on Linux the package of Mesa's drivers and the group of the GPU's device", () => {
+    assert.match(driverHint("linux"), /mesa-vulkan-drivers/);
+    assert.match(driverHint("linux"), /\/dev\/dri\/renderD\*: the group "render"/);
+    assert.equal(driverHint("win32"), "a GPU driver that has Vulkan (the GPU maker's)");
 });
 
 test("the SPIR-V builder declares each type and constant once, and writes the sections in the specification's order", () => {

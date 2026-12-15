@@ -2,9 +2,10 @@
 // wgsl/) runs as WGSL means it: functions, loops of every kind, if and switch, && kept short
 // before an index; integers divided by 0 and the most negative by -1, signed remainders (which
 // NVIDIA's driver gets wrong as SPIR-V's OpSRem), shifts by their width or more, floats converted
-// to integers saturated as Dawn's compiler of WGSL does; and the float64 functions of kernels/math64.js within float64's precision
-// of JavaScript's Math across float64's range, sin and cos of the largest numbers too. Run in Node
-// by tests/vulkan/vulkan-compiler.test.js.
+// to integers saturated as Dawn's compiler of WGSL does; round() of halves to even (which
+// lavapipe's RoundEven gets wrong for f64); and the float64 functions of kernels/math64.js within
+// float64's precision of JavaScript's Math across float64's range, sin and cos of the largest
+// numbers too. Run in Node by tests/vulkan/vulkan-compiler.test.js.
 
 import { getResource } from "../../../src/backend/resources.js";
 import { erf } from "../../../src/ops/reference/functions.js";
@@ -114,6 +115,24 @@ add("integers as WGSL has them: by 0 and the most negative by -1, signed remaind
     // Saturated at the floats nearest the type's ends that it holds, as Dawn's compiler of WGSL does.
     same(toInt, Array.from(floats, (x) => (Number.isNaN(x) ? 0 : Math.max(-(2 ** 31), Math.min(2147483520, Math.trunc(x))) + 0)), "f32 to i32: saturated, NaN 0");
     same(toUint, Array.from(floats, (x) => (Number.isNaN(x) ? 0 : Math.max(0, Math.min(4294967040, Math.trunc(x))))), "f32 to u32: saturated, NaN 0");
+}));
+
+// round() as WGSL has it: to the nearest whole number, halves to even, the sign kept at 0.
+const roundEven = (x) => (Math.abs(x % 1) === 0.5 ? 2 * Math.round(x / 2) : Math.round(x));
+
+// A fixed bug: lavapipe's RoundEven of f64 (Mesa 25.0) rounded 1.5 to 1 beside some values in the
+// same vector (the conformance sweep's edges), to 2 beside others; f64's round is the compiler's own.
+add("round() of f64 and f32 takes halves to even, keeps -0, and leaves NaN, the infinities and large numbers", () => onDevice(async (device) => {
+    const values = [0, -0, 1, -1, 0.5, -0.5, 1.5, -2.5, 3, -7.75, 0.1, -0.3, 100.25, 2.5, 3.5, -1.5, -3.5, 4.5, 1.4999999999999998,
+        2.5000000000000004, 0.49999999999999994, 2 ** 52 - 0.5, 2 ** 52 + 1, 2 ** 53, -(2 ** 52) + 0.5, 1e300, -1e300, 5e-324, NaN, Infinity, -Infinity];
+    const [f64, f32] = await runKernel(device, {
+        "count": values.length,
+        "body": ["    out0[i] = round(in0[i]);", "    out1[i] = round(in1[i]);"].join("\n"),
+        "inputs": [[Float64Array.from(values), "f64"], [Float32Array.from(values), "f32"]],
+        "outputs": [[values.length, "f64", Float64Array], [values.length, "f32", Float32Array]]
+    });
+    same(f64, values.map(roundEven), "f64");
+    same(f32, Array.from(Float32Array.from(values), roundEven), "f32");
 }));
 
 // The floored remainder, exactly: JavaScript's % is the truncated one, exact.

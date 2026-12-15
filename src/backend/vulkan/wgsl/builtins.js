@@ -39,11 +39,32 @@ function together(context, args) {
     return [type, reads.map((read) => materialize(context, coerce(context, read, type)))];
 }
 
+// round() of f64 from floor(), exact for every double: halves to even, and x's sign where the
+// result is 0 (-0.25 gives -0), as RoundEven. Not GLSL.std.450's RoundEven, which lavapipe (Mesa
+// 25.0) gets wrong for f64: 1.5 gave 1 beside some values in the same vector, 2 beside others.
+function roundF64(context, type, x) {
+    const { f } = context;
+    const t = typeOf(context, type);
+    const bools = typeOf(context, boolsLike(type));
+    const constant = (value) => splat(context, type, value);
+    const floor = glsl(context, Glsl.Floor, type, x).id;
+    const fraction = f.result(Op.FSub, t, x, floor);
+    const tie = f.result(Op.FOrdEqual, bools, fraction, constant(0.5));
+    const odd = f.result(Op.FOrdNotEqual, bools, f.result(Op.FMul, t, glsl(context, Glsl.Floor, type, f.result(Op.FMul, t, floor, constant(0.5))).id, constant(2)), floor);
+    const up = f.result(Op.LogicalOr, bools, f.result(Op.FOrdGreaterThan, bools, fraction, constant(0.5)), f.result(Op.LogicalAnd, bools, tie, odd));
+    const rounded = f.result(Op.Select, t, up, f.result(Op.FAdd, t, floor, constant(1)), floor);
+    const zero = f.result(Op.FOrdEqual, bools, rounded, constant(0));
+    return { type, "id": f.result(Op.Select, t, zero, f.result(Op.FMul, t, x, constant(0)), rounded) };
+}
+
 function floatFunction(context, name, args) {
     const [number, limit] = FLOAT_ONLY[name];
     const [type, ids] = together(context, args);
     if (!isFloat(type)) {
         throw new WgslError(`${name}() takes floats, not ${type.name}.`);
+    }
+    if (name === "round" && scalarOf(type).width === 64) {
+        return roundF64(context, type, ids[0]);
     }
     if (limit === "narrow" && scalarOf(type).width === 64) {
         throw new WgslError(`${name}() has no f64 version in SPIR-V (GLSL.std.450): a function of the backend's calculates it.`);

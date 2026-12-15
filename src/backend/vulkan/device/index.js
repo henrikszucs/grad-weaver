@@ -77,6 +77,12 @@ export class VulkanDevice {
         return (this.target.pushBytes - KEPT_BYTES) / 8;
     }
 
+    // The bytes of the largest buffer the GPU holds (lavapipe's are 2 GiB, a GPU's often more).
+    get largestBuffer() {
+        const { maxBufferSize, maxMemoryAllocationSize } = this.#context.physical.limits;
+        return Number(maxBufferSize < maxMemoryAllocationSize ? maxBufferSize : maxMemoryAllocationSize);
+    }
+
     // True if the device can hold the dtype, in itself or widened.
     canStore(dtype) {
         return layoutOf(dtype, this.target) !== null;
@@ -96,8 +102,7 @@ export class VulkanDevice {
     allocate(byteLength) {
         this.#requireAlive();
         const size = paddedSize(byteLength);
-        const { maxBufferSize, maxMemoryAllocationSize } = this.#context.physical.limits;
-        if (BigInt(size) > maxBufferSize || BigInt(size) > maxMemoryAllocationSize) {
+        if (size > this.largestBuffer) {
             throw new OutOfMemoryError(this.#resource, byteLength, { "reason": `${this.name} holds no buffer that large` });
         }
         requireRoom(this.#resource, size);

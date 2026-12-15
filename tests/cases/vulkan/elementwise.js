@@ -3,7 +3,7 @@
 // kernel each, as the interpreter; a group with more inputs than a kernel's push constants hold
 // addresses for is split; random graphs agree; and a device opened without its optional features
 // widens them as WebGPU does; and a value of 2.5 GiB, past WebGPU's limit of a binding, is
-// calculated on. The ops one at a time, in every dtype, are the conformance sweep's
+// calculated on, where the device holds a buffer that large (not lavapipe). The ops one at a time, in every dtype, are the conformance sweep's
 // (conformance.js). Run in Node by tests/vulkan/vulkan-elementwise.test.js.
 
 import { getResource } from "../../../src/backend/resources.js";
@@ -12,7 +12,7 @@ import { Random } from "../../../src/core/random.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { DeviceVariableStore } from "../../../src/core/runtime/variables/index.js";
 import { Tensor } from "../../../src/core/tensor/index.js";
-import { caseList, check, compare, newGraph, same } from "../webgpu/checks.js";
+import { caseList, check, compare, newGraph, same, skipCase } from "../webgpu/checks.js";
 import { onResource } from "../webgpu/tensors.js";
 
 export const { cases, add } = caseList();
@@ -95,6 +95,9 @@ add("a value of 2.5 GiB, past WebGPU's 2 GiB a binding, is made, calculated on a
         const { device } = getResource(resource);
         // 671,088,640 floats: 2.5 GiB; every partial sum of whole numbers is exact in float32.
         const count = 5 * 2 ** 27;
+        if (device.largestBuffer < count * 4) {
+            skipCase(`${device.name} holds no buffer of 2.5 GiB (its largest: ${device.largestBuffer} bytes)`);
+        }
         const { graph, ops } = newGraph();
         const x = ops.input("x", [1]);
         const large = ops.mul(ops.add(ops.broadcastTo(x, [count]), 1), 2);

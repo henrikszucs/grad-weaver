@@ -4,7 +4,7 @@ For a developer or a user who wants to know, per backend, what works and what do
 
 ## The backends
 
-- **Implemented**, in `src/backend/`: `"js"` (the CPU in JavaScript: the default and the reference), `"wasm"` (the CPU, with kernels in WebAssembly SIMD), `"webgl"` (a GPU through WebGL 1; in two configurations, texels of floats or, where WebGL 1 cannot render to float textures, of bytes), `"webgl2"` (WebGL 2), `"webgpu"`, `"vulkan"` (a GPU through Vulkan, in Node.js 26.9 or later, on Windows so far), and `"remote"` (a resource of another GradWeaver instance, which runs it on one of the six).
+- **Implemented**, in `src/backend/`: `"js"` (the CPU in JavaScript: the default and the reference), `"wasm"` (the CPU, with kernels in WebAssembly SIMD), `"webgl"` (a GPU through WebGL 1; in two configurations, texels of floats or, where WebGL 1 cannot render to float textures, of bytes), `"webgl2"` (WebGL 2), `"webgpu"`, `"vulkan"` (a GPU through Vulkan, in Node.js 26.9 or later, on Windows and Linux), and `"remote"` (a resource of another GradWeaver instance, which runs it on one of the six).
 - **Planned, not implemented**: `"cuda"` ([its plan](../plans/2026-12-15-cuda-backend.md)). `gw.backend.isAvailable()` resolves to false for it, and `addResource()` rejects. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([the GPU backends plan](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15).
 
 ## Capabilities by backend
@@ -14,7 +14,7 @@ For a developer or a user who wants to know, per backend, what works and what do
 | | `"js"` | `"wasm"` | `"webgl"` | `"webgl2"` | `"webgpu"` | `"vulkan"` | `"remote"` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Training, evaluation, inference | yes | yes | yes | yes | yes | yes | yes, on the other instance |
-| Runs in | every runtime | every runtime whose WebAssembly has SIMD (1) | browsers: pages, and workers with `OffscreenCanvas`; not Node.js, Deno or Bun | as `"webgl"` | browsers with WebGPU; Node.js with the `webgpu` package (Dawn); Deno | Node.js 26.9 or later, through `node:ffi`; on Windows so far (Linux next); not browsers, Deno or Bun yet | wherever a channel reaches the other instance |
+| Runs in | every runtime | every runtime whose WebAssembly has SIMD (1) | browsers: pages, and workers with `OffscreenCanvas`; not Node.js, Deno or Bun | as `"webgl"` | browsers with WebGPU; Node.js with the `webgpu` package (Dawn); Deno | Node.js 26.9 or later, through `node:ffi`, on Windows and Linux; not browsers, Deno or Bun yet | wherever a channel reaches the other instance |
 | `"auto"` picks it | last | where no GPU backend is taken | third, not on a software renderer | second, not on a software renderer | first, but after `"vulkan"` where that is taken | first, on NVIDIA's GPUs, where it was measured faster than `"webgpu"`; not on other vendors' yet, nor on a CPU (lavapipe) | never |
 | Threads (`options.threads`) | yes (2) | yes (2) | no | no | no | no | the other resource's |
 | Results | the reference: the interpreter's, bit for bit, for any number of threads | those of `"js"`, bit for bit | within float32 precision; integers exactly (3) | as `"webgl"` | as `"webgl"` | as `"webgl"`; float64 in float64, its functions within 1e-12 of the host's | its backend's |
@@ -210,13 +210,13 @@ Everything of `"webgl2"`, and:
 ### `"vulkan"`
 
 - Every op has a kernel, in every dtype it can hold, float64 included; nothing runs as its parts or on the host for want of one. A device opened without an optional feature (`options.features`) holds what needs it as `"webgpu"` does, and float64 on the host.
-- Only in Node.js 26.9 or later (`node:ffi`, for which Node prints an `ExperimentalWarning`), and so far only on Windows: Linux is the plan's step 6, Deno and Bun its step 7.
+- Only in Node.js 26.9 or later (`node:ffi`, for which Node prints an `ExperimentalWarning`), on Windows and Linux; Deno and Bun are the plan's step 7.
 - `"auto"` takes it only on NVIDIA's GPUs, the only ones it was measured on; AMD's and Intel's are not tested.
 - Each batch size compiles its kernels (note 12), and no pipeline cache is kept on disk: the first step of a large network compiles for seconds (2.7 s for ResNet-50, 6 s for GPT-2 small), as on `"webgpu"`.
 - No matrix units: cooperative matrices take inputs of 16 bits or fewer on NVIDIA's GPUs, and float32 models would lose precision; nor subgroup operations. Large networks take about twice PyTorch's time on CUDA (cuBLAS, cuDNN) on the same GPU.
 - No `fromPixels()` on the GPU (images are read on the host), no `fromBuffer()` or `toBuffer()`, no application's own device; a model on several of its resources is not tested.
 - Results are not bit for bit the CPU's (note 3); float32 and float64 subnormal numbers may become 0 on NVIDIA's GPUs, whose drivers keep them only for 16 bits.
-- Tested in Node.js 26.13 on Windows on an NVIDIA RTX 3090 (driver 621.01). Not tested: AMD and Intel GPUs, Linux (lavapipe, a GPU), a lost device.
+- Tested in Node.js 26.13 on Windows on an NVIDIA RTX 3090 (driver 621.01), and on Linux on Mesa's lavapipe (25.0, in WSL; on CI too), which holds no buffer past 2 GiB. Not tested: AMD and Intel GPUs, a GPU under Linux, a lost device.
 
 ### `"remote"`
 

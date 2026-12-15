@@ -27,6 +27,11 @@ export function openDriver() {
     return opening;
 }
 
+/** True where this runtime has the FFI the backend reaches Vulkan with (node:ffi). */
+export function hasFfi() {
+    return typeof nodeFfi()?.dlopen === "function";
+}
+
 function nodeFfi() {
     try {
         return globalThis.process?.getBuiltinModule?.("node:ffi") ?? null;

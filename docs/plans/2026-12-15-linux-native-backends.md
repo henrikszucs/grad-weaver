@@ -1,6 +1,6 @@
 # Plan: the native backends on Linux
 
-**Status:** proposed (2026-12-15); nothing is started. The owner's order (2026-12-15): each native backend comes to Linux right after it works on Windows. The [decisions](#decisions) stand as proposed until the owner changes them.
+**Status:** in progress: part A, `"vulkan"` on Linux, is done in software (2026-12-15, [what was found](#part-a-what-was-found)): every case passes on Mesa's lavapipe in WSL, and CI is set up to run them (it has not run yet); its item 4, a GPU under a native Linux, waits for one ([open question 1](#open-questions)). Part B comes with `"cuda"`. The owner's order (2026-12-15): each native backend comes to Linux right after it works on Windows. The [decisions](#decisions) stand as proposed until the owner changes them.
 **Date:** 2026-12-15
 **Related:** [the `"vulkan"` backend](2026-12-15-vulkan-backend.md) (first on Windows; its step 6 is this plan's part A) and [the `"cuda"` backend](2026-12-15-cuda-backend.md) (after Vulkan; its step 7 is this plan's part B); [GPU backends and remote resources](2026-11-27-desktop-gpu-acceleration.md) (decision 15: the two native backends); [testing-and-tools.md](../architecture/testing-and-tools.md) (the test categories, `npm run dependency`, CI).
 
@@ -69,6 +69,18 @@ Right after `"vulkan"`'s step 5 on Windows.
 3. **CI.** The `vulkan` category on the Ubuntu runner, on lavapipe; under `GRADWEAVER_STRICT` a missing Vulkan device fails it there, as WebGPU's on SwiftShader does. The first native backend tested on every CI run. **Done when** CI runs it (CI is started by hand: `gh workflow run ci.yml`).
 4. **A real GPU under Linux** ([open question 1](#open-questions)): the RTX 3090 with NVIDIA's driver and with NVK, and AMD or Intel where one is at hand; the conformance sweep and the benchmarks beside Windows' on the same GPU. **Done when** they pass, and what differs from Windows is written here.
 5. **Documents.** The README's platform table, the website's backends page, `backend-features.md`, `docs/architecture/vulkan.md`: Linux as tested.
+
+### Part A: what was found
+
+Done on 2026-12-15 in WSL2 on this machine (Debian 13, Mesa 25.0.7's lavapipe; Node 26.13 unpacked into the home, `~/.local/share/gradweaver-node/`, nothing system-wide), but for item 4.
+
+- **The same code runs**, with nothing changed for Linux but messages: the loader is `libvulkan.so.1` (named since the backend's step 1, which also names the group `render` where Vulkan cannot open a GPU); where Vulkan finds no GPU, the message now says what to install and which group to join (`driverHint()` in `device/instance.js`). lavapipe is a device like any other but for `"auto"`, which passes over a CPU device.
+- **Every case on lavapipe:** the `vulkan` category whole, strict: 290 pass, one skips. lavapipe holds no buffer past 2 GiB, so the case of a value of 2.5 GiB skips by the device's limit (`skipCase()` of the cases, `device.largestBuffer`); the products case takes lavapipe's largest blocks, 4 × 4 (its 32 KB of workgroup memory holds no tiles of 128 in f64). 51 s with Mesa's shader cache warm, 351 s cold.
+- **A driver's bug:** lavapipe's `RoundEven` of f64 rounded some halves the wrong way (1.5 to 1 beside some values in the same vector, to 2 beside others), so `round`, casts of float64 to packed integers and `quantize` of float64 failed the sweep. The compiler now calculates f64's `round()` itself from `floor()`, exact for every double, on every device (`wgsl/builtins.js`); a case of the compiler holds it to round-half-to-even, -0 included.
+- **`spirv-val`** (Debian's `spirv-tools`, unpacked without root): all 15,236 distinct SPIR-V modules that the `vulkan` category builds (every kernel it runs, every dtype, a device with every optional feature and one with none) are valid for Vulkan 1.3. The unit tests now validate the element-wise kernel of every op in every dtype (about 290) beside the helpers, where `spirv-val` is on the PATH; CI installs `spirv-tools`.
+- **CI:** the workflow runs the `vulkan` category last, on Node 26, on the lavapipe it installs, under `GRADWEAVER_STRICT`, which now fails where Node has `node:ffi` and finds no Vulkan device (a Node without it, as the steps on Node 24, still skips). CI is started by hand, and has not run it yet.
+- **Documents** (item 5): the README's tables, the website's backends and home pages, `backend-features.md` and `docs/architecture/vulkan.md` say Linux, tested on lavapipe.
+- **Not done:** item 4, a GPU under a native Linux (none here: [open question 1](#open-questions)); `npm run dependency -- --check` does not yet tell whether the user may open `/dev/dri` ([What to install](#what-to-install)).
 
 ## Part B: CUDA on Linux
 

@@ -25,6 +25,13 @@ const FASTER_ON = new Set(["nvidia"]);
 
 let opening = null;
 
+/** What a system needs for Vulkan to find a GPU, said where it finds none (`platform`: Node's). */
+export function driverHint(platform = globalThis.process?.platform) {
+    return platform === "linux"
+        ? "a GPU driver with Vulkan (Mesa's, the package mesa-vulkan-drivers, has one for AMD, Intel and NVIDIA GPUs and one in software, lavapipe; or NVIDIA's), and a user who may open the GPU (/dev/dri/renderD*: the group \"render\")"
+        : "a GPU driver that has Vulkan (the GPU maker's)";
+}
+
 /**
  * Resolves to Vulkan here, made once: { driver, instance, devices }, devices those of the GPUs it
  * finds that the backend can use (properties.js describe()), in their order; or { missing }, why
@@ -49,7 +56,7 @@ async function create() {
     const handle = new BigUint64Array(1);
     const result = vk.vkCreateInstance(structure("VkInstanceCreateInfo", { "pApplicationInfo": application }).bytes, null, handle);
     if (result < 0) {
-        return { "missing": `Vulkan could not be started (${resultName(result)}): a GPU driver that has Vulkan is needed` };
+        return { "missing": `Vulkan could not be started (${resultName(result)}): it needs ${driverHint()}` };
     }
     const [instance] = handle;
     const physical = handlesOf(driver, instance);
@@ -96,7 +103,7 @@ export async function physicalDeviceFor(device) {
     }
     if (device === undefined) {
         if (vulkan.devices.length === 0) {
-            throw new Error("Vulkan finds no GPU here that has Vulkan 1.3.");
+            throw new Error(`Vulkan finds no GPU here that has Vulkan 1.3: it needs ${driverHint()}.`);
         }
         return { vulkan, "physical": vulkan.devices[0] };
     }

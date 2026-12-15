@@ -138,9 +138,11 @@ function nodeOf(op, dtype) {
     return { "inputs": node.inputs.map(value), "output": value(node.outputs[0]), "attrs": node.attrs };
 }
 
-test("the element-wise emitter's kernel of every op compiles in every dtype the device calculates", () => {
+// The element-wise emitter's kernel of every op in every dtype the device calculates, compiled:
+// { "op of dtype": words }.
+function elementwiseKernels() {
     const dtypes = ["float32", "float64", "float16", "bfloat16", "fp8_e4m3", "int8", "uint8", "int16", "uint16", "int32", "uint32", "bool", "int4", "uint3"];
-    let compiled = 0;
+    const kernels = {};
     for (const op of elementwiseOps()) {
         for (const dtype of dtypes) {
             const node = nodeOf(op, dtype);
@@ -148,15 +150,20 @@ test("the element-wise emitter's kernel of every op compiles in every dtype the 
                 continue;
             }
             const { group, values, shapes } = groupOfOne(op, node);
-            if (!canEmit(group.members[0], { values })) {
-                continue;
+            if (canEmit(group.members[0], { values })) {
+                kernels[`${op} of ${dtype}`] = compileWgsl(elementwiseShader(group, values, shapes, TARGET).source, TARGET).words;
             }
-            const { source } = elementwiseShader(group, values, shapes, TARGET);
-            assert.equal(compileWgsl(source, TARGET).words[0], MAGIC, `${op} of ${dtype}`);
-            compiled++;
         }
     }
-    assert.ok(compiled > 250, `${compiled} kernels compiled`);
+    return kernels;
+}
+
+test("the element-wise emitter's kernel of every op compiles in every dtype the device calculates", () => {
+    const kernels = elementwiseKernels();
+    for (const [label, words] of Object.entries(kernels)) {
+        assert.equal(words[0], MAGIC, label);
+    }
+    assert.ok(Object.keys(kernels).length > 250, `${Object.keys(kernels).length} kernels compiled`);
 });
 
 test("a source gets WgslErrors with lines: unknown names, a missing entry point, f64 on a device without it, GLSL's exp of f64", () => {
@@ -176,12 +183,13 @@ test("2/pi and pi for the reduction of float64's sines: from Machin's formula, a
     assert.equal(Number(piBits(60)) / 2 ** 60, Math.PI);
 });
 
-test("spirv-val finds the compiled kernels valid for Vulkan 1.3", { "skip": spirvValSkip }, () => {
+test("spirv-val finds the compiled kernels valid for Vulkan 1.3: the helpers, and the element-wise kernel of every op in every dtype", { "skip": spirvValSkip }, () => {
     const shader = new Shader(TARGET);
     Object.keys(MATH64).forEach((name) => shader.math64(name));
     const modules = {
         "math": compileWgsl(kernel(Object.values(MATH).join("\n"), "expF32(x) + powF32(x, 2.0) + trigF32(x, true) + erfF32(x) + modF32(x, 3.0) + f32(modI32(i32(x), 3i))"), TARGET).words,
-        "math64": compileWgsl(kernel(shader.source([]), "expF64(trigF64(powF64(x, 2.0), true)) + erfF64(x) + modF64(x, 3.0) + tanhF64(x)", "f64"), TARGET).words
+        "math64": compileWgsl(kernel(shader.source([]), "expF64(trigF64(powF64(x, 2.0), true)) + erfF64(x) + modF64(x, 3.0) + tanhF64(x)", "f64"), TARGET).words,
+        ...elementwiseKernels()
     };
     assert.deepEqual(invalidModules(modules), []);
 });

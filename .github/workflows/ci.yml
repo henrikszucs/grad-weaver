@@ -40,8 +40,10 @@ jobs:
             # Mesa's software Vulkan driver (lavapipe), the adapter of WebGPU in Node (the "webgpu"
             # package, Dawn) on this runner without a GPU: the WebGPU cases in Node
             # (tests/gpu/) run on it, and fail without it (GRADWEAVER_STRICT). Firefox's
-            # WebGPU and Deno's may find it too.
-            - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+            # WebGPU and Deno's may find it too, and the "vulkan" backend's cases run on it
+            # (last). spirv-tools has spirv-val, which checks the SPIR-V of the "vulkan"
+            # backend's compiler in the unit tests (tests/unit/backends/spirv-val.js).
+            - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers spirv-tools
             # The other runtimes of the platform examples (examples/getting-started/06-platforms/).
             - uses: denoland/setup-deno@v2
               with:
@@ -109,3 +111,11 @@ jobs:
             - run: node examples/video/live-filter/main.mjs
             - run: node examples/nlp/sentiment/main.mjs
             - run: node examples/nlp/text-generation/main.mjs
+            # The "vulkan" backend (docs/plans/2026-12-15-linux-native-backends.md, part A) needs
+            # node:ffi, from Node 26.9 on, so its category skipped in the runs above. Here, on the
+            # lavapipe installed above, it runs whole, and fails without a Vulkan device
+            # (GRADWEAVER_STRICT). Last, so that everything above stays on Node 24.
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 26
+            - run: node tests/run.js vulkan
