@@ -117,9 +117,8 @@ The 118 ops of the registry, in its order; ops that every backend runs alike sha
 | `cumulativeSum` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: rows; host for the packed integers |
 | `conv2d`, `conv2dTranspose` | kernel: reference, rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else host | kernel: direct, packed*, blocked*; host for the packed integers | kernel: tiled*, split*, direct; host for the packed integers |
 | `conv2dKernelGradient` | kernel: reference, rows | kernel: simd* | kernel: direct, split, packed*, blocked*; for the floats, else host | kernel: direct, split, packed*, blocked*; host for the packed integers | kernel: tiled*, direct; host for the packed integers |
-| `scatterAdd` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: direct, listed; host for the packed integers |
+| `scatterAdd`, `indexAdd` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: direct, listed; host for the packed integers |
 | `indexSelect` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: direct |
-| `indexAdd` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: direct; host for the packed integers |
 | `resample` | kernel: reference, rows | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: taps; host for the packed integers |
 | `randomUniform` | kernel | `"js"` kernel | host | kernel: philox | kernel: philox |
 | `softmax`°, `logSoftmax`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows, shared; for float32, else parts |
@@ -200,7 +199,7 @@ Everything of `"webgl2"`, and:
 - Host only: float64, packed integers of more than 30 bits, wider packed floats, codebooks of more than 256 levels; long sums of packed integers and products of packed integers of more than 15 bits, as on `"webgl2"`.
 - `shader-f16` gives 16-bit storage of float16, FP8 and FP4; arithmetic is in f32 all the same ("arithmetic in float16" stays under "Next" in the core plan's milestone 3).
 - Results are not bit for bit the CPU's (note 3); bfloat16's subnormal numbers may become 0.
-- `indexAdd` looks at every index for each result element: slow for many slices of many indices (`scatterAdd` adds along lists of each row's indices instead, [webgpu.md](webgpu.md)). `softmax` of many long rows along an inner axis keeps the kernel of an invocation per row.
+- `softmax` of many long rows along an inner axis keeps the kernel of an invocation per row. A kernel of an invocation per row of neighbouring elements walks many long rows in bands of 16,384, each a shader of its own (up to 16 a kernel; [webgpu.md](webgpu.md), "Rows walked at once").
 - Tested in Node.js on Windows (Direct3D 12, NVIDIA and AMD GPUs) and on Linux on Mesa's lavapipe (Vulkan on the CPU), in Chromium (a GPU, SwiftShader) and in Firefox on Linux (behind `dom.webgpu.enabled`, on lavapipe). Not tested: a GPU through Vulkan on Linux, macOS and Metal, Safari (Playwright's WebKit on Linux has no WebGPU), Firefox on Windows (headless, it gives no adapter), Android, iOS, and Deno's WebGPU.
 
 ### `"remote"`

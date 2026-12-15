@@ -2,7 +2,9 @@
 // has those of cifar10-cnn: the gradient of GPT-2 small's embedding (scatterAdd of 4,096 rows of
 // 768 floats into a table of 50,257 rows, batch 4 at context 1,024), and the softmax of Stable
 // Diffusion's largest attention (8 heads of 4,096 x 4,096 scores a sample, for one sample and more),
-// and softmax's other shapes: GPT-2's scores, rows along an inner axis, many short rows.
+// and softmax's other shapes: GPT-2's scores, rows along an inner axis, many short rows; and
+// indexAdd, the gradient of a pad, flip or roll: of an image's rows (4 pictures of 512 x 512 and
+// 64 channels, padded by 1), of a sequence's steps (4,096 of 768 floats), of few slices.
 // Operands are variables kept on the device, filled with random values, and only the sum of the
 // result's first elements is read back, so that the time is the kernel's (a step that reads a
 // small sum is measured on its own and taken off).
@@ -10,7 +12,7 @@
 //   node tests/bench/large-kernels.mjs               every case
 //   node tests/bench/large-kernels.mjs softmax       only cases whose name has "softmax"
 //   node tests/bench/large-kernels.mjs --runs 20     runs per case (default 10)
-//   node tests/bench/large-kernels.mjs --kernels scatterAdd=webgpu.scatterAdd.direct
+//   node tests/bench/large-kernels.mjs --kernels scatterAdd=webgpu.scatterAdd.direct,indexAdd=webgpu.indexAdd.direct
 //                                             forces kernels (comma-separated op=kernel), to compare
 //
 // It uses the sources (src/), not the build: it times kernels, which users do not call.
@@ -39,7 +41,11 @@ const CASES = [
     ["softmax [8, 4096, 4096], axis 1", (ops, v) => ops.softmax(v("x", [8, 4096, 4096]), 1)],
     ["logSoftmax [4096, 50257]", (ops, v) => ops.logSoftmax(v("x", [4096, VOCABULARY]), 1)],
     ["softmax [1, 50257]", (ops, v) => ops.softmax(v("x", [1, VOCABULARY]), 1)],
-    ["softmax [65536, 64]", (ops, v) => ops.softmax(v("x", [65536, 64]), 1)]
+    ["softmax [65536, 64]", (ops, v) => ops.softmax(v("x", [65536, 64]), 1)],
+    ["indexAdd [4, 514, 512, 64] into 512 rows", (ops, v) => ops.indexAdd(v("values", [4, 514, 512, 64]), v("indices", [514], "int32", 512), 1, 512)],
+    ["indexAdd [4, 4096, 768] into 4096 steps", (ops, v) => ops.indexAdd(v("values", [4, 4096, 768]), v("indices", [4096], "int32", 4096), 1, 4096)],
+    ["indexAdd [4096, 768] into 768, last axis", (ops, v) => ops.indexAdd(v("values", [4096, 768]), v("indices", [768], "int32", 768), 1, 768)],
+    ["indexAdd [64, 34, 32, 64] into 32 rows", (ops, v) => ops.indexAdd(v("values", [64, 34, 32, 64]), v("indices", [34], "int32", 32), 1, 32)]
 ];
 
 function parseOptions(args) {

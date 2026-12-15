@@ -40,7 +40,8 @@ node tests/bench/inference.mjs   # (after npm run build) prediction speed of tho
 node tests/bench/webgpu-profile.mjs cifar10   # where a prediction's time goes on WebGPU (timestamp-query, per step and kernel); --train, --batches, --backend wasm --threads 8 (the CPU's steps)
 node tests/bench/browser-inference.mjs   # (after npm run build) prediction speed in Chromium, Firefox and WebKit on each backend; --engines, --backends, --headed (Firefox's WebGPU on Windows), --threads
 node tests/bench/kernels.mjs   # GPU time of single kernels at the shapes of cifar10-cnn; --kernels op=kernel compares variants
-node tests/bench/large-kernels.mjs   # GPU time of single WebGPU kernels at the shapes of the large networks (GPT-2's scatterAdd, Stable Diffusion's softmax); --kernels op=kernel compares variants
+node tests/bench/large-kernels.mjs   # GPU time of single WebGPU kernels at the shapes of the large networks (GPT-2's scatterAdd, Stable Diffusion's softmax, indexAdd); --kernels op=kernel compares variants
+node tests/bench/long-rows.mjs   # GPU time of the WebGPU kernels of an invocation per row at many long rows, whole and as parts of 16,384 rows; --kernels
 node tests/bench/cpu-attention.mjs   # CPU time of attention and its gradient on "js" and "wasm" at shakespeare's shapes and others; --threads 1,8, --backends
 node tests/bench/attention-dropout.mjs   # the same with dropout: as its parts, fused (attentionDropout), without; --threads 1,8, --backends
 node tests/bench/browser.mjs   # training speed in a browser (after npm run build): webgl2, webgl, webgl:bytes, webgpu, wasm

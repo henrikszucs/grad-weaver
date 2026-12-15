@@ -223,7 +223,8 @@ src/
                            graph.js: nodes, initializers); import/ (index.js: importOnnx, read.js: the
                            ModelProto, tensors.js: a tensor's values, context.js: a pass's translation, fold.js:
                            what is known at import, layout.js: the layout pass, weights.js: variables and sources, tensor-file.js: the
-                           initializers for readTensors(); ops/: the table, a file per family, resize.js:
+                           initializers for readTensors(); ops/: the table, a file per family, attention.js:
+                           attention written out read as the op, resize.js:
                            Resize by tables)
         keras/             Keras 3's .keras files: index.js (openKeras, readKeras), config.js (the dialects,
                            options), structure.js (the layers made and connected), weights.js (the vars of

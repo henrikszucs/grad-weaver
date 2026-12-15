@@ -629,6 +629,49 @@ add("picking along an axis and the ops made of it: indexSelect, indexAdd, flip, 
     check(["webgpu.indexSelect.direct", "webgpu.indexAdd.direct"].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
 });
 
+add("indexAdd along lists of each slice's indices: the direct kernel's results, over dtypes, axes, bad indices and slices named often", async ({ device, plain }) => {
+    const random = new Random(103, "listed slices");
+    const listed = { "indexAdd": "webgpu.indexAdd.listed" };
+    const direct = { "indexAdd": "webgpu.indexAdd.direct" };
+    const [size, count, inner] = [90, 400, 3];
+    // Slices named many times, some never, and indices that name no slice (-1, -2, size, size + 1).
+    const indices = Array.from({ "length": count }, (_, p) => (p % 9 === 0 ? 7 : random.below(size + 4) - 2));
+    const small = indices.map((index) => Math.max(index, 0));
+    for (const target of [device, plain]) {
+        // Every dtype whose sums the GPU adds up (a saturating packed integer's are the host's).
+        for (const dtype of ["float32", "int32", "uint8", "int8", "float16", "fp8_e4m3", "bool"]) {
+            const { graph, ops } = newGraph();
+            const middle = ops.input("middle", [BATCH, count, inner], dtype);
+            const last = ops.input("last", [BATCH, inner, count], dtype);
+            const fetches = [
+                ops.indexAdd(middle, ops.input("indices", [count], "int32"), 1, size),
+                ops.indexAdd(last, ops.input("small", [count], "uint16"), -1, size)
+            ];
+            const feeds = {
+                "indices": [indices, [count], "int32"],
+                "small": [small, [count], "uint16"],
+                "middle": [Array.from({ "length": 2 * count * inner }, () => random.normal() * 4), [2, count, inner], dtype],
+                "last": [Array.from({ "length": 2 * count * inner }, () => random.normal() * 4), [2, inner, count], dtype]
+            };
+            const along = await compare(target, graph, { fetches }, feeds, { "tolerance": (type) => 40 * stepOf(type), "kernels": listed });
+            // The additions of a slice are those of the direct kernel, in its order: the same bits.
+            const directly = await compare(target, graph, { fetches }, feeds, { "tolerance": (type) => 40 * stepOf(type), "kernels": direct });
+            same(along, directly, `${dtype}: the listed kernel's results are the direct kernel's`);
+        }
+    }
+    // Kernel selection takes the lists where the direct kernel would look at many indices, and not for few.
+    for (const [slices, positions, name] of [[size, 4096, "webgpu.indexAdd.listed"], [6, 4, "webgpu.indexAdd.direct"]]) {
+        const { graph, ops } = newGraph();
+        const result = ops.indexAdd(ops.input("values", [BATCH, positions, inner]), ops.input("indices", [positions], "int32"), 1, slices);
+        const kernels = kernelsOf(device, graph, { "fetches": [result] }).nodes.map((node) => node.kernel);
+        check(kernels.includes(name), `${slices} slices of ${positions} indices: ${kernels.join(", ")}`);
+    }
+    // No indices at all: zeros.
+    const { graph, ops } = newGraph();
+    const empty = ops.indexAdd(ops.input("values", [BATCH, 0, 3]), ops.input("indices", [0], "int32"), 1, 4);
+    await compare(device, graph, { "fetches": [empty] }, { "indices": [[], [0], "int32"], "values": [[], [2, 0, 3]] }, { "exact": true, "kernels": listed });
+});
+
 add("argMax, cumulativeSum, the reductions made of reduceMax and normal random numbers, over dtypes, with NaN, -0, infinities and ties", async ({ device, plain }) => {
     const random = new Random(12, "scans");
     const special = [NaN, -0, 0, Infinity, -Infinity];
@@ -738,6 +781,27 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
     const lowered = kernelsOf(plain, half.graph, { "fetches": narrowFetches }).nodes;
     check(!lowered.some((node) => node.op === "softmax" || node.op === "variance"), "the float16 ops are lowered");
     check(lowered.some((node) => node.kernel === "webgpu.reduceMax.generated"), "their parts run on the GPU");
+});
+
+add("many long rows of neighbours, an invocation each, are walked in bands: softmax, logSoftmax, argMax, cumulativeSum and the reductions, as the interpreter", async ({ device }) => {
+    // 16,640 rows of 128: a band of 16,384 rows and one of 256. The values repeat, so that rows differ and the feed stays small to make.
+    const [rows, length] = [16640, 128];
+    const random = new Random(104, "bands");
+    const some = Array.from({ "length": 4099 }, () => random.normal() * 3);
+    const values = Float32Array.from({ "length": rows * length }, (_, index) => some[index % some.length]);
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, length]);
+    const fetches = [ops.softmax(x, 1), ops.logSoftmax(x, 1), ops.argMax(x, 1), ops.cumulativeSum(x, 1), ops.cumulativeSum(x, 1, true, true), ops.reduceSum(x, [1]), ops.reduceMean(x, [1], true), ops.reduceMax(x, [1])];
+    const rowsKernels = { "softmax": "webgpu.softmax.rows", "logSoftmax": "webgpu.logSoftmax.rows", "reduceSum": "webgpu.reduceSum.generated" };
+    const results = await compare(device, graph, { fetches }, { "x": [values, [rows, length]] }, { "tolerance": 2e-4, "kernels": rowsKernels });
+    // The last band's rows are written too: the last row's running sum and its sum end where its values' sum does.
+    const last = values.subarray((rows - 1) * length).reduce((sum, value) => sum + value, 0);
+    check(Math.abs(results[3].at(-1) - last) < 1e-2 && Math.abs(results[5].at(-1) - last) < 1e-2, `the last row's sum: ${results[3].at(-1)} and ${results[5].at(-1)} for ${last}`);
+    // Rows across each other (along the first axis) take one dispatch, as before: the same results as the interpreter's.
+    const across = newGraph();
+    const y = across.ops.input("y", [length, rows]);
+    const crossed = [across.ops.argMax(y, 0), across.ops.cumulativeSum(y, 0), across.ops.reduceMax(y, [0])];
+    await compare(device, across.graph, { "fetches": crossed }, { "y": [values, [length, rows]] }, { "tolerance": 2e-4 });
 });
 
 add("softmax and logSoftmax of long rows, a workgroup per row: as the decomposition, for any length, axis and number of rows", async ({ device }) => {

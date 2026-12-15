@@ -46,20 +46,44 @@ export function gridFor(count, size, maxPerDimension) {
  * The head of a compute shader with one invocation per element (or row, or result) of `count`,
  * numbered `name`, on the grid gridFor() gives: { lines, workgroups }, the lines that open main(),
  * where invocations past `count` return, and the workgroups to dispatch. `uses` (usesOf()) come
- * first in main().
+ * first in main(). With `first`, the invocations take the `count` elements from `first` on (a
+ * band of rowBands()).
  */
-export function perElement(count, maxWorkgroups, name = "i", uses = []) {
+export function perElement(count, maxWorkgroups, name = "i", uses = [], first = 0) {
     const grid = gridFor(count, WORKGROUP, maxWorkgroups);
     const lines = [
         `@compute @workgroup_size(${WORKGROUP})`,
         "fn main(@builtin(global_invocation_id) id: vec3u) {",
         ...uses,
-        `    let ${name} = id.x + id.y * ${grid.stride}u;`,
-        `    if (${name} >= ${count}u) {`,
+        `    let ${name} = id.x + id.y * ${grid.stride}u${first > 0 ? ` + ${first}u` : ""};`,
+        `    if (${name} >= ${first + count}u) {`,
         "        return;",
         "    }"
     ];
     return { lines, "workgroups": grid.workgroups };
+}
+
+// Rows walked at once slow each other, where each lies apart from the next: an invocation per row
+// of neighbouring elements, each along its own, takes the longer per row the more rows a dispatch
+// has, from about 16,384 rows on (4 times as long at 65,536 rows of 4,096 floats on an RTX 3090,
+// whatever the buffer's size and the workgroups'; tests/bench/long-rows.mjs). Invocations that
+// read beside their neighbours (rows along an inner axis) do not. So many long rows of neighbours
+// go in bands, a dispatch each. At most MOST_BANDS, since each is a shader of its own.
+const BAND = 16384;
+const LONG_ROW = 128;
+const MOST_BANDS = 16;
+
+/**
+ * The bands that `rows` rows of `length` elements, `inner` elements apart in a row, are walked
+ * in by an invocation each: [first, count] each; one band of all rows where they are few or
+ * short, or lie across each other (inner above 1).
+ */
+export function rowBands(rows, length, inner = 1) {
+    if (rows <= BAND || length < LONG_ROW || inner !== 1) {
+        return [[0, rows]];
+    }
+    const size = Math.max(BAND, WORKGROUP * Math.ceil(rows / MOST_BANDS / WORKGROUP));
+    return Array.from({ "length": Math.ceil(rows / size) }, (_, band) => [band * size, Math.min(size, rows - band * size)]);
 }
 
 /**

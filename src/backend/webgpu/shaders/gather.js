@@ -79,37 +79,35 @@ export function scatterAddShader(node, target) {
 const LISTS_PAY = 2 ** 20;
 const NONE = "0xffffffffu";
 
+/** Whether lists pay for a node whose direct kernel looks at each of `indices` for every result element. */
+export function listsPay(node, indices) {
+    return sizeOf(node.output.shape) * sizeOf(indices.shape) >= LISTS_PAY;
+}
+
 /** Whether scatterAddListedPasses() is the faster kernel for a node. */
 export function scatterAddListsPay(node) {
-    return sizeOf(node.output.shape) * sizeOf(node.inputs[0].shape) >= LISTS_PAY;
+    return listsPay(node, node.inputs[0]);
 }
 
 /**
- * scatterAdd along lists, in two passes. The first takes an invocation per row of the table, which
- * looks at every index once and links those that name its row, in their order, in scratch memory:
- * the row's first position (at the row), and after each position the row's next (at rows +
- * position), `NONE` where there is none. The second takes an invocation per result element, which
- * adds its values along its row's list: the additions of scatterAddShader() in the same order, so
- * the same results, while its work grows with the result's elements plus the values, and the
- * first pass's with rows times indices. Returns { passes, scratch }.
+ * The pass that lists, for each of `rows` rows (of a table, or slices along an axis), the positions
+ * whose index names it: an invocation per row, which looks at every index once and links those
+ * that name its row, in their order, in scratch memory: the row's first position (at the row),
+ * and after each position the row's next (at rows + position), `NONE` where there is none. The
+ * indices are the node's input `input`. An invocation writes only its own row's links. indexAdd
+ * uses it too (pick.js).
  */
-export function scatterAddListedPasses(node, target) {
-    const [indices, values] = node.inputs;
-    const { dtype } = node.output;
-    const { rows } = node.attrs;
-    const positions = sizeOf(indices.shape);
-    const width = sizeOf(values.shape.slice(indices.shape.length));
-    const count = sizeOf(node.output.shape);
-    const lists = new Shader(target);
-    const listing = perElement(rows, lists.maxWorkgroups, "row");
-    const index = rowOf(lists, indices.dtype, rows);
-    const linked = [
-        `@group(0) @binding(0) var<storage, read> input0: array<${lists.layout(indices.dtype).storage}>;`,
+export function indexListsPass(target, indices, rows, input) {
+    const shader = new Shader(target);
+    const main = perElement(rows, shader.maxWorkgroups, "row");
+    const index = rowOf(shader, indices.dtype, rows);
+    const lines = [
+        `@group(0) @binding(0) var<storage, read> input0: array<${shader.layout(indices.dtype).storage}>;`,
         "@group(0) @binding(1) var<storage, read_write> scratch: array<u32>;",
         "",
-        ...listing.lines,
+        ...main.lines,
         `    var last = ${NONE};`,
-        `    for (var p = 0u; p < ${positions}u; p++) {`,
+        `    for (var p = 0u; p < ${sizeOf(indices.shape)}u; p++) {`,
         `        if (${index.named("input0[p]", "row")}) {`,
         `            if (last == ${NONE}) {`,
         "                scratch[row] = p;",
@@ -126,32 +124,68 @@ export function scatterAddListedPasses(node, target) {
         "    }",
         "}"
     ];
+    return { "source": shader.source(lines), "workgroups": main.workgroups, "count": rows, "inputs": [input], "result": false };
+}
+
+/** The bytes of scratch memory the lists of indexListsPass() take. */
+export function indexListsBytes(rows, positions) {
+    return 4 * Math.max(rows + positions, 1);
+}
+
+/**
+ * The lines of a shader that add up `sum` along the list of row `row` (a WGSL expression):
+ * `value(p)` gives the expression of the stored value at position `p`, of dtype `from`, widened
+ * to `type`. A list is at most as long as the indices: the bound keeps the loop finite whatever
+ * the memory holds.
+ */
+export function sumAlongList(shader, row, rows, positions, value, from, type) {
+    return [
+        `    var sum = ${ZERO[type]};`,
+        `    var p = scratch[${row}];`,
+        `    for (var n = 0u; n < ${positions}u && p != ${NONE}; n++) {`,
+        `        let v = ${shader.load(value("p"), from)};`,
+        `        sum += ${shader.widen("v", from, type)};`,
+        `        p = scratch[${rows}u + p];`,
+        "    }"
+    ];
+}
+
+/** The bindings of a pass that adds along lists: the values, the lists, the result. */
+export function listedBuffers(shader, values, dtype) {
+    return [
+        `@group(0) @binding(0) var<storage, read> input1: array<${shader.layout(values).storage}>;`,
+        "@group(0) @binding(1) var<storage, read_write> scratch: array<u32>;",
+        `@group(0) @binding(2) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`
+    ];
+}
+
+/**
+ * scatterAdd along lists, in two passes: indexListsPass() links each row's positions, then an
+ * invocation per result element adds its values along its row's list: the additions of
+ * scatterAddShader() in the same order, so the same results, while its work grows with the
+ * result's elements plus the values, and the first pass's with rows times indices. Returns
+ * { passes, scratch }.
+ */
+export function scatterAddListedPasses(node, target) {
+    const [indices, values] = node.inputs;
+    const { dtype } = node.output;
+    const { rows } = node.attrs;
+    const positions = sizeOf(indices.shape);
+    const width = sizeOf(values.shape.slice(indices.shape.length));
+    const count = sizeOf(node.output.shape);
     const shader = new Shader(target);
     const main = perElement(count, shader.maxWorkgroups);
-    const type = shader.computeOf(dtype);
     const summed = [
-        `@group(0) @binding(0) var<storage, read> input1: array<${shader.layout(values.dtype).storage}>;`,
-        "@group(0) @binding(1) var<storage, read_write> scratch: array<u32>;",
-        `@group(0) @binding(2) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`,
+        ...listedBuffers(shader, values.dtype, dtype),
         "",
         ...main.lines,
         `    let column = i % ${width}u;`,
-        `    var sum = ${ZERO[type]};`,
-        // A list is at most as long as the indices: the bound keeps the loop finite whatever the memory holds.
-        `    var p = scratch[i / ${width}u];`,
-        `    for (var n = 0u; n < ${positions}u && p != ${NONE}; n++) {`,
-        `        let v = ${shader.load(`input1[p * ${width}u + column]`, values.dtype)};`,
-        `        sum += ${shader.widen("v", values.dtype, type)};`,
-        `        p = scratch[${rows}u + p];`,
-        "    }",
+        ...sumAlongList(shader, `i / ${width}u`, rows, positions, (p) => `input1[${p} * ${width}u + column]`, values.dtype, shader.computeOf(dtype)),
         `    output0[i] = ${shader.store(shader.round("sum", dtype), dtype)};`,
         "}"
     ];
     return {
-        "passes": [
-            { "source": lists.source(linked), "workgroups": listing.workgroups, "count": rows, "inputs": [0], "result": false },
-            { "source": shader.source(summed), "workgroups": main.workgroups, count, "inputs": [1] }
-        ],
-        "scratch": 4 * Math.max(rows + positions, 1)
+        "passes": [indexListsPass(target, indices, rows, 0), { "source": shader.source(summed), "workgroups": main.workgroups, count, "inputs": [1] }],
+        "scratch": indexListsBytes(rows, positions)
     };
 }

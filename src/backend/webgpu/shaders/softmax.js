@@ -1,23 +1,28 @@
 // The kernels of the composite ops softmax and logSoftmax (ops/definitions/composite/softmax.js),
-// for float32: one of an invocation per row, and one of a workgroup per row, for long rows. They
+// for float32: one of an invocation per row (many long rows of neighbours in bands), and one of a workgroup per
+// row, for long rows. They
 // calculate in f32 in their own order, which is within the precision promised on a GPU of the
 // decomposition. Other dtypes are lowered to the decomposition by the compiler.
 
 import { normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
-import { gridFor, perElement, Shader, treeCombine, WORKGROUP } from "../wgsl/index.js";
+import { gridFor, perElement, rowBands, Shader, treeCombine, WORKGROUP } from "../wgsl/index.js";
 
 /**
  * softmax and logSoftmax: one invocation per row along the axis, which finds the largest value,
- * adds up the exps of the shifted values, and writes the results.
+ * adds up the exps of the shifted values, and writes the results. Many long rows of
+ * neighbours in bands (rowBands()). Returns { passes, scratch }.
  */
-export function softmaxShader(node, target) {
+export function softmaxRowsPasses(node, target) {
+    const { length, inner, rows } = rowsOf(node);
+    return { "passes": rowBands(rows, length, inner).map(([first, count]) => softmaxShader(node, target, first, count)), "scratch": 0 };
+}
+
+// The pass of softmaxRowsPasses() for `count` rows from `first` on.
+function softmaxShader(node, target, first, count) {
     const shader = new Shader(target);
     const [x] = node.inputs;
-    const along = normalizeAxis(node.attrs.axis, x.shape.length);
-    const length = x.shape[along];
-    const inner = sizeOf(x.shape.slice(along + 1));
-    const rows = length === 0 ? 0 : sizeOf(x.shape) / length;
-    const main = perElement(rows, shader.maxWorkgroups, "r");
+    const { length, inner } = rowsOf(node);
+    const main = perElement(count, shader.maxWorkgroups, "r", [], first);
     const exp = (x) => shader.math("expF32", x);
     const result = node.op === "logSoftmax" ? "shifted - logSum" : `${exp("shifted")} / sum`;
     const lines = [
@@ -41,7 +46,7 @@ export function softmaxShader(node, target) {
         "    }",
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": main.workgroups, "count": rows };
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }
 
 // The rows softmax takes along its axis: how many, how long, and how far apart a row's values are.

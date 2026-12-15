@@ -7,7 +7,7 @@ import "../../../ops/definitions/index.js";
 import { groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
-import { argMaxShader, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumShader, gatherRowsShader, indexAddShader, indexSelectShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reduceShader, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxShader, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 import { canEmit, elementwiseOps, elementwiseShader } from "../wgsl/index.js";
 import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 
@@ -32,11 +32,11 @@ for (const op of elementwiseOps()) {
 }
 
 registerKernel({ "name": "webgpu.matmul.tiled", ...shaderKernel("matmul", matmulShader) });
-registerKernel({ "name": "webgpu.reduceSum.generated", ...shaderKernel("reduceSum", reduceShader) });
-registerKernel({ "name": "webgpu.reduceMean.generated", ...shaderKernel("reduceMean", reduceShader) });
-registerKernel({ "name": "webgpu.reduceMax.generated", ...shaderKernel("reduceMax", reduceShader) });
-registerKernel({ "name": "webgpu.argMax.rows", ...shaderKernel("argMax", argMaxShader) });
-registerKernel({ "name": "webgpu.cumulativeSum.rows", ...shaderKernel("cumulativeSum", cumulativeSumShader) });
+registerKernel({ "name": "webgpu.reduceSum.generated", ...passesKernel("reduceSum", reducePasses) });
+registerKernel({ "name": "webgpu.reduceMean.generated", ...passesKernel("reduceMean", reducePasses) });
+registerKernel({ "name": "webgpu.reduceMax.generated", ...passesKernel("reduceMax", reducePasses) });
+registerKernel({ "name": "webgpu.argMax.rows", ...passesKernel("argMax", argMaxPasses) });
+registerKernel({ "name": "webgpu.cumulativeSum.rows", ...passesKernel("cumulativeSum", cumulativeSumPasses) });
 // resample: a table of taps, which the plan puts on the GPU once (shaders/resample.js).
 registerKernel({ "name": "webgpu.resample.taps", ...shaderKernel("resample", resampleShader) });
 // The convolutions as tiled products (shaders/conv-tiled.js) or directly (shaders/conv.js), the
@@ -79,6 +79,8 @@ registerKernel({ "name": "webgpu.scatterAdd.direct", ...shaderKernel("scatterAdd
 registerKernel({ "name": "webgpu.scatterAdd.listed", ...passesKernel("scatterAdd", scatterAddListedPasses, { "cost": (node) => (scatterAddListsPay(node) ? 0.5 : 2) }) });
 registerKernel({ "name": "webgpu.indexSelect.direct", ...shaderKernel("indexSelect", indexSelectShader) });
 registerKernel({ "name": "webgpu.indexAdd.direct", ...shaderKernel("indexAdd", indexAddShader) });
+// Along lists of each slice's indices (shaders/pick.js): chosen by cost for all but few indices.
+registerKernel({ "name": "webgpu.indexAdd.listed", ...passesKernel("indexAdd", indexAddListedPasses, { "cost": (node) => (indexAddListsPay(node) ? 0.5 : 2) }) });
 registerKernel({ "name": "webgpu.slice.copy", ...shaderKernel("slice", sliceShader) });
 registerKernel({ "name": "webgpu.randomUniform.philox", ...shaderKernel("randomUniform", randomUniformShader) });
 
@@ -86,8 +88,8 @@ registerKernel({ "name": "webgpu.randomUniform.philox", ...shaderKernel("randomU
 registerKernel({ "name": "webgpu.concat.copy", ...passesKernel("concat", concatPasses) });
 
 // Composite ops: float32 only. Other dtypes are lowered to their decompositions.
-registerKernel({ "name": "webgpu.softmax.rows", ...shaderKernel("softmax", softmaxShader), "dtypes": ["float32"] });
-registerKernel({ "name": "webgpu.logSoftmax.rows", ...shaderKernel("logSoftmax", softmaxShader), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.softmax.rows", ...passesKernel("softmax", softmaxRowsPasses), "dtypes": ["float32"] });
+registerKernel({ "name": "webgpu.logSoftmax.rows", ...passesKernel("logSoftmax", softmaxRowsPasses), "dtypes": ["float32"] });
 registerKernel({ "name": "webgpu.variance.groups", ...passesKernel("variance", variancePasses), "dtypes": ["float32"] });
 registerKernel({ "name": "webgpu.normalize.groups", ...passesKernel("normalize", normalizePasses), "dtypes": ["float32"] });
 registerKernel({ "name": "webgpu.normalizeGrad.groups", ...passesKernel("normalizeGrad", normalizeGradPasses), "dtypes": ["float32"] });

@@ -15,8 +15,8 @@
 //     unet/model.onnx, unet/weights.pb
 //     vae_decoder/model.onnx
 //
-// It needs a GPU with about 8 GB of memory ("webgpu"; in Node, npm install webgpu), where a
-// picture takes half a minute. On the CPU a picture takes hours: the U-Net predicts in about two
+// It needs a GPU with about 6 GB of memory ("webgpu"; in Node, npm install webgpu), where a
+// picture takes 20 seconds. On the CPU a picture takes hours: the U-Net predicts in about two
 // minutes on "wasm" with 8 threads, and a picture asks it 50 times. README.md has the numbers.
 
 import { openAsBlob, readFileSync, writeFileSync } from "node:fs";
@@ -141,8 +141,8 @@ for (const [step, level] of levels.entries()) {
     using sample = new gw.data.Tensor(latents, [1, 4, SIZE, SIZE]);
     using timestep = new gw.data.Tensor(new Float32Array([level]), [1]);
     // The same latents twice: once beside no sentence, once beside the prompt. Two calls that
-    // do not wait for each other overlap on a GPU; they are faster here than one call with a
-    // batch of two (README.md says why).
+    // do not wait for each other overlap on a GPU; one call with a batch of two takes as long
+    // (README.md has both).
     const [[without], [beside]] = await Promise.all([unet.predict([sample, timestep, nothing]), unet.predict([sample, timestep, sentence])]);
     using plain = without;
     using asked = beside;

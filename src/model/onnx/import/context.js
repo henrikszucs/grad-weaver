@@ -34,10 +34,11 @@ export class PassTranslation {
      * - training: whether this is the training pass; opset: the file's; batchSize: the value of the
      *   batch size, an int32 scalar of the graph, made when asked; fixedBatch: the batch the
      *   file's inputs were fixed to, or null
-     * - table: ONNX op -> its entry (ops/index.js)
+     * - table: ONNX op -> its entry (ops/index.js); uses: name -> how many nodes and outputs
+     *   read an ONNX value
      */
-    constructor({ graph, ops, weights, records, training, opset, batchSize, fixedBatch, table }) {
-        Object.assign(this, { graph, ops, weights, training, opset, batchSize, fixedBatch, table });
+    constructor({ graph, ops, weights, records, training, opset, batchSize, fixedBatch, table, uses = new Map() }) {
+        Object.assign(this, { graph, ops, weights, training, opset, batchSize, fixedBatch, table, uses });
         for (const [name, record] of records) {
             this.values.set(name, record);
         }
@@ -184,6 +185,7 @@ function contextOf(pass, node, inputs, attr) {
         "record": (index) => inputs[index],
         "tensor": (index) => pass.tensor(inputs[index]),
         "fail": (what) => cannotImport(node, what),
+        "uses": (name) => pass.uses.get(name) ?? 0,
         "transpose": (x, permutation) => pass.transpose(x, permutation),
         // An input as { tensor, perm }: the value as the graph has it, and the permutation that
         // gives the file's layout (null where it is that already).
