@@ -3,9 +3,11 @@
 // and a kernel in WebAssembly whose operands are in more than one gets them in one for its call
 // (together.js). The page makes the memories small (setMemoryPages()), so that a small language
 // model needs several, and trains it on a resource of one memory and on such resources, on one
-// thread and on three, whose workers the page's main thread waits for asynchronously: all train
-// alike, bit for bit. Leaves { ok, losses } or { error } in window.outcome for
-// tests/browser/browser.test.js.
+// thread and on three, whose workers the page's main thread waits for asynchronously; and with
+// memories of one page, smaller than the model's largest values, which then have buffers of
+// their own outside the memories (outside.js), the kernels that touch them computed in
+// JavaScript: all train alike, bit for bit. Leaves { ok, losses } or { error } in window.outcome
+// for tests/browser/browser.test.js.
 
 import gw from "/src/index.js";
 import { getResource } from "/src/backend/registry.js";
@@ -40,13 +42,19 @@ async function train(threads, pages) {
     const resource = await gw.backend.addResource({ "backend": "wasm", "options": { threads } });
     setMemoryPages();
     const before = MOVED.calls;
+    const apart = MOVED.apart;
     const trained = await model(resource);
-    const dataset = new gw.data.Dataset(async (index) => sample(index), { "batch": 8 });
-    dataset.add(...Array.from({ "length": 16 }, (_, index) => index));
+    // A batch of 16: the hidden layer's values are 98 KiB, more than a memory of one page.
+    const dataset = new gw.data.Dataset(async (index) => sample(index), { "batch": 16 });
+    dataset.add(...Array.from({ "length": 32 }, (_, index) => index));
     const logs = await trained.fit(dataset, { "epochs": 3 });
     const memories = getResource(resource).device.memoryCount;
     if ((memories > 1) !== (pages !== undefined) || (MOVED.calls > before) !== (pages !== undefined)) {
         throw new Error(`A resource of memories of ${pages ?? 65536} pages has ${memories}, and ${MOVED.calls - before} kernels' operands were brought together.`);
+    }
+    // (With 6 pages some kernels' operands are more than a memory together, and are too.)
+    if (pages === 1 ? MOVED.apart === apart : (pages === undefined && MOVED.apart > apart)) {
+        throw new Error(`On a resource of memories of ${pages ?? 65536} pages, ${MOVED.apart - apart} kernels were computed in JavaScript for want of one memory.`);
     }
     dataset.dispose();
     await trained.dispose();
@@ -63,7 +71,9 @@ window.outcome = (async () => {
         const losses = {
             "one memory, 1 thread": await train(1),
             "several memories, 1 thread": await train(1, 6),
-            "several memories, 3 threads": await train(3, 6)
+            "several memories, 3 threads": await train(3, 6),
+            "values larger than a memory, 1 thread": await train(1, 1),
+            "values larger than a memory, 3 threads": await train(3, 1)
         };
         document.getElementById("log").textContent = Object.entries(losses).map(([name, values]) => `${name}: ${values.join(", ")}`).join("\n");
         const [first, ...others] = Object.values(losses);

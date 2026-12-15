@@ -239,10 +239,10 @@ test("a matmul of transposes reads them as they are (matmulTransposed), exactly 
     };
     const executable = new Executable(graph, { fetches }, options());
     const nodes = executable.plan(3).nodes;
-    // The float32 products of matrices read their transposes in place on every CPU backend; the
-    // others are made first, by the "js" kernel.
+    // The float32 products of matrices read their transposes in place on every CPU backend, and
+    // on "wasm" those of a batch too; the others are made first, by the "js" kernel.
     const inPlace = cpuKernel("matmulTransposed");
-    assert.deepEqual(nodes.map((node) => `${node.op}:${node.kernel}`), [inPlace, inPlace, "js.matmulTransposed.rows", "js.matmulTransposed.rows"].map((kernel) => `matmulTransposed:${kernel}`));
+    assert.deepEqual(nodes.map((node) => `${node.op}:${node.kernel}`), [inPlace, inPlace, inPlace, "js.matmulTransposed.rows"].map((kernel) => `matmulTransposed:${kernel}`));
     executable.dispose();
     runBoth(graph, { fetches }, feeds);
     // A kernel forced for matmul keeps the transposes and the products apart.

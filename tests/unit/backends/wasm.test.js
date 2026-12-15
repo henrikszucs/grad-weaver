@@ -100,7 +100,8 @@ test("a device counts its memory, reports failures as the public errors, and fre
     device.free(region);
     device.free(region);
     assert.equal(gw.memory().bytes["wasm-device"], undefined);
-    assert.throws(() => device.allocate(2 ** 33), (error) => error instanceof gw.errors.OutOfMemoryError && error.bytes === 2 ** 33);
+    // More than a memory holds is a buffer outside them (wasm-outside.test.js): what no engine gives fails.
+    assert.throws(() => device.allocate(2 ** 50), (error) => error instanceof gw.errors.OutOfMemoryError && error.bytes === 2 ** 50);
     device.allocate(64);
     device.destroy();
     assert.equal(device.alive, false);

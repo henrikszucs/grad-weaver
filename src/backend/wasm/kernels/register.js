@@ -3,7 +3,7 @@
 
 import { compileModule } from "../assembler/index.js";
 import { FLOAT_DTYPES } from "../../js/kernels/dtypes.js";
-import { registerKernel } from "../../kernels.js";
+import { kernelNode, registerKernel, selectKernel } from "../../kernels.js";
 import { kernelTogether } from "../together.js";
 
 const DTYPES = ["float32", "float64"];
@@ -32,14 +32,35 @@ export function knownShapes(node) {
  * (backend/kernel-dtypes.js) is what the "js" kernels of floats declare, sums in doubles: so a
  * packed float that the host holds in float32 runs on it too, cast around. Its run() is given
  * its operands in one memory of the device (../together.js), whichever they are in, and gives
- * its job the key of the module's instances there (device.keyFor()).
+ * its job the key of the module's instances there (device.keyFor()). Where its operands cannot
+ * be in one memory, the "js" kernel of the node computes the call (jsKernel()).
  */
 export function registerWasmKernel(op, variant, { supports, create }) {
     const made = (node, device) => {
         const kernel = create(node, device);
-        return { ...kernel, "run": kernelTogether(device, kernel.run) };
+        return { ...kernel, "run": kernelTogether(device, kernel.run, jsKernel(node, device)) };
     };
     registerKernel({ op, "backend": "wasm", "name": `wasm.${op}.${variant}`, "dtypes": FLOAT_DTYPES, supports, "cost": () => 0.1, "create": made });
+}
+
+/**
+ * run(inputs, output) of the "js" backend's kernel for a node, which a "wasm" kernel's call is
+ * computed by where its operands cannot be in one WebAssembly memory: bit for bit the same
+ * results, from typed arrays wherever they are. Made when first needed, with scratch memory of
+ * its own if it asks for some.
+ */
+function jsKernel(node, device) {
+    let kernel = null;
+    let scratch;
+    return (inputs, output) => {
+        if (kernel === null) {
+            const chosen = selectKernel(node, "js", device);
+            kernel = chosen.create(kernelNode(chosen, node, device), device);
+            const bytes = kernel.scratch ?? 0;
+            scratch = bytes > 0 ? new Uint8Array(device.shared ? new SharedArrayBuffer(bytes) : bytes) : undefined;
+        }
+        return kernel.run(inputs, output, scratch, []);
+    };
 }
 
 /**

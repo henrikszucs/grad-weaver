@@ -7,6 +7,7 @@
 
 import { VERSION } from "../../../version.js";
 import { JOBS, SHARED } from "./jobs.js";
+import { received } from "./wide.js";
 // The kernels, which define the kinds of job they share (defineJob()): those of "js", its emitter
 // (generated element-wise code), and those of "wasm" and its emitter, which run on the same pool.
 import "../../js/kernels/index.js";
@@ -126,7 +127,7 @@ function serve(listen, reply) {
         } else if (message.share) {
             SHARED.set(...message.share);
         } else {
-            takePart(control, message, thread);
+            takePart(control, { ...message, "job": received(message.job) }, thread);
         }
     });
 }

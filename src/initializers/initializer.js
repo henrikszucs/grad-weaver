@@ -6,6 +6,21 @@ import { sizeOf } from "../core/graph/shape.js";
 import { requireSeed } from "../core/random.js";
 import { requireClassOptions } from "../core/options.js";
 
+// The elements that one fill() is given.
+const CHUNK = 2 ** 22;
+
+// `count` doubles of `value`, filled a part at a time: Float64Array's fill() leaves an array of
+// 2^28 elements or more (2 GiB) as it was, zeros, without an error, in V8 15.9 (Chromium and
+// Edge 159; not Node 26's V8 14.6, Firefox 162 or WebKit 27.2), so that a weight of that size
+// started from zeros there. A part at a time fills it in every engine.
+function filled(count, value) {
+    const values = new Float64Array(count);
+    for (let start = 0; start < count; start += CHUNK) {
+        values.fill(value, start, Math.min(count, start + CHUNK));
+    }
+    return values;
+}
+
 export class Initializer {
     static className = "Initializer";
     static options = ["seed"];
@@ -56,7 +71,7 @@ export class Ones extends Initializer {
     static options = [];
 
     initialize(shape) {
-        return new Float64Array(sizeOf(shape)).fill(1);
+        return filled(sizeOf(shape), 1);
     }
 }
 
@@ -75,6 +90,6 @@ export class Constant extends Initializer {
     }
 
     initialize(shape) {
-        return new Float64Array(sizeOf(shape)).fill(this.value);
+        return filled(sizeOf(shape), this.value);
     }
 }

@@ -43,10 +43,17 @@ export function emitElementwise(group, values, shapes, device = null) {
     }
     const { text, calls, count } = module;
     const key = device.instanceKey(compileModule(text));
+    // The group in JavaScript, for a call whose operands cannot be in one memory: made then.
+    let apart = null;
+    const inJavaScript = (inputs, outputs) => {
+        apart ??= emitJavaScript(group, values, shapes, device);
+        return apart.run(inputs, outputs);
+    };
     const job = { key, "addresses": new Array(group.inputs.length + group.outputs.length).fill(0), count, "work": count * (OP_WORK * group.members.length + CALL_WORK * calls) };
     return {
         // Its operands are in the device's memory, as every kernel's of it (see
-        // core/runtime/executable/host-memory.js), and in one memory of it (together.js).
+        // core/runtime/executable/host-memory.js), and in one memory of it (together.js), or
+        // else the JavaScript computes the call.
         "run": generatedTogether(device, (inputs, outputs) => {
             job.key = device.keyFor(key, outputs[0]);
             inputs.forEach((array, k) => {
@@ -58,7 +65,7 @@ export function emitElementwise(group, values, shapes, device = null) {
             // A Promise where the device's threads are waited for asynchronously (threads/pool.js).
             const done = runJob(device, "wasm.elementwise", job, outputs[0]);
             return done instanceof Promise ? done : undefined;
-        }),
+        }, inJavaScript),
         "source": text,
         "name": "wasm.generated"
     };

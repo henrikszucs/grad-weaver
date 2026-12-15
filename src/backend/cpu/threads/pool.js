@@ -17,6 +17,7 @@
 import { JOBS } from "./jobs.js";
 import { JobScratch } from "./scratch.js";
 import { canBlock, spawn, whyNoThreads } from "./start.js";
+import { posted } from "./wide.js";
 import { CONTROL_SLOTS, FAILED, failureOf, FINISHED, INSIDE, JOB, MESSAGE_BYTES, NEXT, work, WORKED } from "./worker.js";
 
 export class ThreadPool {
@@ -180,8 +181,8 @@ export class ThreadPool {
         Atomics.notify(this.#control, INSIDE);
     }
 
-    // Resets the control block, opens the job and posts it (its arrays on shared memory) to every
-    // worker: { kind, job, chunk, units, serial }, which work() takes chunks of.
+    // Resets the control block, opens the job and posts it (its arrays on shared memory, those of
+    // 4 GiB as their parts: wide.js) to every worker: { kind, job, chunk, units, serial }.
     #post(kind, job) {
         const { grain, units: unitsOf } = JOBS[kind];
         const units = unitsOf(job);
@@ -196,9 +197,8 @@ export class ThreadPool {
         const serial = (this.#jobs % 0x7fffffff) + 1;
         Atomics.store(control, JOB, serial);
         const message = { kind, job, chunk, units, serial };
-        for (const worker of this.#workers) {
-            worker.post(message);
-        }
+        const sent = { ...message, "job": posted(job) };
+        this.#workers.forEach((worker) => worker.post(sent));
         return message;
     }
 

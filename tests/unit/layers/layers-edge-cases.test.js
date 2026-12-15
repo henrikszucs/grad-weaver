@@ -246,3 +246,17 @@ test("a layer's true-or-false options take nothing else, and share() only its na
         assert.throws(() => new layers.Activation({ activation, "name": "x" }), /Layer "x" needs an "activation"/);
     }
 });
+
+// A fixed bug: Ones and Constant filled their values with one fill(), which Chromium 159 does not
+// do for a Float64Array of 2 GiB or more (zeros, without an error). They fill a part at a time,
+// 2^22 elements: every element of a shape of more than one part has the value.
+test("Ones and Constant give every element its value, also beyond one part of their filling", () => {
+    const count = 2 ** 22 + 3;
+    for (const [initializer, value] of [[new gw.initializers.Ones(), 1], [new gw.initializers.Constant({ "value": -0.375 }), -0.375], [new gw.initializers.Constant(), 0]]) {
+        const values = initializer.initialize([count]);
+        assert.ok(values instanceof Float64Array && values.length === count);
+        assert.ok(values.every((each) => each === value), `every element is ${value}`);
+    }
+    assert.deepEqual([...new gw.initializers.Constant({ "value": 2 }).initialize([2, 3])], [2, 2, 2, 2, 2, 2]);
+    assert.equal(new gw.initializers.Ones().initialize([0]).length, 0);
+});
