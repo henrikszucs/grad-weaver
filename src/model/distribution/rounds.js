@@ -14,6 +14,7 @@ import { addedUp, namedSamples } from "../batch-shares.js";
 import { BATCH_WEIGHT, LEARNING_RATE } from "../build/index.js";
 import { replicatedVariables } from "../build/split.js";
 import { batchFeeds, valuesOf } from "../feeds.js";
+import { ownRuns } from "../phase-cycle.js";
 import { trainPhases } from "../phase-steps.js";
 import { copiesOf, giveTo, groupsOf, meanOfValues } from "../values.js";
 import { RoundJobs } from "./round-jobs.js";
@@ -121,7 +122,7 @@ export class Rounds {
             const variables = stores[this.#replicas.indexOf(replica)];
             try {
                 const sums = phased
-                    ? await trainPhases(this.#built, learningRate, feeds, (phase, fed) => replica.run(phase, { "feeds": fed, variables, samples }, step))
+                    ? await trainPhases(this.#built, learningRate, feeds, (phase, fed) => replica.run(phase, { "feeds": fed, variables, samples }, step), { "runs": ownRuns(this.#built, replica) })
                     : valuesOf(await replica.run(name, { feeds, variables, samples }, step));
                 this.#counted.set(stores, (this.#counted.get(stores) ?? new Set()).add(replica));
                 if (learningRate !== null) {

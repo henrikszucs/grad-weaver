@@ -19,9 +19,13 @@ function checkHeader(header) {
     if (!Number.isInteger(header.format) || header.format < 1 || header.format > MODEL_FORMAT) {
         throw new Error(`This model file has format ${String(header.format)}; this version of GradWeaver reads formats 1 to ${MODEL_FORMAT}.`);
     }
-    if (header.format !== formatFor(header)) {
-        if (header.format === 3 || formatFor(header) === 3) {
-            throw damaged(`it is of format ${header.format}, ${header.format === 3 ? "but has no phases, which only it holds" : "which holds no phases, but has some"}`);
+    const fits = formatFor(header);
+    if (header.format !== fits) {
+        if (header.format >= 3 && fits >= 3) {
+            throw damaged(`it is of format ${header.format}, ${fits === 4 ? "which holds no phase's \"every\", but has one" : "but has no phase's \"every\", which only it holds"}`);
+        }
+        if (header.format >= 3 || fits >= 3) {
+            throw damaged(`it is of format ${header.format}, ${header.format >= 3 ? "but has no phases, which only it holds" : "which holds no phases, but has some"}`);
         }
         throw damaged(`it is of format ${header.format}, ${header.format === 1 ? "which holds no predictions, but has some" : "but has no predictions, which only it holds"}`);
     }

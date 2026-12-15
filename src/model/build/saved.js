@@ -57,8 +57,8 @@ export function saveParts({ graph, parts }) {
                 "updates": Object.fromEntries(PASSES.map((pass) => [pass, parts.metrics.updates[pass].map(node)])),
                 "results": parts.metrics.results.map(value)
             },
-            // Only in the files of models with phases (phases.js; MODEL_FORMAT 3).
-            ...(parts.phases ? { "phases": parts.phases.map(({ name, losses, variables }) => ({ name, "losses": [...losses], "variables": [...variables] })) } : {}),
+            // Only in the files of models with phases (phases.js; MODEL_FORMAT 3, with an `every` 4).
+            ...(parts.phases ? { "phases": parts.phases.map(({ name, losses, variables, every }) => ({ name, "losses": [...losses], "variables": [...variables], ...(every > 1 ? { every } : {}) })) } : {}),
             // Only in the files of models that generate.
             ...(parts.decoding ? { "decoding": mapDecoding(parts.decoding, { value }) } : {}),
             // Only in the files of imported models: where each weight came from.
@@ -178,7 +178,7 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
             }
             : emitMetrics(graph, ops, metrics, targets, passes),
         "decoding": mapDecoding(model.decoding, { value }),
-        ...(model.phases === undefined ? {} : { "phases": model.phases.map(({ name, losses: positions, variables }) => ({ name, "losses": positions, "variables": variables.filter((variable) => graph.variables.has(variable)) })) }),
+        ...(model.phases === undefined ? {} : { "phases": model.phases.map(({ name, losses: positions, variables, every }) => ({ name, "losses": positions, "variables": variables.filter((variable) => graph.variables.has(variable)), ...(every > 1 ? { every } : {}) })) }),
         "sources": model.sources === undefined ? null : sourcesOf(model.sources, graph)
     };
     // A loaded model has no layer objects to give back; rebuild() builds it again, its training

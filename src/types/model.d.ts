@@ -114,6 +114,24 @@ export namespace model {
          * batches and updates at the end of the group, the phases in their order.
          */
         optimizer: optimizers.Optimizer;
+        /**
+         * On how many batches of a cycle the phase runs, a whole number above 0. Default: 1.
+         * The phases' cycle spans as many batches as the largest `every` of the model, and a
+         * phase runs on the last `every` batches of it: with `every: 5` on a critic and 1 on its
+         * generator, the critic is updated on each of five batches (fresh data each time) and
+         * the generator on the fifth, after the critic's fifth update, as WGAN's training does.
+         * On a batch, the phases that run keep their order. Without it every phase runs on
+         * every batch. The cycle follows the count of training steps: it goes on over epochs and
+         * calls of `fit`, and a checkpoint resumes in its place. A phase's learning-rate
+         * schedule and its `accumulationSteps` count the phase's own runs. `fit`'s losses of an
+         * epoch are, for each objective, the mean over the batches its phase ran on (0 where it
+         * ran on none, as in `onBatchEnd`'s logs of a batch it did not run on); `evaluate` and
+         * `validationData` measure every objective on every batch. `metrics` count every batch
+         * once, in the step of the first phase that runs on all of them. On several resources
+         * as on one; in rounds (`syncEvery`) each resource keeps a place of its own in the
+         * cycle, by the batches it is given. A file of a model with it is of format 4.
+         */
+        every?: number;
     }
 
     /**
@@ -142,7 +160,8 @@ export namespace model {
          * target, as in any model. The dataset's loader then returns `y` beside `x`: one target
          * for each output that a metric measures, in the outputs' order, in the format the
          * metric takes (by default the output's shape and dtype); outputs without a metric have
-         * no target. While training, a batch is measured before any phase's update of it. To
+         * no target. While training, a batch is measured before any phase's update of it (with
+         * `Phase.every`, in the step of the first phase that runs on every batch). To
          * measure a value inside the model (a discriminator's score), make it an output.
          * Default: none, and no targets.
          */

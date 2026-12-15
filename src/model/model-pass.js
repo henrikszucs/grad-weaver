@@ -70,11 +70,11 @@ export async function passOver(model, dataset, { training = false, evaluation = 
         // The epoch number continues over calls of fit(), so that a shuffled dataset comes in a
         // new order every epoch, not in the same orders for every call.
         const result = await (jobs === undefined ? runPass : runJobs)(dataset[BATCHES](training ? counters.epoch : 0, cacheTarget(keeper)), {
-            "sumCount": training ? (built.split?.losses ?? built.train?.fetches.length ?? built.evaluate.fetches.length) : built.evaluate.fetches.length,
+            "sumCount": training ? (built.trainingSums ?? built.split?.losses ?? built.train?.fetches.length ?? built.evaluate.fetches.length) : built.evaluate.fetches.length,
             "width": jobs,
             "ahead": replicas.some((replica) => replica.onDevice),
             "overlap": keeper !== null,
-            "means": (sums, samples) => meanLosses(sums, samples, built.lossDivisors),
+            "means": (sums, samples) => meanLosses(sums, samples, training ? built.trainingDivisors : built.lossDivisors),
             "place": async (batch) => weighBatch(await placeBatch(batch, keeper?.device ?? null), built.sampleWeight),
             "start": (batch) => startStep(step, batch, { ...parts, stores, training }),
             "metrics": () => metricsOf(built, sharing, stores),

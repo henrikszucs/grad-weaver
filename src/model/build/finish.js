@@ -38,7 +38,8 @@ function divisorOf(graph, ops, { name, weight }) {
  * accumulationSteps, above 1, `train` or the update step only add the gradients up, and `apply`
  * runs the optimizer on them (accumulate.js); else `apply` is null. A step's loss sums are one per loss, then
  * the sum of the weights of each loss that has them: `lossDivisors` gives its position, per loss,
- * or null (meanLosses() in feeds.js).
+ * or null (meanLosses() in feeds.js); of a training pass `trainingDivisors`, which differ where a phase has `every`: `cycle` is then above 1, and a
+ * training step has `trainingSums` sums (else null), the last ones the samples each phase ran on.
  */
 export function finishModel(graph, ops, parts, optimizer, { parallel = false } = {}) {
     const { losses, metrics, outputs } = parts;
@@ -128,6 +129,12 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     // With generation: a step of the decoding pass, the model outputs and then the states it
     // leaves; and a prompt's inference pass with what the states start from, where it gives that.
     const { decoding = null } = parts;
+    // Where a phase has `every` (phase-cycle.js), a phase's losses of an epoch are means over the
+    // samples it ran on: counted by the host, after the step's other sums, unless the samples'
+    // weights are summed anyway.
+    const cycle = Math.max(1, ...(phases ?? []).map((phase) => phase.every));
+    const lossDivisors = losses.map((loss) => (loss.weight === null ? null : losses.length + weighted.indexOf(loss)));
+    const counted = cycle > 1 && weighted.length === 0;
     const decode = decoding === null ? null : { "fetches": [...decoding.outputs, ...decoding.states.map((state) => state.output)] };
     const prefill = decoding?.prefill ? { "fetches": [...outputs.inference, ...decoding.prefill] } : null;
     return {
@@ -142,7 +149,10 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         "inputNames": parts.inputNames,
         "targetNames": parts.targetNames,
         "sampleWeight": parts.sampleWeight,
-        "lossDivisors": losses.map((loss) => (loss.weight === null ? null : losses.length + weighted.indexOf(loss))),
+        lossDivisors,
+        cycle,
+        "trainingDivisors": counted ? losses.map((_, position) => losses.length + phases.findIndex((phase) => phase.losses.includes(position))) : lossDivisors,
+        "trainingSums": counted ? losses.length + phases.length : null,
         train,
         split,
         apply,

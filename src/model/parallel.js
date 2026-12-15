@@ -98,10 +98,10 @@ export class Parallel {
      * its metrics' accumulators). `step` is the training step count and `learningRate` that of a
      * training step, null for an evaluation: a training step then runs the update on the primary
      * and gives the others the variables that changed. Of a model with phases (build/phases.js),
-     * each phase's gradient step and update in turn, `learningRate` a rate per phase. Resolves to
+     * each phase's that `runs` says, in turn, `learningRate` and `apply` one per phase. Resolves to
      * the step's loss sums.
      */
-    async step(name, batch, stores, { step, learningRate, apply = false }) {
+    async step(name, batch, stores, { step, learningRate, apply = false, runs = null }) {
         const begun = performance.now();
         if (this.#goesOn) {
             this.#only(this.#live.filter((index) => index === 0 || this.#replicas[index].device.alive !== false));
@@ -113,14 +113,14 @@ export class Parallel {
         const { phases } = this.#built;
         // The parts of a step: one, or a training step's phases.
         const parts = training && phases
-            ? phases.map((phase, index) => ({ "name": `gradients:${index}`, "split": phase.split, "rate": learningRate[index], "suffix": `:${index}`, "positions": phase.positions, "weightAt": phase.weightAt }))
-            : [{ name, "split": training ? this.#built.split : null, "rate": learningRate, "suffix": "", "positions": null, "weightAt": this.#weightAt() }];
+            ? phases.flatMap((phase, index) => (runs[index] ? [{ "name": `gradients:${index}`, "split": phase.split, "rate": learningRate[index], "suffix": `:${index}`, "positions": phase.positions, "weightAt": phase.weightAt, "apply": apply[index] }] : []))
+            : [{ name, "split": training ? this.#built.split : null, "rate": learningRate, "suffix": "", "positions": null, "weightAt": this.#weightAt(), apply }];
         const seconds = shares.map(() => 0);
         const all = [];
         try {
             await this.refresh(shares.map((share) => this.#replicas[share.index]));
             for (const part of parts) {
-                const sums = await this.#part(part, batch, shares, stores, { step, apply, alone, seconds });
+                const sums = await this.#part(part, batch, shares, stores, { step, "apply": part.apply, alone, seconds });
                 (part.positions ?? sums.map((_, position) => position)).forEach((position, at) => {
                     all[position] = sums[at];
                 });

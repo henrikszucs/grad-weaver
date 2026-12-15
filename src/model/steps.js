@@ -3,6 +3,7 @@
 
 import { checkFeeds } from "../core/runtime/step.js";
 import { batchFeeds, describeFeedError, objectiveWeightFeeds } from "./feeds.js";
+import { completeSums, phasePlan } from "./phase-cycle.js";
 import { placeTensors } from "./places.js";
 
 /**
@@ -25,12 +26,19 @@ export function startStep(name, batch, { built, sharing, stores, counters, train
         // With gradient accumulation, the batches of a group share an update, and its rate; the
         // last of them runs it.
         const every = training ? built.accumulation : 1;
-        if (training) {
-            // Of a model with phases: one rate per phase, each its optimizer's.
-            const rateOf = (optimizer) => optimizer.learningRateAt(Math.floor(counters.step / every)) * counters.rateScale;
-            learningRate = built.phases ? built.phases.map((phase) => rateOf(phase.optimizer)) : rateOf(built.optimizer);
+        let plan = { "apply": every > 1 && (counters.step + 1) % every === 0 };
+        if (training && built.phases) {
+            // Of a model with phases: per phase its rate, whether it runs on this batch, and
+            // whether its group ends (phase-cycle.js).
+            plan = phasePlan(built, counters);
+            ({ learningRate } = plan);
+        } else if (training) {
+            learningRate = built.optimizer.learningRateAt(Math.floor(counters.step / every)) * counters.rateScale;
         }
-        running = sharing.step(name, batch, stores, { "step": counters.step, learningRate, "apply": every > 1 && (counters.step + 1) % every === 0 });
+        running = sharing.step(name, batch, stores, { "step": counters.step, learningRate, ...plan });
+        if (training && built.cycle > 1) {
+            running = running.then((sums) => completeSums(built, sums, batch.size));
+        }
     } catch (error) {
         free();
         throw describeFeedError(error);

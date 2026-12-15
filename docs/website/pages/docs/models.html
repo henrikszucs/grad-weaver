@@ -271,7 +271,9 @@ const model = await gw.model.create({
     <code>await model.setObjectiveWeights({ "generator": [0.01, 0.005] })</code> changes for the
     training steps that follow, between calls of <code>fit()</code> or from a callback: to train
     on one objective first and on all of them later. An objective that weighs 0 is still
-    computed and reported. The model
+    computed and reported. A phase with <code>"every": 5</code> runs on five batches for each
+    one that a phase without it runs on (a critic updated five times, then its generator once,
+    on the fifth batch). The model
     saves, loads and resumes from a checkpoint like any other, each phase's optimizer with its own
     state. It runs on <a class="link" href="#/docs/backends/several">several resources</a> as any
     model does: each phase's gradients are taken on the parts of a batch, and its update made on

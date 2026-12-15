@@ -99,18 +99,18 @@ export class Sections {
     }
 
     // As Single's step(); with microbatches, a training step in parts (microbatches.js).
-    async step(name, batch, stores, { step, learningRate }) {
+    async step(name, batch, stores, { step, learningRate, runs = null }) {
         const feeds = batchFeeds(batch, this.#built);
         const rate = learningRate === null || this.#built.split || this.#built.phases ? null : new Tensor([learningRate], [], { "dtype": "float64" });
         try {
             const run = (stepName, given, at, size, randomStep) => this.#run(stepName, given, at, size, randomStep);
             // In parts: the split step's stages, of a model with phases each phase's in turn.
             if (learningRate !== null && (this.#built.split || this.#built.phases?.[0].split)) {
-                return await trainInParts(run, this.#built, batch, stores, { "parts": this.#microbatches, step, learningRate });
+                return await trainInParts(run, this.#built, batch, stores, { "parts": this.#microbatches, step, learningRate, runs });
             }
             // Of a model with phases (build/phases.js): each phase's step in turn, a rate each.
             if (learningRate !== null && this.#built.phases) {
-                return await trainPhases(this.#built, learningRate, feeds, (phase, fed) => this.#run(phase, fed, stores, batch.size, step), { "inTurn": true });
+                return await trainPhases(this.#built, learningRate, feeds, (phase, fed) => this.#run(phase, fed, stores, batch.size, step), { "inTurn": true, runs });
             }
             if (learningRate === null && this.#microbatches > 1 && batch.size > 1) {
                 return await evaluateInParts(run, name, this.#built, batch, stores, this.#microbatches);

@@ -19,14 +19,14 @@ import { sharesOf } from "../shares.js";
  * A training step of a model in sections (`built`, with its split training step) on `batch` in
  * `parts`, through `run(name, feeds, stores, batch, randomStep)` (Sections' run of a step, stage by
  * stage). `stores` are the pass's, `step` the training step and `learningRate` its rate. Of a
- * model with phases (build/phases.js), each phase's split step in turn on the same parts, with
+ * model with phases (build/phases.js), the split step of each phase that `runs` says, in turn on the same parts, with
  * its rate of `learningRate`, the next phase's gradients taken after the update of the one
  * before. Resolves to the step's loss sums.
  */
-export async function trainInParts(run, built, batch, stores, { parts, step, learningRate }) {
+export async function trainInParts(run, built, batch, stores, { parts, step, learningRate, runs = null }) {
     const shares = splitBatch(batch, partsOf(batch.size, parts));
     const steps = built.phases
-        ? built.phases.map((phase, index) => ({ "split": phase.split, "suffix": `:${index}`, "rate": learningRate[index], "positions": phase.positions }))
+        ? built.phases.flatMap((phase, index) => (runs[index] ? [{ "split": phase.split, "suffix": `:${index}`, "rate": learningRate[index], "positions": phase.positions }] : []))
         : [{ "split": built.split, "suffix": "", "rate": learningRate, "positions": null }];
     const sums = [];
     try {
