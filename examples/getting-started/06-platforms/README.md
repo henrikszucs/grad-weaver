@@ -19,7 +19,7 @@ The built library in `dist/` is committed; rebuild it with `npm run build` after
 | Browser, in a Web Worker | [browser-worker/](browser-worker/worker.mjs) | the server below | the file's path (workers ignore import maps) | `"auto"` |
 | Electron | [electron/](electron/main.mjs) | `npx electron examples/getting-started/06-platforms/electron/main.mjs` | the file's path (strict content security policy) | `"auto"` |
 
-`"auto"` picks the fastest backend that is available: `"cuda"`, `"rocm"` or `"oneapi"`, then `"webgpu"`, `"webgl2"`, `"webgl"`, `"wasm"`, `"js"`.
+`"auto"` picks the fastest backend that is available: `"webgpu"`, `"webgl2"`, `"webgl"`, `"wasm"`, `"js"` (and the planned `"cuda"` first, once it exists).
 
 ## The browser examples
 

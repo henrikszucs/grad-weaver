@@ -5,7 +5,7 @@ For a developer or a user who wants to know, per backend, what works and what do
 ## The backends
 
 - **Implemented**, in `src/backend/`: `"js"` (the CPU in JavaScript: the default and the reference), `"wasm"` (the CPU, with kernels in WebAssembly SIMD), `"webgl"` (a GPU through WebGL 1; in two configurations, texels of floats or, where WebGL 1 cannot render to float textures, of bytes), `"webgl2"` (WebGL 2), `"webgpu"`, and `"remote"` (a resource of another GradWeaver instance, which runs it on one of the five).
-- **Planned, not implemented**: `"cuda"`, `"rocm"` and `"oneapi"` (Phase 3 of [the GPU backends plan](../plans/2026-11-27-desktop-gpu-acceleration.md), proposed), and `"directx"`, `"vulkan"` and `"metal"` (named in the README, not designed). `gw.backend.isAvailable()` resolves to false for each, and `addResource()` rejects.
+- **Planned, not implemented**: `"cuda"` ([its plan](../plans/2026-12-15-cuda-backend.md)) and `"vulkan"` ([its plan](../plans/2026-12-15-vulkan-backend.md)). `gw.backend.isAvailable()` resolves to false for each, and `addResource()` rejects. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([the GPU backends plan](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15).
 
 ## Capabilities by backend
 
@@ -216,7 +216,7 @@ Everything of `"webgl2"`, and:
 
 ### The planned backends
 
-`"cuda"`, `"rocm"` and `"oneapi"`: Phase 3 of [the GPU backends plan](../plans/2026-11-27-desktop-gpu-acceleration.md), proposed, nothing implemented. `"directx"`, `"vulkan"` and `"metal"`: named in the README's table as planned, not designed.
+`"cuda"` and `"vulkan"`: planned ([CUDA](../plans/2026-12-15-cuda-backend.md), [Vulkan](../plans/2026-12-15-vulkan-backend.md)), nothing implemented. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([decision 15](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions)).
 
 ## How this document is kept
 

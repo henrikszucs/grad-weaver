@@ -7,22 +7,22 @@ import { DType, DTypeLike, TypedArray } from "./shared.js";
 export namespace backend {
     /**
      * Name of a backend. "js" is the CPU backend and always available; "wasm" is the CPU in
-     * WebAssembly. "webgpu", "webgl2" (WebGL 2), "webgl" (WebGL 1), "cuda", "rocm", "oneapi"
-     * (Intel's), "directx", "vulkan" and "metal" run on a GPU through the API of that name. "remote" is a resource of
-     * another GradWeaver instance (distributed computing).
+     * WebAssembly. "webgpu", "webgl2" (WebGL 2), "webgl" (WebGL 1), and the planned "cuda" and
+     * "vulkan" run on a GPU through the API of that name. "remote" is a resource of another
+     * GradWeaver instance (distributed computing).
      */
-    export type BackendName = "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "rocm" | "oneapi" | "directx" | "vulkan" | "metal" | "remote" | (string & {});
+    export type BackendName = "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "vulkan" | "remote" | (string & {});
 
     export interface ResourceOptions {
         /** Generated if not provided. */
         id?: string;
         /**
          * Which backend runs the resource. "auto" picks the fastest local backend that is
-         * available: "cuda", "rocm" or "oneapi" if installed, then "webgpu", "webgl2", "webgl", "wasm", "js",
+         * available: "cuda" where it is installed (planned), then "webgpu", "webgl2", "webgl", "wasm", "js",
          * passing over WebGL where the browser's renderer is software (SwiftShader, llvmpipe), on
          * which "wasm" is faster, over a GPU that its probe refuses (`errors.DeviceRefusedError`),
          * and over one whose device cannot be made (a WebGL context the browser no longer gives).
-         * (Where "directx", "vulkan" and "metal" come in that order is decided with their design.)
+         * (Where the planned "vulkan" comes in that order is decided with its design.)
          */
         backend: BackendName | "auto";
         /**

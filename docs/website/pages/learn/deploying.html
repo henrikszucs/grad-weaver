@@ -251,9 +251,8 @@ weights: 72,204 bytes, planned 10,062; validation accuracy 0.973</code></pre>
     about twice as fast, with exactly the same results, and both can use several CPU threads.
     <code>"webgpu"</code>, <code>"webgl2"</code> and <code>"webgl"</code> run on the GPU, through
     the browser (or in Node.js, <code>"webgpu"</code> with the <code>webgpu</code> package).
-    Backends for native apps are planned: <code>"cuda"</code>, <code>"rocm"</code> and
-    <code>"oneapi"</code> for NVIDIA, AMD and Intel GPUs, and <code>"directx"</code>,
-    <code>"vulkan"</code> and <code>"metal"</code>. Until they come,
+    Two backends for native apps are planned: <code>"cuda"</code> for NVIDIA GPUs, and
+    <code>"vulkan"</code> for the GPUs of every vendor. Until they come,
     <code>gw.backend.isAvailable()</code> resolves to false for them.
 </p>
 <p>

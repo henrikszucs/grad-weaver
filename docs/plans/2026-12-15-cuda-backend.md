@@ -10,7 +10,7 @@
 
 Why now: the core GPU plan starts Phase 3 "when profiling shows that the GPU backend limits target workloads, and that the gap to PyTorch on the same hardware is large enough to matter". Measured on the development machine ([tests/bench/README.md](../../tests/bench/README.md), 2026-12-14): a ResNet-50 training step takes 108.5 ms on `"webgpu"` and 37.1 in PyTorch on CUDA (2.9 times), GPT-2 small's 398 to 405 ms against PyTorch's half of that (2.1 times). WebGPU gives no tensor cores, no float64, no more than a few storage buffers a shader, and on Windows passes through Direct3D 12; CUDA has all of them.
 
-Not a goal: CUDA in a browser (there is none); ROCm and oneAPI (their own plans, after this one shows how a native backend goes); NVIDIA's libraries (cuBLAS, cuDNN, NVRTC).
+Not a goal: CUDA in a browser (there is none); other vendors' GPUs (the [`"vulkan"` backend](2026-12-15-vulkan-backend.md) reaches them, in place of ROCm and oneAPI, which are not planned); NVIDIA's libraries (cuBLAS, cuDNN, NVRTC).
 
 ## This machine
 
@@ -169,4 +169,4 @@ Proposed; each is the owner's to change.
 Settled by the owner on 2026-12-15: the CUDA versions ([decision 3](#decisions)), Node ([decision 9](#decisions)), older GPUs and drivers (later, on the owner's GTX 1660 Ti: [step 7](#steps)), Linux (later: Windows first, [decision 10](#decisions)).
 
 1. **The GTX 1660 Ti** (the owner's, for later: step 7): with which driver? Its current one runs the CUDA 13 profile; an R575 or earlier driver for a while would test the CUDA 12 profile too, on the same card.
-2. **ROCm and oneAPI** take the same shape (FFI to `libamdhip64` and hipRTC, to the Level Zero loader): plans of their own once this one shows how it goes.
+2. **One kernel description with `"vulkan"`?** PTX and SPIR-V are both low-level; a shared description of kernels with an emitter for each would write each kernel once ([the Vulkan plan's open question 1](2026-12-15-vulkan-backend.md#open-questions)). Decided when step 2 has shown what the PTX builder needs.

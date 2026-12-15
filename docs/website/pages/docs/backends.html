@@ -45,7 +45,7 @@ await gw.backend.removeResource(id);</code></pre>
             <tr><td><code>"webgl"</code></td><td>★★</td><td>Browsers with WebGL 1 only</td><td>The GPU, for older devices (WebGL 1 with float32 in shaders).</td></tr>
             <tr><td><code>"webgl2"</code></td><td>★★★</td><td>Browsers without WebGPU</td><td>The GPU, through WebGL 2.</td></tr>
             <tr><td><code>"webgpu"</code></td><td>★★★★</td><td>Browsers with WebGPU; Node.js with the <code>webgpu</code> package; Deno</td><td>The GPU, through WebGPU.</td></tr>
-            <tr><td><code>"cuda"</code>, <code>"rocm"</code>, <code>"oneapi"</code>, <code>"directx"</code>, <code>"vulkan"</code>, <code>"metal"</code></td><td>★★★★★ (expected)</td><td>Native apps</td><td>Planned. <code>isAvailable()</code> resolves to false, and <code>addResource()</code> rejects.</td></tr>
+            <tr><td><code>"cuda"</code>, <code>"vulkan"</code></td><td>★★★★★ (expected)</td><td>Node.js, Deno, Bun: NVIDIA GPUs (CUDA), GPUs of every vendor (Vulkan)</td><td>Planned. <code>isAvailable()</code> resolves to false, and <code>addResource()</code> rejects.</td></tr>
         </tbody>
     </table>
 </div>
