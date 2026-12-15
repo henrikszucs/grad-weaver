@@ -101,11 +101,13 @@ export const NUMBERS = {
         ].join("\n")
     },
     // GLSL ES 1.00: a float32 rounded toward zero, NaN and infinities as 0, before it is wrapped
-    // to an integer dtype.
+    // to an integer dtype. NaN seen by isNaNF(): a compiler that assumes there is none could make
+    // !(abs(x) <= largest) false for it.
     "truncToWhole": {
+        "needs": ["isNaNF"],
         "1": [
             "float truncToWhole(float x) {",
-            `    if (!(abs(x) <= ${LARGEST})) {`,
+            `    if (isNaNF(x) || abs(x) > ${LARGEST}) {`,
             "        return 0.0;",
             "    }",
             "    return x < 0.0 ? ceil(x) : floor(x);",
@@ -131,9 +133,10 @@ export const NUMBERS = {
         ].join("\n")
     },
     // quantize's code from the quotient x / scale, as a float holding a whole number: rounded
-    // half to even, saturated; NaN gives 0 (QUANTIZE_F32 of webgpu/wgsl/functions.js).
+    // half to even, saturated; NaN gives 0 (QUANTIZE_F32 of webgpu/wgsl/functions.js), seen on the
+    // bits in GLSL ES 3.00 and by isNaNF() in 1.00 (not quotient != quotient, which ANGLE folds).
     "quantizeF32": {
-        "needs": ["roundEvenF"],
+        "needs": ["roundEvenF", "isNaNF"],
         "2": [
             "float quantizeF32(float quotient, float smallest, float largest) {",
             "    if ((floatBitsToUint(quotient) & 0x7fffffffu) > 0x7f800000u) {",
@@ -144,7 +147,7 @@ export const NUMBERS = {
         ].join("\n"),
         "1": [
             "float quantizeF32(float quotient, float smallest, float largest) {",
-            "    if (quotient != quotient) {",
+            "    if (isNaNF(quotient)) {",
             "        return 0.0;",
             "    }",
             "    return roundEvenF(clamp(quotient, smallest, largest));",

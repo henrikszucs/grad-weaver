@@ -4,8 +4,8 @@
 // in the order they are made; submit() checks the context for errors and resolves the reads asked
 // for since the last one (reads.js). A draw cannot read the texture it writes, so the device
 // makes no assignment in place (`inPlace`). The context is the device's own, or the application's
-// (the `device` option), whose state it sets before its work (state.js) and which it leaves open.
-// Its textures are kept by allocations.js.
+// (`device`), whose state it sets before its work (state.js) and leaves open. Its textures are
+// kept by allocations.js, with their bytes.
 
 import { getDType } from "../../../core/dtype/index.js";
 import { ResourceLostError } from "../../../errors.js";
@@ -32,16 +32,15 @@ export class WebGlDevice {
     features;
     // The GPU's name, as its renderer gives it (gw.backend.listResources()).
     name;
-    // Images into tensors and tensors into textures and the canvas (pixels.js).
+    // Images into tensors and back (pixels.js); on WebGL 2, tensors from and to the application's
+    // buffers (buffer-copies.js), else null.
     pixels;
-    // On WebGL 2, tensors from and to the application's buffers (buffer-copies.js), else null.
     bufferCopies;
-    // What shaders are written for: { version, texels (textures.js), maxTextureSize, maxDrawBuffers }.
+    // What shaders are written for: { version, texels (textures.js), maxTextureSize, maxDrawBuffers, maxTextureUnits }.
     target;
     #resource;
     #context;
     #gl;
-    // The textures allocated, with their bytes (allocations.js).
     #buffers;
     #destroyed = false;
     #lost = null;
@@ -51,8 +50,7 @@ export class WebGlDevice {
     #state;
     #copies;
     #unlisten;
-    // A count of the work recorded (writes, reads, copies, draws): a read that nothing was
-    // recorded after waits alone (reads.js finish()).
+    // A count of the work recorded: a read that nothing was recorded after waits alone (reads.js).
     #recorded = 0;
 
     // `drawBuffers`: the most outputs a draw writes, at most what the context can; `texels`: what
@@ -65,8 +63,8 @@ export class WebGlDevice {
         this.dtypes = Object.freeze(version === 2 ? ["float32", "int32", "uint32", "bool"] : ["float32"]);
         this.features = new Set(Object.keys(extensions));
         this.name = context.renderer;
-        this.target = Object.freeze({ version, texels, "maxTextureSize": limits.maxTextureSize, "maxDrawBuffers": Math.min(limits.maxDrawBuffers, drawBuffers) });
-        this.#programs = new Programs(gl, version, extensions.KHR_parallel_shader_compile ?? null, programLimit);
+        this.target = Object.freeze({ version, texels, "maxTextureSize": limits.maxTextureSize, "maxDrawBuffers": Math.min(limits.maxDrawBuffers, drawBuffers), "maxTextureUnits": limits.maxTextureUnits });
+        this.#programs = new Programs(gl, version, extensions.KHR_parallel_shader_compile ?? null, programLimit, () => this.#lostError());
         this.#reads = new Reads(gl, version, texels);
         this.#draws = new Draws(gl, version, extensions.WEBGL_draw_buffers ?? null);
         this.#state = new ContextState(gl, version, extensions, !context.own);
@@ -129,7 +127,7 @@ export class WebGlDevice {
     // The scratch memory of a plan's kernels, shared among them (scratch.js): `requests`
     // [{ byteLength, layout }], layout as allocate() takes it or { parts: [...] } for several.
     allocateScratch(requests) {
-        return shareScratch(requests, this.target, (byteLength, layout) => this.allocate(byteLength, layout));
+        return shareScratch(requests, this.target, (byteLength, layout) => this.allocate(byteLength, layout), (buffer) => this.free(buffer));
     }
 
     // The bytes a buffer of this device takes, as allocate() made it (a tensor's, for a cache).
@@ -143,7 +141,7 @@ export class WebGlDevice {
 
     // Writes host values of a dtype (its typed array) into a buffer, before the draws made later.
     write(buffer, values, dtype) {
-        this.#requireAlive();
+        this.#requireAlive(buffer);
         if (values.length > 0) {
             this.#recorded += 1;
             const { texels } = this.target;
@@ -153,9 +151,9 @@ export class WebGlDevice {
     }
 
     // The first `count` values of a buffer as they are now, in the dtype's typed array, after the
-    // next submit(); a failed submit's error, marked handled (see webgpu/device/reads.js start()).
+    // next submit(); its error marked handled (see webgpu/device/reads.js start()).
     read(buffer, dtype, count) {
-        this.#requireAlive();
+        this.#requireAlive(buffer);
         if (count === 0) {
             return Promise.resolve(new (getDType(dtype).array)(0));
         }
@@ -169,6 +167,7 @@ export class WebGlDevice {
     // Copies byteLength's worth of values of one buffer into another, from `sourceOffset` and
     // into `targetOffset` (bytes, whole values), texel by texel, by a draw (copies.js).
     copy(source, target, byteLength, sourceOffset = 0, targetOffset = 0) {
+        this.#requireAlive(source, target);
         const bytes = bytesPerValue(this.target.texels);
         this.#recorded += 1;
         this.#copies.copy(source, target, Math.ceil(byteLength / bytes), sourceOffset / bytes, targetOffset / bytes);
@@ -189,7 +188,7 @@ export class WebGlDevice {
     // values, with `inputs` bound to its samplers in order; `uniforms` ({ name: value }) and
     // `rows` ([first, count], the rows of the outputs drawn) where the program has them.
     draw(handle, inputs, outputs, { uniforms = null, rows = null } = {}) {
-        this.#requireAlive();
+        this.#requireAlive(...inputs, ...outputs);
         this.#programs.use(handle);
         if (uniforms !== null) {
             this.#programs.setUniforms(handle, uniforms);
@@ -211,9 +210,8 @@ export class WebGlDevice {
             this.#reads.fail(error);
             throw error;
         }
-        const gl = this.#gl;
-        gl.flush();
-        const failure = contextError(gl, this.#resource, this.#context.own, this.#buffers.takeAllocated());
+        this.#gl.flush();
+        const failure = contextError(this.#gl, this.#resource, this.#context.own, this.#buffers.takeAllocated());
         if (failure !== null) {
             this.#reads.fail(failure);
             throw failure;
@@ -238,10 +236,12 @@ export class WebGlDevice {
         }
     }
 
-    #requireAlive() {
+    // Throws unless the device is alive and none of `buffers` was freed.
+    #requireAlive(...buffers) {
         if (!this.alive) {
             throw this.#lostError();
         }
+        this.#buffers.requireLive(buffers);
     }
 
     #lostError() {

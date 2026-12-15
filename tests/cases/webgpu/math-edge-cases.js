@@ -1,7 +1,8 @@
 // GPU cases: fixed bugs of the shaders of the math ops at the limits of float32, each kept by a
 // case: NaN, the infinities and -0 where the host has them, and the remainder of floats near whole
 // quotients, pow of subnormal numbers, the variance of no elements, divisions by the largest
-// numbers, pow of powers of two, and NaN rounded to a narrow float on "webgl". They run on the
+// numbers, pow of powers of two, NaN rounded to a narrow float on "webgl", pow to negative whole
+// powers and quantize by huge scales. They run on the
 // backend of the devices they are given (`devices.backend`, default
 // "webgpu"), so that the WebGL cases run them too; "webgl" promises neither NaN and infinities
 // nor -0 (docs/architecture/webgl.md), and skips the cases of those. The conformance sweep
@@ -171,5 +172,22 @@ add("NaN that mod and pow make rounds to a narrow float as on the host", async (
     const fetches = [ops.mod(x, y), ops.pow(x, y)];
     const feeds = { "a": [a, [1, a.length], "fp4_e2m1"], "b": [b, [1, b.length], "fp4_e2m1"] };
     await compare(devices.device, graph, { fetches }, feeds, { "backend": backendOf(devices), "exact": true });
+    return null;
+});
+
+// pow of x below 1 to a negative whole power took the reciprocal of x^|y|, which below the normal
+// numbers a GPU flushes to 0 (Direct3D by its rules; SwiftShader too): pow(0.0583, -31) was
+// Infinity, not 1.84e38. And quantize divided as the GPU does, a * (1 / b), which a scale of 2^126
+// or more made 0: quantize(3e38, 1e38) was 0, not 3. Found by the WebGL review (2026-12-15), on
+// "webgl2", "webgl" and "webgpu" alike.
+add("pow of a small number to a negative whole power is finite where the host's is, and quantize by a huge scale", async (devices) => {
+    const { graph, ops } = newGraph();
+    const x = [0.0583, 0.06, 0.013, 0.0125, 0.5, -0.07, 3, 1e-5].map(Math.fround);
+    const y = [-31, -20, -32, -1];
+    const fetches = [ops.pow(ops.input("x", [x.length, 1]), ops.input("y", [y.length]))];
+    await compare(devices.device, graph, { fetches }, { "x": [x, [x.length, 1]], "y": [y, [y.length]] }, { "backend": backendOf(devices), "smallOnHost": false, "tolerance": 1e-5 });
+    const scaled = newGraph();
+    const quantized = [scaled.ops.quantize(scaled.ops.input("x", [4]), scaled.ops.input("scale", []), "int8")];
+    await compare(devices.device, scaled.graph, { "fetches": quantized }, { "x": [[3e38, -2e38, 1e38, 5e37], [4]], "scale": [[1e38], []] }, { "backend": backendOf(devices), "smallOnHost": false, "exact": true });
     return null;
 });

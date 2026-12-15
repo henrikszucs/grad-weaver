@@ -114,12 +114,13 @@ const EXPRESSION = {
     // A composite op: calculated in f32 and rounded once, which is within the precision promised
     // on a GPU of its decomposition, which rounds each step.
     "sigmoid": ([a], dtype, shader) => shader.sigmoid(operand(shader, a, dtype)),
-    // The quotient in f32, rounded as the host's kernel calculates it (quotientDType()). WGSL
+    // The quotient in f32 through divF32 (a scale of 2^126 or more made it 0 where a GPU divides
+    // as a * (1 / b)), rounded as the host's kernel calculates it (quotientDType()). WGSL
     // divides to within 2.5 units in the last place, so a quotient that close to a halfway point
     // can give the next code; with a power of two as the scale, the codes are the host's.
     "quantize": ([x, scale], dtype, shader) => {
         const { smallest, largest } = integerRange(dtype);
-        const quotient = shader.round(`(${shader.widen(x.name, x.dtype, "f32")} / ${shader.widen(scale.name, scale.dtype, "f32")})`, quotientDType(x.dtype, scale.dtype));
+        const quotient = shader.round(shader.math("divF32", shader.widen(x.name, x.dtype, "f32"), shader.widen(scale.name, scale.dtype, "f32")), quotientDType(x.dtype, scale.dtype));
         const type = shader.computeOf(dtype);
         const code = `${type}(${shader.quantize(quotient, smallest, largest)})`;
         // Where f32 cannot hold the largest code (int32, uint32), the bound is the next power of

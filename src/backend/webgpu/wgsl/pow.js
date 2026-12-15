@@ -1,8 +1,9 @@
 // pow in WGSL, as Math.pow (math.js adds it as "powF32"; the GLSL one, webgl/glsl/pow.js, is
 // calculated alike): 1 where y is 0, NaN where either is NaN; 0 or Infinity for x = 0 or
 // ±Infinity and for y = ±Infinity, but NaN for |x| = 1 there (from bits: a division by 0 need
-// not give one); a whole y up to 32 by squaring, which keeps the sign of a negative x (and is
-// within a few units in the last place); otherwise NaN for a negative x, and 2^(y log2|x|).
+// not give one); a whole y up to 32 by squaring (of 1/|x| for a negative y where |x|^-y is not a
+// normal number), which keeps the sign of a negative x (and is within a few units in the last
+// place); otherwise NaN for a negative x, and 2^(y log2|x|).
 //
 // That last is not exp2(y * log2(|x|)): a GPU's log2 is close only to 2^-21 or so between 1/2 and
 // 2 (WGSL's promise), and its exp2 of a whole number need not be a power of two (D3D12's gave
@@ -37,20 +38,31 @@ export const POW_F32 = [
     "    } else if ((bits & 0x7fffffffu) == 0x7f800000u) {",
     "        p = select(0.0, infinity, y > 0.0);",
     "    } else if (whole && abs(y) <= 32.0) {",
-    "        var n = u32(abs(y));",
-    "        var base = a;",
-    "        loop {",
-    "            if ((n & 1u) == 1u) {",
-    "                p = p * base;",
+    // a^|y| by squaring, for y < 0 its reciprocal; but where a^|y| is below the normal numbers
+    // (a GPU may flush those to 0, whose reciprocal is Infinity), (1/a)^|y|.
+    "        var start = a;",
+    "        for (var attempt = 0u; attempt < 2u; attempt++) {",
+    "            var n = u32(abs(y));",
+    "            var base = start;",
+    "            p = 1.0;",
+    "            loop {",
+    "                if ((n & 1u) == 1u) {",
+    "                    p = p * base;",
+    "                }",
+    "                n = n >> 1u;",
+    "                if (n == 0u) {",
+    "                    break;",
+    "                }",
+    "                base = base * base;",
     "            }",
-    "            n = n >> 1u;",
-    "            if (n == 0u) {",
+    "            if (attempt == 1u || y > 0.0) {",
     "                break;",
     "            }",
-    "            base = base * base;",
-    "        }",
-    "        if (y < 0.0) {",
-    "            p = 1.0 / p;",
+    "            if (p >= 1.17549435e-38) {",
+    "                p = 1.0 / p;",
+    "                break;",
+    "            }",
+    "            start = 1.0 / a;",
     "        }",
     "    } else if (x < 0.0 && !whole) {",
     `        return ${fromBits("0x7fc00000u", "bits")};`,

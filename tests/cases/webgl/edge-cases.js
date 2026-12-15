@@ -4,10 +4,12 @@ import gw from "../../../src/index.js";
 import { applicationContext } from "../../../src/backend/webgl/context.js";
 import { WebGlDevice } from "../../../src/backend/webgl/device/index.js";
 import { webgl, webgl2 } from "../../../src/backend/webgl/index.js";
+import webgpu from "../../../src/backend/webgpu/index.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { DeviceVariableStore } from "../../../src/core/runtime/variables/index.js";
-import { caseList, check, newGraph, rejects, same } from "../webgpu/checks.js";
+import { agree, caseList, check, compare, kernelsOf, newGraph, rejects, same, throws } from "../webgpu/checks.js";
+import { checkpointResumes } from "../../helpers/file-models.js";
 
 export const { cases, add } = caseList();
 
@@ -399,5 +401,172 @@ add("a read that waits alone is taken without waiting for its fence, and one tha
     } finally {
         device.destroy();
         close(gl);
+    }
+});
+
+// concat read every input in one draw, and a draw reads at most MAX_TEXTURE_IMAGE_UNITS textures
+// (16 on most GPUs): a concat of more did not compile, and so a recurrent layer of more than 16
+// steps did not train (its gradient joins a part per step; with returnSequences its output too).
+// It is drawn in passes of as many inputs as a draw reads.
+add("a concat of more inputs than a draw reads is drawn in passes, and a recurrent layer of 40 steps trains", async ({ backend, options }) => {
+    // A device of its own: the cases before this one opened contexts, and Firefox and WebKit lose
+    // a page's oldest (the shared devices') sooner than Chromium does.
+    const device = await MODULES[backend].createDevice({ "resource": "edge-concat", options });
+    try {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 2]);
+        const y = ops.input("y", [2, 3]);
+        const many = Array.from({ "length": device.maxBindings + 3 }, (_, index) => ops.add(x, index));
+        const rows = Array.from({ "length": device.maxBindings + 5 }, (_, index) => ops.mul(y, index));
+        const step = { "fetches": [ops.concat(many, 1), ops.concat([...rows, ops.slice(y, 0, 0, 0), y], 0)] };
+        const results = await compare(device, graph, step, { "x": [[1, 2, 3, 4], [2, 2]], "y": [[1, -2, 3, 0.5, 5, 6], [2, 3]] }, { "exact": true, backend });
+        check(results[0].length === 4 * many.length, "every input is in the result");
+        check(kernelsOf(device, graph, step, 2, {}, backend).nodes.filter((node) => node.op === "concat").every((node) => node.kernel === `${backend}.concat.direct`), "the concats run on the GPU");
+    } finally {
+        device.destroy();
+    }
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ backend });
+    try {
+        const trained = [];
+        for (const resource of [cpu, gpu]) {
+            const input = new gw.layers.Input({ "shape": [40, 3] });
+            const lstm = new gw.layers.LSTM({ "units": 4, "returnSequences": true, "kernelInitializer": new gw.initializers.GlorotUniform({ "seed": 1 }), "recurrentInitializer": new gw.initializers.Orthogonal({ "seed": 2 }) }).connect(input);
+            const output = new gw.layers.Dense({ "units": 1, "kernelInitializer": new gw.initializers.GlorotUniform({ "seed": 3 }) }).connect(lstm);
+            const model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }), "resources": [resource] });
+            const data = new gw.data.Dataset(async (i) => ({
+                "x": new gw.data.Tensor(Array.from({ "length": 120 }, (_, k) => Math.sin(i + k / 7)), [40, 3]),
+                "y": new gw.data.Tensor(Array.from({ "length": 40 }, (_, k) => Math.cos(i + k / 5)), [40, 1])
+            }), { "batch": 4 });
+            data.add(0, 1, 2, 3, 4, 5, 6, 7);
+            const logs = await model.fit(data, { "epochs": 2 });
+            trained.push(logs.map((epoch) => epoch.losses.train[0]));
+            data.dispose();
+            await model.dispose();
+        }
+        agree(trained[1], trained[0], "float32", 1e-4, "the losses of the GPU");
+    } finally {
+        await gw.backend.removeResource(gpu);
+        await gw.backend.removeResource(cpu);
+    }
+});
+
+// A checkpoint's values were all written to the device as they were loaded, also those of a dtype
+// it cannot hold: the float64 state of Nadam and of accumulated gradients made the import throw a
+// TypeError on "webgl2" (and "webgpu"), and was rounded to float32 on "webgl". They stay on the
+// host, as placement keeps them.
+add("a checkpoint with float64 state of its optimizer (Nadam, accumulated gradients) resumes on the GPU", async ({ backend }) => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ backend });
+    try {
+        await checkpointResumes(cpu, gpu, () => new gw.optimizers.Nadam({ "learningRate": 0.01 }));
+        await checkpointResumes(cpu, gpu, () => new gw.optimizers.Adam({ "learningRate": 0.01, "accumulationSteps": 2 }));
+    } finally {
+        await gw.backend.removeResource(gpu);
+        await gw.backend.removeResource(cpu);
+    }
+});
+
+// A context keeps one error flag of each kind, and gl.getError() gave a submit one of them: two
+// flags failed two submits, the second for work that was fine. A buffer freed before work used it
+// (a tensor disposed in the tick that asked for its values) failed with a bare WebGL error code;
+// it is refused by name, as on WebGPU.
+add("a submit takes every error flag of the context, and a freed buffer is refused by name", async ({ backend, options }) => {
+    const gl = newCanvas().getContext(backend);
+    const device = await MODULES[backend].createDevice({ "resource": "edge-errors", "device": gl, options });
+    try {
+        const [a, b] = [device.allocate(device.byteLength("float32", 4)), device.allocate(device.byteLength("float32", 4))];
+        device.write(a, new Float32Array([1, 2, 3, 4]), "float32");
+        // Two flags of the application's: an unknown capability and a negative viewport (Chromium
+        // and WebKit keep both, in either order; Firefox the first alone, which WebGL allows).
+        gl.enable(0x1234);
+        gl.viewport(0, 0, -1, -1);
+        await rejects(device.submit(), (error) => /WebGL reported error (0x50[01](, )?)+ for work/.test(error.message), "the submit after both flags");
+        device.copy(a, b, device.byteLength("float32", 4));
+        const read = device.read(b, "float32", 4);
+        await device.submit();
+        same(Array.from(await read), [1, 2, 3, 4], "the next submit, and its read");
+        device.free(b);
+        const freed = (error) => /was used after it was freed/.test(error.message);
+        throws(() => device.read(b, "float32", 4), freed, "a read of a freed buffer");
+        throws(() => device.copy(a, b, 16), freed, "a copy into a freed buffer");
+        throws(() => device.write(b, new Float32Array(4), "float32"), freed, "a write into a freed buffer");
+        await device.submit();
+    } finally {
+        device.destroy();
+        close(gl);
+    }
+    const resource = await gw.backend.addResource({ backend, options });
+    try {
+        const tensor = await new gw.data.Tensor(new Float32Array([1, 2, 3, 4]), [4]).to(resource);
+        const values = tensor.data();
+        tensor.dispose();
+        await rejects(values, (error) => /was used after it was freed/.test(error.message), "data() of a tensor disposed at once");
+        const again = await new gw.data.Tensor(new Float32Array([5, 6]), [2]).to(resource);
+        same(Array.from(await again.data()), [5, 6], "later work");
+        again.dispose();
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});
+
+// A value larger than a texture holds (or than "webgl" holds: 2^24 values) was refused as memory
+// that "could not" be allocated; it says what the limit is and what to do. The memory limit is
+// asked before the texture is made, and a plan's scratch textures made before one that fails are
+// freed (they stayed allocated and counted until the resource was removed).
+add("a value larger than the device holds is refused by name, and leaves nothing allocated", async ({ backend, options }) => {
+    const device = await MODULES[backend].createDevice({ "resource": "edge-large", options });
+    try {
+        const size = device.target.maxTextureSize;
+        const tooMany = backend === "webgl" ? 2 ** 24 + 1 : (size + 1) * size;
+        const named = (error) => error.name === "OutOfMemoryError" && (backend === "webgl" ? /2\^24/.test(error.message) : error.message.includes(`${size} x ${size}`)) && /smaller batch/.test(error.message);
+        throws(() => device.allocate(device.byteLength("float32", tooMany)), named, "a value too large");
+        throws(() => device.allocateScratch([{ "byteLength": 64 }, { "byteLength": device.byteLength("float32", tooMany) }]), named, "scratch, one part too large");
+        same(gw.memory().bytes["edge-large"] ?? 0, 0, "the bytes allocated afterwards");
+    } finally {
+        device.destroy();
+    }
+});
+
+// The application's pixel store was reset for uploads but for its alignment and colour-space
+// conversion: an alignment of 8 (three.js's unpackAlignment) failed an image of an odd width, and a
+// conversion turned off decoded it otherwise than the host. And a context that the application
+// had already lost was refused as one without float32.
+add("an image of an odd width uploads into the application's context whatever its pixel store, and a lost one is refused as lost", async ({ backend, options }) => {
+    const gl = newCanvas().getContext(backend);
+    const resource = await gw.backend.addResource({ backend, "device": gl, options });
+    try {
+        const image = { "data": Uint8ClampedArray.from({ "length": 3 * 2 * 4 }, (_, index) => (index * 37) % 256), "width": 3, "height": 2 };
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 8);
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+        const [onGpu, onHost] = [await gw.data.Tensor.fromPixels(image, { resource }), await gw.data.Tensor.fromPixels(image)];
+        same(Array.from(await onGpu.data()), Array.from(await onHost.data()), "the pixels");
+        [onGpu, onHost].forEach((tensor) => tensor.dispose());
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+    close(gl);
+    await rejects(gw.backend.addResource({ backend, "device": gl, options }), (error) => /is lost/.test(error.message), "a lost context");
+});
+
+// "auto" passed over a device its probe refused, but stopped at one that could not be made (a
+// context the browser no longer gives, after a GPU reset): it goes on to the next backend.
+add("\"auto\" goes on to the next backend where a WebGL device cannot be made", async ({ backend }) => {
+    const module = MODULES[backend];
+    const { createDevice } = module;
+    const [isAvailable, gpuAvailable] = [module.isAvailable, webgpu.isAvailable];
+    module.isAvailable = async () => true;
+    module.createDevice = async () => {
+        throw new Error(`WebGL with what the "${backend}" backend needs is not available in this runtime.`);
+    };
+    webgpu.isAvailable = async () => false;
+    try {
+        const resource = await gw.backend.addResource({ "backend": "auto" });
+        const chosen = gw.backend.listResources().find((each) => each.id === resource).backend;
+        check(chosen !== backend, `"auto" chose ${chosen}`);
+        await gw.backend.removeResource(resource);
+    } finally {
+        Object.assign(module, { createDevice, isAvailable });
+        webgpu.isAvailable = gpuAvailable;
     }
 });

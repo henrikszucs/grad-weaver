@@ -12,7 +12,7 @@ import { webgl, webgl2 } from "../../../src/backend/webgl/index.js";
 import { shareScratch } from "../../../src/backend/webgl/device/scratch.js";
 import { textureLayout } from "../../../src/backend/webgl/device/textures.js";
 import { Glsl, elementwiseShaders } from "../../../src/backend/webgl/glsl/index.js";
-import { argMaxShader, broadcastShader, concatShader, conv2dBlockedPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../../../src/backend/webgl/shaders/index.js";
+import { argMaxShader, broadcastShader, concatPasses, conv2dBlockedPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dKernelGradientShader, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulShader, randomUniformShader, reduceShader, scatterAddShader, sliceShader, transposeShader } from "../../../src/backend/webgl/shaders/index.js";
 import { fromPixelsSource } from "../../../src/backend/webgl/shaders/pixels.js";
 import { nearestInFloats, nearestTables, tablesOf } from "../../../src/backend/webgl/shaders/sampling.js";
 import { fromPixelsShader } from "../../../src/backend/webgpu/shaders/pixels.js";
@@ -87,11 +87,18 @@ test("kernels share scratch textures of a kind and width (\"webgl2\") or size (\
     assert.deepEqual(one.buffers.map((buffer) => [buffer.width, buffer.height]), [[32, 10], [32, 32]]);
 });
 
-test("GLSL ES 1.00's idiv() is the exact quotient below 2^24, in float32 arithmetic", () => {
-    // As the shader calculates it, every operation rounded to float32.
+test("GLSL ES 1.00's idiv() is the exact quotient below 2^24, in float32 arithmetic, with a division off by up to 8 units in the last place", () => {
+    // As the shader calculates it, every operation rounded to float32; the division moved by
+    // `ulps` units in the last place (GLSL ES 1.00 promises no precision of it, and the probe allows
+    // 2^-20: a quotient off by two units, 16777211 / 3, made 5592404 where one correction followed).
     const f = Math.fround;
-    const idiv = (a, b) => {
-        let q = Math.floor(f(f(a + 0.5) / b));
+    const idiv = (a, b, ulps = 0) => {
+        const quotient = f(f(a + 0.5) / b);
+        const ulp = quotient > 0 ? 2 ** (Math.floor(Math.log2(quotient)) - 23) : 2 ** -149;
+        let q = Math.floor(f(quotient + ulps * ulp));
+        // The remainder's quotient, its division off as much (relative to it).
+        const rest = f(f(f(a - f(q * b)) + 0.5) / b);
+        q += Math.floor(f(rest * (1 + Math.sign(ulps) * 2 ** -20)));
         const r = f(a - f(q * b));
         if (r < 0) {
             q -= 1;
@@ -104,15 +111,20 @@ test("GLSL ES 1.00's idiv() is the exact quotient below 2^24, in float32 arithme
     for (let trial = 0; trial < 200000; trial++) {
         const b = 1 + random.below(trial % 2 === 0 ? 100 : 2 ** 20);
         const a = random.below(2 ** 24);
-        assert.equal(idiv(a, b), Math.floor(a / b), `${a} / ${b}`);
+        for (const ulps of [0, 2.5, -2.5, 8, -8]) {
+            assert.equal(idiv(a, b, ulps), Math.floor(a / b), `${a} / ${b}, ${ulps} units off`);
+        }
     }
     // Multiples, and the numbers just below them, where a float quotient rounds up.
     for (const b of [3, 7, 12, 1000, 4095, 65537]) {
         for (const k of [1, 2, 3, 100, Math.floor((2 ** 24 - 1) / b)]) {
-            assert.equal(idiv(k * b, b), k);
-            assert.equal(idiv(k * b - 1, b), k - 1);
+            for (const ulps of [0, 2.5, -2.5, 8, -8]) {
+                assert.equal(idiv(k * b, b, ulps), k);
+                assert.equal(idiv(k * b - 1, b, ulps), k - 1);
+            }
         }
     }
+    assert.equal(idiv(16777211, 3, 2), 5592403, "a quotient two units off");
 });
 
 test("nearest's index on GLSL ES 1.00 is the host's at any size: float arithmetic below 2^24, a table of the host's beyond", () => {
@@ -227,7 +239,6 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
         [transposeShader, node("transpose", [[2, 3, 4]], [4, 2, 3], { "axes": [2, 0, 1] })],
         [broadcastShader, node("broadcastTo", [[3, 1]], [3, 7])],
         [sliceShader, node("slice", [[4, 6]], [4, 2], { "axis": 1, "start": 3, "size": 2 })],
-        [concatShader, node("concat", [[2, 3], [2, 5]], [2, 8], { "axis": 1 })],
         [conv2dShader, node("conv2d", [[2, 7, 6, 3], [3, 3, 3, 4]], [2, 4, 6, 4], conv)],
         [conv2dTransposeShader, node("conv2dTranspose", [[2, 4, 6, 4], [3, 3, 3, 4]], [2, 7, 6, 3], { ...conv, "size": [7, 6] })],
         [conv2dKernelGradientShader, node("conv2dKernelGradient", [[2, 7, 6, 3], [2, 4, 6, 4]], [3, 3, 3, 4], { ...conv, "size": [3, 3] })],
@@ -262,6 +273,14 @@ test("each dialect's shaders use only what it has: GLSL ES 1.00 has no integers,
             ...shaders.map(([shader, each]) => shader(each, target)),
             ...[[group, groupValues], [typedGroup, typed]].flatMap(([each, values]) => elementwiseShaders(each, values, values.map((one) => one.shape), target).shaders.map((shader) => shader.source))
         ];
+        // concat in one draw, and in passes of as many inputs as a draw reads, each discarding the
+        // pixels of the others.
+        const joined = node("concat", [[2, 1], [2, 0], [2, 2], [2, 3]], [2, 6], { "axis": 1 });
+        sources.push(...concatPasses(joined, target).passes.map((pass) => pass.source));
+        const inPasses = concatPasses(joined, { ...target, "maxTextureUnits": 2 }).passes;
+        assert.deepEqual(inPasses.map((pass) => pass.inputs), [[0, 2], [3]], "the inputs of each pass, of an empty one none");
+        assert.ok(inPasses.every((pass) => pass.source.includes("discard;")), "each pass discards the pixels of the others");
+        sources.push(...inPasses.map((pass) => pass.source));
         if (texels !== "bytes") {
             // Four values a texel: not on bytes, which hold one.
             const packed = [

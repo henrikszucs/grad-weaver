@@ -13,12 +13,15 @@ export const FUNCTIONS = {
     ...NUMBERS,
     ...MATH,
     // The quotient of two non-negative integers held in floats, rounded down: the float quotient,
-    // which can be off by one near a multiple, corrected by the remainder, which is exact below
-    // 2^24. GLSL ES 1.00 only.
+    // which can be off by a few near a multiple (GLSL ES 1.00 promises no precision of a division,
+    // and the probe allows 2^-20), corrected by the quotient of the remainder, which is small, and
+    // then by one where that is off (a remainder that is a multiple). Exact below 2^24.
+    // GLSL ES 1.00 only.
     "idiv": {
         "1": [
             "float idiv(float a, float b) {",
             "    float q = floor((a + 0.5) / b);",
+            "    q += floor((a - q * b + 0.5) / b);",
             "    float r = a - q * b;",
             "    if (r < 0.0) {",
             "        q -= 1.0;",

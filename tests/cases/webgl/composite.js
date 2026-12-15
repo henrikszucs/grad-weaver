@@ -132,3 +132,35 @@ add("reductions of few long sums are split into chunks, as the direct kernel", a
     const chosen = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.map((node) => node.kernel);
     check(["reduceSum", "reduceMean", "reduceMax"].every((op) => chosen.includes(`${backend}.${op}.split`)), `the split kernels: ${chosen.join(", ")}`);
 });
+
+// A pixel per group left most of the GPU idle for a BatchNormalization's few long groups (its
+// channels): ResNet-50's statistics took 70% of a training step. They are split into chunks too.
+add("variance, normalize and normalizeGrad of few long groups are split into chunks, as the group kernels", async ({ device, backend }) => {
+    const random = new Random(41, "webgl split normalization");
+    const { graph, ops } = newGraph();
+    // 2 * 64 * 33 elements of each of 3 channels, in 65 chunks of 65 (the last of 64), offset so
+    // that the mean is far from 0; and a group of every element.
+    const input = ops.input("x", [BATCH, 64, 33, 3]);
+    const x = ops.add(ops.mul(input, 1.5), 20);
+    const scale = ops.input("scale", [3]);
+    const offset = ops.input("offset", [3]);
+    const g = ops.mul(input, -0.5);
+    const statistics = (axes) => [ops.reduceMean(x, axes, true), ops.variance(x, axes, true)];
+    const fetches = [
+        ops.variance(x, [0, 1, 2]), ops.variance(x, [0, 1, 2, 3], true),
+        ops.normalize(x, scale, offset, [0, 1, 2], 1e-3),
+        ops.normalizeGrad(x, scale, g, ...statistics([0, 1, 2]), [0, 1, 2], 1e-3)
+    ];
+    const feeds = {
+        "x": [Array.from({ "length": 12672 }, () => random.normal()), [2, 64, 33, 3]],
+        "scale": [[1.5, -0.5, 2], [3]],
+        "offset": [[0.25, 1, -3], [3]]
+    };
+    const ops3 = ["variance", "normalize", "normalizeGrad"];
+    for (const kernel of ["split", "groups"]) {
+        const kernels = Object.fromEntries(ops3.map((op) => [op, `${backend}.${op}.${kernel}`]));
+        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4, backend, kernels });
+    }
+    const chosen = kernelsOf(device, graph, { fetches }, 2, {}, backend).nodes.map((node) => node.kernel);
+    check(ops3.every((op) => chosen.includes(`${backend}.${op}.split`)), `the split kernels: ${chosen.join(", ")}`);
+});

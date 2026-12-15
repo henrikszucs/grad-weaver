@@ -7,7 +7,6 @@ import { listDTypes } from "../core/dtype/index.js";
 import { limitMemory, limitOf } from "../core/memory-limit.js";
 import { setRemoteBytes } from "../core/memory.js";
 import { bytesOf } from "../data/memory-size.js";
-import { DeviceRefusedError } from "../errors.js";
 import { requireInterfaceVersion } from "./interface.js";
 import js from "./js/index.js";
 import remote from "./remote/index.js";
@@ -86,7 +85,7 @@ async function createResource(backend, id, { device, memory, options }) {
 /**
  * Registers a compute resource and resolves to its id. A GPU device that calculates below what
  * its backend needs is refused (DeviceRefusedError, backend/gpu/probe.js); "auto" then goes on
- * to the next backend.
+ * to the next backend, as it does where a device cannot be made.
  * - id:      generated if not provided
  * - backend: "js", "wasm", "webgpu", "webgl2", "webgl", "remote" (another instance's resource,
  *            with options { channel, resource }), or "auto" for the fastest local one available
@@ -124,12 +123,14 @@ export async function addResource(options = {}) {
     if (backend !== "auto") {
         return createResource(backend, id, { device, memory, "options": options.options });
     }
-    // "auto": the fastest whose device is not refused ("js" never is).
+    // "auto": the fastest whose device is made ("js"'s always is): a device refused by its probe,
+    // or one that cannot be made now (a GPU's context the browser no longer gives), is passed
+    // over; a TypeError, the call's own mistake, is not.
     for await (const chosen of autoBackends()) {
         try {
             return await createResource(chosen, id, { device, memory, "options": options.options });
         } catch (error) {
-            if (!(error instanceof DeviceRefusedError)) {
+            if (error instanceof TypeError || chosen === "js") {
                 throw error;
             }
         }

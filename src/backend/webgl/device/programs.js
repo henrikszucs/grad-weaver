@@ -26,6 +26,7 @@ const KEPT = 0.75;
 
 export class Programs {
     #gl;
+    #lostError;
     #version;
     // The KHR_parallel_shader_compile extension, or null.
     #parallel;
@@ -39,8 +40,11 @@ export class Programs {
     // Counts the uses: a handle's `used` is the count at its last one.
     #clock = 0;
 
-    constructor(gl, version, parallel, limit = PROGRAM_LIMIT) {
+    // `lostError()`: the error of the device's lost context, which a program that did not compile
+    // on a lost context is reported as.
+    constructor(gl, version, parallel, limit = PROGRAM_LIMIT, lostError = () => new Error("The WebGL context was lost.")) {
         this.#gl = gl;
+        this.#lostError = lostError;
         this.#version = version;
         this.#parallel = parallel;
         this.#limit = limit;
@@ -86,6 +90,9 @@ export class Programs {
         }
         if (!handle.checked) {
             if (!gl.getProgramParameter(handle.program, gl.LINK_STATUS)) {
+                if (gl.isContextLost()) {
+                    throw this.#lostError();
+                }
                 const log = gl.getShaderInfoLog(handle.fragment) || gl.getProgramInfoLog(handle.program);
                 throw new Error(`A WebGL shader of GradWeaver, of ${handle.label}, did not compile: ${log}\n${handle.source}`);
             }

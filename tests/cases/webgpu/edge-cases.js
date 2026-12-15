@@ -12,6 +12,7 @@ import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { inTurn } from "../../../src/core/runtime/turns.js";
 import { DeviceVariableStore } from "../../../src/core/runtime/variables/index.js";
 import { caseList, check, newGraph, rejects, same, throws } from "./checks.js";
+import { checkpointResumes } from "../../helpers/file-models.js";
 
 export const { cases, add } = caseList();
 
@@ -386,5 +387,20 @@ add("a read that waits alone is answered at once by a GPU that answers reads onl
     } finally {
         await gw.backend.removeResource(resource);
         real.destroy();
+    }
+});
+
+// A checkpoint's values were all written to the device as they were loaded, also those of a dtype
+// it cannot hold: the float64 state of Nadam and of accumulated gradients made the import throw a
+// TypeError. They stay on the host, as placement keeps them (the WebGL cases have the same case).
+add("a checkpoint with float64 state of its optimizer (Nadam, accumulated gradients) resumes on the GPU", async () => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        await checkpointResumes(cpu, gpu, () => new gw.optimizers.Nadam({ "learningRate": 0.01 }));
+        await checkpointResumes(cpu, gpu, () => new gw.optimizers.Adam({ "learningRate": 0.01, "accumulationSteps": 2 }));
+    } finally {
+        await gw.backend.removeResource(gpu);
+        await gw.backend.removeResource(cpu);
     }
 });

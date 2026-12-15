@@ -88,6 +88,9 @@ export class ContextState {
         const gl = this.#gl;
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        // An image decoded as the browser does on a canvas (the host's pixels), rows of any width.
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
         if (this.#version === 2) {
             gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
             for (const name of ["UNPACK_ROW_LENGTH", "UNPACK_SKIP_ROWS", "UNPACK_SKIP_PIXELS"]) {

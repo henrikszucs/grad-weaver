@@ -15,10 +15,10 @@ import { bytesPerValue, textureLayout } from "./textures.js";
  * Shares the textures that `requests` ask for ([{ byteLength, layout }], layout as allocate()
  * takes it: none, { packed: true } or { parts: [{ byteLength, packed }, ...] }) on a device whose
  * `target` is { version, texels, maxTextureSize }; `allocate(byteLength, layout)` makes a
- * texture. Returns { buffers: one per request (a texture, or { parts }), owned: the textures,
+ * texture, and `free(buffer)` frees one (those made before one that fails). Returns { buffers: one per request (a texture, or { parts }), owned: the textures,
  * bytes: theirs }.
  */
-export function shareScratch(requests, { version, texels, maxTextureSize }, allocate) {
+export function shareScratch(requests, { version, texels, maxTextureSize }, allocate, free) {
     // "kind width slot" -> { kind, packed, size: "kind width", count, buffer }
     const shared = new Map();
     const keys = requests.map(({ byteLength, layout = {} }) => {
@@ -43,9 +43,15 @@ export function shareScratch(requests, { version, texels, maxTextureSize }, allo
     for (const entry of entries) {
         largest.set(entry.size, Math.max(largest.get(entry.size) ?? 0, entry.count));
     }
-    for (const entry of entries) {
-        entry.count = largest.get(entry.size);
-        entry.buffer = allocate(entry.count * bytesPerValue(entry.kind), entry.packed ? { "packed": true } : {});
+    try {
+        for (const entry of entries) {
+            entry.count = largest.get(entry.size);
+            entry.buffer = allocate(entry.count * bytesPerValue(entry.kind), entry.packed ? { "packed": true } : {});
+        }
+    } catch (error) {
+        // None is kept where one could not be made.
+        entries.filter((entry) => entry.buffer !== null).forEach((entry) => free(entry.buffer));
+        throw error;
     }
     return {
         "buffers": keys.map((parts, k) => (requests[k].layout?.parts ? { "parts": parts.map((key) => shared.get(key).buffer) } : shared.get(parts[0]).buffer)),

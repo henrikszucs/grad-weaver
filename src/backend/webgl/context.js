@@ -3,7 +3,7 @@
 // page; or taking the application's own (the `device` option). Node has neither, so there both
 // backends say they are not available. And the errors a context reports for work (contextError()).
 
-import { OutOfMemoryError } from "../../errors.js";
+import { OutOfMemoryError, ResourceLostError } from "../../errors.js";
 
 // What each version needs: float32 in fragment shaders (highp), which WebGL 1 does not promise,
 // and no extension (device/textures.js): WebGL 2's textures hold 32-bit words, which it renders
@@ -45,26 +45,38 @@ export function closeContext(gl) {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
 }
 
+// What gl.getError() gives once a context is lost (WEBGL_lose_context's CONTEXT_LOST_WEBGL).
+const CONTEXT_LOST = 0x9242;
+
+/**
+ * The error a context reports for the work of resource `resource` since it was last asked, or
+ * null: ResourceLostError where the context was lost meanwhile, OutOfMemoryError (with
+ * `allocated`, the bytes allocated meanwhile), or an Error with the codes; `own` false for the
+ * application's context, whose error it may be. gl.getError() gives one flag a call, and a context
+ * keeps one of each kind: all of them are taken, so that none is left to fail later work.
+ */
+export function contextError(gl, resource, own, allocated) {
+    const codes = new Set();
+    for (let status = gl.getError(); status !== gl.NO_ERROR && codes.size < 8; status = gl.getError()) {
+        codes.add(status);
+    }
+    if (codes.size === 0) {
+        return null;
+    }
+    if (codes.has(CONTEXT_LOST) || gl.isContextLost()) {
+        return new ResourceLostError(resource, "the WebGL context was lost");
+    }
+    if (codes.has(gl.OUT_OF_MEMORY)) {
+        return new OutOfMemoryError(resource, allocated, allocated === 0 ? { "reason": "the GPU ran out of memory for its work" } : {});
+    }
+    const listed = [...codes].map((code) => `0x${code.toString(16)}`).join(", ");
+    return new Error(`WebGL reported error ${listed} for work of resource "${resource}"${own ? "" : ", in the application's context: the error may be the application's"}.`);
+}
+
 // Calls `lost()` when the context of `context` (openContext(), applicationContext()) is lost, until
 // the function it returns is called. The event's default stays: a device does not restore its
 // context (its textures and programs are gone with it; the resource is added again), and
 // whether the application's is restored is the application's decision.
-/**
- * The error a context reports for the work of resource `resource` since it was last asked
- * (gl.getError()), or null: OutOfMemoryError (with `allocated`, the bytes allocated meanwhile), or
- * an Error with its code; `own` false for the application's context, whose error it may be.
- */
-export function contextError(gl, resource, own, allocated) {
-    const status = gl.getError();
-    if (status === gl.NO_ERROR) {
-        return null;
-    }
-    if (status === gl.OUT_OF_MEMORY) {
-        return new OutOfMemoryError(resource, allocated);
-    }
-    return new Error(`WebGL reported error 0x${status.toString(16)} for work of resource "${resource}"${own ? "" : ", in the application's context: the error may be the application's"}.`);
-}
-
 export function onContextLost(context, lost) {
     const listener = () => lost();
     context.canvas?.addEventListener?.("webglcontextlost", listener);
@@ -121,6 +133,9 @@ export function applicationContext(object, version) {
     if (versionOf(gl) !== version) {
         throw new TypeError(`This is a WebGL ${versionOf(gl)} context: it goes to the "${VERSIONS[versionOf(gl)].name}" backend, not "${name}".`);
     }
+    if (gl.isContextLost()) {
+        throw new Error(`This WebGL ${version} context is lost: the "${name}" backend takes a context the application can still draw with.`);
+    }
     const context = describe(gl, version, false);
     if (context === null) {
         throw new Error(`This WebGL ${version} context has no float32 in fragment shaders (highp), which the "${name}" backend needs.`);
@@ -162,8 +177,9 @@ function describe(gl, version, own) {
         "software": SOFTWARE.test(renderer),
         "rendersFloats": version === 1 && Boolean(extensions.OES_texture_float && extensions.WEBGL_color_buffer_float),
         "limits": {
-            // A power of two, so that texture widths are (see device/textures.js).
-            "maxTextureSize": 2 ** Math.floor(Math.log2(gl.getParameter(gl.MAX_TEXTURE_SIZE))),
+            // A power of two, so that texture widths are (see device/textures.js), that a draw's
+            // viewport reaches too.
+            "maxTextureSize": 2 ** Math.floor(Math.log2(Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS)))),
             "maxTextureUnits": gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
             maxDrawBuffers
         }

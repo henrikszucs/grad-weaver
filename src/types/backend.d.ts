@@ -20,7 +20,8 @@ export namespace backend {
          * Which backend runs the resource. "auto" picks the fastest local backend that is
          * available: "cuda", "rocm" or "oneapi" if installed, then "webgpu", "webgl2", "webgl", "wasm", "js",
          * passing over WebGL where the browser's renderer is software (SwiftShader, llvmpipe), on
-         * which "wasm" is faster, and over a GPU that its probe refuses (`errors.DeviceRefusedError`).
+         * which "wasm" is faster, over a GPU that its probe refuses (`errors.DeviceRefusedError`),
+         * and over one whose device cannot be made (a WebGL context the browser no longer gives).
          * (Where "directx", "vulkan" and "metal" come in that order is decided with their design.)
          */
         backend: BackendName | "auto";

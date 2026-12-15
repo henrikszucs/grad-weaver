@@ -10,7 +10,7 @@ import { groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { argMaxShader, attentionGradPasses, attentionPasses, blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatShader, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizePasses, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, resampleShader, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { argMaxShader, attentionGradPasses, attentionPasses, blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizeGradSplitPasses, normalizePasses, normalizeSplitPasses, normalizeSplitPays, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, resampleShader, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses, varianceSplitPasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // Where a kernel's texels hold four values (the packed kernels': not bytes, which hold one), and
@@ -34,7 +34,6 @@ const SHADERS = {
     "transpose": transposeShader,
     "broadcastTo": broadcastShader,
     "slice": sliceShader,
-    "concat": concatShader,
     "conv2d": conv2dShader,
     "conv2dTranspose": conv2dTransposeShader,
     "conv2dKernelGradient": conv2dKernelGradientShader,
@@ -79,6 +78,8 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     for (const [op, shader] of Object.entries(SHADERS)) {
         registerKernel({ "name": `${backend}.${op}.direct`, ...shaderKernel(backend, op, shader) });
     }
+    // concat in passes of as many inputs as a draw reads (shaders/shape.js).
+    registerKernel({ "name": `${backend}.concat.direct`, ...passesKernel(backend, "concat", concatPasses) });
     for (const [op, [kind, build]] of Object.entries(COMPOSITE)) {
         registerKernel({ "name": `${backend}.${op}.${kind}`, ...passesKernel(backend, op, build, { "dtypes": ["float32"] }) });
     }
@@ -115,6 +116,11 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     // Reductions of few long sums, split into chunks (shaders/reduce-split.js), the same way.
     for (const op of ["reduceSum", "reduceMean", "reduceMax"]) {
         registerKernel({ "name": `${backend}.${op}.split`, ...passesKernel(backend, op, reduceSplitPasses, { "dtypes": ["float32"], "cost": (node) => (reduceSplitPays(node) ? 0.5 : 2) }) });
+    }
+    // And the statistics of a normalization of few long groups (a BatchNormalization's channels;
+    // shaders/normalize-split.js).
+    for (const [op, build] of [["variance", varianceSplitPasses], ["normalize", normalizeSplitPasses], ["normalizeGrad", normalizeGradSplitPasses]]) {
+        registerKernel({ "name": `${backend}.${op}.split`, ...passesKernel(backend, op, build, { "dtypes": ["float32"], "cost": (node) => (normalizeSplitPays(node) ? 0.5 : 2) }) });
     }
     // A Dense or Conv2D layer as one op (ops/rewrites.js): the product with the bias and the
     // activation applied as each result is drawn. float32 only; elsewhere no rewrite happens.

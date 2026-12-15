@@ -2,7 +2,7 @@
 // (ops/definitions/composite/normalize.js), for float32, from the groups of groups.js: a pixel per
 // group computes its statistics, in two loops over its elements (the mean, then the squared
 // distances from it); normalize and normalizeGrad draw them into their own texture first, then
-// each element from them. They calculate in their own order, within the precision promised on a
+// each element from them (whose draws normalize-split.js shares, for few long groups). They calculate in their own order, within the precision promised on a
 // GPU of the decomposition. Other dtypes are lowered to the decomposition by the compiler.
 
 import { sizeOf } from "../../../core/graph/shape.js";
@@ -50,7 +50,7 @@ const broadcastAt = (glsl, index, input, x) => offset(glsl, index, x.shape, broa
 // (x - mean) / sqrt(variance + epsilon) * scale + offset: the mean and variance of each group (two
 // values a group), then each element.
 export function normalizePasses(node, target) {
-    const [x, scale, shift] = node.inputs;
+    const [x] = node.inputs;
     const inputs = inputsOf(node);
     const first = new Glsl(target);
     const groups = groupLayout(first, x.shape, node.attrs.axes);
@@ -65,10 +65,20 @@ export function normalizePasses(node, target) {
         "value": "result",
         "output": "scratch0"
     });
+    return { "passes": [stats, normalizeElements(node, target, scratchInput(2 * groups.groups))], "scratch": [{ "count": 2 * groups.groups }] };
+}
+
+/**
+ * normalize's last draw: each element from the mean and variance of its group, two values a
+ * group in the texture `statistics` (a pass's input: [name, { count, dtype }]).
+ */
+export function normalizeElements(node, target, statistics) {
+    const [x, scale, shift] = node.inputs;
+    const inputs = inputsOf(node);
     const glsl = new Glsl(target);
     const layout = groupLayout(glsl, x.shape, node.attrs.axes);
-    const elements = pass(glsl, {
-        "inputs": [[0, inputs[0]], [1, inputs[1]], [2, inputs[2]], scratchInput(2 * groups.groups)],
+    return pass(glsl, {
+        "inputs": [[0, inputs[0]], [1, inputs[1]], [2, inputs[2]], statistics],
         "count": sizeOf(x.shape),
         "body": [
             `${glsl.index} g = ${layout.groupOf("i")};`,
@@ -78,7 +88,16 @@ export function normalizePasses(node, target) {
         "value": `(input0_at(i) - mean) / sqrt(variance + ${exactFloat(node.attrs.epsilon, glsl.version)}) * input1_at(${broadcastAt(glsl, "i", scale, x)}) + input2_at(${broadcastAt(glsl, "i", shift, x)})`,
         "output": "result"
     });
-    return { "passes": [stats, elements], "scratch": [{ "count": 2 * groups.groups }] };
+}
+
+// Lines of normalizeGrad that set h, reciprocal and normalized for the element of x at `index`.
+export function gradientElement(node, glsl, index) {
+    const [x, scale, , mean, variance] = node.inputs;
+    return [
+        `float h = input2_at(${index}) * input1_at(${broadcastAt(glsl, index, scale, x)});`,
+        `float reciprocal = 1.0 / sqrt(input4_at(${broadcastAt(glsl, index, variance, x)}) + ${exactFloat(node.attrs.epsilon, glsl.version)});`,
+        `float normalized = (input0_at(${index}) - input3_at(${broadcastAt(glsl, index, mean, x)})) * reciprocal;`
+    ];
 }
 
 /**
@@ -87,16 +106,8 @@ export function normalizePasses(node, target) {
  * and of h * y of each group (two values a group), then each element.
  */
 export function normalizeGradPasses(node, target) {
-    const [x, scale, , mean, variance] = node.inputs;
-    const inputs = inputsOf(node);
-    const epsilon = (glsl) => exactFloat(node.attrs.epsilon, glsl.version);
-    // Lines that set h, reciprocal and normalized for the element of x at `index`.
-    const element = (glsl, index) => [
-        `float h = input2_at(${index}) * input1_at(${broadcastAt(glsl, index, scale, x)});`,
-        `float reciprocal = 1.0 / sqrt(input4_at(${broadcastAt(glsl, index, variance, x)}) + ${epsilon(glsl)});`,
-        `float normalized = (input0_at(${index}) - input3_at(${broadcastAt(glsl, index, mean, x)})) * reciprocal;`
-    ];
-    const all = inputs.map((input, index) => [index, input]);
+    const [x] = node.inputs;
+    const all = inputsOf(node).map((input, index) => [index, input]);
     const first = new Glsl(target);
     const groups = groupLayout(first, x.shape, node.attrs.axes);
     const sums = pass(first, {
@@ -108,21 +119,30 @@ export function normalizeGradPasses(node, target) {
             "float sum = 0.0;",
             `${first.loop("e", groups.size)} {`,
             `    ${first.index} at = base + ${groups.element("e")};`,
-            ...element(first, "at").map((line) => `    ${line}`),
+            ...gradientElement(node, first, "at").map((line) => `    ${line}`),
             "    sum += product ? h * normalized : h;",
             "}"
         ],
         "value": "sum",
         "output": "scratch0"
     });
+    return { "passes": [sums, normalizeGradElements(node, target, scratchInput(2 * groups.groups))], "scratch": [{ "count": 2 * groups.groups }] };
+}
+
+/**
+ * normalizeGrad's last draw: each element from the sums of h and of h * y of its group, two
+ * values a group in the texture `sums` (a pass's input: [name, { count, dtype }]).
+ */
+export function normalizeGradElements(node, target, sums) {
+    const [x] = node.inputs;
+    const all = inputsOf(node).map((input, index) => [index, input]);
     const glsl = new Glsl(target);
     const layout = groupLayout(glsl, x.shape, node.attrs.axes);
-    const elements = pass(glsl, {
-        "inputs": [...all, scratchInput(2 * groups.groups)],
+    return pass(glsl, {
+        "inputs": [...all, sums],
         "count": sizeOf(x.shape),
-        "body": [`${glsl.index} g = ${layout.groupOf("i")};`, ...element(glsl, "i")],
-        "value": `reciprocal * (h - input5_at(${glsl.code`g * ${2}`}) / ${groups.size}.0 - normalized * input5_at(${glsl.code`g * ${2} + ${1}`}) / ${groups.size}.0)`,
+        "body": [`${glsl.index} g = ${layout.groupOf("i")};`, ...gradientElement(node, glsl, "i")],
+        "value": `reciprocal * (h - input5_at(${glsl.code`g * ${2}`}) / ${layout.size}.0 - normalized * input5_at(${glsl.code`g * ${2} + ${1}`}) / ${layout.size}.0)`,
         "output": "result"
     });
-    return { "passes": [sums, elements], "scratch": [{ "count": 2 * groups.groups }] };
 }

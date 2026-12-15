@@ -184,9 +184,14 @@ export class DeviceVariableStore {
 
     // Replaces a variable's values with host values and puts them on the device at once, keeping
     // no host copy: what a file's weights are given with (import(), importWeights()), so that the
-    // host holds one tensor of them at a time.
+    // host holds one tensor of them at a time. Values of a dtype the device cannot hold (float64
+    // state of an optimizer, int32 on "webgl") stay on the host, as placement keeps them.
     place(name, data) {
         const entry = this.#slot(name);
+        if (this.#device.canStore?.(entry.variable.masterDType) === false) {
+            this.setHost(name, data);
+            return;
+        }
         requireFit(entry.variable, data);
         this.#write(entry, data);
         entry.host = null;

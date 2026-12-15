@@ -1,10 +1,10 @@
 // pow in GLSL ES 3.00 (key 2) and 1.00 (key 1), as the WGSL one (webgpu/wgsl/pow.js): 1 where y
 // is 0, NaN where either is NaN (seen on the bits in GLSL ES 3.00); 0 or Infinity for x = 0 or
-// ±Infinity and for y = ±Infinity, but NaN for |x| = 1 there; a whole y up to 32 by squaring,
-// which keeps the sign of a negative x; otherwise NaN for a negative x, and 2^(y log2|x|) as the
-// WGSL one calculates it: log2|x| as e + log2(m), and 2^t as 2^f 2^n. GLSL ES 1.00 has no bits:
-// it finds e with log2(), corrected with exact powers of two (pow2() of numbers.js), as the
-// rounding functions do.
+// ±Infinity and for y = ±Infinity, but NaN for |x| = 1 there; a whole y up to 32 by squaring (of
+// 1/|x| for a negative y where |x|^-y is not a normal number), which keeps the sign of a negative
+// x; otherwise NaN for a negative x, and 2^(y log2|x|) as the WGSL one calculates it: log2|x| as
+// e + log2(m), and 2^t as 2^f 2^n. GLSL ES 1.00 has no bits: it finds e with log2(), corrected
+// with exact powers of two (pow2() of numbers.js), as the rounding functions do.
 
 import { horner, literal, SERIES } from "../../gpu/math.js";
 import { LARGEST_F32 } from "./numbers.js";
@@ -36,21 +36,32 @@ function pow(version) {
         `    } else if (a > ${LARGEST}) {`,
         "        p = y > 0.0 ? infinite : 0.0;",
         "    } else if (whole && abs(y) <= 32.0) {",
-        "        float n = abs(y);",
+        // a^|y| by squaring, for y < 0 its reciprocal; but where a^|y| is below the normal
+        // numbers (Direct3D flushes those to 0, whose reciprocal is Infinity), (1/a)^|y|.
         "        float base = a;",
-        "        for (int k = 0; k < 6; k++) {",
-        "            float h = floor(n * 0.5);",
-        "            if (n - 2.0 * h > 0.5) {",
-        "                p *= base;",
+        "        for (int attempt = 0; attempt < 2; attempt++) {",
+        "            float n = abs(y);",
+        "            float b = base;",
+        "            p = 1.0;",
+        "            for (int k = 0; k < 6; k++) {",
+        "                float h = floor(n * 0.5);",
+        "                if (n - 2.0 * h > 0.5) {",
+        "                    p *= b;",
+        "                }",
+        "                n = h;",
+        "                if (n == 0.0) {",
+        "                    break;",
+        "                }",
+        "                b *= b;",
         "            }",
-        "            n = h;",
-        "            if (n == 0.0) {",
+        "            if (attempt == 1 || y > 0.0) {",
         "                break;",
         "            }",
-        "            base *= base;",
-        "        }",
-        "        if (y < 0.0) {",
-        "            p = 1.0 / p;",
+        "            if (p >= 1.17549435e-38) {",
+        "                p = 1.0 / p;",
+        "                break;",
+        "            }",
+        "            base = 1.0 / a;",
         "        }",
         "    } else if (x < 0.0 && !whole) {",
         "        return notANumber();",

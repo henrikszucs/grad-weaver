@@ -140,10 +140,12 @@ const EXPRESSION = {
     // A composite op: calculated in float and rounded once, which is within the precision
     // promised on a GPU of its decomposition, which rounds each step.
     "sigmoid": ([a], dtype, glsl) => `${glsl.use("sigmoidF32")}(${operand(glsl, a, dtype)})`,
-    // The quotient in float, rounded as the host's kernel calculates it (quotientDType()).
+    // The quotient in float through divF32 (a scale of 2^126 or more made it 0), rounded as the
+    // host's kernel calculates it (quotientDType()). A GPU divides to within a few units in the
+    // last place, so a quotient that close to a halfway point can give the next code.
     "quantize": ([x, scale], dtype, glsl) => {
         const { smallest, largest } = integerRange(dtype);
-        const quotient = round(glsl, `(${widen(glsl, x.name, x.dtype, "float")} / ${widen(glsl, scale.name, scale.dtype, "float")})`, quotientDType(x.dtype, scale.dtype));
+        const quotient = round(glsl, `${glsl.use("divF32")}(${widen(glsl, x.name, x.dtype, "float")}, ${widen(glsl, scale.name, scale.dtype, "float")})`, quotientDType(x.dtype, scale.dtype));
         const code = `${glsl.use("quantizeF32")}(${quotient}, ${exactFloat(smallest, glsl.version)}, ${exactFloat(largest, glsl.version)})`;
         const type = glsl.computeOf(dtype);
         if (type === "float") {

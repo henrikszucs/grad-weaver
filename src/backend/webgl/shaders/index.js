@@ -15,6 +15,7 @@ export { conv2dKernelGradientPackedPasses, packedGradientPays } from "./kernel-g
 export { blockedGradientPays, conv2dKernelGradientBlockedPasses } from "./kernel-gradient-blocked.js";
 export { reduceMaxGradPasses } from "./max-grad.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
+export { normalizeGradSplitPasses, normalizeSplitPasses, normalizeSplitPays, varianceSplitPasses } from "./normalize-split.js";
 export { indexAddShader, indexSelectShader } from "./pick.js";
 export { matmulShader } from "./products.js";
 export { matmulPackedPasses, matmulPackedPays } from "./products-packed.js";
@@ -24,5 +25,5 @@ export { reduceShader } from "./reduce.js";
 export { reduceSplitPasses, reduceSplitPays } from "./reduce-split.js";
 export { resampleShader } from "./resample.js";
 export { argMaxShader, cumulativeSumShader } from "./scan.js";
-export { broadcastShader, concatShader, sliceShader, transposeShader } from "./shape.js";
+export { broadcastShader, concatPasses, sliceShader, transposeShader } from "./shape.js";
 export { softmaxPasses } from "./softmax.js";

@@ -13,8 +13,8 @@ import { groupLayout, pass, scratchInput } from "./groups.js";
 import { CHUNK, FEW } from "./packing.js";
 
 // Elements a pixel of the first draw reduces: about the square root of a result's, so that the
-// first draw's loops and the second's are as long, and at least 32.
-const chunkOf = (size) => Math.min(CHUNK, Math.max(32, Math.ceil(Math.sqrt(size))));
+// first draw's loops and the second's are as long, and at least 32 (normalize-split.js's too).
+export const chunkOf = (size) => Math.min(CHUNK, Math.max(32, Math.ceil(Math.sqrt(size))));
 
 // True where the split kernel pays: few results, each of elements for several chunks.
 export function reduceSplitPays(node) {

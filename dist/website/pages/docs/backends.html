@@ -20,7 +20,7 @@ await gw.backend.removeResource(id);</code></pre>
 <p><code>"auto"</code> picks the fastest backend available:</p>
 <ol>
 <li><code>"webgpu"</code>, where WebGPU is.</li>
-<li><code>"webgl2"</code> or <code>"webgl"</code>, in a browser with only WebGL on a GPU.</li>
+<li><code>"webgl2"</code> or <code>"webgl"</code>, in a browser with only WebGL on a GPU (<a href="#/docs/backends/webgl">WebGL</a>).</li>
 <li><code>"wasm"</code>, on the CPU, otherwise.</li>
 <li><code>"js"</code>, where there is no WebAssembly SIMD either.</li>
 </ol>
@@ -29,8 +29,9 @@ await gw.backend.removeResource(id);</code></pre>
 Before a GPU resource is added, a short test runs on the GPU and checks that it calculates
 as the backend needs: in full float32, with NaN and the infinities where the backend keeps
 them. A GPU that falls short is refused with a <code>gw.errors.DeviceRefusedError</code>
-that says what it got wrong, and <code>"auto"</code> picks the next backend instead. WebKit's
-WebGL 1, for one (tested on Linux), says it has float32 and calculates at half precision.
+that says what it got wrong, and <code>"auto"</code> picks the next backend instead, as it
+does where a GPU's device cannot be opened. WebKit's WebGL 1 on Linux, for one, says it has
+float32 and calculates at half precision.
 </p>
 <h2 class="h6" id="backends">The backends</h2>
 <div class="scroll">
@@ -70,6 +71,85 @@ await gw.backend.addResource({ "id": "gl", "backend": "webgl2", "device": gl });
 <p>
 On WebGL, GradWeaver changes the context's settings for its own drawing and leaves them
 changed. Set yours again before you draw (in three.js, <code>renderer.resetState()</code>).
+</p>
+<h2 class="h6" id="webgl">WebGL</h2>
+<p>
+<code>"webgl2"</code> and <code>"webgl"</code> are the GPU of a browser without WebGPU. They
+train and predict the same models as every other backend, with the same results up to float32
+rounding, but slower than <code>"webgpu"</code>: a draw of a fragment shader has no shared
+memory, and every number is a pixel of a texture.
+</p>
+<h3 class="h6 small" id="webgl-auto">When <code>"auto"</code> takes WebGL</h3>
+<ul>
+<li>Where the browser has no WebGPU, <code>"auto"</code> takes <code>"webgl2"</code>, else <code>"webgl"</code> (WebGL 1, older devices).</li>
+<li>It passes over WebGL where the browser draws on the CPU (SwiftShader, llvmpipe): <code>"wasm"</code> is faster there. Named, the backend still runs.</li>
+<li>It passes over a GPU that its short test refuses (<code>gw.errors.DeviceRefusedError</code>), and one whose context the browser does not give (after a GPU reset).</li>
+</ul>
+<p>To see what a resource got:</p>
+<pre><code class="language-js">const id = await gw.backend.addResource({ "backend": "auto" });
+const [resource] = gw.backend.listResources().filter((each) => each.id === id);
+console.log(resource.backend, resource.device);   // "webgl2", "ANGLE (NVIDIA, ...)"</code></pre>
+<h3 class="h6 small" id="webgl-another-way">What runs another way</h3>
+<p>Everything runs. What a backend has no kernel for runs as its parts (several smaller kernels), or on the CPU:</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Backend</th><th>As its parts</th><th>On the CPU</th></tr></thead>
+<tbody>
+<tr><td><code>"webgl2"</code></td><td>Attention with <code>dropout</code> while training; <code>quantizedMatmul</code> and its kin (an int8 or int4 model). Measured: as fast as a kernel would be.</td><td>float64 (the losses' and metrics' running sums, a few numbers a step).</td></tr>
+<tr><td><code>"webgl"</code></td><td>The same, and attention always.</td><td>The same, and random numbers (dropout, noise), <code>isNaN</code>, <code>isFinite</code>, uint32, and int32 but as indices (token ids, classes).</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+<code>model.diagnostics()</code> lists what runs on the CPU, and <code>model.plan()</code> shows
+each op's kernel. The <a href="#/docs/ops">ops</a> and <a href="#/docs/layers">layers</a> pages
+label each that runs another way.
+</p>
+<h3 class="h6 small" id="webgl-limits">Limits</h3>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Limit</th><th>What you see</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>A tensor holds at most a texture's pixels: 16,384 × 16,384 on most GPUs (<code>"webgl2"</code>), and 2<sup>24</sup> (16.7 million) numbers on <code>"webgl"</code></td><td><code>OutOfMemoryError</code>: "… values are more than a tensor of "webgl" holds, 2^24 …" or "… texels are more than a texture of this GPU holds …"</td><td>A smaller batch; <code>"webgl2"</code> rather than <code>"webgl"</code>; <code>"webgpu"</code> or <code>"wasm"</code>. ResNet-50 trains on <code>"webgl"</code> at a batch of 8, and GPT-2 small on <code>"webgl2"</code> at a batch of 4, not on <code>"webgl"</code>.</td></tr>
+<tr><td>The GPU's memory</td><td><code>OutOfMemoryError</code></td><td>A smaller batch; <code>addResource({ "memory": "4GB" })</code> to keep the library below a limit of yours</td></tr>
+<tr><td>A new batch size compiles its shaders (the browser keeps them for the next time)</td><td>A first step or prediction of a new size takes longer: tens of milliseconds for a small model, seconds for a large one</td><td>Nothing: it happens once</td></tr>
+<tr><td><code>"webgl"</code> sees no bits of a float</td><td>NaN, the infinities and -0 are not kept as on the CPU</td><td><code>"webgl2"</code> keeps them</td></tr>
+<tr><td>A lost context (a GPU reset, too many contexts in the page)</td><td><code>gw.errors.ResourceLostError</code> from every call that uses the resource</td><td>Add the resource again, and the model's weights from a checkpoint (<code>model.export()</code>)</td></tr>
+</tbody>
+</table>
+</div>
+<h3 class="h6 small" id="webgl-context">Sharing your WebGL context</h3>
+<p>
+Pass your context (or its canvas) as <code>device</code>, as <a href="#/docs/backends/application-device">above</a>:
+tensors then come from and go to your textures without the CPU
+(<code>gw.data.Tensor.fromPixels(texture, …)</code>, <code>tensor.toPixels(texture)</code>), and on
+WebGL 2 your buffers (<code>fromBuffer()</code>, <code>toBuffer()</code>). GradWeaver sets the
+state it needs before each of its own draws and leaves it changed: set yours again before you
+draw (in three.js, <code>renderer.resetState()</code>). If your context is lost, the resource is
+lost with it; once you have restored the context, add the resource again.
+</p>
+<h3 class="h6 small" id="webgl-speed">Speed</h3>
+<p>
+Milliseconds per training step of the benchmarks' models, on one machine (an NVIDIA RTX 3090,
+Microsoft Edge 159); <code>"wasm"</code> on one thread:
+</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Model</th><th><code>"webgpu"</code></th><th><code>"webgl2"</code></th><th><code>"webgl"</code></th><th><code>"wasm"</code></th></tr></thead>
+<tbody>
+<tr><td>MNIST, Dense layers</td><td>0.70</td><td>1.21</td><td>2.08</td><td>4.98</td></tr>
+<tr><td>MNIST, convolutional</td><td>1.17</td><td>3.06</td><td>5.34</td><td>276</td></tr>
+<tr><td>CIFAR-10, convolutional</td><td>1.95</td><td>4.00</td><td>8.80</td><td>483</td></tr>
+<tr><td>Shakespeare, a small Transformer</td><td>2.54</td><td>5.34</td><td>8.46</td><td>403</td></tr>
+<tr><td>ResNet-20 (CIFAR-10, batch 128)</td><td>19 (in Node.js)</td><td>34</td><td>66</td><td>—</td></tr>
+<tr><td>ResNet-50 (224 × 224, batch 16)</td><td>102</td><td>289</td><td>refused; 225 at a batch of 8</td><td>—</td></tr>
+<tr><td>GPT-2 small (1,024 tokens, batch 4)</td><td>405</td><td>3,600</td><td>refused</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Predicting one sample takes 0.3 to 1.3 ms on <code>"webgl2"</code>. Tested in Edge, Chrome's
+engine on SwiftShader, Firefox and WebKit; not yet on phones or macOS.
 </p>
 <h2 class="h6" id="threads">CPU threads</h2>
 <p>

@@ -71,21 +71,30 @@ function createTexture(gl, texels, width, height) {
 const LARGEST_WEBGL1 = 2 ** 24;
 
 /**
- * A buffer of a device of `target` (WebGlDevice.target) for `byteLength` bytes: { buffer, bytes },
- * the buffer { texture, width, height, count } and the bytes its texture takes; null where it
- * would be larger than the textures can be. `layout`: { packed: true } for a kernel's scratch
- * memory of four values a texel (on "webgl2" RGBA32UI; WebGL 1's float textures hold four
- * already), `count` then its texels.
+ * The texture a buffer of a device of `target` (WebGlDevice.target) for `byteLength` bytes takes:
+ * { texels, count, width, height, bytes }, the bytes its texture takes; or { refused }, why no
+ * texture holds it (what to do instead, for the error's message). `layout`: { packed: true } for
+ * a kernel's scratch memory of four values a texel (on "webgl2" RGBA32UI; WebGL 1's float
+ * textures hold four already), `count` then its texels.
  */
-export function allocateTexture(gl, target, byteLength, layout = {}) {
+export function planTexture(target, byteLength, layout = {}) {
     const { version, maxTextureSize } = target;
     const texels = layout.packed && target.texels === "words" ? "words4" : target.texels;
     const count = Math.ceil(byteLength / bytesPerValue(texels));
     const { width, height } = textureLayout(count, maxTextureSize);
-    if (height > maxTextureSize || (version === 1 && count > LARGEST_WEBGL1)) {
-        return null;
+    const amount = count.toLocaleString("en");
+    if (version === 1 && count > LARGEST_WEBGL1) {
+        return { "refused": `${amount} values are more than a tensor of "webgl" holds, 2^24 (16,777,216): GLSL ES 1.00 counts in float32. Use "webgl2" or "webgpu", a smaller batch, or "wasm"` };
     }
-    return { "buffer": { "texture": createTexture(gl, texels, width, height), width, height, count }, "bytes": width * height * bytesPerValue(texels) };
+    if (height > maxTextureSize) {
+        return { "refused": `${amount} texels are more than a texture of this GPU holds, ${maxTextureSize} x ${maxTextureSize} (${(maxTextureSize ** 2).toLocaleString("en")}). Use a smaller batch, "webgpu", or "wasm"` };
+    }
+    return { texels, count, width, height, "bytes": width * height * bytesPerValue(texels) };
+}
+
+// A buffer { texture, width, height, count } of a texture planTexture() planned.
+export function allocateTexture(gl, { texels, count, width, height }) {
+    return { "texture": createTexture(gl, texels, width, height), width, height, count };
 }
 
 /**
