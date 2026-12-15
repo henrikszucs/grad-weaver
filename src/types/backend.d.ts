@@ -7,9 +7,10 @@ import { DType, DTypeLike, TypedArray } from "./shared.js";
 export namespace backend {
     /**
      * Name of a backend. "js" is the CPU backend and always available; "wasm" is the CPU in
-     * WebAssembly. "webgpu", "webgl2" (WebGL 2), "webgl" (WebGL 1), and the planned "cuda" and
-     * "vulkan" run on a GPU through the API of that name. "remote" is a resource of another
-     * GradWeaver instance (distributed computing).
+     * WebAssembly. "webgpu", "webgl2" (WebGL 2), "webgl" (WebGL 1), "vulkan" (being built: in
+     * Node.js 26.9 or later, its device and no kernels yet, so a model on it needs
+     * `compile.fallback`) and the planned "cuda" run on a GPU through the API of that name.
+     * "remote" is a resource of another GradWeaver instance (distributed computing).
      */
     export type BackendName = "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "vulkan" | "remote" | (string & {});
 
@@ -22,11 +23,11 @@ export namespace backend {
          * passing over WebGL where the browser's renderer is software (SwiftShader, llvmpipe), on
          * which "wasm" is faster, over a GPU that its probe refuses (`errors.DeviceRefusedError`),
          * and over one whose device cannot be made (a WebGL context the browser no longer gives).
-         * (Where the planned "vulkan" comes in that order is decided with its design.)
+         * "auto" passes over "vulkan" until it has its kernels.
          */
         backend: BackendName | "auto";
         /**
-         * The GPU, for "webgpu", "webgl2" and "webgl": an index into `listDevices(backend)`, or a
+         * The GPU, for "webgpu", "webgl2", "webgl" and "vulkan": an index into `listDevices(backend)`, or a
          * name, which a listed GPU's name or vendor holds, compared without case, spaces or
          * punctuation ("amd", "Radeon"; several GPUs of that name reject). In Node, a "webgpu"
          * name that no listed GPU holds goes to Dawn's `adapter=` option, which can reach any GPU
@@ -69,8 +70,10 @@ export namespace backend {
          * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU), and
          * `{ api: "opengl" }`, in Node only, which reaches the GPU through OpenGL where it has no
          * Vulkan driver, as in WSL (with the environment variable GALLIUM_DRIVER=d3d12, and a
-         * libEGL.so: Debian's and Ubuntu's libegl-dev); `device` is then a name. For
-         * "webgl2" and "webgl": `{ drawBuffers }`, the most outputs one draw writes (default: as
+         * libEGL.so: Debian's and Ubuntu's libegl-dev); `device` is then a name. For "vulkan":
+         * `{ features }`, the optional features to use (default: each one the GPU has, of
+         * "float64", "float16", "int16" and "int8"; without one, its dtypes are held widened, as
+         * "webgpu" holds them). For "webgl2" and "webgl": `{ drawBuffers }`, the most outputs one draw writes (default: as
          * many as the context can; tests lower it); for "webgl" also `{ texels }`, "floats" or
          * "bytes": whether its textures hold float32 values, or their four bytes (default:
          * floats where WebGL 1 can render to float textures, else bytes; tests force bytes). For
@@ -111,7 +114,7 @@ export namespace backend {
         id: string;
         /** The backend in use; for "auto", the one that was picked. */
         backend: BackendName;
-        /** The GPU it runs on, as `listDevices()` names it ("webgpu", "webgl2", "webgl"). */
+        /** The GPU it runs on, as `listDevices()` names it ("webgpu", "webgl2", "webgl", "vulkan"). */
         device?: string;
         /** Device features that kernels can require, such as "shader-f16". */
         features: string[];

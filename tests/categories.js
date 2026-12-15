@@ -7,7 +7,8 @@
 //     name      its folder below tests/ (its tests are the *.test.js files under it, at any depth)
 //     summary   what it holds, in a line
 //     needs     what its tests need beyond Node and `npm install`, as keys: "webgpu" (an adapter of
-//               the webgpu package), "browsers" (Playwright's Chromium, Firefox and WebKit),
+//               the webgpu package), "vulkan" (a device of the "vulkan" backend: Node 26.9 or later,
+//               for node:ffi, and a GPU with Vulkan 1.3), "browsers" (Playwright's Chromium, Firefox and WebKit),
 //               "python:pytorch" and "python:tensorflow" (the environments of .venvs/, which
 //               `npm run dependency` makes, or GRADWEAVER_PYTHON), "datasets" (datasets/downloads/),
 //               "dist" (the built library and website); a test whose need is missing skips (fails
@@ -44,6 +45,15 @@ export const CATEGORIES = [
         "default": false,
         "build": false,
         "wasm": true
+    },
+    {
+        "name": "vulkan",
+        "summary": "the Vulkan cases (cases/vulkan/) in Node, through node:ffi: the device, its memory and transfers",
+        "needs": ["vulkan"],
+        "requires": "Node 26.9 or later (node:ffi) and a GPU with Vulkan 1.3 (on Linux, or Mesa's lavapipe)",
+        "default": false,
+        "build": false,
+        "wasm": false
     },
     {
         "name": "browser",
@@ -101,12 +111,13 @@ export const COVERS = [
     { "prefix": "src/core/", "run": ["unit", "conformance"] },
     { "prefix": "src/ops/", "run": ["unit", "conformance"] },
     { "prefix": "src/dtypes/", "run": ["unit", "conformance"] },
-    { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu"] },
+    { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu", "vulkan"] },
     { "prefix": "src/backend/cpu/", "run": ["unit", "conformance"] },
     { "prefix": "src/backend/js/", "run": ["unit", "conformance"] },
     { "prefix": "src/backend/wasm/", "run": ["unit", "conformance", "browser/browser.test.js"] },
-    { "prefix": "src/backend/gpu/", "run": ["gpu", "unit/backends", "unit/api", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
+    { "prefix": "src/backend/gpu/", "run": ["gpu", "vulkan", "unit/backends", "unit/api", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
     { "prefix": "src/backend/webgpu/", "run": ["gpu", "unit/backends", "unit/api", "browser/browser-webgpu.test.js"] },
+    { "prefix": "src/backend/vulkan/", "run": ["vulkan", "unit/backends", "unit/api"] },
     { "prefix": "src/backend/webgl/", "run": ["unit/backends", "unit/api", "browser/browser-webgl.test.js"] },
     { "prefix": "src/backend/remote/", "run": ["unit/backends", "unit/model", "unit/api", "browser/browser.test.js"] },
     { "prefix": "src/layers/", "run": ["unit/layers", "unit/compiler", "unit/model", "reference"] },

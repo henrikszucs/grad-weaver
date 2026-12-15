@@ -1,6 +1,6 @@
 // What is there, part by part, as the states report.js prints (the Python part's are in
-// python/setup.js): Node, npm and git; the npm packages; Playwright's browsers and the WebGPU
-// adapter (probes.js, in processes of their own); the datasets; Bun and Deno. Each missing
+// python/setup.js): Node, npm and git; the npm packages; Playwright's browsers, the WebGPU
+// adapter and the Vulkan device (probes.js, in processes of their own); the datasets; Bun and Deno. Each missing
 // dependency carries the commands that get it on this platform (plans.js). Nothing here changes
 // anything.
 
@@ -10,7 +10,7 @@ import { DATASETS, USUAL } from "../../datasets/sources.mjs";
 import { fileBytes, isDownloaded } from "../../datasets/files.mjs";
 import { npmCommand, quiet, ROOT, versionOf } from "./facts.js";
 import { planBrowsers, planGit, planGpu, planNode, planNpm, planPackages, planRuntime } from "./plans.js";
-import { probeBrowsers, probeWebGpu } from "./probes.js";
+import { probeBrowsers, probeVulkan, probeWebGpu } from "./probes.js";
 
 const state = (key, part, title, fields) => ({ key, part, title, "required": false, "detail": null, "commands": [], ...fields });
 
@@ -94,6 +94,24 @@ export function checkGpu(platform) {
         "software": Boolean(probe.software),
         // Its name in a word or two: "llvmpipe" of "llvmpipe: Mesa 25.0.7 (LLVM 19.1.7)".
         "adapter": probe.description?.split(":")[0] || probe.adapter || null
+    })];
+}
+
+/**
+ * A GPU that the library's "vulkan" backend opens a device on: it needs Node 26.9 or later
+ * (node:ffi), a Vulkan loader, and a GPU of Vulkan 1.3, or on Linux Mesa's lavapipe.
+ */
+export function checkVulkan(platform) {
+    const probe = probeVulkan();
+    const opened = typeof probe.device === "string";
+    const why = probe.refused ? `refused: ${probe.refused}` : (probe.missing ?? probe.error ?? "not checked");
+    const commands = /node:ffi|Node.js/.test(why) || probe.refused ? [] : planGpu(platform, "vulkan");
+    return [state("vulkan", "gpu", "Vulkan device", {
+        "there": opened,
+        "detail": opened ? `${probe.device}${probe.software ? ", software (on the CPU)" : ""}` : why,
+        commands,
+        "software": Boolean(probe.software),
+        "adapter": opened ? probe.device.split(" (")[0] : null
     })];
 }
 

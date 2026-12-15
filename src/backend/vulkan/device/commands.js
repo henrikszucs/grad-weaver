@@ -1,0 +1,227 @@
+// The work of a Vulkan device: recorded into a command buffer until submit() sends it to the
+// queue, signalling a timeline semaphore with the submit's own value. What the work holds (the
+// staging memory of transfers) is let go once the semaphore has reached that value, and a wait
+// for it (until()) resolves then: the semaphore is polled between tasks, as the FFI takes no
+// callbacks. Every command is ordered after those recorded before it by a barrier, so that a
+// buffer is never read before it is written, nor written while it is read, across submits too;
+// finer barriers come with the kernels' speed (docs/plans/2026-12-15-vulkan-backend.md, step 4).
+
+import { owned } from "../driver/layouts.js";
+import { check, VK_ERROR_DEVICE_LOST } from "../driver/results.js";
+
+const RESET_COMMAND_BUFFER = 0x2;
+const ONE_TIME_SUBMIT = 0x1;
+const BIND_POINT_COMPUTE = 1;
+const STAGE_COMPUTE = 0x20;
+const ALL_COMMANDS = 0x10000;
+const HOST = 0x4000;
+const MEMORY_READ = 0x8000;
+const MEMORY_WRITE = 0x10000;
+const HOST_READ = 0x2000;
+const SEMAPHORE_TIMELINE = 1;
+
+// Polling: on the next turn of the event loop while a wait is young, then every millisecond.
+const EAGER_MS = 20;
+
+export class Commands {
+    #context;
+    #queue;
+    #pool;
+    #semaphore;
+    #onLost;
+    #free = [];
+    // { commandBuffer, held: [release()] } being recorded, or null.
+    #recording = null;
+    // Submits that have not run yet: { value, commandBuffer, held }.
+    #inFlight = [];
+    #submitted = 0n;
+    #done = 0n;
+    // Waits: { value, resolve, reject }, and whether a poll is under way.
+    #waits = [];
+    #polling = false;
+    #between;
+    #toHost;
+
+    // `onLost(reason)` is told when Vulkan reports the device lost.
+    constructor(context, onLost) {
+        this.#context = context;
+        this.#onLost = onLost;
+        const { driver: { vk, structure }, device, physical } = context;
+        const handle = new BigUint64Array(1);
+        vk.vkGetDeviceQueue(device, physical.family, 0, handle);
+        this.#queue = handle[0];
+        check(vk.vkCreateCommandPool(device, structure("VkCommandPoolCreateInfo", { "flags": RESET_COMMAND_BUFFER, "queueFamilyIndex": physical.family }).bytes, null, handle), "vkCreateCommandPool");
+        this.#pool = handle[0];
+        const timeline = structure("VkSemaphoreTypeCreateInfo", { "semaphoreType": SEMAPHORE_TIMELINE, "initialValue": 0 });
+        check(vk.vkCreateSemaphore(device, structure("VkSemaphoreCreateInfo", { "pNext": timeline }).bytes, null, handle), "vkCreateSemaphore");
+        this.#semaphore = handle[0];
+        this.#between = structure("VkMemoryBarrier", { "srcAccessMask": MEMORY_WRITE, "dstAccessMask": MEMORY_READ | MEMORY_WRITE });
+        this.#toHost = structure("VkMemoryBarrier", { "srcAccessMask": MEMORY_WRITE, "dstAccessMask": HOST_READ });
+    }
+
+    // True if work was recorded since the last submit.
+    get pending() {
+        return this.#recording !== null;
+    }
+
+    /** Records a copy of `size` bytes from one range of a block to another ({ block, offset }). */
+    copy(source, sourceOffset, target, targetOffset, size) {
+        const commandBuffer = this.#command();
+        const region = this.#context.driver.structure("VkBufferCopy", { "srcOffset": sourceOffset, "dstOffset": targetOffset, size });
+        this.#context.driver.vk.vkCmdCopyBuffer(commandBuffer, source, target, 1, region.bytes);
+    }
+
+    /** Records a dispatch of a pipeline ({ pipeline, layout }) with its push constants (bytes). */
+    dispatch({ pipeline, layout }, constants, [x, y, z]) {
+        const { vk } = this.#context.driver;
+        const commandBuffer = this.#command();
+        vk.vkCmdBindPipeline(commandBuffer, BIND_POINT_COMPUTE, pipeline);
+        vk.vkCmdPushConstants(commandBuffer, layout, STAGE_COMPUTE, 0, constants.byteLength, constants);
+        vk.vkCmdDispatch(commandBuffer, x, y, z);
+    }
+
+    // Calls `release()` once the work recorded so far has run, or has been given up.
+    hold(release) {
+        this.#begin().held.push(release);
+    }
+
+    /**
+     * Sends the recorded work. Returns the value the semaphore reaches once it has run (until()),
+     * that of the last submit where nothing was recorded. Throws a VulkanError where the queue
+     * refuses it (the device lost: told to onLost first).
+     */
+    submit() {
+        this.#reclaim();
+        if (this.#recording === null) {
+            return this.#submitted;
+        }
+        const { vk, structure } = this.#context.driver;
+        const { commandBuffer, held } = this.#recording;
+        this.#recording = null;
+        vk.vkCmdPipelineBarrier(commandBuffer, ALL_COMMANDS, HOST, 0, 1, this.#toHost.bytes, 0, null, 0, null);
+        check(vk.vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
+        const value = this.#submitted + 1n;
+        const timeline = structure("VkTimelineSemaphoreSubmitInfo", { "signalSemaphoreValueCount": 1, "pSignalSemaphoreValues": owned(BigUint64Array, [value]) });
+        const info = structure("VkSubmitInfo", {
+            "pNext": timeline,
+            "commandBufferCount": 1,
+            "pCommandBuffers": owned(BigUint64Array, [commandBuffer]),
+            "signalSemaphoreCount": 1,
+            "pSignalSemaphores": owned(BigUint64Array, [this.#semaphore])
+        });
+        const result = vk.vkQueueSubmit(this.#queue, 1, info.bytes, 0n);
+        if (result < 0) {
+            held.forEach((release) => release());
+            this.#free.push(commandBuffer);
+            this.#lostIf(result);
+            check(result, "vkQueueSubmit");
+        }
+        this.#submitted = value;
+        this.#inFlight.push({ value, commandBuffer, held });
+        return value;
+    }
+
+    /** Resolves once the work of the submit that returned `value` has run; rejects where the device is lost. */
+    until(value) {
+        if (value <= this.#done) {
+            return Promise.resolve();
+        }
+        return new Promise((resolve, reject) => {
+            this.#waits.push({ value, resolve, reject, "since": performance.now() });
+            this.#poll();
+        });
+    }
+
+    // Gives up the work recorded since the last submit, unsent.
+    discard() {
+        if (this.#recording !== null) {
+            const { commandBuffer, held } = this.#recording;
+            this.#recording = null;
+            this.#context.driver.vk.vkResetCommandBuffer(commandBuffer, 0);
+            this.#free.push(commandBuffer);
+            held.forEach((release) => release());
+        }
+    }
+
+    // Ends every wait with `error`, after the device has stopped (destroy() of the device).
+    destroy(error) {
+        const { driver: { vk }, device } = this.#context;
+        this.#waits.splice(0).forEach((wait) => wait.reject(error));
+        this.#recording = null;
+        this.#inFlight = [];
+        vk.vkDestroySemaphore(device, this.#semaphore, null);
+        vk.vkDestroyCommandPool(device, this.#pool, null);
+    }
+
+    // The command buffer being recorded, with a barrier for the command about to be recorded.
+    #command() {
+        const { commandBuffer } = this.#begin();
+        this.#context.driver.vk.vkCmdPipelineBarrier(commandBuffer, ALL_COMMANDS, ALL_COMMANDS, 0, 1, this.#between.bytes, 0, null, 0, null);
+        return commandBuffer;
+    }
+
+    #begin() {
+        if (this.#recording === null) {
+            const { driver: { vk, structure }, device } = this.#context;
+            let commandBuffer = this.#free.pop();
+            if (commandBuffer === undefined) {
+                const handle = new BigUint64Array(1);
+                check(vk.vkAllocateCommandBuffers(device, structure("VkCommandBufferAllocateInfo", { "commandPool": this.#pool, "level": 0, "commandBufferCount": 1 }).bytes, handle), "vkAllocateCommandBuffers");
+                [commandBuffer] = handle;
+            }
+            check(vk.vkBeginCommandBuffer(commandBuffer, structure("VkCommandBufferBeginInfo", { "flags": ONE_TIME_SUBMIT }).bytes), "vkBeginCommandBuffer");
+            this.#recording = { commandBuffer, "held": [] };
+        }
+        return this.#recording;
+    }
+
+    // Lets go of what the submits that have run held, and resolves their waits; true if the
+    // device answered.
+    #reclaim() {
+        const { driver: { vk }, device } = this.#context;
+        const value = new BigUint64Array(1);
+        const result = vk.vkGetSemaphoreCounterValue(device, this.#semaphore, value);
+        if (result < 0) {
+            this.#lostIf(result);
+            const error = new Error(`Vulkan: vkGetSemaphoreCounterValue failed (${result}).`);
+            this.#waits.splice(0).forEach((wait) => wait.reject(error));
+            return false;
+        }
+        this.#done = value[0];
+        while (this.#inFlight.length > 0 && this.#inFlight[0].value <= this.#done) {
+            const { commandBuffer, held } = this.#inFlight.shift();
+            this.#free.push(commandBuffer);
+            held.forEach((release) => release());
+        }
+        const ready = this.#waits.filter((wait) => wait.value <= this.#done);
+        this.#waits = this.#waits.filter((wait) => wait.value > this.#done);
+        ready.forEach((wait) => wait.resolve());
+        return true;
+    }
+
+    #poll() {
+        if (this.#polling) {
+            return;
+        }
+        this.#polling = true;
+        const step = () => {
+            if (!this.#reclaim() || this.#waits.length === 0) {
+                this.#polling = false;
+                return;
+            }
+            const young = performance.now() - Math.min(...this.#waits.map((wait) => wait.since)) < EAGER_MS;
+            if (young) {
+                setImmediate(step);
+            } else {
+                setTimeout(step, 1);
+            }
+        };
+        step();
+    }
+
+    #lostIf(result) {
+        if (result === VK_ERROR_DEVICE_LOST) {
+            this.#onLost("Vulkan reported the device lost (VK_ERROR_DEVICE_LOST): a driver reset, or a kernel that ran past Windows' 2 seconds");
+        }
+    }
+}

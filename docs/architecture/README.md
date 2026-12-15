@@ -166,6 +166,16 @@ src/
                            groups.js with softmax.js, max-grad.js and normalize.js: composite ops, attention.js and
                            attention-grad.js; copies.js and pixels.js with sampling.js: the device's own shaders);
                            kernels/ (index.js registers every kernel, helpers.js: kernels of one draw or several)
+        vulkan/            index.js (the backend: its device, no kernels yet; docs/plans/2026-12-15-vulkan-backend.md),
+                           dtypes.js (how the device holds each dtype: its own width where it has the feature),
+                           probe.js (the probe's shader, written with spirv/); driver/ (index.js: node:ffi and the
+                           Vulkan loader, functions.js: the functions' signatures, structures.js: the structures'
+                           members, layouts.js: their offsets and Structure, results.js: VkResult and VulkanError);
+                           device/ (VulkanDevice, with instance.js: the instance and the GPUs, properties.js: what
+                           a GPU has, open.js: the device and its features, memory.js: blocks of memory whose
+                           ranges are the buffers, commands.js: recording, submits and the timeline semaphore,
+                           transfers.js: through staging memory, pipelines.js); spirv/ (enums.js: SPIR-V's
+                           numbers, module.js: the builder of modules)
         gpu/               what every GPU backend can share: probe.js (the probe a device passes when its
                            resource is added: its checks and inputs, its run through the device, the verdict,
                            DeviceRefusedError's lines),
@@ -330,10 +340,11 @@ tests/
                            training/, model/, api/, tools/
     conformance/           the conformance sweep on the CPU
     gpu/                   the WebGPU cases in Node, a group of cases/webgpu/ a file (webgpu-node.js runs them)
+    vulkan/                the Vulkan cases in Node, a group of cases/vulkan/ a file (vulkan-node.js runs them)
     browser/               what Playwright opens: browser-pages.js (the server, the engines), pages/ (the pages)
     reference/             comparisons with Keras and PyTorch
     datasets/, package/, website/   the downloaded datasets; the bundles in dist/; the website
     helpers/               what tests of several categories share
-    cases/                 cases that run in several places: conformance/, webgpu/, webgl/
+    cases/                 cases that run in several places: conformance/, webgpu/, webgl/; vulkan/
     bench/                 the benchmarks (not tests)
 ```

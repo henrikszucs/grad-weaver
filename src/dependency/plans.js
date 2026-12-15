@@ -103,16 +103,19 @@ export function planBrowsers(platform, { download = [], libraries = [] }) {
     return steps;
 }
 
-/** A WebGPU adapter for the webgpu package (Dawn): Direct3D 12, Metal, or Vulkan on Linux. */
-export function planGpu(platform) {
+/**
+ * A WebGPU adapter for the webgpu package (Dawn): Direct3D 12, Metal, or Vulkan on Linux; or with
+ * `api` "vulkan", a device for the "vulkan" backend: a GPU driver with Vulkan, on Linux lavapipe too.
+ */
+export function planGpu(platform, api = "webgpu") {
     if (platform.os === "windows") {
-        return [manual("a GPU driver with Direct3D 12 (Windows Update, or the GPU maker's)")];
+        return [manual(api === "vulkan" ? "a GPU driver with Vulkan 1.3 (the GPU maker's)" : "a GPU driver with Direct3D 12 (Windows Update, or the GPU maker's)")];
     }
     if (platform.os === "macos") {
-        return [manual("Metal comes with macOS: an Apple silicon or Metal-capable Mac")];
+        return [manual(api === "vulkan" ? "the \"vulkan\" backend does not run on macOS yet" : "Metal comes with macOS: an Apple silicon or Metal-capable Mac")];
     }
     if (!["linux", "wsl"].includes(platform.os)) {
-        return [manual("no WebGPU for Node on this platform")];
+        return [manual(`no ${api === "vulkan" ? "Vulkan" : "WebGPU"} for Node on this platform`)];
     }
     const note = platform.os === "wsl" ? "WSL has no hardware Vulkan: Mesa's lavapipe, on the CPU" : "Mesa's lavapipe, on the CPU; a GPU's Vulkan driver serves too";
     return fromManager(platform, "vulkan", "Mesa's Vulkan drivers (lavapipe)").map((step) => ({ ...step, "note": step.note ?? note }));

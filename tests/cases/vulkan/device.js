@@ -1,0 +1,131 @@
+// Vulkan cases: the device of the "vulkan" backend (src/backend/vulkan/device/). Its buffers are
+// ranges of shared blocks of device memory, counted in gw.memory() as asked for; allocations
+// past the resource's limit or the GPU's are OutOfMemoryErrors; a freed buffer is refused, and a
+// removed resource's device throws ResourceLostError, its pending reads too; work given up is
+// dropped; the GPUs are listed and chosen as on the other GPU backends; and the probe's shader,
+// written with the SPIR-V builder, calculates as the backend needs. Run in Node by
+// tests/vulkan/vulkan-device.test.js; like the other GPU cases, nothing of Node is used here.
+
+import gw from "../../../src/index.js";
+import { getResource } from "../../../src/backend/resources.js";
+import { probeInputs, shortfallsOf, COUNT } from "../../../src/backend/gpu/probe.js";
+import { probeShader } from "../../../src/backend/vulkan/probe.js";
+import { caseList, check, rejects, same, throws } from "../webgpu/checks.js";
+import { onResource } from "../webgpu/tensors.js";
+
+export const { cases, add } = caseList();
+
+const VULKAN = { "backend": "vulkan", "options": {} };
+
+add("buffers are ranges of shared blocks: small ones share one, a large one has its own, a freed one is given out again, and gw.memory() counts what was asked for", async () => {
+    await onResource(VULKAN, async (resource) => {
+        const { device } = getResource(resource);
+        const before = gw.memory().bytes[resource] ?? 0;
+        const small = Array.from({ "length": 100 }, () => device.allocate(1000));
+        check(small.every((buffer) => buffer.block === small[0].block), "small buffers share a block");
+        check(small.every((buffer) => buffer.offset % 256 === 0), "each starts at a multiple of 256 bytes");
+        const sorted = [...small].sort((a, b) => a.offset - b.offset);
+        check(sorted.every((buffer, index) => index === 0 || sorted[index - 1].offset + sorted[index - 1].size <= buffer.offset), "no two overlap");
+        check(small.every((buffer) => buffer.address === buffer.block.address + BigInt(buffer.offset)), "a buffer's address is its block's and its offset");
+        same(gw.memory().bytes[resource], before + 100 * 1000, "gw.memory() counts the bytes asked for");
+        const large = device.allocate(40 * 2 ** 20);
+        check(large.block !== small[0].block && large.offset === 0, "a large buffer has a block of its own");
+        const freed = small[50];
+        device.free(freed);
+        const again = device.allocate(1000);
+        check(again.block === freed.block && again.offset === freed.offset, "a freed range is given out again");
+        // Values in ranges of two blocks, written, copied across and read back.
+        device.write(small[3], Float32Array.of(1, 2, 3), "float32");
+        device.write(large, Float32Array.of(-4, -5), "float32");
+        device.copy(small[3], large, 8, 4, 4);
+        const reads = [device.read(small[3], "float32", 3), device.read(large, "float32", 3)];
+        await device.submit();
+        same(Array.from(await reads[0]), [1, 2, 3], "the small buffer");
+        same(Array.from(await reads[1]), [-4, 2, 3], "the large one, with a range of the small one copied in");
+        [...small.filter((buffer) => buffer !== freed), again, large].forEach((buffer) => device.free(buffer));
+        same(gw.memory().bytes[resource] ?? 0, before, "all of it given back");
+    });
+});
+
+add("an allocation past the resource's memory, or larger than the GPU holds, is an OutOfMemoryError", async () => {
+    const resource = await gw.backend.addResource({ "backend": "vulkan", "memory": 1e6 });
+    try {
+        const { device } = getResource(resource);
+        const tensor = new gw.data.Tensor(new Float32Array(500000), [500000]);
+        await rejects(tensor.to(resource), (error) => error instanceof gw.errors.OutOfMemoryError && /of the 1000000 bytes it may use/.test(error.message), "past the limit");
+        tensor.dispose();
+        throws(() => device.allocate(2 ** 52), (error) => error instanceof gw.errors.OutOfMemoryError && /holds no buffer that large/.test(error.message), "past the GPU's largest buffer");
+        const small = new gw.data.Tensor([1, 2], [2]);
+        const moved = await small.to(resource);
+        same(Array.from(await moved.data()), [1, 2], "what fits still moves");
+        [small, moved].forEach((each) => each.dispose());
+    } finally {
+        await gw.backend.removeResource(resource);
+    }
+});
+
+add("a freed buffer is refused, a removed resource's device throws ResourceLostError, its pending reads too, and work given up is dropped", async () => {
+    const resource = await gw.backend.addResource(VULKAN);
+    const { device } = getResource(resource);
+    const freed = device.allocate(16);
+    device.free(freed);
+    throws(() => device.write(freed, Float32Array.of(1), "float32"), (error) => /used after it was freed/.test(error.message), "a write into a freed buffer");
+    // Work recorded and given up: its read rejects with the reason, and later work runs.
+    const buffer = device.allocate(16);
+    device.write(buffer, Float32Array.of(1, 2, 3, 4), "float32");
+    const dropped = device.read(buffer, "float32", 4);
+    device.abandon(new Error("given up"));
+    await rejects(dropped, (error) => error.message === "given up", "a read of work given up");
+    device.write(buffer, Float32Array.of(5, 6, 7, 8), "float32");
+    const read = device.read(buffer, "float32", 4);
+    await device.submit();
+    same(Array.from(await read), [5, 6, 7, 8], "work after it");
+    const pending = device.read(buffer, "float32", 4);
+    await gw.backend.removeResource(resource);
+    await rejects(pending, (error) => error instanceof gw.errors.ResourceLostError && /was removed/.test(error.message), "a read pending when the resource is removed");
+    check(!device.alive, "the device is no longer alive");
+    throws(() => device.allocate(4), (error) => error instanceof gw.errors.ResourceLostError, "an allocation on a removed resource");
+    await rejects(device.submit(), (error) => error instanceof gw.errors.ResourceLostError, "a submit on a removed resource");
+    device.free(buffer);
+});
+
+add("listDevices() names each GPU Vulkan has, the device option chooses one by index or name, and \"auto\" passes over the backend", async () => {
+    const listed = await gw.backend.listDevices("vulkan");
+    check(listed.length > 0 && listed.every((each, index) => each.index === index && typeof each.name === "string" && each.name !== ""), `the GPUs: ${JSON.stringify(listed)}`);
+    for (const chosen of [0, listed[0].name, listed[0].name.toUpperCase()]) {
+        const resource = await gw.backend.addResource({ "backend": "vulkan", "device": chosen });
+        same(gw.backend.listResources().find((each) => each.id === resource).device, listed[0].name, `device ${JSON.stringify(chosen)}`);
+        await gw.backend.removeResource(resource);
+    }
+    await rejects(gw.backend.addResource({ "backend": "vulkan", "device": listed.length }), (error) => error instanceof RangeError && /has no GPU/.test(error.message), "an index out of the list");
+    await rejects(gw.backend.addResource({ "backend": "vulkan", "device": "no such gpu" }), (error) => error instanceof RangeError && /has no GPU named/.test(error.message), "a name no GPU has");
+    await rejects(gw.backend.addResource({ "backend": "vulkan", "options": { "features": ["shader-f16"] } }), (error) => error instanceof TypeError && /float64, float16, int16, int8/.test(error.message), "a feature the backend does not know");
+    const auto = await gw.backend.addResource({ "backend": "auto" });
+    check(gw.backend.listResources().find((each) => each.id === auto).backend !== "vulkan", "\"auto\" takes another backend");
+    await gw.backend.removeResource(auto);
+});
+
+add("the probe's shader, written with the SPIR-V builder, calculates on the GPU as the backend needs, through buffer addresses in push constants", async () => {
+    await onResource(VULKAN, async (resource) => {
+        const { device } = getResource(resource);
+        for (const preserve of [true, false]) {
+            const inputs = probeInputs(true);
+            const buffers = [0, 1, 2].map(() => device.allocate(device.byteLength("float32", COUNT)));
+            device.write(buffers[0], inputs.a, "float32");
+            device.write(buffers[1], inputs.b, "float32");
+            device.write(buffers[2], new Float32Array(COUNT).fill(-1), "float32");
+            const constants = new BigUint64Array(buffers.map((buffer) => buffer.address));
+            device.dispatch(device.pipeline(probeShader(preserve && device.target.signedZeroInfNanPreserve[32])), new Uint8Array(constants.buffer), [COUNT / 64, 1, 1]);
+            const read = device.read(buffers[2], "float32", COUNT);
+            await device.submit();
+            const results = await read;
+            buffers.forEach((buffer) => device.free(buffer));
+            const shortfalls = shortfallsOf(results, true);
+            // Without SignedZeroInfNanPreserve a driver may drop NaN, the infinities and -0, but
+            // the arithmetic and the elements must still be right.
+            const kept = preserve ? shortfalls : shortfalls.filter((line) => !/NaN, the infinities and -0/.test(line));
+            same(kept, [], `what the GPU got wrong${preserve ? "" : ", without asking to keep NaN"}`);
+        }
+        check(device.pipeline(probeShader(false)) === device.pipeline(probeShader(false)), "a pipeline is made once for its SPIR-V");
+    });
+});

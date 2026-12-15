@@ -23,6 +23,7 @@ const EVERYTHING = [
     there("firefox", "browsers"),
     there("webkit", "browsers"),
     there("gpu", "gpu", { "software": true, "adapter": "llvmpipe" }),
+    there("vulkan", "gpu", { "software": true, "adapter": "llvmpipe" }),
     there("python", "python"),
     { "key": "nvidia", "part": "python", "title": "NVIDIA GPU", "info": true, "detail": "none: CPU builds" },
     there("pytorch", "python"),
@@ -104,7 +105,7 @@ test("a dependency's lines: its version, or missing with each command and who ru
     assert.match(dependencyLines(missing("gpu", "gpu"))[1], /\(npm run dependency -- --system runs this\)/);
     const lines = stateLines(EVERYTHING);
     assert.equal(lines[0], "Node, npm and git");
-    assert.ok(lines.includes("WebGPU in Node") && lines.includes("Bun and Deno"));
+    assert.ok(lines.includes("WebGPU and Vulkan in Node") && lines.includes("Bun and Deno"));
 });
 
 test("what runs for a planned command: npm and npx playwright through this Node, sudo with this PATH", () => {

@@ -1,0 +1,86 @@
+// Values between the host and a Vulkan device's buffers, through staging memory: host-visible
+// blocks (memory.js), mapped once. A write puts the values, in the type the device stores their
+// dtype in (../dtypes.js), into staging memory and records a copy from there; a read records a
+// copy into staging memory, and once that has run (the submit's semaphore) takes the values from
+// there into the dtype's typed array. Staging memory is given back once its copy has run.
+
+import { getDType } from "../../../core/dtype/index.js";
+import { layoutOf } from "../dtypes.js";
+import { Blocks, DEVICE_LOCAL, HOST_CACHED, HOST_COHERENT, HOST_VISIBLE } from "./memory.js";
+
+// Staging memory: blocks of 32 MiB, a larger transfer a block of its own.
+const STAGING_BLOCK = 32 * 2 ** 20;
+
+export class Transfers {
+    #commands;
+    #target;
+    #uploads;
+    #downloads;
+    // Reads recorded since the last submit: { range, dtype, count, resolve, reject }.
+    #reads = [];
+
+    constructor(context, commands, target) {
+        this.#commands = commands;
+        this.#target = target;
+        // Uploads in memory the host writes and the GPU reads once; downloads in memory the host
+        // reads, cached where the device has it. Both in the host's memory rather than the
+        // GPU's where the device has both (a GPU's own host-visible memory is for buffers).
+        this.#uploads = new Blocks(context, { "required": HOST_VISIBLE | HOST_COHERENT, "avoided": DEVICE_LOCAL | HOST_CACHED, "mapped": true }, STAGING_BLOCK);
+        this.#downloads = new Blocks(context, { "required": HOST_VISIBLE | HOST_COHERENT, "preferred": HOST_CACHED, "avoided": DEVICE_LOCAL, "mapped": true }, STAGING_BLOCK);
+    }
+
+    /** Records a write of host values of a dtype (its typed array) into a buffer (a range). */
+    write(buffer, values, dtype) {
+        const { array } = layoutOf(dtype, this.#target);
+        const stored = values.constructor === array ? values : new array(values);
+        const bytes = new Uint8Array(stored.buffer, stored.byteOffset, stored.byteLength);
+        const staging = this.#uploads.allocate(bytes.byteLength);
+        staging.mapped.set(bytes);
+        this.#commands.copy(staging.block.buffer, staging.offset, buffer.block.buffer, buffer.offset, bytes.byteLength);
+        this.#commands.hold(() => this.#uploads.release(staging));
+    }
+
+    /** Records a read of `count` values of a dtype from a buffer: resolves to them once it has run. */
+    read(buffer, dtype, count) {
+        const { bytes } = layoutOf(dtype, this.#target);
+        const range = this.#downloads.allocate(count * bytes);
+        this.#commands.copy(buffer.block.buffer, buffer.offset, range.block.buffer, range.offset, count * bytes);
+        return new Promise((resolve, reject) => {
+            this.#reads.push({ range, dtype, count, resolve, reject });
+        });
+    }
+
+    /** The reads recorded since the last submit, which finish() resolves once it has run. */
+    take() {
+        return this.#reads.splice(0);
+    }
+
+    // Resolves reads (take()'s) from their staging memory, and gives it back.
+    finish(reads) {
+        for (const { range, dtype, count, resolve } of reads) {
+            const layout = layoutOf(dtype, this.#target);
+            const stored = new layout.array(range.mapped.slice(0, count * layout.bytes).buffer);
+            this.#downloads.release(range);
+            // Into the dtype's own typed array: an int8 held as an int32 comes back as an int8.
+            const { array } = getDType(dtype);
+            resolve(stored.constructor === array ? stored : new array(stored));
+        }
+    }
+
+    // Rejects reads (take()'s, or those recorded since the last submit) with `error`.
+    fail(reads, error) {
+        for (const { range, reject } of reads) {
+            this.#downloads.release(range);
+            reject(error);
+        }
+    }
+
+    abandon(error) {
+        this.fail(this.take(), error);
+    }
+
+    destroy() {
+        this.#uploads.destroy();
+        this.#downloads.destroy();
+    }
+}

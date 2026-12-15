@@ -556,7 +556,7 @@ test("backend resources", async () => {
 
     await assert.rejects(gw.backend.addResource({ "id": "mine", "backend": "js" }), /already exists/);
     // Without asking every backend, which would load the GPU's runtime.
-    await assert.rejects(gw.backend.addResource({ "backend": "cuda" }), /Backend "cuda" is not in this version of GradWeaver, whose backends are webgpu, webgl2, webgl, wasm, js, remote\./);
+    await assert.rejects(gw.backend.addResource({ "backend": "cuda" }), /Backend "cuda" is not in this version of GradWeaver, whose backends are vulkan, webgpu, webgl2, webgl, wasm, js, remote\./);
     await assert.rejects(gw.backend.addResource({}), /needs a "backend"/);
     await assert.rejects(gw.backend.removeResource("unknown"), /Unknown resource/);
     // GPUs to choose from (the device option): none for a CPU backend or an unknown name; for

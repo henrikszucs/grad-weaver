@@ -1,7 +1,7 @@
 // Public gw.backend: the compute resources that models run on.
-// Backends so far: "js" and "wasm", the CPU; "webgpu", "webgl2" and "webgl", the GPU; and "remote",
-// another GradWeaver instance's resource (remote/). The others come with later milestones (see
-// docs/plans/).
+// Backends so far: "js" and "wasm", the CPU; "webgpu", "webgl2" and "webgl", the GPU; "vulkan", the
+// GPU through Vulkan, being built (its device, not yet its kernels: vulkan/index.js); and "remote",
+// another GradWeaver instance's resource (remote/). "cuda" comes later (see docs/plans/).
 
 import { listDTypes } from "../core/dtype/index.js";
 import { limitMemory, limitOf } from "../core/memory-limit.js";
@@ -12,6 +12,7 @@ import js from "./js/index.js";
 import remote from "./remote/index.js";
 import wasm from "./wasm/index.js";
 import { getResource, resources } from "./resources.js";
+import vulkan from "./vulkan/index.js";
 import { webgl, webgl2 } from "./webgl/index.js";
 import webgpu from "./webgpu/index.js";
 
@@ -21,7 +22,7 @@ export { getResource };
 // The backend modules that exist in this version, by name: the local ones fastest first, then
 // "remote", which "auto" never picks. Each implements the backend interface of this version
 // (interface.js).
-const BACKENDS = new Map([webgpu, webgl2, webgl, wasm, js, remote].map((backend) => [backend.name, backend]));
+const BACKENDS = new Map([vulkan, webgpu, webgl2, webgl, wasm, js, remote].map((backend) => [backend.name, backend]));
 for (const backend of BACKENDS.values()) {
     requireInterfaceVersion(`Backend "${backend.name}"`, backend.interfaceVersion);
 }
@@ -87,13 +88,14 @@ async function createResource(backend, id, { device, memory, options }) {
  * its backend needs is refused (DeviceRefusedError, backend/gpu/probe.js); "auto" then goes on
  * to the next backend, as it does where a device cannot be made.
  * - id:      generated if not provided
- * - backend: "js", "wasm", "webgpu", "webgl2", "webgl", "remote" (another instance's resource,
+ * - backend: "js", "wasm", "webgpu", "webgl2", "webgl", "vulkan", "remote" (another instance's resource,
  *            with options { channel, resource }), or "auto" for the fastest local one available
  * - device:  the GPU (an index or a name, backend/devices.js), or the application's own: a
  *            GPUDevice, a WebGL context or a canvas, which decides the backend
  * - memory:  the most the library allocates on it, in bytes or as "8GB" (core/memory-limit.js).
  *            Default: no limit. Another instance's resource has the limit it was added with there
- * - options: per backend ("js" and "wasm": { threads }; "webgpu": { features, api })
+ * - options: per backend ("js" and "wasm": { threads }; "webgpu": { features, api }; "vulkan":
+ *            { features })
  */
 export async function addResource(options = {}) {
     const { id, backend, device } = options;

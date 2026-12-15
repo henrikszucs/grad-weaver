@@ -1,9 +1,10 @@
-// The checks that need a package of node_modules/: whether Playwright's browsers start, and whether
-// the webgpu package (Dawn) finds an adapter that the library's "webgpu" backend accepts. Each runs
-// in a Node process of its own, from the source text below, so that this tool imports nothing
-// from node_modules/ and runs before `npm install`. "There" means what it means to the tests: a
-// browser starts as tests/browser/browser-pages.js starts it (Chromium: Playwright's, or else
-// Microsoft Edge), and WebGPU opens a device as tests/cases/webgpu/checks.js opens one.
+// The checks that load what this tool may not: whether Playwright's browsers start, whether the
+// webgpu package (Dawn) finds an adapter that the library's "webgpu" backend accepts, and whether
+// the library's "vulkan" backend opens a device (through node:ffi, which prints a warning as it
+// loads). Each runs in a Node process of its own, from the source text below, so that this tool
+// imports nothing from node_modules/ and runs before `npm install`. "There" means what it means to
+// the tests: a browser starts as tests/browser/browser-pages.js starts it (Chromium: Playwright's,
+// or else Microsoft Edge), and a GPU opens a device as the GPU cases open one.
 
 import { spawnSync } from "node:child_process";
 import { ROOT } from "./facts.js";
@@ -64,6 +65,34 @@ console.log(JSON.stringify(result));
 process.exit(0);
 `;
 
+// Prints { missing, device, software, refused, error }: why Vulkan cannot be reached from this Node
+// (no node:ffi, no loader, no GPU of Vulkan 1.3), or the device the "vulkan" backend opens on its
+// first GPU, and whether that runs on the CPU (VK_PHYSICAL_DEVICE_TYPE_CPU: lavapipe).
+const VULKAN = `
+const result = { "missing": null, "device": null, "software": false, "refused": null, "error": null };
+try {
+    const { openInstance } = await import("./src/backend/vulkan/device/instance.js");
+    const vulkan = await openInstance();
+    if (vulkan.missing || vulkan.devices.length === 0) {
+        result.missing = vulkan.missing ?? "Vulkan finds no GPU of Vulkan 1.3";
+    } else {
+        result.software = vulkan.devices[0].type === 4;
+        const { "default": backend } = await import("./src/backend/vulkan/index.js");
+        try {
+            const device = await backend.createDevice({ "resource": "dependency-check" });
+            result.device = device.name;
+            device.destroy();
+        } catch (error) {
+            result[error.name === "DeviceRefusedError" ? "refused" : "error"] = error.message.split("\\n")[0];
+        }
+    }
+} catch (error) {
+    result.error = error.message.split("\\n")[0];
+}
+console.log(JSON.stringify(result));
+process.exit(0);
+`;
+
 // Runs a probe's source in a Node process of its own, in the repository: its result, or { error }.
 function runProbe(source, timeout) {
     const result = spawnSync(process.execPath, ["--input-type=module", "--eval", source], { "cwd": ROOT, "encoding": "utf8", timeout, "windowsHide": true });
@@ -80,3 +109,6 @@ export const probeBrowsers = () => runProbe(BROWSERS, 240000);
 
 /** Whether WebGPU in Node finds an adapter the library opens (see WEBGPU). */
 export const probeWebGpu = () => runProbe(WEBGPU, 120000);
+
+/** Whether the "vulkan" backend opens a device here (see VULKAN). */
+export const probeVulkan = () => runProbe(VULKAN, 120000);
