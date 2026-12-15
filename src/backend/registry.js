@@ -1,7 +1,8 @@
 // Public gw.backend: the compute resources that models run on.
 // Backends so far: "js" and "wasm", the CPU; "webgpu", "webgl2" and "webgl", the GPU; "vulkan", the
-// GPU through Vulkan, being built (its device, not yet its kernels: vulkan/index.js); and "remote",
-// another GradWeaver instance's resource (remote/). "cuda" comes later (see docs/plans/).
+// GPU through Vulkan, being built (every op runs on it; "auto" passes over it: vulkan/index.js);
+// and "remote", another GradWeaver instance's resource (remote/). "cuda" comes later (see
+// docs/plans/).
 
 import { listDTypes } from "../core/dtype/index.js";
 import { limitMemory, limitOf } from "../core/memory-limit.js";

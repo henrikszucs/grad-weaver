@@ -173,10 +173,14 @@ src/
                            probe.js (the probe's shader, written with spirv/); driver/ (index.js: node:ffi and the
                            Vulkan loader, functions.js: the functions' signatures, structures.js: the structures'
                            members, layouts.js: their offsets and Structure, results.js: VkResult and VulkanError);
-                           device/ (VulkanDevice, with target.js: what its kernels are made for, instance.js: the instance and the GPUs, properties.js: what
-                           a GPU has, open.js: the device and its features, memory.js: blocks of memory whose
-                           ranges are the buffers, commands.js: recording, submits and the timeline semaphore,
-                           transfers.js: through staging memory, pipelines.js); spirv/ (enums.js: SPIR-V's
+                           device/ (VulkanDevice, with target.js: what its kernels are made for: tiles, blocks,
+                           float controls, instance.js: the instance and the GPUs, properties.js: what a GPU
+                           has, open.js: the device and its features, memory.js: blocks of memory whose ranges
+                           are the buffers, commands.js: recording, submits and the timeline semaphore,
+                           hazards.js: which commands need a barrier, by the ranges they read and write,
+                           polls.js: waiting between tasks, timestamps.js: the GPU time of each dispatch where
+                           device.timing asks for it, transfers.js: through staging memory, pipelines.js);
+                           spirv/ (enums.js: SPIR-V's
                            numbers, module.js: the builder of modules); wgsl/ (the compiler of the WGSL the GPU
                            backends write into SPIR-V, with f64, i64, u64 and the 8- and 16-bit integers, buffers
                            by their addresses in push constants: lexer.js, parser.js with statement-parser.js and

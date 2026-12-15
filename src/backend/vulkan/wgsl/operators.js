@@ -5,7 +5,7 @@
 // comparison is false for NaN but !=, which is true. Vectors meet scalars component by component
 // in arithmetic, the scalar repeated.
 
-import { Op } from "../spirv/enums.js";
+import { Decoration, Op } from "../spirv/enums.js";
 import { coerce, constantId, materialize, meet, typeOf, valueOf } from "./builder.js";
 import { abstractOf, convertConstant, convertScalar, foldBinary, foldUnary } from "./constants.js";
 import { WgslError } from "./lexer.js";
@@ -77,7 +77,11 @@ export function binary(context, op, leftValue, rightValue) {
         const t = typeOf(context, type);
         return { "type": resultType, "id": context.f.result(Op.ISub, t, a, context.f.result(Op.IMul, t, context.f.result(Op.SDiv, t, a, b), b)) };
     }
-    return { "type": resultType, "id": context.f.result(opcode, typeOf(context, resultType), a, b) };
+    const id = context.f.result(opcode, typeOf(context, resultType), a, b);
+    if (isFloat(type) && (op === "+" || op === "-" || op === "*")) {
+        context.module.m.decorate(id, Decoration.NoContraction);
+    }
+    return { "type": resultType, id };
 }
 
 // The divisor of an integer division, 1 where WGSL's result is the dividend (by 0, and the most

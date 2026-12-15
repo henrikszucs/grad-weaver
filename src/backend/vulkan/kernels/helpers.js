@@ -24,14 +24,31 @@ export function pipelineOf(device, source) {
     return known.get(source);
 }
 
-// Queues a dispatch of a pipeline on buffers (ranges of the device's memory), their addresses its
-// push constants.
-function dispatch(device, pipeline, buffers, workgroups) {
-    const addresses = new BigUint64Array(buffers.length);
-    buffers.forEach((buffer, k) => {
-        addresses[k] = buffer.address;
-    });
-    device.dispatch(pipeline, new Uint8Array(addresses.buffer), workgroups);
+/**
+ * The dispatches of one pass of a kernel: dispatch(reads, writes, both) queues a run of the
+ * pipeline on buffers (ranges of the device's memory), their addresses its push constants: those
+ * it reads, then those it writes, of which the first `both` are read too (scratch memory). The
+ * push constants (in an ArrayBuffer of their own) and what it touches (the buffers' ranges) are
+ * made again only when a buffer changes, which a plan's runs seldom do.
+ */
+function dispatcherOf(device, pipeline, workgroups) {
+    let bound = [];
+    let constants = null;
+    let access = null;
+    return (reads, writes, both = 0) => {
+        const count = reads.length + writes.length;
+        const same = bound.length === count && reads.every((buffer, k) => buffer === bound[k]) && writes.every((buffer, k) => buffer === bound[reads.length + k]);
+        if (!same) {
+            bound = [...reads, ...writes];
+            const addresses = new BigUint64Array(new ArrayBuffer(8 * count));
+            bound.forEach((buffer, k) => {
+                addresses[k] = buffer.address;
+            });
+            constants = new Uint8Array(addresses.buffer);
+            access = { "reads": [...reads, ...writes.slice(0, both)].map((buffer) => buffer.range), "writes": writes.map((buffer) => buffer.range) };
+        }
+        device.dispatch(pipeline, constants, workgroups, access);
+    };
 }
 
 /**
@@ -55,17 +72,16 @@ export function passesKernel(op, build, { dtypes = (dtype) => supports(op, dtype
             const { passes, scratch, constants = [] } = build(node, device.target);
             const every = node.inputs.map((_, index) => index);
             const prepared = passes.filter((pass) => pass.count > 0).map((pass) => ({
-                "pipeline": pipelineOf(device, pass.source),
+                "dispatch": dispatcherOf(device, pipelineOf(device, pass.source), pass.workgroups),
                 "inputs": pass.inputs ?? every,
-                "result": pass.result ?? true,
-                "workgroups": pass.workgroups
+                "result": pass.result ?? true
             }));
             return {
                 "run": (inputs, output, own, kept = []) => {
                     const values = kept.slice(0, constants.length).map((constant) => constant.data);
                     for (const pass of prepared) {
-                        const buffers = [...pass.inputs.map((index) => inputs[index].data), ...values, ...(scratch > 0 ? [own] : []), ...(pass.result ? [output.data] : [])];
-                        dispatch(device, pass.pipeline, buffers, pass.workgroups);
+                        const written = [...(scratch > 0 ? [own] : []), ...(pass.result ? [output.data] : [])];
+                        pass.dispatch([...pass.inputs.map((index) => inputs[index].data), ...values], written, scratch > 0 ? 1 : 0);
                     }
                 },
                 scratch,
@@ -93,12 +109,12 @@ export function shaderKernel(op, shader, options) {
  */
 export function emitElementwise(group, values, shapes, device) {
     const { source, workgroups, count } = elementwiseShader(group, values, shapes, device.target);
-    const pipeline = count === 0 ? null : pipelineOf(device, source);
+    const dispatch = count === 0 ? null : dispatcherOf(device, pipelineOf(device, source), workgroups);
     const bound = group.inputs.flatMap((input, position) => (group.aliases?.has(input) ? [] : [position]));
     return {
         "run": (inputs, outputs) => {
-            if (pipeline !== null) {
-                dispatch(device, pipeline, [...bound.map((position) => inputs[position]), ...outputs], workgroups);
+            if (dispatch !== null) {
+                dispatch(bound.map((position) => inputs[position]), outputs);
             }
         },
         source,

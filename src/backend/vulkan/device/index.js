@@ -32,6 +32,8 @@ export class VulkanDevice {
     name;
     // What kernels are made for (target.js).
     target;
+    // A tool's timing of each dispatch, or null (timestamps.js), set before the plans it times are made.
+    timing = null;
     #resource;
     #context;
     #memory;
@@ -59,7 +61,7 @@ export class VulkanDevice {
         this.dtypes = nativeDTypes(this.target);
         this.#commands = new Commands(context, (reason) => {
             this.#lost ??= reason;
-        });
+        }, () => this.timing);
         this.#memory = new Blocks(context, { "required": DEVICE_LOCAL, "avoided": HOST_VISIBLE }, BLOCK);
         this.#transfers = new Transfers(context, this.#commands, this.target);
         this.#pipelines = new Pipelines(context, this.target.pushBytes);
@@ -157,10 +159,13 @@ export class VulkanDevice {
         return this.#pipelines.get(words);
     }
 
-    // Queues a run of a pipeline over a grid of workgroups, with its push constants (bytes).
-    dispatch(handle, constants, [x, y, z]) {
+    // Queues a run of a pipeline over a grid of workgroups, with its push constants (bytes, an
+    // ArrayBuffer of their own); `access`: { reads, writes }, the `range`s of the buffers it reads
+    // and writes, so that it needs a barrier only after work on them (device/hazards.js); without
+    // it, it waits for all work before it.
+    dispatch(handle, constants, grid, access) {
         this.#requireAlive();
-        this.#commands.dispatch(handle, constants, [x, y, z]);
+        this.#commands.dispatch(handle, constants, grid, access);
     }
 
     /**

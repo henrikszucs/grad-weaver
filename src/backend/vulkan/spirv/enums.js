@@ -48,7 +48,7 @@ export const MemoryModel = Object.freeze({ "GLSL450": 1 });
 
 export const StorageClass = Object.freeze({ "Input": 1, "Workgroup": 4, "Private": 6, "Function": 7, "PushConstant": 9, "PhysicalStorageBuffer": 5349 });
 
-export const Decoration = Object.freeze({ "Block": 2, "ArrayStride": 6, "BuiltIn": 11, "Offset": 35 });
+export const Decoration = Object.freeze({ "Block": 2, "ArrayStride": 6, "BuiltIn": 11, "Offset": 35, "NoContraction": 42 });
 export const BuiltIn = Object.freeze({ "NumWorkgroups": 24, "WorkgroupId": 26, "LocalInvocationId": 27, "GlobalInvocationId": 28, "LocalInvocationIndex": 29 });
 
 // Memory operands of a load or store: through a physical address, Aligned, with the alignment.

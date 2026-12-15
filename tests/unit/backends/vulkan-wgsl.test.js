@@ -2,7 +2,7 @@
 // WGSL (src/backend/vulkan/kernels/), without a GPU: the lexer's literals, the parser's trees,
 // constants folded with WGSL's rules, every helper of WebGPU's and of the float64 math compiled,
 // the element-wise emitter's kernel of every op in many dtypes compiled, the capabilities and
-// float controls asked for, and the errors a source gets (checked by spirv-val too where it is
+// float controls asked for (and float arithmetic kept unfused), and the errors a source gets (checked by spirv-val too where it is
 // on the PATH). The GPU runs them in tests/vulkan/.
 
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ import { canEmit, elementwiseOps, elementwiseShader } from "../../../src/backend
 import { MATH64 } from "../../../src/backend/vulkan/kernels/math64.js";
 import { Shader } from "../../../src/backend/vulkan/kernels/shader.js";
 import { piBits, TWO_OVER_PI_WORDS } from "../../../src/backend/vulkan/kernels/trig64.js";
-import { Capability, ExecutionMode, MAGIC, Op } from "../../../src/backend/vulkan/spirv/enums.js";
+import { Capability, Decoration, ExecutionMode, MAGIC, Op } from "../../../src/backend/vulkan/spirv/enums.js";
 import { foldBinary, convertConstant } from "../../../src/backend/vulkan/wgsl/constants.js";
 import { compileWgsl, WgslError } from "../../../src/backend/vulkan/wgsl/index.js";
 import { tokenize } from "../../../src/backend/vulkan/wgsl/lexer.js";
@@ -28,7 +28,7 @@ import { invalidModules, spirvValSkip } from "./spirv-val.js";
 // A device with every optional feature and every float control.
 const TARGET = Object.freeze({
     "float64": true, "float16": true, "int16": true, "int8": true, "maxWorkgroups": 65535,
-    "signedZeroInfNanPreserve": { "16": true, "32": true, "64": true }, "roundingModeRTE": { "16": true, "32": true, "64": true }, "denormPreserve": { "16": true }
+    "signedZeroInfNanPreserve": { "16": true, "32": true, "64": true }, "denormPreserve": { "16": true }
 });
 
 // A kernel of one f32 binding that calls `call` (of x) with `helpers` before it.
@@ -102,7 +102,10 @@ test("every helper of WebGPU's and of the float64 math compiles; a kernel asks f
     const modes = (words) => instructions(words).filter(([opcode]) => opcode === Op.ExecutionMode).map(([, [, mode, ...literals]]) => [mode, ...literals]);
     assert.ok(capabilities(modules.math64).includes(Capability.Float64), "f64 asks for Float64");
     assert.ok(!capabilities(modules.expF32).includes(Capability.Float64), "f32 alone does not");
-    assert.deepEqual(modes(modules.expF32), [[ExecutionMode.LocalSize, 64, 1, 1], [ExecutionMode.SignedZeroInfNanPreserve, 32], [ExecutionMode.RoundingModeRTE, 32]]);
+    // Not RoundingModeRTE, which made NVIDIA's divisions slow: float arithmetic is not fused instead.
+    assert.deepEqual(modes(modules.expF32), [[ExecutionMode.LocalSize, 64, 1, 1], [ExecutionMode.SignedZeroInfNanPreserve, 32]]);
+    const noContraction = instructions(modules.modF32).filter(([opcode, [, decoration]]) => opcode === Op.Decorate && decoration === Decoration.NoContraction);
+    assert.ok(noContraction.length > 0, "float additions, subtractions and products are not fused");
     assert.ok(modes(modules.math64).some(([mode, width]) => mode === ExecutionMode.SignedZeroInfNanPreserve && width === 64), "and keeps NaN of f64");
     // A signed remainder is a - (a / b) b: NVIDIA's driver calculates OpSRem as unsigned.
     assert.ok(!instructions(modules.modI32).some(([opcode]) => opcode === Op.SRem || opcode === Op.SMod), "no OpSRem");

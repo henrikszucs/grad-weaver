@@ -7,8 +7,7 @@
 // Not WGSL's bindings: a storage buffer `@binding(n)` is reached by the address that the kernel's
 // push constants hold at byte 8n, so a kernel binds as many buffers as the push constants hold
 // (the device's maxBindings) and a buffer may pass 4 GiB. A device's float controls are asked
-// for where it has them: NaN, the infinities and -0 kept, rounding to nearest even, and
-// subnormal numbers kept.
+// for where it has them: NaN, the infinities and -0 kept, and subnormal numbers kept.
 
 import { Capability, ExecutionMode, ExecutionModel } from "../spirv/enums.js";
 import { SpirvModule } from "../spirv/module.js";
@@ -31,15 +30,16 @@ const CAPABILITIES = {
 const FEATURES = { "f64": "float64", "f16": "float16", "i16": "int16", "u16": "int16", "i8": "int8", "u8": "int8" };
 
 // The float controls, by the target's properties: [its name there, capability, execution mode].
+// Not RoundingModeRTE, which GPUs round by anyway, and which made NVIDIA's driver (621.01) take a
+// slow path: a loop with a division and a square root took 8 times as long.
 const FLOAT_CONTROLS = [
     ["signedZeroInfNanPreserve", Capability.SignedZeroInfNanPreserve, ExecutionMode.SignedZeroInfNanPreserve],
-    ["roundingModeRTE", Capability.RoundingModeRTE, ExecutionMode.RoundingModeRTE],
     ["denormPreserve", Capability.DenormPreserve, ExecutionMode.DenormPreserve]
 ];
 
 /**
  * Compiles a compute shader's source for a device's `target` ({ float64, float16, int16, int8,
- * signedZeroInfNanPreserve, roundingModeRTE, denormPreserve }: the last three by width).
+ * signedZeroInfNanPreserve, denormPreserve }: the last two by width).
  * Returns { words, pushBytes, workgroupSize }: the SPIR-V, the bytes of addresses its push
  * constants take, and its workgroup's size. Throws a WgslError where the source is not one it
  * compiles, or needs what the device lacks.

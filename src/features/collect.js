@@ -33,8 +33,8 @@ const DEVICES = {
 };
 const F16 = gpu(WebGpuDevice, { "f16": true });
 
-// Backends being built, left out of the tables until they run kernels: "vulkan" has its device
-// and no kernel yet (docs/plans/2026-12-15-vulkan-backend.md, step 2).
+// Backends being built, left out of the tables until they are offered to users: "vulkan", whose
+// rows come with step 5 of docs/plans/2026-12-15-vulkan-backend.md.
 const BEING_BUILT = new Set(["vulkan"]);
 
 /** The backends that run kernels, slowest first, as the README lists them. */

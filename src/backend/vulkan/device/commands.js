@@ -2,12 +2,17 @@
 // queue, signalling a timeline semaphore with the submit's own value. What the work holds (the
 // staging memory of transfers) is let go once the semaphore has reached that value, and a wait
 // for it (until()) resolves then: the semaphore is polled between tasks, as the FFI takes no
-// callbacks. Every command is ordered after those recorded before it by a barrier, so that a
-// buffer is never read before it is written, nor written while it is read, across submits too;
-// finer barriers come with the kernels' speed (docs/plans/2026-12-15-vulkan-backend.md, step 4).
+// callbacks. A command is ordered after those recorded before it by a barrier where it reads what
+// one of them wrote or writes what one read or wrote (hazards.js), so that a buffer is never read
+// before it is written, nor written while it is read, across submits too; others run side by side.
+// While a tool times the dispatches (the device's `timing`), each submit has timestamps of its
+// own (timestamps.js).
 
 import { owned } from "../driver/layouts.js";
 import { check, VK_ERROR_DEVICE_LOST } from "../driver/results.js";
+import { Hazards } from "./hazards.js";
+import { pollWhile } from "./polls.js";
+import { Timestamps } from "./timestamps.js";
 
 const RESET_COMMAND_BUFFER = 0x2;
 const ONE_TIME_SUBMIT = 0x1;
@@ -15,13 +20,9 @@ const BIND_POINT_COMPUTE = 1;
 const STAGE_COMPUTE = 0x20;
 const ALL_COMMANDS = 0x10000;
 const HOST = 0x4000;
-const MEMORY_READ = 0x8000;
 const MEMORY_WRITE = 0x10000;
 const HOST_READ = 0x2000;
 const SEMAPHORE_TIMELINE = 1;
-
-// Polling: on the next turn of the event loop while a wait is young, then every millisecond.
-const EAGER_MS = 20;
 
 export class Commands {
     #context;
@@ -29,23 +30,29 @@ export class Commands {
     #pool;
     #semaphore;
     #onLost;
+    #timing;
+    #hazards;
+    // Push constants (ArrayBuffers of their own, which do not move) -> their address, a number: the
+    // FFI's fast path, where a typed array's is looked up at each call.
+    #addresses = new WeakMap();
     #free = [];
-    // { commandBuffer, held: [release()] } being recorded, or null.
+    // { commandBuffer, held: [release()], stamps } being recorded, or null.
     #recording = null;
-    // Submits that have not run yet: { value, commandBuffer, held }.
+    // Submits that have not run yet: { value, commandBuffer, held, stamps }.
     #inFlight = [];
     #submitted = 0n;
     #done = 0n;
     // Waits: { value, resolve, reject }, and whether a poll is under way.
     #waits = [];
     #polling = false;
-    #between;
     #toHost;
 
-    // `onLost(reason)` is told when Vulkan reports the device lost.
-    constructor(context, onLost) {
+    // `onLost(reason)` is told when Vulkan reports the device lost; `timing()` gives the device's
+    // timing, or null.
+    constructor(context, onLost, timing = () => null) {
         this.#context = context;
         this.#onLost = onLost;
+        this.#timing = timing;
         const { driver: { vk, structure }, device, physical } = context;
         const handle = new BigUint64Array(1);
         vk.vkGetDeviceQueue(device, physical.family, 0, handle);
@@ -55,7 +62,7 @@ export class Commands {
         const timeline = structure("VkSemaphoreTypeCreateInfo", { "semaphoreType": SEMAPHORE_TIMELINE, "initialValue": 0 });
         check(vk.vkCreateSemaphore(device, structure("VkSemaphoreCreateInfo", { "pNext": timeline }).bytes, null, handle), "vkCreateSemaphore");
         this.#semaphore = handle[0];
-        this.#between = structure("VkMemoryBarrier", { "srcAccessMask": MEMORY_WRITE, "dstAccessMask": MEMORY_READ | MEMORY_WRITE });
+        this.#hazards = new Hazards(context);
         this.#toHost = structure("VkMemoryBarrier", { "srcAccessMask": MEMORY_WRITE, "dstAccessMask": HOST_READ });
     }
 
@@ -64,20 +71,36 @@ export class Commands {
         return this.#recording !== null;
     }
 
-    /** Records a copy of `size` bytes from one range of a block to another ({ block, offset }). */
+    /** Records a copy of `size` bytes from one range of a block's VkBuffer to another. */
     copy(source, sourceOffset, target, targetOffset, size) {
-        const commandBuffer = this.#command();
+        const range = (buffer, start) => ({ buffer, start, "end": start + size });
+        const commandBuffer = this.#command({ "reads": [range(source, sourceOffset)], "writes": [range(target, targetOffset)] });
         const region = this.#context.driver.structure("VkBufferCopy", { "srcOffset": sourceOffset, "dstOffset": targetOffset, size });
         this.#context.driver.vk.vkCmdCopyBuffer(commandBuffer, source, target, 1, region.bytes);
     }
 
-    /** Records a dispatch of a pipeline ({ pipeline, layout }) with its push constants (bytes). */
-    dispatch({ pipeline, layout }, constants, [x, y, z]) {
+    /**
+     * Records a dispatch of a pipeline ({ pipeline, layout }) with its push constants (bytes);
+     * `access`: the ranges it reads and writes ({ reads, writes }: hazards.js), or undefined.
+     */
+    dispatch({ pipeline, layout }, constants, [x, y, z], access) {
         const { vk } = this.#context.driver;
-        const commandBuffer = this.#command();
-        vk.vkCmdBindPipeline(commandBuffer, BIND_POINT_COMPUTE, pipeline);
-        vk.vkCmdPushConstants(commandBuffer, layout, STAGE_COMPUTE, 0, constants.byteLength, constants);
+        const commandBuffer = this.#command(access, x * y * z);
+        const timing = this.#timing();
+        const stamps = timing === null ? null : (this.#recording.stamps ??= new Timestamps(this.#context, commandBuffer));
+        const timed = stamps?.before(commandBuffer) ?? false;
+        if (this.#recording.pipeline !== pipeline) {
+            vk.vkCmdBindPipeline(commandBuffer, BIND_POINT_COMPUTE, pipeline);
+            this.#recording.pipeline = pipeline;
+        }
+        if (!this.#addresses.has(constants)) {
+            this.#addresses.set(constants, this.#context.driver.pointerOf(constants));
+        }
+        vk.vkCmdPushConstants(commandBuffer, layout, STAGE_COMPUTE, 0, constants.byteLength, this.#addresses.get(constants));
         vk.vkCmdDispatch(commandBuffer, x, y, z);
+        if (timed) {
+            stamps.after(commandBuffer, timing.label);
+        }
     }
 
     // Calls `release()` once the work recorded so far has run, or has been given up.
@@ -96,7 +119,7 @@ export class Commands {
             return this.#submitted;
         }
         const { vk, structure } = this.#context.driver;
-        const { commandBuffer, held } = this.#recording;
+        const { commandBuffer, held, stamps } = this.#recording;
         this.#recording = null;
         vk.vkCmdPipelineBarrier(commandBuffer, ALL_COMMANDS, HOST, 0, 1, this.#toHost.bytes, 0, null, 0, null);
         check(vk.vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
@@ -112,12 +135,13 @@ export class Commands {
         const result = vk.vkQueueSubmit(this.#queue, 1, info.bytes, 0n);
         if (result < 0) {
             held.forEach((release) => release());
+            stamps?.finish(null);
             this.#free.push(commandBuffer);
             this.#lostIf(result);
             check(result, "vkQueueSubmit");
         }
         this.#submitted = value;
-        this.#inFlight.push({ value, commandBuffer, held });
+        this.#inFlight.push({ value, commandBuffer, held, stamps });
         return value;
     }
 
@@ -135,11 +159,12 @@ export class Commands {
     // Gives up the work recorded since the last submit, unsent.
     discard() {
         if (this.#recording !== null) {
-            const { commandBuffer, held } = this.#recording;
+            const { commandBuffer, held, stamps } = this.#recording;
             this.#recording = null;
             this.#context.driver.vk.vkResetCommandBuffer(commandBuffer, 0);
             this.#free.push(commandBuffer);
             held.forEach((release) => release());
+            stamps?.finish(null);
         }
     }
 
@@ -153,10 +178,11 @@ export class Commands {
         vk.vkDestroyCommandPool(device, this.#pool, null);
     }
 
-    // The command buffer being recorded, with a barrier for the command about to be recorded.
-    #command() {
+    // The command buffer being recorded, with a barrier for the command about to be recorded
+    // where it needs one.
+    #command(access, workgroups) {
         const { commandBuffer } = this.#begin();
-        this.#context.driver.vk.vkCmdPipelineBarrier(commandBuffer, ALL_COMMANDS, ALL_COMMANDS, 0, 1, this.#between.bytes, 0, null, 0, null);
+        this.#hazards.before(commandBuffer, access, workgroups);
         return commandBuffer;
     }
 
@@ -170,7 +196,8 @@ export class Commands {
                 [commandBuffer] = handle;
             }
             check(vk.vkBeginCommandBuffer(commandBuffer, structure("VkCommandBufferBeginInfo", { "flags": ONE_TIME_SUBMIT }).bytes), "vkBeginCommandBuffer");
-            this.#recording = { commandBuffer, "held": [] };
+            this.#recording = { commandBuffer, "held": [], "stamps": null, "pipeline": null };
+            this.#hazards.reset();
         }
         return this.#recording;
     }
@@ -189,9 +216,10 @@ export class Commands {
         }
         this.#done = value[0];
         while (this.#inFlight.length > 0 && this.#inFlight[0].value <= this.#done) {
-            const { commandBuffer, held } = this.#inFlight.shift();
+            const { commandBuffer, held, stamps } = this.#inFlight.shift();
             this.#free.push(commandBuffer);
             held.forEach((release) => release());
+            stamps?.finish(this.#timing());
         }
         const ready = this.#waits.filter((wait) => wait.value <= this.#done);
         this.#waits = this.#waits.filter((wait) => wait.value > this.#done);
@@ -200,23 +228,12 @@ export class Commands {
     }
 
     #poll() {
-        if (this.#polling) {
-            return;
-        }
-        this.#polling = true;
-        const step = () => {
-            if (!this.#reclaim() || this.#waits.length === 0) {
+        if (!this.#polling) {
+            this.#polling = true;
+            pollWhile(() => (this.#reclaim() && this.#waits.length > 0 ? Math.min(...this.#waits.map((wait) => wait.since)) : null), () => {
                 this.#polling = false;
-                return;
-            }
-            const young = performance.now() - Math.min(...this.#waits.map((wait) => wait.since)) < EAGER_MS;
-            if (young) {
-                setImmediate(step);
-            } else {
-                setTimeout(step, 1);
-            }
-        };
-        step();
+            });
+        }
     }
 
     #lostIf(result) {

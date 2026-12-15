@@ -8,8 +8,8 @@ export namespace backend {
     /**
      * Name of a backend. "js" is the CPU backend and always available; "wasm" is the CPU in
      * WebAssembly. "webgpu", "webgl2" (WebGL 2), "webgl" (WebGL 1), "vulkan" (being built: in
-     * Node.js 26.9 or later, its device and no kernels yet, so a model on it needs
-     * `compile.fallback`) and the planned "cuda" run on a GPU through the API of that name.
+     * Node.js 26.9 or later; "auto" does not take it yet) and the planned "cuda" run on a GPU
+     * through the API of that name.
      * "remote" is a resource of another GradWeaver instance (distributed computing).
      */
     export type BackendName = "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "vulkan" | "remote" | (string & {});
@@ -23,7 +23,7 @@ export namespace backend {
          * passing over WebGL where the browser's renderer is software (SwiftShader, llvmpipe), on
          * which "wasm" is faster, over a GPU that its probe refuses (`errors.DeviceRefusedError`),
          * and over one whose device cannot be made (a WebGL context the browser no longer gives).
-         * "auto" passes over "vulkan" until it has its kernels.
+         * "auto" passes over "vulkan" while it is being built.
          */
         backend: BackendName | "auto";
         /**

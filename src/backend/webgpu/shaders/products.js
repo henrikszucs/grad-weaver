@@ -30,16 +30,17 @@ const SPLIT_WORK = 2 ** 21;
  * - fewRows(node):           true if rows() takes the node: at most MOST_ROWS rows a product
  */
 export function productShaders(productOf, sizesOf) {
-    // The split of a node's sums for a device: as many workgroups as a product in one pass aims at.
+    // The split of a node's sums for a device: as many workgroups as a product in one pass aims at
+    // (its splitWorkgroups, where it has them: the "vulkan" backend's tiles aim at fewer).
     const splitOf = (node, target) => {
         const { M, N, K, products = 1 } = sizesOf(node);
-        return splitting(M, N, K, products, { "workgroups": target.parallelWorkgroups, "shortest": SHORTEST_CHUNK });
+        return splitting(M, N, K, products, { "workgroups": target.splitWorkgroups ?? target.parallelWorkgroups, "shortest": SHORTEST_CHUNK });
     };
     return {
         "tiled": (node, target) => {
             const shader = shaderFor(target);
             const { product, store } = productOf(shader, node);
-            const { lines, workgroups } = tiledProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups });
+            const { lines, workgroups } = tiledProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups, "largestBlock": target.largestBlock });
             const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype], node.packed), "", ...lines]);
             return { source, workgroups, "count": (product.products ?? 1) * product.M * product.N };
         },

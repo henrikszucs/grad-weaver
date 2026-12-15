@@ -94,7 +94,7 @@ const names = options.names.length > 0 ? options.names : Object.keys(BENCHMARKS)
 const others = findFrameworks(options.frameworks.filter((framework) => framework !== "gradweaver"));
 const wants = (framework) => options.frameworks.includes(framework) && (framework === "gradweaver" || framework in others.found);
 const backends = [];
-for (const [backend, kind] of [["webgpu", "gpu"], ...CPU.map((name) => [name, "cpu"])]) {
+for (const [backend, kind] of [["webgpu", "gpu"], ["vulkan", "gpu"], ...CPU.map((name) => [name, "cpu"])]) {
     if (wants("gradweaver") && options.devices.includes(kind) && await gw.backend.isAvailable(backend)) {
         backends.push(backend);
     }

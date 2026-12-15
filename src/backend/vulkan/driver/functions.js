@@ -61,6 +61,12 @@ export const FUNCTIONS = {
     "vkCmdBindPipeline": fn(VOID, H, U32, H),
     "vkCmdPushConstants": fn(VOID, H, H, U32, U32, U32, P),
     "vkCmdDispatch": fn(VOID, H, U32, U32, U32),
+    // Timestamps of a tool's timing of the dispatches (device/timestamps.js)
+    "vkCreateQueryPool": fn(RESULT, H, P, P, P),
+    "vkDestroyQueryPool": fn(VOID, H, H, P),
+    "vkCmdResetQueryPool": fn(VOID, H, H, U32, U32),
+    "vkCmdWriteTimestamp": fn(VOID, H, U32, H, U32),
+    "vkGetQueryPoolResults": fn(RESULT, H, H, U32, U32, H, P, H, U32),
 
     // Submits, and the timeline semaphore that tells when they have run
     "vkQueueSubmit": fn(RESULT, H, U32, P, H),

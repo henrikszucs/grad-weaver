@@ -50,11 +50,15 @@ export class Blocks {
     #kind;
     #blockSize;
     #blocks = [];
+    // A dedicated block let go of and kept for the next range it fits (`spare` of the kind).
+    #spare = null;
 
     /**
      * - context:   { driver, device, physical, resource } of the device
      * - kind:      the memory, as memoryTypeFor() takes it ({ required, preferred, avoided }),
-     *              and `mapped`: true to map each block for the host
+     *              `mapped`: true to map each block for the host, and `spare`: true to keep the
+     *              last dedicated block let go of for the next large range it fits (staging
+     *              memory: a transfer of 823 MB allocated and freed its block in 50 ms more)
      * - blockSize: the bytes of a shared block
      */
     constructor(context, kind, blockSize) {
@@ -64,13 +68,18 @@ export class Blocks {
     }
 
     /**
-     * A range of at least `bytes`: { block, offset, size, address, mapped } (mapped: an ArrayBuffer
-     * over the range, for a mapped kind). Throws OutOfMemoryError where the device has no memory
-     * for it.
+     * A range of at least `bytes`: { block, offset, size, address, mapped, range } (mapped: an
+     * ArrayBuffer over the range, for a mapped kind; range: hazards.js's). Throws OutOfMemoryError
+     * where the device has no memory for it.
      */
     allocate(bytes) {
         const size = aligned(Math.max(bytes, 1));
         if (size > this.#blockSize / 2) {
+            const spare = this.#spare;
+            if (spare !== null && spare.size >= size && spare.size <= 2 * size) {
+                this.#spare = null;
+                return this.#take(spare, size);
+            }
             return this.#take(this.#newBlock(size, true), size);
         }
         for (const block of this.#blocks) {
@@ -102,7 +111,12 @@ export class Blocks {
             free.splice(at, 1);
         }
         const empty = free.length === 1 && free[0].size === block.size;
-        if (empty && (block.dedicated || this.#blocks.filter((each) => !each.dedicated).length > 1)) {
+        if (empty && block.dedicated && this.#kind.spare && (this.#spare === null || this.#spare.size <= block.size)) {
+            if (this.#spare !== null) {
+                this.#destroyBlock(this.#spare);
+            }
+            this.#spare = block;
+        } else if (empty && (block.dedicated || this.#blocks.filter((each) => !each.dedicated).length > 1)) {
             this.#destroyBlock(block);
         }
     }
@@ -114,6 +128,7 @@ export class Blocks {
 
     destroy() {
         [...this.#blocks].forEach((block) => this.#destroyBlock(block));
+        this.#spare = null;
     }
 
     #take(block, size) {
@@ -121,15 +136,17 @@ export class Blocks {
         if (at === -1) {
             return null;
         }
-        const range = block.free[at];
-        const offset = range.offset;
-        range.offset += size;
-        range.size -= size;
-        if (range.size === 0) {
+        const free = block.free[at];
+        const offset = free.offset;
+        free.offset += size;
+        free.size -= size;
+        if (free.size === 0) {
             block.free.splice(at, 1);
         }
         const mapped = block.mapped === null ? null : new Uint8Array(block.mapped, offset, size);
-        return { block, offset, size, "address": block.address + BigInt(offset), mapped };
+        // `range`: the bytes it takes, as the barriers between commands see them (hazards.js).
+        const range = { "buffer": block.buffer, "start": offset, "end": offset + size };
+        return { block, offset, size, "address": block.address + BigInt(offset), mapped, range };
     }
 
     #newBlock(size, dedicated) {

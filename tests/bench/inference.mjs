@@ -192,7 +192,7 @@ const options = parseOptions(process.argv.slice(2));
 const names = options.names.length > 0 ? options.names : Object.keys(BENCHMARKS);
 const others = findOthers(options.frameworks);
 const backends = [];
-for (const [backend, kind] of [["webgpu", "gpu"], ...CPU.map((name) => [name, "cpu"])]) {
+for (const [backend, kind] of [["webgpu", "gpu"], ["vulkan", "gpu"], ...CPU.map((name) => [name, "cpu"])]) {
     if (options.frameworks.includes("gradweaver") && options.devices.includes(kind) && await gw.backend.isAvailable(backend)) {
         backends.push(backend);
     }

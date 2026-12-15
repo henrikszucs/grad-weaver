@@ -104,6 +104,7 @@ export const STRUCTURES = {
     "VkBufferCopy": [null, "u64 srcOffset, u64 dstOffset, u64 size"],
     "VkMemoryBarrier": [46, "u32 srcAccessMask, u32 dstAccessMask"],
     "VkSemaphoreCreateInfo": [9, "u32 flags"],
+    "VkQueryPoolCreateInfo": [11, "u32 flags, u32 queryType, u32 queryCount, u32 pipelineStatistics"],
     "VkSemaphoreTypeCreateInfo": [1000207002, "u32 semaphoreType, u64 initialValue"],
     "VkTimelineSemaphoreSubmitInfo": [1000207003, "u32 waitSemaphoreValueCount, ptr pWaitSemaphoreValues, u32 signalSemaphoreValueCount, ptr pSignalSemaphoreValues"],
     "VkSubmitInfo": [4, `u32 waitSemaphoreCount, ptr pWaitSemaphores, ptr pWaitDstStageMask, u32 commandBufferCount, ptr pCommandBuffers,

@@ -13,10 +13,12 @@ const MOST_PARTIAL_SUMS = 2 ** 21;
 
 /**
  * How to split the sums of `products` products of M x N, each of K terms: { blocks, chunks,
- * chunk }, the chunk a multiple of TILE. The blocks are the largest the sizes allow, and the
- * chunks as many as make `workgroups` workgroups with them, as long as each chunk has at least
- * `shortest` terms and the partial sums stay within MOST_PARTIAL_SUMS. Large blocks and more
- * chunks measure faster than smaller blocks with longer sums (tests/bench/kernels.mjs).
+ * chunk }, the chunk a multiple of TILE. The blocks are the largest the sizes allow up to 4 x 4
+ * (8 x 8, which the "vulkan" backend's products in one pass take, made ResNet-50's split
+ * convolutions 45% slower there), and the chunks as many as make `workgroups` workgroups with
+ * them, as long as each chunk has at least `shortest` terms and the partial sums stay within
+ * MOST_PARTIAL_SUMS. Large blocks and more chunks measure faster than smaller blocks with longer
+ * sums (tests/bench/kernels.mjs).
  */
 export function splitting(M, N, K, products, { workgroups, shortest }) {
     const [blocks] = blockSizes(M, N);

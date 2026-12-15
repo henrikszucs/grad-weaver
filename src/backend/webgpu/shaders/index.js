@@ -1,10 +1,13 @@
-// Compute shaders of the "webgpu" backend for the ops that are not element-wise. Each function
-// builds the WGSL source for one node with concrete shapes, and the grid of workgroups to run it
-// with; `target` is { f16, maxWorkgroups, parallelWorkgroups } of the device. `matmul` and the
-// convolutions (as products, conv-tiled.js) work in tiles in workgroup memory; the others are
-// memory-bound and kept simple, and conv.js keeps the convolutions' first, direct shaders. Narrow
-// dtypes are read into the type they are calculated in, summed there, and rounded once at the
-// end, as on the host.
+// Compute shaders of the "webgpu" backend for the ops that are not element-wise, which the
+// "vulkan" backend builds too (its Shader through shaderFor()). Each function builds the WGSL
+// source for one node with concrete shapes, and the grid of workgroups to run it with; `target`
+// is { f16, maxWorkgroups, parallelWorkgroups, splitWorkgroups, largestBlock } of the device (the
+// workgroups a product's sums are split for, `parallelWorkgroups` where it has none, as WebGPU's;
+// the largest block of a product's results an invocation takes, 4 where it has none: tiled.js).
+// `matmul` and the convolutions (as products, conv-tiled.js) work in tiles in workgroup memory;
+// the others are memory-bound and kept simple, and conv.js keeps the convolutions' first, direct
+// shaders. Narrow dtypes are read into the type they are calculated in, summed there, and rounded
+// once at the end, as on the host.
 
 export { conv2dKernelGradientTiledPasses, convSplitPasses, convSplitPays, convTiledShader } from "./conv-tiled.js";
 export { attentionPasses } from "./attention.js";

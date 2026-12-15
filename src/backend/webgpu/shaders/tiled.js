@@ -22,13 +22,15 @@ export function tileCount(M, N, { rows, columns }) {
 }
 
 // The blocks an M x N product can take, { rows, columns }, largest first: each halves the larger
-// side of the one before, down to single results.
-export function blockSizes(M, N) {
+// side of the one before, down to single results. Where the device allows blocks of 8 a side
+// (`largest`: the "vulkan" backend's, whose workgroup memory holds tiles of 128) and both sides
+// are long, 8 x 8 comes first, then 4 x 4: a block of 4 x 8 is not of vec4s (tiledProduct()).
+export function blockSizes(M, N, largest = 4) {
     const sizes = [{ "rows": blocking(M), "columns": blocking(N) }];
     for (let last = sizes[0]; last.rows > 1 || last.columns > 1; last = sizes.at(-1)) {
         sizes.push(last.rows >= last.columns && last.rows > 1 ? { ...last, "rows": last.rows / 2 } : { ...last, "columns": last.columns / 2 });
     }
-    return sizes;
+    return largest >= 8 && M >= 128 && N >= 128 ? [{ "rows": 8, "columns": 8 }, ...sizes] : sizes;
 }
 
 /**
@@ -37,9 +39,12 @@ export function blockSizes(M, N) {
  * `layers` layers (a batch of products), or single results. Larger blocks use every loaded value
  * more often; more workgroups keep more of a GPU busy, which wins for a small product.
  */
-export function blockingOf(M, N, layers, workgroups) {
-    const sizes = blockSizes(M, N);
-    return sizes.find((blocks) => tileCount(M, N, blocks) * layers >= workgroups) ?? sizes.at(-1);
+export function blockingOf(M, N, layers, workgroups, largest = 4) {
+    const sizes = blockSizes(M, N, largest);
+    // A block of 8 x 8 holds a workgroup to its multiprocessor longer: it pays only with four times
+    // the workgroups (a product of 4096 x 768 x 3072 4% faster, of 4096 x 768 x 768 15% slower).
+    const enough = (blocks) => tileCount(M, N, blocks) * layers >= workgroups * (blocks.rows === 8 ? 4 : 1);
+    return sizes.find(enough) ?? sizes.at(-1);
 }
 
 /**
@@ -64,13 +69,14 @@ export function blockingOf(M, N, layers, workgroups) {
  * - maxWorkgroups, parallelWorkgroups: the device's (see Shader)
  * Returns { lines, workgroups }.
  */
-export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups) }) {
+export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock) }) {
     const zero = ZERO[type];
     const { rows, columns } = blocks;
-    // Blocks of 4 x 4: each invocation's rows and columns are neighbours, held in workgroup memory
-    // as vec4s, so that a step reads one vec4 of A and one of B for its 16 multiply-adds, not 8
-    // values (the inference-speed plan, step 4).
-    const vec = rows === 4 && columns === 4;
+    // Blocks of 4 x 4 or 8 x 8: each invocation's rows and columns are neighbours, held in workgroup
+    // memory as vec4s, so that a step reads a vec4 of A and one of B for 16 multiply-adds, not 8
+    // values (the inference-speed plan, step 4); of 8 x 8, two of each for 64.
+    const vec = rows === columns && (rows === 4 || rows === 8);
+    const vecs = rows / 4;
     const [tileM, tileN] = [TILE * rows, TILE * columns];
     const mTiles = Math.ceil(M / tileM);
     const nTiles = Math.ceil(N / tileN);
@@ -120,23 +126,29 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, pr
     ];
     // The invocation's results: rows local.y + TILE * i, columns local.x + TILE * j, so that
     // neighbouring invocations read neighbouring values of B and store neighbouring results.
-    // With vec4s, rows local.y * 4 + i and columns local.x * 4 + j, summed in a vec4 per row.
+    // With vec4s, the rows of vec4 local.y + TILE v (and the columns of vec4 local.x + TILE v), so
+    // that neighbouring invocations read neighbouring vec4s; summed in a vec4 for each row and
+    // vec4 of columns.
     const cells = indices(rows).flatMap((i) => indices(columns).map((j) => [i, j]));
+    // Floats multiply and add in one step, fma(): a compiler that keeps every float operation as
+    // written (the "vulkan" backend's asks for that) would not fuse them.
+    const float = type === "f32" || type === "f64";
+    const multiplyAdd = (sum, a, b, vector) => (float ? `${sum} = fma(${a}, ${vector ? `vec4<${type}>(${b})` : b}, ${sum});` : `${sum} += ${a} * ${b};`);
     const multiply = vec ? [
-        "let a = tileA[kk][local.y];",
-        "let b = tileB[kk][local.x];",
-        ...indices(rows).map((i) => `sum${i} += b * a[${i}];`)
+        ...indices(vecs).map((v) => `let a${v} = tileA[kk][local.y + ${v * TILE}u];`),
+        ...indices(vecs).map((v) => `let b${v} = tileB[kk][local.x + ${v * TILE}u];`),
+        ...indices(rows).flatMap((i) => indices(vecs).map((v) => multiplyAdd(`sum${i}_${v}`, `b${v}`, `a${Math.floor(i / 4)}[${i % 4}]`, true)))
     ] : [
         ...indices(rows).map((i) => `let a${i} = tileA[kk][local.y + ${i * TILE}u];`),
         ...indices(columns).map((j) => `let b${j} = tileB[kk][local.x + ${j * TILE}u];`),
-        ...cells.map(([i, j]) => `sum${i}_${j} += a${i} * b${j};`)
+        ...cells.map(([i, j]) => multiplyAdd(`sum${i}_${j}`, `a${i}`, `b${j}`, false))
     ];
     const stores = cells.flatMap(([i, j]) => [
         "{",
-        vec ? `    let m = mTile * ${tileM}u + local.y * 4u + ${i}u;` : `    let m = mTile * ${tileM}u + local.y + ${i * TILE}u;`,
-        vec ? `    let n = nTile * ${tileN}u + local.x * 4u + ${j}u;` : `    let n = nTile * ${tileN}u + local.x + ${j * TILE}u;`,
+        vec ? `    let m = mTile * ${tileM}u + (local.y + ${Math.floor(i / 4) * TILE}u) * 4u + ${i % 4}u;` : `    let m = mTile * ${tileM}u + local.y + ${i * TILE}u;`,
+        vec ? `    let n = nTile * ${tileN}u + (local.x + ${Math.floor(j / 4) * TILE}u) * 4u + ${j % 4}u;` : `    let n = nTile * ${tileN}u + local.x + ${j * TILE}u;`,
         `    if (m < ${M}u && n < ${N}u) {`,
-        vec ? `        let sum = sum${i}[${j}];` : `        let sum = sum${i}_${j};`,
+        vec ? `        let sum = sum${i}_${Math.floor(j / 4)}[${j % 4}];` : `        let sum = sum${i}_${j};`,
         ...store.map((line) => `        ${line}`),
         "    }",
         "}"
@@ -165,7 +177,7 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, pr
             `        let kEnd = min(kBegin + ${chunk}u, ${K}u);`,
             `        for (var mTile = group.y; mTile < ${mTiles}u; mTile += ${grid[1]}u) {`,
             `            for (var nTile = group.x; nTile < ${nTiles}u; nTile += ${grid[0]}u) {`,
-            ...indent(vec ? indices(rows).map((i) => `var sum${i} = vec4<${type}>();`) : cells.map(([i, j]) => `var sum${i}_${j} = ${zero};`), 4),
+            ...indent(vec ? indices(rows).flatMap((i) => indices(vecs).map((v) => `var sum${i}_${v} = vec4<${type}>();`)) : cells.map(([i, j]) => `var sum${i}_${j} = ${zero};`), 4),
             `                for (var start = kBegin; start < kEnd; start += ${TILE}u) {`,
             ...indent(loads, 5),
             "                    workgroupBarrier();",

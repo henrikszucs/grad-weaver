@@ -1,8 +1,9 @@
 // What the kernels of a Vulkan device are made for (its `target`): the optional features it was
 // opened with, how many bytes of push constants a kernel takes, the GPU's subgroup size, the
-// grids of workgroups, the float controls by width (NaN, the infinities and -0 kept; rounding
-// to nearest even; subnormal numbers kept), and the Shader that the shaders of the "webgpu"
-// backend are built with for it (shaderFor(), ../../webgpu/wgsl/shader.js).
+// grids of workgroups and how many keep it busy, the largest block of a product's results an
+// invocation takes, the float controls by width (NaN, the infinities and -0 kept; subnormal
+// numbers kept), and the Shader that the shaders of the "webgpu" backend are built with for it
+// (shaderFor(), ../../webgpu/wgsl/shader.js).
 
 import { Shader } from "../kernels/shader.js";
 
@@ -14,9 +15,16 @@ const PUSH_BYTES = 256;
 // times the grid's width in invocations, is a u32.
 const MAX_WORKGROUPS = 65535;
 
-// The workgroups that keep a GPU busy: work is spread over at least this many where it can be
-// (as WebGPU's device has it).
-const PARALLEL_WORKGROUPS = 256;
+// The workgroups that keep a GPU busy, which the tiled products' blocks are made for: fewer than
+// WebGPU's 256, since a dispatch costs less here (Shakespeare's step 7% faster, the others the same);
+// and those that a product's or a convolution's sums are split into chunks for, WebGPU's (fewer
+// split too much: the CIFAR-10 CNN's step 15% slower).
+const PARALLEL_WORKGROUPS = 64;
+const SPLIT_WORKGROUPS = 256;
+
+// Workgroup memory that tiles of 128 for blocks of 8 x 8 take (tiled.js: two tiles of 16 x 33
+// vec4s), of f64: a device with as much takes those blocks, one with less those of 4 x 4.
+const LARGE_TILES_BYTES = 2 * 16 * 33 * 32;
 
 /** The target of a device of `physical` (device/properties.js) opened with `features`. */
 export function targetOf(physical, features) {
@@ -26,9 +34,10 @@ export function targetOf(physical, features) {
         "subgroupSize": physical.subgroupSize,
         "maxWorkgroups": Math.min(MAX_WORKGROUPS, physical.limits.maxComputeWorkGroupCount[0]),
         "parallelWorkgroups": PARALLEL_WORKGROUPS,
+        "splitWorkgroups": SPLIT_WORKGROUPS,
+        "largestBlock": physical.limits.maxComputeSharedMemorySize >= LARGE_TILES_BYTES ? 8 : 4,
         "signedZeroInfNanPreserve": physical.signedZeroInfNanPreserve,
         "denormPreserve": physical.denormPreserve,
-        "roundingModeRTE": physical.roundingModeRTE,
         Shader
     });
 }

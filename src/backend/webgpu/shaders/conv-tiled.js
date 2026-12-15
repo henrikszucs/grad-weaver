@@ -174,7 +174,7 @@ export function conv2dKernelGradientTiledPasses(node, target) {
         "aAlongK": false,
         "loadB": [`let value = ${shader.load(`input1[k * ${N}u + n]`, gradient.dtype)};`, `return ${shader.widen("value", gradient.dtype, type)};`],
         "bAlongN": true,
-        ...splitting(M, N, K, 1, { "workgroups": WORKGROUP_FACTOR * shader.parallelWorkgroups, "shortest": SHORTEST_CHUNK })
+        ...splitting(M, N, K, 1, { "workgroups": WORKGROUP_FACTOR * (target.splitWorkgroups ?? shader.parallelWorkgroups), "shortest": SHORTEST_CHUNK })
     };
     return splitProduct(shader, [x.dtype, gradient.dtype], dtype, product, [`output0[m * ${N}u + n] = ${shader.store(shader.round("sum", dtype), dtype)};`]);
 }

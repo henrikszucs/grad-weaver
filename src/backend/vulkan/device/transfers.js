@@ -25,8 +25,8 @@ export class Transfers {
         // Uploads in memory the host writes and the GPU reads once; downloads in memory the host
         // reads, cached where the device has it. Both in the host's memory rather than the
         // GPU's where the device has both (a GPU's own host-visible memory is for buffers).
-        this.#uploads = new Blocks(context, { "required": HOST_VISIBLE | HOST_COHERENT, "avoided": DEVICE_LOCAL | HOST_CACHED, "mapped": true }, STAGING_BLOCK);
-        this.#downloads = new Blocks(context, { "required": HOST_VISIBLE | HOST_COHERENT, "preferred": HOST_CACHED, "avoided": DEVICE_LOCAL, "mapped": true }, STAGING_BLOCK);
+        this.#uploads = new Blocks(context, { "required": HOST_VISIBLE | HOST_COHERENT, "avoided": DEVICE_LOCAL | HOST_CACHED, "mapped": true, "spare": true }, STAGING_BLOCK);
+        this.#downloads = new Blocks(context, { "required": HOST_VISIBLE | HOST_COHERENT, "preferred": HOST_CACHED, "avoided": DEVICE_LOCAL, "mapped": true, "spare": true }, STAGING_BLOCK);
     }
 
     /** Records a write of host values of a dtype (its typed array) into a buffer (a range). */

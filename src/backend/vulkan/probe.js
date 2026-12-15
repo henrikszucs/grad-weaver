@@ -68,7 +68,9 @@ export function probeShader(preserve) {
 // Compiles the probe's shader on a device and queues its dispatch (probeOrRefuse()).
 function compute(device, [a, b, results]) {
     const pipeline = device.pipeline(probeShader(device.target.signedZeroInfNanPreserve[32]));
-    const constants = new BigUint64Array([a.address, b.address, results.address]);
+    // In an ArrayBuffer of its own: a small typed array of its own may live in the JavaScript heap.
+    const constants = new BigUint64Array(new ArrayBuffer(24));
+    constants.set([a.address, b.address, results.address]);
     device.dispatch(pipeline, new Uint8Array(constants.buffer), [COUNT / WORKGROUP, 1, 1]);
 }
 

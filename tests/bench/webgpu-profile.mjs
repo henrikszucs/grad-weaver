@@ -7,7 +7,8 @@
 // summed per kernel. The models are untrained, as inference.mjs's: speed does not depend on the
 // values. The counterpart for WebGL in a browser is browser-profile.mjs. With --backend wasm or js,
 // it times each step of a CPU backend's plan on the host instead (a step on threads until they
-// are done), through the device's `timing` too.
+// are done), through the device's `timing` too; with --backend vulkan, the dispatches of the
+// "vulkan" backend on the GPU (its timestamps).
 //
 //   node tests/bench/webgpu-profile.mjs cifar10                  predictions at the benchmark's batch and 1
 //   node tests/bench/webgpu-profile.mjs mnist-cnn --batches 128  only these batch sizes
@@ -16,6 +17,7 @@
 //   node tests/bench/webgpu-profile.mjs cifar10 --kernels matmul=webgpu.matmul.tiled
 //                                             forces kernels (comma-separated op=kernel), to compare
 //   node tests/bench/webgpu-profile.mjs cifar10 --backend wasm --threads 8   the CPU's steps
+//   node tests/bench/webgpu-profile.mjs cifar10 --backend vulkan   the "vulkan" backend's dispatches
 //
 // It runs the sources (src/). A benchmark whose dataset is missing is skipped.
 
@@ -139,10 +141,12 @@ class HostTiming {
 // `close()` removes it.
 async function timedResource(gpu, options) {
     if (options.backend !== "webgpu") {
-        const resource = await gw.backend.addResource({ "backend": options.backend, "options": { "threads": options.threads } });
+        // "vulkan" times its dispatches on the GPU (backend/vulkan/device/timestamps.js), the CPU's on the host.
+        const gpuTimed = options.backend === "vulkan";
+        const resource = await gw.backend.addResource({ "backend": options.backend, "options": gpuTimed ? {} : { "threads": options.threads } });
         const timing = new HostTiming();
         getResource(resource).device.timing = timing;
-        return { resource, timing, "unit": "host", "close": () => gw.backend.removeResource(resource) };
+        return { resource, timing, "unit": gpuTimed ? "GPU" : "host", "close": () => gw.backend.removeResource(resource) };
     }
     const adapter = await gpu.requestAdapter({ "powerPreference": "high-performance" });
     if (!adapter.features.has("timestamp-query")) {
